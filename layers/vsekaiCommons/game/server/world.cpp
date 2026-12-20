@@ -88,8 +88,7 @@ static std::string clean_name(const std::string& name, uint32_t id) {
 World::World(uint64_t seed, TerrainMap map, Udp& udp, FdbLayer& fdb, TickPool& pool, int blocks, int reach, bool plant)
   : udp_(udp), fdb_(fdb), pool_(pool), blocks_(blocks < 1 ? 1 : blocks), reach_(reach), plant_(plant),
     scratch_((size_t)pool.threads()), map_(std::move(map)), rng_{ seed ^ 0xA5A55A5ADEADBEEFull ^ now_nanos() },
-    start_(MCELLS + 1, 0), stock_(STOCK_GRID * STOCK_GRID, 1.0f), big_(seed, map_),
-    server_best_(game().species.size(), 0) {
+    stock_(STOCK_GRID * STOCK_GRID, 1.0f), big_(seed, map_), server_best_(game().species.size(), 0) {
 	for (auto& z : zone_frenzy_)
 		z.next_start = 600 + rng_.below(1200);
 }
@@ -274,25 +273,30 @@ Future<Void> World::relay_read() {
 	if (!read) {
 		co_return;
 	}
-	std::unordered_map<uint32_t, fabric::Packet> newest; // the freshest row per peer gid; our own are not ghosts
+	// Each peer gid has exactly one committed ent row: ids are owner-partitioned, so one process owns a gid, and
+	// a cell change clears the old Morton key as it sets the new in the same transaction. So a peer's position is
+	// taken straight from its row -- no per-gid newest-by-HLC dedup -- and the relay uses only the planar
+	// position, read without a Tuple::unpack allocation per peer per tick (the undivided per-process cost at
+	// scale). Rows arrive in key (Morton, owner, gid) order, so ghost placement stays order-independent.
+	std::unordered_set<uint32_t> present;
 	for (EntRow& row : rows) {
 		if (row.owner == (uint32_t)proc_) {
 			continue;
 		}
-		fabric::Packet packet =
-		    fabric::decodeEntityValue(StringRef((const uint8_t*)row.value.data(), (int)row.value.size()), row.gid);
-		std::unordered_map<uint32_t, fabric::Packet>::iterator held = newest.find(row.gid);
-		// The packed HLC orders as the Clock does (pack is monotone), so the u64 compares directly.
-		if (held == newest.end() || held->second.hlc < packet.hlc) {
-			newest[row.gid] = packet;
+		StringRef encoded((const uint8_t*)row.value.data(), (int)row.value.size());
+		int64_t mx, my;
+		float x, y;
+		if (fabric::decodePositionXY(encoded, mx, my)) {
+			x = (float)((double)mx / 1000.0); // micrometres back to the provisional unit
+			y = (float)((double)my / 1000.0);
+		} else {
+			// an unexpected encoding: decode the whole packet rather than place the ghost from a misread position
+			fabric::Packet packet = fabric::decodeEntityValue(encoded, row.gid);
+			x = (float)((double)packet.position[0] / 1000.0);
+			y = (float)((double)packet.position[1] / 1000.0);
 		}
-	}
-	std::unordered_set<uint32_t> present;
-	for (std::pair<const uint32_t, fabric::Packet>& peer : newest) {
-		float x = (float)((double)peer.second.position[0] / 1000.0); // micrometres back to the provisional unit
-		float y = (float)((double)peer.second.position[1] / 1000.0);
-		ghost_materialize(peer.first, x, y);
-		present.insert(peer.first);
+		ghost_materialize(row.gid, x, y);
+		present.insert(row.gid);
 	}
 	// A ghost the read no longer carries has left this copy's view: its owner cleared or stopped publishing it.
 	std::vector<uint32_t> departed;
@@ -1012,14 +1016,6 @@ void World::encode_and_grid() {
 	for (size_t j = 0; j < m; j++)
 		if (fl_[j] & FL_CHAT)
 			chatters_.push_back(items_[j]);
-	pool_.parallel_for(MCELLS + 1, [&](size_t lo, size_t hi, int) {
-		size_t j = (size_t)(std::lower_bound(keys_.begin(), keys_.end(), (uint64_t)lo << 32) - keys_.begin());
-		for (size_t c = lo; c < hi; c++) {
-			while (j < m && (keys_[j] >> 32) < c)
-				j++;
-			start_[c] = (uint32_t)j;
-		}
-	});
 }
 
 // The FDB layer's blocks, after interactor-avbd-guest's block-coloured sweep.
@@ -2009,8 +2005,15 @@ Future<Void> World::step() {
 	}
 	auto t0 = std::chrono::steady_clock::now();
 	sweep_pending();
-	co_await relay_read(); // RZ.2: peers' fabric entities become ghosts before the grid and views build this tick
+	// Cut the tick into overlapping Flow coroutines: launch the relay's peer read now so its FDB round
+	// trip overlaps commit_start's move/encode/commit, and await it only before encode_and_grid, the
+	// first phase that must see this tick's ghosts. read_ents is a read-only snapshot on its own
+	// transaction and commit_start writes only owned slots, so this changes no emitted or committed
+	// bytes -- only when the read's latency is paid. At nproc<=1 relay_read returns at once, so the
+	// single-process referee and the determinism gate are unaffected.
+	Future<Void> relay = relay_read();
 	co_await commit_start(); // the blocks: move, encode, start their commits
+	co_await relay; // RZ.2: peers' fabric entities are ghosts before the grid and views build this tick
 	auto ts = std::chrono::steady_clock::now();
 	simulate();
 	encode_and_grid();

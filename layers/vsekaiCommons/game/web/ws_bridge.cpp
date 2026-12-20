@@ -216,7 +216,7 @@ Future<Void> serveConnection(Reference<IConnection> connection, uint16_t udpPort
 			    .detail("Received", received);
 			co_return;
 		}
-		buffer.append(scratch, n);
+		buffer.append(reinterpret_cast<const char*>(scratch), (size_t)n);
 		auto end = findHeadEnd(buffer);
 		if (end == std::string::npos) {
 			if (buffer.size() > (64 << 10)) {

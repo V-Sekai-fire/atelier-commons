@@ -181,6 +181,12 @@ jobs:
               # (.#fdbserver-lib), or added to the build only by that export, so this build's compile
               # database has no entry for them.
               packaging/fdb-runtime/* | packaging/fdbserver-lib/* | packaging/netphys-flow/* ) continue ;;
+
+            # The Tidepool game layer is built by its own CMake project against the exported runtime
+            # (.#fdb-runtime, the tidepool-fire derivation), so this fdbserver build's compile database has no
+            # entry for its files and clang-tidy cannot resolve their fdbclient includes here. It is compiled
+            # and gated in that build instead.
+            layers/vsekaiCommons/game/* ) continue ;;
             esac
 
             # only c++ source files

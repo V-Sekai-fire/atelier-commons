@@ -83,9 +83,8 @@ int main() {
 	expectEq("52 m exactly, seen-last, is kept", (uint64_t)sees(o, peerAt(52, 0, true), 0), 1);
 	expectEq("53 m seen-last is dropped", (uint64_t)sees(o, peerAt(53, 0, true), 0), 0);
 	expectEq("under-layer peer at 10 m is seen (cross-layer)", (uint64_t)sees(o, peerAt(10, 3, false), 0), 1);
-	expectEq("control: per-layer hides the under-layer peer",
-	         (uint64_t)sees(o, peerAt(10, 3, false), 0, true, false),
-	         0);
+	expectEq(
+	    "control: per-layer hides the under-layer peer", (uint64_t)sees(o, peerAt(10, 3, false), 0, true, false), 0);
 
 	VectorRun run = runVectors(true, true);
 	std::printf("  vectors: %llu peers seen across 4096\n", (unsigned long long)run.seenPeers);
