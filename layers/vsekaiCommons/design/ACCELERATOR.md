@@ -254,7 +254,7 @@ red, run on the path the gate claims to check.
 
 ## The first proof
 
-`layers/microcKernel/run_proof.sh` ran on 2026-12-19 on the reference desk and printed `PROOF_PASS`. It proves
+`guests/microcKernel/run_proof.sh` ran on 2026-12-19 on the reference desk and printed `PROOF_PASS`. It proves
 the piece the GPU path depends on: a MicroC program, printed to Slang and to C, means the same thing as
 `evalKernel` on every device here. Its two kernels are a vector add over 4 groups of 64 lanes, and a tree over
 256 lanes with a barrier per level and a combine that is not associative (`p * 31 + q`), so its value depends
@@ -278,7 +278,7 @@ below.
 
 ## The GuestRV proof
 
-`layers/microcKernel/guestrv_proof.sh` ran on 2026-12-19 on the reference desk and printed
+`guests/microcKernel/guestrv_proof.sh` ran on 2026-12-19 on the reference desk and printed
 `GUESTRV_PROOF_PASS`. GuestRV's step for `rv64i` (`lean/GuestRV.lean`) has its meaning from Trust-Lean's
 `evalMicroC_uint64`, which gives the gold for every hart of a case file; the harness that runs it a step at a
 time is first checked against one evaluation of the whole loop. Seeded random programs ran in two mixes:

@@ -58,7 +58,7 @@ relative-link references resolve within that document.
   writes StableHLO text and a 1.22.0 portable artifact.
 - v1 (Draft) — 2026-12-19: GuestRV gains part of Zve64x (VLEN 128): vsetvl*, the vector CSRs, unit-stride loads
   and stores, integer arithmetic, shifts, compares, merges, reductions and the scalar moves. It grows by frontier
-  learning, recorded in `layers/microcKernel/CHANGELOG.md`: six levels of 8 seeds each, judged by sail-riscv, each
+  learning, recorded in `guests/microcKernel/CHANGELOG.md`: six levels of 8 seeds each, judged by sail-riscv, each
   calibrated by a planted defect found 8 of 8. The vector register file slows the GPU speed program by a third.
 - v1 (Draft) — 2026-12-19: GuestRV gains the rest of Zve64x memory as sail-riscv orders it: strided, indexed
   and segment accesses, whole-register and mask loads and stores, and fault-only-first loads. The seventh level,

@@ -980,7 +980,7 @@ EOF
         name = "onnx-to-stablehlo";
         text = ''
           JAX_PLATFORMS=cpu exec ${onnxToStablehloPython}/bin/python3 \
-            ${./layers/microcKernel/frontend/onnx_to_stablehlo.py} "$@"
+            ${./guests/microcKernel/frontend/onnx_to_stablehlo.py} "$@"
         '';
       };
 
