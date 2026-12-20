@@ -11,8 +11,10 @@
 
 using namespace netphys::vischeck;
 
-// Computed by this tool over its own oracle (CORE.md -> What every player sees). Not a cross-language pin
-// yet: when the hidama Lean vis-check spec lands, reconcile this against its emitted hash.
+// Computed by this tool over its own oracle (CORE.md -> What every player sees), and reconciled across
+// languages: guests/microcKernel/lean/VisCheck.lean reproduces this seeded stream from the vis-check spec and
+// pins vectorHash to this constant (VisCheck.vectorHash_matches_C, by native_decide), so a drift in who-sees-whom
+// on either side breaks a build.
 static constexpr uint64_t VISCHECK_VECTOR_HASH = 15741601225996403194ull;
 
 static int g_fail = 0;

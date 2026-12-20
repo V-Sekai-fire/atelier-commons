@@ -16,6 +16,8 @@ lean_lib «GuestRV» where
 
 lean_lib «TickLanes» where
 
+lean_lib «VisCheck» where
+
 lean_exe «microc_kernel_emit» where
   root := `Emit
 

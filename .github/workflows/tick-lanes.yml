@@ -9,6 +9,10 @@ name: tick-lanes
 #
 # The native-C and rv64imac differential against the Lean gold (guests/microcKernel/run_tick_lanes_proof.sh)
 # needs qemu, which is not in the flake; it is a local gate, like the microcKernel run_proof.sh.
+#
+# Building VisCheck also runs the halo-0 vis-check proof (VisCheck.lean, the VIS_GATE spec of
+# fdbserver/netphys/NetphysVisCheck.h): its property theorems and its native_decide reconciliation of the
+# 4096-vector hash against vischeck_differential.cpp's VISCHECK_VECTOR_HASH are checked at build time.
 
 on:
   pull_request:
@@ -74,7 +78,7 @@ jobs:
         run: |
           nix develop --print-build-logs .#morton-lean --command bash -euo pipefail -c '
             cd guests/microcKernel/lean
-            lake build TickLanes TickLanesEmit microc_kernel_emit
+            lake build TickLanes VisCheck TickLanesEmit microc_kernel_emit
             # tick_lanes_emit exits non-zero if a map phase is not order-independent or a control is accepted.
             lake env .lake/build/bin/tick_lanes_emit "$RUNNER_TEMP/tick-lanes-out"
           '

@@ -79,7 +79,11 @@ output+input argument. Proved **here** (`TickLanes.lean`): the 2D nesting invari
 completeness `decide1_kept` and its tight-bound control, the certificate-stability lemmas, the zone/lane
 order-independence (`raceCheck` accepts the scans, refuses both race controls), and that the emitted C and Slang
 match the Lean gold bit-for-bit on the native and `rv64imac` paths (a planted printer defect must, and does, change
-the bytes).
+the bytes). The canonical halo-0 vis-check itself — `fdbserver/netphys/NetphysVisCheck.h`, the VIS_GATE — is
+proved in `lean/VisCheck.lean`: `sees_enter`/`sees_far`/`sees_band`/`sees_ignores_layer` (the hysteresis band is
+the KDS certificate `sees_band` makes precise), the two planted controls are proved to change the answer, and the
+4096-vector hash is reconciled bit-exactly to `vischeck_differential.cpp`'s `VISCHECK_VECTOR_HASH` by
+`native_decide`.
 
 **Not** established: any wall time, realized speedup, what a vector unit or GPU buys, the tick budget, or any
 concurrent-bot count. `contract-spatial-oracle`'s `ZoneConcurrency.lean` is a work oracle, not a validated live
