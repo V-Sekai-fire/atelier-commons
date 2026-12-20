@@ -83,6 +83,11 @@ relative-link references resolve within that document.
 
 ## ANIME-ATELIER.md
 
+- 2026-12-20 (revision 4): the Godot OpenXR app is removed and its repository `atelier-xr` archived; the
+  browser editor is the WebXR XR client, so the system is three parts across two repositories
+  (`atelier-editor`, `atelier-commons`), and §7's repo names are aligned to the real repositories. v0 is
+  reframed to one person authoring a character and seeing it in the headset through WebXR; shared presence and
+  the authority game loop move to a later multiplayer stage (§1, §3, §4, §6, §7, §8).
 - 2026-12-20 (revision 3): the authority server drops the "server-companion" — its GPU compute is its own
   logic, run on the CPU or the GPU by what the datacenter has, so a CPU-only authority and a GPU-equipped one
   compute the same world. Only editors have a companion, and a player is a plain client. The editor's
