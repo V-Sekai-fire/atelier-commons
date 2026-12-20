@@ -1,0 +1,10 @@
+app = "twelve-dollar-2core"
+primary_region = "sjc"
+
+[[mounts]]
+  source = "fdb_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "2048mb"
