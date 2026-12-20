@@ -23,6 +23,8 @@ seed, or editor on this box yet — those are the next layers.
 ## Resume / next steps
 
 - Run netphysd against this FDB (authority on :443, `/cert-hash`).
-- Stand up the two local companion datacenters (`lab-author-051bbedacf00604c`, `lab-server-0534671b8b13b33e`)
-  and point them at this leader.
-- Replace the pinned `fdbcli` with a nix-built one; add FDB cross-DC replication (`fdbdr`, primary = leader).
+- Stand up the server-companion datacenter (`lab-server-0534671b8b13b33e`) and point it at this leader. The
+  author companion (`lab-author-051bbedacf00604c`) is the editor's local authoring service, not a
+  FoundationDB datacenter, so it joins as a client, not by DC replication.
+- Replace the pinned `fdbcli` with a nix-built one; add FDB cross-DC replication (`fdbdr`, primary = leader)
+  between the leader and the server-companion datacenter.
