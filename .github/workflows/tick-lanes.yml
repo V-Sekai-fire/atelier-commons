@@ -80,6 +80,6 @@ jobs:
             cd guests/microcKernel/lean
             lake build TickLanes VisCheck TickLanesEmit microc_kernel_emit
             # tick_lanes_emit exits non-zero if a map phase is not order-independent or a control is accepted.
-            lake env .lake/build/bin/tick_lanes_emit "$RUNNER_TEMP/tick-lanes-out"
+            lake exe tick_lanes_emit "$RUNNER_TEMP/tick-lanes-out"
           '
           echo "race-check gate passed: map phases order-independent, controls refused" >> "$GITHUB_STEP_SUMMARY"
