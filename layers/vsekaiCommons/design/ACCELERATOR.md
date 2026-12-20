@@ -377,35 +377,4 @@ The design is not a measured result.
 
 ## Changelog
 
-- v1 (Draft) — 2026-12-19: initial draft. Only RISC-V runs: kernels written once in Lean MicroC compile to
-  `rv64imac` ELFs with a SIMT extension; GuestRV, written once in MicroC, runs them on the CPU and, printed to
-  Slang, on both GPUs; guest runs are cut into Flow jobs at their ECALLs, latency-bound jobs on the CPU and
-  throughput-bound jobs on the GPUs; tensor work enters as ONNX, then StableHLO 1.22.0, then MicroC kernels;
-  sums as three `int16` limbs; gates of four kinds; and the first proof, the MicroC printers bit-identical
-  across Lean, both GPUs, llvmpipe, native x86 and `rv64imac`.
-- v1 (Draft) — 2026-12-19: the RISC-V specification, through sail-riscv and Spike, judges GuestRV; FlowRV is
-  checked on legal programs only and is to be deleted. Added the GuestRV proof: GuestRV's `rv64i` step in
-  MicroC matches its gold on both cards, llvmpipe, native x86 and `rv64imac`, with zero differences from
-  sail-riscv and Spike, at 72 to 102 times below the direct kernel on the cards.
-- v1 (Draft) — 2026-12-19: ONNX enters through jaxonnxruntime in the flake: `onnx-to-stablehlo` refuses any
-  version but jax 0.12.0.1 with StableHLO 1.22.0 (API 9), checks its outputs against onnxruntime 1.27.1, and
-  writes StableHLO text and a 1.22.0 portable artifact.
-- v1 (Draft) — 2026-12-19: GuestRV gains part of Zve64x (VLEN 128): vsetvl*, the vector CSRs, unit-stride loads
-  and stores, integer arithmetic, shifts, compares, merges, reductions and the scalar moves. It grows by frontier
-  learning, recorded in `layers/microcKernel/CHANGELOG.md`: six levels of 8 seeds each, judged by sail-riscv, each
-  calibrated by a planted defect found 8 of 8. The vector register file slows the GPU speed program by a third.
-- v1 (Draft) — 2026-12-19: GuestRV gains the rest of Zve64x memory as sail-riscv orders it: strided, indexed
-  and segment accesses, whole-register and mask loads and stores, and fault-only-first loads. The seventh level,
-  `memory-modes`, is 8 of 8 with its planted defect found 8 of 8, and the six earlier levels stay 8 of 8.
-- v1 (Draft) — 2026-12-19: GuestRV gains Zve64x integer multiply, divide and multiply-add (divide by shift and
-  subtract, since MicroC has none). A store that runs past the window's end now writes its bytes below the end
-  before it faults, as sail does; the frontier found that in code earlier seeds had passed. The eighth level,
-  `multiply-divide`, is 8 of 8 with its planted defect found 8 of 8 (iterations 5 and 6).
-- v1 (Draft) — 2026-12-19: GuestRV gains Zve64x widening and narrowing integer instructions: widening add,
-  subtract, multiply and multiply-add, widening reductions, narrowing shifts, and vzext/vsext, with sail-riscv's
-  register-overlap rules. The ninth level, `widen-narrow`, is 8 of 8 with its planted defect found 8 of 8
-  (iteration 7). Random words found the next frontier, fixed-point arithmetic.
-- v1 (Draft) — 2026-12-19: GuestRV gains Zve64x fixed-point arithmetic (saturating add and subtract, vsmul,
-  scaling shifts, averaging add and subtract, narrowing clips, rounding by vxrm and vxsat) and vmv<n>r.v. It
-  follows sail 0.12 bug for bug where Spike differs (vssubu leaves vxsat clear). All ten levels are 8 of 8 with
-  their planted defects found 8 of 8 (iteration 8).
+Moved to [CHANGELOG.md](CHANGELOG.md).

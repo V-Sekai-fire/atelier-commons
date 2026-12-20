@@ -233,9 +233,4 @@ and schema are versioned by this document's changelog, and codes never change me
 
 ## Changelog
 
-- v1 (Draft) — 2026-12-15: initial draft. One op algebra (CSG/SDF/Slug/transform) plus one factored primitive
-  (`loop × keyframes × basis`) over a closed basis enumeration; point clouds and Gaussian splats as bases;
-  glTF 2.0 the bake target; behaviour as the `logic` basis (`KHR_interactivity` / C / Lean4-MicroC lower to
-  the one RISC-V IR); the `loop` is a cyclic phase after WalkTheDog / DeepPhase (`Ψ(A, φ) = A⁰ sin(2πφ) +
-  A¹ cos(2πφ)`, amplitude A quantized with FSQ); the decode is deterministic in-build (spike 5040), with
-  fidelity and the `logic` clock source left open.
+Moved to [CHANGELOG.md](CHANGELOG.md).

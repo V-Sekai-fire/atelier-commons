@@ -436,17 +436,4 @@ native capability waits for the web client to prove it first.
 
 ## Changelog
 
-- 2026-12-20: the web editor gains WebXR, so the client enters VR in the browser — including on the Steam
-  Frame — with no separate native build. The standalone OpenXR overlay `atelier-xr` is archived, superseded by
-  WebXR in the web client (§2.5, §7).
-
-- 2026-12-19: VR presence moves first, with the Valve Steam Frame as the first headset and native client.
-  Presence adds no role: the netphys authority relays tracked parts in halo 0, and only an avatar's resting
-  place commits through FoundationDB's roles. Bots, which are players under the vis-check, carry a new
-  presence gate judged by frontier learning (§6).
-
-- 2026-12-16: editorial pass to Apple public-documentation voice — shorter declarative sentences, active and
-  confident, fewer nested asides. No content, contract, link, or number changed.
-- v1 (Draft) — 2026-12-15: initial draft. The build-and-share world on the closed core; three closed wire
-  contracts ([PROTOCOL.md](PROTOCOL.md)); geometry is the CSG/SDF/Slug IR ([GEOMETRY.md](GEOMETRY.md)). The
-  party (the swarm event); the content lifecycle with the Like as its give-only demand signal (§2.5, §8).
+Moved to [CHANGELOG.md](CHANGELOG.md).

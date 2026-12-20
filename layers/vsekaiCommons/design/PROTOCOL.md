@@ -225,5 +225,4 @@ bit-exactly ([CORE.md → What every player sees](CORE.md#what-every-player-sees
 
 ## Changelog
 
-- v1 (Draft) — 2026-12-15: initial draft. Three closed contracts (GuestRV ECALL ABI, the entity packet, the
-  content face); the entity packet tracks `V-Sekai-fire/contract-entity-packet`.
+Moved to [CHANGELOG.md](CHANGELOG.md).

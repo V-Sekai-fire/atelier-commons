@@ -260,6 +260,4 @@ world, and really is seen by everyone. The look that carries it, and how the pro
 
 ## Changelog
 
-- v1 (Draft) — 2026-12-15: initial draft. Closed-world core: one computational IR (RISC-V), one geometric IR
-  ([GEOMETRY.md](GEOMETRY.md)), one content primitive, and the six verbs; the entity packet is the wire
-  ([PROTOCOL.md](PROTOCOL.md)).
+Moved to [CHANGELOG.md](CHANGELOG.md).

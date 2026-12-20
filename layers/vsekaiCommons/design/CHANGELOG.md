@@ -1,0 +1,103 @@
+# V-Sekai Commons design — changelog
+
+Revision history for the design documents in this directory, split out of each
+document. Entries are grouped by document, newest first. A document's own `§` and
+relative-link references resolve within that document.
+
+## PRD.md
+
+- 2026-12-20: the web editor gains WebXR, so the client enters VR in the browser — including on the Steam
+  Frame — with no separate native build. The standalone OpenXR overlay `atelier-xr` is archived, superseded by
+  WebXR in the web client (§2.5, §7).
+
+- 2026-12-19: VR presence moves first, with the Valve Steam Frame as the first headset and native client.
+  Presence adds no role: the netphys authority relays tracked parts in halo 0, and only an avatar's resting
+  place commits through FoundationDB's roles. Bots, which are players under the vis-check, carry a new
+  presence gate judged by frontier learning (§6).
+
+- 2026-12-16: editorial pass to Apple public-documentation voice — shorter declarative sentences, active and
+  confident, fewer nested asides. No content, contract, link, or number changed.
+- v1 (Draft) — 2026-12-15: initial draft. The build-and-share world on the closed core; three closed wire
+  contracts ([PROTOCOL.md](PROTOCOL.md)); geometry is the CSG/SDF/Slug IR ([GEOMETRY.md](GEOMETRY.md)). The
+  party (the swarm event); the content lifecycle with the Like as its give-only demand signal (§2.5, §8).
+
+## CORE.md
+
+- v1 (Draft) — 2026-12-15: initial draft. Closed-world core: one computational IR (RISC-V), one geometric IR
+  ([GEOMETRY.md](GEOMETRY.md)), one content primitive, and the six verbs; the entity packet is the wire
+  ([PROTOCOL.md](PROTOCOL.md)).
+
+## PROTOCOL.md
+
+- v1 (Draft) — 2026-12-15: initial draft. Three closed contracts (GuestRV ECALL ABI, the entity packet, the
+  content face); the entity packet tracks `V-Sekai-fire/contract-entity-packet`.
+
+## GEOMETRY.md
+
+- v1 (Draft) — 2026-12-15: initial draft. One op algebra (CSG/SDF/Slug/transform) plus one factored primitive
+  (`loop × keyframes × basis`) over a closed basis enumeration; point clouds and Gaussian splats as bases;
+  glTF 2.0 the bake target; behaviour as the `logic` basis (`KHR_interactivity` / C / Lean4-MicroC lower to
+  the one RISC-V IR); the `loop` is a cyclic phase after WalkTheDog / DeepPhase (`Ψ(A, φ) = A⁰ sin(2πφ) +
+  A¹ cos(2πφ)`, amplitude A quantized with FSQ); the decode is deterministic in-build (spike 5040), with
+  fidelity and the `logic` clock source left open.
+
+## ACCELERATOR.md
+
+- v1 (Draft) — 2026-12-19: initial draft. Only RISC-V runs: kernels written once in Lean MicroC compile to
+  `rv64imac` ELFs with a SIMT extension; GuestRV, written once in MicroC, runs them on the CPU and, printed to
+  Slang, on both GPUs; guest runs are cut into Flow jobs at their ECALLs, latency-bound jobs on the CPU and
+  throughput-bound jobs on the GPUs; tensor work enters as ONNX, then StableHLO 1.22.0, then MicroC kernels;
+  sums as three `int16` limbs; gates of four kinds; and the first proof, the MicroC printers bit-identical
+  across Lean, both GPUs, llvmpipe, native x86 and `rv64imac`.
+- v1 (Draft) — 2026-12-19: the RISC-V specification, through sail-riscv and Spike, judges GuestRV; FlowRV is
+  checked on legal programs only and is to be deleted. Added the GuestRV proof: GuestRV's `rv64i` step in
+  MicroC matches its gold on both cards, llvmpipe, native x86 and `rv64imac`, with zero differences from
+  sail-riscv and Spike, at 72 to 102 times below the direct kernel on the cards.
+- v1 (Draft) — 2026-12-19: ONNX enters through jaxonnxruntime in the flake: `onnx-to-stablehlo` refuses any
+  version but jax 0.12.0.1 with StableHLO 1.22.0 (API 9), checks its outputs against onnxruntime 1.27.1, and
+  writes StableHLO text and a 1.22.0 portable artifact.
+- v1 (Draft) — 2026-12-19: GuestRV gains part of Zve64x (VLEN 128): vsetvl*, the vector CSRs, unit-stride loads
+  and stores, integer arithmetic, shifts, compares, merges, reductions and the scalar moves. It grows by frontier
+  learning, recorded in `layers/microcKernel/CHANGELOG.md`: six levels of 8 seeds each, judged by sail-riscv, each
+  calibrated by a planted defect found 8 of 8. The vector register file slows the GPU speed program by a third.
+- v1 (Draft) — 2026-12-19: GuestRV gains the rest of Zve64x memory as sail-riscv orders it: strided, indexed
+  and segment accesses, whole-register and mask loads and stores, and fault-only-first loads. The seventh level,
+  `memory-modes`, is 8 of 8 with its planted defect found 8 of 8, and the six earlier levels stay 8 of 8.
+- v1 (Draft) — 2026-12-19: GuestRV gains Zve64x integer multiply, divide and multiply-add (divide by shift and
+  subtract, since MicroC has none). A store that runs past the window's end now writes its bytes below the end
+  before it faults, as sail does; the frontier found that in code earlier seeds had passed. The eighth level,
+  `multiply-divide`, is 8 of 8 with its planted defect found 8 of 8 (iterations 5 and 6).
+- v1 (Draft) — 2026-12-19: GuestRV gains Zve64x widening and narrowing integer instructions: widening add,
+  subtract, multiply and multiply-add, widening reductions, narrowing shifts, and vzext/vsext, with sail-riscv's
+  register-overlap rules. The ninth level, `widen-narrow`, is 8 of 8 with its planted defect found 8 of 8
+  (iteration 7). Random words found the next frontier, fixed-point arithmetic.
+- v1 (Draft) — 2026-12-19: GuestRV gains Zve64x fixed-point arithmetic (saturating add and subtract, vsmul,
+  scaling shifts, averaging add and subtract, narrowing clips, rounding by vxrm and vxsat) and vmv<n>r.v. It
+  follows sail 0.12 bug for bug where Spike differs (vssubu leaves vxsat clear). All ten levels are 8 of 8 with
+  their planted defects found 8 of 8 (iteration 8).
+
+## ANIME-ATELIER.md
+
+- 2026-12-19 (revision 2): The editor's companion is no longer a FoundationDB node or a notional
+  datacenter. It is the editor's dedicated local authoring service — the Humanoit Companion loopback surface
+  and the cloth/hair/bake solvers — holding no world state and reaching the authority as a client. With that,
+  it moves into the `anime-atelier-editor` repository alongside the editor (parts 1 and 2), and
+  `anime-atelier-commons` carries the FoundationDB server alone (part 3). The FoundationDB server is the
+  system's only datacenter and the only holder of world state; the per-player-datacenter federation question
+  is retired. Supersedes the two-notional-datacenters framing of the prior revision.
+
+- 2026-12-19 (revision): Re-spined on the four-part architecture — the nixiefx editor; the player
+  companion, a FoundationDB node on the player's machine as a notional separate datacenter that does the
+  authoring compute; the FoundationDB server, the authority and a second datacenter carrying the
+  server-companion GPU role; and the Godot OpenXR app for the Steam Frame. The player companion and the
+  server are two notional datacenters of **one** FoundationDB fork, so the four parts live in **three**
+  private, FOSS, pinned-upstream overlay repositories on V-Sekai-fire (a publishing cadence, not a license
+  change), the FoundationDB one a private fork of `datasource-commons`. The editor authors and the Godot
+  app runs, both reaching FoundationDB directly. v0 is **presence + the game loop** (the
+  islands-over-WebTransport authoritative tick) as the thinnest four-part thread. Supersedes the initial
+  draft below.
+- 2026-12-19: v1 (Draft). The Gall's-law remake of anime-atelier, a character atelier that is a product on
+  the Commons core. The three seeds (the Nixie editor, the nix shell, the Companion); minimum presence as
+  the v0 bar (PRD §2.5, §6); the one new editor ↔ Companion protocol; and a burn-down whose first working
+  slice is co-presence, with Slice 1 (the netphysd `avatar`/`tracked_part` relay) named as new
+  datasource-commons work.

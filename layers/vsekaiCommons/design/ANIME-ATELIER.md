@@ -240,26 +240,4 @@ only in `/home`.
 
 ## Changelog
 
-- 2026-12-19 (revision 2): The editor's companion is no longer a FoundationDB node or a notional
-  datacenter. It is the editor's dedicated local authoring service — the Humanoit Companion loopback surface
-  and the cloth/hair/bake solvers — holding no world state and reaching the authority as a client. With that,
-  it moves into the `anime-atelier-editor` repository alongside the editor (parts 1 and 2), and
-  `anime-atelier-commons` carries the FoundationDB server alone (part 3). The FoundationDB server is the
-  system's only datacenter and the only holder of world state; the per-player-datacenter federation question
-  is retired. Supersedes the two-notional-datacenters framing of the prior revision.
-
-- 2026-12-19 (revision): Re-spined on the four-part architecture — the nixiefx editor; the player
-  companion, a FoundationDB node on the player's machine as a notional separate datacenter that does the
-  authoring compute; the FoundationDB server, the authority and a second datacenter carrying the
-  server-companion GPU role; and the Godot OpenXR app for the Steam Frame. The player companion and the
-  server are two notional datacenters of **one** FoundationDB fork, so the four parts live in **three**
-  private, FOSS, pinned-upstream overlay repositories on V-Sekai-fire (a publishing cadence, not a license
-  change), the FoundationDB one a private fork of `datasource-commons`. The editor authors and the Godot
-  app runs, both reaching FoundationDB directly. v0 is **presence + the game loop** (the
-  islands-over-WebTransport authoritative tick) as the thinnest four-part thread. Supersedes the initial
-  draft below.
-- 2026-12-19: v1 (Draft). The Gall's-law remake of anime-atelier, a character atelier that is a product on
-  the Commons core. The three seeds (the Nixie editor, the nix shell, the Companion); minimum presence as
-  the v0 bar (PRD §2.5, §6); the one new editor ↔ Companion protocol; and a burn-down whose first working
-  slice is co-presence, with Slice 1 (the netphysd `avatar`/`tracked_part` relay) named as new
-  datasource-commons work.
+Moved to [CHANGELOG.md](CHANGELOG.md).
