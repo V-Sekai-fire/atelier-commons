@@ -43,6 +43,11 @@ relative-link references resolve within that document.
 
 ## ACCELERATOR.md
 
+- v1 (Draft) — 2026-12-20: the accelerator device is a per-datacenter choice. `--locality-accelerator` is a
+  locality carried on a process and grouped by its `dcid`, so each datacenter declares and chooses its own
+  hardware and the role is recruited only where a device is named; because a job's bytes do not depend on
+  where it ran, datacenters of unlike hardware produce identical results and share the `result/` memo, so the
+  choice moves only where work runs, never what it computes (§"The role and the keyspace").
 - v1 (Draft) — 2026-12-19: initial draft. Only RISC-V runs: kernels written once in Lean MicroC compile to
   `rv64imac` ELFs with a SIMT extension; GuestRV, written once in MicroC, runs them on the CPU and, printed to
   Slang, on both GPUs; guest runs are cut into Flow jobs at their ECALLs, latency-bound jobs on the CPU and
@@ -78,6 +83,12 @@ relative-link references resolve within that document.
 
 ## ANIME-ATELIER.md
 
+- 2026-12-20 (revision 3): the editor's companion is a full FoundationDB datacenter again, reversing
+  revision 2. Only editors have a companion; a player is a plain client and the authority server has no
+  companion — it has logic that runs on the CPU or the GPU, so the "server-companion" naming is dropped. The
+  authority stays the single source of authoritative world state but is no longer the only datacenter; what an
+  editor datacenter is trusted to hold, its replication role, and whether the editor repository must carry the
+  FDB fork are the open questions this raises (§1, §3.2, §3.3, §8).
 - 2026-12-19 (revision 2): The editor's companion is no longer a FoundationDB node or a notional
   datacenter. It is the editor's dedicated local authoring service — the Humanoit Companion loopback surface
   and the cloth/hair/bake solvers — holding no world state and reaching the authority as a client. With that,

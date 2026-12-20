@@ -202,6 +202,15 @@ unchanged. The fitness is `NeverAssign` without that locality. The process shoul
 driver crash takes the whole process with it. CPU jobs on the tick's critical path run in the process that owns
 the guest, not through the role.
 
+A datacenter chooses its own device. `--locality-accelerator` is a locality like any other, carried on a process and
+grouped by its `dcid`, so the hardware a datacenter runs is the hardware its operator declares there: the role is
+recruited where the locality names a device and nowhere else. One datacenter declares `cpu` and its critical-path guests
+run the C print in process; another declares two UUIDs and batches throughput work to both cards. Because a job's bytes
+do not depend on where it ran, a result or a re-step from one datacenter is valid in every other, so datacenters of
+unlike hardware need no agreement: each runs what it has, and the `result/` memo, keyed by the inputs and the executor's
+identity and not the device, is shared across all of them. The choice moves where work runs and how fast, never what it
+computes.
+
 Jobs that cross processes go through the keyspace, under one tuple-encoded prefix set by a knob, with modules,
 kernels, ELFs, tensors and pages content-addressed and chunked at 64 KiB as `seed` chunks the guest ELF.
 
