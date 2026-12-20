@@ -194,6 +194,9 @@ jobs:
       - name: proximity_differential
         run: result-tools/bin/proximity_differential
 
+      - name: vischeck_differential
+        run: result-tools/bin/vischeck_differential
+
       - name: scene_rows_proof
         run: result-tools/bin/scene_rows_proof
 

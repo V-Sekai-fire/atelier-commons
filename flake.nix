@@ -605,6 +605,7 @@
         "merge_differential"
         "route_differential"
         "proximity_differential"
+        "vischeck_differential"
         "scene_rows_proof"
         "silent_island_proof"
         "ghost_differential"

@@ -303,6 +303,13 @@ add_executable(proximity_differential tools/proximity_differential.cpp)
 target_include_directories(proximity_differential PRIVATE ${CMAKE_SOURCE_DIR})
 set_target_properties(proximity_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- vischeck_differential: the halo-0 vis-check (NetphysVisCheck.h) ---------------------------------
+# Named cases plus seeded vectors whose seen-sets hash to one constant, and the no-hysteresis / per-layer
+# controls that must diverge (PRD.md section 6). Header-only.
+add_executable(vischeck_differential tools/vischeck_differential.cpp)
+target_include_directories(vischeck_differential PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(vischeck_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- scene_rows_proof: an island's scene_place rows read back (NetphysScene.h) ------------------------
 add_executable(scene_rows_proof tools/scene_rows_proof.cpp)
 target_include_directories(scene_rows_proof PRIVATE ${CMAKE_SOURCE_DIR})
