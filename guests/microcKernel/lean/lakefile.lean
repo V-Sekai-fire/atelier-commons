@@ -14,8 +14,15 @@ lean_lib «MicroCKernel» where
 
 lean_lib «GuestRV» where
 
+lean_lib «TickLanes» where
+
+lean_lib «VisCheck» where
+
 lean_exe «microc_kernel_emit» where
   root := `Emit
+
+lean_exe «tick_lanes_emit» where
+  root := `TickLanesEmit
 
 lean_exe «guestrv_emit» where
   root := `GuestRVEmit

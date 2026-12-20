@@ -1,0 +1,187 @@
+cff-version: 1.2.0
+message: "If you use this model, please cite it and the works it builds on (references below)."
+title: "Tidepool AOI tick: an O(Δ)-per-actor kinetic model on a Morton linear BVH, in Trust-Lean MicroC"
+abstract: >-
+  A lean-microc model (guests/microcKernel/lean/TickLanes.lean) of the Tidepool server tick's
+  area-of-interest cost. It expresses the awareness pairs as fixed-radius near neighbors over a Z-order
+  linear BVH, proves the per-node partition complete (decide1_kept) and order-independent (raceCheck),
+  and shows the per-tick order of growth minimizes to O(delta) per actor via kinetic-data-structure
+  certificates. A soundness/order-of-growth result; it measures no wall time, speedup, or capacity.
+type: software
+authors:
+  - family-names: Lee
+    given-names: "K. S. Ernest (iFire)"
+    email: fire@users.noreply.github.com
+repository-code: "https://github.com/V-Sekai-fire/atelier-commons"
+keywords:
+  - area-of-interest management
+  - fixed-radius near neighbors
+  - linear bounding volume hierarchy
+  - Morton order
+  - kinetic data structures
+  - Lean 4
+license: Apache-2.0
+references:
+  - type: software
+    title: "contract-spatial-oracle: Lean 4 proofs for the fabric's Morton code and predictive BVH"
+    authors:
+      - name: "V-Sekai-fire"
+    repository-code: "https://github.com/V-Sekai-fire/contract-spatial-oracle"
+    year: 2026
+    notes: >-
+      The proved spatial core this model builds on (world.cpp's morton_tree.hpp ports its pbvh query):
+      MortonCell (prefix-cell nesting: same_prefix_same_span, different_cells_disjoint), MortonBroadphase
+      (O(N+k) overlapping-pair broadphase, morton_prune_sound, and partitionByZone into 2^zoneBits zones),
+      TemporalCoherence (incremental tickBroadphase, pairsUnchanged, tick work <= full work), and LowerBound
+      (the Omega(N+k) output+input argument). TickLanes.lean is the 2D area-of-interest specialization.
+  - type: conference-paper
+    title: "A Universal Modular ACTOR Formalism for Artificial Intelligence"
+    authors:
+      - family-names: Hewitt
+        given-names: Carl
+      - family-names: Bishop
+        given-names: Peter
+      - family-names: Steiger
+        given-names: Richard
+    collection-title: "Proceedings of the 3rd International Joint Conference on Artificial Intelligence (IJCAI)"
+    year: 1973
+    notes: "Actor model; the unit of concurrency (a FoundationDB Flow coroutine is an actor)."
+  - type: conference-paper
+    title: "A spatial model of interaction in large virtual environments"
+    authors:
+      - family-names: Benford
+        given-names: Steve
+      - family-names: "Fahl\u00e9n"
+        given-names: Lennart
+    collection-title: "Proceedings of the Third European Conference on Computer-Supported Cooperative Work (ECSCW '93)"
+    year: 1993
+    notes: "Aura/nimbus/focus; the awareness pair (the project's connection pair)."
+  - type: conference-paper
+    title: "Comparing interest management algorithms for massively multiplayer games"
+    authors:
+      - family-names: Boulanger
+        given-names: "Jean-Sébastien"
+      - family-names: Kienzle
+        given-names: "J\u00f6rg"
+      - family-names: Verbrugge
+        given-names: Clark
+    collection-title: "Proceedings of 5th ACM SIGCOMM Workshop on Network and System Support for Games (NetGames '06)"
+    year: 2006
+    notes: "Interest-management survey; spatial publish-subscribe, region- vs aura-based."
+  - type: article
+    title: "The complexity of finding fixed-radius near neighbors"
+    authors:
+      - family-names: Bentley
+        given-names: "Jon L."
+      - family-names: Stanat
+        given-names: "Donald F."
+      - family-names: Williams
+        given-names: "E. Hollins"
+    journal: "Information Processing Letters"
+    volume: 6
+    issue: 6
+    year: 1977
+    start: 209
+    end: 212
+    notes: "Fixed-radius near neighbors in O(k n) by a sorted cell grid; the pair cost."
+  - type: report
+    title: "Particle Simulation using CUDA"
+    authors:
+      - family-names: Green
+        given-names: Simon
+    institution:
+      name: NVIDIA Corporation
+    year: 2010
+    notes: "GPU fixed-radius neighbor search on a Z-order (Morton) cell grid."
+  - type: conference-paper
+    title: "Fast Fixed-Radius Nearest Neighbors: Interactive Million-Particle Fluids"
+    authors:
+      - family-names: Hoetzlein
+        given-names: Rama
+    collection-title: "GPU Technology Conference (GTC)"
+    year: 2014
+    notes: "Counting-sort GPU FRNN; improves the grid-sort constant."
+  - type: report
+    title: "A Computer Oriented Geodetic Data Base and a New Technique in File Sequencing"
+    authors:
+      - family-names: Morton
+        given-names: "G. M."
+    institution:
+      name: IBM Ltd.
+    year: 1966
+    notes: "The Z-order (Morton) curve."
+  - type: article
+    title: "An effective way to represent quadtrees"
+    authors:
+      - family-names: Gargantini
+        given-names: Irene
+    journal: "Communications of the ACM"
+    volume: 25
+    issue: 12
+    year: 1982
+    start: 905
+    end: 910
+    notes: "The linear quadtree over the Morton sequence."
+  - type: article
+    title: "Fast BVH Construction on GPUs"
+    authors:
+      - family-names: Lauterbach
+        given-names: Christian
+      - family-names: Garland
+        given-names: Michael
+      - family-names: Sengupta
+        given-names: Shubhabrata
+      - family-names: Luebke
+        given-names: David
+      - family-names: Manocha
+        given-names: Dinesh
+    journal: "Computer Graphics Forum (Proceedings of Eurographics 2009)"
+    volume: 28
+    issue: 2
+    year: 2009
+    start: 375
+    end: 384
+    notes: "Linear BVH (LBVH): Morton-curve ordering reduces the hierarchy to a sort."
+  - type: conference-paper
+    title: "Maximizing Parallelism in the Construction of BVHs, Octrees, and k-d Trees"
+    authors:
+      - family-names: Karras
+        given-names: Tero
+    collection-title: "Proceedings of High-Performance Graphics (HPG '12)"
+    year: 2012
+    notes: "Each internal node is a contiguous interval of Morton codes; the nested-tile-halo invariant."
+  - type: conference-paper
+    title: "Fast and Simple Agglomerative LBVH Construction"
+    authors:
+      - family-names: Apetrei
+        given-names: Ciprian
+    collection-title: "Computer Graphics and Visual Computing (CGVC)"
+    year: 2014
+    notes: "Single bottom-up pass LBVH build."
+  - type: article
+    title: "Data Structures for Mobile Data"
+    authors:
+      - family-names: Basch
+        given-names: Julien
+      - family-names: Guibas
+        given-names: "Leonidas J."
+      - family-names: Hershberger
+        given-names: John
+    journal: "Journal of Algorithms"
+    volume: 31
+    issue: 1
+    year: 1999
+    start: 1
+    end: 28
+    notes: "Kinetic data structures: certificates and events; the O(delta) output-sensitive minimum."
+  - type: book
+    title: "Networked Virtual Environments: Design and Implementation"
+    authors:
+      - family-names: Singhal
+        given-names: Sandeep
+      - family-names: Zyda
+        given-names: Michael
+    publisher:
+      name: "ACM Press / Addison-Wesley"
+    year: 1999
+    notes: "Dead reckoning; per-tick update suppression."
