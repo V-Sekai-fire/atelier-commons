@@ -4,24 +4,32 @@
 
 ## 1. Overview
 
-Anime Atelier is a browser-first character atelier: you shape, dress, and animate a 3D character in a
-tab, then bring it into the one shared world. It is the Humanoit editor's workflow, remade by Gall's law
-as a product on the V-Sekai Commons core.
+Anime Atelier is a four-part system for authoring 3D characters and living in one shared world with them:
+a browser editor; a player companion — a FoundationDB node on the player's own machine, a notional
+separate datacenter — that does the authoring compute; the FoundationDB server that is the world's
+authority and a second datacenter, carrying a GPU-specialized compute role; and a Godot OpenXR app for the
+headset. It is the Humanoit editor's workflow, remade by Gall's law as a product on the V-Sekai Commons
+core.
+
+Everything but the browser editor and the Godot app is FoundationDB. The player companion and the server
+are two **notional datacenters of one FoundationDB fork** — the same code, deployed and configured as
+distinct datacenters — so the player's machine and the authority are the same kind of thing, a datacenter,
+set apart only by where they run and which roles they carry.
 
 Gall's law is the reason for the remake. A complex system that works is invariably found to have evolved
 from a simple system that worked; a complex system designed from scratch never works. The inherited
 Humanoit fork is a large editor built outward from the tool. Anime Atelier starts instead from the
-simplest thing that works in the Commons — two people see each other in one world — and grows the editor
-on top of that, slice by slice.
+simplest thing that works in the Commons — two people moving and seeing each other in one world — and
+grows the editor on top of that, slice by slice.
 
-Everything here is FOSS, as all of V-Sekai's code is. The repository, `anime-atelier-commons`, is MIT and
-public, forkable like the Commons fork it runs on. "Closed," in the Commons design, never means
-closed-source: it names the *closed, complete set of primitives* the core fixes so the gate can referee a
-change ([CORE.md](CORE.md)). Anime Atelier composes from that set and adds no new core primitive. That is
-the only sense in which it stays inside the core, and it is no limit on who can fork it.
+Everything here is FOSS, as all of V-Sekai's code is. It ships as private V-Sekai-fire repositories during
+development (§7), so the game follows an update-release cadence ([PRD.md](PRD.md) §8), but private is the
+release schedule, not a license — the code stays FOSS (MIT). "Closed," in the Commons design, is a third
+thing again: it names only the *closed, complete set of primitives* the core fixes so the gate can referee
+a change ([CORE.md](CORE.md)). Anime Atelier composes from that set and adds no new core primitive.
 
 Anime Atelier is a product layer, like the build-and-share world the PRD describes ([PRD.md](PRD.md)). It
-authors `avatar` content — VRM characters — and the one new verb it leans on is the player's own presence.
+authors `avatar` content — VRM characters — and the first thing it stands up is the player's own presence.
 The reference headset is the Valve Steam Frame, and presence comes first ([PRD.md](PRD.md) §2.5).
 
 ## 2. What it uses from the Commons
@@ -36,88 +44,120 @@ Anime Atelier adds no subsystem. It draws on what the core already fixes:
 - **The vis-check.** Who sees whom is halo 0: everyone within 50 m at full rate, nobody past 52 m
   (2 m hysteresis), under-layer peers by world-space distance ([CORE.md](CORE.md#what-every-player-sees),
   [PRD.md](PRD.md) §5).
-- **The netphysd authority.** One process steps each island and relays presence on its existing tick
-  (`fdbserver/netphys/`). The client draws; the authority decides.
+- **The tick and the authority.** The world steps on the authoritative island tick ([LOCKSTEP.md](LOCKSTEP.md));
+  netphysd holds each island under a lease and relays presence on its existing tick (`fdbserver/netphys/`).
+  The clients draw; the authority decides.
 - **The content face.** A character is an `avatar` artifact — a VRM, OCI/ORAS over casync chunks
   (SHA-512/256), fetched over HTTP/3 ([PROTOCOL.md](PROTOCOL.md#the-content-artifact-format)). Saving a
   character is publishing that artifact; there is no separate export.
 
 The authority wire (the entity packet), the guest ABI, and the content face are fixed in the Commons
 contract. Anime Atelier changes none of them. It adds one wire of its own, and only one: the local
-contract between the browser and its Companion (§5).
+contract between the browser editor and the player companion (§5).
 
-## 3. The three seeds
+## 3. The four parts
 
-The remake starts from three small things that already work, not from a blank repository.
+The system is four parts across three repositories (§7). The player companion and the FoundationDB server
+are two notional datacenters of **one** FoundationDB fork, so they share a repository; the nixiefx editor
+and the Godot app are the other two.
 
-### 3.1 The Nixie editor
+### 3.1 The nixiefx editor (part 1)
 
-The front end is a Three.js editor built on the Nixie widget set that already lives in the Humanoit tree
-(`src/app/nixie/`: brand, color, navigation, panels, picker, project-bar). It is reused, not reinvented.
-The pattern is NixieFX's (nixiefx.com): zero-install, no account, a Chromium File System Access API app
-whose projects stay in a folder on the player's own computer, with LLM skills shipped for coding agents.
-The editor renders the character and, later, the build UI; it never decides world state.
+The front end is a browser Three.js editor built on the Nixie widget set that already lives in the
+Humanoit tree (`src/app/nixie/`: brand, color, navigation, panels, picker, project-bar). It is reused, not
+reinvented. The pattern is nixiefx's (nixiefx.com): zero-install, no account, a Chromium File System
+Access API app whose projects stay in a folder on the author's own computer, with LLM skills shipped for
+coding agents. It authors VRM `avatar` content, talking to the local player companion (§5). It authors; it
+never decides world state.
 
-### 3.2 The nix shell
+### 3.2 The player companion (part 2)
 
-The reproducible nix devShell is the build and run gate. It is also the reason the project can travel: the
-`/mnt/fire` drive detaches and resumes on another computer, so nothing the work needs may live only in
-`/home`, `~/.cache`, or a per-user Companion home. The inherited Companion keeps its files in `~/Humanoit`;
-Anime Atelier replaces that with on-drive state under the devShell. This is the real point of "nix shell" —
-a desk another person can stand up from the drive alone.
+The player companion is a FoundationDB node on the player's own machine — a **notional separate
+datacenter** of the Commons, not a bespoke local server. It does the authoring compute: the cloth, hair,
+and bake solvers the browser cannot run, as FoundationDB work in the player's datacenter. It carries the
+Humanoit Companion as its local surface — a loopback HTTP server with an exact-path allowlist and a
+pairing step (§5) — and keeps its state on the drive. It is the player's own edge into the Commons, and it
+is for authoring; the server-side GPU compute is a role in the server datacenter (§3.3), not here.
 
-### 3.3 The Companion
+How a player's machine federates with the authority — one multi-region cluster versus per-player clusters
+linked by replication, and the trust boundary for an untrusted client datacenter — is an open design
+question (§8).
 
-The Companion is the small native helper the browser talks to, carried from Humanoit's design
-(`companion/server.mjs`): a local HTTP server with an exact-path allowlist and a pairing step, holding all
-state on the drive. In the remake it also holds the client's **WebTransport presence leaf**. A browser
-cannot present the mutual-TLS client leaf the edge's handshake needs, so the Companion stands in, exactly
-as `fdbserver/netphys/netphys_wtclient.cpp` does, and speaks the same `fz_quic` WebTransport and
-EntityPacket wire a native client would. The browser reaches the world through its Companion.
+### 3.3 The FoundationDB server (part 3)
 
-## 4. Minimum presence (the v0 bar)
+The Commons authority and the main datacenter: `datasource-commons` / netphysd — one persistent,
+single-shard world, islands under leases, and the entity-packet relay in halo 0 (`fdbserver/netphys/`). It
+runs the game loop: a tick integrates each player's MOVE, steps each island's guest, and commits changed
+owned state under the island's lease. Both the editor's player companion and the Godot app reach it.
 
-The first working system is co-presence: two players, in one world, who see each other. Nothing else — no
-face sculpt, no cloth, no build — is in v0. The bar is PRD §2.5 and the presence gate of PRD §6.
+It also carries the **server-companion**: a server role specialized for GPU compute, the GPU path of
+[ACCELERATOR.md](ACCELERATOR.md). A guest run is cut at its ECALLs into Flow jobs; latency-bound work stays
+on the CPU and throughput-bound work goes to the GPUs, and because RISC-V integer arithmetic and a
+race-free kernel mean the same thing in any lane order, a job's bytes do not depend on where it ran. The
+server-companion is a role in this datacenter, not a separate app and not an edge the clients talk to.
 
-- **What it is.** Each player is an `avatar` with `tracked_part` head, hands, and hips, relayed in halo 0
-  at full rate. A nameplate sends once, when the player comes into view. There is no commit per tick: the
-  authority relays tracked parts on its existing tick, and only an avatar's resting place commits, through
-  FoundationDB's own roles, at the silent-island rate. Movement is authority-decided — the client sends a
-  direction, the authority clamps it to the world and to `V_MAX` ([PROTOCOL.md](PROTOCOL.md), `V_MAX` =
-  500000 µm/tick).
-- **How it is judged.** By frontier learning, not by a demo. A level is a situation family with eight
-  seeds, success written before the run. The relay's levels: both peers inside 50 m; walking in across
-  50 m; walking out past 52 m; oscillating in the hysteresis band; crossing a Morton tile edge; a peer on
-  another layer; a crowd in one halo; and a teleport jump. Each level runs its planted defects — no
-  hysteresis, per-layer distance, parts that never expire, a spoofed player id accepted, no speed limit —
-  and counts only once every defect is found on 8 of 8 seeds.
-- **The order of the levels.** The relay in simulation, then the relay on a real network with loss and
-  reordering, then the Steam Frame client. A person in a headset is the last check, its own lane, never
-  averaged into a rate. Bots carry the gate before any headset does, because a bot is a player under the
-  vis-check: it sends tracked parts and reads its peers the same way.
+The player companion (§3.2) and this server are the same FoundationDB fork, deployed as two notional
+datacenters; what differs is where each runs and which roles it carries.
 
-## 5. The editor ↔ Companion protocol (the only new wire)
+### 3.4 The Godot OpenXR app for the Steam Frame (part 4)
 
-The Commons wire is fixed, so Anime Atelier adds exactly one protocol of its own: the local loopback
-contract between the browser and the Companion. It is a small set of exact paths, served on loopback with
-an exact-origin check and private-network CORS.
+The in-world runtime client. The Steam Frame is a slow XR device (aarch64, OpenXR, the Mobile renderer;
+[PRD.md](PRD.md) §7), so the client is deliberately thin: it renders the world and tracks head, hands, and
+hips, and offloads compute to the datacenters. The same Godot codebase runs desktop OpenXR. It reaches
+FoundationDB Commons directly over native WebTransport. The work already lives on the drive at
+`5-repository/godot-4-8-stable` and `5-repository/hidama-cube-sandbox` (the toon shader, the XR rig, and
+the WebGL2 export).
 
-| Path group        | Purpose                                                               |
-| ----------------- | --------------------------------------------------------------------- |
-| pairing           | Approve a browser origin and open a session; the drive-local trust.   |
-| status            | What the Companion offers right now (presence leaf up, tools present). |
-| session           | Open and close a working session against on-drive state.              |
-| content           | Import and export a VRM `avatar` artifact to and from the content face. |
-| presence          | Start and stop the WebTransport presence leaf to a named authority.   |
+### A note on the nix shell
+
+The reproducible nix devShell is the build and run gate, and the on-drive home that replaces Humanoit's
+`~/Humanoit`, so the drive can detach and resume on another computer with nothing the work needs left in
+`/home`. It underlies all four parts; it is not itself a runtime part.
+
+## 4. Minimum presence + the game loop (the v0 bar)
+
+The first working system is two things at once, the thinnest thread that still touches all four parts.
+
+- **The game loop.** The authoritative island tick runs over WebTransport. A player sends a MOVE
+  **direction**, never a position; the authority integrates it under the tick and clamps it to `V_MAX`
+  (= 500000 µm/tick, [PROTOCOL.md](PROTOCOL.md)); each island steps and commits under its lease, and the
+  next island ticks ([LOCKSTEP.md](LOCKSTEP.md)). This is the islands-over-WebTransport loop, not the
+  WebSocket bridge.
+- **Presence rides the loop.** Each player is an `avatar` with `tracked_part` head, hands, and hips relayed
+  in halo 0 at full rate. A nameplate sends once, on entry. There is no commit per tick; only an avatar's
+  resting place commits, through FoundationDB's own roles, at the silent-island rate ([PRD.md](PRD.md) §2.5).
+- **The four-part thread.** A character is authored in the nixiefx editor and baked by the player companion
+  → published as an `avatar` artifact on the FoundationDB content face → two people, both moving under
+  MOVE, see each other in halo 0, rendered by the Godot OpenXR app, while the server-companion runs the
+  server-side GPU compute. That is v0.
+
+The full presence gate ([PRD.md](PRD.md) §6) — eight seeds a level, planted defects that must be found, the
+Frame with a person in it as the last lane — is what v0 grows into. v0 is the thread, not the gate.
+
+## 5. The editor ↔ player-companion protocol (the only new local wire)
+
+The Commons wire (the entity packet, the ECALL ABI, the content face) is fixed, and the clients speak it
+unchanged. Anime Atelier adds exactly one wire of its own: the local loopback contract between the nixiefx
+editor and the player companion. A browser cannot speak FoundationDB, so the player companion presents a
+small local surface on loopback — an exact-origin check and private-network CORS — in front of its
+datacenter.
+
+| Path group | Purpose                                                                  |
+| ---------- | ------------------------------------------------------------------------ |
+| pairing    | Approve a browser origin and open a session; the drive-local trust.      |
+| status     | What the player companion offers right now (tools and solvers present).  |
+| session    | Open and close a working session against on-drive state.                 |
+| content    | Import and export a VRM `avatar` artifact to and from the content face.  |
+| jobs       | Hand the player companion a bake or solve job (cloth, hair, bake).       |
 
 The exact-path allowlist is a **security boundary**, as the inherited server puts it — "Exact paths only.
 Never expose a new local middleware or file API by accident." It is not a closed-primitive-set design
-contract; the "closed, complete set" framing belongs to the Commons core, where the gate depends on it,
-not here. A fork may add a path. What the allowlist guarantees is that the Companion never grows a local
-file or network surface by accident.
+contract; the "closed, complete set" framing belongs to the Commons core, where the gate depends on it, not
+here. A fork may add a path. What the allowlist guarantees is that the player companion never grows a local
+file or network surface by accident. The Godot app needs no such surface: it reaches the world over the
+fixed Commons WebTransport wire.
 
-## 6. Burn-down (Gall's-law order)
+## 6. Burn-down (Gall's-law order, thinnest four-part thread first)
 
 Each slice names its gate and a planted control that must fail in the same run. A slice is done when it
 passes the gate, not when it compiles.
@@ -133,53 +173,84 @@ passes the gate, not when it compiles.
   commit per tick, resting place at the silent-island rate. Gate: the vis-check differential matches the
   reference oracle (50 m enter, 52 m leave, under-layer peers included) and the workload is BUGGIFY-green
   (two same-seed runs print a bit-identical `Unseed`, fork-free, no `SevError`); a planted miss is caught.
-- [ ] **Slice 2 — a presence bot sees its peer.** A headless two-session bot over the Companion's
-  WebTransport leaf proves the §2.5 relay across the eight levels: 8 of 8 seeds per level, every planted
-  defect found. The control is a level run with a defect left in — it must not pass.
-- [ ] **Slice 3 — the browser draws it.** The Nixie and Three.js client draws two moving avatars and a
-  once-only nameplate from the authority, through the Companion. Gate: the CUA play-through connects, sees
-  the peer move, and reads the nameplate once. The control is the relay stopped — the client must show the
-  lost-connection state, not a frozen ghost standing in the world.
-- [ ] **Slice 4 and after (post-v0).** Load a player's VRM so each body is a real character, not a
-  placeholder. Then grow the Humanoit editor — face, hair, cloth — as producers of `avatar` content that
-  commit through SCULPT and save and share as OCI/casync artifacts. The editor features are use cases on
-  the running presence slice, not the foundation under it.
+- [ ] **Slice 2 — the Godot app draws presence in the live loop.** The Godot OpenXR app (desktop OpenXR
+  first) joins the authoritative island tick over WebTransport: it sends MOVE, the authority integrates
+  under the tick and clamps to `V_MAX`, and the app draws two avatars moving in halo 0, a headless bot as
+  the peer. Gate: the play-through walks, sees the peer move, and reads the nameplate once. Controls: the
+  relay stopped — the app shows the lost-connection state, not a frozen ghost; and a client-sent position
+  (a teleport) — the authority refuses it.
+- [ ] **Slice 3 — close the four-part thread.** The player companion bakes a character authored in the
+  nixiefx editor → the `avatar` VRM lands on the content face → the Godot app loads it as the presence
+  body. All four parts in one thread (the server-companion GPU role may run on the CPU here). This is the
+  v0 bar met.
+- [ ] **Slice 4 and after (post-v0).** Stand up the server-companion as a GPU server role (the
+  ACCELERATOR.md GPU path); settle the player-companion datacenter's federation with the authority (§8);
+  then the physical Steam Frame; then the full presence gate ([PRD.md](PRD.md) §6); then grow the Humanoit
+  editor — face, hair, cloth — as producers of `avatar` content that commit through SCULPT and save and
+  share as OCI/casync artifacts. The editor features are use cases on the running presence slice, not the
+  foundation under it.
 
-## 7. The repository
+## 7. The repositories (private overlays, FOSS)
 
-`anime-atelier-commons` is a new public V-Sekai-fire repository, MIT, separate from the inherited
-`anime-atelier` fork and its parked work. Its shape:
+Four parts, three repositories, because the player companion and the server are two notional datacenters of
+one FoundationDB fork. Each repository is a *pinned-upstream overlay* — a nix flake that fetches a pinned
+upstream base and carries only additive deltas, the way `datasource-commons` already overlays Apple
+FoundationDB. The three private repositories:
 
-- A nix flake devShell: the build and run gate, and the on-drive home that replaces `~/Humanoit`.
-- `companion/` — the local helper and the WebTransport presence leaf.
-- `src/` — the Nixie widget seed and the Three.js client.
-- `skills/` — the LLM skills for coding agents, in the NixieFX pattern.
+| Repository              | Parts it carries                                             | Pinned upstream it overlays                             |
+| ----------------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
+| `anime-atelier-editor`  | part 1 — the nixiefx editor                                  | the Humanoit / nixiefx editor and the Nixie widgets     |
+| `anime-atelier-commons` | parts 2 and 3 — the player-companion datacenter (authoring compute + the editor's local surface) and the server datacenter (authority + server-companion GPU role) | a **private fork** of `datasource-commons` (which overlays Apple FDB 8.0) |
+| `anime-atelier-xr`      | part 4 — the Godot OpenXR app                                | a pinned `godot-4-8-stable` and `hidama-cube-sandbox`   |
 
-Every component carried in clears a license audit before it enters the tree. The standing ruling is no
-license-damages exposure across any component. Three.js, three-mesh-bvh, the Nixie widgets, and the VRM
-loader are expected MIT-compatible; anything that does not clear is not carried. State lives on the drive,
-never only in `/home`.
+`anime-atelier-commons` is a private fork of the public `datasource-commons`; GitHub would name the fork
+after its upstream, so it is renamed to read as the game's repository, not another copy of the public fork.
+
+All three are **MIT (FOSS)** and **private during development**. Private is the game-publishing cadence
+([PRD.md](PRD.md) §8: serialized update-release drops), not a license or an openness claim — the code
+stays FOSS, and "closed" still names only the Commons primitive set. The FoundationDB repository is a
+private *fork* of the public `datasource-commons`, not a privacy change to it, so the public Apache-2.0
+upstream and its conventions are left intact. Every component carried into a repository clears a license
+audit first (no license-damages exposure across any component), and all state lives on the drive, never
+only in `/home`.
 
 ## 8. Honest scope and constraints
 
-- The drive travels. Nothing the work needs lives only off `/mnt/fire`, and the Companion keeps no
+- The drive travels. Nothing the work needs lives only off `/mnt/fire`, and the player companion keeps no
   `~/Humanoit` home.
-- Presence in netphysd is new work (Slice 1), not something the tree already does. The contract defines
-  the `avatar` and `tracked_part` classes; the netphysd relay does not yet carry them.
+- The player companion as a notional FoundationDB datacenter is a design intent, not a built thing. How a
+  player's machine joins the Commons — one multi-region cluster versus per-player clusters linked by
+  replication — and the trust boundary for an untrusted client datacenter are open design questions.
+- Presence in netphysd is new work (Slice 1), not something the tree already does. The contract defines the
+  `avatar` and `tracked_part` classes; the netphysd relay does not yet carry them.
+- The server-companion GPU role is new. ACCELERATOR.md's GPU printer is the only part of that path built so
+  far; the role in the server datacenter is not stood up.
 - The island → client WebTransport loop is unproven until Slice 0 runs the feed gate through.
 - The transport is WebTransport only. The WebSocket bridge (`layers/vsekaiCommons/game/web/ws_bridge.cpp`
   and the tidepool `app.js`) is ruled out as the base, so it is not the client this builds on.
+- The FoundationDB repository is a private fork of the public `datasource-commons`. Forking keeps the
+  public upstream and its conventions; it does not retract what is already public.
 - Commits follow the root and fork `AGENTS.md`: author and committer
   `K. S. Ernest (iFire) Lee <fire@users.noreply.github.com>`, sentence-case imperative subjects, no
-  prefixes, no AI attribution; pushed straight to `main`.
+  prefixes, no AI attribution.
 - This doc is a draft. Reconcile it against [design-doc-template.md](../../../design/design-doc-template.md)
   once the design settles, mapping these sections onto the template's Objective, Requirements, Detailed
   Design, and Testing sections.
 
 ## Changelog
 
-- 2026-12-19: v1 (Draft). The Gall's-law remake of anime-atelier as `anime-atelier-commons`, a character
-  atelier that is a product on the Commons core. The three seeds (the Nixie editor, the nix shell, the
-  Companion); minimum presence as the v0 bar (PRD §2.5, §6); the one new editor ↔ Companion protocol; and
-  a burn-down whose first working slice is co-presence, with Slice 1 (the netphysd `avatar`/`tracked_part`
-  relay) named as new datasource-commons work.
+- 2026-12-19 (revision): Re-spined on the four-part architecture — the nixiefx editor; the player
+  companion, a FoundationDB node on the player's machine as a notional separate datacenter that does the
+  authoring compute; the FoundationDB server, the authority and a second datacenter carrying the
+  server-companion GPU role; and the Godot OpenXR app for the Steam Frame. The player companion and the
+  server are two notional datacenters of **one** FoundationDB fork, so the four parts live in **three**
+  private, FOSS, pinned-upstream overlay repositories on V-Sekai-fire (a publishing cadence, not a license
+  change), the FoundationDB one a private fork of `datasource-commons`. The editor authors and the Godot
+  app runs, both reaching FoundationDB directly. v0 is **presence + the game loop** (the
+  islands-over-WebTransport authoritative tick) as the thinnest four-part thread. Supersedes the initial
+  draft below.
+- 2026-12-19: v1 (Draft). The Gall's-law remake of anime-atelier, a character atelier that is a product on
+  the Commons core. The three seeds (the Nixie editor, the nix shell, the Companion); minimum presence as
+  the v0 bar (PRD §2.5, §6); the one new editor ↔ Companion protocol; and a burn-down whose first working
+  slice is co-presence, with Slice 1 (the netphysd `avatar`/`tracked_part` relay) named as new
+  datasource-commons work.
