@@ -60,16 +60,25 @@ kernels, re-proving the invariant it directly uses and adding the per-pair AOI f
   zones are independent, and the within-zone keep-list compaction is a prefix-sum scan, O(run/k + log k), not a
   flat map).
 
-## The result
+## The result, in actor one-way-comms
 
-> Per zone/actor the broadphase is **O((N + k) / zones)**, and with temporal coherence (dead reckoning,
-> Singhal & Zyda 1999; and the proved incremental tick) the per-tick work is output-sensitive: **O(Δ) per actor**,
-> Δ = awareness enter/leave events in the zone this tick — order-optimal by the Ω(N + k) lower bound.
+The cost unit is one **actor one-way message** — a single asynchronous send between actors (Hewitt, Bishop &
+Steiger 1973), realized on the wire as one fixed 100-byte entity packet (CORE.md, PROTOCOL.md). An actor is a
+FoundationDB **Flow coroutine** (the project's "flow coroutine"), not a thread or process (a tidepool process is
+one thread, `tickpool/tick_pool.hpp`, and port-pinning forbids sharing a session); its within-tick compute is a
+data-parallel dispatch (Zve64x vector lanes, or a GPU subgroup), the two targets `MicroCKernel` emits from one
+source. Measured in those messages, an actor owning one zone sends, per tick:
 
-The unit is an **actor** (Hewitt, Bishop & Steiger 1973) — a FoundationDB **Flow coroutine** (the project's "flow
-coroutine") — not a thread or process: a tidepool process is one thread (`tickpool/tick_pool.hpp`) and
-port-pinning forbids sharing a session. Each zone's pairs are a within-thread data-parallel dispatch (Zve64x
-vector lanes, or a GPU subgroup), the two targets `MicroCKernel` emits from one source.
+> **comms(actor) = Θ(Δ)** one-way messages — one per awareness enter/leave event in the actor's zone — a quiet
+> (dead-reckoned, newest-tick-wins) awareness pair costing **zero** messages.
+
+It is order-optimal: at least Ω(Δ) messages must leave (each event must be told to someone), and the kinetic spec
+sends at most that many. Before any pair is certified (a cold start) it degrades to **Θ(k_zone)** — one message
+per visible peer, so Σ over zones = Θ(k) awareness pairs — which is `contract-spatial-oracle`'s broadphase
+*output*, and whose lower bound Ω(k) ("each pair must be reported", `LowerBound.lean`) is exactly the statement
+that each one-way message is unavoidable. So the challenge's "gigabytes/s of view-frames through FDB" is bounded
+by Σ Δ — the awareness changes — not by Σ k, the whole interest set; the vis-check's output delta
+(`VisCheck.halo0` across ticks) is that message count.
 
 ## What is established, and what is not
 
