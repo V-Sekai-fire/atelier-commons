@@ -138,6 +138,12 @@ is Mozilla-based, tabs for indentation, 120-column limit. Fork deltas:
 - Push over an OpenBao-minted GitHub App token — never paste the token; redact `://[^@]*@` from any
   logged URL. Recipe (cert path is per-desk): cert-login to the local Bao, read
   `github/token org_name=V-Sekai-fire`, then push over https embedding the token as `x-access-token`.
+- Exception, Bao unavailable: mint the installation token straight from the GitHub App private key instead.
+  The key is `v-sekai-fire.<date>.private-key.pem`, kept on the operator's desk and never committed to the
+  repo. Sign a short-lived RS256 JWT (`iss` = the App's ID, ~10 min expiry) with `openssl`,
+  `GET /app/installations` to find the V-Sekai-fire installation id, then
+  `POST /app/installations/<id>/access_tokens` for a `ghs_` token, and push over https with it as
+  `x-access-token`. Same hygiene: never paste the key or the token, and redact `://[^@]*@` from any logged URL.
 
 ## Related repos
 
