@@ -256,6 +256,41 @@ inline std::string encodeEntityValue(const Packet& packet) {
 	return tuple.pack().toString();
 }
 
+// Extract only the planar position (micrometres) from an ent-row value, without unpacking the whole packet.
+// position[0] and position[1] are the tuple's first two fields (see encodeEntityValue), and a world coordinate
+// is never negative, so only the integer zero code (0x14) and the positive-int codes (0x15..0x1C, a 1..8-byte
+// big-endian magnitude) can appear there. Any other shape returns false so the caller falls back to the full
+// decode rather than mis-reading. The relay read needs only position, so this spares it a Tuple::unpack
+// allocation per peer per tick -- the undivided per-process cost that dominates at scale.
+inline bool decodePositionXY(StringRef value, int64_t& x, int64_t& y) {
+	const uint8_t* cursor = value.begin();
+	const uint8_t* end = value.end();
+	int64_t* out[2] = { &x, &y };
+	for (int axis = 0; axis < 2; ++axis) {
+		if (cursor >= end) {
+			return false;
+		}
+		const uint8_t code = *cursor++;
+		if (code == 0x14) { // the tuple integer zero code
+			*out[axis] = 0;
+			continue;
+		}
+		if (code <= 0x14 || code > 0x1C) {
+			return false; // a negative value or a >8-byte magnitude: not a non-negative position
+		}
+		const unsigned width = (unsigned)(code - 0x14);
+		if (cursor + width > end) {
+			return false; // truncated
+		}
+		uint64_t magnitude = 0;
+		for (unsigned index = 0; index < width; ++index) {
+			magnitude = (magnitude << 8) | *cursor++;
+		}
+		*out[axis] = (int64_t)magnitude;
+	}
+	return true;
+}
+
 // gid comes from the key; payload stays zero (it is not stored on the ent row).
 inline Packet decodeEntityValue(StringRef value, uint32_t gid) {
 	Tuple tuple = Tuple::unpack(value);

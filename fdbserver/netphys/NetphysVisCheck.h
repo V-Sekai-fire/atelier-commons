@@ -20,7 +20,7 @@ namespace vischeck {
 
 // core.json `vis`: halo 0 enters at 50 m and is kept out to 52 m. Micrometres, to match the frame.
 inline constexpr int64_t HALO0_ENTER_UM = 50000000; // 50 m
-inline constexpr int64_t HALO0_KEEP_UM = 52000000;  // 52 m (2 m hysteresis)
+inline constexpr int64_t HALO0_KEEP_UM = 52000000; // 52 m (2 m hysteresis)
 
 struct Point {
 	int64_t x, y, z; // absolute micrometres
@@ -57,7 +57,10 @@ inline bool withinUm(const Point& p_a, const Point& p_b, int64_t p_limitUm) {
 // Whether the viewer sees this peer this tick. Enter at 50 m; once seen, kept until past 52 m. The
 // `p_crossLayers` default is the core rule; passing false is the per-layer control, which hides an
 // under-layer peer the real check must still see.
-inline bool sees(const Point& p_viewer, const Peer& p_peer, uint32_t p_viewerLayer, bool p_hysteresis = true,
+inline bool sees(const Point& p_viewer,
+                 const Peer& p_peer,
+                 uint32_t p_viewerLayer,
+                 bool p_hysteresis = true,
                  bool p_crossLayers = true) {
 	if (!p_crossLayers && p_peer.layer != p_viewerLayer) {
 		return false;
@@ -70,8 +73,11 @@ inline bool sees(const Point& p_viewer, const Peer& p_peer, uint32_t p_viewerLay
 
 // The viewer's halo-0 set: every peer id it sees this tick, in the order given. The authority's AOI answer
 // must equal this, and the gate plants a miss that must be caught (CORE.md -> What CUA and the gate do).
-inline std::vector<uint32_t> halo0(const Point& p_viewer, uint32_t p_viewerLayer, const std::vector<Peer>& p_peers,
-                                   bool p_hysteresis = true, bool p_crossLayers = true) {
+inline std::vector<uint32_t> halo0(const Point& p_viewer,
+                                   uint32_t p_viewerLayer,
+                                   const std::vector<Peer>& p_peers,
+                                   bool p_hysteresis = true,
+                                   bool p_crossLayers = true) {
 	std::vector<uint32_t> seen;
 	for (const Peer& peer : p_peers) {
 		if (sees(p_viewer, peer, p_viewerLayer, p_hysteresis, p_crossLayers)) {

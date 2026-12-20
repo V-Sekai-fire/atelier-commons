@@ -47,6 +47,14 @@ target_compile_options(sim_row_test PRIVATE -O2)
 target_link_libraries(sim_row_test PRIVATE fdb::client)
 install(TARGETS sim_row_test RUNTIME DESTINATION bin)
 
+# decode_xy_test: the relay fast-path position reader (fabric::decodePositionXY) against the full decode.
+# Self-contained (no golden corpus), so it gates the reader anywhere fdb::client links.
+add_executable(decode_xy_test server/decode_xy_test.cpp)
+target_compile_features(decode_xy_test PRIVATE cxx_std_20)
+target_compile_options(decode_xy_test PRIVATE -O2)
+target_link_libraries(decode_xy_test PRIVATE fdb::client)
+install(TARGETS decode_xy_test RUNTIME DESTINATION bin)
+
 # tide_mako: the tidepool-fabric load client (single shard), for the capacity checkpoint. Writes the
 # canonical ent rows from fabric.hpp and reports client-measured commit-latency percentiles.
 add_executable(tide_mako tool/tide_mako.cpp)

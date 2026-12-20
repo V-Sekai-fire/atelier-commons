@@ -115,6 +115,18 @@ int main(int argc, char** argv) {
 		      "ent value round-trips vel/accel/rot");
 		check(back.classOwner == packet.classOwner && back.subIndex == packet.subIndex && back.hlc == packet.hlc,
 		      "ent value round-trips class_owner/sub_index/hlc");
+		// The relay reads ghost positions with the fast path fabric::decodePositionXY rather than a full decode.
+		// For a non-negative position (game coordinates never go negative) it must agree with decodeEntityValue;
+		// for a negative one it must decline, so relay_read falls back to the full decode rather than misreading.
+		int64_t fastX = 0, fastY = 0;
+		const bool fastOk =
+		    fabric::decodePositionXY(StringRef((const uint8_t*)value.data(), (int)value.size()), fastX, fastY);
+		if (packet.position[0] >= 0 && packet.position[1] >= 0) {
+			check(fastOk && fastX == packet.position[0] && fastY == packet.position[1],
+			      "decodePositionXY agrees with the full decode for a non-negative position");
+		} else {
+			check(!fastOk, "decodePositionXY declines a negative position");
+		}
 		++rows;
 	}
 	std::printf("golden: round-tripped %d vectors\n", rows);
@@ -156,6 +168,22 @@ int main(int argc, char** argv) {
 	const std::array<uint8_t, fabric::PACKET_SIZE> changed = fabric::encodePacket(corrupt);
 	check(toHex(baseline.data(), fabric::PACKET_SIZE) != toHex(changed.data(), fabric::PACKET_SIZE),
 	      "CONTROL: a changed field changes the encoding");
+
+	// Planted control C: decodePositionXY must decline a negative first coordinate (its tuple code falls below
+	// the integer zero code), so the relay falls back to the full decode instead of reading a wrong position. A
+	// fast reader that wrongly accepted it would not fire this control.
+	fabric::Packet negativePacket;
+	negativePacket.position[0] = -1234;
+	negativePacket.position[1] = 5678;
+	const std::string negativeValue = fabric::encodeEntityValue(negativePacket);
+	int64_t declineX = 0, declineY = 0;
+	const bool accepted = fabric::decodePositionXY(
+	    StringRef((const uint8_t*)negativeValue.data(), (int)negativeValue.size()), declineX, declineY);
+	check(!accepted, "CONTROL: decodePositionXY declines a negative position");
+	const fabric::Packet negativeBack = fabric::decodeEntityValue(
+	    StringRef((const uint8_t*)negativeValue.data(), (int)negativeValue.size()), negativePacket.gid);
+	check(negativeBack.position[0] == -1234,
+	      "the full decode still reads the negative position the fast path declined");
 
 	if (failures == 0) {
 		std::printf("FABRIC_RZ0_PASS\n");

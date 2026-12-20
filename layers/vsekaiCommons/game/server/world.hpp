@@ -230,7 +230,7 @@ private:
 	std::vector<std::pair<uint32_t, uint32_t>> ent_gone_; // departed (gid, Morton) whose fabric ent row must be cleared
 	std::vector<std::pair<uint32_t, const uint8_t*>> prow_rows_; // this tick's owned rows to publish
 	// grid
-	std::vector<uint32_t> start_, items_, gid_, chatters_;
+	std::vector<uint32_t> items_, gid_, chatters_;
 	std::vector<uint32_t> qx_, qy_, due_; // the sorted players in 1/64 units and due this tick, for scan_run
 	MortonTree tree_; // over the Morton-sorted players, rebuilt each tick (encode_and_grid)
 	std::vector<uint64_t> keys_;
