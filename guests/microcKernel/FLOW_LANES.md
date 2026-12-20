@@ -92,7 +92,10 @@ the bytes). The canonical halo-0 vis-check itself — `fdbserver/netphys/Netphys
 proved in `lean/VisCheck.lean`: `sees_enter`/`sees_far`/`sees_band`/`sees_ignores_layer` (the hysteresis band is
 the KDS certificate `sees_band` makes precise), the two planted controls are proved to change the answer, and the
 4096-vector hash is reconciled bit-exactly to `vischeck_differential.cpp`'s `VISCHECK_VECTOR_HASH` by
-`native_decide`.
+`native_decide`. The distance core is a **32-bit MicroC function** `visWithin` (the 3× precision ladder carries
+the ~53-bit squared distance exactly), proved well-formed and emittable (`visWithin_wf`, `visWithin_roundtrip`)
+and bit-exact with the `Int` spec on every corpus vector (`visWithin_matches_spec_corpus`). The vis-check's own
+**lower bound is not duplicated here** — it is proved upstream in `contract-spatial-oracle`'s `LowerBound.lean`.
 
 **Not** established: any wall time, realized speedup, what a vector unit or GPU buys, the tick budget, or any
 concurrent-bot count. `contract-spatial-oracle`'s `ZoneConcurrency.lean` is a work oracle, not a validated live
