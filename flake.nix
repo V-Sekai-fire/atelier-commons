@@ -1140,6 +1140,11 @@ EOF
         shellHook = ''
           # Put the pinned guest toolchain ahead of any system clang/lld on PATH.
           export PATH=${pkgs.mold}/bin:${pkgs.llvmPackages_21.clang-unwrapped}/bin:${pkgs.llvmPackages_21.lld}/bin:${pkgs.llvmPackages_21.bintools-unwrapped}/bin:$PATH
+          # The nix bintools wrapper exports WINDRES=RC=windres for the boost-windows cross build.
+          # On the Linux fdbserver/libfdb_c path that makes Boost's b2 bootstrap emit a Windows PE
+          # resource that cannot link into the Linux b2, failing the ninja loop below. fdbserver is a
+          # pure gcc-16 build and needs neither, so clear them.
+          unset WINDRES RC
           cat <<'LOOP'
           ── datasource-foundationdb nix dev shell ─────────────────────────────────────
           Incremental fdbserver loop (recompiles only changed TUs; ~seconds, not ~40 min):
