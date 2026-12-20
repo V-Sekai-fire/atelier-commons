@@ -177,8 +177,9 @@ and the client renders it.
 - The density map. The authority sends the party's position plus a coarse player-density map, so the client
   can show where the crowds are, the dot-map shot (§7).
 - The client is flat-first with a VR mode (§7). A zero-install desktop or web build is the front door, and the
-  same codebase runs a high-fidelity VR mode on desktop and standalone headsets. The first headset is the Steam
-  Frame, running the client natively (aarch64, OpenXR, the Mobile renderer). Avatars are user-uploaded
+  same web client enters a high-fidelity VR mode in the browser through WebXR, on desktop and standalone
+  headsets, with no separate install. The Steam Frame is the first headset, reached the same way; a separate
+  native OpenXR build is no longer needed, and its overlay `atelier-xr` is archived. Avatars are user-uploaded
   VRM. Their MToon materials are the baseline, rendered through a PBR-capable cel shader (the SCSS approach,
   cel plus PBR lighting) lit by a volumetric-GI solution, with per-platform shader and performance tiers.
   Colours are validated in OKLab through a runnable checker, not by eye. The client draws the world and the
@@ -370,12 +371,14 @@ the simulator, is BUGGIFY-green.
 zero-install front door: it connects, joins the world, and draws what the authority sends. Every item in the
 slice plan is judged by what that client can do, because it is what a player reaches without an install.
 
-**The native client runs for the headset.** The Steam Frame client is the same Godot codebase built natively,
-because presence on the Frame comes first. It adds no native-only feature: what it draws comes from the
-authority and the wire, as for every client. The optional native launcher stays last in the plan.
+**The web client reaches the headset through WebXR.** The same web client enters VR in the browser — including
+on the Steam Frame — so headset presence needs no separate native build. The standalone OpenXR overlay
+`atelier-xr` is archived, superseded by WebXR in the web client. An optional native launcher stays last in the
+plan, and if one returns it adds no native-only feature: what it draws comes from the authority and the wire,
+as for every client.
 
-The two clients share the authority and the wire, never the renderer. A feature that needs a native
-capability waits for the web client to prove the feature first.
+The client is one codebase across flat and XR; it shares the authority and the wire. A feature that needs a
+native capability waits for the web client to prove it first.
 
 ## 8. Positioning and sustainability
 
@@ -432,6 +435,10 @@ capability waits for the web client to prove the feature first.
   FlowRV-to-GuestRV rename is housekeeping, landed opportunistically with each toml's `Unseed` recorded first.
 
 ## Changelog
+
+- 2026-12-20: the web editor gains WebXR, so the client enters VR in the browser — including on the Steam
+  Frame — with no separate native build. The standalone OpenXR overlay `atelier-xr` is archived, superseded by
+  WebXR in the web client (§2.5, §7).
 
 - 2026-12-19: VR presence moves first, with the Valve Steam Frame as the first headset and native client.
   Presence adds no role: the netphys authority relays tracked parts in halo 0, and only an avatar's resting
