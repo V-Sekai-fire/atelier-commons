@@ -310,6 +310,13 @@ add_executable(vischeck_differential tools/vischeck_differential.cpp)
 target_include_directories(vischeck_differential PRIVATE ${CMAKE_SOURCE_DIR})
 set_target_properties(vischeck_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- visgate_differential: the live visibility gate's judge (NetphysVisGate.h) ----------------------
+# A known roster with a known halo-0 answer: correct observed-sets pass, and each planted defect (a missed
+# required peer, a leaked far peer, a per-layer oracle, and the capacity blowouts) must fail. Header-only.
+add_executable(visgate_differential tools/visgate_differential.cpp)
+target_include_directories(visgate_differential PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(visgate_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- scene_rows_proof: an island's scene_place rows read back (NetphysScene.h) ------------------------
 add_executable(scene_rows_proof tools/scene_rows_proof.cpp)
 target_include_directories(scene_rows_proof PRIVATE ${CMAKE_SOURCE_DIR})

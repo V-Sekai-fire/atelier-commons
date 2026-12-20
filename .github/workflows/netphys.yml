@@ -197,6 +197,9 @@ jobs:
       - name: vischeck_differential
         run: result-tools/bin/vischeck_differential
 
+      - name: visgate_differential
+        run: result-tools/bin/visgate_differential
+
       - name: scene_rows_proof
         run: result-tools/bin/scene_rows_proof
 
