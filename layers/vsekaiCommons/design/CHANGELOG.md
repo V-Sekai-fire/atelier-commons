@@ -83,12 +83,12 @@ relative-link references resolve within that document.
 
 ## ANIME-ATELIER.md
 
-- 2026-12-20 (revision 3): the editor's companion is a full FoundationDB datacenter again, reversing
-  revision 2. Only editors have a companion; a player is a plain client and the authority server has no
-  companion — it has logic that runs on the CPU or the GPU, so the "server-companion" naming is dropped. The
-  authority stays the single source of authoritative world state but is no longer the only datacenter; what an
-  editor datacenter is trusted to hold, its replication role, and whether the editor repository must carry the
-  FDB fork are the open questions this raises (§1, §3.2, §3.3, §8).
+- 2026-12-20 (revision 3): the authority server drops the "server-companion" — its GPU compute is its own
+  logic, run on the CPU or the GPU by what the datacenter has, so a CPU-only authority and a GPU-equipped one
+  compute the same world. Only editors have a companion, and a player is a plain client. The editor's
+  companion stays the editor's local authoring service and reaches the authority as a client, not a
+  datacenter; the server remains the one datacenter and single source of authoritative world state
+  (§1, §3.2, §3.3).
 - 2026-12-19 (revision 2): The editor's companion is no longer a FoundationDB node or a notional
   datacenter. It is the editor's dedicated local authoring service — the Humanoit Companion loopback surface
   and the cloth/hair/bake solvers — holding no world state and reaching the authority as a client. With that,
