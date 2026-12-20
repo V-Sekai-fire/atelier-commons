@@ -98,7 +98,7 @@ authenticates to the authority as a client is an open design question (§8).
 
 ### 3.3 The FoundationDB server (part 3)
 
-The Commons authority and the world's only datacenter: `datasource-commons` / netphysd — one persistent,
+The Commons authority and the world's only datacenter: `atelier-commons` / netphysd — one persistent,
 single-shard world, islands under leases, and the entity-packet relay in halo 0 (`fdbserver/netphys/`). It
 runs the game loop: a tick integrates each player's MOVE, steps each island's guest, and commits changed owned
 state under the island's lease. The editor (including its WebXR mode) and its companion both reach it as
@@ -185,7 +185,7 @@ passes the gate, not when it compiles.
   fork cluster, a seeded island, netphysd on the edge, and a client, and asserts the EntityPacket STATE feed
   reaches the client and a GRAB commits. Gate: the granted client sees its feed and commits; the control, an
   ungranted player, commits nothing and fails. Every presence slice stands on this.
-- [ ] **netphysd relays presence.** This is the datasource-commons change minimum presence needs, and it does
+- [ ] **netphysd relays presence.** This is the `atelier-commons` change minimum presence needs, and it does
   not exist yet: `NetphysWire.h` carries only `CLASS_PROP` (4) and `CLASS_COMMAND` (128), not the
   `avatar`/`tracked_part` classes the contract defines. Add them and the halo-0 relay — no commit per tick,
   resting place at the silent-island rate. Gate: the vis-check differential matches the reference oracle

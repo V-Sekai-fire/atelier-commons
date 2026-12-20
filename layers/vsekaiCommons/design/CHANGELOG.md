@@ -85,9 +85,11 @@ relative-link references resolve within that document.
 
 - 2026-12-20 (revision 4): the Godot OpenXR app is removed and its repository `atelier-xr` archived; the
   browser editor is the WebXR XR client, so the system is three parts across two repositories
-  (`atelier-editor`, `atelier-commons`), and §7's repo names are aligned to the real repositories. v0 is
-  reframed to one person authoring a character and seeing it in the headset through WebXR; shared presence and
-  the authority game loop move to a later multiplayer stage (§1, §3, §4, §6, §7, §8).
+  (`atelier-editor`, `atelier-commons`), and the repository names throughout are aligned to the real repos —
+  the authority named `atelier-commons`, with the archived public `datasource-commons` kept only as the
+  upstream the fork descends from. v0 is reframed to one person authoring a character and seeing it in the
+  headset through WebXR; shared presence and the authority game loop move to a later multiplayer stage
+  (§1, §3, §4, §6, §7, §8).
 - 2026-12-20 (revision 3): the authority server drops the "server-companion" — its GPU compute is its own
   logic, run on the CPU or the GPU by what the datacenter has, so a CPU-only authority and a GPU-equipped one
   compute the same world. Only editors have a companion, and a player is a plain client. The editor's
@@ -97,8 +99,8 @@ relative-link references resolve within that document.
 - 2026-12-19 (revision 2): The editor's companion is no longer a FoundationDB node or a notional
   datacenter. It is the editor's dedicated local authoring service — the Humanoit Companion loopback surface
   and the cloth/hair/bake solvers — holding no world state and reaching the authority as a client. With that,
-  it moves into the `anime-atelier-editor` repository alongside the editor (parts 1 and 2), and
-  `anime-atelier-commons` carries the FoundationDB server alone (part 3). The FoundationDB server is the
+  it moves into the `atelier-editor` repository alongside the editor (parts 1 and 2), and
+  `atelier-commons` carries the FoundationDB server alone (part 3). The FoundationDB server is the
   system's only datacenter and the only holder of world state; the per-player-datacenter federation question
   is retired. Supersedes the two-notional-datacenters framing of the prior revision.
 
