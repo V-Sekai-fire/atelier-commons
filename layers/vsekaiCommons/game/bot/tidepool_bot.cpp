@@ -738,10 +738,16 @@ runBots(Referee* referee, std::string host, int port, int portCount, size_t coun
 
 int main(int argc, char** argv) {
 	platformInit();
+	// Each simulated client is a socket fd, so the load generator's own NOFILE ceiling caps how many bots it can
+	// offer before the server ever sees them. Raise the soft limit to the hard limit and report the effective value.
 	rlimit fileLimit;
-	if (getrlimit(RLIMIT_NOFILE, &fileLimit) == 0 && fileLimit.rlim_cur < fileLimit.rlim_max) {
-		fileLimit.rlim_cur = fileLimit.rlim_max;
-		setrlimit(RLIMIT_NOFILE, &fileLimit);
+	int64_t fileDescriptorLimit = -1;
+	if (getrlimit(RLIMIT_NOFILE, &fileLimit) == 0) {
+		if (fileLimit.rlim_cur < fileLimit.rlim_max) {
+			fileLimit.rlim_cur = fileLimit.rlim_max;
+			setrlimit(RLIMIT_NOFILE, &fileLimit);
+		}
+		fileDescriptorLimit = (int64_t)fileLimit.rlim_cur;
 	}
 	std::string host = argumentValue(argc, argv, "--host", "127.0.0.1");
 	int port = std::atoi(argumentValue(argc, argv, "--port", "7000"));
@@ -767,7 +773,11 @@ int main(int argc, char** argv) {
 	}
 	Referee referee(std::move(map), seed);
 	bool passed = false;
-	TraceEvent("TidepoolBotStart").detail("Count", count).detail("Seconds", seconds).detail("FirstPort", port);
+	TraceEvent("TidepoolBotStart")
+	    .detail("Count", count)
+	    .detail("Seconds", seconds)
+	    .detail("FirstPort", port)
+	    .detail("FileDescriptorLimit", fileDescriptorLimit);
 	Future<Void> bots = runBots(&referee, host, port, portCount, count, seconds, &passed);
 	runNetwork();
 	flushAndExit(passed ? 0 : 1);

@@ -178,10 +178,17 @@ int main(int argc, char** argv) {
 	// RZ.2 relay control: --no-relay 1 keeps this copy from reading peers' entities as ghosts, so its clients see
 	// no cross-copy sighting -- the planted control the relay gate proves fails in the same run.
 	bool noRelay = std::string(argumentValue(argc, argv, "--no-relay", "0")) != "0";
+	// The per-process open-file-descriptor limit, not the transaction system, is what first caps the client ramp:
+	// every connection is a socket fd, so a low NOFILE ceiling bounds concurrent clients regardless of cores. Raise
+	// the soft limit to the inherited hard limit and report the effective value, so a ramp cannot be fd-bound silently.
 	rlimit fileLimit;
-	if (getrlimit(RLIMIT_NOFILE, &fileLimit) == 0 && fileLimit.rlim_cur < fileLimit.rlim_max) {
-		fileLimit.rlim_cur = fileLimit.rlim_max;
-		setrlimit(RLIMIT_NOFILE, &fileLimit);
+	int64_t fileDescriptorLimit = -1;
+	if (getrlimit(RLIMIT_NOFILE, &fileLimit) == 0) {
+		if (fileLimit.rlim_cur < fileLimit.rlim_max) {
+			fileLimit.rlim_cur = fileLimit.rlim_max;
+			setrlimit(RLIMIT_NOFILE, &fileLimit);
+		}
+		fileDescriptorLimit = (int64_t)fileLimit.rlim_cur;
 	}
 	setNetworkOption(FDBNetworkOptions::TRACE_ENABLE, StringRef(traceDirectory));
 	setupNetwork();
@@ -219,7 +226,8 @@ int main(int argc, char** argv) {
 	    .detail("World", "Fdb")
 	    .detail("ClusterFile", clusterFile)
 	    .detail("Proc", proc)
-	    .detail("Nproc", nproc);
+	    .detail("Nproc", nproc)
+	    .detail("FileDescriptorLimit", fileDescriptorLimit);
 	TickPool inlineLoops(1);
 	World world(seed, std::move(map), udp, fdb, inlineLoops, 16, 0, false);
 	// This copy's slice: the world namespaces its blocks, gates the shared tick row on proc 0, and
