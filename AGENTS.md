@@ -4,7 +4,8 @@ Guidance for AI coding agents working in this repository.
 
 ## This repo is a fork
 
-A V-Sekai fork of Apple FoundationDB **8.0** (`V-Sekai-fire/datasource-foundationdb-layers`). 8.0 dropped the
+A V-Sekai fork of Apple FoundationDB **8.0** (`V-Sekai-fire/atelier-commons`, private; the public
+`V-Sekai-fire/datasource-foundationdb-layers` it came from is archived). 8.0 dropped the
 mono actor compiler, so Flow is plain **C++20 coroutines** (`co_await`/`co_return` in ordinary `.cpp`/`.h`
 — there are no `.actor.cpp` files). Boost 1.89, protocol B080 (`0x0FDB00B080000000`), API 800.
 
@@ -143,8 +144,8 @@ is Mozilla-based, tabs for indentation, 120-column limit. Fork deltas:
 
 ## Commits, PRs, and pushing
 
-- Author **and** committer: `K. S. Ernest (iFire) Lee <fire@users.noreply.github.com>` — this is a
-  public repo, so use the GitHub noreply address, never a private email.
+- Author **and** committer: `K. S. Ernest (iFire) Lee <fire@users.noreply.github.com>` — use the
+  GitHub noreply address, never a private email.
 - Sentence-case imperative subjects; **no** conventional-commit prefixes (`feat:`/`fix:`/`docs:`) and
   **no** component: prefixes. **No AI/Claude attribution lines.** Use plain `git` (not wrapper tooling
   that stamps attribution).

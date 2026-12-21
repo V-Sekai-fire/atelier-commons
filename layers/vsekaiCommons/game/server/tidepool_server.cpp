@@ -178,9 +178,8 @@ int main(int argc, char** argv) {
 	// RZ.2 relay control: --no-relay 1 keeps this copy from reading peers' entities as ghosts, so its clients see
 	// no cross-copy sighting -- the planted control the relay gate proves fails in the same run.
 	bool noRelay = std::string(argumentValue(argc, argv, "--no-relay", "0")) != "0";
-	// The per-process open-file-descriptor limit, not the transaction system, is what first caps the client ramp:
-	// every connection is a socket fd, so a low NOFILE ceiling bounds concurrent clients regardless of cores. Raise
-	// the soft limit to the inherited hard limit and report the effective value, so a ramp cannot be fd-bound silently.
+	// Players share the --ports UDP sockets, so the player count does not spend descriptors here. Raise the soft
+	// limit to the inherited hard limit and report the effective value, so a run's trace can rule the limit out.
 	rlimit fileLimit;
 	int64_t fileDescriptorLimit = -1;
 	if (getrlimit(RLIMIT_NOFILE, &fileLimit) == 0) {

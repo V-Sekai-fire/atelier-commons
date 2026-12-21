@@ -43,6 +43,9 @@ real `/.lake/` rule moved to a nested `.gitignore` under `layers/` (excluded fro
 
 ### Not measured / follow-ups (ranked, from the audit; out of scope here)
 
+The first two, `releaseLapsedHold` and `leaseTransfer`, are fixed since, in `bde77b4`; `hold_differential` and
+`lease_differential` gate them.
+
 - **`NetphysHold.h::releaseLapsedHold` is a *live* RELEASE-style false report.** On a landed 1021 (prod seam) the
   caller re-invokes it next tick, re-reads the cleared hold and takes its `OUT_DENIED` branch, which — unlike the
   committed branch — never updates `island.authority[gid-1]`; `cubeFrame` then broadcasts the lapsed player still
