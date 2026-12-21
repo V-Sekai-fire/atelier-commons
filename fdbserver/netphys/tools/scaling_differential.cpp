@@ -249,7 +249,8 @@ int main() {
 	// the way it pins the 4096-vector hash. The fold is integer-only, so the constant holds on every machine.
 	RunResult canonical = runWorld(64, fixedDensitySide(64), true, 0x5ca11u ^ 64u);
 	std::printf("  SCALING_FOLD=%llu (N=64, %d ticks)\n", (unsigned long long)canonical.fold, TICKS);
-	expectTrue("canonical fold matches the pinned constant (VisCheck.lean scalingFold)", canonical.fold == SCALING_FOLD);
+	expectTrue("canonical fold matches the pinned constant (VisCheck.lean scalingFold)",
+	           canonical.fold == SCALING_FOLD);
 
 	std::printf("RESULT: %s\n", g_fail == 0 ? "PASS" : "FAIL");
 	return g_fail == 0 ? 0 : 1;
