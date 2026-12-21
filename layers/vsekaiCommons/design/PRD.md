@@ -199,7 +199,7 @@ and the client renders it.
 | Desk         | Work lands in the monorepo root tree, never inside `engine/` (read-only vendored Godot). Nothing the work needs lives only off the travelling `/mnt/fire` drive.                                                                                                           |
 
 The monorepo is full-stack: `engine/` (Godot 4.8, read-only), `client/`, `guests/{avbd,lean}`,
-`hidama-design/`, `tools/cua-driver`, vendored with git-subrepo; CI skips the vendored trees.
+`hidama-design/`, `tools/cua-driver`, vendored with git-subrepo; the gates skip the vendored trees.
 
 ---
 
@@ -279,7 +279,7 @@ that always passes is caught.
   must hold. This holds because every guest action routes through Sim2 (sim clock, seeded RNG, arena mmap,
   FDB-backed reads), and Godot builds single-threaded, so the single-hart interpreter is bit-deterministic
   with no cooperative scheduler yet.
-- The nix devShell is the build gate; CI runs format, tidy, and netphys over the non-vendored tree.
+- The nix devShell is the build gate; `gates/` runs format, tidy, and netphys over the non-vendored tree.
 
 In one view, each check and what passes it:
 
@@ -293,7 +293,7 @@ In one view, each check and what passes it:
 | Migration   | node A reports **64**, node B resumes to **128 = 2·BUDGET**                    |
 | Presence    | bots see exactly the peers the vis-check oracle gives, every tick, on 8 of 8   |
 |             | seeds per level; each planted defect is found on 8 of 8                        |
-| Build/CI    | nix devShell builds; format, tidy and netphys green over the non-vendored tree |
+| Build       | nix devShell builds; format, tidy and netphys green over the non-vendored tree |
 
 ### The presence gate
 

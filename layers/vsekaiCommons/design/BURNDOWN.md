@@ -9,7 +9,7 @@ the product is [PRD.md](PRD.md), the wire is [PROTOCOL.md](PROTOCOL.md).
 
 Every directory under `layers/` is a FoundationDB layer: it puts its state in the database. A directory
 whose files never touch the client is a library that happens to sit in `layers/`, and the word stops
-meaning one thing. `.github/scripts/check_layers_are_fdb.py` enforces it, with a planted control that shows
+meaning one thing. `gates/scripts/check_layers_are_fdb.py` enforces it, with a planted control that shows
 the gate can fail.
 
 ## The morph

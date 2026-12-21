@@ -78,7 +78,7 @@ ninja -C build resident_proof silent_island_proof  # a proof
 takes its binaries from this `build/` (`BUILD=` overrides the path).
 
 The **standalone** netphysd — the project another repository builds against `.#fdb-runtime`, and the
-one `.github/workflows/netphys-flow.yml` builds — configures a different project, so it has its own
+one `gates/netphysd-flow.sh` builds — configures a different project, so it has its own
 shell:
 
 ```sh

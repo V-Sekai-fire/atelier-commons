@@ -19,7 +19,7 @@ Lean spec.
 
 ## The gate
 
-`.github/scripts/check_netphys_key_inventory.py` runs in the `netphys-tools` job. It finds every call of
+`gates/scripts/check_netphys_key_inventory.py` runs in `gates/netphys-tools.sh`. It finds every call of
 a builder under `fdbserver/netphys` (comments skipped), resolves the tag through the `constexpr` constants,
 and compares the (builder, tag) pairs with the main section of the inventory. It fails on:
 
