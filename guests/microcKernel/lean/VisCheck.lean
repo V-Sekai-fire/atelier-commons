@@ -238,10 +238,10 @@ def scalingFold : UInt64 := Id.run do
   let n : Nat := 64
   let side := SCALING_SIDE
   let mut s : UInt64 := 0x5ca11 ^^^ 64
-  let mut px : Array Int := Array.mkArray n 0
-  let mut py : Array Int := Array.mkArray n 0
-  let mut vx : Array Int := Array.mkArray n 0
-  let mut vy : Array Int := Array.mkArray n 0
+  let mut px : Array Int := Array.replicate n 0
+  let mut py : Array Int := Array.replicate n 0
+  let mut vx : Array Int := Array.replicate n 0
+  let mut vy : Array Int := Array.replicate n 0
   for i in [0:n] do
     let (s1, drawVx) := scalingDraw s 1000001
     let (s2, drawVy) := scalingDraw s1 1000001
@@ -252,24 +252,24 @@ def scalingFold : UInt64 := Id.run do
     py := py.set! i y
     vx := vx.set! i (drawVx - SCALING_VMAX)
     vy := vy.set! i (drawVy - SCALING_VMAX)
-  let mut seenPrev : Array (Array Bool) := Array.mkArray n (Array.mkArray n false)
+  let mut seenPrev : Array (Array Bool) := Array.replicate n (Array.replicate n false)
   let mut hash : UInt64 := 14695981039346656037
   for tick in [0:8] do
     if tick > 0 then
       for i in [0:n] do
-        let (nx, nvx) := scalingReflect (px.get! i + vx.get! i) (vx.get! i) side
-        let (ny, nvy) := scalingReflect (py.get! i + vy.get! i) (vy.get! i) side
+        let (nx, nvx) := scalingReflect (px[i]! + vx[i]!) (vx[i]!) side
+        let (ny, nvy) := scalingReflect (py[i]! + vy[i]!) (vy[i]!) side
         px := px.set! i nx; vx := vx.set! i nvx
         py := py.set! i ny; vy := vy.set! i nvy
-    let mut newSeen : Array (Array Bool) := Array.mkArray n (Array.mkArray n false)
+    let mut newSeen : Array (Array Bool) := Array.replicate n (Array.replicate n false)
     for viewer in [0:n] do
-      let viewerPoint : Point := ⟨px.get! viewer, py.get! viewer, 0⟩
-      let prevRow := seenPrev.get! viewer
-      let mut row : Array Bool := Array.mkArray n false
+      let viewerPoint : Point := ⟨px[viewer]!, py[viewer]!, 0⟩
+      let prevRow := seenPrev[viewer]!
+      let mut row : Array Bool := Array.replicate n false
       let mut seenCount : Nat := 0
       for candidate in [0:n] do
         if candidate ≠ viewer then
-          let peer : Peer := ⟨UInt32.ofNat candidate, ⟨px.get! candidate, py.get! candidate, 0⟩, 0, prevRow.get! candidate⟩
+          let peer : Peer := ⟨UInt32.ofNat candidate, ⟨px[candidate]!, py[candidate]!, 0⟩, 0, prevRow[candidate]!⟩
           if sees viewerPoint peer 0 true true then
             row := row.set! candidate true
             seenCount := seenCount + 1
