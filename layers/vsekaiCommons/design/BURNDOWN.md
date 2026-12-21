@@ -45,9 +45,14 @@ the gate can fail.
 - [ ] **Sub-island handoff (RZ.3).** A player's authority migrates across copies as its key crosses a range
   boundary while its session stays pinned. The sim-row codec has landed; the atomic Morton key-move under
   the owner lease and the input queue have not.
-- [ ] **Unlock write-throughput scaling by cores.** The ~1,000 commits/s wall is a minimal transaction
-  system. The core-pinned harness has landed; standing it up and measuring the player ramp under the marks
-  has not.
+- [ ] **Unlock write-throughput scaling by cores.** The ~1,000 commits/s wall is the per-process
+  open-file-descriptor limit, not the transaction system: every connection is a socket fd, so a low `NOFILE`
+  ceiling bounds concurrent clients regardless of cores. The server and bot already raise the soft limit to the
+  inherited hard limit and report the effective value in their start trace (`FileDescriptorLimit`), so a ramp
+  can no longer be fd-bound silently. What remains: lift the inherited hard cap where it is low (the service
+  unit's `LimitNOFILE`, the container/Fly default, `fs.nr_open`), keep it distinct from FDB's ratekeeper
+  `transactions_per_second_limit` (a separate back-pressure wall the harness already samples), then stand up the
+  core-pinned harness and measure the player ramp under the marks.
 - [ ] **One `core.json`, not two.** `game/data/core.json` and `design/core.json` are different documents
   with the same name: the first is the challenge's contract (a 10,000-unit world at 20 Hz), the second is
   the Commons core (64 Hz, concentric halos, the party). Both are read by code that believes it is reading
