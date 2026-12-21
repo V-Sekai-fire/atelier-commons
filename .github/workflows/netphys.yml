@@ -197,6 +197,9 @@ jobs:
       - name: vischeck_differential
         run: result-tools/bin/vischeck_differential
 
+      - name: scaling_differential (halo-0 message order of growth; crowding and quiet controls)
+        run: result-tools/bin/scaling_differential
+
       - name: visgate_differential
         run: result-tools/bin/visgate_differential
 

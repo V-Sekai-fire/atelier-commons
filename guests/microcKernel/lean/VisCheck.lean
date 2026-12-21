@@ -146,6 +146,22 @@ theorem control_per_layer_differs :
     sees origin (peerAtX 10000000 3 false) 0 true true = true ∧
       sees origin (peerAtX 10000000 3 false) 0 true false = false := by decide
 
+/-! ## The quiet-pair fixpoint: a motionless peer raises no event
+
+`scaling_differential.cpp`'s quiet control asserts that a motionless world emits zero steady messages. The
+per-pair content: with the peer's position fixed, feeding this tick's membership back as next tick's `seenLast`
+reproduces the same membership, so the enter/leave delta is empty and the message count is zero. This is the
+kinetic-data-structure certificate of `sees_band` turned into the fixpoint the scaling count rests on. -/
+
+theorem sees_fixpoint (viewer p0 : Point) (id layer vl : UInt32) (s0 : Bool) :
+    sees viewer ⟨id, p0, layer, sees viewer ⟨id, p0, layer, s0⟩ vl true true⟩ vl true true
+      = sees viewer ⟨id, p0, layer, s0⟩ vl true true := by
+  by_cases he : within viewer p0 ENTER
+  · simp [sees, withinUm, he]
+  · by_cases hk : within viewer p0 KEEP
+    · simp [sees, withinUm, he, hk]
+    · simp [sees, withinUm, he, hk]
+
 /-! ## Cross-language reconciliation: the 4096-vector hash
 
 Reproduces `vischeck_differential.cpp`'s seeded stream (Knuth MMIX 64-bit LCG), its peers (one to five at ±60 m on
@@ -193,6 +209,79 @@ theorem vectorHash_matches_C : vectorHash true true = VISCHECK_VECTOR_HASH := by
 /-- The controls change the hash, as the C differential asserts. -/
 theorem vectorHash_hysteresis_off_differs : vectorHash false true ≠ VISCHECK_VECTOR_HASH := by native_decide
 theorem vectorHash_per_layer_differs : vectorHash true false ≠ VISCHECK_VECTOR_HASH := by native_decide
+
+/-! ## Cross-language reconciliation: the scaling fold
+
+`scaling_differential.cpp` steps a canonical N=64 world (the same Knuth LCG, integer velocities with edge
+reflection) for 8 ticks and folds each tick's per-viewer halo0 sizes into one FNV-1a constant. Reproducing it from
+the spec and pinning it to the C constant means Lean and the C differential agree on who-sees-whom across a moving,
+multi-tick world, not only the single snapshot `vectorHash` checks. The fold folds sizes only (no ids), matching
+the C tool, so it is integer-only and identical on every machine. -/
+
+/-- `fixedDensitySide(64)` of the C tool: `round(sqrt(64 / 1e-3) * 1e6)`, the IEEE-`sqrt` side in micrometres. -/
+def SCALING_SIDE : Int := 252982213
+def SCALING_VMAX : Int := 500000
+
+/-- One draw of the shared LCG in `[0, range)`, returning the advanced state and the value, as the C tool's
+`SeededStream::inRange`. -/
+def scalingDraw (s range : UInt64) : UInt64 × Int :=
+  let s := s * 6364136223846793005 + 1442695040888963407
+  (s, Int.ofNat ((s >>> 16) % range).toNat)
+
+/-- `reflect` of the C tool: a position past an edge folds back and flips its velocity. -/
+def scalingReflect (pos vel side : Int) : Int × Int :=
+  if pos < 0 then (-pos, -vel)
+  else if side ≤ pos then (2 * side - pos - 1, -vel)
+  else (pos, vel)
+
+def scalingFold : UInt64 := Id.run do
+  let n : Nat := 64
+  let side := SCALING_SIDE
+  let mut s : UInt64 := 0x5ca11 ^^^ 64
+  let mut px : Array Int := Array.mkArray n 0
+  let mut py : Array Int := Array.mkArray n 0
+  let mut vx : Array Int := Array.mkArray n 0
+  let mut vy : Array Int := Array.mkArray n 0
+  for i in [0:n] do
+    let (s1, drawVx) := scalingDraw s 1000001
+    let (s2, drawVy) := scalingDraw s1 1000001
+    let (s3, x) := scalingDraw s2 (UInt64.ofNat side.toNat)
+    let (s4, y) := scalingDraw s3 (UInt64.ofNat side.toNat)
+    s := s4
+    px := px.set! i x
+    py := py.set! i y
+    vx := vx.set! i (drawVx - SCALING_VMAX)
+    vy := vy.set! i (drawVy - SCALING_VMAX)
+  let mut seenPrev : Array (Array Bool) := Array.mkArray n (Array.mkArray n false)
+  let mut hash : UInt64 := 14695981039346656037
+  for tick in [0:8] do
+    if tick > 0 then
+      for i in [0:n] do
+        let (nx, nvx) := scalingReflect (px.get! i + vx.get! i) (vx.get! i) side
+        let (ny, nvy) := scalingReflect (py.get! i + vy.get! i) (vy.get! i) side
+        px := px.set! i nx; vx := vx.set! i nvx
+        py := py.set! i ny; vy := vy.set! i nvy
+    let mut newSeen : Array (Array Bool) := Array.mkArray n (Array.mkArray n false)
+    for viewer in [0:n] do
+      let viewerPoint : Point := ⟨px.get! viewer, py.get! viewer, 0⟩
+      let prevRow := seenPrev.get! viewer
+      let mut row : Array Bool := Array.mkArray n false
+      let mut seenCount : Nat := 0
+      for candidate in [0:n] do
+        if candidate ≠ viewer then
+          let peer : Peer := ⟨UInt32.ofNat candidate, ⟨px.get! candidate, py.get! candidate, 0⟩, 0, prevRow.get! candidate⟩
+          if sees viewerPoint peer 0 true true then
+            row := row.set! candidate true
+            seenCount := seenCount + 1
+      newSeen := newSeen.set! viewer row
+      hash := (hash ^^^ ((UInt64.ofNat seenCount) &&& 0xff)) * 1099511628211
+    seenPrev := newSeen
+  return hash
+
+/-- The C differential's `SCALING_FOLD`. The Lean spec reproduces it exactly. -/
+def SCALING_FOLD : UInt64 := 4314917571088352825
+
+theorem scalingFold_matches_C : scalingFold = SCALING_FOLD := by native_decide
 
 /-! ## The within-check as a 32-bit MicroC function (the precision ladder)
 
