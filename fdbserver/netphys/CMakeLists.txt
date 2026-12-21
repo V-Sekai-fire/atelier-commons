@@ -310,6 +310,14 @@ add_executable(vischeck_differential tools/vischeck_differential.cpp)
 target_include_directories(vischeck_differential PRIVATE ${CMAKE_SOURCE_DIR})
 set_target_properties(vischeck_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- scaling_differential: the order of growth of halo-0 one-way messages (FLOW_LANES.md) ------------
+# Steps a seeded world and counts cold = |halo0| and steady = |halo0 XOR halo0_prev| per viewer; at fixed
+# density both are flat in N, and the crowding (density climbs) and quiet (no motion) controls must diverge
+# and go to zero respectively. A reproducible count, not a wall time. Header-only.
+add_executable(scaling_differential tools/scaling_differential.cpp)
+target_include_directories(scaling_differential PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(scaling_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- visgate_differential: the live visibility gate's judge (NetphysVisGate.h) ----------------------
 # A known roster with a known halo-0 answer: correct observed-sets pass, and each planted defect (a missed
 # required peer, a leaked far peer, a per-layer oracle, and the capacity blowouts) must fail. Header-only.

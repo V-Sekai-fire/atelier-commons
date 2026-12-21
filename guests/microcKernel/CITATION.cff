@@ -185,3 +185,49 @@ references:
       name: "ACM Press / Addison-Wesley"
     year: 1999
     notes: "Dead reckoning; per-tick update suppression."
+  - type: article
+    title: "The Part-Time Parliament"
+    authors:
+      - family-names: Lamport
+        given-names: Leslie
+    journal: "ACM Transactions on Computer Systems"
+    volume: 16
+    issue: 2
+    year: 1998
+    start: 133
+    end: 169
+    notes: "Paxos: non-Byzantine (crash-fault) consensus; FoundationDB's coordinators realize it. The 2f+1 majority quorum is the cores-floor's binding constraint (CORE_FLOOR.md)."
+  - type: article
+    title: "Implementing Fault-Tolerant Services Using the State Machine Approach: A Tutorial"
+    authors:
+      - family-names: Schneider
+        given-names: "Fred B."
+    journal: "ACM Computing Surveys"
+    volume: 22
+    issue: 4
+    year: 1990
+    start: 299
+    end: 319
+    notes: "State-machine replication and the quorum sizes: 2f+1 for crash faults, hence 3 fault-separated nodes for f=1."
+  - type: article
+    title: "Impossibility of Distributed Consensus with One Faulty Process"
+    authors:
+      - family-names: Fischer
+        given-names: "Michael J."
+      - family-names: Lynch
+        given-names: "Nancy A."
+      - family-names: Paterson
+        given-names: "Michael S."
+    journal: "Journal of the ACM"
+    volume: 32
+    issue: 2
+    year: 1985
+    start: 374
+    end: 382
+    notes: "FLP: asynchronous consensus cannot always terminate, so a durable commit needs a timing model and a round trip -- the latency the speed-of-light wire bounds."
+  - type: generic
+    title: "The nanosecond wire (a length of signal path as a unit of time)"
+    authors:
+      - family-names: Hopper
+        given-names: "Grace M."
+    notes: "The demonstration that signal-propagation distance is time: ~30 cm of wire per nanosecond in vacuum. The tick budget read as a length of fibre (CORE_FLOOR.md)."

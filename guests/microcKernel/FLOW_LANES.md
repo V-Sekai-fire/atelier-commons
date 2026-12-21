@@ -114,6 +114,10 @@ With `SLANGC` set, each shader is also compiled to SPIR-V and validated. Prints 
 
 ## References
 
+[`CORE_FLOOR.md`](CORE_FLOOR.md) is the companion: it makes this order of growth a reproducible count
+(`scaling_differential`, gated under nix) and derives from it the minimum cores for 22,000 — a lower-bound
+argument set by the non-Byzantine 2f+1 quorum and the speed of light, not by the bot count.
+
 See [`CITATION.cff`](CITATION.cff) for full entries. Claim → source:
 
 - The proved spatial core (broadphase, zones, Morton-cell nesting, temporal coherence, Ω(N+k)):
