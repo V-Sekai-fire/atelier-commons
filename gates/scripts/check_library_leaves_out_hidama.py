@@ -112,7 +112,7 @@ def main() -> int:
         # not exclude. --force below adds the tracked files that a .gitignore pattern matches too.
         subprocess.run(
             f"git -C '{root}' ls-files -z --cached --others --exclude-standard "
-            f"| tar --null -T - -c -f - -C '{root}' | tar -x -C '{tree}'",
+            f"| tar -C '{root}' --null -T - -c -f - | tar -x -C '{tree}'",
             shell=True, check=True)
         output(["git", "-C", str(tree), "init", "--quiet"])
         # The commit below adds every file as a loose object, far past gc.auto, and git would then start a

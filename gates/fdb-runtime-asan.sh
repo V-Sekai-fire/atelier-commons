@@ -12,8 +12,8 @@ STEP
 
 step "AddressSanitizer stops a read of freed FastAlloc memory" <<'STEP'
 # The planted control: if this read is not caught, the ASan gates built on this runtime catch nothing.
-if timeout 60 result-asan-probe/bin/fdb_runtime_probe --touch-freed-memory 2> asan.log; then
-  cat asan.log; echo "the probe exited normally after reading freed memory"; exit 1
+if timeout 60 result-asan-probe/bin/fdb_runtime_probe --touch-freed-memory 2> "$WORK/asan.log"; then
+  cat "$WORK/asan.log"; echo "the probe exited normally after reading freed memory"; exit 1
 fi
-grep -m1 'ERROR: AddressSanitizer: heap-use-after-free' asan.log
+grep -m1 'ERROR: AddressSanitizer: heap-use-after-free' "$WORK/asan.log"
 STEP
