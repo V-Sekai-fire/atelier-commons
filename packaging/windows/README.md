@@ -1,30 +1,36 @@
-# Windows service packaging (nssm)
+# FoundationDB and netphysd on Windows
 
-Run the cross-built FoundationDB binaries as Windows services on the desk. The binaries come from
-the Nix flake's Windows cross outputs (built on a Linux host, "NixOS-only, even for Windows"); this
-folder only registers them with Windows' service manager through
-[nssm](https://nssm.cc/) (the Non-Sucking Service Manager).
+The Windows programs are cross-built on Linux with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw). No Windows
+machine and no MSVC takes part in the build. This folder has the port, and the scripts that register the programs as
+Windows services through [nssm](https://nssm.cc/) (the Non-Sucking Service Manager).
 
-## 1. Build the binaries (on a Linux/NixOS host)
+## 1. Build the programs (on a Linux host with Nix)
 
 ```sh
-nix build .#libfdb_c-windows    # -> result/lib/fdb_c.dll
-nix build .#fdbserver-windows   # -> result/bin/fdbserver.exe
-nix build .#netphysd-windows    # -> result/bin/netphysd.exe   (see "netphysd status" below)
+nix build .#fdb-windows         # -> result/bin/{fdbserver,fdbcli,netphysd,seed}.exe and fdb_c.dll
+nix build .#libfdb_c-windows    # -> result/lib/fdb_c.dll, its import library and the C headers
 ```
 
-Each `result` is a PE32+ artifact. Copy `fdbserver.exe`, `fdb_c.dll` (and `netphysd.exe` when
-available) into one folder on the Windows desk, e.g. `C:\fdb`.
+`.#fdbserver-windows` and `.#netphysd-windows` hold one program each, taken from the first output. The programs need
+only DLLs that Windows 10 and later have, and `fdb_c.dll` beside `netphysd.exe` and `seed.exe`. Copy the contents of
+`result/bin` into one folder on the Windows desk, for example `C:\fdb`.
 
-### Build status (2026-12-03)
+`nix run .#gates -- windows-cross` builds all of it and runs a cluster of the programs under Wine.
 
-The llvm-mingw toolchain and every C/C++ dependency cross-build cleanly to Windows COFF
-(`.#{llvm-mingw,zlib-windows,lz4-windows,boost-windows,openssl-windows}`), and FDB's cmake configure
-fully passes. The three FDB outputs above do **not yet produce binaries**: FDB's `flow` layer requires
-MSVC on Windows (`flow/include/flow/Platform.h:74` does `#error "Visual Studio 2010 required on this
-platform"`, and `FastAlloc.h`/`swift.h` assume `_aligned_malloc` / POSIX pthreads). Producing the
-PE32+ binaries needs an llvm-mingw path added to flow's platform layer. This packaging and the flake
-outputs are ready for that; the install script below works as soon as the binaries exist.
+### How the port is kept
+
+- `llvm-mingw.patch` changes upstream's files. Upstream has Windows code, but `flow/Platform.h` accepts no compiler
+  except MSVC. Only the Windows outputs apply the patch, so it does not change the Linux outputs or their cache
+  entries. When an upstream update moves the patched lines, the Windows build stops with a rejected hunk.
+- The V-Sekai code has its Windows parts in place: `fdbserver/netphys/NetphysHost.h` (sockets, entropy, timer),
+  `NetphysDrive.h` (the event loop, on `WSAPoll`) and `contrib/fz/src/win32/`.
+
+### What is different on Windows
+
+- fdbserver is built without RocksDB. Use the `ssd` or `memory` engine.
+- SQLite's coroutines use Boost.Context, as on macOS. The older fiber code stops at its first switch.
+- There is no `fdbmonitor`: nssm restarts the services.
+- netphysd has no `SIGHUP`. `NETPHYSD_RELOAD_SECONDS` rotates the certificate.
 
 ## 2. Get nssm (a Windows .exe, not built by Nix)
 
@@ -42,12 +48,21 @@ install-services.cmd %FDB_HOME%
 net start fdbserver
 ```
 
-`install-services.cmd` registers `fdbserver` (auto-start) with data and log dirs under `FDB_HOME`, and
-rotated stdout/stderr logs. If `netphysd.exe` is present it also registers `netphysd` with a
-`DependOnService fdbserver` ordering. `uninstall-services.cmd` removes both.
+`install-services.cmd` registers `fdbserver` (auto-start) with data and log dirs under `FDB_HOME`, and rotated
+stdout/stderr logs. If `netphysd.exe` is present it also registers `netphysd`, which starts after `fdbserver`.
+`uninstall-services.cmd` removes both.
 
-Tunables (edit the top of `install-services.cmd` or export before running): `FDB_PORT`
-(default `127.0.0.1:4700`), `NETPHYS_PORT` (default `4710`), `NETPHYS_CONFIG_DIR`, `DATADIR`, `LOGDIR`.
+A new cluster has no database. Create it one time:
+
+```bat
+C:\fdb\fdbcli.exe -C %PROGRAMDATA%\netphys\fdb.cluster --exec "configure new single ssd"
+```
+
+netphysd loads its physics guest from the cluster. Put the guest there with `seed.exe <cluster file> <guest.elf>`, and
+set `NETPHYSD_GUEST_SHA` to the SHA-256 of the guest before you run the installer.
+
+Tunables (export before running, or edit the top of `install-services.cmd`): `NETPHYS_CONFIG_DIR`,
+`NETPHYSD_GUEST_SHA`, `FDB_PORT` (`127.0.0.1:4700`), `NETPHYS_PORT` (`4710`), `DATADIR`, `LOGDIR`.
 
 ## Config is external and reloadable (no baked-in secrets)
 
@@ -55,24 +70,15 @@ No cert, key, FDB cluster file or token is baked into the nix-built binary or in
 definition. The services are pointed at a **runtime config directory outside the artifact** — by
 default `%PROGRAMDATA%\netphys` (override with `NETPHYS_CONFIG_DIR`). That directory holds:
 
-- `fdb.cluster` — the FDB cluster descriptor (passed as `-C` and to netphysd as `--cluster-file`),
-- the WebTransport cert + key netphysd terminates with,
-- `fdbserver.conf` / knob overrides.
+- `fdb.cluster`: the FDB cluster descriptor (`-C` for fdbserver, `NETPHYSD_CLUSTER_FILE` for netphysd),
+- `ca-seed.b64`: the CA signing seed. Without it netphysd makes a new CA at each start,
+- the WebTransport cert and key that netphysd writes and terminates with.
 
-It is handed to both services as the `NETPHYS_CONFIG_DIR` environment variable (nssm
-`AppEnvironmentExtra`) as well as on the command line, which mirrors how netphysd loads certs on
-Linux: a reloadable path plus a discovery hash, not a compiled-in path.
+netphysd takes no command-line arguments. The installer passes these paths as `NETPHYSD_*` environment variables
+(nssm `AppEnvironmentExtra`).
 
 **Rotating a cert or changing config** is a file drop into `%PROGRAMDATA%\netphys` followed by a
 service restart (`nssm restart netphysd`) — never a rebuild or reinstall. If/when the binary gains a
 reload-on-signal path, the restart becomes a reload. Keep `FDB_HOME` (the binaries) and
 `NETPHYS_CONFIG_DIR` (the secrets/config) as separate directories so redeploying a binary never
 touches the certs and rotating a cert never touches the binary.
-
-## netphysd status
-
-`netphysd.exe` is **not yet produced** by `nix build .#netphysd-windows`. Its prod seam-B driver
-(`fdbserver/netphys/netphysd_main.cpp`) is POSIX-only: it uses `epoll`, `eventfd`, `getrandom` and
-`sys/socket.h`, none of which exist under mingw/Windows. A Windows binary needs that driver ported to
-Winsock + IOCP (the templated netphys core, `libfdb_c` and `fz` are platform-neutral and do cross).
-The flake output and this installer are wired for it; only the driver port is missing.

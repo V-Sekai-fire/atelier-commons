@@ -13,11 +13,80 @@
 #include <coroutine>
 #include <cstdint>
 #include <deque>
+#ifdef _WIN32
+#include "fdbserver/netphys/NetphysHost.h"
+#include <vector>
+#else
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
+#endif
 
 namespace netphys {
+
+#ifdef _WIN32
+
+// The same two wait sets as the epoll loop below, over WSAPoll. The completion signal is a UDP socket connected to
+// itself: a byte sent on it makes it readable until the loop thread drains it, as an eventfd does.
+struct LoopState {
+	int completionSocket = -1;
+	std::vector<WSAPOLLFD> loopSet; // the completion socket first, then what watchLoopFd adds
+	bool driveWaitsOnLoopSet = false; // only drive_spin_proof's planted control sets this
+	std::deque<std::coroutine_handle<>> ready;
+	uint64_t driveWakeups = 0;
+};
+
+inline void watchLoopFd(LoopState& r_loop, int p_fd) {
+	r_loop.loopSet.push_back(WSAPOLLFD{ (SOCKET)p_fd, POLLIN, 0 });
+}
+
+inline void closeLoopState(LoopState& r_loop) {
+	if (r_loop.completionSocket >= 0)
+		host::closeSocket(r_loop.completionSocket);
+	r_loop.completionSocket = -1;
+	r_loop.loopSet.clear();
+}
+
+inline bool openLoopState(LoopState& r_loop) {
+	r_loop.completionSocket = host::openSocket(AF_INET, SOCK_DGRAM);
+	if (r_loop.completionSocket < 0)
+		return false;
+	SOCKET self = (SOCKET)r_loop.completionSocket;
+	sockaddr_in address{};
+	address.sin_family = AF_INET;
+	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	int length = sizeof address;
+	if (bind(self, (sockaddr*)&address, sizeof address) != 0 || getsockname(self, (sockaddr*)&address, &length) != 0 ||
+	    connect(self, (sockaddr*)&address, sizeof address) != 0) {
+		closeLoopState(r_loop);
+		return false;
+	}
+	watchLoopFd(r_loop, r_loop.completionSocket);
+	return true;
+}
+
+// From any thread. A full socket buffer drops the byte, and then the socket is readable already.
+inline void signalCompletion(LoopState& r_loop) {
+	char one = 1;
+	send((SOCKET)r_loop.completionSocket, &one, 1, 0);
+}
+
+inline void drainCompletionSignal(LoopState& r_loop) {
+	char drained[64];
+	while (recv((SOCKET)r_loop.completionSocket, drained, sizeof drained, 0) > 0) {
+	}
+}
+
+// Both return the number of ready descriptors, 0 on timeout, below 0 on error.
+inline int waitLoop(LoopState& r_loop, int p_timeoutMs) {
+	return WSAPoll(r_loop.loopSet.data(), (ULONG)r_loop.loopSet.size(), p_timeoutMs);
+}
+
+inline int waitDrive(LoopState& r_loop, int p_timeoutMs) {
+	return r_loop.driveWaitsOnLoopSet ? waitLoop(r_loop, p_timeoutMs) : WSAPoll(r_loop.loopSet.data(), 1, p_timeoutMs);
+}
+
+#else
 
 struct LoopState {
 	int completionEventFd = -1;
@@ -60,22 +129,45 @@ inline void closeLoopState(LoopState& r_loop) {
 	close(r_loop.completionEventFd);
 }
 
+// From any thread.
+inline void signalCompletion(LoopState& r_loop) {
+	uint64_t one = 1;
+	ssize_t written = write(r_loop.completionEventFd, &one, sizeof one);
+	(void)written;
+}
+
+inline void drainCompletionSignal(LoopState& r_loop) {
+	uint64_t drained = 0;
+	ssize_t got = read(r_loop.completionEventFd, &drained, sizeof drained);
+	(void)got;
+}
+
+// Both return the number of ready descriptors, 0 on timeout, below 0 on error.
+inline int waitLoop(LoopState& r_loop, int p_timeoutMs) {
+	struct epoll_event events[8];
+	return epoll_wait(r_loop.loopEpollFd, events, 8, p_timeoutMs);
+}
+
+inline int waitDrive(LoopState& r_loop, int p_timeoutMs) {
+	struct epoll_event events[8];
+	return epoll_wait(r_loop.driveEpollFd, events, 8, p_timeoutMs);
+}
+
+#endif
+
 // Drive one root task to completion on the loop thread: resume it, then pump fdb completions until it
 // finishes. UDP is not serviced during a drive; inbound datagrams queue in the socket buffer and the next
 // loop turn drains them. Task is CTask<T> or any coroutine task with the same handle and promise shape.
 template <class T, class Task>
 T runToCompletion(LoopState& r_loop, Task& r_task, T p_onTimeout) {
 	r_task.handle.resume();
-	struct epoll_event events[8];
 	while (!r_task.handle.done()) {
-		int ready = epoll_wait(r_loop.driveEpollFd, events, 8, 5000);
+		int ready = waitDrive(r_loop, 5000);
 		r_loop.driveWakeups++;
 		if (ready <= 0) {
 			return p_onTimeout;
 		}
-		uint64_t drained = 0;
-		ssize_t got = read(r_loop.completionEventFd, &drained, sizeof drained);
-		(void)got;
+		drainCompletionSignal(r_loop);
 		while (!r_loop.ready.empty()) {
 			std::coroutine_handle<> next = r_loop.ready.front();
 			r_loop.ready.pop_front();

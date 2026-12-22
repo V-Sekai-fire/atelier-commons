@@ -5,6 +5,7 @@
 // name lookup runs on a helper thread.
 #pragma once
 
+#include "fdbserver/netphys/NetphysHost.h"
 #include "fdbserver/netphys/NetphysMetricsSink.h"
 
 #include <picotls.h>
@@ -13,7 +14,6 @@
 #include <mbedtls/x509_crt.h>
 
 #include <atomic>
-#include <cerrno>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -21,12 +21,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-
-#include <fcntl.h>
-#include <netdb.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 // Declared in ptls_mbedtls_sign.c but not in its header: a verifier over trust roots already parsed.
 extern "C" ptls_mbedtls_verify_certificate_t* ptls_mbedssl_init_verify_certificate_complete(
@@ -205,11 +199,11 @@ private:
 		if (address == nullptr) {
 			return false;
 		}
-		socketFd = socket(address->ai_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+		socketFd = host::openSocket(address->ai_family, SOCK_STREAM);
 		if (socketFd < 0) {
 			return false;
 		}
-		if (connect(socketFd, address->ai_addr, address->ai_addrlen) != 0 && errno != EINPROGRESS) {
+		if (connect(socketFd, address->ai_addr, address->ai_addrlen) != 0 && !host::connectPending()) {
 			return false;
 		}
 		state = State::CONNECTING;
@@ -217,13 +211,10 @@ private:
 	}
 
 	bool connected() {
-		pollfd check{ socketFd, POLLOUT, 0 };
-		if (::poll(&check, 1, 0) <= 0) {
+		if (!host::writable(socketFd)) {
 			return true;
 		}
-		int error = 0;
-		socklen_t length = sizeof error;
-		if (getsockopt(socketFd, SOL_SOCKET, SO_ERROR, &error, &length) != 0 || error != 0) {
+		if (host::socketError(socketFd) != 0) {
 			return false;
 		}
 		if (!url.secure) {
@@ -285,9 +276,9 @@ private:
 
 	bool handshake() {
 		uint8_t buffer[16384];
-		ssize_t got = recv(socketFd, buffer, sizeof buffer, 0);
+		ssize_t got = recv(socketFd, (char*)buffer, sizeof buffer, 0);
 		if (got < 0) {
-			return errno == EAGAIN || errno == EWOULDBLOCK;
+			return host::wouldBlock();
 		}
 		if (got == 0) {
 			return false;
@@ -297,9 +288,9 @@ private:
 
 	bool flush() {
 		while (!outgoing.empty()) {
-			ssize_t sent = send(socketFd, outgoing.data(), outgoing.size(), MSG_NOSIGNAL);
+			ssize_t sent = send(socketFd, outgoing.data(), outgoing.size(), host::SEND_FLAGS);
 			if (sent < 0) {
-				return errno == EAGAIN || errno == EWOULDBLOCK;
+				return host::wouldBlock();
 			}
 			outgoing.erase(0, (size_t)sent);
 		}
@@ -345,8 +336,8 @@ private:
 			}
 		}
 		uint8_t buffer[16384];
-		ssize_t got = recv(socketFd, buffer, sizeof buffer, 0);
-		if (got < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+		ssize_t got = recv(socketFd, (char*)buffer, sizeof buffer, 0);
+		if (got < 0 && !host::wouldBlock()) {
 			return false;
 		}
 		if (got > 0 && !appendResponse(buffer, (size_t)got)) {
@@ -370,7 +361,7 @@ private:
 			tls = nullptr;
 		}
 		if (socketFd >= 0) {
-			close(socketFd);
+			host::closeSocket(socketFd);
 			socketFd = -1;
 		}
 	}

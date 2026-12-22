@@ -28,6 +28,13 @@ target_include_directories(netphys PUBLIC
 target_link_libraries(netphys PUBLIC
   fz_ca
   fz_quic)
+
+# What NetphysHost.h calls that is not in the C library: nothing on POSIX, the system DLLs' import libraries on Windows.
+find_package(Threads REQUIRED)
+add_library(netphys_host INTERFACE)
+if(WIN32)
+  target_link_libraries(netphys_host INTERFACE ws2_32 winmm bcrypt Threads::Threads)
+endif()
 # target_link_libraries(netphys PUBLIC physics_guest_elf)   # TODO Stage 3/7: the rv64gc ELF data dep
 
 # ---- netphysd: the sealed sidecar binary (its OWN main; NOT add_flow_target) --------------------
@@ -57,6 +64,7 @@ target_include_directories(netphysd PRIVATE
   ${netphys_fdb_c_include_dirs})
 target_link_libraries(netphysd PRIVATE
   netphys
+  netphys_host
   ${netphys_fdb_c_target})             # the official client lib == the sealed seam to FDB
 # netphysd is excluded from the default `all`: it is built explicitly (ninja netphysd) / via its Nix
 # output, so it never perturbs the fdbserver gate build.
@@ -274,7 +282,7 @@ set_target_properties(flowrv_kanren_differential PROPERTIES EXCLUDE_FROM_ALL TRU
 find_package(Threads REQUIRED)
 add_executable(drive_spin_proof tools/drive_spin_proof.cpp)
 target_include_directories(drive_spin_proof PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(drive_spin_proof PRIVATE Threads::Threads)
+target_link_libraries(drive_spin_proof PRIVATE Threads::Threads netphys_host)
 set_target_properties(drive_spin_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # ---- server_gauges_proof: a minute of known ticks gives the expected gauges, posted through REBAC ----

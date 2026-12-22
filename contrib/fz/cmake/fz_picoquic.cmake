@@ -15,6 +15,11 @@ target_compile_definitions(fz_picoquic PUBLIC PTLS_WITHOUT_FUSION PICOQUIC_WITH_
 target_include_directories(fz_picoquic PUBLIC ${FZ_PICOTLS}/include ${FZ_PICOQUIC}/picoquic ${FZ_PICOQUIC}/picohttp
 	${FZ_PICOQUIC}/picoquic_mbedtls)
 target_link_libraries(fz_picoquic PUBLIC fz_mbedtls OpenSSL::SSL)
+if(WIN32)
+	# picoquic and picotls choose their Windows code with these two; the compiler defines only _WIN32.
+	target_compile_definitions(fz_picoquic PUBLIC _WINDOWS _WINDOWS64)
+	target_compile_options(fz_picoquic PUBLIC "SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/../src/win32/fz_wincompat.h")
+endif()
 target_compile_options(fz_picoquic PRIVATE -w)
 # mbedTLS 4 dropped this macro; without it the glue compiles out its SEC1 "EC PRIVATE KEY" reader.
 target_compile_definitions(fz_picoquic PRIVATE MBEDTLS_PK_HAVE_ECC_KEYS)

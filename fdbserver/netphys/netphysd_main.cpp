@@ -25,6 +25,7 @@
 #include "fdbserver/netphys/INetphysTxn.h"
 #include "fdbserver/netphys/NetphysCore.h"
 #include "fdbserver/netphys/NetphysDrive.h"
+#include "fdbserver/netphys/NetphysHost.h"
 #include "fdbserver/netphys/NetphysFeed.h"
 #include "fdbserver/netphys/NetphysNodeId.h"
 #include "fdbserver/netphys/NetphysHold.h"
@@ -45,7 +46,6 @@ extern "C" {
 extern "C" void fz_set_fixed_time(int64_t when);
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <coroutine>
 #include <cstdint>
 #include <cstdio>
@@ -53,19 +53,13 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include <cstring>
 #include <ctime>
 #include <deque>
-#include <fcntl.h>
+#include <exception>
 #include <fstream>
 #include <map>
-#include <netinet/in.h>
 #include <optional>
 #include <pthread.h>
 #include <signal.h>
 #include <string>
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
-#include <sys/random.h>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -148,9 +142,7 @@ struct FutureAwaiter {
 	static void onReady(FDBFuture*, void* p_context) {
 		auto* self = static_cast<FutureAwaiter*>(p_context);
 		g_loop->ready.push_back(self->handleToResume);
-		uint64_t one = 1;
-		ssize_t written = write(g_loop->completionEventFd, &one, sizeof one);
-		(void)written;
+		netphys::signalCompletion(*g_loop);
 	}
 };
 
@@ -176,7 +168,7 @@ public:
 	explicit PosixUdpDriver(uint16_t p_port, uint32_t p_bindIp = 0) { open(p_port, p_bindIp); }
 	~PosixUdpDriver() override {
 		if (socketFd >= 0) {
-			close(socketFd);
+			netphys::host::closeSocket(socketFd);
 		}
 	}
 
@@ -199,21 +191,12 @@ public:
 
 	// The entropy SOURCE for the guest's getrandom() syscall (the carved FlowRV Linux bridge). Prod draws
 	// from the kernel getrandom(2); the sim gate overrides this hook with a seeded deterministicRandom().
-	void random_fill(uint8_t* r_buf, size_t p_count) override {
-		size_t done = 0;
-		while (done < p_count) {
-			ssize_t got = getrandom(r_buf + done, p_count - done, 0);
-			if (got <= 0) {
-				break;
-			}
-			done += (size_t)got;
-		}
-	}
+	void random_fill(uint8_t* r_buf, size_t p_count) override { netphys::host::randomBytes(r_buf, p_count); }
 
 	size_t udp_poll(uint32_t* r_from_ip, uint16_t* r_from_port, uint8_t* r_buf, size_t p_cap) override {
 		struct sockaddr_in from;
 		socklen_t fromLength = sizeof from;
-		ssize_t received = recvfrom(socketFd, r_buf, p_cap, MSG_DONTWAIT, (struct sockaddr*)&from, &fromLength);
+		ssize_t received = recvfrom(socketFd, (char*)r_buf, p_cap, 0, (struct sockaddr*)&from, &fromLength);
 		if (received <= 0) {
 			return 0;
 		}
@@ -228,7 +211,7 @@ public:
 		to.sin_family = AF_INET;
 		to.sin_addr.s_addr = htonl(p_ip);
 		to.sin_port = htons(p_port);
-		ssize_t sent = sendto(socketFd, p_bytes, p_count, 0, (struct sockaddr*)&to, sizeof to);
+		ssize_t sent = sendto(socketFd, (char const*)p_bytes, p_count, 0, (struct sockaddr*)&to, sizeof to);
 		(void)sent;
 	}
 
@@ -238,31 +221,28 @@ public:
 		size_t remaining = p_bytes;
 		while (remaining > 0) {
 			size_t chunk = remaining < sizeof buffer ? remaining : sizeof buffer;
-			ssize_t got = getrandom(buffer, chunk, 0);
-			if (got <= 0) {
+			if (!netphys::host::randomBytes(buffer, chunk)) {
 				break;
 			}
-			entropy_feed(buffer, (size_t)got);
-			remaining -= (size_t)got;
+			entropy_feed(buffer, chunk);
+			remaining -= chunk;
 		}
 	}
 
 private:
 	int socketFd = -1;
 	void open(uint16_t p_port, uint32_t p_bindIp) {
-		socketFd = socket(AF_INET, SOCK_DGRAM, 0);
+		socketFd = netphys::host::openSocket(AF_INET, SOCK_DGRAM);
 		if (socketFd < 0) {
 			return;
 		}
-		int flags = fcntl(socketFd, F_GETFL, 0);
-		fcntl(socketFd, F_SETFL, flags | O_NONBLOCK);
 		struct sockaddr_in address;
 		std::memset(&address, 0, sizeof address);
 		address.sin_family = AF_INET;
 		address.sin_addr.s_addr = htonl(p_bindIp); // 0 == INADDR_ANY; a specific IP for a host's UDP proxy
 		address.sin_port = htons(p_port);
 		if (bind(socketFd, (struct sockaddr*)&address, sizeof address) < 0) {
-			close(socketFd);
+			netphys::host::closeSocket(socketFd);
 			socketFd = -1;
 		}
 	}
@@ -519,10 +499,14 @@ void parseThreeDoubles(const std::string& out, const char* label, double r[3]) {
 volatile sig_atomic_t g_stop = 0;
 volatile sig_atomic_t g_reload = 0; // SIGHUP: re-mint / re-read the TLS leaf without a restart
 void onSignal(int s) {
-	if (s == SIGHUP)
+#ifdef SIGHUP
+	if (s == SIGHUP) {
 		g_reload = 1;
-	else
-		g_stop = 1;
+		return;
+	}
+#endif
+	(void)s;
+	g_stop = 1;
 }
 
 void* fdbNetworkThread(void*) {
@@ -844,8 +828,17 @@ int main(int argc, char** argv) {
 	    (uint16_t)atoi(envOr("NETPHYSD_ADVERTISE_HASH_PORT", std::to_string((unsigned)hashPort).c_str()).c_str());
 	signal(SIGINT, onSignal);
 	signal(SIGTERM, onSignal);
+#ifdef _WIN32
+	// There is no SIGHUP: NETPHYSD_RELOAD_SECONDS rotates the leaf. SIGBREAK is Ctrl-Break and the console closing.
+	signal(SIGBREAK, onSignal);
+#else
 	signal(SIGHUP, onSignal);
 	signal(SIGPIPE, SIG_IGN);
+#endif
+	if (!netphys::host::start()) {
+		std::fprintf(stderr, "netphysd: socket startup failed\n");
+		return 1;
+	}
 
 	// 1. fdb_c network thread (the prod seam-A transport runs on its own thread; its completion callback
 	//    enqueues resumes on the loop thread via the eventfd).
@@ -917,7 +910,7 @@ int main(int argc, char** argv) {
 	uint32_t bindIp = 0;
 	if (!bindAddr.empty()) {
 		struct in_addr parsed;
-		if (inet_aton(bindAddr.c_str(), &parsed) != 0) {
+		if (inet_pton(AF_INET, bindAddr.c_str(), &parsed) == 1) {
 			bindIp = ntohl(parsed.s_addr);
 			std::fprintf(stderr, "netphysd: binding UDP to %s (NETPHYSD_BIND)\n", bindAddr.c_str());
 		} else {
@@ -939,25 +932,21 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	g_loop = &loop;
-	int epollFd = loop.loopEpollFd;
 	netphys::watchLoopFd(loop, ioDriver.fd());
 
 	// 4b. the cert-hash discovery endpoint: a tiny TCP listener serving the CURRENT server-leaf hash, so
 	//     a browser fetches `serverCertificateHashes` at connect time (no baked constant, survives
 	//     rotation). GET /cert-hash -> {"serverCertificateHashes":[{"algorithm":"sha-256","value":"..."}]}.
-	int hashFd = socket(AF_INET, SOCK_STREAM, 0);
+	int hashFd = netphys::host::openSocket(AF_INET, SOCK_STREAM);
 	{
-		int one = 1;
-		setsockopt(hashFd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-		int fl = fcntl(hashFd, F_GETFL, 0);
-		fcntl(hashFd, F_SETFL, fl | O_NONBLOCK);
+		netphys::host::setListenerOptions(hashFd);
 		struct sockaddr_in ha{};
 		ha.sin_family = AF_INET;
 		ha.sin_addr.s_addr = htonl(INADDR_ANY);
 		ha.sin_port = htons(hashPort);
 		if (bind(hashFd, (struct sockaddr*)&ha, sizeof ha) < 0 || listen(hashFd, 16) < 0) {
 			std::fprintf(stderr, "netphysd: discovery bind :%u failed (continuing)\n", (unsigned)hashPort);
-			close(hashFd);
+			netphys::host::closeSocket(hashFd);
 			hashFd = -1;
 		} else {
 			netphys::watchLoopFd(loop, hashFd);
@@ -1686,7 +1675,6 @@ int main(int argc, char** argv) {
 	uint8_t packet[2048];
 	uint64_t served = 0, broadcasts = 0;
 	while (!g_stop && (deadline == 0 || (int64_t)time(nullptr) < deadline)) {
-		struct epoll_event events[8];
 		// Stage C: renew held leases and pick up newly-idle/expired candidates on a wall-clock cadence,
 		// independent of the 64 Hz tick. renew first (drop anything we were fenced out of), then claim (a
 		// survivor takes over a dead peer's expired islands here).
@@ -1725,7 +1713,7 @@ int main(int argc, char** argv) {
 			timeoutMs = 1000; // cap so SIGHUP / cert rotation still gets serviced when fully idle
 		if (leaseMode && timeoutMs > (int)leaseRenewMs)
 			timeoutMs = (int)leaseRenewMs; // never sleep past the next renew, or a held lease could expire
-		int ready = epoll_wait(epollFd, events, 8, timeoutMs);
+		int ready = netphys::waitLoop(loop, timeoutMs);
 		uint64_t t = ioDriver.now_us();
 		if (gauges.due(t, metricsPeriodUs))
 			postGauges();
@@ -1739,9 +1727,7 @@ int main(int argc, char** argv) {
 			metricsPost.clear();
 		}
 		if (ready > 0) {
-			uint64_t drained = 0;
-			ssize_t got = read(loop.completionEventFd, &drained, sizeof drained);
-			(void)got;
+			netphys::drainCompletionSignal(loop);
 		}
 		// hot-reload the TLS leaf without a restart: SIGHUP, or the renew-before-expiry tick. The seeded
 		// CA root is unchanged, so EXISTING sessions keep their engine (not dropped) and NEW peers mint
@@ -1778,9 +1764,7 @@ int main(int argc, char** argv) {
 				int conn = accept(hashFd, nullptr, nullptr);
 				if (conn < 0)
 					break;
-				struct timeval rcvTimeout = { 0, 100000 }; // 100 ms: wait for the request, never hang the loop
-				setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, &rcvTimeout, sizeof rcvTimeout);
-				setsockopt(conn, SOL_SOCKET, SO_SNDTIMEO, &rcvTimeout, sizeof rcvTimeout);
+				netphys::host::setBlockingWithTimeout(conn, 100); // wait for the request, never hang the loop
 				// read the request headers (blocking up to the timeout) so the peer's write completes. Stage F
 				// gives the responder two routes: the default /cert-hash pin, and /owner?zone=N, which reads
 				// the lease (the routing directory) and returns the OWNER node's endpoint so a client's first
@@ -1841,18 +1825,18 @@ int main(int argc, char** argv) {
 				// write the whole response (send can short-write).
 				size_t sent = 0;
 				while (sent < response.size()) {
-					ssize_t w = send(conn, response.data() + sent, response.size() - sent, MSG_NOSIGNAL);
+					ssize_t w = send(conn, response.data() + sent, response.size() - sent, netphys::host::SEND_FLAGS);
 					if (w <= 0)
 						break;
 					sent += (size_t)w;
 				}
 				// graceful close: FIN our side, drain whatever the peer still sends, THEN close -- so the
 				// kernel never RSTs a connection that still has unread bytes.
-				shutdown(conn, SHUT_WR);
+				shutdown(conn, netphys::host::SHUTDOWN_WRITE);
 				char drain[512];
 				for (int d = 0; d < 8 && recv(conn, drain, sizeof drain, 0) > 0; d++) {
 				}
-				close(conn);
+				netphys::host::closeSocket(conn);
 			}
 		}
 		// drain inbound UDP: demux to the session for the sending address (create one on first contact).
@@ -2275,7 +2259,7 @@ int main(int argc, char** argv) {
 	             peers.size());
 	fz_ca_free(ca);
 	if (hashFd >= 0)
-		close(hashFd);
+		netphys::host::closeSocket(hashFd);
 	fdb_database_destroy(database);
 	netphys::closeLoopState(loop);
 	fdb_error_t stopError = fdb_stop_network();
