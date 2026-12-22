@@ -10,7 +10,7 @@ const bakes=[
   {route:'/api/voice/lipsync',name:'Voice',frame:4,limit:16000*4*600,
     command:()=>lipsyncCommand().catch(()=>{throw Error('The voice model is not installed. Download it in Settings → Integrations → Packages.')})},
   {route:'/api/voice/separate',name:'Vocal separation',frame:8,limit:44100*8*600,
-    command:()=>separateCommand().catch(()=>{throw Error('Vocal separation is not installed. Download it in Settings → Integrations → Packages.')})}
+    command:()=>separateCommand().catch(()=>{throw Error('Vocal separation is not installed. Download it in the Animation panel.')})}
 ]
 
 function install(server){

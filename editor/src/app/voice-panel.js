@@ -5,6 +5,7 @@ import {attr,button,choose,div,download,h,icon,info,pressed,readFile,select,slug
 import {getAsset,saveAsset} from './storage.js'
 import {readVoice,readVoiceFacs,voiceSlot,voiceRate,voiceFps,maxVoiceBytes,maxVoiceSeconds,waveform,dampExpression,motionAmounts,defaultMotion} from '../motion/voice.js'
 import {toMetaHumanRaw} from '../motion/metahuman-face.js'
+import {isolateVocals,separationControls} from './vocal-separation.js'
 import './voice.css'
 
 const accept='audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac,.webm'
@@ -31,19 +32,21 @@ function decodeTake(data,rawControls,item,motion=()=>defaultMotion){
   return readVoice(data,rawControls,item)
 }
 
-async function bake(ctx,file){
+async function bake(ctx,file,isolate){
   if(!file.size||file.size>maxVoiceBytes)throw Error('Choose a nonempty audio file up to 64 MiB.')
   if(!await ensureCompanion('lipsync'))return
   const bytes=await file.arrayBuffer()
   const decoder=new OfflineAudioContext(1,1,voiceRate)
   const recording=await decoder.decodeAudioData(bytes.slice(0)).catch(()=>{throw Error('Cannot read this audio. Try WAV or MP3.')})
   if(recording.duration<.02||recording.duration>maxVoiceSeconds)throw Error('Choose a recording between 0.02 seconds and 10 minutes.')
-  const mono=new Float32Array(recording.length)
+  let mono=new Float32Array(recording.length)
   for(let c=0;c<recording.numberOfChannels;c++){
     const input=recording.getChannelData(c)
     for(let i=0;i<input.length;i++)mono[i]+=input[i]/recording.numberOfChannels
   }
   const peaks=waveform(mono)
+  // The face is baked from the vocals alone; playback and the waveform keep the upload.
+  if(isolate)mono=await isolateVocals(ctx,bytes)
   ctx.dom.busy.textContent='Baking facial animation with LAM-A2E…'
   const response=await localFetch('lipsync','/api/voice/lipsync',{
     method:'POST',headers:{'Content-Type':'application/octet-stream'},body:mono
@@ -63,6 +66,7 @@ async function bake(ctx,file){
 
 export function voiceLibrary(ctx){
   let key,rate=1,loop=false
+  const separation=separationControls(ctx)
   const current=()=>ctx.s.attachments[key]
   const configure=audio=>{audio.loop=loop;audio.playbackRate=rate}
   async function load(){
@@ -96,7 +100,7 @@ export function voiceLibrary(ctx){
     async function add(file){
       if(!file||ctx.loading||!area.isConnected)return
       api.stop()
-      const entry=await ctx.task('Reading recording…',()=>bake(ctx,file))
+      const entry=await ctx.task('Reading recording…',()=>bake(ctx,file,separation.isolate))
       if(!entry)return
       key='voice_'+entry.id
       ctx.edit(s=>{s.attachments[key]=entry},'commit',{scene:false,panel:true})
@@ -106,7 +110,8 @@ export function voiceLibrary(ctx){
     }
     const upload=button('Upload and bake voice',async()=>add(await readFile(accept)),'Upload','primary fill')
     const intro=div('pad stack voice-import',titleRow('Voice'),upload,
-      info('Drop an audio file here or choose a recording. Bakes face, body, clothes and hair on this computer with the LAM-A2E model. Up to 10 minutes and 64 MiB.'))
+      info('Drop an audio file here or choose a recording. Bakes face, body, clothes and hair on this computer with the LAM-A2E model. Up to 10 minutes and 64 MiB.'),
+      ...separation.elements().nodes)
     area.append(intro)
     area.ondragover=e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();intro.classList.add('dragging')}}
     area.ondragleave=e=>{if(!area.contains(e.relatedTarget))intro.classList.remove('dragging')}
