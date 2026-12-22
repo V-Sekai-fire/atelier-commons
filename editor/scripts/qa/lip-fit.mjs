@@ -56,7 +56,7 @@ try{
   const state=()=>page.evaluate(()=>[forma.undo.length,forma.s.look.lipMap?.slice(0,15)??null,JSON.stringify(forma.s.head)])
   const initial=await state()
   await upload()
-  assert.ok(await button('Generate with Nano Banana').isDisabled())
+  assert.ok(await button('Generate on this computer').isDisabled())
   await dialog.getByRole('button',{name:'Closed',exact:true}).click()
   assert.ok(await button('Apply lips').isDisabled())
   await button('Undo trace edit').click()
@@ -75,7 +75,7 @@ try{
     assert.equal(await frame()===local,label==='Fitted',label)
   }
   assert.equal(requests.length,0)
-  const generate=async()=>{await button('Generate with Nano Banana').click();await idle()}
+  const generate=async()=>{await button('Generate on this computer').click();await idle()}
   await generate()
   assert.match(await dialog.innerText(),/Test provider error/)
   assert.ok(await button('Apply lips').isEnabled())

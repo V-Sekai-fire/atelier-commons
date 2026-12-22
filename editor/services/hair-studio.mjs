@@ -6,7 +6,7 @@ import {mkdir,readFile,writeFile,rename} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import {turnaround} from '../scripts/hair-studio/turnaround.mjs'
 import {safeHairService} from './safe-hair.mjs'
-import {createLocalImage} from './local-image.mjs'
+import {sharedLocalImage} from './local-image.mjs'
 
 const hash=x=>createHash('sha256').update(x).digest('hex')
 const missing='The local image model is not installed. Update Anime Atelier Companion on a computer with an NVIDIA GPU.'
@@ -73,7 +73,7 @@ export function createService(dir,local){
   }}
 }
 function setup(server){
-  const local=createLocalImage({log:server.config?.logger??console})
+  const local=sharedLocalImage({log:server.config?.logger??console})
   const service=createService(join(homedir(),'.forma','hair-jobs'),local)
   server.httpServer?.once('close',local.close)
   const safe=safeHairService()

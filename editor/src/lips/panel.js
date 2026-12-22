@@ -27,7 +27,7 @@ export function lipTools(ctx){
     button('Fit lips from photo',()=>fitPhoto(ctx),'ScanFace','primary fill'),
     map?div('stack',titleRow(generated?'Generated relief':'Photo relief',
       button('Export maps',exportMaps,'Download','link'),button('Remove',remove,'Trash2','link','Return to the built-in relief and retain the colors'))):
-      info('Fit a portrait or mouth crop locally. Optionally generate relief with Nano Banana.'),
+      info('Fit a portrait or mouth crop locally. Optionally generate relief on this computer.'),
     lipLibrary(ctx))
 }
 

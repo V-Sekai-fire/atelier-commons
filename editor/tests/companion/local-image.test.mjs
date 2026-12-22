@@ -7,7 +7,7 @@ import {PassThrough} from 'node:stream'
 import {mkdtemp,mkdir,readFile,rm,truncate,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
-import {createLocalImage,downloadLocalImage,localImagePresent,localImageReady,localImageRoot} from '../../services/local-image.mjs'
+import {createLocalImage,sharedLocalImage,downloadLocalImage,localImagePresent,localImageReady,localImageRoot} from '../../services/local-image.mjs'
 import {localImageAssets,localImageBytes,localImageSources} from '../../services/local-image-assets.mjs'
 import {createService} from '../../services/hair-studio.mjs'
 
@@ -134,6 +134,15 @@ test('requests go to one kept worker with a scrubbed environment, and bad replie
     await assert.rejects(local.generate({prompt:'empty'}),/no usable image/)
     await assert.rejects(local.generate({prompt:'x',images:['data:text/html;base64,AAAA']}),/PNG or JPEG/)
   }finally{local.close();await rm(f.dir,{recursive:true,force:true})}
+})
+
+test('hair and lips share one worker, so the model is loaded once',()=>{
+  const first=sharedLocalImage({log:{}})
+  assert.equal(sharedLocalImage({log:{}}),first)
+  assert.equal(sharedLocalImage(),first)
+  assert.deepEqual(Object.keys(first),['ready','generate','close'])
+  assert.notEqual(createLocalImage({log:{}}),first)
+  first.close()
 })
 
 test('hair designs are made here when the model is installed, and say how to get it when it is not',async t=>{

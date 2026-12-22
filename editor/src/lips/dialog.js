@@ -8,7 +8,7 @@ import {createTraceEditor} from './trace-editor.js'
 import {detectLips} from './detect.js'
 import {fitLips,projectLips,reliefHints} from './fit.js'
 import {captureLips,blendGenerated} from './surface.js'
-import {lipServiceStatus,generateLipHeight} from './nano.js'
+import {lipServiceStatus,generateLipHeight} from './relief.js'
 import {web} from '../platform/host.js'
 import {companionEnabled,ensureCompanion} from '../platform/companion.js'
 import {createLipPreview,refineLipColors,measureLipPose} from './preview.js'
@@ -81,7 +81,7 @@ export function openLipDialog(ctx,fromFront=false){
     if(!await ensureCompanion('lips',{signal}))return
     service=await lipServiceStatus(signal)
   }),'Link2','secondary')
-  const gen=button('Generate with Nano Banana',generate,'Image','secondary')
+  const gen=button('Generate on this computer',generate,'Image','secondary')
   const swap=button('Use local surface',()=>{
     useAI=!useAI
     show(chosen().pixels)
@@ -122,16 +122,16 @@ export function openLipDialog(ctx,fromFront=false){
     const connected=companionEnabled('connection')
     connect.hidden=!web||connected&&!!service?.available
     connect.disabled=busy
-    connect.lastChild.textContent=connected?'Check Nano Banana':'Connect companion'
+    connect.lastChild.textContent=connected?'Check the local image model':'Connect companion'
     gen.hidden=!connect.hidden
     gen.disabled=busy||!service?.available
     swap.hidden=!output?.generated
     swap.disabled=busy
     swap.lastChild.textContent=useAI?'Use local surface':'Use generated surface'
-    aiNote.textContent=!connected?'Connect Anime Atelier Companion for optional Nano Banana generation. The local surface is ready to use.':
-      service?.available?'One paid Google request sends only the chart shown here. Generated relief is an estimate.':
-      service?.message||(web?'Check Nano Banana availability before generating.':'Checking the local image service…')
-    gen.lastChild.textContent=output?.generated?'Regenerate with Nano Banana':'Generate with Nano Banana'
+    aiNote.textContent=!connected?'Connect Anime Atelier Companion for optional relief generation. The local surface is ready to use.':
+      service?.available?'The local image model draws relief from the chart shown here. This is new and not yet tested on real charts. Generated relief is an estimate.':
+      service?.message||(web?'Check that the local image model is installed before generating.':'Checking the local image service…')
+    gen.lastChild.textContent=output?.generated?'Regenerate on this computer':'Generate on this computer'
   }
   function reset(){
     output=null;useAI=false;mode='fit'
@@ -230,7 +230,7 @@ export function openLipDialog(ctx,fromFront=false){
   function generate(){
     if(!output?.chart||!service?.available)return
     run(async signal=>{
-      message('Generating relief… Stopping may still incur a charge.')
+      message('Generating relief on this computer…')
       const url=await generateLipHeight(output.chart,signal)
       signal.throwIfAborted()
       const look=await blendGenerated(output.local.look,url)
