@@ -1364,6 +1364,12 @@ EOF
                     echo "not deploying: set GH_TOKEN to a token that reads the library-v1 release" >&2
                     exit 1
                   fi
+                  # Fly credentials: a token in the environment wins. Without one, use this desk's
+                  # deploy-only token for the app from the local Bao, when the desk has the helper.
+                  if [ -z "''${FLY_API_TOKEN:-''${FLY_ACCESS_TOKEN:-}}" ] && command -v bao-fly-token >/dev/null; then
+                    FLY_API_TOKEN=$(bao-fly-token --app anime-atelier)
+                    export FLY_API_TOKEN
+                  fi
                   # The Companion trusts only this origin, so it is baked into the build: it must be the
                   # host that users open.
                   export ANIME_ATELIER_EDITOR_ORIGIN=https://anime-atelier.fly.dev
