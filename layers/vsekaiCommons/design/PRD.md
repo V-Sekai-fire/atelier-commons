@@ -176,10 +176,10 @@ and the client renders it.
   and the density map surface where the Likes are landing.
 - The density map. The authority sends the party's position plus a coarse player-density map, so the client
   can show where the crowds are, the dot-map shot (§7).
-- The client is flat-first with a VR mode (§7). A zero-install desktop or web build is the front door, and the
-  same web client enters a high-fidelity VR mode in the browser through WebXR, on desktop and standalone
-  headsets, with no separate install. The Steam Frame is the first headset, reached the same way; a separate
-  native OpenXR build is no longer needed, and its overlay `atelier-xr` is archived. Avatars are user-uploaded
+- The client is flat-first with a VR mode (§7). It is a native Godot export: the free flat build is the front
+  door and needs no headset, and the same build enters a high-fidelity VR mode through OpenXR, on desktop and
+  standalone headsets. The Steam Frame is the first headset. There is no web client at this stage. Avatars are
+  user-uploaded
   VRM. Their MToon materials are the baseline, rendered through a PBR-capable cel shader (the SCSS approach,
   cel plus PBR lighting) lit by a volumetric-GI solution, with per-platform shader and performance tiers.
   Colours are validated in OKLab through a runnable checker, not by eye. The client draws the world and the
@@ -198,8 +198,9 @@ and the client renders it.
 | Content edge | OCI/ORAS artifacts of casync chunks (`FdbChunkStore`), served over HTTP/3. A content edge and a cheap-VPS run are backlog, confirmed at the point of use.                                                                                                                  |
 | Desk         | Work lands in the monorepo root tree, never inside `engine/` (read-only vendored Godot). Nothing the work needs lives only off the travelling `/mnt/fire` drive.                                                                                                           |
 
-The monorepo is full-stack: `engine/` (Godot 4.8, read-only), `client/`, `guests/{avbd,lean}`,
-`hidama-design/`, `tools/cua-driver`, vendored with git-subrepo; the gates skip the vendored trees.
+The repository carries the authority, the layers, the guests (`guests/{avbd,lean,microcKernel}`) and the web
+editor (`editor/`). The Godot engine is fetched at a pinned commit (`.#godot-engine-source`), not carried.
+The native client's project will be `client/`; it is not in the tree yet.
 
 ---
 
@@ -263,7 +264,7 @@ A change is done when it passes the gate, not when it compiles.
 ### CUA behaviour
 
 CUA (the computer-use driver) replays one change to the running product end-to-end — build it, see it, save
-it — driving the flat client, since CUA wears no headset. Because the party's path is seeded and deterministic
+it — driving the native client's flat mode, since CUA wears no headset. Because the party's path is seeded and deterministic
 (§2.4), CUA can converge on the party and verify it stands where the seed says, the same crowd that drives the
 migration measurement below. Every change ships with a planted no-op control that must not pass, so a gate
 that always passes is caught.
@@ -323,10 +324,10 @@ The draw is simple: you build in one shared, persistent, un-localized world, wit
 authority. Two product archetypes do well in this space, broad-reach platforms and distinctive craft, and
 V-Sekai Commons combines distinctive craft with frictionless reach:
 
-- Free, frictionless, cross-platform access. The flat client is the zero-install front door, so the draw is
-  reachable without a headset or an install.
+- Free, frictionless access. The flat mode of the native client is the front door, so the draw is reachable
+  without a headset.
 - A distinctive look that survives the front door: PBR-capable cel shading with volumetric GI, scaling per
-  platform (WebGL2 on the flat and web tier, native Forward+/Vulkan on the desktop and VR tier).
+  platform (native Forward+/Vulkan on the desktop and VR tier).
 - A VR mode that carries the VR-intrinsic appeal: hands-on building that only works in VR. It is never a worse
   flat game, and never the gate on access.
 
@@ -360,25 +361,29 @@ the `NO_RESUME` control fails. No player counts, throughput, or cloud results ar
 The Phase 1 slice plan lands the draw first: the migratable tick kernel (done), then VR presence —
 seen-by-everyone and social co-presence on the existing roles, proven with bots, then on the Steam Frame — then
 build-with-the-meshing-pen, save-and-share, the per-entity-cost lever, the full ECALL ABI
-(`StoreTuple`, with `getRange` / `clear` on tuple keys), then the rest of the garrison loop, then an optional
-native launcher. Alongside them run the CUA play-through bot (with its planted control), the web client, and the
+(`StoreTuple`, with `getRange` / `clear` on tuple keys), then the rest of the garrison loop. Alongside them
+run the CUA play-through bot (with its planted control), the native Godot client, and the
 telemetry and dot-map recorder. Each item lands only when the CUA play-through still passes and, where it touches
 the simulator, is BUGGIFY-green.
 
 ### The client path
 
-**The web client is the client.** The one being morphed onto the Commons layer is `game/web/app.js`, the
-zero-install front door: it connects, joins the world, and draws what the authority sends. Every item in the
-slice plan is judged by what that client can do, because it is what a player reaches without an install.
+**The native Godot client is the client.** It is a Godot export, built from a project in this repository
+(`client/`) on the engine pinned at `.#godot-engine-source`: it connects, joins the world, and draws what the
+authority sends. Every item in the slice plan is judged by what that client can do. It reaches the authority
+on the native QUIC path ([PROTOCOL.md → Transport](PROTOCOL.md#transport)). The project is not in the tree
+yet.
 
-**The web client reaches the headset through WebXR.** The same web client enters VR in the browser — including
-on the Steam Frame — so headset presence needs no separate native build. The standalone OpenXR overlay
-`atelier-xr` is archived, superseded by WebXR in the web client. An optional native launcher stays last in the
-plan, and if one returns it adds no native-only feature: what it draws comes from the authority and the wire,
-as for every client.
+**The same client reaches the headset through OpenXR.** Flat is the front door and needs no headset. The VR
+mode is the same build, on desktop and standalone headsets, the Steam Frame first. This is the role the
+archived `atelier-xr` held, and it returns to this repository, not to that one.
 
-The client is one codebase across flat and XR; it shares the authority and the wire. A feature that needs a
-native capability waits for the web client to prove it first.
+**There is no web client at this stage.** `game/web/app.js` is the earlier reference client and is not the
+base. The web editor in `editor/` authors characters and is being replaced by authoring in the native client
+([ANIME-ATELIER.md](ANIME-ATELIER.md) §3). It never joins the world.
+
+The client is one codebase across flat and XR. It shares the authority and the wire, and what it draws comes
+from them alone.
 
 ## 8. Positioning and sustainability
 
@@ -429,7 +434,7 @@ native capability waits for the web client to prove it first.
   belong to the separate `tidepool-fire` MMO-challenge entry. V-Sekai Commons owns the one-shared-world
   per-core entity-capacity model (§5), measured per-core on the desk.
 - One new subsystem only. Accounts and identity (the launcher login) is the single new subsystem, kept
-  minimal. The native on-ramp serves only the installed path, and the web path needs none.
+  minimal. It serves the native client's login and nothing else.
 - Composition over subsystems. Combat composes from the physics guest and the verbs. The content primitive
   composes assets, the engine image, and motion loops. Looped keyframes are temporal casync. The fork-wide
   FlowRV-to-GuestRV rename is housekeeping, landed opportunistically with each toml's `Unseed` recorded first.

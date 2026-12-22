@@ -6,6 +6,10 @@ relative-link references resolve within that document.
 
 ## PRD.md
 
+- 2026-12-21: the client is a native Godot export, flat with an OpenXR mode, built from a project in this
+  repository (`client/`, to come). This reverses the 2026-12-20 WebXR ruling: there is no web client at this
+  stage, `game/web/app.js` is not the base, and `atelier-xr` stays archived (§2.5, §3, §7, §10).
+
 - 2026-12-20: the web editor gains WebXR, so the client enters VR in the browser — including on the Steam
   Frame — with no separate native build. The standalone OpenXR overlay `atelier-xr` is archived, superseded by
   WebXR in the web client (§2.5, §7).
@@ -83,6 +87,10 @@ relative-link references resolve within that document.
 
 ## ANIME-ATELIER.md
 
+- 2026-12-21 (revision 6): the world client is the native Godot client, and the web editor and its companion
+  are the authoring path being replaced; the editor is not an XR client. Presence comes first and authoring
+  second, so §4 is the presence bar and §6 is reordered. The burn-down is corrected to the code: the feed gate
+  passes on an unmerged branch, and the wire has no player classes and no MOVE (§1, §3, §4, §6, §7, §8).
 - 2026-12-21 (revision 5): the editor and its companion move into `atelier-commons` as `editor/`, and
   `atelier-editor` is archived, so the system is three parts in one repository (§3, §7).
 - 2026-12-20 (revision 4): the Godot OpenXR app is removed and its repository `atelier-xr` archived; the

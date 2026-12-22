@@ -22,22 +22,21 @@ the gate can fail.
 - [x] **One Commons layer.** `layers/vsekaiCommons` holds `design/` (the contract), `fdb/` (the rows in
   FoundationDB), `morton/` (the key space) and `game/` (the game on them). The name it carried before —
   tidepool, the challenge's reference game — is gone from the tree.
-- [x] **The client path is named.** PRD §7 now says the web client is the client and the native client is
-  paused.
-- [ ] **The web client talks to the Commons layer.** Over WebTransport only ([ANIME-ATELIER.md](ANIME-ATELIER.md)
-  §8), so this waits on the second port below. The WebSocket bridge, `game/web/ws_bridge.cpp`, is built but is not
-  the base. Two steps are not started.
-  - [ ] **Something serves `game/web/`.** Nothing does: `index.html`, `app.js` and their modules are files
-    on a disk, and the browser needs an HTTP origin for the page.
-  - [ ] **The two meet, and a gate says so.** Start the authority and the page; connect; send the client's HELLO;
-    assert a WELCOME whose id came from a row the authority wrote to FoundationDB. The control is the authority's
-    port closed: the client must show the lost-connection dialog, not an empty world.
-- [ ] **The second port: client-facing HTTP/3 (QUIC)/WebTransport.** The browser has no transport until it
-  lands: a server connection demultiplexer, reliable and unreliable datagram lanes, and the browser client
-  on it. The fz QUIC crypto is aligned to OpenSSL and gated.
+- [x] **The client path is named.** PRD §7 now says the native Godot client is the client and there is no web
+  client at this stage.
+- [ ] **The native client talks to the Commons layer.** On the native QUIC path
+  ([ANIME-ATELIER.md](ANIME-ATELIER.md) §8), so this waits on the second port below. The WebSocket bridge,
+  `game/web/ws_bridge.cpp`, is built but is not the base. Two steps are not started.
+  - [ ] **The client project exists.** It does not: there is no `client/` in the tree.
+  - [ ] **The two meet, and a gate says so.** Start the authority and the client; connect; send the client's
+    HELLO; assert a WELCOME whose id came from a row the authority wrote to FoundationDB. The control is the
+    authority's port closed: the client must show the lost-connection dialog, not an empty world.
+- [ ] **The second port: client-facing QUIC.** The native client has no transport into this layer until it
+  lands: a server connection demultiplexer, reliable and unreliable datagram lanes, and the native client on
+  it. The fz QUIC crypto is aligned to OpenSSL and gated.
 - [ ] **The recovery freeze is masked.** The client dead-reckons from the packet's `vel`/`accel` across the
   ~3–4 s transaction-system recovery, so a player sees motion rather than a freeze. Blocked on client
-  prediction in `game/web/app.js`; the control is prediction off, freeze visible.
+  prediction in the native client; the control is prediction off, freeze visible.
 - [ ] **Sub-island handoff (RZ.3).** A player's authority migrates across copies as its key crosses a range
   boundary while its session stays pinned. The sim-row codec has landed; the atomic Morton key-move under
   the owner lease and the input queue have not.

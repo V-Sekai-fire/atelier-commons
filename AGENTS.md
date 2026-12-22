@@ -28,7 +28,8 @@ On top of upstream the fork carries only **additive** content:
   `compressedColumn/`, `bulkload/`.
 - `editor/` — the Anime Atelier editor and its companion (parts 1 and 2 of
   `layers/vsekaiCommons/design/ANIME-ATELIER.md`): a Vite web application, the local Companion service and
-  its Python tools, MIT-licensed. It is a project of its own inside this tree, with its own
+  its Python tools, MIT-licensed. It is the authoring path being replaced by the native Godot client (to come,
+  `client/`), and it is not the world client. It is a project of its own inside this tree, with its own
   `package.json`, `.pre-commit-config.yaml`, `LICENSES/` and `AGENTS.md`; read `editor/AGENTS.md` before
   changing it, and run its commands from `editor/`. It came from `V-Sekai-fire/atelier-editor` (archived) at
   `eac1ac4`. It is out of `fdbFileset`, the root pre-commit hooks and the clang gates, so a change there
