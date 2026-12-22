@@ -66,12 +66,12 @@
         "-Dbenchmark_ROOT=${pkgs.gbenchmark}"
       ];
 
-      # Files no build step reads stay out of src, so CI-, flake- and docs-only changes keep every
+      # Files no build step reads stay out of src, so gate-, flake- and docs-only changes keep every
       # derivation hash (and so its binary-cache entry). packaging/fdb-runtime and packaging/fdbserver-lib
       # reach only the derivations that name them.
       fdbFileset = pkgs.lib.fileset.difference ./. (
         pkgs.lib.fileset.unions (map pkgs.lib.fileset.maybeMissing [
-          ./.github
+          ./gates
           ./flake.nix
           ./flake.lock
           ./design
@@ -391,7 +391,7 @@
 
       # .#fdb-runtime-probe — a NativeAPI and Net2 program built apart from the tree, the way another
       # repository builds against .#fdb-runtime: its own CMake project, find_package(FdbRuntime CONFIG)
-      # and fdb::client. CI runs it; it needs no cluster.
+      # and fdb::client. gates/fdb-runtime.sh runs it; it needs no cluster.
       fdbRuntimeProbe = pkgs.stdenv.mkDerivation {
         pname = "fdb-runtime-probe";
         version = "8.0.1";
@@ -435,7 +435,7 @@
         buildInputs = [ self.packages.${system}.fdb-runtime ];
       };
 
-      # .#fdb-runtime-asan-probe — the same probe against .#fdb-runtime-asan. CI also runs it with
+      # .#fdb-runtime-asan-probe — the same probe against .#fdb-runtime-asan. Its gate also runs it with
       # --touch-freed-memory, which AddressSanitizer must stop.
       fdbRuntimeAsanProbe = fdbRuntimeProbe.overrideAttrs (old: {
         pname = "fdb-runtime-asan-probe";
@@ -444,7 +444,7 @@
 
       # .#fdbserver-lib-probe — a simulation program built apart from the tree, the way hidama-netphysd
       # builds against .#fdbserver-lib: find_package(FdbServer CONFIG), fdb::server, and a workload of its
-      # own. Its main() is fdbserver's. CI runs the workload under the simulator.
+      # own. Its main() is fdbserver's. gates/fdbserver-lib.sh runs the workload under the simulator.
       fdbServerLibProbe = pkgs.stdenv.mkDerivation {
         pname = "fdbserver-lib-probe";
         version = "8.0.1";
@@ -591,12 +591,12 @@
       netphysLoadclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-loadclient"; target = "netphys_loadclient"; linksFdbC = false; };
 
       # .#netphys-tools — the header-only netphys gates (differential checks against the Lean oracles and
-      # the determinism proofs). No FDB, no network; built with netphysd's cmake flags; CI runs each per PR.
+      # the determinism proofs). No FDB, no network; built with netphysd's cmake flags; gates/netphys-tools.sh runs each.
       netphysToolTargets = [
         "lease_differential"
         "rebac_differential"
         # rebac_property is the property-based generalization of rebac_differential (witness-cpp over
-        # generated inputs); the two plant_* targets build the clock-guard mutants, run in CI as expected
+        # generated inputs); the two plant_* targets build the clock-guard mutants, run by the gate as expected
         # failures (the witness-cpp planted-build discipline) -- never on the green proof path.
         "rebac_property"
         "rebac_property_plant_noguard"
@@ -986,7 +986,7 @@ EOF
         '';
       };
 
-      # The prek hooks of .pre-commit-config.yaml with their system tools, for CI and the desk alike:
+      # The prek hooks of .pre-commit-config.yaml with their system tools; gates/clang-format.sh runs through it:
       #   nix develop .#format --command prek run --all-files
       formatShell = pkgs.mkShell {
         name = "fdb-format";
@@ -998,10 +998,10 @@ EOF
       };
 
       # nix develop .#morton-lean — elan (Lean toolchain, pinned by layers/morton/lean/lean-toolchain) and
-      # git for lake's dependency fetch. .github/workflows/morton-regen.yml runs the Morton Lean specs
+      # git for lake's dependency fetch. gates/morton-regen.sh runs the Morton Lean specs
       # through it to regenerate the committed C (morton2d_gen/scan_run_gen/row_gen) and fails on drift from
-      # the spec. elan and lake download the toolchain and the mathlib/TrustLean closure at run time; CI
-      # caches ~/.elan and the lake build across runs, so a warm run downloads nothing.
+      # the spec. elan and lake download the toolchain and the mathlib/TrustLean closure at run time
+      # into ~/.elan and .lake, so a warm run downloads nothing.
       mortonLeanShell = pkgs.mkShell {
         name = "morton-lean";
         packages = [
@@ -1010,7 +1010,7 @@ EOF
         ];
       };
 
-      # clang-tidy's job (.github/workflows/tidy.yml): configures the tree with clang 21 for a compile database
+      # clang-tidy's gate (gates/clang-tidy.sh): configures the tree with clang 21 for a compile database
       # and runs clang-tidy 21 on the changed files. gRPC/protobuf and a JDK let configure generate the .pb.h
       # headers and the Java binding targets that the database refers to.
       tidyShell = (pkgs.mkShell.override { stdenv = pkgs.llvmPackages_21.stdenv; }) {
@@ -1036,7 +1036,7 @@ EOF
       };
 
       # nix develop .#netphys-flow — iterate on packaging/netphys-flow, the standalone project another
-      # repository builds against .#fdb-runtime. It configures the same way CI does, with the include root,
+      # repository builds against .#fdb-runtime. It configures the same way its gate does, with the include root,
       # the fz root and the two nixpkgs OpenSSL outputs already set, so `cmake`/`ninja` here reproduce the
       # .#netphysd-flow build without restating its flags.
       netphysFlowShell = pkgs.mkShell {
@@ -1209,6 +1209,31 @@ EOF
           }
         '';
       };
+
+      # nix run .#gates — every check of this repository, on the desk; it has no hosted CI. It runs the checkout's
+      # gates/, not a store copy: some gates evaluate this flake, enter its dev shells or fetch Lean's dependencies,
+      # which a sandboxed `checks` derivation cannot. Nix itself comes from the caller's PATH.
+      gatesProgram = pkgs.writers.writePython3Bin "gates" {
+        flakeIgnore = [ "E501" ];
+        makeWrapperArgs = [
+          "--prefix"
+          "PATH"
+          ":"
+          (pkgs.lib.makeBinPath [
+            pkgs.bash
+            pkgs.binutils
+            pkgs.coreutils
+            pkgs.file
+            pkgs.findutils
+            pkgs.git
+            pkgs.gnugrep
+            pkgs.gnused
+            pkgs.gnutar
+            pkgs.procps
+            pkgs.python3
+          ])
+        ];
+      } (builtins.readFile ./gates/run.py);
     in
     {
       packages.${system} = {
@@ -1259,7 +1284,7 @@ EOF
         netphysd-windows = netphysdWindows;
       };
 
-      # The Nix closures ARE the layer seal (Plan I Stage 7/8, CI). These assertions are the
+      # The Nix closures ARE the layer seal (Plan I Stage 7/8). These assertions are the
       # machine-checked proof that the sidecar never links fdbserver internals.
       # TODO enable once the carve builds: each check fails the flake if the seal is broken.
       checks.${system} = {
@@ -1283,6 +1308,12 @@ EOF
         '';
       };
 
+      apps.${system}.gates = {
+        type = "app";
+        program = "${gatesProgram}/bin/gates";
+        meta.description = "Run this repository's gates and print a table of the results";
+      };
+
       devShells.${system} = {
         default = devShell;
         format = formatShell;
@@ -1291,7 +1322,7 @@ EOF
         netphys-flow = netphysFlowShell;
       };
 
-      # hidamaPaths as paths relative to the root, for .github/scripts/check_library_leaves_out_hidama.py.
+      # hidamaPaths as paths relative to the root, for gates/scripts/check_library_leaves_out_hidama.py.
       lib.hidamaPaths = map (path: pkgs.lib.path.removePrefix ./. path) hidamaPaths;
     };
 }

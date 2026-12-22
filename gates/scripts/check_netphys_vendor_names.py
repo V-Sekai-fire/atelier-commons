@@ -20,7 +20,7 @@ SCANNED_PATHS = [
     "fdbserver/netphys",
     "fdbserver/workloads/guests",
     "contrib/fz",
-    ".github/workflows/netphys.yml",
+    "gates/netphys-tools.sh",
 ]
 NOT_OURS = ":(exclude,glob)**/thirdparty/**"
 

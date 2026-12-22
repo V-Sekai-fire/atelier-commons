@@ -1,6 +1,6 @@
 # Burn-down: the V-Sekai Commons FoundationDB layer
 
-**Status:** Living · **As of:** 2026-12-17 · **Contributors:** K. S. Ernest (iFire) Lee; V-Sekai
+**Status:** Living · **As of:** 2026-12-21 · **Contributors:** K. S. Ernest (iFire) Lee; V-Sekai
 
 What the morph still owes. The contract is [CORE.md](CORE.md),
 the product is [PRD.md](PRD.md), the wire is [PROTOCOL.md](PROTOCOL.md).
@@ -9,7 +9,7 @@ the product is [PRD.md](PRD.md), the wire is [PROTOCOL.md](PROTOCOL.md).
 
 Every directory under `layers/` is a FoundationDB layer: it puts its state in the database. A directory
 whose files never touch the client is a library that happens to sit in `layers/`, and the word stops
-meaning one thing. `.github/scripts/check_layers_are_fdb.py` enforces it, with a planted control that shows
+meaning one thing. `gates/scripts/check_layers_are_fdb.py` enforces it, with a planted control that shows
 the gate can fail.
 
 ## The morph
@@ -24,18 +24,14 @@ the gate can fail.
   tidepool, the challenge's reference game — is gone from the tree.
 - [x] **The client path is named.** PRD §7 now says the web client is the client and the native client is
   paused.
-- [ ] **The web client talks to the Commons layer.** Three steps, in order; the first is written and
-  building, the other two are not started.
-  - [x] **A bridge from the browser to the authority.** `game/web/ws_bridge.cpp` terminates WebSocket on
-    one TCP port through Flow's own listener and connections and forwards the frame stream to the
-    authority's first port untouched. The client's `connect()` already opens `/ws`, so the client needed no
-    change to have somewhere to go.
+- [ ] **The web client talks to the Commons layer.** Over WebTransport only ([ANIME-ATELIER.md](ANIME-ATELIER.md)
+  §8), so this waits on the second port below. The WebSocket bridge, `game/web/ws_bridge.cpp`, is built but is not
+  the base. Two steps are not started.
   - [ ] **Something serves `game/web/`.** Nothing does: `index.html`, `app.js` and their modules are files
-    on a disk, and the bridge answers a WebSocket on a port. The browser needs an HTTP origin for the page
-    and a `/ws` on the same origin, or a page served from one origin cannot open a socket to the other.
-  - [ ] **The two meet, and a gate says so.** Start the authority, the bridge and the page; connect; send
-    the client's HELLO; assert a WELCOME whose id came from a row the authority wrote to FoundationDB. The
-    control is the bridge stopped: the client must show the lost-connection dialog, not an empty world.
+    on a disk, and the browser needs an HTTP origin for the page.
+  - [ ] **The two meet, and a gate says so.** Start the authority and the page; connect; send the client's HELLO;
+    assert a WELCOME whose id came from a row the authority wrote to FoundationDB. The control is the authority's
+    port closed: the client must show the lost-connection dialog, not an empty world.
 - [ ] **The second port: client-facing HTTP/3 (QUIC)/WebTransport.** The browser has no transport until it
   lands: a server connection demultiplexer, reliable and unreliable datagram lanes, and the browser client
   on it. The fz QUIC crypto is aligned to OpenSSL and gated.
@@ -45,14 +41,12 @@ the gate can fail.
 - [ ] **Sub-island handoff (RZ.3).** A player's authority migrates across copies as its key crosses a range
   boundary while its session stays pinned. The sim-row codec has landed; the atomic Morton key-move under
   the owner lease and the input queue have not.
-- [ ] **Unlock write-throughput scaling by cores.** The ~1,000 commits/s wall is the per-process
-  open-file-descriptor limit, not the transaction system: every connection is a socket fd, so a low `NOFILE`
-  ceiling bounds concurrent clients regardless of cores. The server and bot already raise the soft limit to the
-  inherited hard limit and report the effective value in their start trace (`FileDescriptorLimit`), so a ramp
-  can no longer be fd-bound silently. What remains: lift the inherited hard cap where it is low (the service
-  unit's `LimitNOFILE`, the container/Fly default, `fs.nr_open`), keep it distinct from FDB's ratekeeper
-  `transactions_per_second_limit` (a separate back-pressure wall the harness already samples), then stand up the
-  core-pinned harness and measure the player ramp under the marks.
+- [ ] **Unlock write-throughput scaling by cores.** The cause of the ~1,000 commits/s wall is not measured. It is
+  not the server's open-file limit: `Udp::start` opens one UDP socket per port, 16 by default, whatever the player
+  count. The bot opens one socket per simulated player, so a low `NOFILE` limit can cap the load it offers. Both
+  report their effective limit in their start trace (`FileDescriptorLimit`). What remains: stand up the core-pinned
+  harness, rule out the bot's limit from that trace and FoundationDB's ratekeeper from its
+  `transactions_per_second_limit`, then measure the player ramp under the marks.
 - [ ] **One `core.json`, not two.** `game/data/core.json` and `design/core.json` are different documents
   with the same name: the first is the challenge's contract (a 10,000-unit world at 20 Hz), the second is
   the Commons core (64 Hz, concentric halos, the party). Both are read by code that believes it is reading

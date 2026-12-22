@@ -4,7 +4,7 @@ import GarrisonRow
 
 /-! Writes the morton layer's `morton2d_gen.{h,c}` (`GarrisonMorton.funcs`) and `scan_run_gen.{h,c}`
 (`GarrisonScan.scanRun`, `GarrisonScan.scanRun2`), printed by
-Trust-Lean's proved printer (`emitFile`). CI runs it and fails on any difference from the committed files.
+Trust-Lean's proved printer (`emitFile`). `gates/morton-regen.sh` runs it and fails on any difference from the committed files.
 
     lake env lean --run Export.lean [out-dir]   (default .., the morton layer root beside this lean/) -/
 

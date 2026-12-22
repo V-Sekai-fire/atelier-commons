@@ -7,8 +7,8 @@ fdb::client, or a Python file that imports fdb. A directory whose files never to
 the database is a library that happens to sit in layers/, and the tree then has two
 meanings for the same word.
 
-    python3 .github/scripts/check_layers_are_fdb.py            # the tree
-    python3 .github/scripts/check_layers_are_fdb.py --self-test # a planted control
+    python3 gates/scripts/check_layers_are_fdb.py            # the tree
+    python3 gates/scripts/check_layers_are_fdb.py --self-test # a planted control
 
 The self-test builds a tree with one real layer and one planted fake, and fails
 unless the checker names exactly the fake. A gate whose control passes is not
@@ -54,7 +54,9 @@ def audit(root):
         if not os.path.isdir(path) or name.startswith("."):
             continue
         files, fdb_files = [], []
-        for directory, _, names in os.walk(path):
+        for directory, subdirectories, names in os.walk(path):
+            # .lake holds thousands of fetched and built Lean files that are not the layer's own.
+            subdirectories[:] = [d for d in subdirectories if not d.startswith(".")]
             for n in names:
                 full = os.path.join(directory, n)
                 files.append(os.path.relpath(full, base))

@@ -43,7 +43,7 @@ The run prints a per-tick halo0-size fold `SCALING_FOLD = 4314917571088352825` â
 every machine â€” and `lean/VisCheck.lean` reproduces it from the spec and pins it (`scalingFold_matches_C`, by
 `native_decide`), the same cross-language reconciliation `vectorHash` gives the single-snapshot check. The gate is
 wired into `fdbserver/netphys/CMakeLists.txt`, `netphysToolTargets` in `flake.nix`, and a step in
-`.github/workflows/netphys.yml`.
+`gates/netphys-tools.sh`.
 
 ## The cores floor for N = 22,000
 
