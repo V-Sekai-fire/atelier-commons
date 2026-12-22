@@ -19,7 +19,7 @@
     "hysteresis": "keep-buffer at each ring boundary, as halo0_keep_m is to halo0_m"
   },
   "event": {
-    "_comment": "The party: the seeded, moving crowd-magnet (CORE.md -> Overview; PRD.md section 2.4). One at a time, in the reachable default stratum. A session-start seed drives splitmix64; every every_ticks ticks the point jumps max_jump_m, reflected margin_m off the region edge, radius radius_m. Deterministic, and announced as a class-128 command. It is the worst case the vis budget and the migration path must survive.",
+    "_comment": "The party: the seeded, moving crowd-magnet (CORE.md -> Overview). One at a time, in the reachable default stratum. A session-start seed drives splitmix64; every every_ticks ticks the point jumps max_jump_m, reflected margin_m off the region edge, radius radius_m. Deterministic, and announced as a class-128 command. It is the worst case the vis budget and the migration path must survive.",
     "seed": "revealed at session start",
     "generator": "splitmix64",
     "every_ticks": 3840,
@@ -40,7 +40,7 @@
     "resume_target": 128
   },
   "sculpt": {
-    "_comment": "SCULPT, the one committed action (CORE.md -> SCULPT). No weighted outcomes table: the gate checks a bit-identical Unseed, so SCULPT is deterministic by construction. Any random pull is product layer (PRD.md section 8), never the core.",
+    "_comment": "SCULPT, the one committed action (CORE.md -> SCULPT). No weighted outcomes table: the gate checks a bit-identical Unseed, so SCULPT is deterministic by construction. Any random pull is product layer, never the core.",
     "commit_op": 32,
     "lease": "owner-key",
     "deterministic": true,
@@ -65,7 +65,7 @@
     "pass": "fork-free + bit-identical Unseed across two same-seed runs + no SevError + the workload assertion holds; the planted control run must fail"
   },
   "motion": {
-    "_comment": "Motion is the temporal-basis case of loop x keyframes x basis (GEOMETRY.md). The loop is a cyclic phase after WalkTheDog / DeepPhase: Psi(A, phi) = A0 sin(2 pi phi) + A1 cos(2 pi phi), amplitude A quantized with FSQ. The decoder (WalkTheDog deconvs, conv+ELU) is frozen to fixed-point integer, deterministic in-build (spike 5040); its trained weights and L are the open fidelity item. A keyframe commits only on a delta (O(delta)).",
+    "_comment": "Motion is the temporal-basis case of loop x keyframes x basis (PROTOCOL.md -> Geometry codes). The loop is a cyclic phase after WalkTheDog / DeepPhase: Psi(A, phi) = A0 sin(2 pi phi) + A1 cos(2 pi phi), amplitude A quantized with FSQ. The decoder (WalkTheDog deconvs, conv+ELU) is frozen to fixed-point integer, deterministic in-build (spike 5040); its trained weights and L are the open fidelity item. A keyframe commits only on a delta (O(delta)).",
     "primitive": "loop x keyframes x basis",
     "loop": "cyclic phase phi in [0,1): period_ticks integer period, p start phase, phi = frac(tick / period_ticks + p); tick is the monotone step count, not the HLC; the logic basis reuses the on-tick [dt,t] pair (t in seconds) and recovers the tick number (spike 5041); amplitude A FSQ-quantized (walk-the-dog / deepphase)",
     "commit": "delta-only"
@@ -81,7 +81,7 @@
     "verify": "golden CSV + VERIFY.md"
   },
   "geometry": {
-    "_comment": "Pointer to GEOMETRY.md: the geometric IR. One op algebra plus one factored primitive over a closed, append-only basis set; point clouds, Gaussian splats and behaviour (the logic basis) are bases, not new primitives. Bakes to glTF 2.0.",
+    "_comment": "Pointer to PROTOCOL.md -> Geometry codes: the geometric IR. One op algebra plus one factored primitive over a closed, append-only basis set; point clouds, Gaussian splats and behaviour (the logic basis) are bases, not new primitives. Bakes to glTF 2.0.",
     "ir": "op algebra (CSG/SDF/Slug/transform) + one factored primitive loop x keyframes x basis",
     "bases": "closed, append-only: temporal, morph, skin, sdf-coeff, point/impulse, anisotropic-gaussian, logic",
     "bake_target": "glTF 2.0",

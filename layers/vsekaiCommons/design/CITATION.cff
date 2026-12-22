@@ -8,7 +8,8 @@ abstract: >-
   the one factored primitive loop x keyframes x basis). The 100-byte entity
   packet is the wire, the party is the seeded swarm event, and a
   demand-validated content lifecycle (the Like as its give-only signal) funds
-  it. Design docs mirroring the tidepool-fire file set, plus a geometric IR.
+  it. Two design documents: the core contract, which opens with the plan on
+  one sheet, and the ABI and wire.
 type: software
 version: "1.0.0-draft"
 date-released: 2026-12-15
@@ -43,6 +44,49 @@ references:
       - family-names: Lengyel
         given-names: Eric
     url: "https://sluglibrary.com/"
+  - type: conference-paper
+    title: "1500 Archers on a 28.8: Network Programming in Age of Empires and Beyond"
+    abstract: "Deterministic lockstep with a turn delay, the model the tick's t+1 rule follows (CORE.md, The tick)."
+    authors:
+      - family-names: Terrano
+        given-names: Mark
+      - family-names: Bettner
+        given-names: Paul
+    year: 2001
+    conference:
+      name: "Game Developers Conference"
+  - type: conference-paper
+    title: "WalkTheDog: Cross-Morphology Motion Alignment via Phase Manifolds"
+    abstract: "The cyclic phase the loop of loop x keyframes x basis follows (PROTOCOL.md, Geometry codes)."
+    authors:
+      - family-names: Li
+        given-names: Peizhuo
+      - family-names: Starke
+        given-names: Sebastian
+      - family-names: Ye
+        given-names: Yuting
+      - family-names: Sorkine-Hornung
+        given-names: Olga
+    year: 2024
+    conference:
+      name: "SIGGRAPH 2024"
+    repository-code: "https://github.com/PeizhuoLi/walk-the-dog/"
+  - type: conference-paper
+    title: "Finite Scalar Quantization: VQ-VAE Made Simple"
+    abstract: "The fixed amplitude grid of a phase channel (PROTOCOL.md, Geometry codes)."
+    authors:
+      - family-names: Mentzer
+        given-names: Fabian
+      - family-names: Minnen
+        given-names: David
+      - family-names: Agustsson
+        given-names: Eirikur
+      - family-names: Tschannen
+        given-names: Michael
+    year: 2024
+    conference:
+      name: "International Conference on Learning Representations (ICLR)"
+    url: "https://arxiv.org/abs/2309.15505"
 notes: |-
   Sources and verification (this file replaces the former PROVENANCE.md).
 
@@ -67,21 +111,20 @@ notes: |-
   Keep these docs in step with the engine when the ABI or the relational model
   changes, and with contract-entity-packet when the wire changes (AGENTS.md).
 
-  Files (each holds a description, not a byte oracle; the vision set mirrors
-  tidepool-fire section-for-section, plus GEOMETRY.md, which has no counterpart;
-  LOCKSTEP.md is a current-engineering status doc for the FDB authority slice,
-  in a different register from the product vision above):
-  - CORE.md     - the core contract: the one shared world, the vis-check, the
-                  ECALL ABI, SCULPT, the party, the migration path, the rules.
-  - PRD.md      - the product: the build-and-share world, the machine and
-                  platform, the gate, how it wins, the content lifecycle.
-  - PROTOCOL.md - the three closed wire contracts: the GuestRV ECALL ABI, the
-                  entity packet, and the content face.
-  - GEOMETRY.md - the geometric IR: CSG/SDF/Slug + loop x keyframes x basis, as
-                  the glTF extension VSEKAI_geometry_csg_sdf.
+  Files (each holds a description, not a byte oracle). There are two documents,
+  as in the sibling tidepool-fire's docs; the product, the tick model, the
+  geometric IR and the burn-down that were documents of their own until
+  2026-12-21 are folded into them, and their full text is in the git history:
+  - CORE.md     - the plan on one sheet, then the core contract: the one shared
+                  world, the vis-check, the tick, the six verbs, the ECALL ABI,
+                  SCULPT, the migration path, the gate, the rules.
+  - PROTOCOL.md - the four closed contracts: the GuestRV ECALL ABI, the entity
+                  packet, the content face, and the geometry codes (CSG/SDF/Slug
+                  + loop x keyframes x basis, the glTF extension
+                  VSEKAI_geometry_csg_sdf).
   - core.json   - the numbers CORE.md fixes, that the gate / CUA / netphys check.
-  - LOCKSTEP.md - the tick model: deterministic lockstep and t+1 (status).
   - CITATION.cff - this file.
+  The accelerator design is beside its code: guests/microcKernel/ACCELERATOR.md.
 
   Licence: first-party V-Sekai docs under design/, under the FoundationDB fork's
   Apache-2.0 convention, edited freely as the design moves. The wire contract
