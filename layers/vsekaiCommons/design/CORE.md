@@ -11,7 +11,7 @@ This document gives the plan on one sheet, and then the contract.
 
 ## The plan
 
-The plan fits on one sheet. Rewrite it when a step lands; don't add to it. It's current as of December 21, 2026.
+The plan fits on one sheet. Rewrite it when a step lands; don't add to it. It's current as of December 22, 2026.
 
 ### Background
 
@@ -29,8 +29,8 @@ three parts, all in this repository:
 - An island in play ticks 30 to 40 times a second. The target is 64.
 - The wire carries props and commands only: the classes `CLASS_PROP` and `CLASS_COMMAND`, and the operations
   GRAB, TAKE, STATE, and RELEASE. No player is on the tick, so a bot stands where its one cube is.
-- On `main`, every session receives every cube. The feed gate, the visibility gate, and per-session halo 0 are
-  on branches, in pull requests #7, #8, and #10.
+- Each session receives only the cubes in its player's halo 0. The feed gate and the visibility gate run on a
+  live netphysd and pass on `main`.
 - There's no `client/` project. The web editor has no wire code and publishes nothing to the content face.
 
 ### Goal
@@ -53,8 +53,8 @@ Take the steps in order. Each step stands on the one before it.
 
 | Step | What to do                                                  | Gate                                                               | Planted control, which must fail              | State               |
 | ---- | ----------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------- | ------------------- |
-| 1    | Land the feed and visibility gates                          | The granted client sees its feed, and its GRAB commits             | An ungranted player commits nothing           | Open in #7 and #8   |
-| 2    | Give each session its own halo 0                            | On a live netphysd, every bot sees exactly the players within 50 m | With interest off, every viewer sees too much | Open in #10         |
+| 1    | Land the feed and visibility gates                          | The granted client sees its feed, and its GRAB commits             | An ungranted player commits nothing           | Done                |
+| 2    | Give each session its own halo 0                            | On a live netphysd, every bot sees exactly the players within 50 m | With interest off, every viewer sees too much | Done                |
 | 3    | Put players on the tick: `avatar`, `tracked_part`, and MOVE | The vis-check equals the oracle, and one seed gives one `Unseed`   | A position sent by a client; a planted miss   | Not started         |
 | 4    | Bring two people into the native client                     | The play-through walks, sees the peer move, and reads a nameplate  | With the relay stopped, the client says so    | Not started         |
 | 5    | Overlap the commit of tick N with the step of tick N+1      | 99th-percentile commit latency stays under one tick period         | With the overlap off, the rate falls back     | Not started         |
