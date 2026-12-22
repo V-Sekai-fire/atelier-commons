@@ -99,23 +99,3 @@ export function readVoiceFacs(bytes,meta=null){
   }
   return clip
 }
-
-// How much of the baked motion to play, named for the performance a user hears
-// rather than a technical gain. LAM over-drives the mouth for sung vocals, and
-// over-driving blendshapes deforms the face past a real one, so the only useful
-// direction is to hold motion back toward a calmer delivery: `amount` is clamped
-// to [0,1] (1 = Natural, the model's own, anatomically bounded output) and never
-// scales up. Stored per recording and applied at playback by the voice panels.
-// The stops are spaced in DECIBELS, not linear fractions: amplitude is perceived
-// logarithmically, so equal dB steps feel evenly spaced, where linear fractions
-// bunch up at the quiet end. Natural is 0 dB (the model's own output) and each
-// step down is -4 dB; the stored amount is the linear gain 10^(dB/20), clamped
-// to <=1 (never above Natural). dampExpression just multiplies by it.
-const motionDecibels=[[-12,'Still'],[-8,'Gentle'],[-4,'Relaxed'],[0,'Natural']]
-export const motionAmounts=Object.freeze(motionDecibels.map(([db,name])=>[Math.min(1,10**(db/20)),name]))
-export const defaultMotion=1
-export function dampExpression(raw,amount=defaultMotion){
-  const k=amount<0?0:amount>1?1:amount
-  if(k!==1)for(let i=0;i<raw.length;i++)raw[i]*=k
-  return raw
-}

@@ -6,10 +6,10 @@ import {ensureCompanion,localFetch} from '../platform/companion.js'
 import {packageStatus} from '../platform/packages.js'
 import {managed,modelRoute} from '../../services/package-catalog.mjs'
 import {packageSize,terms,transferPackage} from './package-install.js'
-import {attr,button,choose,div,h,icon,info,pressed,readFile,span,titleRow,tool} from './ui.js'
+import {attr,button,div,h,icon,info,pressed,readFile,span,titleRow,tool} from './ui.js'
 import {isolateVocals,separationControls} from './vocal-separation.js'
 import {getAsset,saveAsset} from './storage.js'
-import {lipsyncSlot,maxVoiceBytes,maxVoiceSeconds,readVoiceFacs,voiceRate,waveform,dampExpression,motionAmounts,defaultMotion} from '../motion/voice.js'
+import {lipsyncSlot,maxVoiceBytes,maxVoiceSeconds,readVoiceFacs,voiceRate,waveform} from '../motion/voice.js'
 import {toMhrExpressions} from '../motion/mhr-face.js'
 import './voice.css'
 
@@ -72,9 +72,8 @@ export function lipsyncPlayback(ctx){
   }
 
   function show(t){
-    // Each frame re-evaluates the MHR face with the sampled expressions, held
-    // back by the recording's "how much the face moves" amount (never up).
-    const expressions=toMhrExpressions(dampExpression(take.sample(t).raw,current()?.motion??defaultMotion))
+    // Each frame re-evaluates the MHR face with the sampled expressions.
+    const expressions=toMhrExpressions(take.sample(t).raw)
     ctx.stage.update(ctx.fitIdentity(false,ctx.s,{expressions}),ctx.s.look,false)
   }
   function tick(){
@@ -142,14 +141,7 @@ export function lipsyncPlayback(ctx){
       refresh()
     }
     const transport=div('motion-transport voice-player',timeLabel,range,div('motion-buttons',playButton,stopButton))
-    // How much the face moves. Restrain-only: never exceeds Natural (the model's
-    // own, anatomically bounded output). Updates the held frame live.
-    const motion=choose('How much the face moves',motionAmounts,current()?.motion??defaultMotion,amount=>{
-      ctx.edit(s=>{s.attachments[key].motion=amount},'commit',{scene:false,panel:true})
-      if(take)show(time)
-    },'motion-amount')
-    const moves=div('voice-amount',span('motion-sub','How much the face moves'),motion)
-    area.append(div('pad stack motion-main',transport,moves))
+    area.append(div('pad stack motion-main',transport))
 
     const list=div('stack')
     for(const [slot,entry] of takes()){
@@ -170,7 +162,7 @@ export function lipsyncPlayback(ctx){
       download.hidden=licence.hidden=installed!==false
       upload.disabled=!ready
       vocals.show(ready)
-      transport.hidden=moves.hidden=!entry
+      transport.hidden=!entry
       if(!entry)return
       const playing=!!audio&&!audio.paused
       playButton.replaceChildren(icon(playing?'Pause':'Play'))

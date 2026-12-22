@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
 import {ensureCompanion,localFetch} from '../platform/companion.js'
-import {attr,button,choose,div,download,h,icon,info,pressed,readFile,select,slug,span,titleRow,toggle,tool} from './ui.js'
+import {attr,button,div,download,h,icon,info,pressed,readFile,select,slug,span,titleRow,toggle,tool} from './ui.js'
 import {getAsset,saveAsset} from './storage.js'
-import {readVoice,readVoiceFacs,voiceSlot,voiceRate,voiceFps,maxVoiceBytes,maxVoiceSeconds,waveform,dampExpression,motionAmounts,defaultMotion} from '../motion/voice.js'
+import {readVoice,readVoiceFacs,voiceSlot,voiceRate,voiceFps,maxVoiceBytes,maxVoiceSeconds,waveform} from '../motion/voice.js'
 import {toMetaHumanRaw} from '../motion/metahuman-face.js'
 import {isolateVocals,separationControls} from './vocal-separation.js'
 import './voice.css'
@@ -18,15 +18,12 @@ const basename=name=>name.replace(/\.[^.]+$/,'')||name
 // Voice takes bake with LAM-A2E (FAC1, Unified Expressions) and convert back
 // onto the MetaHuman rig at sample time. Legacy MetaHuman takes (UHV1) still
 // decode directly, so saved projects keep playing. Decode by record magic.
-function decodeTake(data,rawControls,item,motion=()=>defaultMotion){
+function decodeTake(data,rawControls,item){
   if(data.length>=4&&new DataView(data.buffer,data.byteOffset,data.byteLength).getUint32(0)===0x46414331){
     const facs=readVoiceFacs(data,item)
     return {...facs,sampler(options){
       const sample=facs.sampler(options),scratch=new Float32Array(rawControls.length)
-      // How much the face moves, held back toward a calmer delivery; never up.
-      // Read live each frame (like the lip-sync panel's current().motion) so a
-      // change applies to the cached take with no reload.
-      return t=>({raw:toMetaHumanRaw(dampExpression(sample(t).raw,motion()),rawControls,scratch)})
+      return t=>({raw:toMetaHumanRaw(sample(t).raw,rawControls,scratch)})
     }}
   }
   return readVoice(data,rawControls,item)
@@ -72,7 +69,7 @@ export function voiceLibrary(ctx){
   async function load(){
     const item=current()
     const data=new Uint8Array(await getAsset(item.id))
-    return decodeTake(data,ctx.body.head.rawControls,item,()=>current()?.motion??defaultMotion)
+    return decodeTake(data,ctx.body.head.rawControls,item)
   }
   async function exportTake(){
     const studio=ctx.stage.figure.studio
@@ -153,15 +150,7 @@ export function voiceLibrary(ctx){
     const controls=div('motion-buttons',play,stop,repeat,speed)
     const meter=span('motion-frames')
     const transport=div('motion-transport voice-player',div('split',clock,meter),wave,controls)
-    // How much the face moves. Restrain-only: never exceeds Natural (the model's
-    // own, anatomically bounded output). Reloads the take with the new amount.
-    const motion=choose('How much the face moves',motionAmounts,item.motion??defaultMotion,amount=>{
-      const {playing,time}=api.state()
-      ctx.edit(s=>{s.attachments[key].motion=amount},'commit',{scene:false,panel:true})
-      api.start(playing?1:0,time||0)
-    },'motion-amount')
-    const moves=div('voice-amount',span('motion-sub','How much the face moves'),motion)
-    const main=div('pad stack motion-main',div('motion-title',div('voice-title',track,label),focus),transport,moves,keep)
+    const main=div('pad stack motion-main',div('motion-title',div('voice-title',track,label),focus),transport,keep)
     area.append(main)
     const list=div('stack')
     for(const [slot,take] of items){

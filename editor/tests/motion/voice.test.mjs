@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {checkVoice,jawGain,lipsyncSlot,readVoice,readVoiceFacs,translateJaw,voiceSlot,waveform,dampExpression,motionAmounts} from '../../src/motion/voice.js'
+import {checkVoice,jawGain,lipsyncSlot,readVoice,readVoiceFacs,translateJaw,voiceSlot,waveform} from '../../src/motion/voice.js'
 import {unifiedExpressions} from '../../src/motion/unified-expressions.js'
 
 function pack(names=['jawOpen','blink'],magic='UHV1'){
@@ -96,22 +96,6 @@ test('a take that overdrives the jaw is scaled as a whole, not cut flat',()=>{
   assert.equal(cut[1],1);assert.equal(cut[2],1)
   // A take that never passes fully open is left alone.
   assert.equal(jawGain(t=>({raw:frame(.6)}),3),1)
-})
-test('face motion damps toward a calmer delivery and never amplifies',()=>{
-  const base=Float32Array.from({length:unifiedExpressions.length},(_,i)=>i%2?0.8:0.4)
-  // Natural (1) is a no-op; Gentle (0.6) scales every channel down by 0.6.
-  assert.deepEqual(dampExpression(base.slice(),1),base)
-  const g=dampExpression(base.slice(),0.6)
-  for(let i=0;i<base.length;i++)assert.ok(Math.abs(g[i]-base[i]*0.6)<1e-6)
-  // Clamped: amount>1 never amplifies (treated as 1); amount<0 floors at 0.
-  assert.deepEqual(dampExpression(base.slice(),2),base)
-  assert.ok(dampExpression(base.slice(),-1).every(v=>v===0))
-  // Named amounts stay within (0,1] and top out at Natural = 1 (no exaggerate).
-  assert.ok(motionAmounts.every(([v])=>v>0&&v<=1))
-  assert.equal(motionAmounts.at(-1)[0],1)
-  // Stops are spaced evenly in decibels (perceptual), not linear fractions.
-  const db=motionAmounts.map(([v])=>20*Math.log10(v)),step=db[1]-db[0]
-  assert.ok(step>0&&db.slice(1).every((d,i)=>Math.abs(d-db[i]-step)<1e-6))
 })
 test('FAC1 and UHV1 records cannot be read as each other, and unknown shapes are rejected',()=>{
   assert.throws(()=>readVoiceFacs(pack(['JawOpen','EyeClosedLeft'])))
