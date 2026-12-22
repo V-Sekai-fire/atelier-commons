@@ -33,7 +33,7 @@ async function decode(file){
 
 export function lipsyncPlayback(ctx){
   let key,installed=null,take=null,audio=null,raf=0,time=0,refresh=()=>{}
-  const separation=separationControls(ctx)
+  const separation=separationControls()
   const current=()=>ctx.s.attachments[key]
   const takes=()=>Object.entries(ctx.s.attachments).filter(([slot])=>lipsyncSlot(slot)).reverse()
 

@@ -1,7 +1,7 @@
 Vocal separation uses the Mel-Band RoFormer vocals model by Kimberley Jensen
 to isolate the singing or speech from a music mix before the lip sync bake.
-Companion downloads it separately to the local package store after you review
-these terms. It is not in the source tree, the web build or the Companion
+The Companion setup downloads it to the local package store on a computer with
+an NVIDIA GPU. It is not in the source tree, the web build or the Companion
 installer, and it is never sent to the browser.
 
 Model file, ONNX conversion published by chibifire

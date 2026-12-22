@@ -66,7 +66,7 @@ async function bake(ctx,file,isolate){
 
 export function voiceLibrary(ctx){
   let key,rate=1,loop=false
-  const separation=separationControls(ctx)
+  const separation=separationControls()
   const current=()=>ctx.s.attachments[key]
   const configure=audio=>{audio.loop=loop;audio.playbackRate=rate}
   async function load(){

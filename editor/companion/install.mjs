@@ -86,6 +86,48 @@ async function setupVoice(release){
   }
 }
 
+// Install the vocal separation model (Mel-Band RoFormer, MIT, published by
+// chibifire) and its pixi runtime, the same way as the voice model. It runs on
+// an NVIDIA GPU only, so a computer without one skips the download: there is no
+// CPU path. Non-fatal, like the voice setup.
+const nvidiaGpu=async()=>{
+  const {spawn}=await import('node:child_process')
+  return new Promise(resolve=>{
+    const child=spawn('nvidia-smi',['-L'],{stdio:'ignore',windowsHide:true})
+    child.on('error',()=>resolve(false))
+    child.on('exit',code=>resolve(code===0))
+  })
+}
+async function setupSeparation(release){
+  try{
+    if(process.platform==='darwin'||!await nvidiaGpu()){
+      console.log('Vocal separation needs an NVIDIA GPU. Skipped on this computer.')
+      return
+    }
+    const load=name=>import(pathToFileURL(join(release,'services',name)))
+    const [{managed},{companionPaths},{downloadVerified},{separationModelPath,installSeparationRuntime}]=await Promise.all([
+      load('package-catalog.mjs'),load('companion-install.mjs'),load('package-download.mjs'),load('separation.mjs')
+    ])
+    const asset=managed.separation,{root}=companionPaths()
+    let model=await separationModelPath()
+    if(!model){
+      await mkdir(root,{recursive:true})
+      model=join(root,asset.path)
+      console.log('Downloading the vocal separation model (Mel-Band RoFormer, about '+Math.round(asset.bytes/1e6)+' MB)…')
+      let shown=-10
+      await downloadVerified(model,asset,bytes=>{
+        const pct=Math.floor(100*bytes/asset.bytes)
+        if(pct>=shown+10){shown=pct;console.log('  vocal separation model '+pct+'%')}
+      })
+    }
+    console.log('Installing the vocal separation runtime (pixi)…')
+    await installSeparationRuntime(model,{progress:({message})=>message&&console.log(message)})
+    console.log('Local vocal separation (Mel-Band RoFormer) ready.')
+  }catch(error){
+    console.error('Vocal separation setup did not finish: '+error.message+' Setup tries again when Companion is next updated.')
+  }
+}
+
 // First-run setup after the server is already listening, so nothing here can
 // block or fail the launch. Tools are essential, so a failure leaves the marker
 // unset and the next launch retries them; the solver and voice are optional and
@@ -99,6 +141,7 @@ async function prepareAll(release,marker){
   }
   await setupSolvers(release)
   await setupVoice(release)
+  await setupSeparation(release)
   await mkdir(marker,{recursive:true}).catch(()=>{})
   console.log('First-run setup complete.')
 }
