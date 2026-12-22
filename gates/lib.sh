@@ -65,8 +65,8 @@ step() {
 
 finish() {
 	local status=$?
-	if [ -f "$WORK/background.pid" ]; then
-		kill "$(cat "$WORK/background.pid")" 2>/dev/null
+	if [ -f "$WORK/background.pid" ]; then # one process id a line, the last started stopped first
+		tac "$WORK/background.pid" | xargs -r -n1 kill 2>/dev/null
 	fi
 	if [ "$ROOT" != "$GATE_CHECKOUT" ]; then
 		git -C "$GATE_CHECKOUT" worktree remove --force "$ROOT"

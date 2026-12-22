@@ -8,8 +8,8 @@ untracked overlay the flake's source lays down) and only evaluates derivation pa
 
 1. Append a byte to every tracked file of every hidama path. The three outputs must keep their derivation paths,
    and .#fdbserver and .#netphysd, which compile the hidama code, must move, or the edit reached nothing.
-2. Append a byte to every netphys tool and note. .#fdbserver must keep its derivation path, since it does not compile
-   them and a rebuild takes hours; .#netphys-tools must move.
+2. Append a byte to every netphys tool and note. .#fdbserver and .#netphysd must keep their derivation paths, since
+   they do not compile them; .#netphys-tools must move.
 3. Planted control: append a byte to flow/Error.cpp instead. The three outputs must move, or their derivation
    paths do not follow the tree, and step 1 proves nothing.
 
@@ -90,8 +90,9 @@ def check(tree: Path) -> int:
     for name in MOVED:
         if edited[name] == before[name]:
             failures.append(f"{name} did not move with the hidama edit, so the edit reached nothing")
-    if noted["fdbserver"] != before["fdbserver"]:
-        failures.append("fdbserver moved with an edit to a netphys tool or note, which it does not compile")
+    for name in MOVED:
+        if noted[name] != before[name]:
+            failures.append(f"{name} moved with an edit to a netphys tool or note, which it does not compile")
     if noted["netphys-tools"] == before["netphys-tools"]:
         failures.append("netphys-tools did not move with an edit to its own sources, so the edit reached nothing")
     for line in failures:
@@ -104,7 +105,7 @@ def check(tree: Path) -> int:
         return 1
     print(
         f"a byte appended to {len(files)} hidama files kept {', '.join(KEPT)} and moved {', '.join(MOVED)}; "
-        f"the planted byte in {PLANTED_FILE} moved all three; an edit to the netphys tools and notes kept fdbserver"
+        f"the planted byte in {PLANTED_FILE} moved all three; an edit to the netphys tools and notes kept {', '.join(MOVED)}"
     )
     return 0
 
