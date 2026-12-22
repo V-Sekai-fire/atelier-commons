@@ -10,7 +10,8 @@ untracked overlay the flake's source lays down) and only evaluates derivation pa
    and .#fdbserver and .#netphysd, which compile the hidama code, must move, or the edit reached nothing.
 2. Append a byte to every netphys tool and note. .#fdbserver and .#netphysd must keep their derivation paths, since
    they do not compile them; .#netphys-tools must move.
-3. Planted control: append a byte to flow/Error.cpp instead. The three outputs must move, or their derivation
+3. Append a byte to netphysd_main.cpp. .#netphysd must move and .#fdbserver must not.
+4. Planted control: append a byte to flow/Error.cpp instead. The three outputs must move, or their derivation
    paths do not follow the tree, and step 1 proves nothing.
 
 Usage: check_library_leaves_out_hidama.py
@@ -75,6 +76,9 @@ def check(tree: Path) -> int:
     append_byte(tree, [n for n in output(["git", "-C", str(tree), "ls-files", "-z", "--", *NOTES_AND_TOOLS]).split("\0") if n])
     noted = derivation_paths(tree)
     restore(tree)
+    append_byte(tree, ["fdbserver/netphys/netphysd_main.cpp"])
+    served = derivation_paths(tree)
+    restore(tree)
     append_byte(tree, [PLANTED_FILE])
     planted = derivation_paths(tree)
     restore(tree)
@@ -93,6 +97,10 @@ def check(tree: Path) -> int:
     for name in MOVED:
         if noted[name] != before[name]:
             failures.append(f"{name} moved with an edit to a netphys tool or note, which it does not compile")
+    if served["fdbserver"] != before["fdbserver"]:
+        failures.append("fdbserver moved with an edit to netphysd_main.cpp, which it does not compile")
+    if served["netphysd"] == before["netphysd"]:
+        failures.append("netphysd did not move with an edit to its own main")
     if noted["netphys-tools"] == before["netphys-tools"]:
         failures.append("netphys-tools did not move with an edit to its own sources, so the edit reached nothing")
     for line in failures:
