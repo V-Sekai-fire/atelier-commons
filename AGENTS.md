@@ -38,7 +38,9 @@ On top of upstream the fork carries only **additive** content:
   `companion-windows-test`. Its GitHub workflows are gone like the rest: the gate `editor` is its checks (flake
   outputs, dev shell, style, licenses, public tests, web build, package), the gate `editor-sources` asks each
   pinned download whether it still answers (it reads the network), and `nix run .#atelier-deploy` builds the web
-  editor and deploys it to anime-atelier.fly.dev. Nothing deploys on a push.
+  editor and deploys it to anime-atelier.fly.dev. Nothing deploys on a push. A pull request that touches
+  `editor/` merges only after `nix run .#gates -- editor` passes on its head, with the table in the pull request;
+  that gate runs the pre-commit hooks of `editor/.pre-commit-config.yaml` on every file.
 
 Everything else is upstream FoundationDB. For core subsystems, build-from-source,
 coroutine/`TraceEvent` pitfalls, naming (camelCase / PascalCase / UPPER_CASE), knobs, and code-review
