@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -95,6 +96,21 @@ static fdb_error_t keyPresent(FDBTransaction* tr, const std::string& key, bool& 
 	fdb_future_destroy(future);
 	result = present != 0;
 	return error;
+}
+
+// The numbers of a comma-separated environment variable, or p_default when it names none.
+static std::vector<uint32_t> numbersFromEnvironment(const char* p_name, std::vector<uint32_t> const& p_default) {
+	std::vector<uint32_t> numbers;
+	const char* value = getenv(p_name);
+	std::istringstream list(value != nullptr ? value : "");
+	std::string field;
+	while (std::getline(list, field, ',')) {
+		uint32_t number = (uint32_t)strtoul(field.c_str(), nullptr, 10);
+		if (number != 0) {
+			numbers.push_back(number);
+		}
+	}
+	return numbers.empty() ? p_default : numbers;
 }
 
 int main(int argc, char** argv) {
@@ -184,20 +200,7 @@ int main(int argc, char** argv) {
 	// single zone 7777, so a one-island bring-up is unchanged. Each zone gets its own cube-world + REBAC
 	// facts (the asset relation above is content-addressed, shared across zones). Stage B: the 2-island
 	// demo seeds both zones so each island's keyspace partition exists before netphysd steps it.
-	std::vector<uint32_t> zones;
-	if (const char* z = getenv("SEED_ZONES")) {
-		std::string list(z);
-		for (size_t pos = 0; pos < list.size();) {
-			size_t comma = list.find(',', pos);
-			std::string tok = list.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
-			uint32_t parsed = (uint32_t)strtoul(tok.c_str(), nullptr, 10);
-			if (parsed != 0)
-				zones.push_back(parsed);
-			pos = comma == std::string::npos ? list.size() : comma + 1;
-		}
-	}
-	if (zones.empty())
-		zones.push_back(7777);
+	std::vector<uint32_t> zones = numbersFromEnvironment("SEED_ZONES", { 7777 });
 
 	// Stage F: each island's world CENTROID, in metres, as "zone:x,y,z;zone:x,y,z" (SEED_ORIGINS). The
 	// seeder offsets the island's cubes to that centroid AND writes the Z-order placement code
@@ -280,7 +283,8 @@ int main(int argc, char** argv) {
 				setKV(tr, authKey(10, ZONE, gid), std::string((const char*)tf, sizeof tf));
 			}
 			setKV(tr, authKey(netphys::keys::CENTROID_TAG, ZONE, 0), netphys::keys::valueU64(code));
-			for (uint32_t player : { 101u, 202u }) {
+			// SEED_PLAYERS names who may grab, for the visibility gate, whose every bot holds a cube.
+			for (uint32_t player : numbersFromEnvironment("SEED_PLAYERS", { 101, 202 })) {
 				auto ps = std::to_string(player);
 				setKV(tr, encodeTuple({ "edb", "member", ps, zoneStr }), "");
 				setKV(tr, encodeTuple({ "edbr", "member", zoneStr, ps }), "");
