@@ -54,7 +54,9 @@ def audit(root):
         if not os.path.isdir(path) or name.startswith("."):
             continue
         files, fdb_files = [], []
-        for directory, _, names in os.walk(path):
+        for directory, subdirectories, names in os.walk(path):
+            # .lake holds thousands of fetched and built Lean files that are not the layer's own.
+            subdirectories[:] = [d for d in subdirectories if not d.startswith(".")]
             for n in names:
                 full = os.path.join(directory, n)
                 files.append(os.path.relpath(full, base))

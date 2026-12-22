@@ -73,17 +73,21 @@ that lands, guests transitionally build `-march=rv64i`, which runs on the imac i
 ## Gates (`gates/`, run on the desk)
 
 This repository has no hosted CI: nothing checks a push or a pull request but the person who makes it. Each
-script under `gates/` is one check with its planted controls. Run the ones a change can break before pushing, and
-name them and their result in the pull request:
+script under `gates/` is one check with its planted controls. One command runs them all and prints a table to paste
+in the pull request:
 
 ```bash
-gates/run.sh                                  # list the gates
-gates/run.sh layers clang-format netphys-tools   # run some; exits non-zero if any fails
+nix run .#gates                        # every gate; a failed one does not stop the rest
+nix run .#gates -- -b                  # the same in a systemd user unit
+nix run .#gates -- status              # the table of the last run
+nix run .#gates -- layers clang-format # only some; `list` names them
 ```
+
+A new `gates/<name>.sh` is in the full run as soon as it exists.
 
 `clang-tidy`, `guestrv` and `netphysd-seal` write over the tree, so they run in a scratch worktree of `HEAD` and do
 not see uncommitted changes. `fdb-sidecar`, `fdbserver-lib` and `guestrv` build all of fdbserver when the store does
-not have it; run them as a systemd user oneshot. `gates/` is out of the flake's source filesets, so editing a gate
+not have it, so the full run leaves them for last. `gates/` is out of the flake's source filesets, so editing a gate
 rebuilds nothing.
 
 ## FlowRV / hidama model

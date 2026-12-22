@@ -1209,6 +1209,31 @@ EOF
           }
         '';
       };
+
+      # nix run .#gates — every check of this repository, on the desk; it has no hosted CI. It runs the checkout's
+      # gates/, not a store copy: some gates evaluate this flake, enter its dev shells or fetch Lean's dependencies,
+      # which a sandboxed `checks` derivation cannot. Nix itself comes from the caller's PATH.
+      gatesProgram = pkgs.writers.writePython3Bin "gates" {
+        flakeIgnore = [ "E501" ];
+        makeWrapperArgs = [
+          "--prefix"
+          "PATH"
+          ":"
+          (pkgs.lib.makeBinPath [
+            pkgs.bash
+            pkgs.binutils
+            pkgs.coreutils
+            pkgs.file
+            pkgs.findutils
+            pkgs.git
+            pkgs.gnugrep
+            pkgs.gnused
+            pkgs.gnutar
+            pkgs.procps
+            pkgs.python3
+          ])
+        ];
+      } (builtins.readFile ./gates/run.py);
     in
     {
       packages.${system} = {
@@ -1281,6 +1306,12 @@ EOF
           fi
           touch "$out"
         '';
+      };
+
+      apps.${system}.gates = {
+        type = "app";
+        program = "${gatesProgram}/bin/gates";
+        meta.description = "Run this repository's gates and print a table of the results";
       };
 
       devShells.${system} = {
