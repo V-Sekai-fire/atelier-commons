@@ -1,10 +1,10 @@
-# Anime Atelier: the character atelier on the Commons (v1)
+# Atelier: the character atelier on the Commons (v1)
 
 **Status:** Draft · **Contributors:** K. S. Ernest (iFire) Lee; V-Sekai
 
 ## 1. Overview
 
-Anime Atelier is a three-part system for authoring 3D characters and living in one shared world with them:
+Atelier is a three-part system for authoring 3D characters and living in one shared world with them:
 the native Godot client, which joins the world flat or in a headset through OpenXR — the Valve Steam Frame
 first — and over time takes over authoring; the web editor and its companion — a browser editor and a local
 authoring service on the author's own machine — which author characters today and are being replaced; and the
@@ -21,7 +21,7 @@ runs on is its own choice, and because a job's bytes do not depend on where it r
 
 Gall's law is the reason for the remake. A complex system that works is invariably found to have evolved
 from a simple system that worked; a complex system designed from scratch never works. The inherited
-Humanoit fork is a large editor built outward from the tool. Anime Atelier starts instead from the
+Humanoit fork is a large editor built outward from the tool. Atelier starts instead from the
 simplest thing that works — two people seeing each other move in one shared world — and grows authoring, and
 then the rest of the product, on top of that, slice by slice.
 
@@ -29,9 +29,9 @@ Everything here is FOSS, as all of V-Sekai's code is. It ships as private V-Seka
 development (§7), so the game follows an update-release cadence ([PRD.md](PRD.md) §8), but private is the
 release schedule, not a license — the code stays FOSS (MIT). "Closed," in the Commons design, is a third
 thing again: it names only the *closed, complete set of primitives* the core fixes so the gate can referee
-a change ([CORE.md](CORE.md)). Anime Atelier composes from that set and adds no new core primitive.
+a change ([CORE.md](CORE.md)). Atelier composes from that set and adds no new core primitive.
 
-Anime Atelier is a product layer, like the build-and-share world the PRD describes ([PRD.md](PRD.md)). It
+Atelier is a product layer, like the build-and-share world the PRD describes ([PRD.md](PRD.md)). It
 authors `avatar` content — VRM characters — and the first thing it stands up is shared presence with other
 people, the Commons' presence-first bar ([PRD.md](PRD.md) §2.5). One person authoring a character and
 publishing it is the stage it grows into next (§4, §6). The reference headset is the Valve Steam Frame,
@@ -39,13 +39,13 @@ reached by the native client through OpenXR.
 
 ## 2. What it uses from the Commons
 
-Anime Atelier adds no subsystem. It draws on what the core already fixes:
+Atelier adds no subsystem. It draws on what the core already fixes:
 
 - **The one shared world and the six verbs.** One persistent, single-shard world; `MOVE`, `USE`, `LAYER`,
   `SCULPT`, `COMMAND`, `TRAIN`, with no seventh ([CORE.md](CORE.md)).
 - **The entity packet and its classes.** The 100-byte envelope carries a player as an `avatar` (class 1)
   with `tracked_part` (class 2) entities for head, hands, and hips; a non-player presence is a `persona`
-  (class 3) ([PROTOCOL.md](PROTOCOL.md#classes)). Anime Atelier defines no new class.
+  (class 3) ([PROTOCOL.md](PROTOCOL.md#classes)). Atelier defines no new class.
 - **The vis-check.** Who sees whom is halo 0: everyone within 50 m at full rate, nobody past 52 m
   (2 m hysteresis), under-layer peers by world-space distance ([CORE.md](CORE.md#what-every-player-sees),
   [PRD.md](PRD.md) §5).
@@ -60,7 +60,7 @@ Of these, the presence primitives — the entity packet classes, the vis-check, 
 drawn on first (§4); the content face and the editor↔companion wire serve the authoring stage after it (§6).
 
 The authority wire (the entity packet), the guest ABI, and the content face are fixed in the Commons
-contract. Anime Atelier changes none of them. It adds one wire of its own, and only one: the local
+contract. Atelier changes none of them. It adds one wire of its own, and only one: the local
 contract between the browser editor and its companion (§5).
 
 ## 3. The three parts
@@ -143,7 +143,7 @@ companion (§5), published as an `avatar` artifact on the FoundationDB content f
 ## 5. The editor ↔ companion protocol (the only new local wire)
 
 The Commons wire (the entity packet, the ECALL ABI, the content face) is fixed, and the clients speak it
-unchanged. Anime Atelier adds exactly one wire of its own: the local loopback contract between the nixiefx
+unchanged. Atelier adds exactly one wire of its own: the local loopback contract between the nixiefx
 editor and its companion. The companion presents a small local surface on loopback — an exact-origin check
 and private-network CORS — so the browser can hand it the authoring work it cannot run itself.
 

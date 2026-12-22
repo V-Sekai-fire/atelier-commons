@@ -98,7 +98,7 @@
           ./guests
           ./layers
           ./packaging/fly
-          # The Anime Atelier editor and its companion: a web application. Only the editor outputs below
+          # The Atelier editor and its companion: a web application. Only the editor outputs below
           # read it, by path; no FoundationDB build step does.
           ./editor
         ])
@@ -1225,7 +1225,7 @@ EOF
           ])
         ];
       } (builtins.readFile ./gates/run.py);
-      # The Anime Atelier editor and its Companion (./editor): a dev shell, the static editor and the
+      # The Atelier editor and its Companion (./editor): a dev shell, the static editor and the
       # Companion as one package, a NixOS module that runs both as services, and the Companion install
       # checks. They build on nixpkgs-editor, for every system the editor supports; the rest of this flake
       # is x86_64-linux only. Node.js matches the version the editor is tested on; its README only promises
@@ -1268,7 +1268,7 @@ EOF
             shellHook = ''
               if [ -z "''${CI:-}" ]; then
                 {
-                  echo "Anime Atelier dev shell: $(node --version), npm $(npm --version)"
+                  echo "Atelier dev shell: $(node --version), npm $(npm --version)"
                   echo "Run these in editor/:"
                   echo "  npm ci            install dependencies"
                   echo "  npm run dev       editor at localhost:5848/editor"
@@ -1333,7 +1333,7 @@ EOF
             #   GH_TOKEN=<a token that reads the library-v1 release> nix run .#atelier-deploy
             atelier-deploy = {
               type = "app";
-              meta.description = "Build the Anime Atelier web editor and deploy it to anime-atelier.fly.dev";
+              meta.description = "Build the Atelier web editor and deploy it to anime-atelier.fly.dev";
               program = "${editorPkgs.writeShellApplication {
                 name = "atelier-deploy";
                 runtimeInputs = [ editorPkgs.nodejs_24 editorPkgs.git editorPkgs.flyctl ];

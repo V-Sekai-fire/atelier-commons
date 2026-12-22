@@ -73,7 +73,7 @@ while read FILE; do
     tools/* ) continue ;;
     engine/* ) continue ;;
 
-    # The Anime Atelier editor: not part of the FoundationDB build, so it has no compile database.
+    # The Atelier editor: not part of the FoundationDB build, so it has no compile database.
     editor/* ) continue ;;
 
     # Vendored witness-cpp + its bundled doctest (header-only), kept as upstream snapshots.

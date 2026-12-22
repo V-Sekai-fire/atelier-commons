@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# editor -- the Anime Atelier editor: its flake outputs, dev shell, pre-commit hooks, tests, web build and package
+# editor -- the Atelier editor: its flake outputs, dev shell, pre-commit hooks, tests, web build and package
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # npm ci and the web build write node_modules/ and output/ into editor/, so the steps run in a worktree of HEAD.

@@ -87,8 +87,9 @@ relative-link references resolve within that document.
 
 ## ATELIER.md
 
-- 2026-12-21: the document is renamed from `ANIME-ATELIER.md` to `ATELIER.md`. Earlier entries name it as it
-  was called then.
+- 2026-12-21: the product is named Atelier, and the document is renamed from `ANIME-ATELIER.md` to
+  `ATELIER.md`. Earlier entries name both as they were called then. The web editor in `editor/` still carries
+  the old name in its own files, its data folder and its deploy host.
 - 2026-12-21 (revision 6): the world client is the native Godot client, and the web editor and its companion
   are the authoring path being replaced; the editor is not an XR client. Presence comes first and authoring
   second, so §4 is the presence bar and §6 is reordered. The burn-down is corrected to the code: the feed gate
