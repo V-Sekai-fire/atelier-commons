@@ -10,7 +10,7 @@ both, and the same flake exposes a NixOS module that runs them as services.
 ## Install with Nix
 
 ```sh
-nix profile add 'github:V-Sekai-fire/atelier-commons?dir=editor#atelier'
+nix profile add github:V-Sekai-fire/atelier-commons#atelier
 ```
 
 This puts `atelier-web`, `atelier-companion` and `atelier-mcp` on your PATH. Your projects
@@ -48,5 +48,5 @@ The flake's module runs both as systemd services:
 nix build .#atelier
 ```
 
-The dev shell (`nix develop`) provides Node and the Python formatters. For development,
+The dev shell (`nix develop .#atelier`) provides Node and the Python formatters. For development,
 `npm run dev` serves the editor at <http://localhost:5848/editor>.

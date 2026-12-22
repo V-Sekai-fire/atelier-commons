@@ -5,9 +5,11 @@
   description = "V-Sekai-fire's from-source FoundationDB 8.0 fork: the libfdb_c client, the fdbserver, the Flow runtime and fdbserver as reusable C++ libraries, and the netphysd authority server and its tools";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  # The release the editor (./editor) builds and is tested on. FoundationDB needs gcc 16 from unstable.
+  inputs.nixpkgs-editor.url = "github:NixOS/nixpkgs/nixos-25.05";
 
   outputs =
-    { self, nixpkgs }:
+    { self, nixpkgs, nixpkgs-editor }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
@@ -96,8 +98,8 @@
           ./guests
           ./layers
           ./packaging/fly
-          # The Anime Atelier editor and its companion: a web application with its own flake
-          # (./editor/flake.nix). Nothing here builds it and no FoundationDB build step reads it.
+          # The Anime Atelier editor and its companion: a web application. Only the editor outputs below
+          # read it, by path; no FoundationDB build step does.
           ./editor
         ])
       );
@@ -1223,8 +1225,117 @@ EOF
           ])
         ];
       } (builtins.readFile ./gates/run.py);
+      # The Anime Atelier editor and its Companion (./editor): a dev shell, the static editor and the
+      # Companion as one package, a NixOS module that runs both as services, and the Companion install
+      # checks. They build on nixpkgs-editor, for every system the editor supports; the rest of this flake
+      # is x86_64-linux only. Node.js matches the version the editor is tested on; its README only promises
+      # 22.12 or newer, so the shell stays ahead of that floor.
+      editorLib = nixpkgs-editor.lib;
+      editorSystems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
+      forEditorSystems = f: editorLib.genAttrs editorSystems (
+        editorSystem: f nixpkgs-editor.legacyPackages.${editorSystem}
+      );
+      # All of ./editor, minus what a build regenerates or a checkout carries: the web build writes
+      # output/, npm writes node_modules/, and the QA scripts' scratch dirs are not inputs. The build
+      # stages files by name (AUTHORS, LICENSES.md, the package notices), so a hand-picked list of
+      # directories drops more than it keeps.
+      editorSource = editorLib.cleanSourceWith {
+        src = ./editor;
+        filter = path: _type:
+          let base = baseNameOf path;
+          in !(editorLib.hasSuffix "/.git" path || editorLib.hasSuffix "/node_modules" path ||
+               editorLib.hasSuffix "/output" path || editorLib.hasSuffix "/dist" path ||
+               editorLib.hasSuffix "/tmp" path || base == "output" || base == "node_modules");
+      };
+      editorOutputs = {
+        packages = forEditorSystems (editorPkgs: {
+          atelier = editorPkgs.callPackage ./editor/nix/package.nix { source = editorSource; };
+        });
+
+        devShells = forEditorSystems (editorPkgs: {
+          atelier = editorPkgs.mkShell {
+            packages = [
+              editorPkgs.nodejs_24
+              editorPkgs.git
+              # FoundationDB's pair for Python: black formats, flake8 judges.
+              editorPkgs.python3
+              editorPkgs.python3Packages.black
+              editorPkgs.python3Packages.flake8
+            ];
+
+            # The banner goes to stderr: `nix develop --command cmd` captures stdout, and a greeting there
+            # would end up inside the command's own output.
+            shellHook = ''
+              if [ -z "''${CI:-}" ]; then
+                {
+                  echo "Anime Atelier dev shell: $(node --version), npm $(npm --version)"
+                  echo "Run these in editor/:"
+                  echo "  npm ci            install dependencies"
+                  echo "  npm run dev       editor at localhost:5848/editor"
+                  echo "  npm run test:public, npm run build:web, npm run packages:audit"
+                  echo "The Playwright QA scripts drive Chrome through its channel, so"
+                  echo "they need a Chrome installed on the host; nixpkgs Chromium is"
+                  echo "not in the paths Playwright probes."
+                } >&2
+              fi
+            '';
+          };
+        });
+
+        nixosModules.atelier = import ./editor/nix/module.nix;
+
+        # Sealed, offline end-to-end coverage for the Companion install/restart flow. It runs the
+        # exhaustive feature-by-feature suite (GOLD/control/invariant/fuzz) against the real
+        # companion/install.mjs in throwaway HOMEs, serving the ZIP and the Node runtime over loopback so
+        # nothing leaves the sandbox. PowerShell is on PATH so the Windows base-directory expression is
+        # executed for real, not just asserted as text.
+        checks = forEditorSystems (editorPkgs: {
+          companion-linux = editorPkgs.buildNpmPackage {
+            pname = "atelier-companion-e2e";
+            version = "0.1.0";
+            src = editorSource;
+            npmDepsHash = "sha256-4DMLFPhPg60904QdVtFNvKWh/3BBeHHEJ9G14HUrW7A=";
+            nodejs = editorPkgs.nodejs_24;
+            dontNpmBuild = true;
+            nativeBuildInputs = [
+              editorPkgs.powershell
+              editorPkgs.unzip
+              editorPkgs.gnutar
+              editorPkgs.curl
+              editorPkgs.coreutils
+            ];
+            doCheck = true;
+            checkPhase = ''
+              runHook preCheck
+              export HOME="$TMPDIR"
+              node --test tests/companion/install-flow.test.mjs
+              runHook postCheck
+            '';
+            installPhase = ''
+              runHook preInstall
+              touch "$out"
+              runHook postInstall
+            '';
+          };
+        });
+
+        # Genuine-Windows check through Nix: runs companion/install.mjs under a real Windows node.exe (via
+        # Wine) to confirm the installer resolves its release root under %LOCALAPPDATA% on win32 — the
+        # location the editor's command must match. The command's PowerShell itself is executed in the
+        # sealed `companion-linux` check under pwsh.
+        #   nix run .#companion-windows-test
+        apps.x86_64-linux.companion-windows-test = {
+          type = "app";
+          program = "${(import ./editor/nix/windows-test.nix {
+            pkgs = nixpkgs-editor.legacyPackages.x86_64-linux;
+            atelier = self.packages.x86_64-linux.atelier;
+          }).runner}/bin/companion-windows-test";
+        };
+      };
     in
-    {
+    # No output name is in both, so this is a union: the editor adds packages.*.atelier, devShells.*.atelier,
+    # nixosModules.atelier, checks.*.companion-linux and apps.x86_64-linux.companion-windows-test.
+    pkgs.lib.recursiveUpdate editorOutputs {
       packages.${system} = {
         default = fdb;
         foundationdb = fdb;

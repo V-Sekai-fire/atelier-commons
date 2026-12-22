@@ -28,11 +28,14 @@ On top of upstream the fork carries only **additive** content:
   `compressedColumn/`, `bulkload/`.
 - `editor/` — the Anime Atelier editor and its companion (parts 1 and 2 of
   `layers/vsekaiCommons/design/ANIME-ATELIER.md`): a Vite web application, the local Companion service and
-  its Python tools, MIT-licensed. It is a project of its own inside this tree, with its own `flake.nix`,
+  its Python tools, MIT-licensed. It is a project of its own inside this tree, with its own
   `package.json`, `.pre-commit-config.yaml`, `LICENSES/` and `AGENTS.md`; read `editor/AGENTS.md` before
   changing it, and run its commands from `editor/`. It came from `V-Sekai-fire/atelier-editor` (archived) at
   `eac1ac4`. It is out of `fdbFileset`, the root pre-commit hooks and the clang gates, so a change there
-  rebuilds nothing of FoundationDB, and the Apache header and C++ rules below do not apply to it.
+  rebuilds nothing of FoundationDB, and the Apache header and C++ rules below do not apply to it. The root
+  `flake.nix` builds it too, on its own nixpkgs pin (`nixpkgs-editor`): `nix build .#atelier`,
+  `nix develop .#atelier`, `nixosModules.atelier`, the check `companion-linux` and the app
+  `companion-windows-test`.
 
 Everything else is upstream FoundationDB. For core subsystems, build-from-source,
 coroutine/`TraceEvent` pitfalls, naming (camelCase / PascalCase / UPPER_CASE), knobs, and code-review

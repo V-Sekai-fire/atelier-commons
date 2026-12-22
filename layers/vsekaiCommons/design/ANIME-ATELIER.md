@@ -207,7 +207,7 @@ passes the gate, not when it compiles.
 
 Three parts, one repository, `atelier-commons`. The nixiefx editor — the WebXR client too — and its companion
 are the one authoring side on the author's machine, and they are carried in `editor/` as a project of their
-own, with their own nix flake. The rest of the tree is a *pinned-upstream overlay* — a nix flake that fetches a
+own, built by the same nix flake on a nixpkgs pin of its own. The rest of the tree is a *pinned-upstream overlay* — a nix flake that fetches a
 pinned upstream base and carries only additive deltas, the way `datasource-commons` already overlays Apple
 FoundationDB. Where each part is:
 
