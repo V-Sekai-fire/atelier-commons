@@ -380,7 +380,7 @@ archived `atelier-xr` held, and it returns to this repository, not to that one.
 
 **There is no web client at this stage.** `game/web/app.js` is the earlier reference client and is not the
 base. The web editor in `editor/` authors characters and is being replaced by authoring in the native client
-([ANIME-ATELIER.md](ANIME-ATELIER.md) §3). It never joins the world.
+([ATELIER.md](ATELIER.md) §3). It never joins the world.
 
 The client is one codebase across flat and XR. It shares the authority and the wire, and what it draws comes
 from them alone.

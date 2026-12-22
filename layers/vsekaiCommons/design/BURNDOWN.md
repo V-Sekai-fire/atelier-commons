@@ -25,7 +25,7 @@ the gate can fail.
 - [x] **The client path is named.** PRD §7 now says the native Godot client is the client and there is no web
   client at this stage.
 - [ ] **The native client talks to the Commons layer.** On the native QUIC path
-  ([ANIME-ATELIER.md](ANIME-ATELIER.md) §8), so this waits on the second port below. The WebSocket bridge,
+  ([ATELIER.md](ATELIER.md) §8), so this waits on the second port below. The WebSocket bridge,
   `game/web/ws_bridge.cpp`, is built but is not the base. Two steps are not started.
   - [ ] **The client project exists.** It does not: there is no `client/` in the tree.
   - [ ] **The two meet, and a gate says so.** Start the authority and the client; connect; send the client's

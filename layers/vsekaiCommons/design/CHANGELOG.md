@@ -85,8 +85,10 @@ relative-link references resolve within that document.
   follows sail 0.12 bug for bug where Spike differs (vssubu leaves vxsat clear). All ten levels are 8 of 8 with
   their planted defects found 8 of 8 (iteration 8).
 
-## ANIME-ATELIER.md
+## ATELIER.md
 
+- 2026-12-21: the document is renamed from `ANIME-ATELIER.md` to `ATELIER.md`. Earlier entries name it as it
+  was called then.
 - 2026-12-21 (revision 6): the world client is the native Godot client, and the web editor and its companion
   are the authoring path being replaced; the editor is not an XR client. Presence comes first and authoring
   second, so §4 is the presence bar and §6 is reordered. The burn-down is corrected to the code: the feed gate
