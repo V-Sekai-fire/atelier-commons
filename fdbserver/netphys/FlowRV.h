@@ -32,7 +32,11 @@
 #include <string>
 #include <vector>
 #include <new>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/mman.h>
+#endif
 
 // The scalar float path honors the instruction/fcsr rounding mode via the host FP environment, so the
 // compiler must not contract or reorder FP ops across the fesetround calls (carve: FlowRVStore.cpp:28).
@@ -76,10 +80,16 @@ public:
 		release();
 		if (p_size == 0)
 			return;
+#ifdef _WIN32
+		void* mapped = VirtualAlloc(nullptr, p_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+		if (mapped == nullptr)
+			throw std::bad_alloc();
+#else
 		void* mapped =
 		    mmap(nullptr, p_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 		if (mapped == MAP_FAILED)
 			throw std::bad_alloc();
+#endif
 		bytes = static_cast<uint8_t*>(mapped);
 		count = p_size;
 		if (p_value != 0)
@@ -95,8 +105,13 @@ public:
 
 private:
 	void release() {
-		if (bytes != nullptr)
+		if (bytes != nullptr) {
+#ifdef _WIN32
+			VirtualFree(bytes, 0, MEM_RELEASE);
+#else
 			munmap(bytes, count);
+#endif
+		}
 		bytes = nullptr;
 		count = 0;
 	}

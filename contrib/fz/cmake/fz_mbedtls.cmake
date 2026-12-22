@@ -48,5 +48,5 @@ target_include_directories(fz_mbedtls PRIVATE
 	${FZ_PSA}/utilities ${FZ_PSA}/extras ${FZ_PSA}/dispatch)
 target_compile_options(fz_mbedtls PRIVATE -w)
 if(WIN32)
-	target_link_libraries(fz_mbedtls PUBLIC ws2_32)
+	target_link_libraries(fz_mbedtls PUBLIC ws2_32 bcrypt)
 endif()

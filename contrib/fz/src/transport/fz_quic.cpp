@@ -15,8 +15,10 @@
 #include <openssl/x509.h>
 #include <openssl/x509_vfy.h>
 
+#ifndef _WIN32 // picoquic.h brings in winsock2.h there
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>

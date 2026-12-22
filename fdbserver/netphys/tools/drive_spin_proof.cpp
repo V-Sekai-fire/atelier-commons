@@ -9,18 +9,15 @@
 //     next loop turn serves it exactly as before;
 //   - planted control: a drive that waits on the main loop's set spins past the budget.
 #include "fdbserver/netphys/NetphysDrive.h"
+#include "fdbserver/netphys/NetphysHost.h"
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <chrono>
 #include <coroutine>
 #include <cstdint>
 #include <cstdio>
-#include <netinet/in.h>
 #include <optional>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 
 namespace {
 
@@ -54,9 +51,7 @@ struct DelayedCompletion {
 		*signaller = std::thread([target, p_handle] {
 			std::this_thread::sleep_for(COMPLETION_DELAY);
 			target->ready.push_back(p_handle);
-			uint64_t one = 1;
-			ssize_t written = write(target->completionEventFd, &one, sizeof one);
-			(void)written;
+			netphys::signalCompletion(*target);
 		});
 	}
 	void await_resume() const {}
@@ -68,7 +63,7 @@ ProofTask transaction(netphys::LoopState& r_loop, std::thread& r_signaller) {
 }
 
 int boundUdpSocket(sockaddr_in& r_address) {
-	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK, 0);
+	int fd = netphys::host::openSocket(AF_INET, SOCK_DGRAM);
 	r_address = {};
 	r_address.sin_family = AF_INET;
 	r_address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -83,12 +78,16 @@ int64_t worstDriveWakeups(bool p_driveOnLoopSet, bool& r_datagramServedNext) {
 	netphys::LoopState loop;
 	if (!netphys::openLoopState(loop))
 		return -1;
-	if (p_driveOnLoopSet)
-		loop.driveEpollFd = loop.loopEpollFd; // the planted control: the drive waits where UDP is watched
+	if (p_driveOnLoopSet) // the planted control: the drive waits where UDP is watched
+#ifdef _WIN32
+		loop.driveWaitsOnLoopSet = true;
+#else
+		loop.driveEpollFd = loop.loopEpollFd;
+#endif
 	sockaddr_in address;
 	int udp = boundUdpSocket(address);
 	netphys::watchLoopFd(loop, udp);
-	int sender = socket(AF_INET, SOCK_DGRAM, 0);
+	int sender = netphys::host::openSocket(AF_INET, SOCK_DGRAM);
 	sendto(sender, "x", 1, 0, (sockaddr*)&address, sizeof address);
 	uint64_t worst = 0;
 	for (int drive = 0; drive < DRIVES; drive++) {
@@ -102,15 +101,12 @@ int64_t worstDriveWakeups(bool p_driveOnLoopSet, bool& r_datagramServedNext) {
 		worst = std::max(worst, loop.driveWakeups - before);
 	}
 	// The datagram waited out every drive; the main loop's set reports it on its next wait.
-	struct epoll_event events[8];
-	int ready = epoll_wait(loop.loopEpollFd, events, 8, 0);
-	r_datagramServedNext = false;
-	for (int index = 0; index < ready; index++)
-		r_datagramServedNext |= events[index].data.fd == udp;
+	netphys::drainCompletionSignal(loop); // so that the datagram is the only thing the set can report
+	r_datagramServedNext = netphys::waitLoop(loop, 0) == 1;
 	char byte;
 	r_datagramServedNext &= recv(udp, &byte, 1, 0) == 1;
-	close(sender);
-	close(udp);
+	netphys::host::closeSocket(sender);
+	netphys::host::closeSocket(udp);
 	netphys::closeLoopState(loop);
 	return (int64_t)worst;
 }
@@ -118,6 +114,8 @@ int64_t worstDriveWakeups(bool p_driveOnLoopSet, bool& r_datagramServedNext) {
 } // namespace
 
 int main() {
+	if (!netphys::host::start())
+		return 1;
 	bool datagramServedNext = false, controlDatagramServedNext = false;
 	int64_t worst = worstDriveWakeups(false, datagramServedNext);
 	int64_t control = worstDriveWakeups(true, controlDatagramServedNext);
