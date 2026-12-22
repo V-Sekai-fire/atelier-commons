@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
 import {spawn} from 'node:child_process'
-import {lipsyncCommand} from '../companion/native.mjs'
+import {lipsyncCommand,separateCommand} from '../companion/native.mjs'
 const local=/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i
-const limit=16000*4*600
 
-// Voice bakes Unified Expressions shapes (FAC1) from the LAM-A2E model.
+// Each bake streams float32 PCM in and bytes out. `frame` is bytes per audio
+// frame (mono 16 kHz = 4; stereo = 8) and `limit` caps the upload at ~10 minutes.
 const bakes=[
-  {route:'/api/voice/lipsync',name:'Voice',
-    command:()=>lipsyncCommand().catch(()=>{throw Error('The voice model is not installed. Download it in Settings → Integrations → Packages.')})}
+  {route:'/api/voice/lipsync',name:'Voice',frame:4,limit:16000*4*600,
+    command:()=>lipsyncCommand().catch(()=>{throw Error('The voice model is not installed. Download it in Settings → Integrations → Packages.')})},
+  {route:'/api/voice/separate',name:'Vocal separation',frame:8,limit:44100*8*600,
+    command:()=>separateCommand().catch(()=>{throw Error('Vocal separation is not installed. Download it in Settings → Integrations → Packages.')})}
 ]
 
 function install(server){
@@ -24,18 +26,18 @@ function install(server){
     const {host,origin}=req.headers
     if(!local.test(host)||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||
       origin&&origin!=='http://'+host&&origin!=='https://'+host)return error(403,'Local requests only.')
-    if(req.method!=='POST'||req.headers['content-type']!=='application/octet-stream')return error(400,'Expected mono PCM audio.')
+    if(req.method!=='POST'||req.headers['content-type']!=='application/octet-stream')return error(400,'Expected PCM audio.')
     let command
     try{command=await bake.command()}catch(e){return error(503,e.message)}
     const chunks=[]
     let size=0
     try{
       for await(const chunk of req){
-        if((size+=chunk.length)>limit)return error(413,'Choose a recording up to 10 minutes.')
+        if((size+=chunk.length)>bake.limit)return error(413,'Choose a recording up to 10 minutes.')
         chunks.push(chunk)
       }
     }catch{return error(400,'Audio transfer interrupted.')}
-    if(size<1280||size%4)return error(400,'Choose a longer recording.')
+    if(size<bake.frame*320||size%bake.frame)return error(400,'Choose a longer recording.')
     if(running)return error(409,'Another voice is baking. Try again when it finishes.')
     const {program,args,options}=command
     const child=running=spawn(program,args,{...options,timeout:300000})

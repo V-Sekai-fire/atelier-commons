@@ -13,6 +13,7 @@ import {installCharacter,inspectCharacter} from './character-install.mjs'
 import {setupCharacterTools} from './character-tools/setup.mjs'
 import {SetupError} from './character-download.mjs'
 import {installLipsyncRuntime,lipsyncRuntimeReady} from './lipsync.mjs'
+import {installSeparationRuntime,separationRuntimeReady} from './separation.mjs'
 import {stat} from 'node:fs/promises'
 
 const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1'])
@@ -38,7 +39,8 @@ async function install(id,root,download,progress,signal){
 }
 
 export function packageHandler({root=modelRoot,pack,source,download=downloadVerified,
-  runtimes={voice:installLipsyncRuntime},runtimeReady=id=>!managed[id].runtime||lipsyncRuntimeReady()}={}){
+  runtimes={voice:installLipsyncRuntime,'separation-cuda':installSeparationRuntime},
+  runtimeReady=id=>{const r=managed[id].runtime;return !r||(r==='separation-cuda'?separationRuntimeReady():lipsyncRuntimeReady())}}={}){
   async function localPresent(id){
     try{return (await stat(join(root,managed[id].path))).size===managed[id].bytes}catch{return false}
   }
