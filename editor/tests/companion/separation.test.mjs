@@ -60,6 +60,17 @@ test('missing and installed separation packages probe as expected, with env scru
   }finally{await rm(f.dir,{recursive:true,force:true})}
 })
 
+test('a runtime that only reaches the CPU counts as not installed',async()=>{
+  const f=await fixture()
+  try{
+    await f.addPython();await f.addModel()
+    const status=backend=>nativeRuntime({platform:'linux',env:f.env,home:f.dir,
+      probe:async()=>Buffer.from(JSON.stringify({backend})+'\n')}).nativeCapabilities('separation')
+    assert.equal((await status('cpu')).separation.available,false)
+    assert.equal((await status('cuda')).separation.available,true)
+  }finally{await rm(f.dir,{recursive:true,force:true})}
+})
+
 test('Settings never serves the separation model over the package route',async()=>{
   const f=await fixture()
   const handle=packageHandler({root:f.env.ANIME_ATELIER_PACKAGES_ROOT,runtimeReady:()=>true})

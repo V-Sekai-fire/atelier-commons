@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
 // Vocal separation: the Mel-Band RoFormer model from the package catalog plus a
-// private GPU Python runtime (NumPy, SciPy and the CUDA ONNX Runtime, CPU
-// fallback). The model and the runtime live in the user's data directory,
+// private GPU Python runtime (NumPy, SciPy and the CUDA ONNX Runtime). It needs
+// an NVIDIA GPU: a runtime that can only reach the CPU counts as not installed. The model and the runtime live in the user's data directory,
 // never in the release. Mirrors services/lipsync.mjs; its 16 kHz mono output
 // feeds straight into the lip-sync bake.
 import {existsSync} from 'node:fs'
-import {stat} from 'node:fs/promises'
+import {rm,stat} from 'node:fs/promises'
 import {join,resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {installManagedPython,managedPython} from './managed-python.mjs'
@@ -48,7 +48,11 @@ export async function installSeparationRuntime(model,{progress=()=>{},signal,env
   const home=separationRoot(env)
   return installManagedPython(home,{progress,signal,project:separationProject,async check({python,run}){
     const report=JSON.parse((await run(python,separationArgs('--probe',model),180000)).split('\n').at(-1))
-    if(!['cuda','cpu'].includes(report.backend))throw Error('The separation runtime failed its self-test.')
+    if(report.backend==='cpu'){
+      await rm(join(home,'env'),{recursive:true,force:true,maxRetries:3})
+      throw Error('Vocal separation needs an NVIDIA GPU, and this computer did not offer one. It was not installed.')
+    }
+    if(report.backend!=='cuda')throw Error('The separation runtime failed its self-test.')
     return report.backend
   }})
 }

@@ -13,8 +13,10 @@ returns the STFT of the vocals, `vocals_stft`, in the same shape. The transform
 and its inverse are here, in NumPy, and match torch.stft as the model was
 trained: 2048-point periodic Hann window, hop 441, centered with reflect padding.
 
-The model runs under onnxruntime with the CUDA provider when present, falling
-back to CPU. The weights are verified by SHA-256 before the session is created.
+The model runs under onnxruntime on the CUDA provider only. On the CPU it is far
+slower than real time, so --pcm refuses to run there and --probe reports "cpu",
+which Companion treats as not installed. The weights are verified by SHA-256
+before the session is created.
 """
 import hashlib
 import json
@@ -136,11 +138,15 @@ def main(argv):
     if argv[0] == "--probe":
         # One silent segment through the model: the session loads, the provider
         # resolves and the graph takes and returns the shapes this file expects.
-        out = segment(s, np.zeros((2, SEGMENT), np.float32))
-        if out.shape != (2, SEGMENT) or not np.isfinite(out).all():
-            raise ValueError("Separation model failed its self-test")
+        # Without a GPU only the provider is reported.
+        if backend == "cuda":
+            out = segment(s, np.zeros((2, SEGMENT), np.float32))
+            if out.shape != (2, SEGMENT) or not np.isfinite(out).all():
+                raise ValueError("Separation model failed its self-test")
         print(json.dumps({"backend": backend}))
         return
+    if backend != "cuda":
+        sys.exit("Vocal separation needs an NVIDIA GPU")
     pcm = sys.stdin.buffer.read()
     if len(pcm) % 8 or not (8 <= len(pcm) <= RATE * 8 * 600):
         raise ValueError("Expected interleaved stereo float32 PCM")

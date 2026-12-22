@@ -97,7 +97,7 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
     return {program,args:lipsyncArgs(mode,model),options:{windowsHide:true,env:{...base,PATH:condaLibraryPath(program,base.PATH)}}}
   }
 
-  // Vocal separation runs Mel-Band RoFormer on the GPU (CUDA) with a CPU fallback.
+  // Vocal separation runs Mel-Band RoFormer on the GPU (CUDA) only.
   async function separateCommand(mode='--pcm'){
     const program=separationPython(env,platform),model=await separationModelPath(home,env)
     if(!model||!existsSync(program))throw Error('Vocal separation is not installed.')
@@ -139,9 +139,9 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
       // Runs one silent segment through the verified model and reports its ONNX Runtime provider.
       const result=await probe(await separateCommand('--probe'),60000)
       const backend=JSON.parse(result.toString().trim().split('\n').at(-1)).backend
-      if(!['cuda','cpu'].includes(backend))throw Error('Unexpected separation backend')
+      if(backend!=='cuda')throw Error('Vocal separation needs an NVIDIA GPU')
       return backend
-    },'The local vocal separation (Mel-Band RoFormer) model or Python environment is missing or failed its self-test.')
+    },'The local vocal separation (Mel-Band RoFormer) model or Python environment is missing, has no NVIDIA GPU to run on, or failed its self-test.')
   }
 
   async function nativeCapabilities(key){

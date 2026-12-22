@@ -440,7 +440,7 @@ no-build = true
 [feature.separation-cuda.dependencies]
 python = "==3.12.15"
 
-# Mel-Band RoFormer ONNX separation: CUDA ONNX Runtime (CPU fallback) with the
+# Mel-Band RoFormer ONNX separation: CUDA ONNX Runtime (GPU only) with the
 # CUDA and cuDNN libraries from PyPI, NumPy for the transform and the overlapped
 # segments, SciPy for the resampler.
 [feature.separation-cuda.target.win-64.pypi-dependencies]
