@@ -130,7 +130,7 @@
 
       fdbSource = mkFdbSource overlaySource;
 
-      # What .#fdbserver compiles from: the tree without the netphys tools and notes, which fdbserver does not build.
+      # What .#fdbserver and .#netphysd compile from: the tree without the netphys tools and notes, which they do not use.
       # Its ~1000 translation units are one derivation, so without this a word in a note recompiled all of them.
       fdbServerSource = mkFdbSource (pkgs.lib.fileset.toSource {
         root = ./.;
@@ -578,12 +578,13 @@
       # `linksFdbC` binaries link the prebuilt .#libfdb_c instead of compiling another one, so a netphys-only
       # change builds the binary alone; the RUNPATH names the libfdb_c store path. CMake's build-tree entries
       # must go here, not in postFixup: the fixup audit that rejects build-directory references runs first.
-      mkNetphysBinary = { pname, target, linksFdbC }:
+      # `src` is fdbServerSource for a binary that needs nothing of tools/, so that an edit to a tool leaves it alone.
+      mkNetphysBinary = { pname, target, linksFdbC, src ? fdbSource }:
       let
         fdbRunpath = pkgs.lib.optionalString linksFdbC "${fdb}/lib";
         fdbRunpathJoin = pkgs.lib.optionalString linksFdbC ":";
       in fdbTree.overrideAttrs (old: {
-        inherit pname;
+        inherit pname src;
         ninjaFlags = [ target ]; # EXCLUDE_FROM_ALL target; built explicitly
         cmakeFlags = old.cmakeFlags ++ pkgs.lib.optional linksFdbC "-DNETPHYS_LIBFDB_C_PREFIX=${fdb}";
         installPhase = ''
@@ -598,13 +599,13 @@
 
       # .#netphysd — the sealed sidecar binary. buildInputs = .#libnetphys + .#libfdb_c + fz, NOTHING
       # from fdbserver internals. Plain add_executable (no add_flow_target) so no flow leaks.
-      netphysdDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphysd"; target = "netphysd"; linksFdbC = true; };
+      netphysdDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphysd"; target = "netphysd"; linksFdbC = true; src = fdbServerSource; };
 
       # .#seed — the local-cluster seeder; links the prebuilt .#libfdb_c like netphysd.
       seedDrv = mkNetphysBinary { pname = "foundationdb-vsekai-seed"; target = "seed"; linksFdbC = true; };
 
       # .#netphys-wtclient — the headless two-session WebTransport client; links libnetphys only, no fdb_c.
-      netphysWtclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-wtclient"; target = "netphys_wtclient"; linksFdbC = false; };
+      netphysWtclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-wtclient"; target = "netphys_wtclient"; linksFdbC = false; src = fdbServerSource; };
 
       # .#netphys-loadclient — N bot sessions that grab cubes and stream STATE at a set rate; links libnetphys only.
       netphysLoadclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-loadclient"; target = "netphys_loadclient"; linksFdbC = false; };
