@@ -7,6 +7,7 @@ import {posix,win32} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {clothBakeRoot} from '../services/paths.mjs'
 import {lipsyncArgs,lipsyncModelPath,lipsyncPython} from '../services/lipsync.mjs'
+import {separationArgs,separationModelPath,separationPython} from '../services/separation.mjs'
 import {condaLibraryPath} from '../services/managed-python.mjs'
 
 const solve=fileURLToPath(new URL('../scripts/cloth-bake/solve.py',import.meta.url))
@@ -96,6 +97,13 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
     return {program,args:lipsyncArgs(mode,model),options:{windowsHide:true,env:{...base,PATH:condaLibraryPath(program,base.PATH)}}}
   }
 
+  // Vocal separation runs Mel-Band RoFormer on the GPU (CUDA) only.
+  async function separateCommand(mode='--pcm'){
+    const program=separationPython(env,platform),model=await separationModelPath(home,env)
+    if(!model||!existsSync(program))throw Error('Vocal separation is not installed.')
+    return {program,args:separationArgs(mode,model),options:{windowsHide:true,env:{...base,PATH:condaLibraryPath(program,base.PATH)}}}
+  }
+
   async function checkBake(backend,timeout,allowed,optimizer){
     const command=bakeCommand(backend,false,optimizer)
     command.args.push('--probe')
@@ -126,14 +134,21 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
       const result=await probe(await lipsyncCommand('--probe'),60000)
       if(JSON.parse(result.toString().trim().split('\n').at(-1)).backend!=='cpu')throw Error('Unexpected voice backend')
       return 'cpu'
-    },'The local voice (LAM-A2E) model or Python environment is missing or failed its self-test.')
+    },'The local voice (LAM-A2E) model or Python environment is missing or failed its self-test.'),
+    separation:cachedProbe(async()=>{
+      // Runs one silent segment through the verified model and reports its ONNX Runtime provider.
+      const result=await probe(await separateCommand('--probe'),60000)
+      const backend=JSON.parse(result.toString().trim().split('\n').at(-1)).backend
+      if(backend!=='cuda')throw Error('Vocal separation needs an NVIDIA GPU')
+      return backend
+    },'The local vocal separation (Mel-Band RoFormer) model or Python environment is missing, has no NVIDIA GPU to run on, or failed its self-test.')
   }
 
   async function nativeCapabilities(key){
     const keys=Object.keys(probes).filter(name=>key===undefined||key===name)
     return Object.fromEntries(await Promise.all(keys.map(async name=>[name,await probes[name]()])))
   }
-  return {root,nativeCapabilities,bakeCommand,lipsyncCommand}
+  return {root,nativeCapabilities,bakeCommand,lipsyncCommand,separateCommand}
 }
 
-export const {nativeCapabilities,bakeCommand,lipsyncCommand}=nativeRuntime()
+export const {nativeCapabilities,bakeCommand,lipsyncCommand,separateCommand}=nativeRuntime()

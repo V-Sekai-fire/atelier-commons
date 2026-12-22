@@ -67,6 +67,20 @@ export const voices={
 }
 for(const item of Object.values(voices))Object.freeze(item)
 Object.freeze(voices)
+// Vocal separation that isolates singing or speech from a music mix before lip
+// sync. Kimberley Jensen's Mel-Band RoFormer vocals model, converted to ONNX
+// with its weights unchanged. Local only: the runner reads it from disk and
+// checks its SHA-256 on every load.
+export const separators={
+  separation:{title:'Vocal separation',use:'Isolate the singing or speech from a music track before lip sync, on this computer.',
+    publisher:'Kimberley Jensen · Mel-Band RoFormer',license:'MIT',terms:'./licenses/Mel-Band-RoFormer.txt',
+    source:'https://huggingface.co/chibifire/mel-band-roformer-onnx',local:true,runtime:'separation-cuda',
+    url:'https://huggingface.co/chibifire/mel-band-roformer-onnx/resolve/7a0bb93ff706dd626fdb0e8e416f78b3efc1a7a8/mel_band_roformer_vocals.onnx',
+    bytes:930965662,sha256:'4802f129d8c685c6d523378f79189b99536444d8aea222ddf18b6df4cd8139bb',
+    revision:'mel-band-roformer-7a0bb93ff706dd626fdb0e8e416f78b3efc1a7a8',path:'mel_band_roformer_vocals.onnx'}
+}
+for(const item of Object.values(separators))Object.freeze(item)
+Object.freeze(separators)
 // The open character pack replaces the Epic data for Momentum characters.
 // Published on this repository's releases; see scripts/body/pack.py and
 // scripts/body/studio-maps.mjs for how each file is made.
@@ -93,7 +107,7 @@ export const conversions={
 for(const [id,item] of Object.entries(conversions))Object.freeze(Object.assign(item,{
   revision:id+'-v1-'+files[item.key].sha256
 }))
-export const managed=Object.freeze({...models,...voices,...characters,...conversions})
+export const managed=Object.freeze({...models,...voices,...separators,...characters,...conversions})
 
 export const packageRoutes=new Map([
   [packageBase,['GET']],

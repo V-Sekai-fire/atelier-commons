@@ -14,6 +14,7 @@ const routes=new Map([
   ['/api/clothing/nedo/garment',['POST']],
   ['/api/clothing/nedo/metal',['POST']],
   ['/api/voice/lipsync',['POST']],
+  ['/api/voice/separate',['POST']],
   ['/api/forma-hair/status',['GET']],
   ['/api/forma-hair/concept',['POST']],
   ['/api/forma-hair/shape',['POST']],
