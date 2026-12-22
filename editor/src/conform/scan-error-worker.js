@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+// SPDX-License-Identifier: MIT
+import {scanDistance} from './scan-error.js'
+self.onmessage=({data})=>{
+  try{
+    const value=scanDistance(data.positionsCm,data.target)
+    self.postMessage({value},[value.mm.buffer])
+  }catch(e){self.postMessage({error:e.message})}
+}

@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+// SPDX-License-Identifier: MIT
+import {parseScan} from './scan.js'
+self.onmessage=async({data:file})=>{
+  try{
+    const value=await parseScan(new Uint8Array(await file.arrayBuffer()),progress=>self.postMessage({progress}))
+    self.postMessage({value},[value.positions.buffer,value.triangles.buffer])
+  }catch(e){self.postMessage({error:e.message||'Unable to read this scan.'})}
+}

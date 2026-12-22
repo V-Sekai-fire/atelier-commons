@@ -1,0 +1,3 @@
+**
+!deploy/*.mjs
+!output/web/**
