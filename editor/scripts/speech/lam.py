@@ -34,22 +34,32 @@ CHANNELS = (
 ).split()
 INDEX = {name: i for i, name in enumerate(CHANNELS)}
 
-MOUTH = [INDEX[n] for n in (
-    "mouthDimpleLeft mouthDimpleRight mouthFrownLeft mouthFrownRight mouthFunnel mouthLeft "
-    "mouthLowerDownLeft mouthLowerDownRight mouthPressLeft mouthPressRight mouthPucker mouthRight "
-    "mouthRollLower mouthRollUpper mouthShrugLower mouthShrugUpper mouthSmileLeft mouthSmileRight "
-    "mouthStretchLeft mouthStretchRight mouthUpperUpLeft mouthUpperUpRight jawForward jawLeft "
-    "jawOpen jawRight noseSneerLeft noseSneerRight cheekPuff").split()]
-PAIRS = [(INDEX[a + "Left"], INDEX[a + "Right"]) for a in (
-    "jaw mouth mouthSmile mouthFrown mouthDimple mouthStretch mouthPress mouthLowerDown "
-    "mouthUpperUp cheekSquint noseSneer browDown browOuterUp eyeBlink eyeLookDown eyeLookIn "
-    "eyeLookOut eyeLookUp eyeSquint eyeWide").split()]
-BLINKS = np.array([
-    [0.365, 0.950, 0.956, 0.917, 0.367, 0.119, 0.025],
-    [0.235, 0.910, 0.945, 0.778, 0.191, 0.235, 0.089],
-    [0.870, 0.950, 0.949, 0.696, 0.191, 0.073, 0.007],
-    [0.000, 0.557, 0.953, 0.942, 0.426, 0.148, 0.018],
-])
+MOUTH = [
+    INDEX[n]
+    for n in (
+        "mouthDimpleLeft mouthDimpleRight mouthFrownLeft mouthFrownRight mouthFunnel mouthLeft "
+        "mouthLowerDownLeft mouthLowerDownRight mouthPressLeft mouthPressRight mouthPucker mouthRight "
+        "mouthRollLower mouthRollUpper mouthShrugLower mouthShrugUpper mouthSmileLeft mouthSmileRight "
+        "mouthStretchLeft mouthStretchRight mouthUpperUpLeft mouthUpperUpRight jawForward jawLeft "
+        "jawOpen jawRight noseSneerLeft noseSneerRight cheekPuff"
+    ).split()
+]
+PAIRS = [
+    (INDEX[a + "Left"], INDEX[a + "Right"])
+    for a in (
+        "jaw mouth mouthSmile mouthFrown mouthDimple mouthStretch mouthPress mouthLowerDown "
+        "mouthUpperUp cheekSquint noseSneer browDown browOuterUp eyeBlink eyeLookDown eyeLookIn "
+        "eyeLookOut eyeLookUp eyeSquint eyeWide"
+    ).split()
+]
+BLINKS = np.array(
+    [
+        [0.365, 0.950, 0.956, 0.917, 0.367, 0.119, 0.025],
+        [0.235, 0.910, 0.945, 0.778, 0.191, 0.235, 0.089],
+        [0.870, 0.950, 0.949, 0.696, 0.191, 0.073, 0.007],
+        [0.000, 0.557, 0.953, 0.942, 0.426, 0.148, 0.018],
+    ]
+)
 
 # Model channel -> Unified Expressions shapes (VRCFaceTracking names). One
 # channel can drive several shapes. Gaze goes to the eye rig, not to shapes.
@@ -57,29 +67,56 @@ UNIFIED = {
     "browDownLeft": ["BrowLowererLeft", "BrowPinchLeft"],
     "browDownRight": ["BrowLowererRight", "BrowPinchRight"],
     "browInnerUp": ["BrowInnerUpLeft", "BrowInnerUpRight"],
-    "browOuterUpLeft": ["BrowOuterUpLeft"], "browOuterUpRight": ["BrowOuterUpRight"],
+    "browOuterUpLeft": ["BrowOuterUpLeft"],
+    "browOuterUpRight": ["BrowOuterUpRight"],
     "cheekPuff": ["CheekPuffLeft", "CheekPuffRight"],
-    "cheekSquintLeft": ["CheekSquintLeft"], "cheekSquintRight": ["CheekSquintRight"],
-    "eyeBlinkLeft": ["EyeClosedLeft"], "eyeBlinkRight": ["EyeClosedRight"],
-    "eyeSquintLeft": ["EyeSquintLeft"], "eyeSquintRight": ["EyeSquintRight"],
-    "eyeWideLeft": ["EyeWideLeft"], "eyeWideRight": ["EyeWideRight"],
-    "jawForward": ["JawForward"], "jawLeft": ["JawLeft"], "jawOpen": ["JawOpen"], "jawRight": ["JawRight"],
+    "cheekSquintLeft": ["CheekSquintLeft"],
+    "cheekSquintRight": ["CheekSquintRight"],
+    "eyeBlinkLeft": ["EyeClosedLeft"],
+    "eyeBlinkRight": ["EyeClosedRight"],
+    "eyeSquintLeft": ["EyeSquintLeft"],
+    "eyeSquintRight": ["EyeSquintRight"],
+    "eyeWideLeft": ["EyeWideLeft"],
+    "eyeWideRight": ["EyeWideRight"],
+    "jawForward": ["JawForward"],
+    "jawLeft": ["JawLeft"],
+    "jawOpen": ["JawOpen"],
+    "jawRight": ["JawRight"],
     "mouthClose": ["MouthClosed"],
-    "mouthDimpleLeft": ["MouthDimpleLeft"], "mouthDimpleRight": ["MouthDimpleRight"],
-    "mouthFrownLeft": ["MouthFrownLeft"], "mouthFrownRight": ["MouthFrownRight"],
-    "mouthFunnel": ["LipFunnelUpperLeft", "LipFunnelUpperRight", "LipFunnelLowerLeft", "LipFunnelLowerRight"],
-    "mouthLeft": ["MouthUpperLeft", "MouthLowerLeft"], "mouthRight": ["MouthUpperRight", "MouthLowerRight"],
-    "mouthLowerDownLeft": ["MouthLowerDownLeft"], "mouthLowerDownRight": ["MouthLowerDownRight"],
-    "mouthPressLeft": ["MouthPressLeft"], "mouthPressRight": ["MouthPressRight"],
-    "mouthPucker": ["LipPuckerUpperLeft", "LipPuckerUpperRight", "LipPuckerLowerLeft", "LipPuckerLowerRight"],
+    "mouthDimpleLeft": ["MouthDimpleLeft"],
+    "mouthDimpleRight": ["MouthDimpleRight"],
+    "mouthFrownLeft": ["MouthFrownLeft"],
+    "mouthFrownRight": ["MouthFrownRight"],
+    "mouthFunnel": [
+        "LipFunnelUpperLeft",
+        "LipFunnelUpperRight",
+        "LipFunnelLowerLeft",
+        "LipFunnelLowerRight",
+    ],
+    "mouthLeft": ["MouthUpperLeft", "MouthLowerLeft"],
+    "mouthRight": ["MouthUpperRight", "MouthLowerRight"],
+    "mouthLowerDownLeft": ["MouthLowerDownLeft"],
+    "mouthLowerDownRight": ["MouthLowerDownRight"],
+    "mouthPressLeft": ["MouthPressLeft"],
+    "mouthPressRight": ["MouthPressRight"],
+    "mouthPucker": [
+        "LipPuckerUpperLeft",
+        "LipPuckerUpperRight",
+        "LipPuckerLowerLeft",
+        "LipPuckerLowerRight",
+    ],
     "mouthRollLower": ["LipSuckLowerLeft", "LipSuckLowerRight"],
     "mouthRollUpper": ["LipSuckUpperLeft", "LipSuckUpperRight"],
-    "mouthShrugLower": ["MouthRaiserLower"], "mouthShrugUpper": ["MouthRaiserUpper"],
+    "mouthShrugLower": ["MouthRaiserLower"],
+    "mouthShrugUpper": ["MouthRaiserUpper"],
     "mouthSmileLeft": ["MouthCornerPullLeft", "MouthCornerSlantLeft"],
     "mouthSmileRight": ["MouthCornerPullRight", "MouthCornerSlantRight"],
-    "mouthStretchLeft": ["MouthStretchLeft"], "mouthStretchRight": ["MouthStretchRight"],
-    "mouthUpperUpLeft": ["MouthUpperUpLeft"], "mouthUpperUpRight": ["MouthUpperUpRight"],
-    "noseSneerLeft": ["NoseSneerLeft"], "noseSneerRight": ["NoseSneerRight"],
+    "mouthStretchLeft": ["MouthStretchLeft"],
+    "mouthStretchRight": ["MouthStretchRight"],
+    "mouthUpperUpLeft": ["MouthUpperUpLeft"],
+    "mouthUpperUpRight": ["MouthUpperUpRight"],
+    "noseSneerLeft": ["NoseSneerLeft"],
+    "noseSneerRight": ["NoseSneerRight"],
     "tongueOut": ["TongueOut"],
 }
 
@@ -88,9 +125,9 @@ def windows(x):
     """Streaming windows: advance 1 s, keep the frames that belong to the new second."""
     out, keep, prev = [], [], None
     for i in range(len(x) // RATE + 1):
-        chunk = x[i * RATE:(i + 1) * RATE]
+        chunk = x[i * RATE : (i + 1) * RATE]
         fill = WINDOW - len(chunk)
-        head = np.zeros(fill, np.float32) if prev is None else prev[len(prev) - fill:]
+        head = np.zeros(fill, np.float32) if prev is None else prev[len(prev) - fill :]
         prev = np.concatenate([head, chunk])
         out.append(prev)
         keep.append(int(CONTEXT - len(chunk) / RATE * FPS))
@@ -103,7 +140,7 @@ def volume(x):
     pad = np.pad(x.astype(np.float64), hop // 2)
     n = 1 + (len(pad) - hop) // hop
     frames = np.lib.stride_tricks.sliding_window_view(pad, hop)[::hop][:n]
-    return np.sqrt((frames ** 2).mean(1))[: int(np.ceil(len(x) / RATE * FPS))]
+    return np.sqrt((frames**2).mean(1))[: int(np.ceil(len(x) / RATE * FPS))]
 
 
 def quiet_regions(v, threshold=0.001, shortest=7):
@@ -143,7 +180,7 @@ def savgol5(w):
     """Savitzky-Golay, window 5, order 2, mirrored edges, clipped to 0..1."""
     k = np.array([-3, 12, 17, 12, -3], np.float64) / 35
     p = np.pad(w.astype(np.float64), ((2, 2), (0, 0)), mode="reflect")
-    s = sum(k[j] * p[j:j + len(w)] for j in range(5))
+    s = sum(k[j] * p[j : j + len(w)] for j in range(5))
     return np.clip(s, 0, 1).astype(w.dtype)
 
 
@@ -160,7 +197,7 @@ def blink(w, seed=0x1A3E):
     start = int(rng.integers(40, 100))
     while start + 7 <= len(w):
         shape = BLINKS[rng.integers(0, 4)] * rng.uniform(0.8, 1.0)
-        w[start:start + 7, a] = w[start:start + 7, b] = shape
+        w[start : start + 7, a] = w[start : start + 7, b] = shape
         start += 7 + int(rng.integers(40, 100))
     return w
 
@@ -191,7 +228,11 @@ def fac1(names, values, samples):
     active = np.flatnonzero(np.any(values > 0, axis=0))
     header = json.dumps([names[i] for i in active], separators=(",", ":")).encode()
     body = np.rint(values[:, active] * 65535).astype("<u2").tobytes()
-    return struct.pack("<4sIII", b"FAC1", samples, len(header), len(active)) + header + body
+    return (
+        struct.pack("<4sIII", b"FAC1", samples, len(header), len(active))
+        + header
+        + body
+    )
 
 
 def session(model, digest):
@@ -200,6 +241,7 @@ def session(model, digest):
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError("Voice model failed its checksum")
     import onnxruntime as ort
+
     options = ort.SessionOptions()
     options.log_severity_level = 3
     s = ort.InferenceSession(data, options, providers=["CPUExecutionProvider"])
@@ -212,8 +254,14 @@ def infer(s, x, batch=8):
     w, keep = windows(x)
     style = np.zeros((len(w), 12), np.float32)
     style[:, 0] = 1  # The upstream default speaking style.
-    out = np.concatenate([s.run(None, {"audio": w[i:i + batch], "identity": style[i:i + batch]})[0]
-                          for i in range(0, len(w), batch)])
+    out = np.concatenate(
+        [
+            s.run(None, {"audio": w[i : i + batch], "identity": style[i : i + batch]})[
+                0
+            ]
+            for i in range(0, len(w), batch)
+        ]
+    )
     return np.concatenate([out[i][k:] for i, k in enumerate(keep)])
 
 

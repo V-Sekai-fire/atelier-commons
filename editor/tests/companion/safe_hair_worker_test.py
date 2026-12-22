@@ -101,7 +101,9 @@ class SafeHairWorkerTests(unittest.TestCase):
                 path.read_bytes() if path.exists() else None,
             )
 
-    @unittest.skipUnless(HOME, "Set ANIME_ATELIER_SAFE_HAIR_HOME to an installed runtime")
+    @unittest.skipUnless(
+        HOME, "Set ANIME_ATELIER_SAFE_HAIR_HOME to an installed runtime"
+    )
     def test_installed_runtime_probe(self):
         job, messages, data = self.run_worker(HOME, "--probe")
         self.assertEqual(job.returncode, 0, job.stderr)
@@ -114,7 +116,8 @@ class SafeHairWorkerTests(unittest.TestCase):
         self.assertIsNone(data)
 
     @unittest.skipUnless(
-        HOME and PORTRAIT, "Set ANIME_ATELIER_SAFE_HAIR_TEST_PORTRAIT to a local portrait"
+        HOME and PORTRAIT,
+        "Set ANIME_ATELIER_SAFE_HAIR_TEST_PORTRAIT to a local portrait",
     )
     def test_full_portrait(self):
         job, messages, data = self.run_worker(HOME, portrait=PORTRAIT)
