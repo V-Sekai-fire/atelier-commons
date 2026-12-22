@@ -130,14 +130,29 @@
 
       fdbSource = mkFdbSource overlaySource;
 
-      # What .#fdbserver and .#netphysd compile from: the tree without the netphys tools and notes, which they do not use.
-      # Its ~1000 translation units are one derivation, so without this a word in a note recompiled all of them.
+      # What .#netphysd compiles from: the tree without the netphys tools and notes, which it does not use. An edit to
+      # one of those must not rebuild it, still less .#fdbserver, whose ~1000 translation units are one derivation.
+      netphysNotes = pkgs.lib.fileset.fileFilter (
+        file: file.hasExt "md" || file.hasExt "sh" || file.hasExt "tsv"
+      ) ./fdbserver/netphys;
+      netphysdSource = mkFdbSource (pkgs.lib.fileset.toSource {
+        root = ./.;
+        fileset = pkgs.lib.fileset.difference fdbFileset (
+          pkgs.lib.fileset.unions [ ./fdbserver/netphys/tools netphysNotes ]
+        );
+      });
+      # What .#fdbserver compiles from: the same without the files that only netphysd compiles.
       fdbServerSource = mkFdbSource (pkgs.lib.fileset.toSource {
         root = ./.;
-        fileset = pkgs.lib.fileset.difference fdbFileset (pkgs.lib.fileset.unions [
-          ./fdbserver/netphys/tools
-          (pkgs.lib.fileset.fileFilter (file: file.hasExt "md" || file.hasExt "sh" || file.hasExt "tsv") ./fdbserver/netphys)
-        ]);
+        fileset = pkgs.lib.fileset.difference fdbFileset (
+          pkgs.lib.fileset.unions [
+            ./fdbserver/netphys/tools
+            netphysNotes
+            ./fdbserver/netphys/netphysd_main.cpp
+            ./fdbserver/netphys/netphys_wtclient.cpp
+            ./fdbserver/netphys/NetphysInterest.h
+          ]
+        );
       });
 
       # The tree without the hidama code (hidamaPaths, below). No step of the library build reads that code, so
@@ -578,7 +593,7 @@
       # `linksFdbC` binaries link the prebuilt .#libfdb_c instead of compiling another one, so a netphys-only
       # change builds the binary alone; the RUNPATH names the libfdb_c store path. CMake's build-tree entries
       # must go here, not in postFixup: the fixup audit that rejects build-directory references runs first.
-      # `src` is fdbServerSource for a binary that needs nothing of tools/, so that an edit to a tool leaves it alone.
+      # `src` is netphysdSource for a binary that needs nothing of tools/, so that an edit to a tool leaves it alone.
       mkNetphysBinary = { pname, target, linksFdbC, src ? fdbSource }:
       let
         fdbRunpath = pkgs.lib.optionalString linksFdbC "${fdb}/lib";
@@ -599,13 +614,13 @@
 
       # .#netphysd — the sealed sidecar binary. buildInputs = .#libnetphys + .#libfdb_c + fz, NOTHING
       # from fdbserver internals. Plain add_executable (no add_flow_target) so no flow leaks.
-      netphysdDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphysd"; target = "netphysd"; linksFdbC = true; src = fdbServerSource; };
+      netphysdDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphysd"; target = "netphysd"; linksFdbC = true; src = netphysdSource; };
 
       # .#seed — the local-cluster seeder; links the prebuilt .#libfdb_c like netphysd.
       seedDrv = mkNetphysBinary { pname = "foundationdb-vsekai-seed"; target = "seed"; linksFdbC = true; };
 
       # .#netphys-wtclient — the headless two-session WebTransport client; links libnetphys only, no fdb_c.
-      netphysWtclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-wtclient"; target = "netphys_wtclient"; linksFdbC = false; src = fdbServerSource; };
+      netphysWtclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-wtclient"; target = "netphys_wtclient"; linksFdbC = false; src = netphysdSource; };
 
       # .#netphys-loadclient — N bot sessions that grab cubes and stream STATE at a set rate; links libnetphys only.
       netphysLoadclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-loadclient"; target = "netphys_loadclient"; linksFdbC = false; };
@@ -625,6 +640,7 @@
         "merge_differential"
         "route_differential"
         "proximity_differential"
+        "interest_differential"
         "vischeck_differential"
         "scaling_differential"
         "visgate_differential"

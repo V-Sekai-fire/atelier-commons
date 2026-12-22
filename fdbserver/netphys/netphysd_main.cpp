@@ -30,6 +30,7 @@
 #include "fdbserver/netphys/NetphysNodeId.h"
 #include "fdbserver/netphys/NetphysHold.h"
 #include "fdbserver/netphys/NetphysIncoming.h"
+#include "fdbserver/netphys/NetphysInterest.h"
 #include "fdbserver/netphys/NetphysMerge.h" // Stage D: the predictive merge/split broad-phase (pure)
 #include "fdbserver/netphys/NetphysMorton.h" // Stage F: the Z-order island placement key
 #include "fdbserver/netphys/NetphysRoute.h" // Stage F: node-endpoint + placement directory reads
@@ -1414,6 +1415,61 @@ int main(int argc, char** argv) {
 		    ioDriver.udp_send(p_toIp, p_toPort, p_bytes, p_count);
 	    });
 
+	// Each session is fed the cubes in its player's halo 0 (NetphysInterest.h). NETPHYSD_INTEREST=0 feeds every
+	// session every cube, which is the control that the live visibility gate must catch.
+	const bool interestOn = atoi(envOr("NETPHYSD_INTEREST", "1").c_str()) != 0;
+	netphys::InterestTable interest;
+	auto sessionKey = [](netphys::SpaceSession const& p_session) {
+		return ((uint64_t)p_session.ip << 16) | p_session.port; // as SpaceFeed keys them
+	};
+	auto playerPlaces = [&]() {
+		netphys::PlayerPlaces places;
+		for (std::pair<const uint32_t, Island> const& entry : islands) {
+			Island const& island = entry.second;
+			for (std::pair<const uint32_t, netphys::HeldHand> const& held : island.held) {
+				// A hold that a promote rebuilt names no player until its next push.
+				if (held.second.player == 0 || held.first < 1 || held.first > island.poses.size()) {
+					continue;
+				}
+				double const(&metres)[3] = island.poses[held.first - 1].pos;
+				places[held.second.player].push_back(
+				    netphys::vischeck::Point{ netphys::positionMicrometres(metres[0]),
+				                              netphys::positionMicrometres(metres[1]),
+				                              netphys::positionMicrometres(metres[2]) });
+			}
+		}
+		return places;
+	};
+	// Send the island's cube at p_index to the sessions that are to have it: 1 when one was sent it, else 0.
+	auto publishCube = [&](Island const& p_island,
+	                       size_t p_index,
+	                       bool p_changed,
+	                       netphys::PlayerPlaces const& p_places,
+	                       uint64_t p_nowUs) -> uint64_t {
+		netphys::EntityPacket const frame = cubeFrame(p_island, p_index);
+		netphys::vischeck::Point const point{ frame.posUm[0], frame.posUm[1], frame.posUm[2] };
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		netphys::encodeEntityPacket(frame, bytes);
+		bool sent = false;
+		for (std::pair<const uint64_t, netphys::SpaceSession>& entry : peers) {
+			netphys::SpaceSession& session = entry.second;
+			if (fz_quic_session(session.quic) != FZ_WT_UP) {
+				continue;
+			}
+			bool due = interestOn ? interest.sends(entry.first, { p_island.zone, frame.gid }, point, p_changed, p_places)
+			                      : p_changed;
+			if (due) {
+				session.outbox.putState({ frame.classOwner >> 24, frame.subIndex, frame.gid }, bytes, sizeof bytes);
+				fz_quic_datagram_ready(session.quic);
+				sent = true;
+			}
+		}
+		if (sent) {
+			peers.flush(p_nowUs);
+		}
+		return sent ? 1 : 0;
+	};
+
 	// Stage F direct-or-forward: a request reached this node for an island it does NOT host. If the lease
 	// names another owner, answer with an OUT_REDIRECT reply so the client re-resolves that owner's
 	// endpoint from discovery and reconnects there -- this node never serves an island it lacks the lease
@@ -1867,6 +1923,9 @@ int main(int argc, char** argv) {
 		size_t freedSessions = peers.reapClosed();
 		if (freedSessions > 0)
 			std::fprintf(stderr, "netphysd: freed %zu closed sessions (%zu live)\n", freedSessions, peers.size());
+		if (freedSessions > 0) {
+			interest.keepOnly(peers); // before a new session can have the same address
+		}
 		if (peers.takeSessionsUp() > 0) {
 			for (std::pair<const uint32_t, Island>& island : islands)
 				island.second.forceBroadcast = true; // a session that came up gets every cube, at rest or not
@@ -1918,6 +1977,7 @@ int main(int argc, char** argv) {
 					fdb_transaction_destroy(t2);
 					if (outcome == netphys::OUT_COMMITTED && rgid >= 1 && rgid <= island.authority.size()) {
 						island.authority[rgid - 1] = committed;
+						interest.setPlayer(sessionKey(p), rplayer);
 					}
 				}
 				served++;
@@ -1963,8 +2023,7 @@ int main(int argc, char** argv) {
 				netphys::encodeReply((uint8_t)outcome, rgid, reply);
 				peers.sendTo(p, reply, sizeof reply, t);
 				if (outcome == netphys::OUT_COMMITTED && rawAction != 4 && rgid >= 1 && rgid <= island.poses.size()) {
-					peers.publishPacket(cubeFrame(island, rgid - 1), t);
-					broadcasts++;
+					broadcasts += publishCube(island, rgid - 1, true, playerPlaces(), t);
 				}
 			} else if (n >= (size_t)netphys::ENTITY_PACKET_BYTES) {
 				// A hand-pose push upstream from the holder: STATE-authority-check it, then (if committed)
@@ -2004,6 +2063,7 @@ int main(int argc, char** argv) {
 					// The hand takes the push, and the guest takes it as the sample of the next tick. Between
 					// samples the guest dead-reckons the hand as the page's model of it does, so the cube is held
 					// authoritatively along the hand's path while the page pushes only when that model misses.
+					interest.setPlayer(sessionKey(p), player);
 					netphys::moveHandToPush(island.held, push);
 					netphys::appendPushOps(island.held, push, island.pendingOps);
 				}
@@ -2194,11 +2254,11 @@ int main(int argc, char** argv) {
 				island.ticksSinceLog++;
 				uint64_t publishStartUs = ioDriver.now_us();
 				if (!peers.empty()) {
+					netphys::PlayerPlaces const places = playerPlaces();
 					for (size_t index = 0; index < island.poses.size(); index++) {
-						if ((island.poses[index].flags & 1u) && !island.forceBroadcast)
-							continue; // asleep cube: nothing new to push this tick
-						peers.publishPacket(cubeFrame(island, index), t);
-						broadcasts++;
+						// An asleep cube has nothing new, but a player may have come within its halo.
+						bool changed = (island.poses[index].flags & 1u) == 0 || island.forceBroadcast;
+						broadcasts += publishCube(island, index, changed, places, t);
 					}
 				}
 				island.publishMicrosSinceLog += ioDriver.now_us() - publishStartUs;

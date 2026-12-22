@@ -58,6 +58,10 @@ step "proximity_differential" <<'STEP'
 result-tools/bin/proximity_differential
 STEP
 
+step "interest_differential (each session is fed its halo 0; a feed-everyone and a forgetful table are caught)" <<'STEP'
+result-tools/bin/interest_differential
+STEP
+
 step "vischeck_differential" <<'STEP'
 result-tools/bin/vischeck_differential
 STEP

@@ -3,6 +3,29 @@
 The frontier-learning record of iterative work on this fork: what was tried, whether the pre-registered
 gate held, what was kept, and what was not measured.
 
+## 2026-12-21 — netphysd feeds each session its player's halo 0
+
+### What was tried
+
+`SpaceFeed::publishState` sent every cube to every session. `NetphysInterest.h` now decides per session: in at 50 m,
+kept to 52 m, by `NetphysVisCheck.h`, from where the cubes its player holds are. A session whose player holds nothing
+stands nowhere and is fed everything, as a page is before its first grab. A cube at rest is not streamed, so it is
+sent once when a player comes within its halo.
+
+### Result (kept)
+
+Live, 101 to 103 stand 10 m apart and 104 is at 200 m (`nix run .#gates -- vis-gate`): every bot sees exactly its halo,
+4 of 4. With `NETPHYSD_INTEREST=0` the same run fails, 4 of 4 seeing too much. Offline, `interest_differential` walks 24
+players among 40 resting cubes for 400 ticks: the sets equal the oracle's, with 53,964 sends instead of 230,400, and two
+planted tables are caught (one feeds everyone everything, one forgets a resting cube on entry).
+
+### Not measured / not built
+
+- The outer halos. A cube that leaves halo 0 is no longer sent, and the wire has no word for that, so a page keeps
+  showing it where it last was.
+- Capacity. The live runs shared the desk with compilers; lateness there says nothing of netphysd.
+- The cost for many sessions: each tick looks at every cube for every session.
+
 ## 2026-12-18 — rebacApply rejects out-of-range actions; a property test and planted mutants
 
 ### What was tried

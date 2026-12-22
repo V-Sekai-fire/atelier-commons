@@ -45,6 +45,10 @@ endif()
 # NETPHYS_LIBFDB_C_PREFIX names an installed libfdb_c (lib/libfdb_c.so, include/foundationdb/). The Nix
 # build sets it so netphysd links the prebuilt library, and a change here does not recompile libfdb_c.
 # Left empty, netphysd links the in-tree fdb_c target.
+# Everything below is netphysd's or a tool's. .#fdbserver builds from a source without netphysd_main.cpp.
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/netphysd_main.cpp")
+  return()
+endif()
 set(NETPHYS_LIBFDB_C_PREFIX "" CACHE PATH "Prefix of a prebuilt libfdb_c for netphysd to link")
 if(NETPHYS_LIBFDB_C_PREFIX)
   add_library(netphys_fdb_c SHARED IMPORTED)
@@ -79,7 +83,7 @@ target_include_directories(netphys_wtclient PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(netphys_wtclient PRIVATE netphys)
 set_target_properties(netphys_wtclient PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
-# Everything below is a tool or a proof. .#fdbserver builds from a source without tools/.
+# Everything below is a tool or a proof. .#netphysd builds from a source without tools/.
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools")
   return()
 endif()
@@ -315,6 +319,13 @@ set_target_properties(route_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 add_executable(proximity_differential tools/proximity_differential.cpp)
 target_include_directories(proximity_differential PRIVATE ${CMAKE_SOURCE_DIR})
 set_target_properties(proximity_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- interest_differential: which cubes netphysd feeds each session (NetphysInterest.h) ---------------
+# Players walk a seeded world; what each session is fed must be the vis-check's halo 0, resting cubes included.
+# A node that feeds everyone everything, and one that forgets a resting cube on entry, must fail. Header-only.
+add_executable(interest_differential tools/interest_differential.cpp)
+target_include_directories(interest_differential PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(interest_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # ---- vischeck_differential: the halo-0 vis-check (NetphysVisCheck.h) ---------------------------------
 # Named cases plus seeded vectors whose seen-sets hash to one constant, and the no-hysteresis / per-layer
