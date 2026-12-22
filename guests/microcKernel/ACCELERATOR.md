@@ -3,7 +3,7 @@
 **Status:** Draft · **Contributors:** K. S. Ernest (iFire) Lee; V-Sekai
 
 Only RISC-V runs. Every program the system stores, ships and executes is an `rv64imac` ELF on the GuestRV ECALL
-ABI ([CORE.md](CORE.md)), and what changes is where GuestRV runs: on the CPU, as today, and on the RTX 4090 and
+ABI ([CORE.md](../../layers/vsekaiCommons/design/CORE.md)), and what changes is where GuestRV runs: on the CPU, as today, and on the RTX 4090 and
 RTX 3090. To use a GPU, the RISC-V machine gains a small SIMT extension, a lane index and a workgroup barrier,
 so one ELF describes a whole workgroup of lanes. GuestRV is written once in Lean MicroC and printed twice, to C
 for the CPU and to Slang, then SPIR-V, for the GPU. On the GPU a workgroup's harts run as the lanes of a warp;
@@ -137,7 +137,7 @@ routing rule follows from that cost.
 | Work                                                                                                      | Device | Why                                                                                                            |
 | --------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------- |
 | The tick's guest step inside the 15.6 ms budget: one hart, an ECALL every few hundred instructions        | CPU    | Every ECALL would cost a GPU round trip.                                                                       |
-| Anything whose result is needed this tick                                                                 | CPU    | Unless it is on the t+1 schedule ([LOCKSTEP.md](LOCKSTEP.md)), which hides GPU latency as it hides the commit. |
+| Anything whose result is needed this tick                                                                 | CPU    | Unless it is on the t+1 schedule ([CORE.md → The tick](../../layers/vsekaiCommons/design/CORE.md#the-tick)), which hides GPU latency as it hides the commit. |
 | Kernel ELFs: ONNX and StableHLO lowered to MicroC, tensor maths, wide physics                             | GPU    | Wide and long, with almost no ECALLs.                                                                          |
 | Batches of independent jobs: many islands, re-step validation, replay and audit of history, resume checks | GPU    | The round trip is paid once per batch.                                                                         |
 
@@ -381,9 +381,3 @@ The design is not a measured result.
   SoftFloat before they are trusted.
 - MicroC has no division operator and no floating point. General division and f32 are additions to the language
   and its proved printer.
-
----
-
-## Changelog
-
-Moved to [CHANGELOG.md](CHANGELOG.md).

@@ -931,7 +931,7 @@ EOF
         exec ${pkgs.llvmPackages_19.clang-tools}/bin/clang-format "$@"
       '';
 
-      # ONNX to StableHLO 1.22.0, the front door for tensor work (layers/vsekaiCommons/design/ACCELERATOR.md):
+      # ONNX to StableHLO 1.22.0, the front door for tensor work (guests/microcKernel/ACCELERATOR.md):
       # jaxonnxruntime turns an ONNX graph into a JAX function and the pinned jax 0.12.0.1 lowers it; onnxruntime
       # 1.27.1 is the reference its outputs must match. nixpkgs has no jaxonnxruntime, so it is pinned here at main
       # on 2026-11-07 (its last tag, v0.3.0, predates the jax this nixpkgs carries).

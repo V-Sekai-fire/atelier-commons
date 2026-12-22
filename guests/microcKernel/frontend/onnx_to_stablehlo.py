@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ONNX to StableHLO 1.22.0, the front door for tensor work (layers/vsekaiCommons/design/ACCELERATOR.md): jaxonnxruntime
+# ONNX to StableHLO 1.22.0, the front door for tensor work (guests/microcKernel/ACCELERATOR.md): jaxonnxruntime
 # turns the ONNX graph into a JAX function, jax 0.12.0.1 lowers it, and the result is written as StableHLO text and as
 # a portable artifact at exactly 1.22.0. onnxruntime 1.27.1 is the reference: the converted function must give its
 # outputs on the same inputs, exactly for integer outputs and within a stated tolerance for floating point.

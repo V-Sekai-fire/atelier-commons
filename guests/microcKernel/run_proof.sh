@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The first proof of the MicroC kernel design (layers/vsekaiCommons/design/ACCELERATOR.md, Level 1): one MicroC
+# The first proof of the MicroC kernel design (guests/microcKernel/ACCELERATOR.md, Level 1): one MicroC
 # source, evalKernel's gold in Lean, the Slang print on every Vulkan device named, and the work-item-loop C print
 # natively and as an rv64imac ELF. Every path must match the gold bit for bit, and every planted defect must fail.
 #
