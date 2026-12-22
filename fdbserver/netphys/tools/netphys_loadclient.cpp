@@ -4,14 +4,22 @@
  *   netphys_loadclient run --cert-dir DIR [--port 7443] [--zone 7777] [--sessions 1] [--entities 20]
  *       [--hertz 15] [--seconds 20] [--warmup 5] [--first-gid 1] [--player-base 1000] [--reset]
  *       [--server-name server.fdb.fabric.internal]
+ *   netphys_loadclient run --roster FILE [--travel-speed 5] [--misplace PLAYER] --cert-dir DIR ...
  *   netphys_loadclient self-test
- *   netphys_loadclient stub-server --cert-dir DIR [--zone 7777] [--seconds 60]
+ *   netphys_loadclient stub-server --cert-dir DIR [--zone 7777] [--seconds 60] [--interest]
  *
  * Each session is one bot with its own UDP socket, so netphysd sees it as its own peer. A bot GRABs `entities`
  * cubes, streams a STATE pose for each of them at `hertz`, staggered over the period, and counts the feed. The
  * feed tells what the server did: each awake cube is broadcast once per tick, and its hlc counts the authority
  * commits on it. fz_quic holds one datagram each way, so a send is flushed before the next one and a received
  * packet's datagram is taken before the next packet is read. `run` prints one JSON line.
+ *
+ * With --roster the bots are the players of the live visibility gate. Each line of FILE is "player x y z layer", in
+ * metres. netphysd knows no player position, only cubes, so a bot stands where its one cube is: it carries the cube
+ * to its place, and the measurement begins when the feed shows every cube there. The JSON line then holds, per bot,
+ * what NetphysVisGate.h judges -- the players it saw among the rest -- and the verdict. A bot whose own cube is not
+ * fed back from its place is reported as not placed, since a verdict on wrong positions means nothing. The exit
+ * status says whether the observations are sound; `vis_gate` is pass, fail, or unsound when a bot is not placed.
  */
 extern "C" {
 #include "fz_ca.h"
@@ -21,7 +29,9 @@ extern "C" void fz_set_fixed_time(int64_t when);
 
 #include "fdbserver/netphys/NetphysCore.h"
 #include "fdbserver/netphys/NetphysLeaves.h"
+#include "fdbserver/netphys/NetphysVisGate.h"
 #include "fdbserver/netphys/NetphysWire.h"
+#include "fdbserver/netphys/netphys_motion_sample.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -34,9 +44,11 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
 #include <map>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sstream>
 #include <string>
 #include <sys/random.h>
 #include <sys/socket.h>
@@ -91,6 +103,7 @@ int openLoopbackSocket(uint16_t p_port, uint16_t& r_boundPort) {
 struct LinkCounters {
 	uint64_t packetsIn = 0;
 	uint64_t packetsOut = 0;
+	uint64_t bytes = 0; // both directions
 	uint64_t sendFailures = 0;
 	int lastSendError = 0;
 	uint16_t lastDestinationPort = 0;
@@ -117,6 +130,7 @@ uint64_t flushEngine(fz_quic* p_quic, int p_socket, uint64_t p_now, LinkCounters
 			r_link.lastSendError = errno;
 		} else {
 			r_link.packetsOut++;
+			r_link.bytes += count;
 		}
 	}
 	return fz_quic_next_wake(p_quic, p_now);
@@ -130,7 +144,18 @@ bool startCrypto() {
 
 // ---- the options and the summary of a load run ---------------------------------------------------------
 
+// One player of the visibility gate: who it is and where it stands.
+struct RosterEntry {
+	uint32_t player = 0;
+	int64_t positionMicrometres[3] = { 0, 0, 0 };
+	uint32_t layer = 0;
+};
+
 struct LoadOptions {
+	std::vector<RosterEntry> roster; // empty: a plain load run
+	double travelMetresPerSecond = 5.0;
+	uint32_t misplacedPlayer = 0; // the planted control: this bot stands beside its place
+	bool stubInterest = false; // stub-server: send a peer only the cubes in its halo 0
 	std::string certificateDirectory;
 	std::string serverName = netphys::SERVER_LEAF_NAME;
 	uint16_t serverPort = 7443;
@@ -226,7 +251,11 @@ enum class Flag {
 	FirstGid,
 	PlayerBase,
 	Reset,
-	ServerName
+	ServerName,
+	Roster,
+	TravelSpeed,
+	Misplace,
+	Interest
 };
 
 struct FlagName {
@@ -248,7 +277,35 @@ const FlagName FLAG_NAMES[] = {
 	{ "--player-base", Flag::PlayerBase, true },
 	{ "--reset", Flag::Reset, false },
 	{ "--server-name", Flag::ServerName, true },
+	{ "--roster", Flag::Roster, true },
+	{ "--travel-speed", Flag::TravelSpeed, true },
+	{ "--misplace", Flag::Misplace, true },
+	{ "--interest", Flag::Interest, false },
 };
+
+// "player x y z layer" a line, in metres; blank lines and lines from '#' are skipped.
+bool readRoster(const char* p_path, std::vector<RosterEntry>& r_roster) {
+	std::ifstream file(p_path);
+	std::string line;
+	while (std::getline(file, line)) {
+		if (line.empty() || line[0] == '#') {
+			continue;
+		}
+		std::istringstream fields(line);
+		RosterEntry entry;
+		double metres[3] = { 0.0, 0.0, 0.0 };
+		if (!(fields >> entry.player >> metres[0] >> metres[1] >> metres[2] >> entry.layer) || entry.player == 0 ||
+		    entry.player > 0xffffffu) {
+			std::fprintf(stderr, "netphys_loadclient: bad roster line: %s\n", line.c_str());
+			return false;
+		}
+		for (int axis = 0; axis < 3; axis++) {
+			entry.positionMicrometres[axis] = (int64_t)std::llround(metres[axis] * 1e6);
+		}
+		r_roster.push_back(entry);
+	}
+	return !r_roster.empty();
+}
 
 bool parseOptions(int p_count, char** p_arguments, int p_first, LoadOptions& r_options) {
 	for (int index = p_first; index < p_count; index++) {
@@ -300,10 +357,30 @@ bool parseOptions(int p_count, char** p_arguments, int p_first, LoadOptions& r_o
 		case Flag::ServerName:
 			r_options.serverName = value;
 			break;
+		case Flag::Roster:
+			if (!readRoster(value, r_options.roster)) {
+				std::fprintf(stderr, "netphys_loadclient: cannot read the roster %s\n", value);
+				return false;
+			}
+			break;
+		case Flag::TravelSpeed:
+			r_options.travelMetresPerSecond = std::strtod(value, nullptr);
+			break;
+		case Flag::Misplace:
+			r_options.misplacedPlayer = (uint32_t)std::strtoul(value, nullptr, 10);
+			break;
+		case Flag::Interest:
+			r_options.stubInterest = true;
+			break;
 		}
 	}
+	if (!r_options.roster.empty()) {
+		r_options.sessions = (int)r_options.roster.size();
+		r_options.entitiesPerSession = 1;
+	}
 	return !r_options.certificateDirectory.empty() && r_options.sessions > 0 && r_options.entitiesPerSession > 0 &&
-	       r_options.hertz > 0.0 && r_options.measureSeconds > 0.0 && r_options.firstGid > 0;
+	       r_options.hertz > 0.0 && r_options.measureSeconds > 0.0 && r_options.firstGid > 0 &&
+	       r_options.travelMetresPerSecond > 0.0;
 }
 
 // ---- the bots -------------------------------------------------------------------------------------------
@@ -318,6 +395,9 @@ constexpr double HOLD_HEIGHT_METRES = 0.55;
 constexpr double HOLD_CIRCLE_METRES = 0.05;
 constexpr double HOLD_CIRCLE_HERTZ = 0.5;
 constexpr double PI = 3.141592653589793;
+constexpr double PLACED_METRES = 0.5; // how near its place a bot's cube must be fed back
+constexpr double MISPLACED_METRES = 10.0; // how far --misplace puts a bot from its place
+constexpr uint64_t TRAVEL_MARGIN_MICROSECONDS = 20000000; // past the time the longest way takes
 
 double percentile(std::vector<uint32_t>& r_values, double p_fraction) {
 	if (r_values.empty()) {
@@ -337,6 +417,12 @@ struct HeldEntity {
 	uint64_t lastHlc = 0;
 	uint64_t firstSeenMicroseconds = 0;
 	uint64_t lastSeenMicroseconds = 0;
+};
+
+// What a bot received of one other player's cubes while it measured.
+struct PeerFeed {
+	uint64_t packets = 0;
+	uint64_t lastArrivalMicroseconds = 0;
 };
 
 struct BotSession {
@@ -363,6 +449,15 @@ struct BotSession {
 	uint64_t replies = 0;
 	uint64_t requestTimeouts = 0;
 	std::array<uint64_t, 256> grabOutcomes{};
+	// A roster run only.
+	bool ownCubeSeen = false;
+	double ownCubeMetres[3] = { 0.0, 0.0, 0.0 }; // as the server last fed it back
+	double departureMetres[3] = { 0.0, 0.0, 0.0 }; // where it was when the bot set out
+	double positionErrorMetres = 0.0; // the largest while measuring
+	std::map<uint32_t, PeerFeed> peersSeen; // by player
+	std::vector<uint32_t> peerLatenessMicroseconds; // each gap between a peer's cubes, past one tick
+	uint64_t bytesAtMeasureStart = 0;
+	uint64_t bytesMeasured = 0;
 };
 
 enum class Phase { Connect, Reset, Grab, Stream, Done };
@@ -401,6 +496,55 @@ void holdTarget(uint32_t p_gid, double p_seconds, double r_target[3]) {
 	r_target[0] = slotX + HOLD_CIRCLE_METRES * std::cos(phase);
 	r_target[1] = HOLD_HEIGHT_METRES;
 	r_target[2] = -slotY + HOLD_CIRCLE_METRES * std::sin(phase);
+}
+
+RosterEntry const* rosterEntryOf(LoadRun const& p_run, uint32_t p_player) {
+	for (RosterEntry const& entry : p_run.options.roster) {
+		if (entry.player == p_player) {
+			return &entry;
+		}
+	}
+	return nullptr;
+}
+
+double distanceMetres(double const (&p_from)[3], double const (&p_to)[3]) {
+	return std::hypot(p_from[0] - p_to[0], p_from[1] - p_to[1], p_from[2] - p_to[2]);
+}
+
+// Where a roster bot is to stand; --misplace moves one bot's cube, not what is said of it.
+void rosterPlace(RosterEntry const& p_entry, uint32_t p_misplacedPlayer, double (&r_place)[3]) {
+	for (int axis = 0; axis < 3; axis++) {
+		r_place[axis] = (double)p_entry.positionMicrometres[axis] / 1e6;
+	}
+	if (p_entry.player == p_misplacedPlayer) {
+		r_place[2] += MISPLACED_METRES;
+	}
+}
+
+// The hand of a roster bot: along a straight line to its place at the travel speed, then a small circle there, so
+// that the cube stays awake and is fed.
+void travelTarget(LoadRun const& p_run, BotSession const& p_bot, double p_seconds, double (&r_target)[3]) {
+	double place[3];
+	rosterPlace(*rosterEntryOf(p_run, p_bot.player), p_run.options.misplacedPlayer, place);
+	double way = distanceMetres(p_bot.departureMetres, place);
+	double done = way > 0.0 ? std::min(p_seconds * p_run.options.travelMetresPerSecond / way, 1.0) : 1.0;
+	double phase = 2.0 * PI * HOLD_CIRCLE_HERTZ * p_seconds;
+	for (int axis = 0; axis < 3; axis++) {
+		r_target[axis] = p_bot.departureMetres[axis] + (place[axis] - p_bot.departureMetres[axis]) * done;
+	}
+	r_target[0] += HOLD_CIRCLE_METRES * std::cos(phase);
+	r_target[2] += HOLD_CIRCLE_METRES * std::sin(phase);
+}
+
+bool everyBotArrived(LoadRun const& p_run) {
+	for (BotSession const& bot : p_run.bots) {
+		double place[3];
+		rosterPlace(*rosterEntryOf(p_run, bot.player), p_run.options.misplacedPlayer, place);
+		if (bot.up && (!bot.ownCubeSeen || distanceMetres(bot.ownCubeMetres, place) > PLACED_METRES)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 void flushBot(BotSession& r_bot, uint64_t p_now) {
@@ -446,7 +590,19 @@ void sendState(LoadRun const& p_run, BotSession& r_bot, HeldEntity const& p_enti
 	netphys::EntityPacket packet;
 	packet.gid = p_entity.gid;
 	double target[3];
-	holdTarget(p_entity.gid, (double)(p_now - p_run.streamStartMicroseconds) / 1e6, target);
+	double seconds = (double)(p_now - p_run.streamStartMicroseconds) / 1e6;
+	if (p_run.options.roster.empty()) {
+		holdTarget(p_entity.gid, seconds, target);
+	} else {
+		travelTarget(p_run, r_bot, seconds, target);
+		// The guest dead-reckons the hand between pushes, so a travelling hand says how fast it goes.
+		double next[3];
+		travelTarget(p_run, r_bot, seconds + 1.0 / (double)netphys::TICK_HZ, next);
+		for (int axis = 0; axis < 3; axis++) {
+			packet.vel[axis] =
+			    netphys_velocity_code_from_um_per_tick((int64_t)std::llround((next[axis] - target[axis]) * 1e6));
+		}
+	}
 	for (int axis = 0; axis < 3; axis++) {
 		packet.posUm[axis] = (int64_t)std::llround(target[axis] * 1e6);
 	}
@@ -457,6 +613,35 @@ void sendState(LoadRun const& p_run, BotSession& r_bot, HeldEntity const& p_enti
 	netphys::encodeEntityPacket(packet, bytes);
 	fz_quic_send_datagram(r_bot.quic, bytes, sizeof bytes);
 	flushBot(r_bot, p_now);
+}
+
+// What a roster bot makes of a cube on the feed: its own tells where it stands, another player's that it is seen.
+void observeCube(LoadRun const& p_run, BotSession& r_bot, netphys::EntityPacket const& p_packet, uint64_t p_now) {
+	uint32_t owner = p_packet.classOwner & 0xffffffu;
+	bool measuring = insideMeasureWindow(p_run, p_now);
+	if (p_packet.gid == r_bot.entities.front().gid && p_packet.subIndex == p_run.options.zone) {
+		for (int axis = 0; axis < 3; axis++) {
+			r_bot.ownCubeMetres[axis] = (double)p_packet.posUm[axis] / 1e6;
+		}
+		r_bot.ownCubeSeen = true;
+		if (measuring) {
+			double place[3];
+			rosterPlace(*rosterEntryOf(p_run, r_bot.player), 0, place);
+			r_bot.positionErrorMetres = std::max(r_bot.positionErrorMetres, distanceMetres(r_bot.ownCubeMetres, place));
+		}
+		return;
+	}
+	if (!measuring || owner == 0 || owner == r_bot.player) {
+		return;
+	}
+	PeerFeed& peer = r_bot.peersSeen[owner];
+	if (peer.packets > 0) {
+		uint64_t gap = p_now - peer.lastArrivalMicroseconds;
+		r_bot.peerLatenessMicroseconds.push_back(
+		    gap > netphys::TICK_PERIOD_US ? (uint32_t)(gap - netphys::TICK_PERIOD_US) : 0);
+	}
+	peer.packets++;
+	peer.lastArrivalMicroseconds = p_now;
 }
 
 void handleBotDatagram(LoadRun& r_run, BotSession& r_bot, const uint8_t* p_bytes, size_t p_length, uint64_t p_now) {
@@ -474,8 +659,13 @@ void handleBotDatagram(LoadRun& r_run, BotSession& r_bot, const uint8_t* p_bytes
 	case netphys::ENTITY_PACKET_BYTES: {
 		netphys::EntityPacket packet;
 		// A cube frame. An island heartbeat is 100 bytes too, and is not one.
-		if (!netphys::decodeEntityPacket(p_bytes, packet) || (packet.classOwner >> 24) != CLASS_PROP ||
-		    !insideMeasureWindow(r_run, p_now)) {
+		if (!netphys::decodeEntityPacket(p_bytes, packet) || (packet.classOwner >> 24) != CLASS_PROP) {
+			break;
+		}
+		if (!r_run.options.roster.empty()) {
+			observeCube(r_run, r_bot, packet, p_now);
+		}
+		if (!insideMeasureWindow(r_run, p_now)) {
 			break;
 		}
 		r_bot.feedDatagrams++;
@@ -512,6 +702,7 @@ void drainBot(LoadRun& r_run, BotSession& r_bot, uint64_t p_now) {
 			break;
 		}
 		r_bot.link.packetsIn++;
+		r_bot.link.bytes += (uint64_t)received;
 		fz_quic_incoming(r_bot.quic,
 		                 packet,
 		                 (size_t)received,
@@ -583,7 +774,8 @@ bool openBots(LoadRun& r_run, uint64_t p_now) {
 		if (!connectBot(r_run, bot, p_now)) {
 			return false;
 		}
-		bot.player = options.playerBase + (uint32_t)index;
+		bot.player =
+		    options.roster.empty() ? options.playerBase + (uint32_t)index : options.roster[(size_t)index].player;
 		bot.entities.resize((size_t)options.entitiesPerSession);
 		for (int entityIndex = 0; entityIndex < options.entitiesPerSession; entityIndex++) {
 			bot.entities[(size_t)entityIndex].gid =
@@ -593,13 +785,29 @@ bool openBots(LoadRun& r_run, uint64_t p_now) {
 	return true;
 }
 
+void startMeasuringAfterWarmup(LoadRun& r_run, uint64_t p_now) {
+	r_run.measureStartMicroseconds = p_now + (uint64_t)(r_run.options.warmupSeconds * 1e6);
+	r_run.measureEndMicroseconds = r_run.measureStartMicroseconds + (uint64_t)(r_run.options.measureSeconds * 1e6);
+}
+
 // Stagger every bot's cubes evenly over one period, so the offered load is smooth.
 void scheduleStream(LoadRun& r_run, uint64_t p_now) {
 	size_t botCount = r_run.bots.size();
 	size_t entityCount = (size_t)r_run.options.entitiesPerSession;
 	r_run.streamStartMicroseconds = p_now;
-	r_run.measureStartMicroseconds = p_now + (uint64_t)(r_run.options.warmupSeconds * 1e6);
-	r_run.measureEndMicroseconds = r_run.measureStartMicroseconds + (uint64_t)(r_run.options.measureSeconds * 1e6);
+	if (r_run.options.roster.empty()) {
+		startMeasuringAfterWarmup(r_run, p_now);
+	} else {
+		double longestWay = 0.0;
+		for (BotSession& bot : r_run.bots) {
+			std::copy(std::begin(bot.ownCubeMetres), std::end(bot.ownCubeMetres), std::begin(bot.departureMetres));
+			double place[3];
+			rosterPlace(*rosterEntryOf(r_run, bot.player), r_run.options.misplacedPlayer, place);
+			longestWay = std::max(longestWay, distanceMetres(bot.departureMetres, place));
+		}
+		r_run.phaseDeadlineMicroseconds =
+		    p_now + (uint64_t)(longestWay / r_run.options.travelMetresPerSecond * 1e6) + TRAVEL_MARGIN_MICROSECONDS;
+	}
 	for (size_t botIndex = 0; botIndex < botCount; botIndex++) {
 		for (size_t entityIndex = 0; entityIndex < entityCount; entityIndex++) {
 			uint64_t slot = (uint64_t)(entityIndex * botCount + botIndex);
@@ -665,6 +873,8 @@ void advancePhase(LoadRun& r_run, uint64_t p_now) {
 				sendRequest(bot, netphys::OP_GRAB, r_run.options.zone, bot.entities[bot.nextGrabIndex].gid, p_now);
 			}
 			allDone = allDone && bot.nextGrabIndex >= bot.entities.size();
+			// A roster bot sets out from where its cube is, so it waits to be told.
+			allDone = allDone && (r_run.options.roster.empty() || bot.ownCubeSeen || !bot.entities.front().held);
 		}
 		if (allDone || p_now >= r_run.phaseDeadlineMicroseconds) {
 			r_run.phase = Phase::Stream;
@@ -678,7 +888,22 @@ void advancePhase(LoadRun& r_run, uint64_t p_now) {
 				sendDueStates(r_run, bot, p_now);
 			}
 		}
+		if (r_run.measureEndMicroseconds == 0) {
+			// Bots that never arrive are measured too: their observations then say that they are not placed.
+			if (everyBotArrived(r_run) || p_now >= r_run.phaseDeadlineMicroseconds) {
+				startMeasuringAfterWarmup(r_run, p_now);
+			}
+			break;
+		}
+		for (BotSession& bot : r_run.bots) {
+			if (bot.bytesAtMeasureStart == 0 && p_now >= r_run.measureStartMicroseconds) {
+				bot.bytesAtMeasureStart = bot.link.bytes;
+			}
+		}
 		if (p_now >= r_run.measureEndMicroseconds) {
+			for (BotSession& bot : r_run.bots) {
+				bot.bytesMeasured = bot.link.bytes - bot.bytesAtMeasureStart;
+			}
 			r_run.phase = Phase::Done;
 		}
 		break;
@@ -800,7 +1025,83 @@ LoadSummary summarize(LoadRun& r_run) {
 	return summary;
 }
 
-bool runLoad(LoadOptions const& p_options, netphys::LeafSet const& p_leaves, LoadSummary& r_summary) {
+// ---- the visibility gate's input ------------------------------------------------------------------------
+
+struct RosterResult {
+	std::vector<netphys::visgate::BotObservation> observations;
+	std::vector<double> positionErrorMetres;
+	std::vector<bool> placed;
+	netphys::visgate::Verdict verdict;
+
+	bool everyBotPlaced() const { return std::find(placed.begin(), placed.end(), false) == placed.end(); }
+};
+
+RosterResult judgeRoster(LoadRun& r_run) {
+	RosterResult result;
+	double seconds = r_run.options.measureSeconds;
+	for (BotSession& bot : r_run.bots) {
+		RosterEntry const& entry = *rosterEntryOf(r_run, bot.player);
+		netphys::visgate::BotObservation seen;
+		seen.player = bot.player;
+		seen.point = netphys::visgate::Point{ entry.positionMicrometres[0],
+			                                  entry.positionMicrometres[1],
+			                                  entry.positionMicrometres[2] };
+		seen.layer = entry.layer;
+		seen.connected = bot.up;
+		seen.welcomeUs = bot.up ? std::max<uint64_t>(bot.upAtMicroseconds - r_run.startMicroseconds, 1) : 0;
+		uint64_t peerPackets = 0;
+		for (std::pair<const uint32_t, PeerFeed> const& peer : bot.peersSeen) {
+			seen.observedOwners.push_back(peer.first);
+			peerPackets += peer.second.packets;
+		}
+		seen.latenessUsP99 = (uint64_t)percentile(bot.peerLatenessMicroseconds, 0.99);
+		seen.latenessUsMax = (uint64_t)percentile(bot.peerLatenessMicroseconds, 1.0);
+		// A bot with nobody in its halo is judged by the feed of its own cube.
+		HeldEntity const& own = bot.entities.front();
+		seen.feedHzMean = bot.peersSeen.empty() ? (double)own.feedPackets / seconds
+		                                        : (double)peerPackets / (double)bot.peersSeen.size() / seconds;
+		seen.bytesPerSecond = (double)bot.bytesMeasured / seconds;
+		result.observations.push_back(seen);
+		result.positionErrorMetres.push_back(bot.positionErrorMetres);
+		result.placed.push_back(own.held && own.feedPackets > 0 && bot.positionErrorMetres <= PLACED_METRES);
+	}
+	result.verdict = netphys::visgate::judge(result.observations, netphys::visgate::PassMarks{});
+	return result;
+}
+
+std::string rosterJson(RosterResult const& p_result, std::string const& p_load) {
+	netphys::visgate::Verdict const& verdict = p_result.verdict;
+	std::ostringstream line;
+	line << "{\"placed\":" << (p_result.everyBotPlaced() ? "true" : "false") << ",\"vis_gate\":\""
+	     << (!p_result.everyBotPlaced() ? "unsound" : (verdict.pass() ? "pass" : "fail"))
+	     << "\",\"vis_exact\":" << verdict.visExactFraction << ",\"viewers\":" << verdict.viewers
+	     << ",\"viewers_missing_a_peer\":" << verdict.viewerMisses
+	     << ",\"viewers_seeing_too_much\":" << verdict.viewerExtras
+	     << ",\"lateness_us_p99_max\":" << verdict.latenessUsP99Max
+	     << ",\"bytes_per_player_per_second_max\":" << verdict.bytesPerPlayerPerSecondMax
+	     << ",\"feed_hz_min\":" << verdict.feedHzMinSeen << ",\"bots\":[";
+	for (size_t index = 0; index < p_result.observations.size(); index++) {
+		netphys::visgate::BotObservation const& bot = p_result.observations[index];
+		line << (index == 0 ? "" : ",") << "{\"player\":" << bot.player << ",\"point_um\":[" << bot.point.x << ","
+		     << bot.point.y << "," << bot.point.z << "],\"layer\":" << bot.layer
+		     << ",\"placed\":" << (p_result.placed[index] ? "true" : "false")
+		     << ",\"position_error_m\":" << p_result.positionErrorMetres[index]
+		     << ",\"connected\":" << (bot.connected ? "true" : "false") << ",\"welcome_us\":" << bot.welcomeUs
+		     << ",\"observed\":[";
+		for (size_t peer = 0; peer < bot.observedOwners.size(); peer++) {
+			line << (peer == 0 ? "" : ",") << bot.observedOwners[peer];
+		}
+		line << "],\"lateness_us_p99\":" << bot.latenessUsP99 << ",\"lateness_us_max\":" << bot.latenessUsMax
+		     << ",\"feed_hz_mean\":" << bot.feedHzMean << ",\"bytes_per_second\":" << bot.bytesPerSecond << "}";
+	}
+	line << "],\"load\":" << p_load << "}";
+	return line.str();
+}
+
+bool runLoad(LoadOptions const& p_options,
+             netphys::LeafSet const& p_leaves,
+             LoadSummary& r_summary,
+             RosterResult* r_roster = nullptr) {
 	LoadRun run;
 	run.options = p_options;
 	run.periodMicroseconds = (uint64_t)std::llround(1e6 / p_options.hertz);
@@ -826,6 +1127,9 @@ bool runLoad(LoadOptions const& p_options, netphys::LeafSet const& p_leaves, Loa
 		waitForTraffic(run, polls, now);
 	}
 	r_summary = summarize(run);
+	if (r_roster != nullptr && !p_options.roster.empty()) {
+		*r_roster = judgeRoster(run);
+	}
 	for (BotSession& bot : run.bots) {
 		fz_quic_free(bot.quic);
 		close(bot.socketDescriptor);
@@ -837,6 +1141,7 @@ bool runLoad(LoadOptions const& p_options, netphys::LeafSet const& p_leaves, Loa
 
 struct StubEntity {
 	bool grabbed = false;
+	int64_t positionMicrometres[3] = { 0, 0, 0 };
 	uint64_t states = 0;
 	uint64_t firstMicroseconds = 0;
 	uint64_t lastMicroseconds = 0;
@@ -904,6 +1209,7 @@ void handleStubDatagram(StubPeer& r_peer, int p_socket, const uint8_t* p_bytes, 
 		}
 		entity.states++;
 		entity.lastMicroseconds = p_now;
+		std::copy(std::begin(packet.posUm), std::end(packet.posUm), std::begin(entity.positionMicrometres));
 		break;
 	}
 	default:
@@ -911,8 +1217,25 @@ void handleStubDatagram(StubPeer& r_peer, int p_socket, const uint8_t* p_bytes, 
 	}
 }
 
-// Like netphysd: every tick, every grabbed cube goes to every peer, each datagram flushed before the next.
-void broadcastStubFeed(std::map<uint64_t, StubPeer>& r_peers, int p_socket, uint32_t p_zone, uint64_t p_now) {
+// Whether p_receiver's first cube, which is where that player stands, has p_entity in its halo 0.
+bool inStubInterest(StubPeer const& p_receiver, StubEntity const& p_entity) {
+	if (p_receiver.entities.empty()) {
+		return false;
+	}
+	int64_t const(&from)[3] = p_receiver.entities.begin()->second.positionMicrometres;
+	int64_t const(&to)[3] = p_entity.positionMicrometres;
+	return netphys::vischeck::withinUm(netphys::vischeck::Point{ from[0], from[1], from[2] },
+	                                   netphys::vischeck::Point{ to[0], to[1], to[2] },
+	                                   netphys::vischeck::HALO0_ENTER_UM);
+}
+
+// Like netphysd: every tick, every grabbed cube goes to every peer, each datagram flushed before the next. With
+// p_interest a peer gets only the cubes in its halo 0, which is what the visibility gate asks of a server.
+void broadcastStubFeed(std::map<uint64_t, StubPeer>& r_peers,
+                       int p_socket,
+                       uint32_t p_zone,
+                       bool p_interest,
+                       uint64_t p_now) {
 	for (std::pair<const uint64_t, StubPeer>& holder : r_peers) {
 		for (std::pair<const uint32_t, StubEntity>& held : holder.second.entities) {
 			if (!held.second.grabbed) {
@@ -923,10 +1246,13 @@ void broadcastStubFeed(std::map<uint64_t, StubPeer>& r_peers, int p_socket, uint
 			packet.hlc = held.second.states;
 			packet.classOwner = ((uint32_t)CLASS_PROP << 24) | (holder.second.player & 0xffffffu);
 			packet.subIndex = p_zone;
+			std::copy(std::begin(held.second.positionMicrometres),
+			          std::end(held.second.positionMicrometres),
+			          std::begin(packet.posUm));
 			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 			netphys::encodeEntityPacket(packet, bytes);
 			for (std::pair<const uint64_t, StubPeer>& receiver : r_peers) {
-				if (!receiver.second.up) {
+				if (!receiver.second.up || (p_interest && !inStubInterest(receiver.second, held.second))) {
 					continue;
 				}
 				fz_quic_send_datagram(receiver.second.quic, bytes, sizeof bytes);
@@ -962,7 +1288,7 @@ StubPeerReport reportStubPeer(StubPeer const& p_peer) {
 	return report;
 }
 
-int runStubServer(std::string const& p_certificateDirectory, uint32_t p_zone, double p_seconds) {
+int runStubServer(std::string const& p_certificateDirectory, uint32_t p_zone, double p_seconds, bool p_interest) {
 	netphys::LeafSet leaves;
 	if (!startCrypto() || !netphys::readServerLeaves(p_certificateDirectory, leaves)) {
 		std::fprintf(
@@ -1040,7 +1366,7 @@ int runStubServer(std::string const& p_certificateDirectory, uint32_t p_zone, do
 		}
 		if (now >= nextTick) {
 			nextTick = std::max(nextTick + netphys::TICK_PERIOD_US, now);
-			broadcastStubFeed(peers, stubSocket, p_zone, now);
+			broadcastStubFeed(peers, stubSocket, p_zone, p_interest, now);
 		}
 		for (std::pair<const uint64_t, StubPeer>& entry : peers) {
 			if (entry.second.nextWakeMicroseconds <= now) {
@@ -1232,7 +1558,7 @@ void removeSelfTestLeaves(std::string const& p_directory) {
 }
 
 // The stub is this binary re-executed, so it starts its own crypto in a fresh process.
-pid_t spawnStub(std::string const& p_directory, FILE*& r_output) {
+pid_t spawnStub(std::string const& p_directory, bool p_interest, FILE*& r_output) {
 	int pipeDescriptors[2];
 	if (pipe(pipeDescriptors) != 0) {
 		return -1;
@@ -1249,12 +1575,96 @@ pid_t spawnStub(std::string const& p_directory, FILE*& r_output) {
 		      p_directory.c_str(),
 		      "--seconds",
 		      "60",
+		      p_interest ? "--interest" : (char*)nullptr,
 		      (char*)nullptr);
 		_exit(127);
 	}
 	close(pipeDescriptors[1]);
 	r_output = fdopen(pipeDescriptors[0], "r");
 	return child;
+}
+
+// The four players of visgate_differential: 101, 102 and 103 see each other, and 104 is out of everyone's halo.
+std::vector<RosterEntry> selfTestRoster() {
+	return { RosterEntry{ 101, { 0, 1000000, 0 }, 0 },
+		     RosterEntry{ 102, { 10000000, 1000000, 0 }, 0 },
+		     RosterEntry{ 103, { 20000000, 1000000, 0 }, 3 },
+		     RosterEntry{ 104, { 200000000, 1000000, 0 }, 0 } };
+}
+
+struct RosterCase {
+	const char* name;
+	bool interest; // the stub keeps to each player's halo 0
+	uint32_t misplacedPlayer;
+	bool wantPlaced;
+	uint64_t wantViewersExact;
+	uint64_t wantViewersSeeingTooMuch;
+};
+
+// Each case against a stub of its own. The second is netphysd as it is today, which feeds every cube to every
+// session; the third is the planted wrong position, which must be named and must not pass as sound.
+std::vector<std::string> checkRosterRuns(std::string const& p_directory, netphys::LeafSet const& p_leaves) {
+	std::vector<std::string> failures;
+	for (RosterCase const& each : { RosterCase{ "a server that keeps to halo 0", true, 0, true, 4, 0 },
+	                                RosterCase{ "a server that feeds everyone everything", false, 0, true, 0, 4 },
+	                                RosterCase{ "103 stands beside its place", true, 103, false, 4, 0 } }) {
+		std::string name = std::string("roster (") + each.name + "): ";
+		FILE* output = nullptr;
+		pid_t stub = spawnStub(p_directory, each.interest, output);
+		char line[512];
+		unsigned port = 0;
+		if (stub < 0 || output == nullptr || std::fgets(line, sizeof line, output) == nullptr ||
+		    std::sscanf(line, "PORT %u", &port) != 1) {
+			failures.push_back(name + "the stub server did not start");
+			continue;
+		}
+		LoadOptions options;
+		options.certificateDirectory = p_directory;
+		options.serverPort = (uint16_t)port;
+		options.roster = selfTestRoster();
+		options.sessions = (int)options.roster.size();
+		options.entitiesPerSession = 1;
+		options.hertz = 30.0;
+		options.travelMetresPerSecond = 200.0;
+		options.warmupSeconds = 0.5;
+		options.measureSeconds = 1.5;
+		options.misplacedPlayer = each.misplacedPlayer;
+		LoadSummary summary;
+		RosterResult result;
+		bool ran = runLoad(options, p_leaves, summary, &result);
+		kill(stub, SIGTERM);
+		while (std::fgets(line, sizeof line, output) != nullptr) {
+		}
+		std::fclose(output);
+		waitpid(stub, nullptr, 0);
+		std::printf("  %s%s\n", name.c_str(), rosterJson(result, "null").c_str());
+		if (!ran || result.observations.size() != options.roster.size()) {
+			failures.push_back(name + "the run did not start");
+			continue;
+		}
+		if (result.everyBotPlaced() != each.wantPlaced) {
+			failures.push_back(name +
+			                   (each.wantPlaced ? "a bot is not at its place" : "a misplaced bot was not named"));
+		}
+		for (size_t index = 0; index < result.placed.size(); index++) {
+			bool misplaced = result.observations[index].player == each.misplacedPlayer;
+			if (result.placed[index] == misplaced) {
+				failures.push_back(name + "player " + std::to_string(result.observations[index].player) +
+				                   (misplaced ? " is said to be placed" : " is said not to be placed"));
+			}
+		}
+		if (result.verdict.viewers != options.roster.size() || result.verdict.viewersExact != each.wantViewersExact ||
+		    result.verdict.viewerExtras != each.wantViewersSeeingTooMuch || result.verdict.viewerMisses != 0) {
+			failures.push_back(name + std::to_string(result.verdict.viewersExact) + " of " +
+			                   std::to_string(result.verdict.viewers) + " viewers exact, " +
+			                   std::to_string(result.verdict.viewerExtras) + " seeing too much, " +
+			                   std::to_string(result.verdict.viewerMisses) + " missing a peer");
+		}
+		if (result.verdict.visPass != (each.wantViewersExact == options.roster.size())) {
+			failures.push_back(name + "the visibility verdict is wrong");
+		}
+	}
+	return failures;
 }
 
 int runSelfTest() {
@@ -1274,7 +1684,7 @@ int runSelfTest() {
 		return 1;
 	}
 	FILE* stubOutput = nullptr;
-	pid_t stub = spawnStub(directory, stubOutput);
+	pid_t stub = spawnStub(directory, false, stubOutput);
 	char line[512];
 	unsigned stubPort = 0;
 	if (stub < 0 || stubOutput == nullptr || std::fgets(line, sizeof line, stubOutput) == nullptr ||
@@ -1311,6 +1721,7 @@ int runSelfTest() {
 	std::fclose(stubOutput);
 	int stubStatus = 0;
 	waitpid(stub, &stubStatus, 0);
+	std::vector<std::string> rosterFailures = checkRosterRuns(directory, leaves);
 	removeSelfTestLeaves(directory);
 
 	std::vector<std::string> failures;
@@ -1319,7 +1730,8 @@ int runSelfTest() {
 	}
 	for (std::vector<std::string> const& found : { checkStubPeers(peers, expect, summary.reconnects),
 	                                               checkClientSummary(summary, expect),
-	                                               checkPlantedControls(expect) }) {
+	                                               checkPlantedControls(expect),
+	                                               rosterFailures }) {
 		failures.insert(failures.end(), found.begin(), found.end());
 	}
 	for (std::string const& failure : failures) {
@@ -1334,8 +1746,9 @@ int printUsage() {
 	             "usage: netphys_loadclient run --cert-dir DIR [--port P] [--zone Z] [--sessions N] [--entities E]\n"
 	             "           [--hertz H] [--seconds S] [--warmup W] [--first-gid G] [--player-base B] [--reset]\n"
 	             "           [--server-name NAME]\n"
+	             "           [--roster FILE [--travel-speed M/S] [--misplace PLAYER]]\n"
 	             "       netphys_loadclient self-test\n"
-	             "       netphys_loadclient stub-server --cert-dir DIR [--zone Z] [--seconds S]\n");
+	             "       netphys_loadclient stub-server --cert-dir DIR [--zone Z] [--seconds S] [--interest]\n");
 	return 64;
 }
 
@@ -1356,7 +1769,7 @@ int main(int argc, char** argv) {
 		return printUsage();
 	}
 	if (mode == "stub-server") {
-		return runStubServer(options.certificateDirectory, options.zone, options.measureSeconds);
+		return runStubServer(options.certificateDirectory, options.zone, options.measureSeconds, options.stubInterest);
 	}
 	if (mode != "run") {
 		return printUsage();
@@ -1370,11 +1783,13 @@ int main(int argc, char** argv) {
 	std::signal(SIGINT, onStopSignal);
 	std::signal(SIGTERM, onStopSignal);
 	LoadSummary summary;
-	if (!runLoad(options, leaves, summary)) {
+	RosterResult roster;
+	if (!runLoad(options, leaves, summary, &roster)) {
 		return 1;
 	}
-	std::printf("%s\n", summaryJson(summary, options).c_str());
+	std::string load = summaryJson(summary, options);
+	std::printf("%s\n", (options.roster.empty() ? load : rosterJson(roster, load)).c_str());
 	bool complete = summary.sessionsUp == options.sessions &&
 	                summary.grabsCommitted == (uint64_t)options.sessions * (uint64_t)options.entitiesPerSession;
-	return complete ? 0 : 2;
+	return complete && roster.everyBotPlaced() ? 0 : 2;
 }
