@@ -1456,8 +1456,9 @@ int main(int argc, char** argv) {
 			if (fz_quic_session(session.quic) != FZ_WT_UP) {
 				continue;
 			}
-			bool due = interestOn ? interest.sends(entry.first, { p_island.zone, frame.gid }, point, p_changed, p_places)
-			                      : p_changed;
+			bool due = interestOn
+			               ? interest.sends(entry.first, { p_island.zone, frame.gid }, point, p_changed, p_places)
+			               : p_changed;
 			if (due) {
 				session.outbox.putState({ frame.classOwner >> 24, frame.subIndex, frame.gid }, bytes, sizeof bytes);
 				fz_quic_datagram_ready(session.quic);

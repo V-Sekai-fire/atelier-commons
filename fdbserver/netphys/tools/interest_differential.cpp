@@ -88,7 +88,8 @@ Faults walk(Decide const& p_decide, uint64_t& r_sent) {
 			std::set<uint32_t> wanted(oracle.begin(), oracle.end());
 			for (uint32_t gid : wanted) {
 				auto last = fed[player].find(gid);
-				if (last == fed[player].end() || last->second.x != cubes[gid - 1].x || last->second.z != cubes[gid - 1].z) {
+				if (last == fed[player].end() || last->second.x != cubes[gid - 1].x ||
+				    last->second.z != cubes[gid - 1].z) {
 					faults.staleCubes++;
 				}
 			}
@@ -135,7 +136,11 @@ int main() {
 
 	uint64_t sentForgetful = 0;
 	Faults forgetful = walk(
-	    [](InterestTable& r_table, uint64_t p_session, InterestTable::Cube p_cube, Point p_point, bool p_changed,
+	    [](InterestTable& r_table,
+	       uint64_t p_session,
+	       InterestTable::Cube p_cube,
+	       Point p_point,
+	       bool p_changed,
 	       PlayerPlaces const& p_places) {
 		    return r_table.sends(p_session, p_cube, p_point, p_changed, p_places) && p_changed;
 	    },
