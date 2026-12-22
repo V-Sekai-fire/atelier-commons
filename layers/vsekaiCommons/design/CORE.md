@@ -98,6 +98,30 @@ on a fixed cadence, so the hot island changes through a session. The authority a
 not as a new primitive. It's the moving crowd that the halos and the migration path must survive. For its
 schedule, see `event` in [`core.json`](core.json).
 
+## The game loop
+
+Two loops make the game. A player goes around the first one, and the authority runs the second one every tick.
+
+The player's loop is the build loop:
+
+1. Sculpt. Place and mesh a piece with the meshing pen. The piece is a term of the geometric IR.
+2. Commit. The authority meshes the piece and commits it to the one world under an owner-key lease, in the
+   same tick. See [SCULPT: the committed action](#sculpt-the-committed-action).
+3. See. From the commit, the build is in halo 0 of every nearby player, and outer halos show it at their own
+   resolution. See [What every player sees](#what-every-player-sees).
+4. Save and share. Publish the build as a content artifact. Another player loads it and builds on it. Saving
+   is publishing, so there's no separate export.
+
+The authority's loop runs once a tick for each island:
+
+1. Integrate each player's `MOVE`, and clamp it to `V_MAX`.
+2. Step the island's guest.
+3. Commit the changed state that the island owns, under its lease.
+4. Relay each player's tracked parts to the players in halo 0, without a commit.
+
+Today, netphysd steps the guest and commits. Steps 1 and 4 of the authority's loop are step 3 of
+[the plan](#the-plan), and the build loop follows the plan. For the timing of the loop, see [The tick](#the-tick).
+
 ## The world
 
 - There's one shared 3D world. Orientation is `SO3`. Positions are 64-bit integer micrometers, so precision is
