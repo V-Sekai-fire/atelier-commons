@@ -122,6 +122,16 @@
 
       fdbSource = mkFdbSource overlaySource;
 
+      # What .#fdbserver compiles from: the tree without the netphys tools and notes, which fdbserver does not build.
+      # Its ~1000 translation units are one derivation, so without this a word in a note recompiled all of them.
+      fdbServerSource = mkFdbSource (pkgs.lib.fileset.toSource {
+        root = ./.;
+        fileset = pkgs.lib.fileset.difference fdbFileset (pkgs.lib.fileset.unions [
+          ./fdbserver/netphys/tools
+          (pkgs.lib.fileset.fileFilter (file: file.hasExt "md" || file.hasExt "sh" || file.hasExt "tsv") ./fdbserver/netphys)
+        ]);
+      });
+
       # The tree without the hidama code (hidamaPaths, below). No step of the library build reads that code, so
       # .#libfdb_c, the runtime exports and .#fdbserver-lib build from this source: an edit to hidama code keeps
       # their derivation hashes, and the binary cache keeps serving them. The root CMakeLists guards the
@@ -247,6 +257,7 @@
       # shares this source, so a hidama edit rebuilds it too (fdbcli is not on libfdb_c's cache-stable path).
       fdbToolsDrv = fdbTree.overrideAttrs (old: {
         pname = "foundationdb-vsekai-fdbtools";
+        src = fdbServerSource;
         ninjaFlags = [ "fdbserver" "fdbcli" ];
         # Unlike libfdb_c, this server carries the RocksDB engine (the gate configures ssd-rocksdb-v1; the
         # memory and ssd engines are blocklisted). FindRocksDB sees no system copy — none is in buildInputs —
@@ -1026,6 +1037,8 @@ EOF
         ];
         DOTNET_CLI_TELEMETRY_OPTOUT = "1";
         DOTNET_NOLOGO = "1";
+        # gates/clang-tidy.sh points CompileBoost at it, so a run does not download Boost.
+        BOOST_TARBALL = boostTar;
         # The OpenSSL and benchmark paths from fdbCmakeFlags; the rest of them would turn off targets the job
         # generates.
         FDB_DEPENDENCY_CMAKE_FLAGS = toString (
@@ -1222,6 +1235,7 @@ EOF
           (pkgs.lib.makeBinPath [
             pkgs.bash
             pkgs.binutils
+            pkgs.cachix
             pkgs.coreutils
             pkgs.file
             pkgs.findutils
@@ -1321,6 +1335,24 @@ EOF
         morton-lean = mortonLeanShell;
         netphys-flow = netphysFlowShell;
       };
+
+      # What `nix run .#gates -- --push` uploads: programs and libraries, never a source tree. The cache is public.
+      # .#netphysd-flow-asan is not here: its debug information refers to our source in the store.
+      lib.publishedOutputs = [
+        "libfdb_c"
+        "fdb-runtime"
+        "fdb-runtime-asan"
+        "fdbserver"
+        "netphysd"
+        "netphys-tools"
+        "netphysd-flow"
+        "netphysd-flow-sim"
+        "seed"
+        "netphys-wtclient"
+        "netphys-loadclient"
+        "avbd-guest"
+        "tidepool-fire"
+      ];
 
       # hidamaPaths as paths relative to the root, for gates/scripts/check_library_leaves_out_hidama.py.
       lib.hidamaPaths = map (path: pkgs.lib.path.removePrefix ./. path) hidamaPaths;
