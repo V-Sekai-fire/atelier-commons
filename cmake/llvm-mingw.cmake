@@ -1,6 +1,6 @@
 # Cross-compile FoundationDB 8.0 for Windows x64 from Linux with mstorsjo/llvm-mingw
 # (ucrt runtime, clang/lld/libc++). The Nix flake sets LLVM_MINGW to the toolchain root and
-# drives every Windows output (.#libfdb_c-windows / .#fdbserver-windows / .#netphysd-windows)
+# drives every Windows output (.#libfdb_c-windows / .#fdb-windows)
 # through this file. Kept deliberately minimal: the flake passes the dependency roots (boost,
 # zlib, lz4) as -D cache entries so no find-root juggling is needed here.
 #

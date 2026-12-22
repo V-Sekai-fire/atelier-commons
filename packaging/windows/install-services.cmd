@@ -2,7 +2,7 @@
 rem ===========================================================================================
 rem install-services.cmd -- register the cross-built FoundationDB binaries as Windows services
 rem via nssm (the Non-Sucking Service Manager). Plan C/D "NixOS-only, even for Windows": the
-rem .exe/.dll are produced by `nix build .#{fdbserver,netphysd,libfdb_c}-windows` on a Linux
+rem .exe/.dll are produced by `nix build .#fdb-windows` on a Linux
 rem host; THIS script only wires them into Windows' service manager on the target desk.
 rem
 rem CONFIG IS EXTERNAL AND RELOADABLE. No cert, key, cluster file or token is baked into the
@@ -26,12 +26,12 @@ if "%NSSM%"=="" set "NSSM=nssm"
 rem The EXTERNAL, reloadable config dir (certs, key, cluster file, knobs). NOT under FDB_HOME.
 if "%NETPHYS_CONFIG_DIR%"=="" set "NETPHYS_CONFIG_DIR=%PROGRAMDATA%\netphys"
 
-set "FDB_PORT=127.0.0.1:4700"
-set "NETPHYS_PORT=4710"
+if "%FDB_PORT%"=="" set "FDB_PORT=127.0.0.1:4700"
+if "%NETPHYS_PORT%"=="" set "NETPHYS_PORT=4710"
 set "CLUSTERFILE=%NETPHYS_CONFIG_DIR%\fdb.cluster"
 set "KNOBFILE=%NETPHYS_CONFIG_DIR%\fdbserver.conf"
-set "DATADIR=%FDB_HOME%\data"
-set "LOGDIR=%FDB_HOME%\logs"
+if "%DATADIR%"=="" set "DATADIR=%FDB_HOME%\data"
+if "%LOGDIR%"=="" set "LOGDIR=%FDB_HOME%\logs"
 
 echo [install-services] FDB_HOME=%FDB_HOME%
 echo [install-services] NETPHYS_CONFIG_DIR=%NETPHYS_CONFIG_DIR%  (external, reloadable)
@@ -59,23 +59,30 @@ rem env var so a config-reload path can find its certs/knobs without a reinstall
 "%NSSM%" set fdbserver DisplayName "FoundationDB (vsekai fork) fdbserver"
 
 rem ---- netphysd: the sealed sidecar (installed only if the .exe is present) --------------------
-rem NOTE: netphysd.exe is produced only once the seam-B driver (fdbserver/netphys/netphysd_main.cpp)
-rem has a Winsock/IOCP path -- the current driver is POSIX epoll+eventfd+getrandom, Linux-only, so
-rem `nix build .#netphysd-windows` does not yet yield a binary. This block is ready for when it does.
-rem Certs + cluster file come from NETPHYS_CONFIG_DIR (external, reloadable); none is baked in.
+rem netphysd takes no arguments: it reads its settings from NETPHYSD_* environment variables. The certs and the
+rem cluster file come from NETPHYS_CONFIG_DIR (external, reloadable); none is baked in. NETPHYSD_GUEST_SHA names the
+rem physics guest stored in the cluster, so set it before running this script, or edit the service later with
+rem   nssm edit netphysd
+rem AppEnvironmentExtra takes the whole list at once: a second "set" would replace the first.
 if exist "%FDB_HOME%\netphysd.exe" (
-  "%NSSM%" install netphysd "%FDB_HOME%\netphysd.exe" ^
-    --port %NETPHYS_PORT% --config-dir "%NETPHYS_CONFIG_DIR%" --cluster-file "%CLUSTERFILE%"
+  "%NSSM%" install netphysd "%FDB_HOME%\netphysd.exe"
   "%NSSM%" set netphysd AppDirectory "%FDB_HOME%"
-  "%NSSM%" set netphysd AppEnvironmentExtra "NETPHYS_CONFIG_DIR=%NETPHYS_CONFIG_DIR%"
+  "%NSSM%" set netphysd AppEnvironmentExtra ^
+    "NETPHYSD_PORT=%NETPHYS_PORT%" ^
+    "NETPHYSD_CLUSTER_FILE=%CLUSTERFILE%" ^
+    "NETPHYSD_CERT_DIR=%NETPHYS_CONFIG_DIR%" ^
+    "NETPHYSD_CA_SEED_FILE=%NETPHYS_CONFIG_DIR%\ca-seed.b64" ^
+    "NETPHYSD_RELOAD_SECONDS=86400" ^
+    "NETPHYSD_GUEST_SHA=%NETPHYSD_GUEST_SHA%"
   "%NSSM%" set netphysd AppStdout "%LOGDIR%\netphysd.out.log"
   "%NSSM%" set netphysd AppStderr "%LOGDIR%\netphysd.err.log"
   "%NSSM%" set netphysd AppRotateFiles 1
   "%NSSM%" set netphysd Start SERVICE_AUTO_START
   "%NSSM%" set netphysd DependOnService fdbserver
   "%NSSM%" set netphysd DisplayName "netphys sealed sidecar"
+  if "%NETPHYSD_GUEST_SHA%"=="" echo [install-services] NETPHYSD_GUEST_SHA is empty: set it with "nssm edit netphysd"
 ) else (
-  echo [install-services] netphysd.exe absent -- skipping ^(see note above^).
+  echo [install-services] netphysd.exe absent -- skipping netphysd.
 )
 
 echo [install-services] done.

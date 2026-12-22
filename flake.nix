@@ -85,6 +85,9 @@
           ./packaging/fdb-runtime
           ./packaging/fdbserver-lib
           ./packaging/netphys-flow
+          # The Windows port, its installer and its toolchain file: only the Windows outputs read them, by path.
+          ./packaging/windows
+          ./cmake/llvm-mingw.cmake
           # Docs, the freestanding guests and folded-in deploy config: no build step reads them, so
           # keeping them out of src holds every derivation hash (and its Cachix entry) steady against
           # the base repo. The assembled engine is fetched at .#godot-engine-source, the cube-sandbox
@@ -648,23 +651,15 @@
         # binary that runs `-r simulation -b on` over the reworked NetphysServer workload.
       });
       # ================================================================================================
-      # Plan C/D — Windows cross outputs (llvm-mingw). "NixOS-only, even for Windows": the Windows
-      # binaries are produced by a Linux-hosted cross build on this same from-scratch 8.0 derivation,
-      # retiring the native vcpkg/windows-2025 CI job. Runs parallel to the Linux outputs above, which
-      # are UNCHANGED. The gate on this path is a PE32+ fdb_c.dll / fdbserver.exe / netphysd.exe plus
-      # the same FlowRV/netphys TUs compiling in the cross; BUGGIFY-on-Windows is a deferred follow-up.
+      # Windows outputs: fdb_c.dll, fdbserver.exe, fdbcli.exe, netphysd.exe and seed.exe, cross-built here on Linux
+      # with llvm-mingw. No Windows machine and no MSVC takes part. They run beside the Linux outputs above, which
+      # they do not change.
       #
-      # STATUS (2026-12-03): the toolchain and ALL C/C++ deps (llvm-mingw, zlib, lz4, boost 1.89 with
-      # target-os=windows, openssl static) cross-build to verified Windows COFF, and FDB's cmake
-      # configure+generate fully PASS (after the OpenSSL find-root, Boost::url, C#-tools-via-host-dotnet
-      # and MSVC->clang flag fixes below). The FDB compile then reaches flow's own headers and hits a
-      # HARD blocker: flow only supports Windows via MSVC. flow/include/flow/Platform.h:74 does
-      # `#error "Visual Studio 2010 required on this platform"` for _WIN32 without _MSC_VER, and
-      # FastAlloc.h/swift.h/Traceable.h assume _aligned_malloc / pthread / MSVC transitive includes.
-      # There is no clang-targeting-Windows (mingw) path in flow. Producing the PE32+ binaries needs an
-      # invasive port of flow's platform layer to llvm-mingw (a separate, upstream-flavored effort); it
-      # is NOT a flake/packaging gap. The three FDB outputs below are therefore wired and correct but
-      # do not yet yield binaries; the dep outputs (.#{llvm-mingw,zlib,lz4,boost,openssl}-windows) do.
+      # Upstream's flow and fdbclient have Windows code but take MSVC for granted (flow/Platform.h stops any other
+      # compiler). packaging/windows/llvm-mingw.patch is the port. It is a patch and not overlay copies of the files
+      # because only these outputs apply it: the source hash of each Linux output, and so its cache entry, stays as it
+      # is. An upstream bump that moves the patched lines stops the Windows build with a rejected hunk.
+      # The port of the V-Sekai code (fdbserver/netphys, contrib/fz) is in those files themselves.
       # ================================================================================================
 
       # The real mstorsjo/llvm-mingw prebuilt toolchain (ucrt sysroot + clang/lld/libc++ + a working
@@ -823,50 +818,24 @@ EOF
         dontInstall = true; # b2 ... install runs in buildPhase
       };
 
-      # The Windows cross of the from-scratch 8.0 derivation. overrideAttrs keeps `fdb`'s postPatch
+      # The Windows cross of a from-scratch 8.0 derivation. overrideAttrs keeps `base`'s source, postPatch
       # (fmt/msgpack/toml11 local-tarball rewrites + the docs gate), preConfigure and host codegen
       # tools (dotnet/python/git); swaps the compiler (toolchain file), the deps (prebuilt boost/zlib/
-      # lz4 via -D, TLS off, jemalloc off, msgpack boostless), the ninja target and the install.
+      # lz4 via -D, jemalloc off, msgpack boostless), the ninja targets and the install.
       mkFdbWindows =
-        { pname, ninjaTarget, installCmds }:
-        fdbTree.overrideAttrs (old: {
+        { base, pname, ninjaTargets, installCmds }:
+        base.overrideAttrs (old: {
           inherit pname;
           buildInputs = [ ]; # no Linux openssl/lz4/zlib/jemalloc; Windows deps come in via -D below
           LLVM_MINGW = "${llvmMingw}";
-          # Cross-only cmake patches (on top of fdb's postPatch). FDB's C# code-gen tools take a
-          # native-C#/Visual-Studio path under WIN32 (enable_language(CSharp) + add_executable), which
-          # the Ninja + llvm-mingw cross cannot drive ("can not determine linker language"). Force the
-          # host dotnet path instead: dotnet runs on the Linux build host and emits the generated
-          # headers regardless of the target. Touches only the Windows build.
-          postPatch = old.postPatch + ''
-            substituteInPlace cmake/EnableCsharp.cmake \
-              --replace-fail 'if(WIN32)' 'if(FALSE)'
-            substituteInPlace cmake/CompileVexillographer.cmake \
-              --replace-fail 'if(WIN32 AND FDB_USE_CSHARP_TOOLS)' 'if(FALSE)'
-            substituteInPlace cmake/CompileCoverageTool.cmake \
-              --replace-fail 'if(WIN32)' 'if(FALSE)'
-            # CMakeLists' own WIN32 branch locates dotnet with find_program and so never includes
-            # Finddotnet.cmake -- which is what DEFINES the dotnet_build() the (now un-WIN32'd) tool
-            # modules call. Use find_package(dotnet) like the non-Windows path so dotnet_build exists.
-            substituteInPlace CMakeLists.txt \
-              --replace-fail 'find_program(dotnet_EXECUTABLE NAMES dotnet dotnet.exe)' 'find_package(dotnet)'
-            # generate_coverage_xml's WIN32 branch runs $<TARGET_FILE:coveragetool>, but coveragetool
-            # is now a dotnet custom target (not an .exe target), so use its run command like elsewhere.
-            substituteInPlace cmake/FlowCommands.cmake \
-              --replace-fail 'COMMAND $<TARGET_FILE:coveragetool> ''${target_file} ''${in_files}' 'COMMAND ''${coveragetool_command} ''${target_file} ''${in_files}'
-            # FDB assumes WIN32 == MSVC: ConfigureCompiler's WIN32 branch emits MSVC "/" flags (/Zi /MP
-            # /FC /Gm-) and hides the entire clang/gcc flag setup in its else(). We cross with clang
-            # (llvm-mingw, GCC-style flags), so force the else() path. NOMINMAX is re-added via -D below.
-            sed -i '148s/if(WIN32)/if(FALSE)/' cmake/ConfigureCompiler.cmake
-          '';
+          postPatch = ''
+            patch -p1 --fuzz=0 < ${./packaging/windows/llvm-mingw.patch}
+          '' + old.postPatch;
           cmakeFlags = [
             "-DCMAKE_TOOLCHAIN_FILE=${winToolchainFile}"
             "-DCMAKE_BUILD_TYPE=Release"
             "-DUSE_JEMALLOC=OFF" # jemalloc also auto-off on Windows in ConfigureCompiler, belt+braces
-            "-DWITH_TLS=OFF" # no openssl in the cross closure
             "-DMSGPACK_USE_BOOST=OFF" # boostless msgpack — FDB only uses packer/sbuffer/unpack
-            # CMAKE_C/CXX_FLAGS (multi-token values: NOMINMAX, _WIN32_WINNT, -include cstdlib) go via
-            # cmakeFlagsArray in preConfigure below -- a nix cmakeFlags list element is word-split.
             "-DWITH_ROCKSDB=OFF"
             "-DBUILD_TESTING=OFF"
             "-DWITH_SWIFT=OFF"
@@ -876,7 +845,6 @@ EOF
             "-DWITH_RUBY_BINDING=OFF"
             "-DWITH_DOCUMENTATION=OFF"
             "-DBOOST_ROOT=${boostWin}"
-            # OpenSSL is a hard dep of flow core + fz picotls even with TLS off (see opensslWin).
             "-DOPENSSL_ROOT_DIR=${opensslWin}"
             "-DOPENSSL_INCLUDE_DIR=${opensslWin}/include"
             "-DOPENSSL_CRYPTO_LIBRARY=${opensslWin}/lib/libcrypto.a"
@@ -889,53 +857,57 @@ EOF
             "-Ddotnet_EXECUTABLE=${pkgs.dotnet-sdk_9}/bin/dotnet"
             "-Dbenchmark_ROOT=${pkgs.gbenchmark}"
           ];
-          # Multi-token compile flags, kept intact (not word-split). NOMINMAX + _WIN32_WINNT replace
-          # what ConfigureCompiler's disabled MSVC branch set; -include cstdlib works around fmt 11.1.4
-          # calling bare malloc/free (libc++ does not pull <cstdlib> in transitively like MSVC does).
+          # fmt 11.1.4 calls bare malloc/free, and libc++ does not pull <cstdlib> in as libstdc++ does. In
+          # cmakeFlagsArray because a cmakeFlags element is split at spaces.
           preConfigure = old.preConfigure + ''
-            cmakeFlagsArray+=(
-              "-DCMAKE_CXX_FLAGS=-DNOMINMAX -D_WIN32_WINNT=0x0601 -include cstdlib"
-              "-DCMAKE_C_FLAGS=-DNOMINMAX -D_WIN32_WINNT=0x0601"
-            )
+            cmakeFlagsArray+=("-DCMAKE_CXX_FLAGS=-include cstdlib")
           '';
-          ninjaFlags = [ ninjaTarget ];
+          ninjaFlags = ninjaTargets;
           installPhase = ''
             runHook preInstall
             ${installCmds}
+            # The host's strip does not read PE files.
+            find "$out" -name '*.exe' -o -name '*.dll' | xargs ${llvmMingw}/bin/llvm-strip --strip-debug
             runHook postInstall
           '';
-          dontStrip = false;
+          dontStrip = true;
+          dontPatchELF = true;
         });
 
+      # The client DLL, from the hidama-free source that .#libfdb_c builds from.
       libfdbcWindows = mkFdbWindows {
+        base = fdb;
         pname = "foundationdb-vsekai-libfdb_c-windows";
-        ninjaTarget = "fdb_c";
+        ninjaTargets = [ "fdb_c" ];
         installCmds = ''
-          mkdir -p "$out/lib" "$out/include"
-          cp "$(find . -name 'fdb_c.dll' -type f | head -1)" "$out/lib/"
-          cp "$(find . -name 'libfdb_c.dll.a' -o -name 'fdb_c.lib' -type f 2>/dev/null | head -1)" "$out/lib/" 2>/dev/null || true
-          cp "$src/bindings/c/foundationdb/fdb_c.h" "$out/include/" 2>/dev/null || true
-          cp fdbclient/include/fdbclient/fdb_c_options.g.h "$out/include/" 2>/dev/null || true
+          mkdir -p "$out/lib" "$out/include/foundationdb"
+          cp lib/fdb_c.dll lib/libfdb_c.dll.a "$out/lib/"
+          cp "$src/bindings/c/foundationdb/fdb_c.h" "$src/bindings/c/foundationdb/fdb_c_types.h" "$out/include/foundationdb/"
+          cp bindings/c/foundationdb/fdb_c_options.g.h bindings/c/foundationdb/fdb_c_apiversion.g.h "$out/include/foundationdb/"
         '';
       };
 
-      fdbserverWindows = mkFdbWindows {
-        pname = "foundationdb-vsekai-fdbserver-windows";
-        ninjaTarget = "fdbserver";
+      # Every Windows program from one compile of the tree, with the DLL that netphysd.exe and seed.exe load beside
+      # them. flow_test.exe and drive_spin_proof.exe are for gates/windows-cross.sh.
+      fdbWindows = mkFdbWindows {
+        base = fdbTree;
+        pname = "foundationdb-vsekai-windows";
+        ninjaTargets = [ "fdbserver" "fdbcli" "netphysd" "seed" "flow_test" "drive_spin_proof" ];
         installCmds = ''
-          mkdir -p "$out/bin"
-          cp "$(find . -name 'fdbserver.exe' -type f | head -1)" "$out/bin/"
+          mkdir -p "$out/bin" "$out/libexec"
+          cp bin/fdbserver.exe bin/fdbcli.exe bin/netphysd.exe bin/seed.exe lib/fdb_c.dll "$out/bin/"
+          cp bin/flow_test.exe bin/drive_spin_proof.exe "$out/libexec/"
         '';
       };
 
-      netphysdWindows = mkFdbWindows {
-        pname = "foundationdb-vsekai-netphysd-windows";
-        ninjaTarget = "netphysd";
-        installCmds = ''
+      # The one program and the DLL it needs, without the rest of .#fdb-windows.
+      windowsProgram = name: files:
+        pkgs.runCommand "foundationdb-vsekai-${name}-windows-8.0.1" { } ''
           mkdir -p "$out/bin"
-          cp "$(find . -name 'netphysd.exe' -type f | head -1)" "$out/bin/"
+          for file in ${toString files}; do cp "${fdbWindows}/bin/$file" "$out/bin/"; done
         '';
-      };
+      fdbserverWindows = windowsProgram "fdbserver" [ "fdbserver.exe" ];
+      netphysdWindows = windowsProgram "netphysd" [ "netphysd.exe" "fdb_c.dll" ];
 
       # clang-format pinned at 19, the major the tree is formatted with, under the name the prek hook calls, so
       # the dev shell's LLVM 21 clang-format (earlier on its PATH) never formats the tree.
@@ -1272,14 +1244,16 @@ EOF
         jaxonnxruntime = jaxonnxruntime;
         onnx-to-stablehlo = onnxToStablehlo;
 
-        # Plan C/D Windows cross outputs (llvm-mingw). The toolchain + its cross deps are exposed too
-        # so each can be validated on its own (the hard dep is boost-windows).
+        # The Windows outputs (llvm-mingw). The toolchain and its cross deps are exposed too, so each can be
+        # validated on its own. wine runs the programs in gates/windows-cross.sh.
+        wine = pkgs.wineWow64Packages.minimal;
         llvm-mingw = llvmMingw;
         zlib-windows = zlibWin;
         lz4-windows = lz4Win;
         boost-windows = boostWin;
         openssl-windows = opensslWin;
         libfdb_c-windows = libfdbcWindows;
+        fdb-windows = fdbWindows;
         fdbserver-windows = fdbserverWindows;
         netphysd-windows = netphysdWindows;
       };
