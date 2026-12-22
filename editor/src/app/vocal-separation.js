@@ -36,10 +36,10 @@ export async function isolateVocals(ctx,bytes){
 // installed by the Companion setup, not from the editor, so the switch only
 // appears on a computer that has it.
 export function separationControls(){
-  let installed=null,isolate=false,apply=()=>{}
+  // On by default where the package is installed: most uploads are songs.
+  let installed=null,isolate=true,apply=()=>{}
   async function check(){
     try{installed=(await packageStatus()).installed?.includes('separation')??false}catch{installed=false}
-    if(!installed)isolate=false
     apply()
   }
   function elements(){
@@ -55,5 +55,5 @@ export function separationControls(){
     if(installed===null)check()
     return {nodes:[box],show(on=true){ready=on;apply()}}
   }
-  return {elements,get isolate(){return isolate}}
+  return {elements,get isolate(){return isolate&&installed===true}}
 }
