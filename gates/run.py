@@ -3,6 +3,7 @@
   nix run .#gates                   run every gate, those with a long cold build last
   nix run .#gates -- layers tidepool    run some
   nix run .#gates -- -b [gate...]   the same in a systemd user unit, which outlives the terminal
+  nix run .#gates -- --trace <gate>...  show the output as it comes, print each command, keep the scratch files
   nix run .#gates -- list           name the gates
   nix run .#gates -- status         print the table of the last run
 
@@ -43,7 +44,7 @@ def table(title: str, rows: dict[str, tuple[str, str]], logs: Path) -> str:
     return "\n".join([*lines, "", f"Logs: {logs}", ""])
 
 
-def run_gate(directory: Path, gate: str, log: Path) -> bool:
+def run_gate(directory: Path, gate: str, log: Path, trace: bool) -> bool:
     """A pass needs exit status 0 and the gate's own PASS line, so a script that ends early is not a pass."""
     with log.open("w") as output:
         process = subprocess.Popen(
@@ -52,9 +53,13 @@ def run_gate(directory: Path, gate: str, log: Path) -> bool:
             stdout=output,
             stderr=subprocess.STDOUT,
             start_new_session=True,
+            env=os.environ | {"GATE_TRACE": "1" if trace else "0"},
         )
+        follower = subprocess.Popen(["tail", f"--pid={process.pid}", "-n", "+1", "-F", log]) if trace else None
         try:
             status = process.wait()
+            if follower:
+                follower.wait()
         except BaseException:
             # By session, since `timeout` puts each step in a process group of its own.
             subprocess.run(["pkill", "-TERM", "-s", str(process.pid)])
@@ -64,7 +69,7 @@ def run_gate(directory: Path, gate: str, log: Path) -> bool:
     return status == 0 and bool(verdict.search(log.read_text(errors="replace")))
 
 
-def run_all(root: Path, names: list[str]) -> int:
+def run_all(root: Path, names: list[str], trace: bool) -> int:
     STATE.mkdir(parents=True, exist_ok=True)
     lock = (STATE / "lock").open("w")
     try:
@@ -93,9 +98,9 @@ def run_all(root: Path, names: list[str]) -> int:
         for gate in names:
             rows[gate] = ("running", "")
             save("still running")
-            print(f"{gate:<20}", end=" ", flush=True)
+            print(f"{gate:<20}", end="\n" if trace else " ", flush=True)
             start = time.monotonic()
-            passed = run_gate(root / "gates", gate, logs / f"{gate}.log")
+            passed = run_gate(root / "gates", gate, logs / f"{gate}.log", trace)
             minutes, seconds = divmod(round(time.monotonic() - start), 60)
             rows[gate] = ("pass" if passed else "**FAIL**", f"{minutes} min {seconds} s")
             print(*rows[gate], flush=True)
@@ -113,6 +118,7 @@ def main() -> int:
         prog="nix run .#gates --", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("-b", "--background", action="store_true", help="run in a systemd user unit")
+    parser.add_argument("-t", "--trace", action="store_true", help="show the output, print each command, keep the files")
     parser.add_argument("gates", nargs="*", metavar="gate", help="gates to run, or `list` or `status`; default all")
     options = parser.parse_args()
     root = Path(git("rev-parse", "--show-toplevel"))
@@ -133,14 +139,15 @@ def main() -> int:
     if options.background:
         subprocess.run(
             ["systemd-run", "--user", "--quiet", "--collect", "--unit=atelier-gates", f"--working-directory={root}",
-             f"--setenv=PATH={os.environ['PATH']}", sys.argv[0], *names],
+             f"--setenv=PATH={os.environ['PATH']}", sys.argv[0], *(["--trace"] if options.trace else []), *names],
             check=True,
         )
         print(f"running {len(names)} gates in atelier-gates.service; `nix run .#gates -- status` shows the table")
         return 0
-    return run_all(root, names)
+    return run_all(root, names, options.trace)
 
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGHUP, signal.default_int_handler)  # the terminal was closed
     sys.exit(main())

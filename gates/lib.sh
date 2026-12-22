@@ -6,7 +6,9 @@
 #     -t  time limit in seconds
 #
 # A step's body runs in its own `bash -eo pipefail`, from $ROOT, with $WORK as its scratch directory.
-# $GATE_SHELL names a flake dev shell to run the bodies in.
+# $GATE_SHELL names a flake dev shell to run the bodies in. $GATE_TRACE=1 prints each command of a body and keeps
+# $WORK, where a server or a simulation leaves its trace files. It is not `SHELLOPTS=xtrace`: exporting SHELLOPTS also
+# gives this file's nounset to every shell below, and Nix's wrapper scripts fail under it.
 set -uo pipefail
 ROOT="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)" || exit 1
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/gate-$(basename "$0" .sh).XXXXXX")" || exit 1
@@ -43,6 +45,9 @@ step() {
 	echo "== $1"
 	GATE_STEPS=$((GATE_STEPS + 1))
 	local command=(bash -eo pipefail -c "$body")
+	if [ "${GATE_TRACE:-0}" = 1 ]; then
+		command=(bash -xeo pipefail -c "$body")
+	fi
 	if [ -n "${GATE_SHELL:-}" ]; then
 		command=(nix develop "$GATE_SHELL" --command "${command[@]}")
 	fi
@@ -67,7 +72,11 @@ finish() {
 		git -C "$GATE_CHECKOUT" worktree remove --force "$ROOT"
 	fi
 	if [ "$status" = 0 ] && [ "$GATE_STEPS" -gt 0 ] && [ "${#GATE_FAILED[@]}" = 0 ]; then
-		rm -rf "$WORK"
+		if [ "${GATE_TRACE:-0}" = 1 ]; then
+			echo "its files are in $WORK"
+		else
+			rm -rf "$WORK"
+		fi
 		echo "PASS $(basename "$0" .sh) ($GATE_STEPS steps)"
 		exit 0
 	fi

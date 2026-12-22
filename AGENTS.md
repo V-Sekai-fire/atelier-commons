@@ -81,6 +81,7 @@ nix run .#gates                        # every gate; a failed one does not stop 
 nix run .#gates -- -b                  # the same in a systemd user unit
 nix run .#gates -- status              # the table of the last run
 nix run .#gates -- layers clang-format # only some; `list` names them
+nix run .#gates -- --trace layers      # show the output and each command, keep the scratch and trace files
 ```
 
 A new `gates/<name>.sh` is in the full run as soon as it exists.
