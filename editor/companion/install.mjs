@@ -43,15 +43,20 @@ async function setupSolvers(release){
     ?[process.execPath,join(release,'companion','windows','setup.mjs')]
     :['sh',join(release,'scripts','cloth-bake','setup.sh')]
   if(!await existing(script))return
-  console.log('Installing the local cloth and pattern solver (pixi)… this can take a few minutes.')
+  // The build prints hundreds of lines from pixi, git and the compiler. Keep them
+  // out of this window, where they bury the Companion's own lines, and in a log.
+  const log=join(release,'cloth-setup.log')
+  console.log('Installing the local cloth and pattern solver (pixi)… this can take a few minutes. Details go to '+log)
+  const {openSync,closeSync}=await import('node:fs')
+  const out=openSync(log,'a')
   const ok=await new Promise(resolve=>{
-    const child=spawn(program,[script],{cwd:release,stdio:'inherit',
+    const child=spawn(program,[script],{cwd:release,stdio:['ignore',out,out],windowsHide:true,
       env:{...process.env,PATH:dirname(process.execPath)+(windows?';':':')+(process.env.PATH||'')}})
     child.on('error',error=>{console.error('Cloth solver setup could not start: '+error.message);resolve(false)})
     child.on('exit',code=>resolve(code===0))
-  })
+  }).finally(()=>closeSync(out))
   console.log(ok?'Local cloth and pattern solver ready.'
-    :'Cloth solver setup did not finish. You can install it later from the editor.')
+    :'Cloth solver setup did not finish. See '+log+'. You can install it later from the editor.')
 }
 
 // Install the FOSS LAM-A2E voice model and its pixi runtime at first run, so a
@@ -132,11 +137,12 @@ async function setupSeparation(release){
 // block or fail the launch. Tools are essential, so a failure leaves the marker
 // unset and the next launch retries them; the solver and voice are optional and
 // non-fatal, and the editor can install any of them on demand.
-async function prepareAll(release,marker){
+async function prepareAll(release,marker,summary){
   try{
     await prepareTools(release)
   }catch(error){
     console.error('Tool setup did not finish: '+error.message+' You can install it from the editor.')
+    summary()
     return
   }
   await setupSolvers(release)
@@ -144,6 +150,7 @@ async function prepareAll(release,marker){
   await setupSeparation(release)
   await mkdir(marker,{recursive:true}).catch(()=>{})
   console.log('First-run setup complete.')
+  summary()
 }
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
@@ -241,14 +248,25 @@ async function start(){
   const marker=join(release,'.setup-complete')
   const ready=await existing(marker)
   if(ready&&!ready.isDirectory())throw Error('Unexpected setup marker at '+marker)
-  console.log('Keep this window open. Return to the editor and click Connect if prompted. Press Ctrl+C to stop.')
-  console.log('To restart later, run '+restartCommand(release,installerHash))
+  const guide=()=>{
+    console.log('Keep this window open. Return to the editor and click Connect if prompted. Press Ctrl+C to stop.')
+    console.log('To restart later, run '+restartCommand(release,installerHash))
+  }
+  guide()
   const {startCompanion}=await import(pathToFileURL(join(release,'companion/main.mjs')))
-  startCompanion()
+  const companion=startCompanion()
+  // The setup below prints a great deal, from pixi and the solver build among
+  // others, and pushes the lines above out of sight. Say them again at the end.
+  const summary=()=>{
+    console.log('')
+    console.log(companion?.ready()?'Anime Atelier Companion is ready at http://127.0.0.1:5868'
+      :'Anime Atelier Companion is still waiting for port 5868. Close the other Companion.')
+    guide()
+  }
   // The server is listening now; run first-run setup in the background so a slow
   // or failing tool, solver or voice install can never stop the Companion from
   // launching and letting the editor connect.
-  if(!ready)prepareAll(release,marker)
+  if(!ready)prepareAll(release,marker,summary)
 }
 // Start only when this file is the entry point, so tests can import the path
 // rule above without launching a server. The end-to-end tests run this file as

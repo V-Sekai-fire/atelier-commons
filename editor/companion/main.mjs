@@ -82,7 +82,8 @@ export function companionServer({origins:allowed=origins(),port=5868}={}){
 
 export function startCompanion(){
   const server=companionServer()
-  const ready=()=>console.log('Anime Atelier Companion ready at http://127.0.0.1:5868')
+  let up=false
+  const ready=()=>{up=true;console.log('Anime Atelier Companion ready at http://127.0.0.1:5868')}
   const listen=()=>server.listen(5868,'127.0.0.1',ready)
   // An older Companion that is still open holds the port. Wait for it to close
   // instead of giving up, so one run of the install command is enough.
@@ -106,6 +107,7 @@ export function startCompanion(){
   }
   process.once('SIGINT',stop)
   process.once('SIGTERM',stop)
+  return {ready:()=>up}
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))startCompanion()
