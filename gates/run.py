@@ -4,6 +4,7 @@
   nix run .#gates -- layers tidepool    run some
   nix run .#gates -- -b [gate...]   the same in a systemd user unit, which outlives the terminal
   nix run .#gates -- --trace <gate>...  show the output as it comes, print each command, keep the scratch files
+  nix run .#gates -- --push [gate...]   afterwards, if all passed, upload the built programs to the binary cache
   nix run .#gates -- list           name the gates
   nix run .#gates -- status         print the table of the last run
 
@@ -13,6 +14,7 @@ A failed gate does not stop the rest. Each gate's log and the table (summary.md,
 
 import argparse
 import fcntl
+import json
 import os
 import re
 import signal
@@ -23,6 +25,8 @@ from pathlib import Path
 
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "atelier-gates"
 LONG = "cold build is long"
+CACHE = "v-sekai-fire"
+SOURCE = re.compile(r"-(source|src)(-|$)|-fdb-source$")
 
 
 def git(*arguments: str) -> str:
@@ -67,6 +71,31 @@ def run_gate(directory: Path, gate: str, log: Path, trace: bool) -> bool:
             raise
     verdict = re.compile(rf"^PASS {re.escape(gate)} \(\d+ steps\)$", re.MULTILINE)
     return status == 0 and bool(verdict.search(log.read_text(errors="replace")))
+
+
+def push(root: Path) -> int:
+    """Upload what the flake lists in lib.publishedOutputs and this desk has built. The cache is public and this
+    repository is not, so a path whose closure holds a source tree is refused, and nothing else is ever sent."""
+    if git("status", "--porcelain"):
+        print("not uploading: the tree has uncommitted changes")
+        return 1
+
+    def nix(*arguments: str) -> str:
+        command = ["nix", "--extra-experimental-features", "nix-command flakes", *arguments]
+        return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True, cwd=root).stdout
+
+    names = json.loads(nix("eval", "--json", ".#lib.publishedOutputs"))
+    built = {name: path for name in names if Path(path := nix("eval", "--raw", f".#{name}.outPath")).exists()}
+    for name, path in built.items():
+        held = [entry for entry in nix("path-info", "--recursive", path).split() if SOURCE.search(entry)]
+        if held:
+            print(f"not uploading: {name} refers to a source tree: {', '.join(held)}")
+            return 1
+    print(f"uploading to the public cache {CACHE}: {', '.join(built) or 'nothing is built'}", flush=True)
+    missing = sorted(set(names) - set(built))
+    if missing:
+        print(f"not built here: {', '.join(missing)}", flush=True)
+    return subprocess.run(["cachix", "push", CACHE, *built.values()]).returncode if built else 1
 
 
 def run_all(root: Path, names: list[str], trace: bool) -> int:
@@ -119,6 +148,7 @@ def main() -> int:
     )
     parser.add_argument("-b", "--background", action="store_true", help="run in a systemd user unit")
     parser.add_argument("-t", "--trace", action="store_true", help="show the output, print each command, keep the files")
+    parser.add_argument("--push", action="store_true", help="upload the built programs if every gate passed")
     parser.add_argument("gates", nargs="*", metavar="gate", help="gates to run, or `list` or `status`; default all")
     options = parser.parse_args()
     root = Path(git("rev-parse", "--show-toplevel"))
@@ -139,12 +169,13 @@ def main() -> int:
     if options.background:
         subprocess.run(
             ["systemd-run", "--user", "--quiet", "--collect", "--unit=atelier-gates", f"--working-directory={root}",
-             f"--setenv=PATH={os.environ['PATH']}", sys.argv[0], *(["--trace"] if options.trace else []), *names],
+             f"--setenv=PATH={os.environ['PATH']}", sys.argv[0], *(["--trace"] if options.trace else []), *(["--push"] if options.push else []), *names],
             check=True,
         )
         print(f"running {len(names)} gates in atelier-gates.service; `nix run .#gates -- status` shows the table")
         return 0
-    return run_all(root, names, options.trace)
+    status = run_all(root, names, options.trace)
+    return push(root) if options.push and status == 0 else status
 
 
 if __name__ == "__main__":

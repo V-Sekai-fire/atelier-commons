@@ -8,7 +8,9 @@ untracked overlay the flake's source lays down) and only evaluates derivation pa
 
 1. Append a byte to every tracked file of every hidama path. The three outputs must keep their derivation paths,
    and .#fdbserver and .#netphysd, which compile the hidama code, must move, or the edit reached nothing.
-2. Planted control: append a byte to flow/Error.cpp instead. The three outputs must move, or their derivation
+2. Append a byte to every netphys tool and note. .#fdbserver must keep its derivation path, since it does not compile
+   them and a rebuild takes hours; .#netphys-tools must move.
+3. Planted control: append a byte to flow/Error.cpp instead. The three outputs must move, or their derivation
    paths do not follow the tree, and step 1 proves nothing.
 
 Usage: check_library_leaves_out_hidama.py
@@ -24,6 +26,7 @@ from pathlib import Path
 SYSTEM = "x86_64-linux"
 KEPT = ["libfdb_c", "fdb-runtime", "fdb-runtime-asan"]
 MOVED = ["fdbserver", "netphysd"]
+NOTES_AND_TOOLS = ["fdbserver/netphys/tools", ":(glob)fdbserver/netphys/*.md"]
 PLANTED_FILE = "flow/Error.cpp"
 
 
@@ -43,7 +46,7 @@ def evaluate(tree: Path, attribute: str, apply: str | None = None):
 
 
 def derivation_paths(tree: Path) -> dict[str, str]:
-    names = " ".join(f'"{name}"' for name in KEPT + MOVED)
+    names = " ".join(f'"{name}"' for name in [*KEPT, *MOVED, "netphys-tools"])
     return evaluate(
         tree,
         f"packages.{SYSTEM}",
@@ -69,6 +72,9 @@ def check(tree: Path) -> int:
     append_byte(tree, files)
     edited = derivation_paths(tree)
     restore(tree)
+    append_byte(tree, [n for n in output(["git", "-C", str(tree), "ls-files", "-z", "--", *NOTES_AND_TOOLS]).split("\0") if n])
+    noted = derivation_paths(tree)
+    restore(tree)
     append_byte(tree, [PLANTED_FILE])
     planted = derivation_paths(tree)
     restore(tree)
@@ -84,6 +90,10 @@ def check(tree: Path) -> int:
     for name in MOVED:
         if edited[name] == before[name]:
             failures.append(f"{name} did not move with the hidama edit, so the edit reached nothing")
+    if noted["fdbserver"] != before["fdbserver"]:
+        failures.append("fdbserver moved with an edit to a netphys tool or note, which it does not compile")
+    if noted["netphys-tools"] == before["netphys-tools"]:
+        failures.append("netphys-tools did not move with an edit to its own sources, so the edit reached nothing")
     for line in failures:
         print(line)
     for name in leaking:
@@ -94,7 +104,7 @@ def check(tree: Path) -> int:
         return 1
     print(
         f"a byte appended to {len(files)} hidama files kept {', '.join(KEPT)} and moved {', '.join(MOVED)}; "
-        f"the planted byte in {PLANTED_FILE} moved all three"
+        f"the planted byte in {PLANTED_FILE} moved all three; an edit to the netphys tools and notes kept fdbserver"
     )
     return 0
 

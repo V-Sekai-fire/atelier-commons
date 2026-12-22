@@ -3,13 +3,14 @@
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 use_scratch_tree
 
-# The repository carries only the fork's overlay; Apple's tree is fetched by the flake. The seal
-# gate appends a byte to flow/Error.cpp as its planted control, so lay the composed source over
-# the checkout first, as the tidy job does.
-step "Lay the composed source over the checkout" <<'STEP'
-SRC=$(nix build --no-link --print-out-paths .#libfdb_c.src)
-cp -a "$SRC"/. .
+# The repository carries only the fork's overlay; Apple's tree is fetched by the flake. The seal gate appends a byte to
+# flow/Error.cpp as its planted control, so lay the composed source around the checkout first. It must be the source
+# with the fork's files in it: .#libfdb_c.src has Apple's, and laying it reverted 14 of ours, so this gate used to
+# build and test a netphysd that was not the checkout's.
+step "Lay Apple's tree around the checkout" <<'STEP'
+cp -a "$(nix build --no-link --print-out-paths .#fdb-source)"/. .
 chmod -R u+w .
+git checkout --quiet -- . # every tracked file is the fork's again
 STEP
 
 # A PR that touches only hidama code must not rebuild libfdb_c or the Flow runtime. In a scratch

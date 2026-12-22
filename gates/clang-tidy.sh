@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
 # clang-tidy -- clang-tidy 21 on the files HEAD changes against $BASE (origin/main by default)
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
-use_scratch_tree
 export BASE="${BASE:-origin/main}"
 
-# The repository carries only the fork's overlay; Apple's tree is fetched by the flake. clang-tidy
-# configures cmake from the checkout, so lay the composed source over it first.
-step "Lay the composed source over the checkout" <<'STEP'
-SRC=$(nix build --no-link --print-out-paths .#libfdb_c.src)
-cp -a "$SRC"/. .
+# Configuring the tree takes minutes, so do it only for a change that has something to check.
+if [ -z "$(git -C "$ROOT" diff --name-only --diff-filter=d "$BASE..." -- '*.c' '*.h' '*.cpp' '*.hpp')" ]; then
+	step "No C or C++ file differs from $BASE: nothing to check" <<<true
+	exit
+fi
+use_scratch_tree
+
+# The repository carries only the fork's overlay; Apple's tree is fetched by the flake. clang-tidy configures cmake
+# from the checkout, so lay Apple's tree around it first, with the fork's own files kept.
+step "Lay Apple's tree around the checkout" <<'STEP'
+cp -a "$(nix build --no-link --print-out-paths .#fdb-source)"/. .
 chmod -R u+w .
+git checkout --quiet -- . # every tracked file is the fork's again
 STEP
 
 GATE_SHELL=.#tidy
 step "Configure build" <<'STEP'
+sed -i "s|https://archives.boost.io/release/1.89.0/source/boost_1_89_0.tar.bz2|file://$BOOST_TARBALL|" \
+  cmake/CompileBoost.cmake
+grep -qF "file://$BOOST_TARBALL" cmake/CompileBoost.cmake
 mkdir -v build_output
 cd       build_output
 

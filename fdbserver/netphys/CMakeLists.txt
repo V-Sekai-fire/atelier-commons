@@ -71,6 +71,11 @@ target_include_directories(netphys_wtclient PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(netphys_wtclient PRIVATE netphys)
 set_target_properties(netphys_wtclient PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# Everything below is a tool or a proof. .#fdbserver builds from a source without tools/.
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools")
+  return()
+endif()
+
 # ---- netphys_loadclient: N bot sessions that grab cubes and stream STATE at a set rate (a load driver) ----
 # Links libnetphys only, like netphys_wtclient. `netphys_loadclient self-test` checks its session count and
 # pacing against a loopback stub of netphysd's edge, so it needs no FDB and no netphysd.
