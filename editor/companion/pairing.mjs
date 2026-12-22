@@ -129,7 +129,7 @@ export function connectPage(res,query,origins,grants){
   // restricted to UUID/base64url characters. The URL never carries a grant.
   page(res,`<h1>Allow this editor to connect?</h1>
 <code>${origin}</code>
-<p>This site can bake cloth and voice, process hair locally and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google or Tripo and incur charges.</p>
+<p>This site can bake cloth and voice, and process hair and generate images on this computer. It can read verified character packages and install models or hair software.</p>
 <p role="status">Only allow a site you trust. ${remember?'This browser can reconnect after Companion restarts until you choose Disconnect in Anime Atelier.':'Access ends when you disconnect, quit Companion or the temporary session expires.'}</p>
 <footer><button id="cancel">Cancel</button><button id="allow">Allow connection</button></footer>`,`
 const allow=document.querySelector('#allow')

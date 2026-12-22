@@ -11,30 +11,35 @@ import {N,stride} from '../../src/hair-studio/curves.js'
 
 test('portrait design requests a visible face and complete haircut, with only the optional reference',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'portrait-workflow-'))
-  const requests=[]
+  const made=[]
+  let installed=true
+  const local={ready:()=>installed,generate:async request=>{made.push(request);return {image:'data:image/png;base64,aGFpcg=='}}}
   try{
-    const service=createService({GEMINI_API_KEY:'fake'},dir,async(url,opts)=>{
-      assert.match(url,/gemini-nano-banana-3:generateContent$/)
-      const request=JSON.parse(opts.body)
-      assert.equal(request.generationConfig.imageConfig.aspectRatio,'1:1')
-      requests.push(request.contents[0].parts)
-      return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/jpeg',data:'aGFpcg=='}}]}}]})
-    })
+    const service=createService(dir,local)
     for(const reference of [undefined,'data:image/png;base64,Ym9i']){
       const input={requestId:crypto.randomUUID(),portrait:true,prompt:'Bob with a middle part',variant:1,reference}
+      const count=made.length
       const result=await service.submit('concept',input)
-      assert.equal(result.image,'data:image/jpeg;base64,aGFpcg==')
-      await service.submit('concept',input)
-      const parts=requests.at(-1)
-      assert.equal(parts.length,reference?2:1)
-      if(reference)assert.deepEqual(parts[0].inlineData,{mimeType:'image/png',data:'Ym9i'})
-      const text=parts.at(-1).text
+      assert.equal(result.image,'data:image/png;base64,aGFpcg==')
+      assert.equal(made.length,count+1)
+      // The same operation again returns the saved portrait and makes no new one.
+      assert.deepEqual(await service.submit('concept',input),result)
+      assert.equal(made.length,count+1)
+      const request=made.at(-1)
+      assert.deepEqual(request.images,reference?[reference]:[])
+      assert.deepEqual([request.width,request.height],[1024,1024])
+      const text=request.prompt
       assert.match(text,/Bob with a middle part/)
       assert.match(text,/eyes, nose, mouth and chin clearly visible/)
       assert.match(text,/crown to every tip/)
+      assert.equal(/Use the reference for the hairstyle only/.test(text),!!reference)
       assert.doesNotMatch(text,/blank bust|isolated wig only|invisible head form/i)
     }
-    assert.equal(requests.length,2)
+    assert.equal(made.length,2)
+    installed=false
+    await assert.rejects(service.submit('concept',{requestId:crypto.randomUUID(),portrait:true,prompt:'Bob',variant:0}),
+      /local image model is not installed/)
+    assert.equal(made.length,2)
   }finally{await rm(dir,{recursive:true,force:true})}
 })
 

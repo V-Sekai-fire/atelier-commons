@@ -54,86 +54,84 @@ test('compact wig asset round-trips and invalid triangle references fail',()=>{
   assert.throws(()=>decodeAsset(encodeAsset(wig)))
 })
 
-test('paid stages are separate, duplicate requests are deduplicated and poll retrieves geometry',async()=>{
+const png='data:image/png;base64,d2ln'
+// The local image model, stood in for by a recorder. No model runs in these tests.
+function recorder(){
+  const made=[]
+  const local={installed:true,ready:()=>local.installed,generate:async request=>{
+    made.push(request)
+    if(request.prompt.includes('fail here'))throw Error('The local image model stopped.')
+    return {image:png}
+  }}
+  return {local,made}
+}
+
+test('a design is made once: duplicate requests share one job and a later service reads the saved record',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'forma-hair-'))
   try{
-    const requests=[]
-    const fetcher=async(url,opts)=>{
-      const path=new URL(url).pathname
-      requests.push(path)
-      if(path.includes('generateContent')){
-        assert.match(path,/global.*gemini-nano-banana-3/)
-        return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'d2ln'}}]}}]})
-      }
-      if(path==='/v3/files'){assert.equal(await opts.body.get('file').text(),'wig');return Response.json({data:{file_token:'file_one'}})}
-      if(path==='/v3/generation/image-to-model'){
-        const data=JSON.parse(opts.body)
-        assert.equal(data.input,'file_one');assert.equal(data.texture,false);assert.equal(data.pbr,false)
-        return Response.json({data:{task_id:'task-12345'}})
-      }
-      if(path.startsWith('/v3/tasks/'))return Response.json({data:{status:'success',output:{model_url:'https://cdn.invalid/sample.glb'}}})
-      if(path==='/sample.glb')return new Response('glTFsample')
-      throw Error('Unexpected request')
-    }
-    const env={FORMA_GOOGLE_PROJECT:'test',FORMA_GOOGLE_TOKEN:'fixture',TRIPO_API_KEY:'fixture'}
-    const service=createService(env,dir,fetcher)
-    const result=await service.submit('concept',{requestId:crypto.randomUUID(),variant:1,prompt:'test'})
-    assert.equal(requests.length,1)
-    const payload={requestId:crypto.randomUUID(),image:result.image}
-    const [a,b]=await Promise.all([service.submit('shape',payload),service.submit('shape',payload)])
+    const {local,made}=recorder()
+    const service=createService(dir,local)
+    assert.deepEqual(service.status,{concept:true,mannequin:'P2-20260801'})
+    const payload={requestId:crypto.randomUUID(),variant:1,prompt:'test'}
+    const [a,b]=await Promise.all([service.submit('concept',payload),service.submit('concept',payload)])
+    assert.deepEqual(a,{image:png})
     assert.deepEqual(a,b)
-    assert.deepEqual(a,await createService(env,dir,fetcher).submit('shape',payload))
-    assert.equal(requests.length,3)
-    assert.equal((await service.poll(a.task)).toString(),'glTFsample')
-    assert.equal(requests.length,5)
+    assert.equal(made.length,1)
+    assert.deepEqual(a,await createService(dir,local).submit('concept',payload))
+    assert.equal(made.length,1)
+    // A different operation is a different design.
+    await service.submit('concept',{...payload,requestId:crypto.randomUUID()})
+    assert.equal(made.length,2)
+    await assert.rejects(service.submit('concept',{...payload,requestId:'not-an-id'}),/Invalid operation ID/)
+    await assert.rejects(service.submit('concept',{...payload,requestId:crypto.randomUUID(),variant:4}),/Invalid design request/)
+    await assert.rejects(service.submit('shape',{...payload,requestId:crypto.randomUUID()}),/Unknown hair request/)
+    assert.equal(made.length,2)
+    // A design that failed is not reported as made when the same operation is sent again.
+    const failing={requestId:crypto.randomUUID(),variant:0,prompt:'fail here'}
+    await assert.rejects(service.submit('concept',failing),/stopped/)
+    await assert.rejects(service.submit('concept',failing),/did not finish/)
+    assert.equal(made.length,3)
   }finally{await rm(dir,{recursive:true,force:true})}
 })
 
-test('AI Studio key stays in the request header, and zero quota is actionable',async()=>{
-  const dir=await mkdtemp(join(tmpdir(),'forma-gemini-'))
-  const key='private-key-fixture'
+test('without the local image model a design request says how to get it and makes nothing',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'forma-hair-missing-'))
   try{
-    let calls=0
-    const service=createService({GEMINI_API_KEY:key},dir,async(url,opts)=>{
-      assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent')
-      assert.equal(opts.headers['x-goog-api-key'],key)
-      assert.equal(opts.headers.Authorization,undefined)
-      assert.ok(!opts.body.includes(key))
-      calls++
-      if(calls===1)return Response.json({error:{message:'quota exceeded, limit: 0, model: gemini-nano-banana-3'}},{status:429})
-      if(calls===2)return Response.json({error:{message:'invalid credential '+key}},{status:403})
-      return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'d2ln'}}]}}]})
-    })
-    assert.equal(service.status.concept,true)
-    assert.ok(!JSON.stringify(service.status).includes(key))
-    const run=()=>service.submit('concept',{prompt:'waves',variant:0,requestId:crypto.randomUUID()})
-    await assert.rejects(run(),/zero Nano Banana 3 quota/)
-    await assert.rejects(run(),e=>!e.message.includes(key)&&e.message.includes('[redacted]'))
-    assert.equal((await run()).image,'data:image/png;base64,d2ln')
+    const {local,made}=recorder()
+    local.installed=false
+    const service=createService(dir,local)
+    assert.equal(service.status.concept,false)
+    const payload={requestId:crypto.randomUUID(),variant:0,prompt:'waves'}
+    await assert.rejects(service.submit('concept',payload),
+      {message:'The local image model is not installed. Update Anime Atelier Companion on a computer with an NVIDIA GPU.'})
+    assert.equal(made.length,0)
+    // Nothing was reserved: the same operation succeeds once the model is there.
+    local.installed=true
+    assert.deepEqual(await service.submit('concept',payload),{image:png})
+    assert.equal(made.length,1)
   }finally{await rm(dir,{recursive:true,force:true})}
 })
 
-test('Nano Banana receives the reference and prompt together, with the bust as a separate image',async()=>{
+test('the model receives the reference and prompt together, with the bust as a separate image',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'forma-hair-reference-'))
   try{
-    const requests=[]
-    const service=createService({GEMINI_API_KEY:'fixture'},dir,async(url,options)=>{
-      assert.match(url,/gemini-nano-banana-3:generateContent$/)
-      requests.push(JSON.parse(options.body).contents[0].parts)
-      return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'d2ln'}}]}}]})
-    })
+    const {local,made}=recorder()
+    const service=createService(dir,local)
     const reference='data:image/jpeg;base64,cGhvdG8=',prompt='Keep the fringe but shorten the sides'
     for(const key of ['lime',undefined]){
       await service.submit('concept',{requestId:crypto.randomUUID(),prompt,reference,variant:0,key})
-      const parts=requests.at(-1)
-      assert.deepEqual(parts[0].inlineData,{mimeType:'image/jpeg',data:'cGhvdG8='})
-      assert.ok(parts.at(-1).text.includes(prompt))
-      assert.equal(parts.length,key?3:2)
+      const request=made.at(-1)
+      assert.equal(request.images[0],reference)
+      assert.ok(request.prompt.includes(prompt))
+      assert.equal(request.images.length,key?2:1)
+      assert.deepEqual([request.width,request.height],[1024,1024])
       if(key){
-        assert.equal(parts[1].inlineData.mimeType,'image/png')
-        assert.match(parts.at(-1).text,/Image 1 is the style reference/)
-      }
+        assert.match(request.images[1],/^data:image\/png;base64,iVBOR/)
+        assert.match(request.prompt,/Image 1 is the style reference/)
+      }else assert.doesNotMatch(request.prompt,/Image 1 is the style reference/)
     }
-    assert.equal(requests.length,2)
+    assert.equal(made.length,2)
+    await assert.rejects(service.submit('concept',{requestId:crypto.randomUUID(),prompt,reference:'data:text/html;base64,AAAA',variant:0}),/PNG or JPEG/)
+    assert.equal(made.length,2)
   }finally{await rm(dir,{recursive:true,force:true})}
 })

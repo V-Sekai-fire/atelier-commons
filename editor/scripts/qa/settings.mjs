@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-// Run against the local editor. Use an isolated browser profile and intercept
-// every key request so this test can never replace the user's provider keys.
+// Run against the local editor, in an isolated browser profile. Settings holds
+// no keys: a request to the old key route is recorded and fails the run.
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright-core'
 import {mkdir} from 'node:fs/promises'
@@ -13,16 +13,9 @@ const page=await browser.newPage({viewport:{width:1440,height:900},serviceWorker
 const errors=[],writes=[]
 page.on('pageerror',error=>{errors.push(error.message);console.error(error)})
 page.setDefaultTimeout(7000)
-let fail=false,reads=0
-const status={gemini:false,tripo:true}
 await page.route('**/api/atelier/keys',route=>{
-  const request=route.request()
-  if(request.method()==='POST'){
-    writes.push(request.postDataJSON())
-    if(fail)return route.fulfill({status:500,json:{}})
-    for(const [name,value] of Object.entries(writes.at(-1)))status[name]=!!value
-  }else reads++
-  return route.fulfill({json:status})
+  writes.push(route.request().method())
+  return route.abort()
 })
 const ready=()=>page.waitForFunction(()=>window.atelier&&!atelier.loading&&document.documentElement.dataset.ready==='true',null,{timeout:60000})
 const dialog=page.getByRole('dialog',{name:'Settings',exact:true})
@@ -67,7 +60,6 @@ try{
   await shot('camera')
   await done('Cancel')
   assert.deepEqual(await state(),original)
-  assert.equal(reads,0)
   await open()
   await click('Inches')
   await page.keyboard.press('Escape')
@@ -91,35 +83,15 @@ try{
   await click('Textures')
   await label('Texture size').selectOption('1024')
   await label('Base layer hex color').fill('#8A4567')
-  await search.fill('gemini')
-  await label('Gemini API key').waitFor()
   await search.fill('')
   await shot('integrations')
-  await toggle('Lip textures')
-  await shot('nano-banana')
-  await label('Gemini API key').fill('bad key')
-  await search.fill('tripo')
-  await toggle('Multi-view jobs')
-  await toggle('Enable Tripo')
-  assert(await label('Multi-view jobs').isDisabled())
-  await shot('tripo')
-  await click('Remove')
-  await click('Undo')
-  await click('Remove')
+  // The online providers are gone: no page, no key field.
+  assert.equal(await button('Nano Banana').count(),0)
+  assert.equal(await button('Tripo').count(),0)
+  assert.equal(await dialog.locator('input[type=password]').count(),0)
   await search.fill('units')
-  await click('Save')
-  assert(await label('Gemini API key').isVisible())
-  assert.equal(writes.length,0)
-  await label('Gemini API key').fill('fake-secret')
-  fail=true
-  await click('Save')
-  await dialog.locator('.settings-message.error').waitFor()
   assert.equal((await state()).units,original.units)
-  assert.equal(await page.evaluate(()=>localStorage.getItem('forma.ui.units')),null)
-  fail=false
   await done()
-  assert.deepEqual(writes,[{gemini:'fake-secret',geminiLips:false,tripo:null,tripoEnabled:false,tripoMulti:false},{gemini:'fake-secret',geminiLips:false,tripo:null,tripoEnabled:false,tripoMulti:false}])
-  assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,atelier.s]).includes('fake-secret')),false)
   const saved={...original,units:'mm',limits:true,ruler:false,joints:true,texture:1024,routine:'quiet',full:false,tint:(await state()).tint}
   assert.deepEqual(await state(),saved)
   await page.reload()
@@ -133,13 +105,6 @@ try{
   assert.equal(await label('Tint opacity').inputValue(),'47')
   await click('Textures')
   assert.equal(await label('Base layer color').inputValue(),'#8a4567')
-  await click('Tripo')
-  await label('Enable Tripo').waitFor()
-  await page.waitForFunction(()=>!document.querySelector('.settings-page:not([hidden]) .provider-switch input').disabled)
-  assert.equal(await label('Enable Tripo').isChecked(),false)
-  await click('Nano Banana')
-  assert.equal(await label('Lip textures').isChecked(),false)
-  assert.equal(await label('Gemini API key').inputValue(),'')
   await click('Body ranges')
   await toggle('Unlock body ranges')
   await label('Range multiplier').fill('4')
@@ -193,6 +158,7 @@ try{
   assert.equal(await button('Body ranges').count(),0)
   assert.equal(await button('Playback').count(),0)
   await done('Cancel')
+  assert.deepEqual(writes,[])
   assert.deepEqual(errors,[])
-  console.log('Settings search, drafts, cancel, save, reload, key failures, undo, export, narrow layout and Momentum passed.')
+  console.log('Settings search, drafts, cancel, save, reload, undo, export, narrow layout and Momentum passed.')
 }finally{await browser.close()}

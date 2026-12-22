@@ -39,7 +39,7 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     })
     window.assets=new Map()
     window.calls=[];window.loaded=[];window.grooms=[]
-    window.services={concept:true,safeHair:true,shape:true}
+    window.services={concept:true,safeHair:true}
     window.fetch=async(url,options)=>{
       const route=url.split('/').at(-1)
       if(route==='status')return Response.json(services)
@@ -52,7 +52,6 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
       if(route==='safe-start')return window.startResponse?.()||Response.json({task:'local-job'})
       if(route==='safe-poll')return window.pollResponse()
       if(route==='safe-setup')return window.setupResponse()
-      if(route==='poll')return new Response('glTF',{headers:{'Content-Type':'model/gltf-binary'}})
       throw Error('Unexpected request '+route)
     }
     window.mount=()=>{
@@ -81,7 +80,7 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
   const calls=()=>page.evaluate(()=>calls)
   const waitForButton=name=>button(name).and(page.locator(':enabled')).waitFor()
 
-  await t.test('only explicit portrait requests incur cost, selections survive reopening, and variations use the selected portrait',async()=>{
+  await t.test('only explicit portrait requests reach the image model, selections survive reopening, and variations use the selected portrait',async()=>{
     assert.equal(await page.locator('select').count(),0)
     assert.deepEqual(await calls(),[])
     await page.getByLabel('Describe hairstyle').fill('A layered bob')
@@ -111,7 +110,7 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     assert.deepEqual(await page.evaluate(()=>grooms),[[[4,5,6],.42]])
   })
 
-  await t.test('direct photo needs no concept key and survives stop and resume without resubmitting',async()=>{
+  await t.test('direct photo needs no image model and survives stop and resume without resubmitting',async()=>{
     await page.evaluate(()=>{
       calls.length=grooms.length=0;services.concept=false
       window.pollResponse=()=>Response.json({stage:'fit',message:'Fitting strands',iteration:27})
@@ -186,7 +185,9 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     await click('Use photo directly')
     await page.getByText(/ANIME_ATELIER_SAFE_HAIR_HOME/).waitFor()
     assert.ok(await button('Generate 3D Hair').isDisabled())
-    await page.evaluate(()=>{services.safeHair=true;dispatchEvent(new Event('atelier-keys-changed'))})
+    await page.evaluate(()=>{services.safeHair=true})
+    await click('Check again')
+    await waitForButton('Generate 3D Hair')
     await click('Generate 3D Hair')
     await page.waitForFunction(()=>calls.at(-1)?.route==='safe-poll')
     await page.evaluate(()=>{mount();finish()})
@@ -271,7 +272,7 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
       services.safeHair=true
       services.safeHairSetup={state:'ready',notice:'Test package notice'}
     })
-    await page.evaluate(()=>dispatchEvent(new Event('atelier-keys-changed')))
+    await page.evaluate(()=>mount())
     await page.getByText('SAFE-Hair is for internal, noncommercial research only.',{exact:false}).waitFor()
     assert.equal(await credits.count(),1)
   })
@@ -285,7 +286,7 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
       mount()
     })
     await page.getByText('This operating system is unsupported.').waitFor()
-    assert.ok(await button('Generate with Nano Banana').isEnabled())
+    assert.ok(await button('Generate').isEnabled())
     assert.equal(await button('Download').count(),0)
     await page.evaluate(()=>services.safeHairSetup={state:'error',message:'Incomplete installation.'})
     await click('Check again')
@@ -300,34 +301,39 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     await page.evaluate(()=>{services.safeHair=true;services.safeHairSetup={state:'ready'}})
   })
 
-  await t.test('legacy images and jobs remain recoverable without creating new mesh jobs',async()=>{
+  await t.test('earlier images stay usable, and a job at the removed online 3D service is forgotten',async()=>{
     await page.evaluate(()=>{
       calls.length=0;services.concept=true
       assets.set('old',new TextEncoder().encode(images[0]).buffer)
       assets.set('side',new TextEncoder().encode(images[1]).buffer)
+      assets.set('mesh',new TextEncoder().encode('glTF').buffer)
       localStorage.setItem(key+'.gallery',JSON.stringify({ids:['missing','old'],selected:1,sets:{old:{key:'lime',ids:{back:'side'}}}}))
       localStorage.setItem(key,'earlier-task')
       localStorage.setItem(key+'.recipe',JSON.stringify({key:'lime'}))
       localStorage.setItem(key+'.submission','uncertain')
+      localStorage.setItem(key+'.raw',JSON.stringify({id:'mesh',key:'lime'}))
       mount()
     })
+    assert.deepEqual(await page.evaluate(()=>['','.recipe','.submission'].map(suffix=>localStorage.getItem(key+suffix))),[null,null,null])
+    assert.ok(await page.evaluate(()=>localStorage.getItem(key+'.gallery')&&localStorage.getItem(key+'.raw')))
+    assert.equal(await button('Resume earlier 3D job').count(),0)
+    assert.equal(await page.getByText(/task history|Tripo|Nano Banana/).count(),0)
     await click('Review designs (1)')
     assert.equal(await button('Generate 3D Hair').count(),0)
     await page.getByText('Saved references').click()
     await page.locator('.groom-views button').click()
-    await click('Generate with Nano Banana')
+    await click('Generate')
     await waitForButton('Generate 3D Hair')
     assert.deepEqual(await page.evaluate(()=>saved().ids.slice(0,2)),['missing','old'])
     assert.deepEqual(await page.evaluate(()=>saved().sets.old),{key:'lime',ids:{back:'side'}})
     assert.equal((await calls())[0].body.reference,await page.evaluate(()=>images[1]))
-    await click('Resume earlier 3D job')
     await click('Review last raw mesh')
-    assert.deepEqual(await page.evaluate(()=>loaded),[['Tripo.glb','lime'],['Tripo.glb','lime']])
-    assert.equal(await page.evaluate(()=>localStorage.getItem(key+'.submission')),'uncertain')
-    assert.deepEqual((await calls()).map(c=>c.route),['concept','poll'])
+    await page.waitForFunction(()=>loaded.length===1)
+    assert.deepEqual(await page.evaluate(()=>loaded),[['Raw mesh.glb','lime']])
+    assert.deepEqual((await calls()).map(c=>c.route),['concept'])
   })
 
-  await t.test('stopping a paid batch suppresses its late response and all remaining requests',async()=>{
+  await t.test('stopping a batch suppresses its late response and all remaining requests',async()=>{
     await page.evaluate(()=>{
       calls.length=0
       window.conceptResponse=()=>new Promise(resolve=>window.finish=()=>resolve(Response.json({image:images[6]})))

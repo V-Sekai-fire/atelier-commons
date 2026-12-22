@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Make or edit one image on this computer with Qwen-Image-Edit-2511.
 
-The local stand-in for the online image service: a prompt and up to three
+The image model behind hair designs and lip relief: a prompt and up to three
 input images in, one PNG out. The denoiser is the 4-bit GGUF build with the
 4-step Lightning LoRA; the text encoder and VAE are the publisher's own files.
 It needs an NVIDIA GPU: --probe reports the device, and --serve refuses the CPU.

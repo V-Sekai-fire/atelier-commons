@@ -135,7 +135,7 @@ async function setupSeparation(release){
 
 // Install the local image model (Qwen-Image-Edit-2511 at 4 bits, Apache-2.0, from
 // its publishers' own repositories) and its pixi runtime, the same way. It makes
-// the hair designs that otherwise go to the online image service. About 31 GB,
+// hair designs, portraits, mannequin views and lip relief. About 31 GB,
 // and an NVIDIA GPU only. Non-fatal.
 async function setupLocalImage(release){
   try{

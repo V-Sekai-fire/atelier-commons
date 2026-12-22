@@ -4,7 +4,7 @@
 // No Vite server, static file mount, project routes or unrestricted file paths are exposed.
 import {createServer} from 'node:net'
 import {mcpPorts} from './ports.mjs'
-import {readFileSync} from 'node:fs'
+import {readFileSync,rmSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {homedir} from 'node:os'
 import {fileURLToPath} from 'node:url'
@@ -14,7 +14,6 @@ import {libraryProtocol} from '../services/content-catalog.mjs'
 import {packageRoutes} from '../services/package-catalog.mjs'
 import {companionPaths} from '../services/companion-install.mjs'
 import {packageHandler} from '../services/package-service.mjs'
-import {apiKeys} from '../services/api-keys.mjs'
 import {hairService} from '../services/hair-studio.mjs'
 import {lipService} from '../services/lips.mjs'
 import {voiceService} from '../services/speech.mjs'
@@ -45,14 +44,14 @@ export async function chooseBridgePort(candidates=mcpPorts){
 }
 
 export async function capabilities(key){
-  const services={packages:{available:true,tools:true,library:libraryProtocol},connection:{available:true},keys:{available:true},hair:{available:true},lips:{available:true}}
+  const services={packages:{available:true,tools:true,library:libraryProtocol},connection:{available:true},hair:{available:true},lips:{available:true}}
   if(!key||key==='mcp'){
     const port=await chooseBridgePort()
     services.mcp=port?{available:true,backend:'stdio',port,command:process.execPath,
       args:[fileURLToPath(new URL('../mcp/server.mjs',import.meta.url))]}:
       {available:false,reason:'All MCP ports are busy. Close another assistant connection, then check again.'}
   }
-  // A prompt for keys or MCP should never start Python or warm up the GPU.
+  // A prompt for one of these should never start Python or warm up the GPU.
   if(key&&Object.hasOwn(services,key))return {[key]:services[key]}
   const native=await nativeCapabilities(key)
   return key?native:{...services,...native}
@@ -68,7 +67,7 @@ export function companionServer({origins:allowed=origins(),port=5868}={}){
     if(typeof prefix==='function')handlers.push({prefix:'',handler:prefix})
     else handlers.push({prefix,handler})
   }}
-  for(const service of [apiKeys,hairService,lipService,voiceService,clothService])
+  for(const service of [hairService,lipService,voiceService,clothService])
     service.configureServer({middlewares,httpServer:server})
   const packages=packageHandler(companionPaths())
   function services(req,res){
@@ -80,7 +79,21 @@ export function companionServer({origins:allowed=origins(),port=5868}={}){
   return server
 }
 
+// Earlier versions kept keys for online services in the data folder. Nothing
+// reads them now, so they do not stay on disk.
+export function removeSavedKeys({dir=dataHome(),log=console.log,warn=console.error}={}){
+  const file=join(dir,'api-keys.json')
+  try{rmSync(file)}
+  catch(error){
+    if(error.code!=='ENOENT')warn('Could not remove the saved API keys at '+file+'. Anime Atelier no longer uses them: delete that file.')
+    return false
+  }
+  log('Removed saved API keys for services Anime Atelier no longer uses.')
+  return true
+}
+
 export function startCompanion(){
+  removeSavedKeys()
   const server=companionServer()
   let up=false
   const ready=()=>{up=true;console.log('Anime Atelier Companion ready at http://127.0.0.1:5868')}

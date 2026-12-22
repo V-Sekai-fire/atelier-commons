@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
 // The local image model: Qwen-Image-Edit-2511 (4-bit GGUF, 4-step Lightning
-// LoRA) plus a private CUDA Python runtime. It answers the requests that
-// otherwise go to the online image service, on this computer. The files and
+// LoRA) plus a private CUDA Python runtime. It makes hair designs, portraits,
+// mannequin views and lip relief on this computer. The files and
 // the runtime live in the user's data directory, never in the release. It needs
 // an NVIDIA GPU: a runtime that can only reach the CPU counts as not installed.
 import {spawn} from 'node:child_process'
@@ -184,4 +184,10 @@ export function createLocalImage({env=process.env,home=homedir(),platform=proces
     return task
   }
   return {ready,generate,close}
+}
+
+// Every feature that draws shares one worker: a second one would load the model twice.
+let shared=null
+export function sharedLocalImage(options){
+  return shared??=createLocalImage(options)
 }
