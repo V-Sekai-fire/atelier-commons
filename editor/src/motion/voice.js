@@ -70,11 +70,20 @@ const jawIndex=unifiedExpressions.indexOf('JawOpen')
 const lowerLipLeft=unifiedExpressions.indexOf('MouthLowerDownLeft')
 const lowerLipRight=unifiedExpressions.indexOf('MouthLowerDownRight')
 const mouthClosedIndex=unifiedExpressions.indexOf('MouthClosed')
-export function translateJaw(raw){
-  const open=Math.max(raw[lowerLipLeft],raw[lowerLipRight])
-  const jaw=jawFromLip*open*(1-raw[mouthClosedIndex])
-  raw[jawIndex]=Math.min(1,Math.max(raw[jawIndex],jaw))
+const jawDrive=raw=>jawFromLip*Math.max(raw[lowerLipLeft],raw[lowerLipRight])*(1-raw[mouthClosedIndex])
+// `gain` is the take's own scale (see jawGain): 1 when the translated jaw never
+// passes fully open. The cap is only a guard for a frame used on its own.
+export function translateJaw(raw,gain=1){
+  raw[jawIndex]=Math.min(1,Math.max(raw[jawIndex],gain*jawDrive(raw)))
   return raw
+}
+// A strong take drives the translated jaw past fully open. Capping each frame
+// at 1 would hold the jaw flat through the loudest syllables, so the whole take
+// is scaled down instead until its widest frame is exactly open.
+export function jawGain(sample,frames){
+  let peak=0
+  for(let i=0;i<frames;i++)peak=Math.max(peak,jawDrive(sample(i/voiceFps).raw))
+  return peak>1?1/peak:1
 }
 // Shape weights come back indexed like unifiedExpressions, with the jaw translated
 // from the lip channels at sample time (see translateJaw) so both the MetaHuman
@@ -82,7 +91,12 @@ export function translateJaw(raw){
 export function readVoiceFacs(bytes,meta=null){
   const clip=decode(bytes,0x46414331,unifiedExpressions,meta,unifiedExpressions.length)
   const make=clip.sampler
-  clip.sampler=()=>{const sample=make();return t=>{const frame=sample(t);translateJaw(frame.raw);return frame}}
+  let gain
+  clip.sampler=()=>{
+    const sample=make()
+    gain??=jawGain(make(),clip.frames)
+    return t=>{const frame=sample(t);translateJaw(frame.raw,gain);return frame}
+  }
   return clip
 }
 

@@ -177,11 +177,19 @@ def ease_in(w, n=3):
 
 
 def savgol5(w):
-    """Savitzky-Golay, window 5, order 2, mirrored edges, clipped to 0..1."""
+    """Savitzky-Golay, window 5, order 2, mirrored edges. A weight cannot be
+    negative, so undershoot is cut at 0; the top is left for fit_range."""
     k = np.array([-3, 12, 17, 12, -3], np.float64) / 35
     p = np.pad(w.astype(np.float64), ((2, 2), (0, 0)), mode="reflect")
     s = sum(k[j] * p[j : j + len(w)] for j in range(5))
-    return np.clip(s, 0, 1).astype(w.dtype)
+    return np.maximum(s, 0).astype(w.dtype)
+
+
+def fit_range(w):
+    """Scale the whole take down so that its largest weight is 1. Cutting each
+    peak at 1 instead would flatten the loudest syllables into one held pose."""
+    peak = float(w.max(initial=0))
+    return w / peak if peak > 1 else w
 
 
 def symmetrize(w):
@@ -207,7 +215,7 @@ def postprocess(raw, x):
     v = volume(x)
     n = min(len(w), len(v))
     w = damp_silence(w[:n], v[:n])
-    return blink(symmetrize(savgol5(ease_in(w))))
+    return blink(symmetrize(fit_range(savgol5(ease_in(w)))))
 
 
 def to_unified(w30, samples):

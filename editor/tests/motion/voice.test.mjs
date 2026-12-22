@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {checkVoice,lipsyncSlot,readVoice,readVoiceFacs,translateJaw,voiceSlot,waveform,dampExpression,motionAmounts} from '../../src/motion/voice.js'
+import {checkVoice,jawGain,lipsyncSlot,readVoice,readVoiceFacs,translateJaw,voiceSlot,waveform,dampExpression,motionAmounts} from '../../src/motion/voice.js'
 import {unifiedExpressions} from '../../src/motion/unified-expressions.js'
 
 function pack(names=['jawOpen','blink'],magic='UHV1'){
@@ -79,6 +79,23 @@ test('the jaw is translated from lower-lip depression, suppressed by closure and
   const big=build({MouthLowerDownLeft:1,MouthLowerDownRight:1})
   translateJaw(big)
   assert.ok(big[at('JawOpen')]>.9&&big[at('JawOpen')]<=1)
+})
+test('a take that overdrives the jaw is scaled as a whole, not cut flat',()=>{
+  const at=n=>unifiedExpressions.indexOf(n)
+  const lips=[.5,1,.95]
+  const frame=v=>{const raw=new Float32Array(unifiedExpressions.length);raw[at('MouthLowerDownLeft')]=raw[at('MouthLowerDownRight')]=v;return raw}
+  const sample=t=>({raw:frame(lips[Math.round(t*50)])})
+  const gain=jawGain(sample,lips.length)
+  assert.ok(gain<1)
+  const jaws=lips.map(v=>translateJaw(frame(v),gain)[at('JawOpen')])
+  // The widest frame is exactly open, and the others keep their proportion to it.
+  assert.ok(Math.abs(jaws[1]-1)<1e-6)
+  assert.ok(Math.abs(jaws[0]-.5)<1e-6&&Math.abs(jaws[2]-.95)<1e-6)
+  // Control: without the take's gain the two loud frames are both held at 1.
+  const cut=lips.map(v=>translateJaw(frame(v))[at('JawOpen')])
+  assert.equal(cut[1],1);assert.equal(cut[2],1)
+  // A take that never passes fully open is left alone.
+  assert.equal(jawGain(t=>({raw:frame(.6)}),3),1)
 })
 test('face motion damps toward a calmer delivery and never amplifies',()=>{
   const base=Float32Array.from({length:unifiedExpressions.length},(_,i)=>i%2?0.8:0.4)
