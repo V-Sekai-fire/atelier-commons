@@ -133,6 +133,34 @@ async function setupSeparation(release){
   }
 }
 
+// Install the local image model (Qwen-Image-Edit-2511 at 4 bits, Apache-2.0, from
+// its publishers' own repositories) and its pixi runtime, the same way. It makes
+// the hair designs that otherwise go to the online image service. About 31 GB,
+// and an NVIDIA GPU only. Non-fatal.
+async function setupLocalImage(release){
+  try{
+    if(process.platform==='darwin'||!await nvidiaGpu()){
+      console.log('The local image model needs an NVIDIA GPU. Skipped on this computer.')
+      return
+    }
+    const load=name=>import(pathToFileURL(join(release,'services',name)))
+    const [{localImageBytes},{localImagePresent,downloadLocalImage,installLocalImageRuntime,localImageRoot}]=await Promise.all([
+      load('local-image-assets.mjs'),load('local-image.mjs')
+    ])
+    if(!localImagePresent())console.log('Downloading the local image model (Qwen-Image-Edit, about '+Math.round(localImageBytes/1e9)+' GB)…')
+    let shown=-10
+    await downloadLocalImage({progress:(bytes,total)=>{
+      const pct=Math.floor(100*bytes/total)
+      if(pct>=shown+10&&pct<100){shown=pct;console.log('  local image model '+pct+'%')}
+    }})
+    console.log('Installing the image runtime (pixi)…')
+    await installLocalImageRuntime(localImageRoot(),{progress:({message})=>message&&console.log(message)})
+    console.log('Local image model (Qwen-Image-Edit) ready.')
+  }catch(error){
+    console.error('Local image model setup did not finish: '+error.message+' Setup tries again when Companion is next updated.')
+  }
+}
+
 // First-run setup after the server is already listening, so nothing here can
 // block or fail the launch. Tools are essential, so a failure leaves the marker
 // unset and the next launch retries them; the solver and voice are optional and
@@ -148,6 +176,7 @@ async function prepareAll(release,marker,summary){
   await setupSolvers(release)
   await setupVoice(release)
   await setupSeparation(release)
+  await setupLocalImage(release)
   await mkdir(marker,{recursive:true}).catch(()=>{})
   console.log('First-run setup complete.')
   summary()

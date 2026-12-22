@@ -41,13 +41,14 @@ const sources=[
   'scripts/hair-studio/build-safe-template.py','public/licenses/SAFE-Hair.txt',
   'scripts/speech/lam.py','services/lipsync.mjs',
   'scripts/audio/roformer.py','services/separation.mjs',
+  'scripts/image/qwen_edit.py','services/local-image.mjs','services/local-image-assets.mjs',
   ...['solve.py','body.py','body.cpp','fold.py','knit_motion.py','pullover.py','apple_optimizer.py','garment.py','garment_portable.py','setup.sh']
     .map(file=>'scripts/cloth-bake/'+file),
   ...['lime','magenta'].flatMap(key=>['front','back','wearerLeft','wearerRight'].map(view=>'public/hair-bust/'+key+'-'+view+'.png')),
   'mcp/SKILL.md','AUTHORS','LICENSE','LICENSES.md','public/body/NOTICE.txt','public/body/LICENSE.txt',
   'public/hair-solver/NOTICE.txt','public/hair-solver/LICENSE',
   ...['index.html','Anime-Atelier.txt','Unreal-Engine.txt','OpenRigLogic.txt','NixieFX.txt','BodyParts3D.txt',
-    'MediaPipe.txt','Open-Character.txt','LAM-A2E.txt','Mel-Band-RoFormer.txt','Native-Web.txt','SeparableSSS.txt','Dependencies.txt'].map(file=>'public/licenses/'+file)
+    'MediaPipe.txt','Open-Character.txt','LAM-A2E.txt','Mel-Band-RoFormer.txt','Qwen-Image-Edit.txt','Native-Web.txt','SeparableSSS.txt','Dependencies.txt'].map(file=>'public/licenses/'+file)
 ]
 
 // Use the actual bundle graph, including transitive packages the browser

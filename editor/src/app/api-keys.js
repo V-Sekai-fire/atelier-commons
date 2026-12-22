@@ -43,7 +43,8 @@ export function integrationPages(changed){
     input.oninput=()=>{update();changed()}
     function update(){
       const active=flags[id+'Enabled'].checked
-      for(const [key,box] of Object.entries(flags))box.disabled=!saved||(!active&&key!==id+'Enabled')
+      // A switch for this computer does not depend on the online provider being on.
+      for(const [key,box] of Object.entries(flags))box.disabled=!saved||(!active&&key!==id+'Enabled'&&!key.startsWith('local'))
       input.disabled=!saved||remove
       removeButton.hidden=!saved?.[id]
       removeButton.textContent=remove?'Undo':'Remove'
@@ -73,7 +74,8 @@ export function integrationPages(changed){
   const pages=[
     provider('gemini','Nano Banana','Gemini',[
       ['geminiHair','Hair designs','Generate hairstyle concepts and additional views in Hair Studio.'],
-      ['geminiLips','Lip textures','Generate a height map from a lip texture.']
+      ['geminiLips','Lip textures','Generate a height map from a lip texture.'],
+      ['localImage','Use this computer first','Hair designs are made by the local image model when Companion has installed it. Nothing is sent to Google, and no key is needed.']
     ],'Use Gemini for image generation. Turning this off also disables Vertex AI requests.'),
     provider('tripo','Tripo','Tripo',[
       ['tripoSingle','Single-image jobs','Build a 3D hairstyle from one approved image.'],

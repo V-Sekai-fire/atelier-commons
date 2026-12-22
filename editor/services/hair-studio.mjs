@@ -9,6 +9,7 @@ import {createHash} from 'node:crypto'
 import {turnaround} from '../scripts/hair-studio/turnaround.mjs'
 import {providerConfig} from './api-keys.mjs'
 import {safeHairService} from './safe-hair.mjs'
+import {createLocalImage} from './local-image.mjs'
 
 const tripo='https://openapi.tripo3d.ai/v3'
 const hash=x=>createHash('sha256').update(x).digest('hex')
@@ -33,15 +34,18 @@ async function json(fetcher,url,opts){
   }
   return body.data??body
 }
-export function createService(env,dir,fetcher=fetch){
+// `local` is the image model on this computer. Tests and callers without it get one that is never ready.
+export function createService(env,dir,fetcher=fetch,local={ready:()=>false}){
+  const localImage=()=>env.integrations?.localImage!==false&&local.ready()
   const project=env.FORMA_GOOGLE_PROJECT
   const model=env.FORMA_TRIPO_MODEL||'v3.5-20261108'
   const pending=new Map()
   async function concept({prompt,variant,reference,key,view='front',portrait=false}){
     const googleKey=env.GEMINI_API_KEY
-    if(!googleKey&&!project)throw Error('Add your Gemini key in Settings → Nano Banana.')
+    const here=localImage()
+    if(!here&&!googleKey&&!project)throw Error('Add your Gemini key in Settings → Nano Banana.')
     if(!prompt?.trim()||prompt.length>1200||!Number.isInteger(variant)||variant<0||variant>3)throw Error('Invalid design request')
-    const token=googleKey?null:env.FORMA_GOOGLE_TOKEN||(await promisify(execFile)('gcloud',['auth','print-access-token']).catch(()=>{throw Error('Sign in to gcloud for the selected Gemini project.')})).stdout.trim()
+    const token=here||googleKey?null:env.FORMA_GOOGLE_TOKEN||(await promisify(execFile)('gcloud',['auth','print-access-token']).catch(()=>{throw Error('Sign in to gcloud for the selected Gemini project.')})).stdout.trim()
     const directions=['Match the description closely.','Explore the sweep of the fringe.','Explore the crown volume and outline.','Explore the layering of the ends.']
     const text='Design a single realistic wearable wig. '+prompt+'. '+directions[variant]+' Preserve every explicit constraint. '+(reference?'Use the reference hairstyle as a starting point. ':'')+'Isolated wig only on an invisible head form. Front view, natural broad studio light, distinct locks, transparent background, full silhouette, square crop with margins. Absolutely no person, skin, face, ears, stand, neck, text, accessories or contact sheet.'
     const parts=reference?[{inlineData:imageData(reference)}]:[]
@@ -62,6 +66,12 @@ export function createService(env,dir,fetcher=fetch){
         {text:(reference&&view==='front'?'Image 1 is the style reference. Use image 2 for the blank bust. ':'')+
           plan.prompts.at(-1).prompt+(view==='front'?' '+directions[variant]+' Preserve every explicit constraint.':'')})
     }else parts.push({text})
+    if(here){
+      // The same instruction and images, answered on this computer. Nothing is sent out.
+      return local.generate({prompt:parts.findLast(part=>part.text).text,
+        images:parts.filter(part=>part.inlineData).map(({inlineData:i})=>'data:'+i.mimeType+';base64,'+i.data),
+        width:1024,height:1024,seed:Math.floor(Math.random()*2**31)})
+    }
     const auth=googleKey?{'x-goog-api-key':googleKey}:{Authorization:'Bearer '+token}
     const url=googleKey?'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent':
       'https://aiplatform.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent'
@@ -102,7 +112,8 @@ export function createService(env,dir,fetcher=fetch){
   function permissions(){
     const flags=env.integrations
     const tripo=flags?.tripoEnabled!==false
-    return {hair:flags?.geminiEnabled!==false&&flags?.geminiHair!==false,tripo,
+    const online=flags?.geminiEnabled!==false&&flags?.geminiHair!==false
+    return {hair:online||localImage(),online,tripo,
       single:tripo&&flags?.tripoSingle!==false,multi:tripo&&flags?.tripoMulti!==false}
   }
   async function submit(kind,input){
@@ -152,13 +163,16 @@ export function createService(env,dir,fetcher=fetch){
   }
   return {submit,poll,get status(){
     const allowed=permissions()
-    return {concept:allowed.hair&&!!(env.GEMINI_API_KEY||project),shape:allowed.tripo&&!!env.TRIPO_API_KEY,
+    const here=localImage()
+    return {concept:here||allowed.online&&!!(env.GEMINI_API_KEY||project),image:here?'local':'online',shape:allowed.tripo&&!!env.TRIPO_API_KEY,
       single:allowed.single,multi:allowed.multi,model,mannequin:'P2-20260801'}
   }}
 }
 function setup(server){
   const env=providerConfig(server)
-  const service=createService(env,join(homedir(),'.forma','hair-jobs'))
+  const local=createLocalImage({log:server.config?.logger??console})
+  const service=createService(env,join(homedir(),'.forma','hair-jobs'),fetch,local)
+  server.httpServer?.once('close',local.close)
   const safe=safeHairService()
   // A closed panel can resume its job. A stopped Companion releases its workers.
   server.httpServer?.once('close',safe.close)

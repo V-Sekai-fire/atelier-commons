@@ -21,6 +21,7 @@ licenses/BodyParts3D.txt
 licenses/Dependencies.txt
 licenses/Anime-Atelier.txt
 licenses/Mel-Band-RoFormer.txt
+licenses/Qwen-Image-Edit.txt
 licenses/LAM-A2E.txt
 licenses/MediaPipe.txt
 licenses/Open-Character.txt

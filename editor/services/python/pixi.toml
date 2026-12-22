@@ -450,6 +450,49 @@ python = "==3.12.15"
 "typing-extensions" = "==4.16.0"
 "tzdata" = "==2026.6"
 "urllib3" = "==2.8.1"
+# The local image model (Qwen-Image-Edit-2511, 4-bit GGUF): CUDA PyTorch from the
+# PyTorch index, diffusers with its GGUF loader, and PEFT for the Lightning LoRA.
+[feature.image-cuda]
+platforms = ["win-64","linux-64"]
+
+[feature.image-cuda.system-requirements]
+libc = "2.28"
+cuda = "12.8"
+
+[feature.image-cuda.pypi-options]
+no-build = true
+
+[feature.image-cuda.dependencies]
+python = "==3.12.15"
+
+[feature.image-cuda.target.win-64.pypi-dependencies]
+torch = { version = "==2.16.0+cu132", index = "https://download.pytorch.org/whl/cu132" }
+torchvision = { version = "==0.29.1+cu132", index = "https://download.pytorch.org/whl/cu132" }
+diffusers = "==0.43.0"
+transformers = "==5.27.1"
+accelerate = "==1.16.0"
+gguf = "==0.19.0"
+peft = "==0.22.0"
+sentencepiece = "==0.2.3"
+safetensors = "==0.8.0"
+pillow = "==13.0.0"
+numpy = "==2.4.6"
+protobuf = "==7.37.1"
+
+[feature.image-cuda.target.linux-64.pypi-dependencies]
+torch = { version = "==2.16.0+cu132", index = "https://download.pytorch.org/whl/cu132" }
+torchvision = { version = "==0.29.1+cu132", index = "https://download.pytorch.org/whl/cu132" }
+diffusers = "==0.43.0"
+transformers = "==5.27.1"
+accelerate = "==1.16.0"
+gguf = "==0.19.0"
+peft = "==0.22.0"
+sentencepiece = "==0.2.3"
+safetensors = "==0.8.0"
+pillow = "==13.0.0"
+numpy = "==2.4.6"
+protobuf = "==7.37.1"
+
 [feature.separation-cuda]
 platforms = ["win-64","linux-64"]
 
@@ -485,4 +528,5 @@ voice-cuda = { features = ["voice-cuda"] }
 hair = { features = ["hair"] }
 hair-cuda = { features = ["hair-cuda"] }
 separation-cuda = { features = ["separation-cuda"] }
+image-cuda = { features = ["image-cuda"] }
 

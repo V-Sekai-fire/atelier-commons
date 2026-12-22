@@ -11,7 +11,7 @@ function dataDir(){
   return dataHome()
 }
 // Missing switches preserve the behavior of existing installations.
-const switches=['geminiEnabled','geminiHair','geminiLips','tripoEnabled','tripoSingle','tripoMulti']
+const switches=['geminiEnabled','geminiHair','geminiLips','tripoEnabled','tripoSingle','tripoMulti','localImage']
 const valid=data=>data&&typeof data==='object'&&!Array.isArray(data)&&Object.entries(data).every(([id,key])=>
   switches.includes(id)?typeof key==='boolean':['gemini','tripo'].includes(id)&&(key===null||typeof key==='string'&&/^[!-~]{1,1024}$/.test(key)))
 

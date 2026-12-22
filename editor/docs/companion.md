@@ -35,7 +35,7 @@ If the requested release is missing, the same command downloads and installs it 
 | Voice | Local CPU inference using separately installed speech models and Python dependencies. |
 | Lip sync | Local CPU inference with the LAM-A2E model and a private NumPy and ONNX Runtime environment, both installed by Companion. |
 | 3D hair from a portrait | Optional SAFE-Hair setup on macOS 14+ or Windows 10+ x64. Internal noncommercial research only. Inference runs locally with Metal on supported Macs, CUDA on compatible NVIDIA PCs, or CPU. The Mac fitting pass uses the CPU. |
-| Nano Banana and Tripo | The companion manages credentials and jobs locally. Generation sends prompts and images to Google or Tripo using the user's account and may cost money. |
+| Nano Banana and Tripo | The companion manages credentials and jobs locally. Generation sends prompts and images to Google or Tripo using the user's account and may cost money. Where the local image model is installed, hair designs are made on this computer instead and nothing is sent to Google. |
 | MCP | The local MCP client launches the bundled stdio process using the copied configuration. The assistant may use an external LLM. Review the client's data policy before sharing editor state. |
 
 ### Optional Models and Solvers

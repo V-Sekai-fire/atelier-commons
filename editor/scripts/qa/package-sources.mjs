@@ -6,6 +6,7 @@ import {characterSourceUrl} from '../../services/character-download.mjs'
 import {managed} from '../../services/package-catalog.mjs'
 import {allowedRedirect} from '../../services/package-download.mjs'
 import {anatomyArchive} from '../../services/anatomy-source.mjs'
+import {localImageAssets} from '../../services/local-image-assets.mjs'
 import pins from '../../services/character-pins.json' with {type:'json'}
 import {version,pythonTargets} from '../../services/managed-python.mjs'
 
@@ -14,6 +15,7 @@ for(const item of Object.values(pins.inputs))
   sources.set(characterSourceUrl(item),item.compressed)
 for(const item of Object.values(managed))
   sources.set(item.url,item.url===anatomyArchive.url?anatomyArchive.bytes:item.bytes)
+for(const item of localImageAssets)sources.set(item.url,item.bytes)
 
 // Follows a redirect only where the downloader does, so a source passes here exactly when it can be downloaded.
 async function check(url,expected){
