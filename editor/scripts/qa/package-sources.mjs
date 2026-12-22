@@ -4,6 +4,7 @@
 import {readFile} from 'node:fs/promises'
 import {characterSourceUrl} from '../../services/character-download.mjs'
 import {managed} from '../../services/package-catalog.mjs'
+import {allowedRedirect} from '../../services/package-download.mjs'
 import {anatomyArchive} from '../../services/anatomy-source.mjs'
 import pins from '../../services/character-pins.json' with {type:'json'}
 import {version,pythonTargets} from '../../services/managed-python.mjs'
@@ -14,9 +15,18 @@ for(const item of Object.values(pins.inputs))
 for(const item of Object.values(managed))
   sources.set(item.url,item.url===anatomyArchive.url?anatomyArchive.bytes:item.bytes)
 
+// Follows a redirect only where the downloader does, so a source passes here exactly when it can be downloaded.
 async function check(url,expected){
-  const response=await fetch(url,{method:'HEAD',redirect:'error',headers:{'accept-encoding':'identity'},
-    signal:AbortSignal.timeout(15000)})
+  const origin=new URL(url)
+  let at=origin,response
+  for(let hop=0;;hop++){
+    response=await fetch(at,{method:'HEAD',redirect:'manual',headers:{'accept-encoding':'identity'},
+      signal:AbortSignal.timeout(15000)})
+    if(![301,302,303,307,308].includes(response.status)||!response.headers.has('location'))break
+    if(hop===6)throw Error('Too many publisher redirects')
+    at=new URL(response.headers.get('location'),at)
+    if(!allowedRedirect(origin,at))throw Error('Unexpected publisher redirect to '+at.host)
+  }
   if(response.status!==200)throw Error('HTTP '+response.status)
   const length=response.headers.get('content-length')
   if(expected!==null&&length!==null&&Number(length)!==expected)
