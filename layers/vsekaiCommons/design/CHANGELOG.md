@@ -83,6 +83,8 @@ relative-link references resolve within that document.
 
 ## ANIME-ATELIER.md
 
+- 2026-12-21 (revision 5): the editor and its companion move into `atelier-commons` as `editor/`, and
+  `atelier-editor` is archived, so the system is three parts in one repository (§3, §7).
 - 2026-12-20 (revision 4): the Godot OpenXR app is removed and its repository `atelier-xr` archived; the
   browser editor is the WebXR XR client, so the system is three parts across two repositories
   (`atelier-editor`, `atelier-commons`), and the repository names throughout are aligned to the real repos —

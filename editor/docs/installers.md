@@ -10,7 +10,7 @@ both, and the same flake exposes a NixOS module that runs them as services.
 ## Install with Nix
 
 ```sh
-nix profile add github:V-Sekai-fire/atelier-editor#atelier
+nix profile add 'github:V-Sekai-fire/atelier-commons?dir=editor#atelier'
 ```
 
 This puts `atelier-web`, `atelier-companion` and `atelier-mcp` on your PATH. Your projects

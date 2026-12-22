@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 # SPDX-License-Identifier: MIT
 # The same pair of hooks FoundationDB uses: black formats, flake8 judges.
+# orphan keeps the hooks of the repository root (older black, clang-format) off these files.
+orphan: true
 repos:
 -   repo: https://github.com/psf/black
     rev: 24.8.0

@@ -96,6 +96,9 @@
           ./guests
           ./layers
           ./packaging/fly
+          # The Anime Atelier editor and its companion: a web application with its own flake
+          # (./editor/flake.nix). Nothing here builds it and no FoundationDB build step reads it.
+          ./editor
         ])
       );
       # Apple's tree at 8.0.1, the release this fork is based on and the base of every source below.

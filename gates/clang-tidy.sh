@@ -73,6 +73,9 @@ while read FILE; do
     tools/* ) continue ;;
     engine/* ) continue ;;
 
+    # The Anime Atelier editor: not part of the FoundationDB build, so it has no compile database.
+    editor/* ) continue ;;
+
     # Vendored witness-cpp + its bundled doctest (header-only), kept as upstream snapshots.
     fdbserver/netphys/tools/third_party/* ) continue ;;
     # rebac_property.cpp is a doctest TU: DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN expands the test

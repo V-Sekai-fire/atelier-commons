@@ -64,9 +64,9 @@ contract between the browser editor and its companion (§5).
 
 ## 3. The three parts
 
-The system is three parts across two repositories (§7). The nixiefx editor — which is also the WebXR client —
-and its companion are the authoring side on the author's machine and share a repository; the FoundationDB
-server is the other.
+The system is three parts in one repository (§7). The nixiefx editor — which is also the WebXR client —
+and its companion are the authoring side on the author's machine and share the `editor/` directory; the
+FoundationDB server is the rest of the tree.
 
 ### 3.1 The nixiefx editor and WebXR client (part 1)
 
@@ -205,18 +205,20 @@ passes the gate, not when it compiles.
 
 ## 7. The repositories (private overlays, FOSS)
 
-Three parts, two repositories, because the nixiefx editor — the WebXR client too — and its companion are the
-one authoring side on the author's machine. Each repository is a *pinned-upstream overlay* — a nix flake that
-fetches a pinned upstream base and carries only additive deltas, the way `datasource-commons` already overlays
-Apple FoundationDB. The two private repositories:
+Three parts, one repository, `atelier-commons`. The nixiefx editor — the WebXR client too — and its companion
+are the one authoring side on the author's machine, and they are carried in `editor/` as a project of their
+own, with their own nix flake. The rest of the tree is a *pinned-upstream overlay* — a nix flake that fetches a
+pinned upstream base and carries only additive deltas, the way `datasource-commons` already overlays Apple
+FoundationDB. Where each part is:
 
-| Repository        | Parts it carries                                             | Pinned upstream it overlays                             |
+| Where             | Parts it carries                                             | Pinned upstream it overlays                             |
 | ----------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
-| `atelier-editor`  | parts 1 and 2 — the nixiefx editor (and its WebXR client) and its companion | the Humanoit / nixiefx editor and the Nixie widgets     |
-| `atelier-commons` | part 3 — the FoundationDB authority server (its logic on CPU or GPU) | a **private fork** of `datasource-commons` (which overlays Apple FDB 8.0) |
+| `editor/`         | parts 1 and 2 — the nixiefx editor (and its WebXR client) and its companion | the Humanoit / nixiefx editor and the Nixie widgets     |
+| the rest of the tree | part 3 — the FoundationDB authority server (its logic on CPU or GPU) | a **private fork** of `datasource-commons` (which overlays Apple FDB 8.0) |
 
-The retired Godot OpenXR app's repository, `atelier-xr`, is archived; WebXR in the editor supersedes it, so
-there is no third repository. `atelier-commons` is a private fork of the public `datasource-commons`; GitHub
+The editor's former repository, `atelier-editor`, is archived: `editor/` is its `main` at `eac1ac4`, and its
+earlier history stays there. The retired Godot OpenXR app's repository, `atelier-xr`, is archived too; WebXR in
+the editor supersedes it. `atelier-commons` is a private fork of the public `datasource-commons`; GitHub
 would name the fork after its upstream, so it is renamed to read as the game's repository, not another copy of
 the public fork.
 
