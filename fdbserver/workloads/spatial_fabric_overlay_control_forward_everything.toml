@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_overlay: forward_everything. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_overlay_control_forward_everything'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'overlay'
+    plant = 'forward_everything'
+    guestElf = 'map_guest.elf'

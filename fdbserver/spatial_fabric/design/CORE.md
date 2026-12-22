@@ -1,0 +1,235 @@
+# The spatial fabric core (v1)
+
+Host an open metaverse map from your own FoundationDB cluster, and browse one, with nothing borrowed from
+anyone else's servers.
+
+The map a stock browser expects is fixed by other people's software: its object classes, its actions, its
+answers, its events. This layer serves exactly that map. What's ours is where it lives and how it's decided:
+the cluster holds it, a guest program decides it, and rules held as rows say what's allowed. For byte layouts,
+see [PROTOCOL.md](PROTOCOL.md).
+
+This document gives the plan on one sheet, and then the contract.
+
+## The plan
+
+The plan fits on one sheet. Rewrite it when a step lands; don't add to it. It's current as of December 22, 2026.
+
+### Background
+
+The Open Metaverse Browser project (https://omb.wiki, stewarded by the Metaverse Standards Forum) describes a
+browser, Artemis, and a "metaverse server" you install to publish to it. The server is `MSF_Map_Svc`: a Node.js
+service that speaks Socket.IO and keeps the map in MySQL or SQL Server stored procedures. Its install guides
+lean on a cloud host, a vendor's company id, a vendor's content network for the scene module, and a public
+certificate authority.
+
+This layer is the same server and the start of the same browser on this fork, with those dependencies removed.
+It has three parts, all in this repository:
+
+- The host is two FoundationDB roles, `WebOrigin` and `Edge`. Both are name-only stubs today.
+- The map's logic is a RISC-V guest (`guest/map_guest.c`) and a rule set (`map_rules.h`), both data in the
+  cluster.
+- The browser starts as a headless client, `fabric_probe`, that loads a fabric, verifies it, and walks the map.
+  It doesn't exist yet. A rendering client comes later and isn't in this plan.
+
+### Current condition
+
+- The codecs exist and pass their gate: HTTP/1.1, WebSocket frames, Engine.IO, Socket.IO, datagram fragments,
+  the session, the stock number format, signed fabrics, and the fabric reader.
+- The guest covers five of about fifty stock actions: reading the root, opening a physical object under it,
+  reading that object, renaming it, and seeding the root.
+- The relational engine reports a search that was cut short, and compares numbers. The map's rights, type,
+  listing, and subtree rules are rows.
+- No role is wired. A listening socket has never been opened: under the simulator the carriers run over
+  an in-process pipe and the simulator's UDP.
+- No expected answer came from a running stock server. Every one was written by reading the stock source.
+
+### Goal
+
+A stock Artemis and a stock Scene Assembler open and edit a map served by this cluster, and `fabric_probe`
+does the same over both carriers, with no request leaving for a third party.
+
+### Analysis
+
+Three causes hold the gap open:
+
+- The stock map's logic is SQL in somebody else's database. Until it's a guest and rules here, there's nothing
+  for a role to serve.
+- A carrier that hasn't carried a request from a client to the guest and back proves nothing about the pieces
+  it's made of.
+- Nothing ties our reading of the stock source to a stock client. Only a stock client can.
+
+### Countermeasures and plan
+
+Take the steps in order. Each step stands on the one before it.
+
+| Step | What to do                                                       | Gate                                                                    | Planted control, which must fail                         | State       |
+| ---- | ---------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------- | ----------- |
+| 1    | Write the codecs                                                 | Each matches its standard's vectors and the stock engine's signed file  | A changed payload byte; a wrong mask; a dropped fragment | Done        |
+| 2    | Put the map's rules in rows and its first actions in a guest     | The engine and the guest give the answers written from the stock source | A dropped rule; a starved search that must say so        | Done        |
+| 3    | Carry a session over WebSocket to the guest, under the simulator | A client's script gets the written answers; one seed gives one `Unseed` | An unmasked frame; a hub that drops an event             | In progress |
+| 4    | Carry the same session over unreliable WebTransport datagrams    | The same script under loss; each open makes exactly one object          | No replay table; no recovery; no fragmenting             | In progress |
+| 5    | Lay the cluster over an upstream origin                          | The upper map answers what it holds and forwards the rest               | No upstream; upstream asked first; no relay              | In progress |
+| 6    | Finish the guest: celestial and terrestrial objects, close, move | Every stock action answers as written                                   | Each type rule removed in turn                           | Not started |
+| 7    | Make `WebOrigin` and `Edge` recruited roles                      | Both serve the script under faults and restarts                         | Either role's knob off                                   | Not started |
+| 8    | Write `fabric_probe` and serve static files from the cluster     | It loads a signed fabric from the cluster and walks its map             | A fabric signed under a root it wasn't told to trust     | Not started |
+| 9    | Point a stock browser at the cluster                             | A person opens and edits a scene; done by hand, once                    | None: this is a look, not a gate                         | Not started |
+
+### Follow-up
+
+A step is done when its gate passes and its control fails in the same run, not when it compiles. To run the
+gates and print the table, run `nix run .#gates -- spatial_fabric web_socket web_transport_unreliable reverse_proxy_overlay`. Step 9
+is the first contact with stock software, and until it happens every "matches the stock service" here means
+"matches our reading of its source".
+
+## Overview
+
+The design moves as little as it can. The map's shape is the stock one, unchanged. Three things are decided
+here, and each has one answer:
+
+- One store. Everything is rows in FoundationDB, read and written in ordinary transactions. There's no second
+  store, and no in-memory stand-in for a test: a gate runs on the simulator's cluster, a role on a real one, and
+  the code between them is the same.
+- One place for logic. An action is run by the guest, on the GuestRV interpreter (`fdbserver/netphys/FlowRV.h`),
+  one fresh machine for each action. The host carries bytes and commits. It doesn't know what an action means.
+- One place for policy. Who may write, and which type may sit under which, are rules the guest asks through the
+  relational engine (`fdbserver/netphys/RelEngine.h`). They're rows, so they can be read, checked, and replaced
+  without a new binary.
+
+Everything runs as Flow coroutines on the one event loop. There are no threads.
+
+## The map
+
+The map is a tree of objects in four classes. The numbers are the stock ones.
+
+| Class | Name        | Examples                         | Sits under                                      |
+| ----- | ----------- | -------------------------------- | ----------------------------------------------- |
+| 70    | Root        | A world                          | Nothing                                         |
+| 71    | Celestial   | A star system, a planet, a moon  | A root, or a celestial                          |
+| 72    | Terrestrial | A continent, a city, a parcel    | A root, a celestial surface, or a terrestrial   |
+| 73    | Physical    | A building, a chair              | A root, a terrestrial parcel, or a physical     |
+
+An object has an index within its class, counting up from 1 and never reused. It has a name, a type, an owner,
+a resource, a transform, and a bound. A celestial also has an orbit and properties; a terrestrial has
+properties. Every object counts its own events in `twEventIz`.
+
+## The rules
+
+The stock database decides these in stored procedures. Here they're rows.
+
+- Rights: a persona may write when the rules say so. Today that's one fact a persona, the stock `Admin` table.
+- Type order: a celestial under a celestial, or a terrestrial under a terrestrial, can't have a type below its
+  parent's. If the types are equal, its subtype must be greater.
+- Bridges: a terrestrial sits on a celestial only if that celestial is a Surface (type 17). A physical sits on
+  a terrestrial only if that terrestrial is a Parcel (type 11).
+- Listing: reading an object returns its children of one class. A surface lists terrestrials, a parcel lists
+  physicals, and any other object lists its own class. A root lists all three.
+- Subtree: everything under an object, for a close that deletes it all.
+
+Each type rule carries the stock error message as a constant, so several broken rules come back as several
+answers.
+
+> Important: No answer from a search that was cut short isn't a "no". The engine reports whether a search
+> ran to its end. When it didn't—out of fuel, past the depth bound, a scan at its limit, a rule that doesn't
+> decode, a comparison with nothing to compare—the guest fails the action. A subtree deeper than about thirty
+> levels is past the depth bound, so its close is refused, not half done.
+
+A fabric file isn't held to these rules. Only the map is. A stock deployment's own scene puts comets of type
+14 under comet systems of type 135, which the type order refuses.
+
+## The guest
+
+The guest is a freestanding `rv64imac` program. It runs once for each action and is then thrown away.
+
+- It gets the action as a flat request, so it needs no JSON parser, and writes the answer as text.
+- It reads and writes rows through host calls, and sees its own writes.
+- It asks the rules through a host call. An incomplete search fails the action.
+- It computes no floating point. A number is carried as its 64 bits, and the host writes its text.
+- It ends by saying whether its writes may be kept. Only a clean success keeps them. An action that answers
+  with errors has written nothing.
+
+The host runs the guest under limits: instructions, calls, memory, and the size of a key, a value, and the
+answer. On a fault, an exhausted limit, or a bad call, the action fails and nothing is written. On a commit
+conflict the whole action runs again on a new machine. A guest is never resumed across a retry.
+
+For the calls, see [The guest ABI](PROTOCOL.md#the-guest-abi).
+
+## Events
+
+Every action that changes the map appends its events in the same transaction that makes the change. An event
+is the text a client receives as `refresh`. Events have one order: a counter that every writer reads and
+raises, so writers go one after another, as the stock table's auto-increment makes them.
+
+Every connected session gets every event, in order. There are no per-object channels: the stock service has
+the rooms and sends nothing to them.
+
+## The carriers
+
+The map speaks Socket.IO and nothing else. A carrier's whole job is to deliver one Engine.IO packet at a time.
+
+| Carrier                | Role        | Delivery             | Who uses it                                    |
+| ---------------------- | ----------- | -------------------- | ---------------------------------------------- |
+| WebSocket              | `WebOrigin` | Reliable, ordered    | Stock Artemis, Scene Assembler, `fabric_probe` |
+| WebTransport datagrams | `Edge`      | Unreliable, no order | `fabric_probe`, our own clients                |
+
+The second carrier is treated exactly like the first. It carries the same packets, and it's allowed to lose
+them. What that costs, and who pays, is in [PROTOCOL.md](PROTOCOL.md#webtransport-datagrams).
+
+## The overlay
+
+A map can be laid over another map service, its upstream origin. It then answers what it holds and forwards
+everything else, writes included, and passes the answer back unchanged.
+
+- A file the map holds is served from the cluster. Any other is fetched from the upstream.
+- Every action names the object it acts on. If that object's row is in the cluster, the guest runs the action.
+  If it isn't, the action goes to the upstream. So an open under an upstream parent is the upstream's write.
+- The map's own indexes start at 2^40, above anything the upstream has given out, so the two never clash.
+- Each client has its own session at the upstream. What the upstream pushes for a client is relayed to it,
+  beside the map's own events.
+- If the upstream can't be reached, a forwarded action fails and a forwarded file is a bad gateway. What the
+  map holds keeps working.
+
+This is off unless an upstream is set. With one set, requests leave the cluster for that server and for no
+other.
+
+## Trust
+
+- A published fabric is signed: an RFC 7515 signature over its JSON, with the publisher's certificate chain.
+  A client checks the chain against the roots it was told to trust, and no others. The stock engine also trusts
+  the operating system's list; this layer doesn't, because that's somebody else's list.
+- A module a fabric names is pinned by its SHA-256. A client refuses a module that doesn't match.
+- The WebTransport server's certificate is pinned by its hash, not issued by a public authority.
+- Logging in is the stock placeholder: a shared key makes a session persona 1. It isn't authentication, and
+  the stock documentation says so too.
+
+## The gate
+
+A gate that passes is a claim. A control that fails in the same run is what makes the claim worth something.
+
+| Gate                       | What it judges                                                                     |
+| -------------------------- | ---------------------------------------------------------------------------------- |
+| `spatial_fabric`           | The codecs, the rules, and the guest, against fixed bytes and a stock scene         |
+| `web_socket`               | A client's session over WebSocket to the guest, on the simulator's cluster          |
+| `web_transport_unreliable` | The same session over real QUIC datagrams with loss, duplication, and reordering    |
+| `reverse_proxy_overlay`    | One map laid over another: two real hubs in one simulated cluster                   |
+
+A simulator gate runs each seed twice and requires a bit-identical `Unseed`.
+
+## Rules
+
+- Serve the stock map as it is. Don't add a field to an answer or an event.
+- Keep a stock quirk when a stock client could depend on it. Say which ones in
+  [PROTOCOL.md](PROTOCOL.md#differences-from-the-stock-service).
+- Fetch nothing from a third party at run time. There's one exception, and the operator makes it: the upstream
+  origin of an overlay. A pinned download for a test is also allowed; it's named in `flake.nix` by its hash.
+- Write a number in a key as fixed-width decimal text, so that key order is numeric order.
+- Write an object's facts in the same transaction as its row.
+
+## Design notes
+
+- The expected answers come from reading the stock stored procedures (`MetaversalCorp/MSF_Map_Db`, Apache-2.0),
+  not from running them. No MySQL is used anywhere, not even for reference.
+- A real stock fabric and the module it pins are fetched at fixed hashes as test input
+  (`https://cdn.rp1.com/fabric/artemis.msf.json`). They carry no license notice, so they aren't copied into
+  this repository. They settled that a module pin is lowercase hexadecimal.
+- Events use a counter, not a versionstamp. A counter orders every writer after the last, which is what the
+  stock table does, and it needs nothing a plain transaction doesn't have.

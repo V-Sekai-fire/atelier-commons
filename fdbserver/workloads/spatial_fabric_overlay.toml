@@ -1,0 +1,7 @@
+# spatial_fabric_overlay -- one map laid over another as its upstream origin: two real hubs in this one cluster, the upper answering what it holds and forwarding everything else to the lower.
+[[test]]
+testTitle = 'spatial_fabric_overlay'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'overlay'
+    guestElf = 'map_guest.elf'

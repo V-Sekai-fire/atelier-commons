@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_web_socket: the hub drops one event. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_web_socket_control_drop_second_event'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'web_socket'
+    plant = 'drop_second_event'
+    guestElf = 'map_guest.elf'

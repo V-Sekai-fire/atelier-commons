@@ -1,0 +1,771 @@
+/*
+ * spatial_fabric_codec_test.cpp
+ *
+ * This source file is part of the FoundationDB open source project
+ *
+ * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// spatial_fabric_codec_test -- the spatial fabric codecs against bytes fixed outside them.
+//
+// Each codec under fdbserver/spatial_fabric is checked against vectors from the standard that defines it
+// (RFC 4648, RFC 6455), against files the stock engine's own tools wrote (corpus/, see its README), and
+// against results worked by hand. No FoundationDB, no socket, no clock: the one time-dependent check, the
+// certificate chain, is judged at times passed in.
+//
+// A check that cannot fail proves nothing, so each group carries planted controls: an input with one
+// defect put in, which the codec must refuse. A control is counted apart and the run fails if any control
+// passes.
+//
+//   spatial_fabric_codec_test <corpus directory>
+#include "fdbserver/spatial_fabric/byte_text.h"
+#include "fdbserver/spatial_fabric/datagram_fragment.h"
+#include "fdbserver/spatial_fabric/engine_io.h"
+#include "fdbserver/spatial_fabric/fabric_document.h"
+#include "fdbserver/spatial_fabric/http_request.h"
+#include "fdbserver/spatial_fabric/object_json.h"
+#include "fdbserver/spatial_fabric/session.h"
+#include "fdbserver/spatial_fabric/signed_fabric.h"
+#include "fdbserver/spatial_fabric/socket_io.h"
+#include "fdbserver/spatial_fabric/web_socket_frame.h"
+
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/rsa.h>
+#include <openssl/x509.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace spatial_fabric;
+
+size_t checks_run = 0;
+size_t checks_failed = 0;
+size_t controls_run = 0;
+size_t controls_failed = 0;
+
+void check(const char* name, bool held) {
+	checks_run++;
+	if (!held) {
+		checks_failed++;
+		std::printf("FAIL    %s\n", name);
+	}
+}
+
+// `refused` is true when the codec turned the defective input away.
+void control(const char* name, bool refused) {
+	controls_run++;
+	if (!refused) {
+		controls_failed++;
+		std::printf("CONTROL PASSED (it must not): %s\n", name);
+	}
+}
+
+void check_text(const char* name, const std::string& got, const std::string& expected) {
+	checks_run++;
+	if (got != expected) {
+		checks_failed++;
+		std::printf("FAIL    %s\n        got      %s\n        expected %s\n", name, got.c_str(), expected.c_str());
+	}
+}
+
+bool read_file(const std::string& path, std::string& out) {
+	std::ifstream file(path, std::ios::binary);
+	if (!file.is_open()) {
+		return false;
+	}
+	std::ostringstream buffer;
+	buffer << file.rdbuf();
+	out = buffer.str();
+	return true;
+}
+
+std::string bytes_of(std::initializer_list<int> values) {
+	std::string out;
+	for (int value : values) {
+		out += static_cast<char>(value);
+	}
+	return out;
+}
+
+void test_byte_text() {
+	// RFC 4648 section 10.
+	check_text("base64 f", encode_base64("f", false, true), "Zg==");
+	check_text("base64 fo", encode_base64("fo", false, true), "Zm8=");
+	check_text("base64 foobar", encode_base64("foobar", false, true), "Zm9vYmFy");
+	check_text("base64url unpadded", encode_base64(bytes_of({ 0xFB, 0xFF }), true, false), "-_8");
+	std::string decoded;
+	check("base64 decodes padded", decode_base64("Zm9vYg==", false, decoded) && decoded == "foob");
+	check("base64url decodes unpadded", decode_base64("-_8", true, decoded) && decoded == bytes_of({ 0xFB, 0xFF }));
+	check_text("hex", encode_hex(bytes_of({ 0x00, 0xAB, 0xFF })), "00abff");
+	std::string quoted;
+	append_json_string(quoted, std::string("a\"b\\c\n") + '\x01');
+	check_text("json string", quoted, "\"a\\\"b\\\\c\\n\\u0001\"");
+
+	control("base64 with a character of the other alphabet", !decode_base64("-_8", false, decoded));
+	control("base64 with wrong padding", !decode_base64("Zg=", false, decoded));
+	control("base64 with a stray length", !decode_base64("Zm9vY", false, decoded));
+	// "Zh==" spells the same byte as "Zg==" with a low bit set that no encoder writes.
+	control("base64 with unused bits set", !decode_base64("Zh==", false, decoded));
+}
+
+void test_http_request() {
+	HttpParseResult get = parse_http_request("GET /fabric/73/1/?x=1 HTTP/1.1\r\nHost: map.example.org\r\n\r\nNEXT");
+	check("a GET with no length is whole", get.status == ParseStatus::complete);
+	check_text("path", get.request.path, "/fabric/73/1/");
+	check_text("query", get.request.query, "x=1");
+	check("the next request's bytes are left",
+	      get.consumed == std::string("GET /fabric/73/1/?x=1 HTTP/1.1\r\nHost: map.example.org\r\n\r\n").size());
+	const std::string* host = find_header(get.request, "host");
+	check("header names are lowercase", host != nullptr && *host == "map.example.org");
+
+	std::string post = "POST /login HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 7\r\n\r\n{\"a\":1}";
+	HttpParseResult posted = parse_http_request(post);
+	check("a POST carries its body", posted.status == ParseStatus::complete && posted.request.body == "{\"a\":1}");
+	check("a short body waits", parse_http_request(post.substr(0, post.size() - 1)).status == ParseStatus::incomplete);
+	check("a short head waits", parse_http_request("GET / HTTP/1.1\r\nHost: a\r\n").status == ParseStatus::incomplete);
+	check("connection tokens",
+	      header_has_token("keep-alive, Upgrade", "upgrade") && !header_has_token("upgraded", "upgrade"));
+	check_text("response",
+	           format_http_response(200, "OK", { HttpHeader{ "Content-Type", "application/json" } }, "{}"),
+	           "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}");
+
+	control("white space before a header's colon",
+	        parse_http_request("GET / HTTP/1.1\r\nContent-Length : 3\r\n\r\nabc").status == ParseStatus::invalid);
+	control("two lengths that disagree",
+	        parse_http_request("POST / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab").status ==
+	            ParseStatus::invalid);
+	control("a chunked body",
+	        parse_http_request("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n").error_status == 501);
+	control("a head with no end", parse_http_request(std::string(20000, 'a')).error_status == 431);
+	control("a length that is not a number",
+	        parse_http_request("POST / HTTP/1.1\r\nContent-Length: 0x10\r\n\r\n").status == ParseStatus::invalid);
+	control("a body over the limit",
+	        parse_http_request("POST / HTTP/1.1\r\nContent-Length: 2000000\r\n\r\n").error_status == 413);
+}
+
+void test_web_socket_frame() {
+	// RFC 6455 section 1.3 and section 5.7.
+	check_text("accept key", web_socket_accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+	std::string masked_hello = bytes_of({ 0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58 });
+	WebSocketDecodeResult from_client = decode_web_socket_frames(masked_hello, true, 1000000);
+	check("the RFC's masked Hello",
+	      !from_client.invalid && from_client.frames.size() == 1 && from_client.frames[0].payload == "Hello" &&
+	          from_client.frames[0].opcode == WEB_SOCKET_TEXT && from_client.consumed == masked_hello.size());
+	std::string plain_hello = bytes_of({ 0x81, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f });
+	check_text("the RFC's unmasked Hello", encode_web_socket_frame(WEB_SOCKET_TEXT, "Hello", nullptr), plain_hello);
+	const uint8_t mask[4] = { 0x37, 0xfa, 0x21, 0x3d };
+	check_text(
+	    "the RFC's masked Hello, written", encode_web_socket_frame(WEB_SOCKET_TEXT, "Hello", mask), masked_hello);
+
+	for (size_t length : { size_t(125), size_t(126), size_t(65535), size_t(65536) }) {
+		std::string payload(length, 'x');
+		std::string frame = encode_web_socket_frame(WEB_SOCKET_BINARY, payload, mask);
+		WebSocketDecodeResult round = decode_web_socket_frames(frame, true, 1000000);
+		check("a length at each width boundary", round.frames.size() == 1 && round.frames[0].payload == payload);
+		check("a frame short one byte waits",
+		      decode_web_socket_frames(frame.substr(0, frame.size() - 1), true, 1000000).frames.empty());
+	}
+
+	// A message in two fragments with a ping between them, as section 5.4 allows.
+	std::string fragments =
+	    bytes_of({ 0x01, 0x03, 'H', 'e', 'l' }) + bytes_of({ 0x89, 0x00 }) + bytes_of({ 0x80, 0x02, 'l', 'o' });
+	WebSocketDecodeResult parts = decode_web_socket_frames(fragments, false, 1000000);
+	WebSocketMessageJoiner joiner(1000000);
+	std::vector<WebSocketFrame> messages;
+	bool joined = parts.frames.size() == 3;
+	for (const WebSocketFrame& frame : parts.frames) {
+		WebSocketFrame message;
+		bool whole = false;
+		joined = joiner.add(frame, message, whole) && joined;
+		if (whole) {
+			messages.push_back(message);
+		}
+	}
+	check("fragments join around a control frame",
+	      joined && messages.size() == 2 && messages[0].opcode == WEB_SOCKET_PING && messages[1].payload == "Hello");
+
+	// The plan's control: with one mask byte wrong the frame still parses, and must not read as Hello.
+	std::string wrong_mask = masked_hello;
+	wrong_mask[2] = static_cast<char>(0x36);
+	WebSocketDecodeResult garbled = decode_web_socket_frames(wrong_mask, true, 1000000);
+	control("a frame under the wrong mask", garbled.frames.size() == 1 && garbled.frames[0].payload != "Hello");
+	control("an unmasked frame from a client", decode_web_socket_frames(plain_hello, true, 1000000).invalid);
+	control("a masked frame from a server", decode_web_socket_frames(masked_hello, false, 1000000).invalid);
+	control("a frame over the limit", decode_web_socket_frames(masked_hello, true, 4).invalid);
+	control("a reserved bit", decode_web_socket_frames(bytes_of({ 0xC1, 0x80, 0, 0, 0, 0 }), true, 100).invalid);
+	control("a fragmented ping", decode_web_socket_frames(bytes_of({ 0x09, 0x80, 0, 0, 0, 0 }), true, 100).invalid);
+	WebSocketMessageJoiner strict(1000000);
+	WebSocketFrame stray;
+	stray.opcode = WEB_SOCKET_CONTINUATION;
+	WebSocketFrame ignored;
+	bool whole = false;
+	control("a continuation of nothing", !strict.add(stray, ignored, whole));
+}
+
+void test_engine_and_socket_io() {
+	check_text(
+	    "open packet",
+	    encode_engine_io_open("abc", 25000, 20000, 1000000),
+	    "0{\"sid\":\"abc\",\"upgrades\":[],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}");
+	EngineIoPacket engine_packet;
+	check("message packet",
+	      parse_engine_io_packet("42[\"a\"]", engine_packet) && engine_packet.type == EngineIoType::message &&
+	          engine_packet.data == "2[\"a\"]");
+
+	SocketIoPacket packet;
+	check("an event with an acknowledgement id",
+	      parse_socket_io_packet("217[\"RMRoot:update\",{\"twRMRootIx\":1}]", packet) &&
+	          packet.type == SocketIoType::event && packet.has_identifier && packet.identifier == 17 &&
+	          packet.name_space == "/");
+	SocketIoEvent event;
+	check("its name and argument",
+	      parse_socket_io_event(packet.data, event) && event.name == "RMRoot:update" && event.has_argument &&
+	          event.argument == "{\"twRMRootIx\":1}");
+	check("an event with no id", parse_socket_io_packet("2[\"logout\"]", packet) && !packet.has_identifier);
+	check("an event with no argument",
+	      parse_socket_io_event(packet.data, event) && event.name == "logout" && !event.has_argument);
+	check("a namespace",
+	      parse_socket_io_packet("0/admin,{\"a\":1}", packet) && packet.name_space == "/admin" &&
+	          packet.data == "{\"a\":1}");
+	check("a namespace with nothing after it",
+	      parse_socket_io_packet("0/admin", packet) && packet.name_space == "/admin");
+
+	SocketIoPacket answer;
+	answer.type = SocketIoType::acknowledgement;
+	answer.has_identifier = true;
+	answer.identifier = 17;
+	answer.data = encode_socket_io_acknowledgement_data("{\"nResult\":0}");
+	check_text("an acknowledgement", encode_socket_io_packet(answer), "317[{\"nResult\":0}]");
+	check_text("a pushed event",
+	           encode_socket_io_event_data("refresh", "{\"sType\":\"NAME\"}"),
+	           "[\"refresh\",{\"sType\":\"NAME\"}]");
+
+	std::string object;
+	check("an object stays an object", normalize_action_data("{\"a\":1}", object) && object == "{\"a\":1}");
+	check("a string holding an object is opened",
+	      normalize_action_data("\"{\\\"a\\\":1}\"", object) && object == "{\"a\":1}");
+
+	control("an engine packet of no known type", !parse_engine_io_packet("9x", engine_packet));
+	control("a binary socket packet", !parse_socket_io_packet("51-[\"a\"]", packet));
+	control("an event that is not an array", !parse_socket_io_event("{\"a\":1}", event));
+	control("an event whose name is a number", !parse_socket_io_event("[1,2]", event));
+	control("action data that is a number", !normalize_action_data("5", object));
+	control("action data that is a string of a list", !normalize_action_data("\"[1]\"", object));
+}
+
+void test_datagram_fragment() {
+	std::string message;
+	for (size_t index = 0; index < 3000; index++) {
+		message += static_cast<char>('a' + index % 23);
+	}
+	std::vector<std::string> datagrams = split_into_datagrams(7, message, 1200);
+	bool within = datagrams.size() == 3;
+	for (const std::string& datagram : datagrams) {
+		within = within && datagram.size() <= 1200;
+	}
+	check("3000 bytes make three datagrams of at most 1200", within);
+
+	DatagramReassembler in_order(1000000, 16, 5.0);
+	std::string out;
+	check("in order",
+	      !in_order.add(datagrams[0], 0, out) && !in_order.add(datagrams[1], 0, out) &&
+	          in_order.add(datagrams[2], 0, out) && out == message);
+
+	DatagramReassembler reversed(1000000, 16, 5.0);
+	check("in reverse",
+	      !reversed.add(datagrams[2], 0, out) && !reversed.add(datagrams[1], 0, out) &&
+	          reversed.add(datagrams[0], 0, out) && out == message);
+	check("a late duplicate delivers nothing", !reversed.add(datagrams[1], 0, out) && reversed.pending_count() == 0);
+
+	DatagramReassembler single(1000000, 16, 5.0);
+	std::vector<std::string> one = split_into_datagrams(9, "42[\"a\"]", 1200);
+	check("a short message is one datagram", one.size() == 1 && single.add(one[0], 0, out) && out == "42[\"a\"]");
+	check("the same datagram again delivers nothing", !single.add(one[0], 0, out));
+	std::vector<std::string> empty = split_into_datagrams(10, "", 1200);
+	check("an empty message is one datagram", empty.size() == 1 && single.add(empty[0], 0, out) && out.empty());
+
+	DatagramReassembler interleaved(1000000, 16, 5.0);
+	std::vector<std::string> other = split_into_datagrams(8, std::string(2000, 'z'), 1200);
+	bool first_whole = false;
+	bool second_whole = false;
+	interleaved.add(datagrams[0], 0, out);
+	interleaved.add(other[0], 0, out);
+	interleaved.add(datagrams[1], 0, out);
+	second_whole = interleaved.add(other[1], 0, out) && out == std::string(2000, 'z');
+	first_whole = interleaved.add(datagrams[2], 0, out) && out == message;
+	check("two messages interleaved", first_whole && second_whole);
+
+	// The plan's control: a reassembly with one fragment dropped must deliver nothing, then let go.
+	DatagramReassembler lossy(1000000, 16, 5.0);
+	bool delivered = lossy.add(datagrams[0], 0, out) || lossy.add(datagrams[2], 0, out);
+	control("a message with a fragment dropped", !delivered && lossy.pending_count() == 1);
+	lossy.add(one[0], 6.0, out);
+	control("it is forgotten after its time", lossy.pending_count() == 0);
+	control("and its late fragment alone delivers nothing", !lossy.add(datagrams[1], 6.0, out));
+
+	DatagramReassembler small(100, 16, 5.0);
+	control("a message over the limit",
+	        !small.add(datagrams[0], 0, out) && !small.add(datagrams[1], 0, out) && !small.add(datagrams[2], 0, out));
+	DatagramReassembler narrow(1000000, 1, 5.0);
+	narrow.add(datagrams[0], 0, out);
+	control("more partial messages than allowed", !narrow.add(other[0], 0, out) && narrow.pending_count() == 1);
+	std::string lying = datagrams[1];
+	lying[5] = 9; // a different count than its siblings claim
+	DatagramReassembler mixed(1000000, 16, 5.0);
+	mixed.add(datagrams[0], 0, out);
+	control("a fragment that disagrees on the count", !mixed.add(lying, 0, out) && !mixed.add(datagrams[2], 0, out));
+	control("a datagram shorter than its header", !mixed.add("abc", 0, out));
+	control("an index past the count", !mixed.add(bytes_of({ 0, 1, 0, 5, 0, 2, 'x' }), 0, out));
+	control("no room for payload", split_into_datagrams(1, "abc", 6).empty());
+}
+
+size_t count_kind(const std::vector<SessionOutput>& outputs, SessionOutputKind kind) {
+	size_t count = 0;
+	for (const SessionOutput& output : outputs) {
+		if (output.kind == kind) {
+			count++;
+		}
+	}
+	return count;
+}
+
+void test_session() {
+	SessionOptions options;
+	Session session("engine-1", "socket-1", options);
+	std::vector<SessionOutput> outputs = session.open(100.0);
+	check("the first packet is the open packet",
+	      outputs.size() == 1 && outputs[0].packet == encode_engine_io_open("engine-1", 25000, 20000, 1000000));
+	check("nothing is pushed before the client connects", session.push("refresh", "{}").empty());
+	check("an event before connect is not run", session.on_packet("420[\"login\",{}]", 100.0).empty());
+
+	outputs = session.on_packet("40", 100.0);
+	check("connect is answered with the socket id",
+	      outputs.size() == 1 && outputs[0].packet == "40{\"sid\":\"socket-1\"}" && session.connected());
+
+	outputs = session.on_packet("420[\"RMRoot:rmpobject_open\",{\"twRMRootIx\":1}]", 101.0);
+	check("an event is dispatched once",
+	      outputs.size() == 1 && outputs[0].kind == SessionOutputKind::dispatch &&
+	          outputs[0].action == "RMRoot:rmpobject_open" && outputs[0].argument == "{\"twRMRootIx\":1}" &&
+	          outputs[0].wants_acknowledgement && outputs[0].acknowledgement_identifier == 0);
+	check("a repeat while it runs is ignored",
+	      session.on_packet("420[\"RMRoot:rmpobject_open\",{\"twRMRootIx\":1}]", 101.0).empty());
+	outputs = session.complete(0, "{\"nResult\":0,\"aResultSet\":[[{\"twRMPObjectIx\":5}]]}");
+	std::string answer = "430[{\"nResult\":0,\"aResultSet\":[[{\"twRMPObjectIx\":5}]]}]";
+	check("its answer", outputs.size() == 1 && outputs[0].packet == answer);
+	outputs = session.on_packet("420[\"RMRoot:rmpobject_open\",{\"twRMRootIx\":1}]", 102.0);
+	check("a repeat after the answer gets the same answer and runs nothing",
+	      outputs.size() == 1 && outputs[0].kind == SessionOutputKind::send && outputs[0].packet == answer);
+	check("an answer is given once", session.complete(0, "{}").empty());
+
+	// The replay is keyed by the id, not by what the event says: the same words under a new id are a new
+	// request. Without this the check above could pass by refusing everything.
+	outputs = session.on_packet("421[\"RMRoot:rmpobject_open\",{\"twRMRootIx\":1}]", 102.0);
+	control("the same event under a new id runs again", count_kind(outputs, SessionOutputKind::dispatch) == 1);
+
+	outputs = session.on_packet("42[\"logout\"]", 102.0);
+	check("an event that asks for no answer",
+	      outputs.size() == 1 && outputs[0].kind == SessionOutputKind::dispatch && !outputs[0].wants_acknowledgement);
+	outputs = session.push("refresh", "{\"sType\":\"NAME\"}");
+	check("a pushed event", outputs.size() == 1 && outputs[0].packet == "42[\"refresh\",{\"sType\":\"NAME\"}]");
+	outputs = session.on_packet("2probe", 102.0);
+	check("a ping from the client is answered", outputs.size() == 1 && outputs[0].packet == "3probe");
+
+	check("no ping before the interval", session.on_tick(120.0).empty());
+	outputs = session.on_tick(125.0);
+	check("a ping at the interval", outputs.size() == 1 && outputs[0].packet == "2");
+	check("a pong keeps the session",
+	      session.on_packet("3", 126.0).empty() && session.on_tick(146.0).empty() && !session.closed());
+	outputs = session.on_tick(150.0);
+	check("the next ping", outputs.size() == 1 && outputs[0].packet == "2");
+	outputs = session.on_tick(170.0);
+	check("no pong in time closes the session",
+	      outputs.size() == 1 && outputs[0].kind == SessionOutputKind::close && session.closed());
+	check("a closed session answers nothing",
+	      session.on_packet("40", 171.0).empty() && session.push("refresh", "{}").empty());
+
+	SessionOptions lossy_options;
+	lossy_options.open_with_every_connect = true;
+	Session lossy("engine-2", "socket-2", lossy_options);
+	lossy.open(0);
+	outputs = lossy.on_packet("40", 0);
+	bool twice = outputs.size() == 2 && outputs[0].packet[0] == '0' && outputs[1].packet == "40{\"sid\":\"socket-2\"}";
+	outputs = lossy.on_packet("40", 1);
+	check("on a lossy carrier every connect brings the open packet again",
+	      twice && outputs.size() == 2 && outputs[1].packet == "40{\"sid\":\"socket-2\"}");
+
+	Session other("engine-3", "socket-3", options);
+	other.open(0);
+	outputs = other.on_packet("40/admin,", 0);
+	check("another namespace is refused, not served",
+	      outputs.size() == 1 && outputs[0].packet == "44/admin,{\"message\":\"Invalid namespace\"}" &&
+	          !other.connected());
+	control("a packet of no known type closes the session",
+	        count_kind(other.on_packet("x", 0), SessionOutputKind::close) == 1);
+
+	SessionOptions tiny;
+	tiny.replay_capacity = 2;
+	Session forgetful("engine-4", "socket-4", tiny);
+	forgetful.open(0);
+	forgetful.on_packet("40", 0);
+	for (int identifier = 0; identifier < 3; identifier++) {
+		forgetful.on_packet("42" + std::to_string(identifier) + "[\"a\"]", 0);
+		forgetful.complete(static_cast<uint64_t>(identifier), "{}");
+	}
+	check("the newest answers are kept", forgetful.on_packet("422[\"a\"]", 0)[0].kind == SessionOutputKind::send);
+	// The table is bounded and says so: past its capacity a repeat is a new request.
+	control("an answer older than the table holds is gone",
+	        forgetful.on_packet("420[\"a\"]", 0)[0].kind == SessionOutputKind::dispatch);
+}
+
+void test_object_json() {
+	// Worked by hand from Format_Double.sql: these scale by a power of ten that is exact in binary.
+	check_text("0", format_double(0.0), "0");
+	check_text("-0", format_double(-0.0), "0");
+	check_text("1", format_double(1.0), "1");
+	check_text("-1", format_double(-1.0), "-1");
+	check_text("5", format_double(5.0), "5");
+	check_text("10", format_double(10.0), "1e+1");
+	check_text("-300", format_double(-300.0), "-3e+2");
+	check_text("0.5", format_double(0.5), "5e-1");
+	check_text("0.25", format_double(0.25), "2.5000000000000000e-1");
+	check_text("-0.125", format_double(-0.125), "-1.2500000000000000e-1");
+	check_text("0.0625", format_double(0.0625), "6.2500000000000000e-2");
+	check_text("2.5", format_double(2.5), "2.5000000000000000");
+	check_text("float 0.25", format_float(0.25f), "2.50000000e-1");
+	check_text("float 7", format_float(7.0f), "7");
+	const double list[3] = { 0, 0.5, 10 };
+	check_text("a list", format_double_list(list, 3), "[0,5e-1,1e+1]");
+
+	// Not exact in binary, so not derivable by hand: every text must at least read back as its number.
+	bool reads_back = true;
+	for (double value :
+	     { 134.65382385253906, 0.428, -6371000.0, 1e-7, 123456789.125, 9.999999999999999, 3.0e300, 4.9e-300 }) {
+		std::string text = format_double(value);
+		double parsed = std::strtod(text.c_str(), nullptr);
+		double error = std::fabs(parsed - value);
+		reads_back = reads_back && error <= std::fabs(value) * 1e-15;
+	}
+	check("a text reads back as its number", reads_back);
+	// Not derived by hand: it pins what this arithmetic gives today, so a change to it is seen.
+	check_text("134.65382385253906", format_double(134.65382385253906), "1.3465382385253906e+2");
+	// A shortest-round-trip printer, the obvious thing to write instead, gives 134.65382385253906.
+	control("the stock form is not the shortest form", format_double(134.65382385253906) != "134.65382385253906");
+}
+
+struct TestIdentity {
+	std::string private_key_pem;
+	std::string certificate_pem;
+};
+
+std::string pem_of_key(EVP_PKEY* key) {
+	std::unique_ptr<BIO, OpenSslFree> out(BIO_new(BIO_s_mem()));
+	PEM_write_bio_PrivateKey(out.get(), key, nullptr, nullptr, 0, nullptr, nullptr);
+	return read_bio(out.get());
+}
+
+// A self-signed certificate for a key made here, so the signing checks need no key from anyone else.
+TestIdentity make_identity(EVP_PKEY* key, const char* organization) {
+	TestIdentity identity;
+	std::unique_ptr<X509, OpenSslFree> certificate(X509_new());
+	X509_set_version(certificate.get(), 2);
+	ASN1_INTEGER_set(X509_get_serialNumber(certificate.get()), 1);
+	ASN1_TIME_set(X509_getm_notBefore(certificate.get()), 1700000000);
+	ASN1_TIME_set(X509_getm_notAfter(certificate.get()), 1900000000);
+	X509_set_pubkey(certificate.get(), key);
+	X509_NAME* name = X509_get_subject_name(certificate.get());
+	X509_NAME_add_entry_by_txt(
+	    name, "O", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(organization), -1, -1, 0);
+	X509_NAME_add_entry_by_txt(
+	    name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("codec test"), -1, -1, 0);
+	X509_set_issuer_name(certificate.get(), name);
+	X509_sign(certificate.get(), key, EVP_sha256());
+	std::unique_ptr<BIO, OpenSslFree> out(BIO_new(BIO_s_mem()));
+	PEM_write_bio_X509(out.get(), certificate.get());
+	identity.certificate_pem = read_bio(out.get());
+	identity.private_key_pem = pem_of_key(key);
+	return identity;
+}
+
+void test_signed_fabric(const std::string& corpus) {
+	std::string sample;
+	std::string provider;
+	std::string authority;
+	if (!read_file(corpus + "/sample.msf", sample) || !read_file(corpus + "/provider-cert.pem", provider) ||
+	    !read_file(corpus + "/ca-cert.pem", authority)) {
+		check("the corpus is readable", false);
+		return;
+	}
+	const int64_t inside_validity = 1795000000; // 2026-11-18, within the test certificates' year
+	const int64_t after_validity = 1900000000; // 2030
+	std::string error;
+	SignedFabric fabric;
+	check("the stock tool's file parses",
+	      parse_signed_fabric(sample, "https://example.org/sample.msf", fabric, error) && fabric.is_signed);
+	check_text("algorithm", fabric.algorithm, "RS256");
+	check_text("organization", fabric.organization, "Test Provider Inc.");
+	// Computed with the openssl command line, as the corpus README records.
+	check_text("fingerprint", fabric.fingerprint, "482cda4c2b6c2a81f46a39ec4232f140b24b439dba4b6040b4b7610506c490b7");
+	check("organization hash is a SHA-256", fabric.organization_hash.size() == 64);
+	check("the payload is the document the tool signed",
+	      fabric.payload.find("\"successor\": \"deadbeef0123456789abcdef\"") != std::string::npos);
+	check("its signature holds", verify_fabric_signature(fabric, error));
+	check("its chain reaches the test root",
+	      verify_fabric_chain(fabric, { authority }, inside_validity, error) == ChainVerdict::trusted);
+	check("its trust level", fabric_trust_level(fabric, { authority }, inside_validity, error) == TrustLevel::verified);
+	check("after the certificates' year it is expired, not untrusted",
+	      fabric_trust_level(fabric, { authority }, after_validity, error) == TrustLevel::expired);
+
+	// The plan's control: one byte of the payload changed. The segment still decodes; the signature must not hold.
+	size_t first_dot = sample.find('.');
+	std::string altered = sample;
+	altered[first_dot + 20] = altered[first_dot + 20] == 'A' ? 'B' : 'A';
+	SignedFabric altered_fabric;
+	bool altered_parses = parse_signed_fabric(altered, "", altered_fabric, error);
+	control("a payload changed by one byte", !altered_parses || !verify_fabric_signature(altered_fabric, error));
+	control("a root the file does not chain to",
+	        verify_fabric_chain(fabric, { provider }, inside_validity, error) == ChainVerdict::untrusted);
+	control("no roots at all", fabric_trust_level(fabric, {}, inside_validity, error) == TrustLevel::unverified);
+	SignedFabric confused = fabric;
+	confused.algorithm = "ES256";
+	control("an RSA key read under an elliptic algorithm", !verify_fabric_signature(confused, error));
+	confused.algorithm = "none";
+	control("the algorithm called none", !verify_fabric_signature(confused, error));
+	control("two segments", !parse_signed_fabric("abc.def", "", altered_fabric, error));
+	control("four segments", !parse_signed_fabric("a.b.c.d", "", altered_fabric, error));
+
+	SignedFabric plain;
+	check("plain JSON is an unsigned fabric",
+	      parse_signed_fabric("\xEF\xBB\xBF {\"Container\":\"a\"}", "https://example.org/a.msf", plain, error) &&
+	          !plain.is_signed);
+	check_text("named by the hash of its address and content",
+	           plain.fingerprint,
+	           sha256_hex(std::string("https://example.org/a.msf") + "\xEF\xBB\xBF {\"Container\":\"a\"}"));
+	check("and has no trust", fabric_trust_level(plain, { authority }, inside_validity, error) == TrustLevel::none);
+	control("plain text that is not JSON", !parse_signed_fabric("{not json", "", plain, error));
+
+	std::string document = "{\"Container\":\"signed here\",\"Services\":{},\"Modules\":[]}";
+	std::unique_ptr<EVP_PKEY, OpenSslFree> elliptic_key(EVP_EC_gen("P-256"));
+	std::unique_ptr<EVP_PKEY, OpenSslFree> wide_key(EVP_EC_gen("P-384"));
+	std::unique_ptr<EVP_PKEY, OpenSslFree> rsa_key(EVP_RSA_gen(2048));
+	if (!elliptic_key || !wide_key || !rsa_key) {
+		check("test keys can be made", false);
+		return;
+	}
+	TestIdentity elliptic = make_identity(elliptic_key.get(), "Elliptic Here");
+	TestIdentity wide = make_identity(wide_key.get(), "Wide Here");
+	TestIdentity rsa = make_identity(rsa_key.get(), "RSA Here");
+	struct Case {
+		const char* algorithm;
+		const TestIdentity* identity;
+	};
+	for (const Case& entry :
+	     { Case{ "ES256", &elliptic }, Case{ "ES384", &wide }, Case{ "RS256", &rsa }, Case{ "RS512", &rsa } }) {
+		std::string compact = sign_fabric(
+		    document, entry.identity->private_key_pem, entry.identity->certificate_pem, entry.algorithm, error);
+		SignedFabric round;
+		bool held = !compact.empty() && parse_signed_fabric(compact, "", round, error) && round.payload == document &&
+		            round.algorithm == entry.algorithm && verify_fabric_signature(round, error) &&
+		            fabric_trust_level(round, { entry.identity->certificate_pem }, inside_validity, error) ==
+		                TrustLevel::verified;
+		check("a file signed here verifies under its own root", held);
+		// The other identity's root must not vouch for it.
+		control("a file signed here under somebody else's root",
+		        fabric_trust_level(round, { authority }, inside_validity, error) == TrustLevel::unverified);
+	}
+	control("an elliptic key of the wrong curve for the algorithm",
+	        sign_fabric(document, wide.private_key_pem, wide.certificate_pem, "ES256", error).empty());
+	std::string compact = sign_fabric(document, elliptic.private_key_pem, elliptic.certificate_pem, "ES256", error);
+	SignedFabric swapped;
+	parse_signed_fabric(compact, "", swapped, error);
+	std::string kept = swapped.signature;
+	swapped.signature = kept.substr(32) + kept.substr(0, 32);
+	control("an elliptic signature with its halves swapped", !verify_fabric_signature(swapped, error));
+	swapped.signature = kept.substr(0, 63);
+	control("an elliptic signature a byte short", !verify_fabric_signature(swapped, error));
+
+	// FIPS 180-2's "abc".
+	check("a module pin in hex",
+	      module_matches_pin("sha256-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "abc"));
+	check("a module pin in base64", module_matches_pin("sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=", "abc"));
+	control("a pin for other bytes",
+	        !module_matches_pin("sha256-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "abd"));
+	control("a pin of an unknown digest", !module_matches_pin("md5-900150983cd24fb0d6963f7d28e17f72", "abc"));
+}
+
+void test_fabric_document(const std::string& corpus) {
+	std::string stool;
+	std::string scene;
+	if (!read_file(corpus + "/stool.json", stool) || !read_file(corpus + "/stool-and-bucket.json", scene)) {
+		check("the corpus is readable", false);
+		return;
+	}
+	std::string error;
+	FabricDocument document;
+	check("the quickstart's fabric parses", parse_fabric_document(stool, document, error));
+	check_text("container", document.container, "example-stool");
+	check("the older Services array reads as none", document.services.empty());
+	check("one module",
+	      document.modules.size() == 1 && document.modules[0].url == "wasm/map.wasm" &&
+	          document.modules[0].hash.empty());
+	check("one physical node, its index assigned",
+	      document.has_scene && document.scene.object_class == CLASS_PHYSICAL && document.scene.index_assigned &&
+	          document.scene.index == 1 && document.scene.reference == "assets/Stool.glb" &&
+	          count_fabric_nodes(document.scene) == 1);
+	check("no lights of its own", !document.has_primary);
+	check("an absent transform is the identity",
+	      document.scene.position[2] == 0 && document.scene.rotation[3] == 1 && document.scene.scale[0] == 1);
+
+	check("the nested fabric parses", parse_fabric_document(scene, document, error));
+	check("four nodes", document.has_scene && count_fabric_nodes(document.scene) == 4 && document.has_primary);
+	const FabricNode& root = document.scene;
+	// The bucket names itself P-1, so the stool's assigned index is the next free one.
+	check("an assigned index avoids the ones in use",
+	      root.index == 2 && root.children[0].index == 1 && !root.children[0].index_assigned);
+	check("lights are their own class, numbered apart",
+	      root.children[1].object_class == CLASS_LIGHT && root.children[1].index == 1 && root.children[2].index == 2 &&
+	          root.children[1].has_type && root.children[1].type == 2);
+	check("a child's position", root.children[0].position[2] == 0.428);
+	check("properties are kept as written",
+	      root.children[2].properties.find("\"fAngleOpening\":35") != std::string::npos);
+	check("the map service",
+	      document.services.size() == 1 && document.services[0].name == "Map" &&
+	          document.services[0].object_class == 73 && document.services[0].object_index == 1 &&
+	          document.services[0].service == "MVIO" && document.services[0].root_url == "https://map.example.org");
+	check("the module's pin is carried", document.modules[0].hash.rfind("sha256-", 0) == 0);
+
+	check_text("a reference beside the fabric",
+	           resolve_fabric_reference("https://host.example/my-fabric/stool.json?v=1", "assets/Stool.glb"),
+	           "https://host.example/my-fabric/assets/Stool.glb");
+	check_text("a reference from the root",
+	           resolve_fabric_reference("https://host.example/my-fabric/stool.json", "/objects/a.glb"),
+	           "https://host.example/objects/a.glb");
+	check_text("an absolute reference",
+	           resolve_fabric_reference("https://host.example/a.json", "https://other.example/b.glb"),
+	           "https://other.example/b.glb");
+	check_text("a fabric at the root",
+	           resolve_fabric_reference("https://host.example", "a.glb"),
+	           "https://host.example/a.glb");
+
+	check("a composed integer names class and index",
+	      parse_fabric_document("{\"Data\":{\"Scene\":{\"Head\":{\"Self\":20547673299877893}}}}", document, error) &&
+	          document.scene.object_class == 73 && document.scene.index == 5);
+
+	control("a node with no Head.Self",
+	        !parse_fabric_document("{\"Data\":{\"Scene\":{\"Name\":\"x\"}}}", document, error));
+	control("an index that is not decimal",
+	        !parse_fabric_document("{\"Data\":{\"Scene\":{\"Head\":{\"Self\":\"P-1x\"}}}}", document, error));
+	control("a position of two numbers",
+	        !parse_fabric_document(
+	            "{\"Data\":{\"Scene\":{\"Head\":{\"Self\":\"P-1\"},\"Transform\":{\"Position\":[1,2]}}}}",
+	            document,
+	            error));
+	control("a module with no address",
+	        !parse_fabric_document("{\"Modules\":[{\"sHash\":\"sha256-00\"}]}", document, error));
+	std::string deep = "{\"Head\":{\"Self\":\"P-?\"}}";
+	for (int level = 0; level < FABRIC_MAXIMUM_DEPTH + 2; level++) {
+		deep = "{\"Head\":{\"Self\":\"P-?\"},\"aChildren\":[" + deep + "]}";
+	}
+	control("a scene nested past the limit",
+	        !parse_fabric_document("{\"Data\":{\"Scene\":" + deep + "}}", document, error));
+	control("a fabric that is a list", !parse_fabric_document("[]", document, error));
+}
+
+bool every_index_is_stated(const FabricNode& node) {
+	bool stated = !node.index_assigned;
+	for (const FabricNode& child : node.children) {
+		stated = stated && every_index_is_stated(child);
+	}
+	return stated;
+}
+
+// The fabric and the module a stock deployment serves, fetched at their pinned hashes by the flake (see
+// corpus/README.md). These are files this code had no hand in.
+void test_stock_fabric(const std::string& stock) {
+	std::string fabric_text;
+	std::string module_bytes;
+	if (!read_file(stock + "/artemis.msf.json", fabric_text) || !read_file(stock + "/map.wasm", module_bytes)) {
+		check("the stock files are readable", false);
+		return;
+	}
+	std::string error;
+	SignedFabric fabric;
+	check("the stock fabric is plain JSON, unsigned",
+	      parse_signed_fabric(fabric_text, "https://cdn.rp1.com/fabric/artemis.msf.json", fabric, error) &&
+	          !fabric.is_signed);
+	FabricDocument document;
+	check("the stock fabric parses", parse_fabric_document(fabric.payload, document, error));
+	check_text("its container", document.container, "solar-system");
+	check("its scene is 49 celestial nodes, every index stated",
+	      document.has_scene && count_fabric_nodes(document.scene) == 49 &&
+	          document.scene.object_class == CLASS_CELESTIAL && document.scene.index == 2 && document.scene.type == 9 &&
+	          every_index_is_stated(document.scene));
+	check("it sets its own lights and names no service", document.has_primary && document.services.empty());
+	const FabricNode& sun = document.scene.children[0];
+	check("the Sun: its bound, its surface's orbit and texture",
+	      sun.name == "Sun" && sun.has_bound && sun.bound[0] == 695700000 && sun.children.size() == 1 &&
+	          sun.children[0].type == 17 && sun.children[0].reference == "/res/texture/celestial/sun.jpg" &&
+	          sun.children[0].orbit.find("\"tmPeriod\":140341220") != std::string::npos);
+
+	// The stock file pins the stock module. That the two agree settles how a pin is written: lowercase hex.
+	check("one pinned module", document.modules.size() == 1 && document.modules[0].url == "wasm/map.wasm");
+	check("the stock module matches the stock fabric's pin",
+	      document.modules.size() == 1 && module_matches_pin(document.modules[0].hash, module_bytes));
+	check_text("where the module is fetched from",
+	           resolve_fabric_reference("https://cdn.rp1.com/fabric/artemis.msf.json", document.modules[0].url),
+	           "https://cdn.rp1.com/fabric/wasm/map.wasm");
+	std::string altered = module_bytes;
+	altered[altered.size() / 2] = static_cast<char>(altered[altered.size() / 2] ^ 1);
+	control("the stock module with one bit changed",
+	        document.modules.size() == 1 && !module_matches_pin(document.modules[0].hash, altered));
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+	if (argc < 3) {
+		std::printf("usage: spatial_fabric_codec_test <corpus directory> <stock directory>\n");
+		return 2;
+	}
+	std::string corpus = argv[1];
+	test_stock_fabric(argv[2]);
+	test_byte_text();
+	test_http_request();
+	test_web_socket_frame();
+	test_engine_and_socket_io();
+	test_datagram_fragment();
+	test_session();
+	test_object_json();
+	test_signed_fabric(corpus);
+	test_fabric_document(corpus);
+
+	std::printf("spatial_fabric_codec_test: %zu checks, %zu failed; %zu planted controls, %zu not caught\n",
+	            checks_run,
+	            checks_failed,
+	            controls_run,
+	            controls_failed);
+	if (checks_failed != 0 || controls_failed != 0 || checks_run == 0 || controls_run == 0) {
+		std::printf("SPATIAL_FABRIC_CODEC_FAIL\n");
+		return 1;
+	}
+	std::printf("SPATIAL_FABRIC_CODEC_PASS\n");
+	return 0;
+}

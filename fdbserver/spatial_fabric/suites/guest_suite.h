@@ -1,0 +1,269 @@
+/*
+ * guest_suite.h
+ *
+ * This source file is part of the FoundationDB open source project
+ *
+ * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// The map guest, run by the host on the interpreter against the cluster, judged by the texts in
+// expected_texts.h.
+//
+// Planted controls: an action that answers with errors must leave the map's keys as they were; a persona
+// with no admin fact is refused; with the rule that grants writing removed even the admin is refused; a
+// rules search starved of fuel must fail the action rather than read as a refusal or a pass; a guest out
+// of instructions or calls, and a truncated guest, each fail and write nothing.
+#ifndef FDBSERVER_SPATIAL_FABRIC_SUITES_GUEST_SUITE_H
+#define FDBSERVER_SPATIAL_FABRIC_SUITES_GUEST_SUITE_H
+
+#include "fdbserver/spatial_fabric/expected_texts.h"
+#include "fdbserver/spatial_fabric/suites/gate_support.h"
+
+namespace spatial_fabric {
+
+// The map's keys with the kept answers left out: those record that an action ran, not what the map holds.
+inline Future<KeyValues> map_contents(Database database, std::string prefix) {
+	KeyValues all = co_await read_map_keys(database, prefix, "");
+	std::string kept = netphys::releng::encodeTuple({ "msf", "done" });
+	KeyValues contents;
+	for (std::pair<std::string, std::string>& row : all) {
+		if (row.first.rfind(kept, 0) != 0) {
+			contents.push_back(std::move(row));
+		}
+	}
+	co_return contents;
+}
+
+inline std::string value_of(const KeyValues& contents, const std::string& key) {
+	for (const std::pair<std::string, std::string>& row : contents) {
+		if (row.first == key) {
+			return row.second;
+		}
+	}
+	return std::string("(no such key)");
+}
+
+inline Future<Void> run_guest_suite(Database database,
+                                    const std::vector<uint8_t>* guest,
+                                    std::string plant,
+                                    GateReport* report) {
+	const std::string prefix = "guest/";
+	const MapLimits limits;
+	const std::string open = expected_open_data("Stool");
+	const std::string members = expected_members("Stool");
+	co_await seed_map(database, prefix, guest, "{}");
+
+	KeyValues once = co_await map_contents(database, prefix);
+	co_await act_on_map(database, prefix, guest, "msf:seed", "{}", 0, limits);
+	KeyValues twice = co_await map_contents(database, prefix);
+	report->check("seeding twice changes nothing", once == twice);
+
+	// get_RMRoot_Update: the root in full, then its celestial, terrestrial and physical children.
+	MapOutcome read = co_await act_on_map(database, prefix, guest, "RMRoot:update", "{\"twRMRootIx\":1}", 0, limits);
+	report->check_text("the root, read by anyone",
+	                   read.result,
+	                   "{\"nResult\":0,\"aResultSet\":[[" + expected_object_row(expected_root_text(0)) +
+	                       "],[],[],[]]}");
+	read = co_await act_on_map(database, prefix, guest, "RMRoot:update", "{\"twRMRootIx\":999}", 0, limits);
+	report->check_text("a root that is not there", read.result, expected_error(3, "Root does not exist"));
+	read = co_await act_on_map(database, prefix, guest, "RMRoot:update", "{\"twRMRootIx\":0}", 0, limits);
+	report->check_text("a root index of zero", read.result, expected_error(2, "Root is invalid"));
+	// IFNULL (twRMRootIx, 0) upstream: a null index is index zero.
+	read = co_await act_on_map(database, prefix, guest, "RMRoot:update", "{\"twRMRootIx\":null}", 0, limits);
+	report->check_text("a null root index is zero", read.result, expected_error(2, "Root is invalid"));
+	read = co_await act_on_map(database, prefix, guest, "RMRoot:update", "{}", 0, limits);
+	report->check_text("a missing parameter cannot be made into a call", read.result, MAP_FAILED_RESULT);
+	read = co_await act_on_map(database, prefix, guest, "RMRoot:nothing", "{}", 0, limits);
+	report->check_text("an action the guest does not know", read.result, MAP_FAILED_RESULT);
+	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":7}", 0, limits);
+	report->check_text("a physical object that is not there", read.result, expected_error(3, "PObject does not exist"));
+
+	// call_RMRoot_Validate: persona, then index, then existence, then rights, one error at most.
+	KeyValues before = co_await map_contents(database, prefix);
+	MapOutcome opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", open, 0, limits);
+	report->check_text("nobody may open", opened.result, expected_error(1, "twRPersonaIx is invalid"));
+	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", open, 2, limits);
+	report->check_text("a persona that is no admin may not open", opened.result, expected_error(4, "Invalid rights"));
+	KeyValues after = co_await map_contents(database, prefix);
+	report->control("two refused opens leave the map as it was", before == after);
+
+	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", open, 1, limits);
+	report->check_text(
+	    "an admin opens the first object", opened.result, "{\"nResult\":0,\"aResultSet\":[[{\"twRMPObjectIx\":1}]]}");
+	KeyValues contents = co_await map_contents(database, prefix);
+	// call_RMRoot_Event_RMPObject_Open: the event sits on the parent, carries the child whole, flag OPEN,
+	// and the parent's event count as it was before this event.
+	report->check_text("its event",
+	                   value_of(contents, netphys::releng::encodeTuple({ "msf", "event", decimal_text(1, 20) })),
+	                   expected_open_event(1, 0, members));
+	report->check_text("the event head names the last event",
+	                   value_of(contents, netphys::releng::encodeTuple({ "msf", "event_head" })),
+	                   decimal_text(1, 20));
+	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", open, 1, limits);
+	report->check_text("a second object takes the next index",
+	                   opened.result,
+	                   "{\"nResult\":0,\"aResultSet\":[[{\"twRMPObjectIx\":2}]]}");
+	contents = co_await map_contents(database, prefix);
+	report->check_text("its event is the second, with the parent's count now one",
+	                   value_of(contents, netphys::releng::encodeTuple({ "msf", "event", decimal_text(2, 20) })),
+	                   expected_open_event(2, 1, members));
+
+	// call_RMPObject_Select: full for the object asked for, partial for a child listed under its parent.
+	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":1}", 0, limits);
+	report->check_text("the object, read back in full",
+	                   read.result,
+	                   "{\"nResult\":0,\"aResultSet\":[[" +
+	                       expected_object_row(expected_physical_text(1, 32, 0, members, 0)) + "],[]]}");
+	read = co_await act_on_map(database, prefix, guest, "RMRoot:update", "{\"twRMRootIx\":1}", 0, limits);
+	report->check_text("the root now lists both, in index order, and has counted two events",
+	                   read.result,
+	                   "{\"nResult\":0,\"aResultSet\":[[" + expected_object_row(expected_root_text(2)) + "],[],[],[" +
+	                       expected_object_row(expected_physical_text(1, 16, 0, members, 0)) + "," +
+	                       expected_object_row(expected_physical_text(2, 16, 0, members, 0)) + "]]}");
+
+	// The facts are written with the row. Asked of the engine directly, the root's subtree is both objects.
+	{
+		Transaction transaction(database);
+		MapTransaction reader{ &transaction, prefix };
+		std::vector<std::vector<std::string>> solutions;
+		bool complete = false;
+		for (;;) {
+			int failure = 0;
+			try {
+				solutions.clear();
+				co_await netphys::RelEngine<MapTransaction>::queryComplete(
+				    reader, "msf_descendant", { map_object_name(70, 1), std::nullopt }, solutions, complete);
+				break;
+			} catch (Error& error) {
+				if (error.code() == error_code_actor_cancelled) {
+					throw;
+				}
+				failure = error.code();
+			}
+			co_await reader.onError(failure);
+		}
+		report->check("the rules see both objects under the root",
+		              complete && solutions.size() == 2 && solutions[0][1] == map_object_name(73, 1) &&
+		                  solutions[1][1] == map_object_name(73, 2));
+	}
+	report->check("an object's type fact is written both ways round",
+	              value_of(contents, map_fact_key("msf_type", map_object_name(73, 1), "001")).empty() &&
+	                  value_of(contents, map_reverse_fact_key("msf_type", map_object_name(73, 1), "001")).empty());
+
+	// Every field check runs and each failure is its own row: call_RMPObject_Validate_Type, then _Bound.
+	before = co_await map_contents(database, prefix);
+	std::string bad = open;
+	bad.replace(bad.find("\"Type_bFiction\":0"), 17, "\"Type_bFiction\":2");
+	bad.replace(bad.find("\"Type_bMovable\":1"), 17, "\"Type_bMovable\":null");
+	bad.replace(bad.find("\"Bound_dX\":0.25"), 15, "\"Bound_dX\":-0.25");
+	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", bad, 1, limits);
+	report->check_text(
+	    "three bad fields are three errors, in the procedures' order",
+	    opened.result,
+	    "{\"nResult\":-4,\"aResultSet\":[[{\"dwError\":21,\"sError\":\"Type_bFiction is invalid\"},"
+	    "{\"dwError\":21,\"sError\":\"Type_bMovable is NULL\"},{\"dwError\":21,\"sError\":\"Bound_dX is invalid\"}]]}");
+	std::string too_long = expected_open_data(std::string(49, 'n'));
+	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", too_long, 1, limits);
+	report->check_text("a name longer than its column is the database's error", opened.result, MAP_FAILED_RESULT);
+	std::string wrong_kind = open;
+	wrong_kind.replace(wrong_kind.find("\"Type_bType\":1"), 14, "\"Type_bType\":\"1\"");
+	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", wrong_kind, 1, limits);
+	report->check_text("a number given as a string is refused", opened.result, MAP_FAILED_RESULT);
+
+	const std::string rename = "{\"twRMPObjectIx\":1,\"Name_wsRMPObjectId\":\"Seat\"}";
+	MapOutcome named = co_await act_on_map(database, prefix, guest, "RMPObject:name", rename, 0, limits);
+	report->check_text("nobody may rename", named.result, expected_error(1, "twRPersonaIx is invalid"));
+	named = co_await act_on_map(
+	    database, prefix, guest, "RMPObject:name", "{\"twRMPObjectIx\":9,\"Name_wsRMPObjectId\":\"Seat\"}", 1, limits);
+	report->check_text(
+	    "an object that is not there cannot be renamed", named.result, expected_error(3, "twRMPObjectIx is unknown"));
+	named = co_await act_on_map(
+	    database, prefix, guest, "RMPObject:name", "{\"twRMPObjectIx\":1,\"Name_wsRMPObjectId\":null}", 1, limits);
+	report->check_text("a null name", named.result, expected_error(21, "Name_wsRMPObjectId is NULL"));
+	after = co_await map_contents(database, prefix);
+	report->control("six refused actions leave the map as it was", before == after);
+
+	named = co_await act_on_map(database, prefix, guest, "RMPObject:name", rename, 1, limits);
+	report->check_text("an admin renames", named.result, "{\"nResult\":0,\"aResultSet\":[]}");
+	contents = co_await map_contents(database, prefix);
+	// call_RMPObject_Event_Name: on the object itself, no child, flag PARTIAL, the count before the event.
+	report->check_text("its event",
+	                   value_of(contents, netphys::releng::encodeTuple({ "msf", "event", decimal_text(3, 20) })),
+	                   expected_name_event(1, 0, "Seat"));
+	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":1}", 0, limits);
+	report->check_text("the object carries the new name and has counted one event",
+	                   read.result,
+	                   "{\"nResult\":0,\"aResultSet\":[[" +
+	                       expected_object_row(expected_physical_text(1, 32, 1, expected_members("Seat"), 0)) +
+	                       "],[]]}");
+
+	// What must fail closed.
+	const std::string other = "{\"twRMPObjectIx\":2,\"Name_wsRMPObjectId\":\"Other\"}";
+	before = co_await map_contents(database, prefix);
+
+	MapLimits starved = limits;
+	starved.query_fuel = 1;
+	MapOutcome cut = co_await act_on_map(database, prefix, guest, "RMPObject:name", other, 1, starved);
+	after = co_await map_contents(database, prefix);
+	report->control("a rules search starved of fuel fails the action; it is neither a refusal nor a pass",
+	                cut.result == MAP_FAILED_RESULT && cut.failure == MapFailure::none && before == after);
+
+	MapLimits brief = limits;
+	brief.instructions = 200;
+	MapOutcome stopped = co_await act_on_map(database, prefix, guest, "RMPObject:name", other, 1, brief);
+	after = co_await map_contents(database, prefix);
+	report->control("a guest out of instructions fails and writes nothing",
+	                stopped.failure == MapFailure::out_of_fuel && stopped.result == MAP_FAILED_RESULT &&
+	                    before == after);
+
+	MapLimits few_calls = limits;
+	few_calls.calls = 2;
+	MapOutcome throttled = co_await act_on_map(database, prefix, guest, "RMPObject:name", other, 1, few_calls);
+	after = co_await map_contents(database, prefix);
+	report->control("a guest out of calls fails and writes nothing",
+	                throttled.failure == MapFailure::out_of_fuel && before == after);
+
+	std::vector<uint8_t> truncated_guest(guest->begin(), guest->begin() + 40);
+	MapOutcome truncated = co_await act_on_map(database, prefix, &truncated_guest, "RMPObject:name", other, 1, limits);
+	after = co_await map_contents(database, prefix);
+	report->control("a truncated guest fails and writes nothing",
+	                truncated.failure == MapFailure::bad_guest && before == after);
+
+	MapRequest request;
+	report->control("data that is a list is not a request",
+	                !map_request_from_json("RMPObject:name", "[1]", 1, request));
+	report->control("data with a nested object is not a request",
+	                !map_request_from_json("RMPObject:name", "{\"a\":{}}", 1, request));
+
+	// With the rule that grants writing gone, the admin is refused: the right is the rule's to give.
+	co_await clear_map_key(database, prefix, netphys::releng::encodeTuple({ "rule", "msf_may_write", "000" }));
+	MapOutcome ruleless = co_await act_on_map(database, prefix, guest, "RMPObject:name", other, 1, limits);
+	after = co_await map_contents(database, prefix);
+	report->control("with the rule that grants writing gone, the admin is refused",
+	                ruleless.result == expected_error(4, "Invalid rights") && after.size() + 1 == before.size());
+	co_await put_map_rows(database, prefix, map_rule_rows());
+
+	// The plant: the rule is left out for good, so the rename below must fail and take the run with it.
+	if (plant == "no_write_rule") {
+		co_await clear_map_key(database, prefix, netphys::releng::encodeTuple({ "rule", "msf_may_write", "000" }));
+	}
+	named = co_await act_on_map(database, prefix, guest, "RMPObject:name", other, 1, limits);
+	report->check_text("after all of that the rename still works", named.result, "{\"nResult\":0,\"aResultSet\":[]}");
+	co_return;
+}
+
+} // namespace spatial_fabric
+
+#endif

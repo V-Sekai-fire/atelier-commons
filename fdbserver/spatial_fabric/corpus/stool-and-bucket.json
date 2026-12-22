@@ -1,0 +1,53 @@
+{
+  "Container": "example-stool-and-bucket",
+  "Services": {
+    "Map": {
+      "sNamespace": "example/map",
+      "sService": "MVIO",
+      "sConnect": "secure=true;server=map.example.org;port=443;session=RP1",
+      "bAuth": false,
+      "sRootUrl": "https://map.example.org",
+      "wClass": 73,
+      "twObjectIx": 1
+    }
+  },
+  "Modules": [
+    {
+      "sUrl": "wasm/map.wasm",
+      "sHash": "sha256-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+  ],
+  "Primary": {
+    "Ambient": { "fBrightness": 0.05, "fColor": "0xFFFFFF" },
+    "Directional": { "fBrightness": 0.5, "fColor": "0xFFFFFF", "Rotation": [0, 0, 0, 1] }
+  },
+  "Data": {
+    "Scene": {
+      "Head": { "Self": "P-?" },
+      "Name": "Stool",
+      "Resource": { "sReference": "assets/Stool.glb" },
+      "aChildren": [
+        {
+          "Head": { "Self": "P-1" },
+          "Name": "Bucket",
+          "Resource": { "sReference": "assets/Bucket.glb" },
+          "Transform": { "Position": [0, 0, 0.428] }
+        },
+        {
+          "Head": { "Self": "L-?" },
+          "Name": "Fill Light",
+          "Type": { "bType": 2 },
+          "Transform": { "Position": [1, -1, 1.5], "Rotation": [0.25, 0, 0, 0.96875] },
+          "Properties": { "fBrightness": 0.4, "fColor": "0xB8CCFF", "fAngleOpening": 40, "fAngleFalloff": 12 }
+        },
+        {
+          "Head": { "Self": "L-?" },
+          "Name": "Rim Light",
+          "Type": { "bType": 2 },
+          "Transform": { "Position": [-1, 1, 1.5] },
+          "Properties": { "fBrightness": 0.4, "fColor": "0xFFE0B0", "fAngleOpening": 35, "fAngleFalloff": 10 }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_web_transport_unreliable: wrong_path. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_web_transport_unreliable_control_wrong_path'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'web_transport_unreliable'
+    plant = 'wrong_path'
+    guestElf = 'map_guest.elf'

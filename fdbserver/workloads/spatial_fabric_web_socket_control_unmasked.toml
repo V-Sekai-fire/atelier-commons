@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_web_socket: the acting client sends frames with no mask. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_web_socket_control_unmasked'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'web_socket'
+    plant = 'unmasked'
+    guestElf = 'map_guest.elf'

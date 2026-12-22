@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_web_transport_unreliable: dead_network. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_web_transport_unreliable_control_dead_network'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'web_transport_unreliable'
+    plant = 'dead_network'
+    guestElf = 'map_guest.elf'

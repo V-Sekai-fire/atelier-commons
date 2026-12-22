@@ -1,0 +1,9 @@
+# Planted control of spatial_fabric_rules: the first type rule is left out. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_rules_control'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'rules'
+    plant = 'no_type_rule'
+    guestElf = 'map_guest.elf'
+    stockFabric = 'artemis.msf.json'

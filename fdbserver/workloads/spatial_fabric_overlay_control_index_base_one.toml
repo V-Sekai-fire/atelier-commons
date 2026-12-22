@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_overlay: index_base_one. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_overlay_control_index_base_one'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'overlay'
+    plant = 'index_base_one'
+    guestElf = 'map_guest.elf'
