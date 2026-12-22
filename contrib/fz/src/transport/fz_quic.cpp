@@ -21,6 +21,8 @@
 #endif
 #include <stdlib.h>
 #include <string.h>
+
+#include <string>
 #include <time.h>
 
 // Defined in fz_simtime.cpp: the simulator's fixed logical clock for certificate-validity checks, or unset.
@@ -37,6 +39,7 @@ struct fz_quic {
 	picoquic_cnx_t *cnx;
 	int is_server;
 	picohttp_server_path_item_t path;
+	std::string path_text;
 	picohttp_server_parameters_t server;
 	h3zero_callback_ctx_t *h3;
 	h3zero_stream_ctx_t *control;
@@ -282,8 +285,9 @@ extern "C" fz_quic *fz_quic_new(int p_is_server, const char *p_cert_pem, const c
 	self->source_has_more = 0;
 	self->closed = 0;
 	self->close_error = 0;
-	self->path.path = FZ_WT_PATH;
-	self->path.path_length = strlen(FZ_WT_PATH);
+	self->path_text = FZ_WT_PATH;
+	self->path.path = self->path_text.c_str();
+	self->path.path_length = self->path_text.size();
 	self->path.path_callback = on_session_event;
 	self->path.path_app_ctx = self;
 	self->server.web_folder = nullptr;
@@ -329,7 +333,7 @@ extern "C" int fz_quic_connect(fz_quic *p_quic, uint32_t p_ip, uint16_t p_port, 
 		return -1;
 	}
 	p_quic->control_stream_id = p_quic->control->stream_id;
-	if (picowt_connect(p_quic->cnx, p_quic->h3, p_quic->control, p_server_name, FZ_WT_PATH, on_session_event, p_quic,
+	if (picowt_connect(p_quic->cnx, p_quic->h3, p_quic->control, p_server_name, p_quic->path_text.c_str(), on_session_event, p_quic,
 				nullptr) != 0) {
 		return -1;
 	}
@@ -380,6 +384,17 @@ extern "C" void fz_quic_set_require_client_cert(fz_quic *p_quic, int p_require) 
 	if (p_quic != nullptr && p_quic->is_server) {
 		picoquic_set_client_authentication(p_quic->quic, p_require ? 1 : 0);
 	}
+}
+
+extern "C" int fz_quic_set_path(fz_quic *p_quic, const char *p_path) {
+	if (p_quic == nullptr || p_path == nullptr || p_path[0] != '/') {
+		return -1;
+	}
+	// The table entry points into the string, so it is set again whenever the string is.
+	p_quic->path_text = p_path;
+	p_quic->path.path = p_quic->path_text.c_str();
+	p_quic->path.path_length = p_quic->path_text.size();
+	return 0;
 }
 
 extern "C" int fz_quic_state(const fz_quic *p_quic) {
