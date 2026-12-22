@@ -19,7 +19,6 @@ flowchart LR
     editor <-->|paired loopback WebSocket| bridge["Anime Atelier MCP server"]
     bridge <-->|MCP over stdio| client["Local AI client"]
   end
-  companion -->|explicit AI requests| services["Google or Tripo"]
 ```
 
 ## Try it Locally
@@ -61,7 +60,6 @@ NixieFX uses a web build, a browser project gateway, stored handles, and a servi
 | Character data | Private pack middleware | Paired Companion through the service worker |
 | Browser library, project format, undo | Existing editor | Same editor |
 | Native cloth and voice bakes | Local services | [Companion](companion.md) and separate dependencies |
-| Provider keys and generation | Local credential store and external APIs | Companion uses the same store and external APIs |
 | MCP | Opt-in local stdio process | Opt-in stdio process bundled with Companion |
 
 The build selects the mode even on localhost. The web build omits the development middleware. [The asset allowlist](../services/web-assets.txt) replaces the recursive public folder copy. Pack tables are parsed as literal data, never executed as modules. The web build hashes code without reading developer pack files. The browser adds a digest of the selected tables and idle clip to motion preview inputs.

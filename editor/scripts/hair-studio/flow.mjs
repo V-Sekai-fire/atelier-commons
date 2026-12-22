@@ -16,7 +16,7 @@ page.on('console',e=>{if(e.type()==='error'){console.error(e.text());errors.push
 const click=async name=>page.locator('.groom-studio').getByRole('button',{name,exact:true}).first().click()
 const url=process.env.URL||'http://127.0.0.1:5848/editor.html'
 const calls=[]
-// Use a bundled procedural preset at the model boundary. No paid images,
+// Use a bundled procedural preset at the model boundary. No generated images,
 // external API calls or local model installation required.
 function sample(){
   const base=preset('waves'),groom=settings('waves')

@@ -1,7 +1,7 @@
 The local image model is Qwen-Image-Edit-2511 by the Qwen team (Alibaba Cloud).
-It makes hair designs, portraits and mannequin views on this computer in place of
-the online image service. The Companion setup downloads it to the local package
-store on a computer with an NVIDIA GPU. It is not in the source tree, the web
+It makes hair designs, portraits, mannequin views and lip relief on this
+computer. The Companion setup downloads it to the local package store on a
+computer with an NVIDIA GPU. It is not in the source tree, the web
 build or the Companion installer, and nothing it is given leaves this computer.
 
 Every file comes from its publisher's own repository at a fixed revision. None
