@@ -1,116 +1,134 @@
 # The V-Sekai Commons core (v1)
 
-**Build anything in one shared world. It has to be made from this core, because the core is what the gate can
-judge.**
+Build anything in one shared world. You make it from this core, because the core is what the gate can judge.
 
-The theme, the art, the avatars and what people build are yours. What is fixed is a small layer underneath: one
-shared 3D world, players who see each other, and one committed action that the authority decides. The set is
-closed: what is not listed is invalid, and numbers are append-only, never reused. Byte layouts are in
-[PROTOCOL.md](PROTOCOL.md) and the numbers in [`core.json`](core.json).
+The theme, the art, the avatars, and what people build are yours. A small layer underneath is fixed: one shared
+3D world, players who see each other, and one committed action that the authority decides. The set is closed.
+Anything that isn't listed is invalid, and numbers are append-only and never reused. For byte layouts, see
+[PROTOCOL.md](PROTOCOL.md). For the numbers, see [`core.json`](core.json).
 
-This document is the plan on one sheet, then the contract.
+This document gives the plan on one sheet, and then the contract.
 
 ## The plan
 
-One sheet, as of 2026-12-21. It is rewritten when a step lands; it does not grow.
+The plan fits on one sheet. Rewrite it when a step lands; don't add to it. It's current as of December 21, 2026.
 
-**Background.** Atelier is a place where people build in one shared, persistent world and are present in it
-together. It has three parts, all in this repository. The authority is netphysd on this FoundationDB fork: it
-holds the world and decides it. The client is a native Godot export, flat with an OpenXR mode, the Steam Frame
-its first headset; its project will be `client/`. The web editor and its companion (`editor/`) author
-characters today and are being replaced by authoring in the client. There is no web client.
+### Background
 
-**Current condition.**
+Atelier is a place where people build in one shared, persistent world and are present in it together. It has
+three parts, all in this repository:
+
+- The authority is netphysd on this FoundationDB fork. It holds the world and decides it.
+- The client is a native Godot export with a flat mode and an OpenXR mode. The Steam Frame is its first
+  headset. Its project will be `client/`.
+- The web editor and its companion, in `editor/`, author characters today. Authoring in the client replaces
+  them. There's no web client.
+
+### Current condition
 
 - An island in play ticks 30 to 40 times a second. The target is 64.
-- The wire carries props and commands only (`CLASS_PROP`, `CLASS_COMMAND`; ops GRAB, TAKE, STATE, RELEASE). No
-  player is on the tick: a bot stands where its one cube is.
-- On `main`, every session is fed every cube. The feed gate, the visibility gate and per-session halo 0 are on
-  branches (pull requests #7, #8 and #10).
-- There is no `client/` project. The web editor has no wire code and publishes nothing to the content face.
+- The wire carries props and commands only: the classes `CLASS_PROP` and `CLASS_COMMAND`, and the operations
+  GRAB, TAKE, STATE, and RELEASE. No player is on the tick, so a bot stands where its one cube is.
+- On `main`, every session receives every cube. The feed gate, the visibility gate, and per-session halo 0 are
+  on branches, in pull requests #7, #8, and #10.
+- There's no `client/` project. The web editor has no wire code and publishes nothing to the content face.
 
-**Goal.** Two people on the authoritative tick see each other move in halo 0, in the native client: flat, then
-OpenXR, then a person in a Steam Frame. After that, a character is authored, published and worn in the world.
+### Goal
 
-**Analysis.** Three causes hold the gap open. The server knows cubes, not people, so presence has nothing to
-relay. Each tick waits on its own FoundationDB commit, so the commit's latency caps the rate. No client speaks
-the wire, so nothing a person does reaches the tick.
+Two people on the authoritative tick see each other move in halo 0 in the native client: first flat, then in
+OpenXR, and then with a person in a Steam Frame. After that, a person authors a character, publishes it, and
+wears it in the world.
 
-**Countermeasures and plan.** In order. Each step stands on the one before.
+### Analysis
 
-| #   | Step                                                          | Gate                                                          | Planted control, which must fail            | State       |
-| --- | ------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------- | ----------- |
-| 1   | Land the feed and visibility gates                            | the granted client sees its feed and its GRAB commits         | an ungranted player commits nothing         | #7, #8 open |
-| 2   | Each session gets its own halo 0                              | on a live netphysd, every bot sees exactly its 50 m           | interest off: every viewer sees too much    | #10 open    |
-| 3   | Players on the tick: `avatar`, `tracked_part`, MOVE, a relay  | the vis-check equals the oracle; same seed, same `Unseed`     | a client-sent position; a planted miss      | not started |
-| 4   | Two people in the native client                               | the play-through walks, sees the peer move, reads a nameplate | relay stopped: it says so, no frozen ghost  | not started |
-| 5   | The commit of tick N overlaps the step of tick N+1            | p99 commit latency under one tick period at the rate reached  | overlap off: the rate falls back            | not started |
-| 6   | The full presence gate                                        | bots see the oracle's peers every tick, 8 of 8 seeds a level  | each planted defect found on 8 of 8         | not started |
-| 7   | Author and publish a character                                | the artifact round-trips by digest                            | a tampered chunk fails its verify           | not started |
-| 8   | Wear it in the world                                          | its player sees it in the headset, and so does a peer         | an artifact that fails verify is not drawn  | not started |
+Three causes hold the gap open:
 
-**Follow-up.** A step is done when its gate passes and its control fails in the same run, not when it compiles.
-`nix run .#gates` runs every gate and prints the table for the pull request. A pull request that touches
-`editor/` needs the `editor` gate.
+- The server knows cubes, not people, so presence has nothing to relay.
+- Each tick waits on its own FoundationDB commit, so the commit's latency caps the rate.
+- No client speaks the wire, so nothing a person does reaches the tick.
+
+### Countermeasures and plan
+
+Take the steps in order. Each step stands on the one before it.
+
+| Step | What to do                                                  | Gate                                                               | Planted control, which must fail              | State               |
+| ---- | ----------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------- | ------------------- |
+| 1    | Land the feed and visibility gates                          | The granted client sees its feed, and its GRAB commits             | An ungranted player commits nothing           | Open in #7 and #8   |
+| 2    | Give each session its own halo 0                            | On a live netphysd, every bot sees exactly the players within 50 m | With interest off, every viewer sees too much | Open in #10         |
+| 3    | Put players on the tick: `avatar`, `tracked_part`, and MOVE | The vis-check equals the oracle, and one seed gives one `Unseed`   | A position sent by a client; a planted miss   | Not started         |
+| 4    | Bring two people into the native client                     | The play-through walks, sees the peer move, and reads a nameplate  | With the relay stopped, the client says so    | Not started         |
+| 5    | Overlap the commit of tick N with the step of tick N+1      | 99th-percentile commit latency stays under one tick period         | With the overlap off, the rate falls back     | Not started         |
+| 6    | Pass the full presence gate                                 | Bots see the oracle's peers every tick, on 8 of 8 seeds a level    | Each planted defect is found on 8 of 8        | Not started         |
+| 7    | Author and publish a character                              | The artifact round-trips by digest                                 | A tampered chunk fails its verification       | Not started         |
+| 8    | Wear the character in the world                             | Its player sees it in the headset, and so does a peer              | An artifact that fails to verify isn't drawn  | Not started         |
+
+### Follow-up
+
+A step is done when its gate passes and its control fails in the same run, not when it compiles. To run every
+gate and print the table for a pull request, run `nix run .#gates`. A pull request that touches `editor/` also
+needs the `editor` gate.
 
 ## Overview
 
-The design minimizes primitives and maximizes use cases. A fixed core is also the only thing a gate can judge:
-it tells correct from wrong only where correct is pinned. The closed set is short.
+The design minimizes primitives and maximizes use cases. A fixed core is also the only thing a gate can judge,
+because a gate tells correct from wrong only where correct is pinned. The closed set is short:
 
-- **One computational IR:** RISC-V (`rv64imac`), reached through the GuestRV ECALL ABI. Behaviour written in C,
-  in Lean4 MicroC, or as a glTF `KHR_interactivity` graph lowers to it. There is no second behaviour VM.
-- **One geometric IR:** an op algebra (CSG, SDF, Slug) plus one factored primitive, `loop × keyframes × basis`,
-  over a closed basis set ([PROTOCOL.md → Geometry codes](PROTOCOL.md#geometry-codes)). A temporal basis is
-  motion, a geometric basis is animated or sampled geometry, and the `logic` basis is behaviour.
-- **One content primitive:** OCI/casync content-addressing, for assets, geometry and motion alike.
-- **Six verbs**, and no seventh:
+- One computational intermediate representation (IR): RISC-V (`rv64imac`), reached through the GuestRV ECALL
+  ABI. Behavior written in C, in Lean4 MicroC, or as a glTF `KHR_interactivity` graph lowers to it. There's no
+  second behavior virtual machine.
+- One geometric IR: an operation algebra (CSG, SDF, and Slug) plus one factored primitive, `loop × keyframes ×
+  basis`, over a closed basis set. A temporal basis is motion, a geometric basis is animated or sampled
+  geometry, and the `logic` basis is behavior. See [Geometry codes](PROTOCOL.md#geometry-codes).
+- One content primitive: OCI and casync content addressing, for assets, geometry, and motion alike.
+- Six verbs, and no seventh.
 
-| Verb      | What it does                                                                                             |
-| --------- | -------------------------------------------------------------------------------------------------------- |
-| `MOVE`    | The client sends a direction, never a position. The authority integrates it and clamps it to `V_MAX`.    |
-| `LAYER`   | Switch the stratum you are on, where the world allows it. A locked stratum refuses.                      |
-| `USE`     | Interact with a prop or fixture — grab, drag, press — through the physics guest.                         |
-| `SCULPT`  | Build: commit a geometric-IR term to the one world. The central verb.                                    |
-| `COMMAND` | A packet class-128 command: heartbeat, admin, product actions.                                           |
-| `TRAIN`   | Product-layer progression — a role, a skill — gated by content, never by a core op alone.                |
+| Verb      | What it does                                                                                          |
+| --------- | ----------------------------------------------------------------------------------------------------- |
+| `MOVE`    | The client sends a direction, never a position. The authority integrates it and clamps it to `V_MAX`. |
+| `LAYER`   | Switches the stratum you're on, where the world allows it. A locked stratum refuses.                  |
+| `USE`     | Interacts with a prop or fixture—grab, drag, or press—through the physics guest.                      |
+| `SCULPT`  | Builds: commits a geometric-IR term to the one world. This is the central verb.                       |
+| `COMMAND` | Carries a class-128 command: a heartbeat, an admin action, or a product action.                       |
+| `TRAIN`   | Advances product-layer progression, such as a role or a skill. Content gates it, never a core op.     |
 
-Combat composes from the physics guest and the verbs. It is not a subsystem.
+Combat composes from the physics guest and the verbs. It isn't a subsystem.
 
-**The party** is the one mechanic the core schedules: a seeded point that pulls the crowd together and jumps on
-a fixed cadence ([`core.json`](core.json) `event`), so the hot island changes through a session. It is announced
-as a `command`, not a new primitive. It is the moving crowd that the halos and the migration path must survive.
+The party is the one mechanic the core schedules. It's a seeded point that pulls the crowd together and jumps
+on a fixed cadence, so the hot island changes through a session. The authority announces it as a `command`,
+not as a new primitive. It's the moving crowd that the halos and the migration path must survive. For its
+schedule, see `event` in [`core.json`](core.json).
 
 ## The world
 
-- **One shared 3D world.** Orientation is `SO3`. Positions are int64 micrometre, so precision is uniform across
-  a ±61 AU frame. Everyone is in it at the same time.
-- **Nothing is localized.** No shards, instances or copies. Two players next to each other always see each
-  other, wherever and whenever they joined. The gate checks this.
-- **Splitting the work is fine.** Inside the authority, divide the world however you like — Morton tiles, cores
-  owning slices, islands with their own lease — as long as players cannot tell.
-- **Re-step is stateless.** A world's working state lives in the FDB Tuple layer, not in the interpreter. Each
-  tick reads its state, advances, writes it back and commits, so the VM between ticks is disposable.
-- **64 ticks a second is the target**, a 15.6 ms budget. The FDB commit dominates it: the reference rate is 20
-  and a physics island measures 30 to 40 ([The tick](#the-tick)).
+- There's one shared 3D world. Orientation is `SO3`. Positions are 64-bit integer micrometers, so precision is
+  uniform across a frame of ±61 astronomical units. Everyone is in the world at the same time.
+- Nothing is localized. There are no shards, instances, or copies. Two players next to each other always see
+  each other, wherever and whenever they joined. The gate checks this.
+- You can split the work. Inside the authority, divide the world however you like—Morton tiles, cores that own
+  slices, or islands with their own lease—as long as players can't tell.
+- Re-step is stateless. A world's working state lives in the FoundationDB Tuple layer, not in the interpreter.
+  Each tick reads its state, advances, writes it back, and commits, so the virtual machine between ticks is
+  disposable.
+- The target is 64 ticks a second, a budget of 15.6 ms. The FoundationDB commit dominates that budget. The
+  reference rate is 20 ticks a second, and a physics island measures 30 to 40. See [The tick](#the-tick).
 
 ## Strata and layers
 
-A player is on exactly one stratum at a time, starting on a default one. A stratum is whatever the product makes
-it: a plaza, a stage, a workshop.
+A player is on exactly one stratum at a time and starts on a default one. A stratum is whatever the product
+makes it: a plaza, a stage, or a workshop.
 
-- **No terrain grid.** The world is the built, committed state. Where you can go is where something was built.
-- **Switching is `LAYER`.** It is valid when the target stratum is exposed where the player is and the player
-  holds it. Asking for the stratum you are on is a harmless no-op.
-- **Locked strata open through product content**, never through a core op alone.
-- **Visibility crosses strata.** The vis-check is world-space distance, so a peer on an under-layer within halo
-  0 is seen.
-- **Membership is committed state**, so a re-stepped or migrated world places everyone identically.
+- There's no terrain grid. The world is the built, committed state, so you can go where something was built.
+- To switch strata, use `LAYER`. The switch is valid when the target stratum is exposed where the player is and
+  the player holds it. Asking for the stratum you're on does nothing.
+- Product content opens a locked stratum. A core operation alone never does.
+- Visibility crosses strata. The vis-check uses world-space distance, so a player sees a peer on an under-layer
+  within halo 0.
+- Membership is committed state, so a re-stepped or migrated world places everyone identically.
 
 ## What every player sees
 
-Visibility is concentric tile-halos: rings of Morton tiles around the viewer, graded on update rate and on
-resolution ([`core.json`](core.json) `vis`).
+Visibility is a set of concentric tile-halos: rings of Morton tiles around the viewer, graded by update rate
+and by resolution. For the schedule, see `vis` in [`core.json`](core.json).
 
 | Halo  | Radius      | Update rate | Representation                           |
 | ----- | ----------- | ----------- | ---------------------------------------- |
@@ -120,111 +138,121 @@ resolution ([`core.json`](core.json) `vis`).
 | _n_   | ≤ 50 m · 4ⁿ | 64 / 4ⁿ Hz  | bounded budget, coarsening outward       |
 | outer | to ±61 AU   | on-change   | static scenery                           |
 
-- **Halo 0 is the vis-check.** Everyone within 50 metres is seen at full rate, and nobody beyond 52 metres (a
-  2-metre buffer against flicker). Under-layer peers are included.
-- **The host's answer must equal the reference oracle exactly**, and the gate plants misses that must be caught.
-- **Outer halos cost their budget, not their radius.** A shell's entity count grows as r³, so each ring is
-  aggregated to a fixed representation count through the geometric IR.
+- Halo 0 is the vis-check. A player sees everyone within 50 meters at the full rate and nobody beyond 52
+  meters. The 2-meter buffer prevents flicker. Peers on an under-layer are included.
+- The host's answer must equal the reference oracle exactly. The gate plants misses that the check must catch.
+- An outer halo costs its budget, not its radius. The entity count of a shell grows with the cube of its
+  radius, so the geometric IR aggregates each ring to a fixed representation count.
 
 ## The tick
 
-The authority is a deterministic-lockstep peer on a database, after Terrano and Bettner ("1500 Archers on a
-28.8", GDC 2001): peers exchange commands, and a command runs a fixed number of turns after it is issued.
+The authority is a deterministic-lockstep peer built on a database. The model follows Terrano and Bettner,
+"1500 Archers on a 28.8" (Game Developers Conference, 2001): peers exchange commands, and a command runs a
+fixed number of turns after it's issued.
 
-- **The turn delay is one tick (t+1).** Inputs committed during tick _t_ take effect at tick _t+1_.
-- **A commit has one tick period to land, not one frame.** At 20 Hz that is 50 ms, against a commit of about
-  13 ms. At 64 Hz it is 15.6 ms.
-- **No commit blocks its own tick by design.** Tick _t+1_ steps while tick _t_ commits. netphysd does not do
-  this yet: each island waits on its commit, which is step 5 of the plan.
-- **The calibration rule:** the 99th-percentile commit latency stays below one tick period as islands and
-  FoundationDB roles are added. Past that load the authority falls behind.
-- **A late tick is never made up.** A transaction-system recovery stalls every island's commits together.
+- The turn delay is one tick, written t+1. Inputs committed during tick _t_ take effect at tick _t+1_.
+- A commit has one tick period to land, not one frame. At 20 ticks a second, the period is 50 ms and a commit
+  takes about 13 ms. At 64 ticks a second, the period is 15.6 ms.
+- By design, no commit blocks its own tick: tick _t+1_ steps while tick _t_ commits. netphysd doesn't do this
+  yet. Each island waits on its commit. Step 5 of the plan removes the wait.
+- To calibrate, keep the 99th-percentile commit latency below one tick period as you add islands and
+  FoundationDB roles. Beyond that load, the authority falls behind.
+
+> Important: A tick that runs late is never made up. A recovery of the transaction system stalls the commits of
+> every island together.
 
 ## The ECALL ABI
 
-The guest talks to the host through a small, fixed ECALL ABI over the FDB Tuple layer
-([PROTOCOL.md → The GuestRV ECALL ABI](PROTOCOL.md#the-guestrv-ecall-abi); numbers in [`core.json`](core.json)
-`abi`).
+The guest talks to the host through a small, fixed ECALL application binary interface (ABI) over the
+FoundationDB Tuple layer. For the operation table, see
+[The GuestRV ECALL ABI](PROTOCOL.md#the-guestrv-ecall-abi). For the numbers, see `abi` in
+[`core.json`](core.json).
 
-- **The ops are fixed; the guest logic is not.** A guest is an ordinary `rv64imac` ELF that reads tuple keys,
-  decides and commits. The host runs no game logic.
-- **Guest → host:** set tuple bytes (op 30), commit them under an owner-key lease (op 32), report a result
-  (op 1), exit (op 93). The commit is the only way state becomes durable.
-- **Host → guest:** tuple bytes (op 31) and key-ordered range queries, so the guest sees the same bytes in the
-  same order on every node.
+- The operations are fixed, and the guest logic isn't. A guest is an ordinary `rv64imac` ELF that reads tuple
+  keys, decides, and commits. The host runs no game logic.
+- From guest to host, the guest sets tuple bytes (op 30), commits them under an owner-key lease (op 32),
+  reports a result (op 1), and exits (op 93). The commit is the only way state becomes durable.
+- From host to guest, the host returns tuple bytes (op 31) and key-ordered range queries, so the guest sees the
+  same bytes in the same order on every node.
 
 ## SCULPT: the committed action
 
-SCULPT, meaning build, is the one action the core fixes. The authority meshes the build — a CSG/SDF/Slug op
-tree or a `loop × keyframes × basis` expansion — and commits it to the one world under an owner-key lease (op
-32), in the same tick. From the commit the build is seen by everyone and saved. Two nodes cannot both claim the
-same owner key.
+SCULPT, which means build, is the one action the core fixes. The authority meshes the build—a CSG, SDF, or Slug
+operation tree, or a `loop × keyframes × basis` expansion—and commits it to the one world under an owner-key
+lease (op 32) in the same tick. From the commit, everyone sees the build and it's saved. Two nodes can't both
+claim the same owner key.
 
-SCULPT is deterministic. The gate checks that a change replays to a bit-identical `Unseed`, so there is no
-weighted outcomes table ([`core.json`](core.json) `sculpt`). A random pull, if a product has one, is not core.
+SCULPT is deterministic. The gate checks that a change replays to a bit-identical `Unseed`, so there's no table
+of weighted outcomes. If a product has a random pull, it isn't part of the core. See `sculpt` in
+[`core.json`](core.json).
 
 ## The migration path
 
-A node holds a world, or an island of it, under an owner-key lease, and the durable state is in FDB. A fresh
-node takes the lease, reads the committed state, and resumes the tick bit-identically. No VM state crosses.
+A node holds a world, or an island of it, under an owner-key lease, and the durable state is in FoundationDB. A
+fresh node takes the lease, reads the committed state, and resumes the tick bit-identically. No virtual-machine
+state crosses between them.
 
-The acceptance test: node A commits through its budget and reports 64. Node B, a fresh interpreter, resumes and
-reaches 128 = 2·BUDGET. The planted `NO_RESUME` control reaches 64 and fails ([`core.json`](core.json)
-`migration`).
+The acceptance test has three parts. Node A commits through its budget and reports 64. Node B, a fresh
+interpreter, resumes and reaches 128, which is twice the budget. The planted `NO_RESUME` control reaches 64 and
+fails. See `migration` in [`core.json`](core.json).
 
 ## The gate
 
 A change is done when it passes the gate, not when it compiles. Every change ships a planted control that must
-fail in the same run, so a gate that always passes is caught.
+fail in the same run, which catches a gate that always passes.
 
-| Check       | Pass condition                                                                 |
-| ----------- | ------------------------------------------------------------------------------ |
-| Determinism | two same-seed runs print a bit-identical `Unseed`; fork-free                   |
-| No error    | no `SevError` trace event in the run                                           |
-| Assertion   | the workload's own `expectReport` / `check()` holds                            |
-| Vis-check   | host AOI (halo 0) matches the oracle; a planted miss is caught                 |
-| Control     | the planted no-op / `NO_RESUME` control fails in the same run                  |
-| Migration   | node A reports 64, node B resumes to 128 = 2·BUDGET                            |
-| Presence    | bots see exactly the oracle's peers every tick, on 8 of 8 seeds a level        |
-| Build       | the nix devShell builds; format, tidy and netphys pass over the non-vendored tree |
+| Check       | Pass condition                                                                    |
+| ----------- | --------------------------------------------------------------------------------- |
+| Determinism | Two same-seed runs print a bit-identical `Unseed`, with no fork                   |
+| No error    | The run emits no `SevError` trace event                                           |
+| Assertion   | The workload's own `expectReport` or `check()` holds                              |
+| Vis-check   | The host's area of interest for halo 0 matches the oracle; a planted miss is caught |
+| Control     | The planted no-op or `NO_RESUME` control fails in the same run                    |
+| Migration   | Node A reports 64, and node B resumes to 128                                      |
+| Presence    | Bots see exactly the oracle's peers every tick, on 8 of 8 seeds a level           |
+| Build       | The nix development shell builds; format, tidy, and netphys pass                  |
 
-The presence gate runs in levels: the relay in simulation, then on a real network with loss and reordering,
-then the client. A person in the headset is the last check and is never averaged into a rate.
+The presence gate runs in levels: the relay in simulation, then the relay on a real network with loss and
+reordering, and then the client. A person in the headset is the last check. That finding is never averaged
+into a rate.
 
 ## Capacity and passing
 
-A tick costs `step(owned) + AOI(owned × neighbours-in-halo-0) + halo-read + commit(changed owned)`. At fixed
-density the neighbours in the bubble are constant, so the cost is linear in owned entities, and linear in cores
-when cores are added with world. The outer halos add only their bounded per-ring budget.
+A tick costs `step(owned) + AOI(owned × neighbors-in-halo-0) + halo-read + commit(changed owned)`, where AOI is
+the area-of-interest pass. At a fixed density, the number of neighbors in the bubble is constant, so the cost
+is linear in owned entities. It's also linear in cores when you add cores along with world. The outer halos add
+only their bounded per-ring budget.
 
-It stops being linear when density rises, when the party pins one tile to one core, and when the slowest core
-gates the rest. The levers are big tiles relative to the halo radius, bounded per-tile density, and a cheap
-per-entity cost.
+The cost stops being linear in three cases: when density rises, when the party pins one tile to one core, and
+when the slowest core holds back the rest. To keep it linear, use tiles that are big relative to the halo
+radius, bound the density of each tile, and keep the cost of each entity low.
 
-On the wire an entity is a fixed 100-byte packet, so the send cost is 100 bytes × visible entities × rate. A
-quiet entity sends nothing, the decoder dead-reckons so fewer frames are sent, and a looped keyframe is
-`O(delta)`.
+On the wire, an entity is a fixed 100-byte packet, so the send cost is 100 bytes multiplied by the visible
+entities and by the rate. A quiet entity sends nothing, the decoder dead-reckons so the authority sends fewer
+frames, and a looped keyframe costs only its changes.
 
-What is measured is one desk run of the migration gate at commit `7605721`. No player count, throughput or
-cloud result is claimed.
+The only measurement is one desk run of the migration gate at commit `7605721`. This document claims no player
+count, throughput, or cloud result.
 
 ## Rules
 
-- **Closed-world.** An op, class, verb, content kind, geometric op or basis that is not listed is not valid.
-  Numbering is append-only. There is no open extension range.
-- **Nothing localized.** No shard, instance or per-player copy of the world. The vis-check enforces it.
-- **Deterministic by construction.** Every FDB read is key-ordered and every container iterated is a
-  `std::vector`. One `unordered_map` iteration breaks `Unseed` and fails the gate.
-- **Every guest is content-addressed and sha-checked**: a first-party guest by a release of its source
-  repository, player-authored logic by the digest of the blob in its `build` or `motion` artifact.
-- **No engine on the runtime host.** The engine runs only as guest ELFs on GuestRV.
+- The world is closed. An operation, class, verb, content kind, geometric operation, or basis that isn't listed
+  isn't valid. Numbering is append-only. There's no open extension range.
+- Nothing is localized. There's no shard, instance, or per-player copy of the world. The vis-check enforces it.
+- The system is deterministic by construction. Every FoundationDB read is key-ordered, and every container
+  that's iterated is a `std::vector`. One iteration over an `unordered_map` breaks `Unseed` and fails the gate.
+- Every guest is content-addressed and checked against its hash. A first-party guest is pinned by a release of
+  its source repository. Player-authored logic is pinned by the digest of the blob in its `build` or `motion`
+  artifact.
+- No engine runs on the runtime host. The engine runs only as guest ELFs on GuestRV.
 
 ## Design notes
 
-- **One factored primitive covers geometry, motion and behaviour.** The basis picks the use case; point clouds
-  and Gaussian splats are bases, not new primitives.
-- **Looped keyframes are temporal casync.** A quiet entity commits nothing per tick, because viewers
-  extrapolate from its last keyframe. It ships only if the extrapolation satisfies the vis-check bit-exactly.
-- **The accelerator design** — guest runs cut at their ECALLs into jobs, latency-bound work on the CPU and
-  throughput-bound work on the GPU, the same bytes either way — is beside its code, in
-  [`guests/microcKernel/ACCELERATOR.md`](../../../guests/microcKernel/ACCELERATOR.md).
+- One factored primitive covers geometry, motion, and behavior. The basis picks the use case. Point clouds and
+  Gaussian splats are bases, not new primitives.
+- Looped keyframes are casync in time. A quiet entity commits nothing per tick, because viewers extrapolate
+  from its last keyframe. A loop ships only if its extrapolation satisfies the vis-check bit-exactly.
+- The accelerator design is beside its code, in
+  [`guests/microcKernel/ACCELERATOR.md`](../../../guests/microcKernel/ACCELERATOR.md). It cuts a guest run at
+  its ECALLs into jobs, sends latency-bound work to the CPU and throughput-bound work to the GPU, and produces
+  the same bytes either way.
