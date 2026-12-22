@@ -1337,6 +1337,7 @@ EOF
       };
 
       # What `nix run .#gates -- --push` uploads: programs and libraries, never a source tree. The cache is public.
+      # .#netphysd-flow-asan is not here: its debug information refers to our source in the store.
       lib.publishedOutputs = [
         "libfdb_c"
         "fdb-runtime"
@@ -1346,7 +1347,6 @@ EOF
         "netphys-tools"
         "netphysd-flow"
         "netphysd-flow-sim"
-        "netphysd-flow-asan"
         "seed"
         "netphys-wtclient"
         "netphys-loadclient"
