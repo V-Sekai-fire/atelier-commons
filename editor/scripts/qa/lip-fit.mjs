@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-// Synthetic input and synthetic provider. No photo fixtures or paid requests.
+// Synthetic input and a stand-in for the local image model. No photo fixtures.
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright-core'
 import {unzipSync} from 'fflate'

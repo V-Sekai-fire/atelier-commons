@@ -15,14 +15,13 @@ const features={
   cloth:['Cloth baking','Companion fits cloth to your character using a local solver.'],
   garment:['Garment baking','Companion tests your GPU and CPU to find a working garment solver on this computer.'],
   lipsync:['Voice','Companion animates your character from recorded speech on this computer with the local LAM-A2E model.'],
-  keys:['Provider settings','Companion stores your API keys on this computer. Generating with Google or Tripo can incur charges.'],
-  hair:['Hair generation','SAFE-Hair processes portraits on this computer. Generating a portrait with Nano Banana sends your prompt and any reference image to Google and may incur charges.'],
-  lips:['Lip texture generation','Companion uses your local settings. Generating a texture sends the chart to Google and can incur charges.'],
+  hair:['Hair generation','SAFE-Hair processes portraits on this computer. The local image model generates portraits on this computer too.'],
+  lips:['Lip texture generation','Companion draws lip relief from the chart with the local image model on this computer.'],
   mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.']
 }
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],lipsync:['/api/voice/lipsync','/api/voice/separate'],
-  keys:['/api/atelier/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],
+  lips:['/api/forma-lips/status','/api/forma-lips/height'],
   hair:['/api/forma-hair/status','/api/forma-hair/concept',
     '/api/forma-hair/safe-start','/api/forma-hair/safe-poll','/api/forma-hair/safe-setup']
 }
@@ -282,7 +281,7 @@ export function createConnection(){
     if(!supported||!enabled(key))throw Error('Unavailable companion request.')
     const current=grant
     const signal=options.signal?AbortSignal.any([options.signal,session.signal]):session.signal
-    // Never replay a POST. A lost response may correspond to a paid job.
+    // Never replay a POST. A lost response may correspond to a job that started.
     try{
       const response=await send(path,current.token,{...options,signal})
       if(response.status!==401)return response
@@ -299,7 +298,7 @@ export function createConnection(){
     await Promise.all(keys.map(key=>status(key,check)))
   }
   // Only an open workspace needs a continuous connection. Check the cheap
-  // status endpoint, never retry an interrupted download or provider job.
+  // status endpoint, never retry an interrupted download or job.
   function monitor(signal){
     let timer,paused,banner
     function showBanner(){

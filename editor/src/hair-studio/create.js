@@ -452,6 +452,5 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   if(companionEnabled('hair'))refreshServices()
   else connectionChanged()
   if(web)window.addEventListener('atelier-companion-changed',connectionChanged,{signal})
-  window.addEventListener('atelier-keys-changed',()=>refreshServices(),{signal})
   return panel
 }

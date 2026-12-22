@@ -36,7 +36,7 @@ export function settingsSession(ctx){
   function cancel(){
     if(previewed)preview(initial)
   }
-  async function save(saveKeys){
+  async function save(){
     const changes={}
     for(const key of Object.keys(browser))if(dirty(key))changes[key]=draft[key]
     await savePreferences(changes,async()=>{
@@ -45,7 +45,6 @@ export function settingsSession(ctx){
       try{
         if(update&&await companion.setRemember(draft.rememberCompanion)!==draft.rememberCompanion)
           throw Error('Could not store Companion access in this browser.')
-        if(saveKeys)await saveKeys()
       }catch(error){
         if(update)await companion.setRemember(previous)
         throw error

@@ -21,13 +21,12 @@ const routes=new Map([
   ['/api/forma-hair/safe-start',['POST']],
   ['/api/forma-hair/safe-poll',['POST']],
   ['/api/forma-lips/status',['GET']],
-  ['/api/forma-lips/height',['POST']],
-  ['/api/atelier/keys',['GET','POST']]
+  ['/api/forma-lips/height',['POST']]
 ])
 const forwarded=['accept','content-type','cache-control','x-forma','x-atelier']
 const allowedHeaders=[...forwarded,'authorization','pragma']
 const identity={protocol:1,service:'atelier-companion'}
-const selectedStatus=/^\/v1\/status\?feature=(cloth|garment|lipsync|keys|hair|lips|mcp|connection|packages)$/
+const selectedStatus=/^\/v1\/status\?feature=(cloth|garment|lipsync|hair|lips|mcp|connection|packages)$/
 
 export function editorOrigin(value){
   const url=new URL(value)

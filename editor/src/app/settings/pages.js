@@ -122,7 +122,7 @@ export function viewportPages(ctx,draft,change){
 
 // Pages own their controls and searchable aliases. The dialog retains the
 // mounted controls across navigation, including partially typed values.
-export function settingsPages(ctx,session,integrations,changed){
+export function settingsPages(ctx,session,changed){
   const {draft}=session
   function change(key,value){session.change(key,value);changed()}
   const epic=ctx.s.engine==='epic'
@@ -149,6 +149,6 @@ export function settingsPages(ctx,session,integrations,changed){
       {id:'textures',title:'Textures',fields:['textureSize','baseLayerColor'],aliases:'resolution maps glb colour',
         content:div('',option('Texture size per tile',size('textureSize','Texture size',textureSizes)),fabric(ctx,draft,change,false))}
     ]},
-    {title:'Integrations',icon:'LockKeyhole',pages:[packagesPage(),web&&companionPage(session,change),mcpPage(ctx.assistant),...integrations.pages]}
+    {title:'Integrations',icon:'LockKeyhole',pages:[packagesPage(),web&&companionPage(session,change),mcpPage(ctx.assistant)]}
   ].map(group=>({...group,pages:group.pages.filter(Boolean)}))
 }

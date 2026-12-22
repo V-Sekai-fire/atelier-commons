@@ -4,7 +4,6 @@ import {packageService} from './services/package-service.mjs'
 import {epicLocal} from './services/epic-local.mjs'
 import {localMotion} from './services/motion-local.mjs'
 import {projects} from './services/projects.mjs'
-import {apiKeys} from './services/api-keys.mjs'
 import {voiceService} from './services/speech.mjs'
 import {clothService} from './services/cloth-bake.mjs'
 import {hairService} from './services/hair-studio.mjs'
@@ -25,7 +24,7 @@ function coffeeServer(server){
 }
 export default defineConfig(({mode})=>{
   const web=mode==='web'
-  const plugins=web?[webAssets()]:[epicLocal,packageService,apiKeys,projects,localMotion,hairService,clothService,lipService,voiceService]
+  const plugins=web?[webAssets()]:[epicLocal,packageService,projects,localMotion,hairService,clothService,lipService,voiceService]
   return {
     // Resolve the original NixieFX ColorPicker imports within this project.
     resolve:{alias:{'@/editor':fileURLToPath(new URL('./src/app/nixie/vfx-editor/editor',import.meta.url)),

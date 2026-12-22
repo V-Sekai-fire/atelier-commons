@@ -17,7 +17,7 @@ const item=managed.separation
 async function fixture(){
   const dir=await mkdtemp(join(tmpdir(),'separation-'))
   const env={ANIME_ATELIER_PACKAGES_ROOT:join(dir,'packages'),ANIME_ATELIER_SEPARATION_HOME:join(dir,'separation'),
-    PATH:'/usr/bin',GEMINI_API_KEY:'private'}
+    PATH:'/usr/bin',SERVICE_TOKEN:'private'}
   await mkdir(env.ANIME_ATELIER_PACKAGES_ROOT,{recursive:true})
   const model=join(env.ANIME_ATELIER_PACKAGES_ROOT,item.path)
   const python=join(env.ANIME_ATELIER_SEPARATION_HOME,'env/.pixi/envs/separation-cuda/bin/python')
@@ -56,7 +56,7 @@ test('missing and installed separation packages probe as expected, with env scru
     const [command]=calls
     assert.equal(command.program,f.python)
     assert.deepEqual(command.args.slice(2),['--probe','--model',f.model,'--sha256',item.sha256])
-    assert.equal(command.options.env.GEMINI_API_KEY,undefined)
+    assert.equal(command.options.env.SERVICE_TOKEN,undefined)
   }finally{await rm(f.dir,{recursive:true,force:true})}
 })
 

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
 import {attr,button,div,h,icon,info,span} from '../ui.js'
-import {integrationPages} from '../api-keys.js'
 import {settingsSession} from './session.js'
 import {settingsPages} from './pages.js'
 import './settings.css'
@@ -10,11 +9,10 @@ export function settingsDialog(ctx,start='editor'){
   const dock=ctx.inspector.selection?.undockSettings?.()
   const session=settingsSession(ctx)
   if(dock)for(const [key,value] of Object.entries(dock.changes))session.change(key,value)
-  const integrations=integrationPages(changed)
-  const groups=settingsPages(ctx,session,integrations,changed)
+  const groups=settingsPages(ctx,session,changed)
   const pages=groups.flatMap(g=>g.pages)
   const {dialog,main,close}=ctx.modal('Settings',{cls:'settings-window',
-    onDismiss(){integrations.clear();session.cancel();dock?.restore()}})
+    onDismiss(){session.cancel();dock?.restore()}})
   dialog.addEventListener('close',()=>pages.forEach(page=>page.dispose?.()),{once:true})
   const dismiss=dialog.querySelector('.modal-top button')
   dialog.querySelector('h2').prepend(icon('Settings'))
@@ -45,11 +43,10 @@ export function settingsDialog(ctx,start='editor'){
       list.append(page.control)
       page.index=[group.title,page.title,page.aliases,page.content.textContent,
         ...Array.from(page.content.querySelectorAll('[aria-label]'),el=>el.getAttribute('aria-label'))].join(' ').toLowerCase()
-      const scope=page.scope||(page.project?'Current project':page.account?'Local account':'This browser')
-      const note=page.project?'Save the project to keep these changes in its file.':
-        page.account?'Saved on this computer for your account. Keys stay out of project files.':null
+      const scope=page.scope||(page.project?'Current project':'This browser')
+      const note=page.project?'Save the project to keep these changes in its file.':null
       page.panel=attr(h('section','settings-page',
-        div('settings-heading',h('h2','',page.title),span('settings-scope',icon(page.project?'Folder':page.account?'LockKeyhole':'Monitor'),scope)),
+        div('settings-heading',h('h2','',page.title),span('settings-scope',icon(page.project?'Folder':'Monitor'),scope)),
         note&&info(note),page.content),{'aria-label':page.title})
       content.append(page.panel)
     }
@@ -129,22 +126,15 @@ export function settingsDialog(ctx,start='editor'){
     if(document.activeElement?.matches('input'))document.activeElement.blur()
     changed()
     if(save.disabled)return
-    const invalid=integrations.pages.find(p=>p.invalid())
-    if(invalid){
-      resetSearch()
-      show(invalid)
-      invalid.input.focus()
-      return error('Check the API key for spaces or invalid characters.')
-    }
     saving(true)
     try{
-      await session.save(integrations.pages.some(p=>p.dirty())?integrations.save:null)
+      await session.save()
       dock?.restore()
       dialog.dispatchEvent(new Event('settings-saved'))
       dialog.close()
     }catch(e){
       saving(false)
-      error(e.message.startsWith('Could not save integrations')?e.message:'Could not save settings. Check browser storage and try again.')
+      error('Could not save settings. Check browser storage and try again.')
     }
   }
   dialog.addEventListener('cancel',e=>{e.preventDefault();if(!busy)close()})
@@ -159,7 +149,6 @@ export function settingsDialog(ctx,start='editor'){
   content.oninput=e=>{
     if(e.target.closest('.camera-box'))save.disabled=false
   }
-  for(const p of integrations.pages)p.content.onkeydown=e=>{if(e.key==='Enter'&&e.target.type==='password'){e.preventDefault();submit()}}
   filter()
   changed()
   search.focus({preventScroll:true})

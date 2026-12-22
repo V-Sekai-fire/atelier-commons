@@ -97,13 +97,13 @@ test('one-use approval binds a revocable token to exactly one editor',async t=>{
   const hidden={paired:false,protocol:1,service:'atelier-companion'}
   for(const headers of [{},{authorization:'Bearer fake'},{...auth,origin:preview}]){
     assert.deepEqual(await (await send('/v1/status',headers)).json(),hidden)
-    assert.equal((await send('/api/atelier/keys',headers)).status,401)
+    assert.equal((await send('/api/forma-lips/status',headers)).status,401)
   }
   assert.equal(probes(),0)
   assert.deepEqual(await (await send('/v1/status',auth)).json(),{...hidden,paired:true,capabilities:{cloth:true}})
   assert.equal(probes(),1)
   assert.equal((await send('/v1/disconnect',auth,'POST')).status,204)
-  assert.equal((await send('/api/atelier/keys',auth)).status,401)
+  assert.equal((await send('/api/forma-lips/status',auth)).status,401)
   assert.deepEqual(await (await send('/v1/status',auth)).json(),hidden)
 })
 
@@ -126,7 +126,7 @@ test('only explicitly remembered connections survive restarts, bound to the appr
   if(process.platform!=='win32')assert.equal((await stat(file)).mode&0o777,0o600)
   await first.close()
   const second=await open()
-  const check=async(server,auth)=> (await server.send('/api/atelier/keys',auth)).status
+  const check=async(server,auth)=> (await server.send('/api/forma-lips/status',auth)).status
   assert.equal(await check(second,temporary),401)
   assert.equal(await check(second,{...remembered,origin:preview}),401)
   assert.equal(await check(second,remembered),200)
@@ -154,15 +154,18 @@ test('remembered approvals do not have a time limit',async t=>{
 test('status only probes the selected authorized feature',async t=>{
   const {send,pair,probes}=await fixture(t)
   const auth=await pair()
-  for(const feature of ['cloth','garment','lipsync','keys','hair','lips','mcp','connection']){
+  for(const feature of ['cloth','garment','lipsync','hair','lips','mcp','connection']){
     const route='/v1/status?feature='+feature
     assert.equal((await send(route,{'access-control-request-method':'GET'},'OPTIONS')).status,204)
     assert.equal((await (await send(route)).json()).paired,false)
     assert.deepEqual((await (await send(route,auth)).json()).capabilities,{[feature]:true})
   }
-  for(const invalid of ['','secret','voice','lipsync&feature=keys','lipsync&unused=true'])
+  for(const invalid of ['','secret','voice','keys','lipsync&feature=hair','lipsync&unused=true'])
     assert.equal((await send('/v1/status?feature='+invalid,auth)).status,404)
-  assert.equal(probes(),8)
+  // The key store is gone: its route is not served, even to a paired editor.
+  assert.equal((await send('/api/atelier/keys',auth)).status,404)
+  assert.equal((await send('/api/atelier/keys',auth,'POST','{}')).status,404)
+  assert.equal(probes(),7)
 })
 
 test('approval and session expiry, bounded pending requests and process reset',t=>{
@@ -242,12 +245,12 @@ test('SAFE-Hair accepts only paired POSTs and exposes the result header to the e
 test('streams progress before completion, propagates cancellation and hides internal errors',async t=>{
   let closed
   const {send,pair}=await fixture(t,(req,res)=>{
-    if(req.url==='/api/atelier/keys')throw Error('private')
+    if(req.url==='/api/forma-lips/status')throw Error('private')
     closed=once(res,'close')
     res.write('{"progress":0}\n')
   })
   const auth=await pair()
-  const error=await send('/api/atelier/keys',auth)
+  const error=await send('/api/forma-lips/status',auth)
   assert.equal(error.status,500)
   assert.doesNotMatch(await error.text(),/private/)
   const res=await send('/api/clothing/bake',auth,'POST','{}')
