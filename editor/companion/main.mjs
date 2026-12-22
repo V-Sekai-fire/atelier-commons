@@ -82,12 +82,25 @@ export function companionServer({origins:allowed=origins(),port=5868}={}){
 
 export function startCompanion(){
   const server=companionServer()
+  const ready=()=>console.log('Anime Atelier Companion ready at http://127.0.0.1:5868')
+  const listen=()=>server.listen(5868,'127.0.0.1',ready)
+  // An older Companion that is still open holds the port. Wait for it to close
+  // instead of giving up, so one run of the install command is enough.
+  let waiting=false,retry
   server.on('error',error=>{
-    console.error(error.code==='EADDRINUSE'?'Port 5868 is in use. Check whether Anime Atelier Companion is already running.':'Could not start Anime Atelier Companion.')
-    process.exitCode=1
+    if(error.code!=='EADDRINUSE'){
+      console.error('Could not start Anime Atelier Companion.')
+      process.exitCode=1
+      return
+    }
+    if(!waiting)console.error('Port 5868 is in use, most likely by an Anime Atelier Companion that is still open. Close that one: this one starts as soon as the port is free.')
+    waiting=true
+    server.removeListener('listening',ready)
+    retry=setTimeout(listen,2000)
   })
-  server.listen(5868,'127.0.0.1',()=>console.log('Anime Atelier Companion ready at http://127.0.0.1:5868'))
+  listen()
   function stop(){
+    clearTimeout(retry)
     server.close()
     server.closeAllConnections()
   }
