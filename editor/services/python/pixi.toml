@@ -84,6 +84,29 @@ onnxruntime = "==1.32.0"
 [feature.voice.target.osx-64.pypi-dependencies]
 numpy = "==2.3.5"
 onnxruntime = "==1.23.2"
+# The voice runtime of a CUDA host: the same NumPy with the CUDA ONNX Runtime and
+# the CUDA and cuDNN libraries from PyPI. Everything else installs `voice`.
+[feature.voice-cuda]
+platforms = ["win-64","linux-64"]
+
+[feature.voice-cuda.system-requirements]
+libc = "2.28"
+cuda = "12.8"
+
+[feature.voice-cuda.pypi-options]
+no-build = true
+
+[feature.voice-cuda.dependencies]
+python = "==3.12.15"
+
+[feature.voice-cuda.target.win-64.pypi-dependencies]
+numpy = "==2.4.6"
+onnxruntime-gpu = { version = "==1.32.0", extras = ["cuda", "cudnn"] }
+
+[feature.voice-cuda.target.linux-64.pypi-dependencies]
+numpy = "==2.4.6"
+onnxruntime-gpu = { version = "==1.32.0", extras = ["cuda", "cudnn"] }
+
 [feature.hair.system-requirements]
 libc = "2.28"
 macos = "14.0"
@@ -458,6 +481,7 @@ head = { features = ["head"] }
 cloth = { features = ["cloth"] }
 cloth-metal = { features = ["cloth-metal"] }
 voice = { features = ["voice"] }
+voice-cuda = { features = ["voice-cuda"] }
 hair = { features = ["hair"] }
 hair-cuda = { features = ["hair-cuda"] }
 separation-cuda = { features = ["separation-cuda"] }

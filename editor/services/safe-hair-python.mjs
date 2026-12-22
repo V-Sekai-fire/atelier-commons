@@ -97,6 +97,9 @@ async function cudaAvailable(system){
   }catch{return false}
 }
 
+// Shared with the voice runtime, which makes the same choice.
+export const cudaHost=system=>cudaCapable(process.platform)&&cudaAvailable(system)
+
 export async function installHairPython(home,{progress,signal}={}){
   const reason=hairPythonUnsupportedReason()
   if(reason)throw Error(reason)

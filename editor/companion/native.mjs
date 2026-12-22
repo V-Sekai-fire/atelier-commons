@@ -90,7 +90,7 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
         PATH:condaLibraryPath(program,base.PATH)}}}
   }
 
-  // Voice runs the LAM-A2E model on the CPU on every platform.
+  // Voice runs the LAM-A2E model on an NVIDIA GPU when its CUDA runtime is installed, otherwise on the CPU.
   async function lipsyncCommand(mode='--pcm'){
     const program=lipsyncPython(env,platform),model=await lipsyncModelPath(home,env)
     if(!model||!existsSync(program))throw Error('Lip sync is not installed.')
@@ -132,8 +132,9 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
     lipsync:cachedProbe(async()=>{
       // Loads the verified LAM-A2E model and bakes 200 ms of silence into FAC1.
       const result=await probe(await lipsyncCommand('--probe'),60000)
-      if(JSON.parse(result.toString().trim().split('\n').at(-1)).backend!=='cpu')throw Error('Unexpected voice backend')
-      return 'cpu'
+      const backend=JSON.parse(result.toString().trim().split('\n').at(-1)).backend
+      if(!['cuda','cpu'].includes(backend))throw Error('Unexpected voice backend')
+      return backend
     },'The local voice (LAM-A2E) model or Python environment is missing or failed its self-test.'),
     separation:cachedProbe(async()=>{
       // Runs one silent segment through the verified model and reports its ONNX Runtime provider.

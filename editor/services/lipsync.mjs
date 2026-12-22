@@ -8,6 +8,7 @@ import {stat} from 'node:fs/promises'
 import {join,resolve,dirname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {installManagedPython,managedPython} from './managed-python.mjs'
+import {cudaHost} from './safe-hair-python.mjs'
 import {managed} from './package-catalog.mjs'
 import {dataHome} from './paths.mjs'
 import {companionPaths} from './companion-install.mjs'
@@ -20,8 +21,11 @@ export const lipsyncModel=managed.lipsync
 export function lipsyncRoot(env=process.env,platform=process.platform){
   return env.ANIME_ATELIER_VOICE_HOME?resolve(env.ANIME_ATELIER_VOICE_HOME):join(dataHome(env,platform),'voice')
 }
+// A CUDA host installs the `voice-cuda` environment, everything else `voice`,
+// as the hair runtime does. Resolve to the GPU one when it is there.
 export function lipsyncPython(env=process.env,platform=process.platform){
-  return managedPython(lipsyncRoot(env,platform),platform,'voice')
+  const root=lipsyncRoot(env,platform),cuda=managedPython(root,platform,'voice-cuda')
+  return existsSync(cuda)?cuda:managedPython(root,platform,'voice')
 }
 // Companion and the source editor install packages into different stores.
 export function lipsyncModelCandidates(home,env=process.env){
@@ -37,16 +41,17 @@ export async function lipsyncModelPath(home,env=process.env){
 }
 export const lipsyncArgs=(mode,model)=>['-B',lipsyncRunner,mode,'--model',model,'--sha256',lipsyncModel.sha256]
 
-export function lipsyncProject(){
+export function lipsyncProject(cuda=false){
   return {manifest:join(here,'python','pixi.toml'),lock:join(here,'python','pixi.lock'),
-    env:'voice',message:'Installing the voice runtime'}
+    env:cuda?'voice-cuda':'voice',message:cuda?'Installing the voice runtime with NVIDIA CUDA':'Installing the voice runtime'}
 }
 // Runs after the model download in the same Download action.
 export async function installLipsyncRuntime(model,{progress=()=>{},signal,env=process.env}={}){
   const home=lipsyncRoot(env)
-  return installManagedPython(home,{progress,signal,project:lipsyncProject,async check({python,run}){
+  return installManagedPython(home,{progress,signal,project:async(target,system)=>lipsyncProject(await cudaHost(system)),async check({python,run}){
     const report=JSON.parse((await run(python,lipsyncArgs('--probe',model),120000)).split('\n').at(-1))
-    if(report.backend!=='cpu')throw Error('The voice runtime failed its self-test.')
+    // The CUDA runtime still bakes on the CPU when the GPU cannot start.
+    if(!['cuda','cpu'].includes(report.backend))throw Error('The voice runtime failed its self-test.')
     return report.backend
   }})
 }

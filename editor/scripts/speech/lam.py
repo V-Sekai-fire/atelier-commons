@@ -9,8 +9,10 @@ The post-processing below ports aigc3d/LAM_Audio2Expression models/utils.py
 Savitzky-Golay smoothing and left/right averaging. Blinks are procedural and
 deterministic instead of random, so one recording always bakes the same curves.
 """
+import contextlib
 import hashlib
 import json
+import os
 import struct
 import sys
 
@@ -243,6 +245,21 @@ def fac1(names, values, samples):
     )
 
 
+@contextlib.contextmanager
+def stdout_to_stderr():
+    """The baked record owns stdout. ONNX Runtime's CUDA loader prints there, from
+    native code, when a GPU cannot start, so point the descriptor at stderr."""
+    sys.stdout.flush()
+    saved = os.dup(1)
+    os.dup2(2, 1)
+    try:
+        yield
+    finally:
+        sys.stdout.flush()
+        os.dup2(saved, 1)
+        os.close(saved)
+
+
 def session(model, digest):
     with open(model, "rb") as f:
         data = f.read()
@@ -252,10 +269,18 @@ def session(model, digest):
 
     options = ort.SessionOptions()
     options.log_severity_level = 3
-    s = ort.InferenceSession(data, options, providers=["CPUExecutionProvider"])
-    if s.get_providers()[0] != "CPUExecutionProvider":
-        raise RuntimeError("Unexpected ONNX Runtime provider")
-    return s
+    # The CUDA runtime carries its CUDA and cuDNN libraries as PyPI wheels. The
+    # CPU runtime has no CUDA provider, and a GPU that cannot start falls back.
+    want = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    have = ort.get_available_providers()
+    with stdout_to_stderr():
+        if want[0] in have and hasattr(ort, "preload_dlls"):
+            ort.preload_dlls()
+        s = ort.InferenceSession(
+            data, options, providers=[p for p in want if p in have]
+        )
+    backend = "cuda" if s.get_providers()[0] == want[0] else "cpu"
+    return s, backend
 
 
 def infer(s, x, batch=8):
@@ -282,11 +307,11 @@ def main(argv):
     args = dict(zip(argv[1::2], argv[2::2]))
     if argv[:1] not in (["--pcm"], ["--probe"]) or set(args) != {"--model", "--sha256"}:
         sys.exit("Usage: lam.py --pcm|--probe --model FILE --sha256 HEX")
-    s = session(args["--model"], args["--sha256"])
+    s, backend = session(args["--model"], args["--sha256"])
     if argv[0] == "--probe":
         record = bake(s, np.zeros(3200, np.float32))
         assert record[:4] == b"FAC1" and struct.unpack_from("<I", record, 4)[0] == 3200
-        print(json.dumps({"backend": "cpu"}))
+        print(json.dumps({"backend": backend}))
         return
     # Only mono 16 kHz PCM crosses the loopback connection. No user paths.
     x = np.frombuffer(sys.stdin.buffer.read(), dtype="<f4")

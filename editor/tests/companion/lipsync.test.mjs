@@ -55,6 +55,26 @@ test('missing, wrong-size and installed lip sync packages probe as expected',asy
   }finally{await rm(f.dir,{recursive:true,force:true})}
 })
 
+test('a CUDA voice runtime is preferred when installed, and its GPU probe is accepted',async()=>{
+  const f=await fixture()
+  try{
+    await f.addPython();await f.addModel()
+    const cuda=f.python.replace('/envs/voice/','/envs/voice-cuda/')
+    assert.notEqual(cuda,f.python)
+    const status=async backend=>{
+      const calls=[]
+      const state=await nativeRuntime({platform:'linux',env:f.env,home:f.dir,probe:async command=>{
+        calls.push(command);return Buffer.from(JSON.stringify({backend})+'\n')}}).nativeCapabilities('lipsync')
+      return {...state.lipsync,program:calls[0]?.program}
+    }
+    assert.deepEqual(await status('cpu'),{available:true,backend:'cpu',program:f.python})
+    await mkdir(join(cuda,'..'),{recursive:true});await writeFile(cuda,'')
+    assert.deepEqual(await status('cuda'),{available:true,backend:'cuda',program:cuda})
+    // Control: a backend that is neither is refused.
+    assert.equal((await status('metal')).available,false)
+  }finally{await rm(f.dir,{recursive:true,force:true})}
+})
+
 test('Settings lists lip sync only with its model and runtime, and never serves the model',async()=>{
   const f=await fixture()
   let ready=false
