@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# editor -- the Anime Atelier editor: its flake outputs, dev shell, style, licenses, tests, web build and package
+# editor -- the Anime Atelier editor: its flake outputs, dev shell, pre-commit hooks, tests, web build and package
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # npm ci and the web build write node_modules/ and output/ into editor/, so the steps run in a worktree of HEAD.
@@ -35,6 +35,15 @@ case "$node_path" in
 esac
 STEP
 
+# The hooks a commit under editor/ runs, at the versions editor/.pre-commit-config.yaml pins; the dev shell's
+# own black is a newer one and formats differently. prek is in .#format. A hook that rewrites a file fails here,
+# and the rewrite stays in the scratch tree.
+GATE_SHELL=".#format"
+
+step -a -t 1800 "The editor's pre-commit hooks pass on every file (black, flake8)" <<'STEP'
+prek run --all-files --show-diff-on-failure editor/
+STEP
+
 # From here each step runs inside the editor's dev shell.
 GATE_SHELL=".#atelier"
 
@@ -46,12 +55,6 @@ STEP
 step -a "Documentation links" <<'STEP'
 cd editor
 node scripts/docs-check.mjs
-STEP
-
-step -a "Python style (black, flake8)" <<'STEP'
-cd editor
-git ls-files -z '*.py' | xargs -0 black --check
-git ls-files -z '*.py' | xargs -0 flake8
 STEP
 
 step "License notices are current" <<'STEP'
