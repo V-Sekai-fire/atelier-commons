@@ -15,7 +15,7 @@ import {createService} from '../../services/hair-studio.mjs'
 // interpreter path and a fake worker. No model data is read or shipped.
 async function fixture(){
   const dir=await mkdtemp(join(tmpdir(),'local-image-'))
-  const env={ANIME_ATELIER_PACKAGES_ROOT:join(dir,'packages'),ANIME_ATELIER_LOCAL_IMAGE_HOME:join(dir,'home'),PATH:'/usr/bin',GEMINI_API_KEY:'private'}
+  const env={ANIME_ATELIER_PACKAGES_ROOT:join(dir,'packages'),ANIME_ATELIER_LOCAL_IMAGE_HOME:join(dir,'home'),PATH:'/usr/bin',SERVICE_TOKEN:'private'}
   const root=localImageRoot(dir,env)
   const python=join(env.ANIME_ATELIER_LOCAL_IMAGE_HOME,'env/.pixi/envs/image-cuda/bin/python')
   const sparse=async(path,bytes)=>{await mkdir(dirname(path),{recursive:true});await writeFile(path,'');await truncate(path,bytes)}
@@ -124,7 +124,7 @@ test('requests go to one kept worker with a scrubbed environment, and bad replie
     const [call]=worker.calls
     assert.equal(call.program,f.python)
     assert.deepEqual(call.args.slice(2,5),['--serve','--root',f.root])
-    assert.equal(call.options.env.GEMINI_API_KEY,undefined)
+    assert.equal(call.options.env.SERVICE_TOKEN,undefined)
     assert.equal(call.options.env.HF_HUB_OFFLINE,'1')
     const [request]=call.requests
     assert.equal(request.images.length,2)
@@ -136,35 +136,30 @@ test('requests go to one kept worker with a scrubbed environment, and bad replie
   }finally{local.close();await rm(f.dir,{recursive:true,force:true})}
 })
 
-test('hair designs are made here when the model is installed and the switch is on, else by the online provider',async()=>{
+test('hair designs are made here when the model is installed, and say how to get it when it is not',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'hair-local-'))
+  // Nothing may leave this computer: any network request fails the test.
+  const network=t.mock.method(globalThis,'fetch',async()=>{throw Error('network')})
   try{
-    const made=[],sent=[]
+    const made=[]
+    let installed=true
     const local={ready:()=>installed,generate:async request=>{made.push(request);return {image:png}}}
-    let installed=true,flags={}
-    const env={get integrations(){return flags},GEMINI_API_KEY:undefined}
-    const fetcher=async url=>{sent.push(url);throw Error('network')}
-    const service=()=>createService(env,join(dir,String(Math.random())),fetcher,local)
+    const service=()=>createService(join(dir,String(Math.random())),local)
     const input=()=>({requestId:crypto.randomUUID(),prompt:'short copper bob',variant:0,portrait:true})
-    assert.equal(service().status.concept,true)
-    assert.equal(service().status.image,'local')
+    assert.deepEqual(service().status,{concept:true,mannequin:'P2-20260801'})
     assert.deepEqual(await service().submit('concept',input()),{image:png})
     assert.equal(made.length,1)
     assert.match(made[0].prompt,/short copper bob/)
-    assert.equal(sent.length,0) // nothing left this computer
+    assert.deepEqual(made[0].images,[])
     // A mannequin view passes the blank bust as an input image.
     await service().submit('concept',{...input(),portrait:false,key:'lime',view:'front'})
     assert.equal(made[1].images.length,1)
-    // Switched off, or not installed, with no key: the present message, and no local call.
-    flags={localImage:false}
+    // Not installed: the message says how to get it, and no local call is made.
+    installed=false
     assert.equal(service().status.concept,false)
-    await assert.rejects(service().submit('concept',input()),/Add your Gemini key/)
-    flags={};installed=false
-    assert.equal(service().status.image,'online')
-    await assert.rejects(service().submit('concept',input()),/Add your Gemini key/)
+    await assert.rejects(service().submit('concept',input()),
+      {message:'The local image model is not installed. Update Anime Atelier Companion on a computer with an NVIDIA GPU.'})
     assert.equal(made.length,2)
-    // The online provider turned off does not turn this computer off.
-    flags={geminiEnabled:false};installed=true
-    assert.deepEqual(await service().submit('concept',input()),{image:png})
+    assert.equal(network.mock.callCount(),0)
   }finally{await rm(dir,{recursive:true,force:true})}
 })

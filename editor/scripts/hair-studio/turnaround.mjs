@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-// Pure request builder shared by the local server and offline preview.
+// Pure prompt builder shared by the local server and offline preview.
 import {pathToFileURL} from 'node:url'
 
 export const cascade = 'Realistic flowing soft black hair with natural lustre, airy face-framing wisps and gently layered ends, with a near-center part and low crown volume. Smooth above the jaw, subtle loose elongated S waves below it, fine tapered ends to mid-chest. A heavy section falls IN FRONT of the wearer’s RIGHT shoulder (screen left in the front view). Tuck the other side behind the wearer’s LEFT ear, leaving a fine temple wisp. The main fall on that side stays BEHIND the left shoulder. Preserve this asymmetry.'
@@ -11,14 +11,11 @@ const cameras = {
   wearerRight:'Exact profile showing the wearer’s RIGHT ear. Face points to screen right.'
 }
 
-export function turnaround({style=cascade, key='lime', views=['front','wearerLeft','back'], sideSlot}={}){
+export function turnaround({style=cascade, key='lime', views=['front','wearerLeft','back']}={}){
   if(typeof style!=='string'||!style.trim())throw Error('Describe a haircut.')
   if(!['lime','magenta'].includes(key))throw Error('Choose a contrasting mannequin color.')
   if(!Array.isArray(views)||views[0]!=='front'||new Set(views).size!==views.length||
      views.some(view=>!Object.hasOwn(cameras,view)))throw Error('Use distinct views starting with front.')
-  const profile=views.some(view=>view.startsWith('wearer'))
-  if(profile&&!['left','right'].includes(sideSlot))throw Error('Verify the Tripo slot for the wearer’s left profile.')
-  const slots={front:'front',back:'back',wearerLeft:sideSlot,wearerRight:sideSlot==='left'?'right':'left'}
   const support=key==='lime'?'saturated lime green':'saturated magenta'
   const prompts=views.map(view=>({
     view,
@@ -31,22 +28,11 @@ export function turnaround({style=cascade, key='lime', views=['front','wearerLef
       'Square orthographic studio image. Center the entire silhouette at about 80% frame height. Leave space beyond every tip. Even diffuse light, opaque uniform light gray background. No color spill, cast shadow, skin, clothes, hands, props, text, grid or additional views.'
     ].join(' ')
   }))
-  const input=view=>'<approved-'+view+'-file-token>'
-  const multi=views.length>1
-  return {
-    revision:'mannequin-v1',previewOnly:true,key,prompts,
-    endpoint:'/v3/generation/'+(multi?'multiview':'image')+'-to-model',
-    body:{
-      model:'P2-20260801',quad:false,face_limit:5000,
-      texture:true,texture_quality:'standard',texture_alignment:'original_image',export_uv:true,pbr:false,
-      model_seed:1289,texture_seed:1290,
-      ...(multi?{inputs:views.map(view=>({[slots[view]]:input(view)}))}:{input:input('front')})
-    }
-  }
+  return {revision:'mannequin-v1',key,prompts}
 }
 
-// Show both the baseline and a proposed mapping. The latter needs visual verification.
+// Show the front alone and the default three cameras.
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   console.log(JSON.stringify({frontOnly:turnaround({views:['front']}),
-    unverifiedLeftSlotExample:turnaround({sideSlot:'left'})},null,2))
+    threeCameras:turnaround()},null,2))
 }

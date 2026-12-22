@@ -16,7 +16,7 @@ export function steps(index){
 }
 
 const imageData=src=>/^data:image\/(png|jpeg);base64,/.test(src)
-// SAFE-Hair accepts a 12 MiB source. Larger references can still go to Nano Banana.
+// SAFE-Hair accepts a 12 MiB source. Larger references can still be made into a portrait.
 const tooLargeForFit=src=>src?.length>16*1024*1024+23
 const readImage=async id=>new TextDecoder().decode(await getAsset(id))
 
@@ -94,7 +94,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   const gallery=div('groom-grid'),msg=attr(info(''),{role:'status'}),warning=info('')
   const jobKey='forma.hair.task.'+state.preset+'.'+state.name
   const promptKey=jobKey+'.prompt',galleryKey=jobKey+'.gallery',safeKey=jobKey+'.safe'
-  const rawKey=jobKey+'.raw',recipeKey=jobKey+'.recipe'
+  const rawKey=jobKey+'.raw'
   const current=()=>ctx.s===state&&ui.jobKey===jobKey&&panel.isConnected&&!signal?.aborted
   const task=()=>localStorage.getItem(safeKey)
   const startKey=safeKey+'.started'
@@ -102,7 +102,8 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     localStorage.removeItem(safeKey)
     localStorage.removeItem(startKey)
   }
-  const legacyTask=()=>localStorage.getItem(jobKey)
+  // A job at the online 3D service this editor no longer uses cannot be resumed. Forget it.
+  for(const stale of [jobKey,jobKey+'.recipe',jobKey+'.submission'])localStorage.removeItem(stale)
   ui.token??=0
   if(ui.jobKey!==jobKey||!ui.book){
     ui.jobKey=jobKey;ui.reference=null;ui.review=false
@@ -125,7 +126,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     draw()
   }
   async function addDesign(src,style,valid){
-    if(!imageData(src))throw Error('Nano Banana did not return a PNG or JPEG portrait.')
+    if(!imageData(src))throw Error('The local image model did not return a PNG or JPEG portrait.')
     const {id}=await saveAsset(new TextEncoder().encode(src).buffer,'Hair portrait')
     if(!valid())return
     let card=book.cards.find(c=>c.id===id)
@@ -192,7 +193,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     if(image){e.preventDefault();e.stopPropagation();useReference(image)}
   },{signal})
 
-  const single=button('Generate with Nano Banana',()=>generate(1),'Image','primary fill')
+  const single=button('Generate',()=>generate(1),'Image','primary fill')
   const gen=button('Generate 4 options',()=>generate(4),'Layers','secondary fill')
   const refine=button('Vary selection',()=>generate(1,true),'RefreshCw','secondary fill')
   const choices=button('Review designs',()=>{ui.review='gallery';msg.textContent='';draw()},'Layers','secondary fill')
@@ -206,21 +207,19 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   const pending=div('stack',info('An earlier SAFE-Hair job is saved here. Resume to check its result.'),div('groom-row',resume,dismiss))
   const stop=button('Stop waiting',()=>{
     ui.token++;ui.busy=false;operation.abort()
-    msg.textContent=activity==='concept'?'Stopped waiting. Submitted images may still incur charges.':'Stopped waiting. The job may still finish.'
+    msg.textContent=activity==='concept'?'Stopped waiting. The image in progress may still finish.':'Stopped waiting. The job may still finish.'
     draw()
     if(activity==='fit')msg.scrollIntoView({block:'nearest'})
   },'Pause','secondary')
-  const legacy=button('Resume earlier 3D job',()=>pollLegacy(legacyTask()),'RefreshCw','secondary fill')
-  const uncertain=info('An earlier 3D request has no task ID. Check your provider’s task history before starting another.')
   const reopen=button('Review last raw mesh',async()=>{
     try{
       const {id,key}=JSON.parse(localStorage.getItem(rawKey))
       const bytes=await getAsset(id)
-      if(current())await load(new File([bytes],'Tripo.glb'),key)
+      if(current())await load(new File([bytes],'Raw mesh.glb'),key)
     }catch(e){msg.textContent=e.message}
   },'Scan','secondary fill')
 
-  const servicesNote=info(''),description=info(''),fitHint=info(''),varyHint=info('One paid Nano Banana image request.')
+  const servicesNote=info(''),description=info(''),fitHint=info(''),varyHint=info('Makes one new portrait on this computer.')
   const extras=div('groom-views')
   const savedViews=h('details','hair-angles',h('summary','','Saved references'),extras)
   savedViews.ontoggle=async()=>{
@@ -249,13 +248,11 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     ui.services=status||{...ui.services,safeHair:false}
     if(!status?.safeHair)installed.textContent=''
     else if(previous?.safeHairSetup?.state==='installing')installed.textContent='SAFE-Hair is ready on this computer.'
-    servicesNote.textContent=!status?'':[
-      !status.concept&&'To generate portraits, set up Nano Banana in Settings → Integrations.',
-      legacyTask()&&!status.shape&&'Enable Tripo in Settings to recover your earlier job.'
-    ].filter(Boolean).join(' ')
+    servicesNote.textContent=!status||status.concept?'':
+      'To generate portraits, the local image model must be installed. Anime Atelier Companion installs it on a computer with an NVIDIA GPU.'
     // Avoid rebuilding the portrait gallery on every installation progress event.
     if(previous&&status&&previous.safeHair===status.safeHair&&previous.concept===status.concept&&
-      previous.shape===status.shape&&hairDevice(previous)===hairDevice(status))return
+      hairDevice(previous)===hairDevice(status))return
     draw()
   })
   const galleryTitle=titleRow('Choose a portrait')
@@ -270,11 +267,11 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     modal.onclick=close;modal.showModal()
   }
   design.append(titleRow('Start with a photo or description'),input,single,gen,
-    info('Nano Banana uses one paid request per portrait. Four options use four requests.'),choices)
+    info('Portraits are made on this computer by the local image model. Four options make four portraits.'),choices)
   review.append(previous,galleryTitle,gallery,zoom,description,commit,fitHint,refine,varyHint,reuse,savedViews)
   panel.append(progress,terms,setup)
   if(!hidden)panel.append(hair.card)
-  panel.append(installed,msg,stop,pending,warning,design,review,servicesNote,legacy,uncertain,reopen)
+  panel.append(installed,msg,stop,pending,warning,design,review,servicesNote,reopen)
 
   let checking=false,operation,activity
   book.ready.then(()=>{
@@ -300,9 +297,9 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     prompt.placeholder=ui.reference?'Leave blank to match the hairstyle, or describe changes…':defaultHint
     attached.hidden=!ui.reference
     direct.hidden=hidden||!ui.reference||!!ui.referenceOnly
-    photoHint.textContent=hidden||ui.referenceOnly?'Nano Banana can turn this reference into a portrait.':
-      tooLargeForFit(ui.reference)?'For a direct fit, choose a photo up to 12 MiB. You can still use this reference with Nano Banana.':
-      'To skip Nano Banana, use a front photo with one clear face and the full hairstyle in frame.'
+    photoHint.textContent=hidden||ui.referenceOnly?'Generate a portrait from this reference.':
+      tooLargeForFit(ui.reference)?'For a direct fit, choose a photo up to 12 MiB. You can still generate a portrait from this reference.':
+      'To skip generating a portrait, use a front photo with one clear face and the full hairstyle in frame.'
     if(!ui.reference){thumb.remove();thumb.removeAttribute('src')}
     else if(thumb.src!==ui.reference){thumb.src=ui.reference;attached.prepend(thumb)}
     attach.disabled=replace.disabled=remove.disabled=busy
@@ -339,9 +336,6 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     resume.disabled=!ui.services?.safeHair||!onGroom
     reopen.disabled=busy
     reopen.hidden=!localStorage.getItem(rawKey)
-    legacy.hidden=!legacyTask()
-    legacy.disabled=busy||!ui.services?.shape
-    uncertain.hidden=!!legacyTask()||!localStorage.getItem(jobKey+'.submission')
     stop.hidden=!ui.busy
   }
 
@@ -369,7 +363,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     return run('concept',async(valid,abort)=>{
       for(let variant=0;variant<count;variant++){
         if(!valid())return
-        msg.textContent='Nano Banana · generating '+(variant+1)+' of '+count+'…'
+        msg.textContent='Generating '+(variant+1)+' of '+count+'…'
         const result=await api('concept',{portrait:true,reference,variant,requestId:crypto.randomUUID(),
           prompt:vary?description+' Make a close variation with subtle changes to the layering and sweep.':description},abort)
         if(!valid())return
@@ -430,31 +424,6 @@ export function createPanel(ctx,ui,load,signal,onGroom){
       meter.update(result)
       await new Promise(resolve=>setTimeout(resolve,1600))
     }
-  }
-  // Recovery only. Never create or resubmit an earlier provider request.
-  function pollLegacy(taskId){
-    return run('legacy',async(valid,abort)=>{
-      msg.textContent='Checking earlier job…'
-      while(valid()&&legacyTask()===taskId){
-        const result=await api('poll',{task:taskId},abort)
-        if(!valid()||legacyTask()!==taskId)return
-        if(result instanceof Blob){
-          const {key}=JSON.parse(localStorage.getItem(recipeKey)||'{}')
-          if(key){
-            const {id}=await saveAsset(await result.arrayBuffer(),'Tripo raw GLB')
-            if(!valid()||legacyTask()!==taskId)return
-            localStorage.setItem(rawKey,JSON.stringify({id,key}))
-          }
-          stop.disabled=true
-          await load(new File([result],'Tripo.glb'),key)
-          if(legacyTask()===taskId)localStorage.removeItem(jobKey)
-          if(valid())msg.textContent=''
-          return
-        }
-        msg.textContent='Earlier job · '+result.progress+'%'
-        await new Promise(resolve=>setTimeout(resolve,3200))
-      }
-    })
   }
   function connectionChanged(){
     if(!companionEnabled('hair')){

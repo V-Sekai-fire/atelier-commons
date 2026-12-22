@@ -1,130 +1,52 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-import {execFile} from 'node:child_process'
-import {promisify} from 'node:util'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import {turnaround} from '../scripts/hair-studio/turnaround.mjs'
-import {providerConfig} from './api-keys.mjs'
 import {safeHairService} from './safe-hair.mjs'
 import {createLocalImage} from './local-image.mjs'
 
-const tripo='https://openapi.tripo3d.ai/v3'
 const hash=x=>createHash('sha256').update(x).digest('hex')
-const imageData=x=>{
+const missing='The local image model is not installed. Update Anime Atelier Companion on a computer with an NVIDIA GPU.'
+const checked=x=>{
   const m=typeof x==='string'&&x.match(/^data:image\/(png|jpeg);base64,([\w+/=]+)$/)
   if(!m||m[2].length>26e6)throw Error('Choose a PNG or JPEG under 19 MB.')
-  return {mimeType:'image/'+m[1],data:m[2]}
+  return x
 }
-async function json(fetcher,url,opts){
-  const response=await fetcher(url,{...opts,signal:AbortSignal.timeout(150000)})
-  const body=await response.json()
-  if(!response.ok||body.code){
-    let reason=String(body.error?.message||body.message||'Provider returned HTTP '+response.status)
-    for(const value of Object.values(opts.headers||{})){
-      const secret=value.replace(/^Bearer /,'')
-      if(secret)reason=reason.replaceAll(secret,'[redacted]')
-    }
-    if(response.status===429&&url.includes('googleapis.com')&&/limit:\s*0\b/.test(reason)){
-      throw Error('Google reports zero Nano Banana 3 quota. Check Gemini API billing and rate limits, or use an existing portrait directly.')
-    }
-    throw Error(reason.slice(0,350))
-  }
-  return body.data??body
-}
-// `local` is the image model on this computer. Tests and callers without it get one that is never ready.
-export function createService(env,dir,fetcher=fetch,local={ready:()=>false}){
-  const localImage=()=>env.integrations?.localImage!==false&&local.ready()
-  const project=env.FORMA_GOOGLE_PROJECT
-  const model=env.FORMA_TRIPO_MODEL||'v3.5-20261108'
+// `local` is the image model on this computer. Every design is made there, and nothing is sent out.
+export function createService(dir,local){
   const pending=new Map()
   async function concept({prompt,variant,reference,key,view='front',portrait=false}){
-    const googleKey=env.GEMINI_API_KEY
-    const here=localImage()
-    if(!here&&!googleKey&&!project)throw Error('Add your Gemini key in Settings → Nano Banana.')
     if(!prompt?.trim()||prompt.length>1200||!Number.isInteger(variant)||variant<0||variant>3)throw Error('Invalid design request')
-    const token=here||googleKey?null:env.FORMA_GOOGLE_TOKEN||(await promisify(execFile)('gcloud',['auth','print-access-token']).catch(()=>{throw Error('Sign in to gcloud for the selected Gemini project.')})).stdout.trim()
     const directions=['Match the description closely.','Explore the sweep of the fringe.','Explore the crown volume and outline.','Explore the layering of the ends.']
-    const text='Design a single realistic wearable wig. '+prompt+'. '+directions[variant]+' Preserve every explicit constraint. '+(reference?'Use the reference hairstyle as a starting point. ':'')+'Isolated wig only on an invisible head form. Front view, natural broad studio light, distinct locks, transparent background, full silhouette, square crop with margins. Absolutely no person, skin, face, ears, stand, neck, text, accessories or contact sheet.'
-    const parts=reference?[{inlineData:imageData(reference)}]:[]
+    const images=reference?[checked(reference)]:[]
+    let text='Design a single realistic wearable wig. '+prompt+'. '+directions[variant]+' Preserve every explicit constraint. '+(reference?'Use the reference hairstyle as a starting point. ':'')+'Isolated wig only on an invisible head form. Front view, natural broad studio light, distinct locks, transparent background, full silhouette, square crop with margins. Absolutely no person, skin, face, ears, stand, neck, text, accessories or contact sheet.'
     if(portrait){
-      parts.push({text:[
+      text=[
         'Make one square photorealistic studio portrait of a fictional adult. Single centered front view, level head, shoulders square, neutral expression, camera at eye level.',
         'Keep both eyes, nose, mouth and chin clearly visible. Frame the whole hairstyle, from the crown to every tip, with clean margins around it. Include the shoulders and enough torso for the full hair length.',
         'Soft even daylight, fine strand detail, distinct locks. Use a plain background and shirt that contrast with the ends of the hair. No mannequin, wig stand, hat, text, accessories, collage or additional views.',
         reference?'Use the reference for the hairstyle only. Preserve the cut, texture, color and part except where the requested changes say otherwise.':'',
         'Hairstyle request: '+prompt,
         directions[variant]+' Preserve explicit hairstyle constraints.'
-      ].filter(Boolean).join(' ')})
+      ].filter(Boolean).join(' ')
     }else if(key){
-      const plan=turnaround({style:prompt,key,views:view==='front'?['front']:['front',view],sideSlot:'left'})
+      const plan=turnaround({style:prompt,key,views:view==='front'?['front']:['front',view]})
       if(!reference&&view!=='front')throw Error('Choose a front first.')
       const blank=await readFile(new URL('../public/hair-bust/'+key+'-'+view+'.png',import.meta.url))
-      parts.push({inlineData:{mimeType:'image/png',data:blank.toString('base64')}},
-        {text:(reference&&view==='front'?'Image 1 is the style reference. Use image 2 for the blank bust. ':'')+
-          plan.prompts.at(-1).prompt+(view==='front'?' '+directions[variant]+' Preserve every explicit constraint.':'')})
-    }else parts.push({text})
-    if(here){
-      // The same instruction and images, answered on this computer. Nothing is sent out.
-      return local.generate({prompt:parts.findLast(part=>part.text).text,
-        images:parts.filter(part=>part.inlineData).map(({inlineData:i})=>'data:'+i.mimeType+';base64,'+i.data),
-        width:1024,height:1024,seed:Math.floor(Math.random()*2**31)})
+      images.push('data:image/png;base64,'+blank.toString('base64'))
+      text=(reference&&view==='front'?'Image 1 is the style reference. Use image 2 for the blank bust. ':'')+
+        plan.prompts.at(-1).prompt+(view==='front'?' '+directions[variant]+' Preserve every explicit constraint.':'')
     }
-    const auth=googleKey?{'x-goog-api-key':googleKey}:{Authorization:'Bearer '+token}
-    const url=googleKey?'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent':
-      'https://aiplatform.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent'
-    const result=await json(fetcher,url,{method:'POST',headers:{'Content-Type':'application/json',...auth},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'1:1',imageSize:'1K'}}})})
-    const pic=result.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData
-    if(!pic)throw Error('Gemini returned no image. Revise the description.')
-    return {image:'data:'+pic.mimeType+';base64,'+pic.data}
-  }
-  async function upload(image,headers){
-    const {mimeType,data}=imageData(image)
-    const form=new FormData()
-    form.append('file',new Blob([Buffer.from(data,'base64')],{type:mimeType}),'wig.'+mimeType.split('/')[1])
-    const {file_token}=await json(fetcher,tripo+'/files',{method:'POST',headers,body:form})
-    if(!file_token)throw Error('Tripo did not return an upload token.')
-    return file_token
-  }
-  async function shape({image,key,extra={},sideSlot}){
-    const token=env.TRIPO_API_KEY
-    if(!token)throw Error('Add your Tripo key in Settings → Tripo.')
-    const headers={Authorization:'Bearer '+token}
-    let route='/generation/image-to-model',body
-    if(key){
-      const views=['front',...Object.keys(extra)]
-      const plan=turnaround({key,views,sideSlot})
-      route=plan.endpoint.slice(3)
-      body=plan.body
-      const images=[image,...Object.values(extra)]
-      images.forEach(imageData)
-      if(new Set(images).size!==views.length)throw Error('Choose a different image for each camera.')
-      const tokens=await Promise.all(images.map(img=>upload(img,headers)))
-      if(body.inputs)body.inputs=body.inputs.map((obj,i)=>({[Object.keys(obj)[0]]:tokens[i]}))
-      else body.input=tokens[0]
-    }else body={model,input:await upload(image,headers),geometry_quality:'standard',face_limit:100000,texture:false,pbr:false}
-    const task=await json(fetcher,tripo+route,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)})
-    if(!task.task_id)throw Error('Missing Tripo task ID. Check the provider before retrying.')
-    return {task:task.task_id}
-  }
-  function permissions(){
-    const flags=env.integrations
-    const tripo=flags?.tripoEnabled!==false
-    const online=flags?.geminiEnabled!==false&&flags?.geminiHair!==false
-    return {hair:online||localImage(),online,tripo,
-      single:tripo&&flags?.tripoSingle!==false,multi:tripo&&flags?.tripoMulti!==false}
+    const {image}=await local.generate({prompt:text,images,width:1024,height:1024,seed:Math.floor(Math.random()*2**31)})
+    return {image}
   }
   async function submit(kind,input){
-    // Reject disabled requests before reserving a paid operation ID.
-    const allowed=permissions()
-    if(kind==='concept'){
-      if(!allowed.hair)throw Error('Enable hair designs in Settings → Nano Banana.')
-    }else{
-      const multi=input.key&&Object.keys(input.extra||{}).length>0
-      if(!(multi?allowed.multi:allowed.single))throw Error('Enable '+(multi?'multi-view':'single-image')+' jobs in Settings → Tripo.')
-    }
+    if(kind!=='concept')throw Error('Unknown hair request')
+    // Say so before an operation ID is reserved: a missing model is not a failed design.
+    if(!local.ready())throw Error(missing)
     if(!/^[a-f0-9-]{36}$/.test(input.requestId))throw Error('Invalid operation ID.')
     const id=hash(kind+JSON.stringify(input))
     if(pending.has(id))return pending.get(id)
@@ -135,10 +57,10 @@ export function createService(env,dir,fetcher=fetch,local={ready:()=>false}){
       catch(e){
         if(e.code!=='EEXIST')throw e
         const record=JSON.parse(await readFile(file,'utf8'))
-        if(record.image||record.task)return record
-        throw Error('Previous submission uncertain. Check the provider before creating a new job.')
+        if(record.image)return record
+        throw Error('The previous attempt at this design did not finish. Generate it again.')
       }
-      const record=await (kind==='concept'?concept:shape)(input)
+      const record=await concept(input)
       await writeFile(file+'.tmp',JSON.stringify(record),{mode:0o600})
       await rename(file+'.tmp',file)
       return record
@@ -146,32 +68,13 @@ export function createService(env,dir,fetcher=fetch,local={ready:()=>false}){
     pending.set(id,job)
     try{return await job}finally{pending.delete(id)}
   }
-  async function poll(task){
-    if(!permissions().tripo)throw Error('Enable Tripo in Settings to resume this job.')
-    const key=env.TRIPO_API_KEY
-    if(!key||!/^[\w-]{6,120}$/.test(task))throw Error('Invalid Tripo job or missing API key.')
-    const data=await json(fetcher,tripo+'/tasks/'+task,{headers:{Authorization:'Bearer '+key}})
-    if(['failed','cancelled','canceled','expired','banned','unknown'].includes(data.status))throw Error('Tripo job '+data.status+'. Review your task before resubmitting.')
-    if(data.status!=='success')return {progress:data.progress||0}
-    const url=new URL(data.output.model_url)
-    if(url.protocol!=='https:')throw Error('Invalid model URL')
-    const response=await fetcher(url,{signal:AbortSignal.timeout(90000)})
-    if(!response.ok||Number(response.headers.get('content-length'))>96e6)throw Error('Could not retrieve the Tripo model within the 96 MB budget.')
-    const bytes=Buffer.from(await response.arrayBuffer())
-    if(bytes.length>96e6||bytes.toString('ascii',0,4)!=='glTF')throw Error('Expected a binary GLB from Tripo.')
-    return bytes
-  }
-  return {submit,poll,get status(){
-    const allowed=permissions()
-    const here=localImage()
-    return {concept:here||allowed.online&&!!(env.GEMINI_API_KEY||project),image:here?'local':'online',shape:allowed.tripo&&!!env.TRIPO_API_KEY,
-      single:allowed.single,multi:allowed.multi,model,mannequin:'P2-20260801'}
+  return {submit,get status(){
+    return {concept:local.ready(),mannequin:'P2-20260801'}
   }}
 }
 function setup(server){
-  const env=providerConfig(server)
   const local=createLocalImage({log:server.config?.logger??console})
-  const service=createService(env,join(homedir(),'.forma','hair-jobs'),fetch,local)
+  const service=createService(join(homedir(),'.forma','hair-jobs'),local)
   server.httpServer?.once('close',local.close)
   const safe=safeHairService()
   // A closed panel can resume its job. A stopped Companion releases its workers.
@@ -185,10 +88,10 @@ function setup(server){
         const safeHairSetup=safe.setupStatus
         return res.end(JSON.stringify({...service.status,safeHair:safeHairSetup.state==='ready',safeHairSetup}))
       }
-      if(req.method!=='POST'||!['/concept','/shape','/poll','/safe-setup','/safe-start','/safe-poll'].includes(req.url))throw Error('Unknown hair request')
+      if(req.method!=='POST'||!['/concept','/safe-setup','/safe-start','/safe-poll'].includes(req.url))throw Error('Unknown hair request')
       const chunks=[]
       let size=0
-      const limit=['/safe-poll','/safe-setup'].includes(req.url)?1024:req.url==='/shape'?105e6:27e6
+      const limit=['/safe-poll','/safe-setup'].includes(req.url)?1024:27e6
       for await(const c of req){size+=c.length;if(size>limit)throw Error('Image too large.');chunks.push(c)}
       const input=JSON.parse(Buffer.concat(chunks))
       if(req.url==='/safe-setup'){
@@ -203,13 +106,10 @@ function setup(server){
         if(Number.isFinite(result.edge))res.setHeader('X-Hair-Edge',String(result.edge))
         return res.end(result)
       }
-      const data=req.url==='/poll'?await service.poll(input.task):await service.submit(req.url.slice(1),input)
-      if(Buffer.isBuffer(data)){res.setHeader('Content-Type','model/gltf-binary');res.end(data)}
-      else res.end(JSON.stringify(data))
+      res.end(JSON.stringify(await service.submit('concept',input)))
     }catch(err){res.statusCode=400;res.end(JSON.stringify({error:err.message}))}
   })
 }
 export const hairService={name:'forma-hair',configureServer:setup,configurePreviewServer:setup,
   config(){const headers={'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'}
     return {server:{headers},preview:{headers}}}}
-

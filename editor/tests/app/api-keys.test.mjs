@@ -6,9 +6,7 @@ import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
-import {keyStore,keysMiddleware,providerConfig} from '../../services/api-keys.mjs'
-import {createService} from '../../services/hair-studio.mjs'
-import {createLipService} from '../../services/lips.mjs'
+import {keyStore,keysMiddleware} from '../../services/api-keys.mjs'
 
 async function fixture(t){
   const root=await mkdtemp(join(tmpdir(),'atelier-keys-'))
@@ -61,65 +59,4 @@ test('settings route requires local same-origin writes and returns only booleans
   assert.equal(read.headers.get('cache-control'),'no-store')
   assert.deepEqual(await read.json(),status)
   assert.deepEqual(await (await post({gemini:null})).json(),{gemini:false,tripo:true})
-})
-
-test('live hair and lip services use saved keys, ignore legacy keys and pick up removals',async t=>{
-  const {root,dir,store}=await fixture(t)
-  await writeFile(join(root,'.env.test'),'GEMINI_API_KEY=unused\nTRIPO_API_KEY=unused\n')
-  const config=providerConfig({config:{root,mode:'test'}},keyStore(dir))
-  assert.equal(config.GEMINI_API_KEY,undefined)
-  assert.equal(config.TRIPO_API_KEY,undefined)
-  const lip=createLipService(config)
-  const calls=[]
-  const hair=createService(config,join(root,'jobs'),async(url,{headers})=>{
-    calls.push(headers)
-    if(url.includes('generateContent'))return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:'AA=='}}]}}]})
-    return Response.json({data:{status:'running',progress:10}})
-  })
-  store.save({gemini:'new-gemini',tripo:'new-tripo'})
-  assert.equal(lip.status.available,true)
-  assert.equal(hair.status.concept,true)
-  assert.equal(hair.status.shape,true)
-  await hair.submit('concept',{requestId:crypto.randomUUID(),prompt:'fixture',variant:0})
-  await hair.poll('fixture')
-  assert.equal(calls[0]['x-goog-api-key'],'new-gemini')
-  assert.equal(calls[1].Authorization,'Bearer new-tripo')
-  store.save({tripo:null,gemini:null})
-  assert.equal(hair.status.shape,false)
-  assert.equal(lip.status.available,!!config.FORMA_GOOGLE_PROJECT)
-  await assert.rejects(hair.poll('fixture'),/missing API key/)
-  assert.equal(calls.length,2)
-})
-
-test('integration switches survive restart, retain keys and block disabled provider calls',async t=>{
-  const {root,dir,store}=await fixture(t)
-  const config=providerConfig({config:{root,mode:'test'}},store)
-  config.FORMA_GOOGLE_PROJECT='vertex-project'
-  const rejectCall=()=>assert.fail('Unexpected provider call')
-  const hair=createService(config,join(root,'jobs'),rejectCall)
-  const lips=createLipService(config,rejectCall)
-  store.save({gemini:'example',tripo:'test',geminiEnabled:false,tripoEnabled:false})
-  assert.deepEqual(keyStore(dir).status(),{gemini:true,tripo:true,geminiEnabled:false,tripoEnabled:false})
-  assert.equal(hair.status.concept,false)
-  assert.equal(hair.status.shape,false)
-  assert.equal(lips.status.available,false)
-  await assert.rejects(lips.height({}),/Nano Banana/)
-  await assert.rejects(hair.submit('concept',{}),/Nano Banana/)
-  await assert.rejects(hair.poll('fixture'),/Enable Tripo/)
-  await assert.rejects(hair.submit('shape',{}),/Tripo/)
-  for(const bad of [{geminiEnabled:'false'},{tripoMulti:null},{other:true}])assert.throws(()=>store.save(bad))
-  store.save({geminiEnabled:true,tripoEnabled:true,geminiHair:false,tripoSingle:false})
-  assert.equal(lips.status.available,true)
-  assert.equal(hair.status.concept,false)
-  assert.equal(hair.status.shape,true)
-  assert.equal(hair.status.multi,true)
-  assert.equal(hair.status.single,false)
-  await assert.rejects(hair.submit('shape',{}),/single-image/)
-  store.save({geminiHair:true,geminiLips:false,tripoSingle:true,tripoMulti:false})
-  assert.equal(hair.status.concept,true)
-  assert.equal(lips.status.available,false)
-  await assert.rejects(hair.submit('shape',{key:'lime',extra:{back:'x'}}),/multi-view/)
-  assert.equal(config.GEMINI_API_KEY,'example')
-  assert.equal(config.TRIPO_API_KEY,'test')
-  assert.deepEqual(await readdir(root),['settings'])
 })

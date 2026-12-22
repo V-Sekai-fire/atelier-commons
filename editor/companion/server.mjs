@@ -17,8 +17,6 @@ const routes=new Map([
   ['/api/voice/separate',['POST']],
   ['/api/forma-hair/status',['GET']],
   ['/api/forma-hair/concept',['POST']],
-  ['/api/forma-hair/shape',['POST']],
-  ['/api/forma-hair/poll',['POST']],
   ['/api/forma-hair/safe-setup',['POST']],
   ['/api/forma-hair/safe-start',['POST']],
   ['/api/forma-hair/safe-poll',['POST']],

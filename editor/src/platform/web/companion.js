@@ -23,7 +23,7 @@ const features={
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],lipsync:['/api/voice/lipsync','/api/voice/separate'],
   keys:['/api/atelier/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],
-  hair:['/api/forma-hair/status','/api/forma-hair/concept','/api/forma-hair/shape','/api/forma-hair/poll',
+  hair:['/api/forma-hair/status','/api/forma-hair/concept',
     '/api/forma-hair/safe-start','/api/forma-hair/safe-poll','/api/forma-hair/safe-setup']
 }
 const storageKey=key=>'atelier.last-backend.'+key
