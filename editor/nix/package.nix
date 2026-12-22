@@ -19,7 +19,7 @@ buildNpmPackage rec {
   src = source;
 
   # npm ci resolves package-lock.json; the hash covers that locked tree.
-  npmDepsHash = "sha256-rkbdPJIPzPZRM/tnmaqldAduYXVbfb3CKthH14VpQVM=";
+  npmDepsHash = "sha256-4DMLFPhPg60904QdVtFNvKWh/3BBeHHEJ9G14HUrW7A=";
 
   dontNpmBuild = true;
 
