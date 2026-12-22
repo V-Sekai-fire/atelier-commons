@@ -1,5 +1,5 @@
 # Fly deploy for the web editor (anime-atelier.fly.dev).
-# Build first, then deploy:  npm ci && npm run build:web && flyctl deploy
+# Build and deploy from the repository root:  nix run .#atelier-deploy
 # The image is deploy/Dockerfile.web (node:24-slim serving output/web via deploy/web.mjs on :8080).
 app = "anime-atelier"
 primary_region = "sjc"

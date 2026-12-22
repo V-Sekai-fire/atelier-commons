@@ -1324,17 +1324,56 @@ EOF
         # location the editor's command must match. The command's PowerShell itself is executed in the
         # sealed `companion-linux` check under pwsh.
         #   nix run .#companion-windows-test
-        apps.x86_64-linux.companion-windows-test = {
-          type = "app";
-          program = "${(import ./editor/nix/windows-test.nix {
-            pkgs = nixpkgs-editor.legacyPackages.x86_64-linux;
-            atelier = self.packages.x86_64-linux.atelier;
-          }).runner}/bin/companion-windows-test";
-        };
+        apps = editorLib.recursiveUpdate
+          (forEditorSystems (editorPkgs: {
+            # Builds the web editor from this checkout and deploys it to anime-atelier.fly.dev. The image
+            # (editor/deploy/Dockerfile.web) only serves the prebuilt output/web, so the bundle is built
+            # here first and flyctl ships it on Fly's remote builder. Nothing runs this on a push: it is
+            # the desk's deploy, run by hand after `nix run .#gates -- editor` passes.
+            #   GH_TOKEN=<a token that reads the library-v1 release> nix run .#atelier-deploy
+            atelier-deploy = {
+              type = "app";
+              meta.description = "Build the Anime Atelier web editor and deploy it to anime-atelier.fly.dev";
+              program = "${editorPkgs.writeShellApplication {
+                name = "atelier-deploy";
+                runtimeInputs = [ editorPkgs.nodejs_24 editorPkgs.git editorPkgs.flyctl ];
+                text = ''
+                  cd "$(git rev-parse --show-toplevel)/editor"
+                  if [ -n "$(git status --porcelain -- .)" ]; then
+                    echo "not deploying: editor/ has uncommitted changes" >&2
+                    exit 1
+                  fi
+                  if [ -z "''${GH_TOKEN:-''${GITHUB_TOKEN:-}}" ]; then
+                    echo "not deploying: set GH_TOKEN to a token that reads the library-v1 release" >&2
+                    exit 1
+                  fi
+                  # The Companion trusts only this origin, so it is baked into the build: it must be the
+                  # host that users open.
+                  export ANIME_ATELIER_EDITOR_ORIGIN=https://anime-atelier.fly.dev
+                  npm ci
+                  npm run build:web
+                  # Bake the content library (the library-v1 release) into the image, so the static
+                  # deploy serves /library/<sha> from disk with no bucket signer.
+                  node scripts/bake-library.mjs
+                  flyctl deploy --remote-only "$@"
+                '';
+              }}/bin/atelier-deploy";
+            };
+          }))
+          {
+            x86_64-linux.companion-windows-test = {
+              type = "app";
+              program = "${(import ./editor/nix/windows-test.nix {
+                pkgs = nixpkgs-editor.legacyPackages.x86_64-linux;
+                atelier = self.packages.x86_64-linux.atelier;
+              }).runner}/bin/companion-windows-test";
+            };
+          };
       };
     in
     # No output name is in both, so this is a union: the editor adds packages.*.atelier, devShells.*.atelier,
-    # nixosModules.atelier, checks.*.companion-linux and apps.x86_64-linux.companion-windows-test.
+    # nixosModules.atelier, checks.*.companion-linux, apps.*.atelier-deploy and
+    # apps.x86_64-linux.companion-windows-test.
     pkgs.lib.recursiveUpdate editorOutputs {
       packages.${system} = {
         default = fdb;
