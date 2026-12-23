@@ -497,8 +497,10 @@ nChildren + ' }'`. Template:
     RETURN (2.0 * dRadius) * ASIN (SQRT ((dX * dX) + (dY * dY) + (dZ * dZ)) / (2.0 * dRadius))        (55)
 
 "arc length = 2 * radius * arcsin (distance / (2 * radius))"; "This function assumes dX0, dY0, and dZ0 have
-already been normalized to dRadius" (lines 40-43). `(dX, dY, dZ) = (0, 0, 0)` divides by zero → NULL; an `ASIN`
-argument above 1 → NULL. Only caller: `search_RMTObject`.
+already been normalized to dRadius" (lines 40-43). `(dX, dY, dZ) = (0, 0, 0)` divides by zero; an `ASIN`
+argument above 1 → NULL. Only caller: `search_RMTObject`. Measured (`measured.md`): the caller is an
+`INSERT ... SELECT`, and under the default mode the division by zero there is an error, not NULL, so the search
+answers -1.
 
 ### 2.10 IPstob (`F/IPstob.sql:25-33`)
 

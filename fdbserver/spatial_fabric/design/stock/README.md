@@ -1,8 +1,13 @@
 # The stock map, as read
 
 What the stock map database and service do, read from their source and checked against the vendor's own
-documents. Nothing here was learned by running them. The Lean model's procedures are written from these
-files, and each claim in them cites a file and line of the source.
+documents. The Lean model's procedures are written from these files, and each claim in them cites a file and
+line of the source.
+
+All but one of the files were learned by reading and not by running. `measured.md` is the one: it holds what the
+stock procedures answered when the model's script was replayed through them once, on 2026-12-23. Where it and
+another file disagree about what the stock database does, `measured.md` is right, and the other file says
+"inferred" at that place.
 
 ## What was read
 
@@ -28,6 +33,7 @@ Both are Apache-2.0. No normative specification of the wire exists. The closest 
 | `service.md` | The service: sessions, `subscribe`, `unsubscribe`, `recover`, `refresh`, `login`, `logout` |
 | `fabric.md` | The fabric file, and how a module asks for a map service |
 | `browser_client.md` | What the stock browser's engine sends and expects, read from its source at an earlier commit |
+| `measured.md` | What the stock procedures answered when run: what held, what the model had wrong, what is newly found broken |
 
 That's 56 actions, with `login` and `logout` beside them.
 

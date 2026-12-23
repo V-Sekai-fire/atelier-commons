@@ -163,7 +163,8 @@ three of type, its owner, three of resource, ten of transform, three of bound, `
   object than it, and the event is on the object named.
 - `RMPObject:parent` moves an object under a root, a physical object, or a terrestrial object that is a parcel.
   It queues a close on the old parent and then an open on the new one. Nothing refuses a move under the object
-  itself or under its own descendant.
+  itself or under its own descendant. An object moved so can't be closed afterwards: the close answers -1, as
+  the stock database's does.
 - `RMCObject:update` lists the terrestrial children of a surface (type 20) and the celestial children of
   anything else. `nChildren` counts both kinds, whatever the type.
 - A celestial object's placement is one of five forms, and its type says which it may have. A ring (type 16,
@@ -198,8 +199,9 @@ three of type, its owner, three of resource, ten of transform, three of bound, `
   whose type is above that object's and at most 9, or 11. Each has a distance: along a sphere of radius
   6371000, from `dX`, `dY`, `dZ` put on it to the origin of the object's matrix put on it. With three zeros,
   or one that's null, every distance is the radius itself. An object whose matrix has no origin to put on the
-  sphere has none. The search gives at most ten, one with no distance first, then by rising factor times
-  distance, then by name; and then the terrestrial objects above each. `sText` is read as `RMCObject:search`
+  sphere can't be measured to: a search from a place that would measure to one answers -1, as the stock
+  database's does under its default mode. The search gives at most ten, by rising factor times distance, then
+  by name; and then the terrestrial objects above each. `sText` is read as `RMCObject:search`
   reads it, and no login is needed.
 - A name that's no stock action is answered `{"nResult":-1}`, with no `aResultSet`.
 
@@ -480,9 +482,9 @@ bytes. A double is its 64 bits, and a single is the 64 bits of the double it wid
 - The numbers of a celestial row's position, period, origin, orbit and spin, brightness and reflectivity
   together hold one of the five placements, and what each means follows from which
   (`design/stock/celestial.md` 1.2).
-- A close finds what's under an object through the `child` rows and deletes each object as it reaches it, so
-  an object that a move made its own ancestor is reached once. It doesn't ask the rules for the subtree: that
-  search is cut short on a deep tree and never ends on such a loop. A search finds what's under an object the
+- A close finds what's under an object through the `child` rows and deletes each object as it reaches it. A
+  physical object that a move made its own ancestor is refused first, by a walk up its parents. It doesn't ask
+  the rules for the subtree: that search is cut short on a deep tree and never ends on such a loop. A search finds what's under an object the
   same way.
 - The guest asks the rules who may write and what type an object may have under its parent: whether a
   celestial or a terrestrial object ranks above a parent of its own class, whether the celestial parent of a
