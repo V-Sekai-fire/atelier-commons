@@ -31,16 +31,15 @@
 //     place and its last value;
 //   - nothing is written between tokens.
 //
-// The digits of a number are grisu2's (contrib/grisu2), as in object_json.h. They always read back as the same
-// number. JavaScript asks for the fewest digits that do, and in rare cases grisu2 gives one more.
+// The digits of a number are the fewest that read back as it, which is what JavaScript asks for: grisu2's
+// (contrib/grisu2), shortened when they are not the fewest (object_json.h).
 #ifndef FDBSERVER_SPATIAL_FABRIC_CANONICAL_JSON_H
 #define FDBSERVER_SPATIAL_FABRIC_CANONICAL_JSON_H
 
 #include "fdbserver/spatial_fabric/byte_text.h"
+#include "fdbserver/spatial_fabric/object_json.h"
 
 #include "rapidjson/document.h"
-
-#include <grisu2.h>
 
 #include <cmath>
 #include <cstdint>
@@ -58,7 +57,7 @@ inline std::string format_js_number(double value) {
 	char digits[40];
 	int length = 0;
 	int decimal_exponent = 0;
-	grisu2::grisu2_wrap(digits, length, decimal_exponent, value < 0 ? -value : value);
+	shortest_digits<double>(value < 0 ? -value : value, digits, length, decimal_exponent);
 	// The number is 0.d1d2...dk times ten to `point`.
 	int point = length + decimal_exponent;
 	std::string text = value < 0 ? "-" : "";
