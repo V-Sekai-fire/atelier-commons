@@ -558,6 +558,31 @@ void test_session() {
 	done.has_identifier = false;
 	check("and its end sends nothing",
 	      socket.handle_event(done).empty() && socket.state == SocketIoServer::State::idle);
+	// A subscribe's state goes out as `recover`, just before the answer it belongs to.
+	socket.handle_event(socket_event(SocketIoServer::EventKind::message, "25[\"subscribe\"]"));
+	done.has_identifier = true;
+	done.identifier = 5;
+	done.has_recover = true;
+	done.recover = "{\"nResult\":0,\"aResultSet\":[[]]}";
+	check_text("a state to recover is sent before its answer",
+	           sent_by(socket.handle_event(done)),
+	           "2[\"recover\",{\"nResult\":0,\"aResultSet\":[[]]}]|35[{\"nResult\":0}]");
+	socket.handle_event(socket_event(SocketIoServer::EventKind::message, "26[\"subscribe\"]"));
+	done.identifier = 6;
+	done.place = answer_place;
+	done.version = 11;
+	check_text("held with its answer while the log is behind", sent_by(socket.handle_event(done)), "sync:11");
+	through.version = 11;
+	check_text("and let go with it",
+	           sent_by(socket.handle_event(through)),
+	           "2[\"recover\",{\"nResult\":0,\"aResultSet\":[[]]}]|36[{\"nResult\":0}]");
+	socket.handle_event(socket_event(SocketIoServer::EventKind::message, "27[\"next\"]"));
+	done.identifier = 7;
+	done.has_recover = false;
+	done.place.clear();
+	control("an answer after it carries no state of the one before",
+	        sent_by(socket.handle_event(done)) == "37[{\"nResult\":0}]");
+	done.has_identifier = false;
 	check_text("an event the upstream pushed is passed on",
 	           sent_by(socket.handle_event(socket_event(SocketIoServer::EventKind::relay, "{\"theirs\":1}"))),
 	           "2[\"refresh\",{\"theirs\":1}]");
@@ -633,6 +658,9 @@ void test_canonical_json() {
 		  "\"\\u000A\\u001F\\u0008\"",
 		  "\"\\n\\u001f\\b\"" },
 		{ "nesting", "{\"o\":{\"z\":true,\"y\":[{\"x\":false}]}}", "{\"o\":{\"z\":true,\"y\":[{\"x\":false}]}}" },
+		{ "a long number is read exactly",
+		  "[123456789.123456789, 0.1, 9007199254740993, 4.9e-324, 1.7976931348623157e308]",
+		  "[123456789.12345679,0.1,9007199254740992,5e-324,1.7976931348623157e+308]" },
 	};
 	for (const Text& one : texts) {
 		std::string written;

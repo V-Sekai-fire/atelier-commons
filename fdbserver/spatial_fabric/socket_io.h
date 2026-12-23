@@ -169,7 +169,7 @@ inline std::string first_argument_text(std::string_view data) {
 // The data of an EVENT packet is a JSON array whose first element names the event.
 inline bool parse_socket_io_event(std::string_view data, SocketIoEvent& event) {
 	rapidjson::Document document;
-	document.Parse(data.data(), data.size());
+	document.Parse<JAVASCRIPT_PARSE>(data.data(), data.size());
 	if (document.HasParseError() || !document.IsArray() || document.Size() == 0 || !document[0].IsString()) {
 		return false;
 	}
@@ -201,7 +201,7 @@ inline std::string encode_socket_io_acknowledgement_data(std::string_view result
 // parses such a string). Returns the object's JSON text as JavaScript would write it, or false when it is neither.
 inline bool normalize_action_data(std::string_view argument_json, std::string& object_json) {
 	rapidjson::Document document;
-	document.Parse<rapidjson::kParseValidateEncodingFlag>(argument_json.data(), argument_json.size());
+	document.Parse<JAVASCRIPT_PARSE>(argument_json.data(), argument_json.size());
 	if (document.HasParseError()) {
 		return false;
 	}
@@ -213,7 +213,7 @@ inline bool normalize_action_data(std::string_view argument_json, std::string& o
 		return false;
 	}
 	rapidjson::Document inner;
-	inner.Parse<rapidjson::kParseValidateEncodingFlag>(document.GetString(), document.GetStringLength());
+	inner.Parse<JAVASCRIPT_PARSE>(document.GetString(), document.GetStringLength());
 	if (inner.HasParseError() || !inner.IsObject()) {
 		return false;
 	}

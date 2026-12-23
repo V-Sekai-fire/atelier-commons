@@ -2,7 +2,7 @@
 # spatial_fabric_sim.sh <suite> -- one suite of the spatial fabric gate workload under the simulator.
 #
 # The suite's own test file runs on seeds 1 and 2, twice each, every run in a directory of its own with the
-# guest ELF and the stock fabric beside it. A run fails if the server exits non-zero, does not print the
+# guest ELF, the stock fabric and the model's gold files beside it. A run fails if the server exits non-zero, does not print the
 # gate's PASS line, or logs a Severity 40 event; a seed fails if its two runs do not end on the same Unseed.
 #
 # Then each of the suite's planted control files runs once. A control must end in the gate's own FAIL
@@ -19,7 +19,8 @@ fail=0
 
 run_one() { # <test file> <seed> <directory>
 	mkdir -p "$3"
-	cp "$share/guest/map_guest.elf" "$share/stock/artemis.msf.json" "$share/corpus/rules_gold.txt" "$3/"
+	cp "$share/guest/map_guest.elf" "$share/stock/artemis.msf.json" "$share/corpus/rules_gold.txt" \
+		"$share/corpus/procedures_gold.txt" "$3/"
 	(cd "$3" && "$server" -r simulation -f "$1" -s "$2" -b on > out.log 2>&1)
 }
 
