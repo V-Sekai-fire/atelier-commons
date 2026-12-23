@@ -4594,6 +4594,12 @@ static void terrestrial_transform(void) {
 		grounded.transform[part] = placed_anew.kept[part];
 	}
 	write_terrestrial(grounded_index, &grounded);
+#ifdef MAP_GUEST_PLANT_STALE_INVERSE
+	/* The planted build: a transform writes the new matrix and leaves the inverse of the old one. */
+	if (!read_matrix(grounded_index, "-", placed_anew.inverse)) {
+		identity_matrix(placed_anew.inverse);
+	}
+#endif
 	write_geometry(
 	    grounded_index, placed_anew.coordinate, placed_anew.coordinates, placed_anew.cells, placed_anew.inverse);
 }
