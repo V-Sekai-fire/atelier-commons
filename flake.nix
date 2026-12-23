@@ -759,11 +759,13 @@
           mkdir -p "$out/share/spatial_fabric/guest"
           ${mapGuestCompile} "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest.elf"
-          # The same guest with one defect planted, twice over, each for the control that must catch it.
+          # The same guest with one defect planted, three times over, each for the control that must catch it.
           ${mapGuestCompile} -DMAP_GUEST_PLANT_EXCHANGED_CELLS "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest_exchanged_cells.elf"
           ${mapGuestCompile} -DMAP_GUEST_PLANT_IDENTITY_INVERSE "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest_identity_inverse.elf"
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_STALE_INVERSE "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_stale_inverse.elf"
           runHook postInstall
         '';
       });
