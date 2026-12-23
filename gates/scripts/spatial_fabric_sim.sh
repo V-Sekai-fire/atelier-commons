@@ -73,7 +73,7 @@ for control in "$tests/spatial_fabric_${suite}_control_"*.toml; do
 		fail=1
 	else
 		echo "control $name: failed as it must, on:"
-		grep -E '^FAIL|^CONTROL' "$directory/out.log" | head -4 | cut -c1-160
+		grep -m 4 -E '^FAIL|^CONTROL' "$directory/out.log" | cut -c1-160
 	fi
 done
 if [ "$controls" = 0 ]; then
