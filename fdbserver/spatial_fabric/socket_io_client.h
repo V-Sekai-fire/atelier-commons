@@ -311,17 +311,17 @@ public:
 		if (object_class != 73) {
 			return;
 		}
-		std::map<uint64_t, FollowedObject>::iterator found = children.find(index);
-		if (found == children.end() || numbered > found->second.events) {
+		if (children.count(index) == 0 || numbered > children[index].events) {
 			needs_read = true;
 			return;
 		}
-		if (numbered < found->second.events) {
+		FollowedObject& found = children[index];
+		if (numbered < found.events) {
 			return;
 		}
-		found->second.events++;
+		found.events++;
 		if (type == "NAME") {
-			found->second.name = name_in(event, "pObject");
+			found.name = name_in(event, "pObject");
 		}
 	}
 
@@ -355,10 +355,9 @@ public:
 			                         object["pName"]["wsRMPObjectId"].GetStringLength());
 			child.events = object["pObjectHead"]["twEventIz"].GetUint64();
 			uint64_t index = object["pObjectHead"]["twObjectIx"].GetUint64();
-			std::map<uint64_t, FollowedObject>::const_iterator known = children.find(index);
 			// An object followed past this read keeps what it was followed to.
-			read_children[index] =
-			    known != children.end() && known->second.events > child.events ? known->second : child;
+			bool followed_past = children.count(index) != 0 && children.at(index).events > child.events;
+			read_children[index] = followed_past ? children.at(index) : child;
 		}
 		root_events = read_events;
 		children = std::move(read_children);

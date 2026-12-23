@@ -149,7 +149,7 @@ inline Future<Void> run_carrier_script(Database database,
 	truth.apply_root(direct.result);
 	std::vector<std::string> events = co_await driver->listener_events();
 	if (!driver->lossy) {
-		report->check("the listener was sent every event", events.size() == static_cast<size_t>(SCRIPT_OBJECTS + 1));
+		report->check("the listener was sent every event", events.size() == static_cast<size_t>(SCRIPT_OBJECTS) + 1);
 		if (events.size() >= 4) {
 			report->check_text("the first event", events[0], expected_open_event(1, 0, expected_members("Stool")));
 			report->check_text("the second event", events[1], expected_open_event(2, 1, expected_members("Stool")));

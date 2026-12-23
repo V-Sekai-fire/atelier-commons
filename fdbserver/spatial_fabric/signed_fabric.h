@@ -56,6 +56,11 @@
 
 namespace spatial_fabric {
 
+// The bytes of a text as the cryptography library takes them.
+inline const unsigned char* unsigned_bytes(std::string_view text) {
+	return reinterpret_cast<const unsigned char*>(text.data());
+}
+
 struct SignedFabric {
 	bool is_signed = false;
 	std::string algorithm;
@@ -89,7 +94,7 @@ inline std::string sha256_hex(std::string_view bytes) {
 }
 
 inline std::unique_ptr<X509, OpenSslFree> decode_certificate(const std::string& der) {
-	const unsigned char* cursor = reinterpret_cast<const unsigned char*>(der.data());
+	const unsigned char* cursor = unsigned_bytes(der);
 	X509* certificate = d2i_X509(nullptr, &cursor, static_cast<long>(der.size()));
 	// Bytes after the certificate would make two files with one fingerprint.
 	if (certificate != nullptr && cursor != reinterpret_cast<const unsigned char*>(der.data()) + der.size()) {
@@ -288,7 +293,7 @@ inline bool verify_fabric_signature(const SignedFabric& fabric, std::string& err
 			return false;
 		}
 		std::unique_ptr<ECDSA_SIG, OpenSslFree> pair(ECDSA_SIG_new());
-		const unsigned char* raw = reinterpret_cast<const unsigned char*>(signature.data());
+		const unsigned char* raw = unsigned_bytes(signature);
 		BIGNUM* first = BN_bin2bn(raw, static_cast<int>(algorithm.coordinate_bytes), nullptr);
 		BIGNUM* second =
 		    BN_bin2bn(raw + algorithm.coordinate_bytes, static_cast<int>(algorithm.coordinate_bytes), nullptr);
@@ -444,7 +449,7 @@ inline std::string sign_fabric(std::string_view payload,
 
 	std::unique_ptr<EVP_MD_CTX, OpenSslFree> context(EVP_MD_CTX_new());
 	size_t length = 0;
-	const unsigned char* input = reinterpret_cast<const unsigned char*>(signing_input.data());
+	const unsigned char* input = unsigned_bytes(signing_input);
 	if (!context || EVP_DigestSignInit(context.get(), nullptr, algorithm.digest, nullptr, key.get()) != 1 ||
 	    EVP_DigestSign(context.get(), nullptr, &length, input, signing_input.size()) != 1) {
 		error = "signing could not start";
@@ -459,7 +464,7 @@ inline std::string sign_fabric(std::string_view payload,
 	}
 	signature.resize(length);
 	if (algorithm.elliptic) {
-		const unsigned char* cursor = reinterpret_cast<const unsigned char*>(signature.data());
+		const unsigned char* cursor = unsigned_bytes(signature);
 		std::unique_ptr<ECDSA_SIG, OpenSslFree> pair(
 		    d2i_ECDSA_SIG(nullptr, &cursor, static_cast<long>(signature.size())));
 		std::string raw(2 * algorithm.coordinate_bytes, '\0');
