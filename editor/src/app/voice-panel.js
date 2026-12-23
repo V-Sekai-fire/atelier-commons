@@ -92,6 +92,14 @@ export function voiceLibrary(ctx){
       download(zipSync(files,{level:1}),name+'-voice.zip','application/zip')
     })
   }
+  async function exportScene(){
+    const item=current()
+    ctx.motion.stop()
+    try{
+      const {exportVoiceScene}=await import('./export.js')
+      await exportVoiceScene(ctx,await load(),slug(basename(item.name)))
+    }catch(e){ctx.error(e)}
+  }
   function panel(area,api){
     const items=Object.entries(ctx.s.attachments).filter(([slot])=>voiceSlot(slot)).reverse()
     if(!current())key=items[0]?.[0]
@@ -186,8 +194,9 @@ export function voiceLibrary(ctx){
     }
     area.append(div('motion-group voice-takes',h('h3','','Project recordings'),list,
       info('Save the project to keep the original sound and baked animation together.')))
+    const sceneButton=button('Export Godot scene',exportScene,'Clapperboard','secondary fill')
     const exportButton=button('Export GLB and audio',exportTake,'Download','secondary fill')
-    area.append(div('pad stack',exportButton,info('ZIP includes the animated rig and original recording as separate files. Simulated garments are omitted. A long take makes a large GLB.')))
+    area.append(div('pad stack',sceneButton,info('One Godot 4.8 file with the character, performance and recording. Simulated garments are omitted.'),exportButton,info('ZIP includes the animated rig and original recording as separate files. Simulated garments are omitted. A long take makes a large GLB.')))
     let filled=0
     return ()=>{
       const {active,playing,loading,time,measuredRate,cached,buffering}=api.state()

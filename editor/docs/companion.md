@@ -36,6 +36,7 @@ If the requested release is missing, the same command downloads and installs it 
 | Lip sync | Local inference with the NVIDIA Audio2Face-3D model, on an NVIDIA GPU or the CPU, and a private NumPy and ONNX Runtime environment, both installed by Companion. |
 | 3D hair from a portrait | Optional SAFE-Hair setup on macOS 14+ or Windows 10+ x64. Internal noncommercial research only. Inference runs locally with Metal on supported Macs, CUDA on compatible NVIDIA PCs, or CPU. The Mac fitting pass uses the CPU. |
 | Hair designs, portraits and lip relief | The [local image model](packages.md#local-image-model) makes them on this computer, where Companion has installed it. It needs an NVIDIA GPU. Nothing is sent to an online service. |
+| Godot scenes | Built on this computer with its GPU, on Windows or Linux with Vulkan. See [Godot scene export](packages.md#godot-scene-export). |
 | MCP | The local MCP client launches the bundled stdio process using the copied configuration. The assistant may use an external LLM. Review the client's data policy before sharing editor state. |
 
 ### Optional Models and Solvers

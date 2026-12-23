@@ -101,7 +101,7 @@ test('missing native installations are isolated and do not expose local paths',a
   const {nativeCapabilities,root}=nativeRuntime({home,env:{FORMA_NEDO_HOME:join(home,'custom root')}})
   assert.equal(root,join(home,'custom root'))
   const all=await nativeCapabilities()
-  assert.deepEqual(Object.keys(all),['cloth','garment','lipsync'])
+  assert.deepEqual(Object.keys(all),['cloth','garment','lipsync','separation','scene'])
   for(const status of Object.values(all)){
     assert.equal(status.available,false)
     assert.equal(status.backend,null)

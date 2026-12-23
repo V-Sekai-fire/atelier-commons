@@ -190,7 +190,8 @@ function prepare(stage,title,resolution,rigged,assembly,shapes,items=[]){
     return {out,garments,dispose}
   }catch(error){dispose();throw error}
 }
-export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarments}={}){
+// `animate` may add shapes to the finished parts and returns their clips.
+export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarments,animate}={}){
   await stage.figure.surface.library.ready()
   const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js')
   let assembly,stats
@@ -220,7 +221,7 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
   const release=await prepareBake(stage,warm).finally(()=>warm.dispose())
   const {out,garments,dispose}=await withTearPixels(items,()=>prepare(stage,title,resolution,true,assembly,rig?.shapes,items)).finally(release)
   try{
-    const animations=[]
+    const animations=animate?.(out)??[]
     if(rig){
       const {animation,shapeReel}=await import('../rig/animation.js')
       if(rig.motion)animations.push(await animation(assembly,b,m,rig.state,rig.motion,(f,n)=>rig.progress?.('Sampling motion · '+(f+1)+' / '+n)))

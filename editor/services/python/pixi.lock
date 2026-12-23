@@ -1043,6 +1043,14 @@ environments:
       - pypi: https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/fd/7a/7dadeb6faa141c07e608d9ed1dcb355c97b11b42f61106e41937e10da643/nvidia_cuda_cupti-13.2.86-py3-none-win_amd64.whl
       - pypi: https://files.pythonhosted.org/packages/ff/cd/73a79ecdc822076002eb24b5e1e4a530b0bb5310fcb6d239abbec877110b/pillow-13.0.0-cp312-cp312-win_amd64.whl
+  scene:
+    channels:
+    - url: https://conda.anaconda.org/conda-forge/
+    packages:
+      linux-64:
+      - conda: https://github.com/V-Sekai-fire/interactor-scene-bake-guest/releases/download/v0.1.0/scene-bake-0.1.0-linux-64.tar.bz2
+      win-64:
+      - conda: https://github.com/V-Sekai-fire/interactor-scene-bake-guest/releases/download/v0.1.0/scene-bake-0.1.0-win-64.tar.bz2
   separation-cuda:
     channels:
     - url: https://conda.anaconda.org/conda-forge/
@@ -3122,6 +3130,24 @@ packages:
     - vcomp14 >=14.52.37029
   size: 167036
   timestamp: 1796652449493
+- conda: https://github.com/V-Sekai-fire/interactor-scene-bake-guest/releases/download/v0.1.0/scene-bake-0.1.0-linux-64.tar.bz2
+  name: scene-bake
+  version: 0.1.0
+  build: '0'
+  subdir: linux-64
+  sha256: 98031456e3dd6b2d284d0b5d1be19b4c20a9226ef9abc7f5232bd1f4ed250a64
+  channel: null
+  license: MIT AND BSD-3-Clause AND Apache-2.0 AND LGPL-2.1-or-later
+  timestamp: 0
+- conda: https://github.com/V-Sekai-fire/interactor-scene-bake-guest/releases/download/v0.1.0/scene-bake-0.1.0-win-64.tar.bz2
+  name: scene-bake
+  version: 0.1.0
+  build: '0'
+  subdir: win-64
+  sha256: 7ea5b4c6667f8c391e187bda910ca9e5f44bc60d29d77305bf7d38650a96db66
+  channel: null
+  license: MIT AND BSD-3-Clause AND Apache-2.0 AND LGPL-2.1-or-later
+  timestamp: 0
 - pypi: https://download-r2.pytorch.org/whl/cpu/torch-2.16.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
   name: torch
   version: 2.16.0+cpu

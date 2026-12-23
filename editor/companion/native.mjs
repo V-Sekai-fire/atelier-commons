@@ -7,6 +7,7 @@ import {posix,win32} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {clothBakeRoot} from '../services/paths.mjs'
 import {lipsyncArgs,lipsyncModelPath,lipsyncPython} from '../services/lipsync.mjs'
+import {sceneArgs,sceneProgram,sceneRuntimeReady} from '../services/scene.mjs'
 import {separationArgs,separationModelPath,separationPython} from '../services/separation.mjs'
 import {condaLibraryPath} from '../services/managed-python.mjs'
 
@@ -104,6 +105,12 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
     return {program,args:separationArgs(mode,model),options:{windowsHide:true,env:{...base,PATH:condaLibraryPath(program,base.PATH)}}}
   }
 
+  // Godot scenes are built in a RISC-V sandbox, with their textures encoded on the GPU.
+  async function sceneCommand(mode='--tape'){
+    if(!sceneRuntimeReady(env,platform))throw Error('Godot scene export is not installed.')
+    return {program:sceneProgram(env,platform).program,args:sceneArgs(mode,env,platform),options:{windowsHide:true,env:base}}
+  }
+
   async function checkBake(backend,timeout,allowed,optimizer){
     const command=bakeCommand(backend,false,optimizer)
     command.args.push('--probe')
@@ -142,14 +149,19 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
       const backend=JSON.parse(result.toString().trim().split('\n').at(-1)).backend
       if(backend!=='cuda')throw Error('Vocal separation needs an NVIDIA GPU')
       return backend
-    },'The local vocal separation (Mel-Band RoFormer) model or Python environment is missing, has no NVIDIA GPU to run on, or failed its self-test.')
+    },'The local vocal separation (Mel-Band RoFormer) model or Python environment is missing, has no NVIDIA GPU to run on, or failed its self-test.'),
+    scene:cachedProbe(async()=>{
+      const result=await probe(await sceneCommand('--probe'),30000)
+      if(!JSON.parse(result.toString()).gpu)throw Error('Godot scene export needs a Vulkan GPU')
+      return 'vulkan'
+    },'Godot scene export is not installed, or found no Vulkan GPU. The Companion setup installs it on Windows and Linux.')
   }
 
   async function nativeCapabilities(key){
     const keys=Object.keys(probes).filter(name=>key===undefined||key===name)
     return Object.fromEntries(await Promise.all(keys.map(async name=>[name,await probes[name]()])))
   }
-  return {root,nativeCapabilities,bakeCommand,lipsyncCommand,separateCommand}
+  return {root,nativeCapabilities,bakeCommand,lipsyncCommand,sceneCommand,separateCommand}
 }
 
-export const {nativeCapabilities,bakeCommand,lipsyncCommand,separateCommand}=nativeRuntime()
+export const {nativeCapabilities,bakeCommand,lipsyncCommand,sceneCommand,separateCommand}=nativeRuntime()
