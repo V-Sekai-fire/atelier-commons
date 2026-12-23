@@ -31,6 +31,7 @@
 //
 //   spatial_fabric_codec_test <corpus directory>
 #include "fdbserver/spatial_fabric/byte_text.h"
+#include "fdbserver/spatial_fabric/canonical_json.h"
 #include "fdbserver/spatial_fabric/datagram_fragment.h"
 #include "fdbserver/spatial_fabric/engine_io.h"
 #include "fdbserver/spatial_fabric/fabric_document.h"
@@ -576,39 +577,123 @@ void test_session() {
 	        sent_by(broken.handle_event(socket_event(SocketIoServer::EventKind::message, "x"))) == "close");
 }
 
+// JSON as JavaScript reads and writes it. Each expected text is what JSON.stringify(JSON.parse(input)) gives.
+void test_canonical_json() {
+	struct Number {
+		double value;
+		const char* text;
+	};
+	const Number numbers[] = { { 0.0, "0" },
+		                       { -0.0, "0" },
+		                       { 1.0, "1" },
+		                       { -1.5, "-1.5" },
+		                       { 150.0, "150" },
+		                       { 0.5, "0.5" },
+		                       { 0.1 + 0.2, "0.30000000000000004" },
+		                       { 1e21, "1e+21" },
+		                       { 1e20, "100000000000000000000" },
+		                       { 123456789012345680000.0, "123456789012345680000" },
+		                       { 0.000001, "0.000001" },
+		                       { 1e-7, "1e-7" },
+		                       { 1.5e-7, "1.5e-7" },
+		                       { 1.5e300, "1.5e+300" },
+		                       { 5e-324, "5e-324" },
+		                       { 6371000.0, "6371000" },
+		                       { 149598023000.0, "149598023000" },
+		                       { 0.7071067811865476, "0.7071067811865476" },
+		                       { 9007199254740991.0, "9007199254740991" } };
+	for (const Number& one : numbers) {
+		check_text(one.text, format_js_number(one.value), one.text);
+	}
+	struct Text {
+		const char* name;
+		const char* input;
+		const char* output;
+	};
+	const Text texts[] = {
+		{ "spacing is dropped", "{ \"a\" : [ 1 , 2 ] , \"b\" : null }", "{\"a\":[1,2],\"b\":null}" },
+		{ "a number is written as JavaScript writes it",
+		  "[1.50, 1e2, 5E-1, -0, 100e-2, 1.5e+2]",
+		  "[1.5,100,0.5,0,1,150]" },
+		{ "a name written twice keeps its first place and its last value",
+		  "{\"a\":1,\"b\":2,\"a\":3}",
+		  "{\"a\":3,\"b\":2}" },
+		{ "names that are array indexes come first, in rising order",
+		  "{\"b\":1,\"10\":2,\"2\":3,\"a\":4,\"01\":5}",
+		  "{\"2\":3,\"10\":2,\"b\":1,\"a\":4,\"01\":5}" },
+		{ "an escape that need not be one is undone", "\"\\u0041\\/\\u00e9\"", "\"A/\xc3\xa9\"" },
+		{ "a control character has its short form, or lowercase hex",
+		  "\"\\u000A\\u001F\\u0008\"",
+		  "\"\\n\\u001f\\b\"" },
+		{ "nesting", "{\"o\":{\"z\":true,\"y\":[{\"x\":false}]}}", "{\"o\":{\"z\":true,\"y\":[{\"x\":false}]}}" },
+	};
+	for (const Text& one : texts) {
+		std::string written;
+		check(one.name, canonical_json(one.input, written));
+		check_text(one.name, written, one.output);
+	}
+	std::string written;
+	control("text that is not JSON", !canonical_json("{\"a\":}", written));
+	control("a number too large for a double", !canonical_json("[1e999]", written));
+	control("bytes that are not UTF-8", !canonical_json(std::string("\"\xff\xfe\""), written));
+	control("a trailing comma", !canonical_json("[1,]", written));
+
+	int64_t integer = 0;
+	check("5.0 is the integer 5", js_safe_integer(5.0, integer) && integer == 5);
+	check("the largest integer a double holds exactly", js_safe_integer(9007199254740991.0, integer));
+	control("a number with a fraction is not an integer", !js_safe_integer(5.5, integer));
+	control("an integer past what a double holds exactly is not one", !js_safe_integer(9007199254740992.0, integer));
+}
+
 void test_object_json() {
-	// Worked by hand from Format_Double.sql: these scale by a power of ten that is exact in binary.
-	check_text("0", format_double(0.0), "0");
-	check_text("-0", format_double(-0.0), "0");
-	check_text("1", format_double(1.0), "1");
-	check_text("-1", format_double(-1.0), "-1");
-	check_text("5", format_double(5.0), "5");
-	check_text("10", format_double(10.0), "1e+1");
-	check_text("-300", format_double(-300.0), "-3e+2");
-	check_text("0.5", format_double(0.5), "5e-1");
-	check_text("0.25", format_double(0.25), "2.5000000000000000e-1");
-	check_text("-0.125", format_double(-0.125), "-1.2500000000000000e-1");
-	check_text("0.0625", format_double(0.0625), "6.2500000000000000e-2");
-	check_text("2.5", format_double(2.5), "2.5000000000000000");
-	check_text("float 0.25", format_float(0.25f), "2.50000000e-1");
+	// The worked examples of design/stock/physical.md section 3.1, which were read from the stock database's
+	// own number function.
+	struct Worked {
+		double value;
+		const char* text;
+	};
+	const Worked worked[] = { { 0.0, "0" },
+		                      { -0.0, "0" },
+		                      { 1.0, "1" },
+		                      { -1.0, "-1" },
+		                      { 2.5, "2.5" },
+		                      { 9.75, "9.75" },
+		                      { 10.0, "1e+1" },
+		                      { 150.0, "1.5e+2" },
+		                      { 123.456, "1.23456e+2" },
+		                      { 6371000.0, "6.371e+6" },
+		                      { 149598023000.0, "1.49598023e+11" },
+		                      { 0.5, "5e-1" },
+		                      { 0.1, "1e-1" },
+		                      { -0.000125, "-1.25e-4" },
+		                      { 1.0 / 3.0, "3.333333333333333e-1" },
+		                      { 0.1 + 0.2, "3.0000000000000004e-1" },
+		                      { 134.65382385253906, "1.3465382385253906e+2" },
+		                      { 13.596150933846705, "1.3596150933846705e+1" },
+		                      { 129.60743890149325, "1.2960743890149325e+2" },
+		                      { 1e21, "1e+21" },
+		                      { 0.7071067811865476, "7.071067811865476e-1" } };
+	for (const Worked& one : worked) {
+		check_text(one.text, format_double(one.value), one.text);
+	}
+	check_text("float 0.25", format_float(0.25f), "2.5e-1");
+	check_text("float 0.3", format_float(0.3f), "3e-1");
 	check_text("float 7", format_float(7.0f), "7");
 	const double list[3] = { 0, 0.5, 10 };
 	check_text("a list", format_double_list(list, 3), "[0,5e-1,1e+1]");
 
-	// Not exact in binary, so not derivable by hand: every text must at least read back as its number.
+	// Every text must read back as the number it was written from, bit for bit.
 	bool reads_back = true;
 	for (double value :
 	     { 134.65382385253906, 0.428, -6371000.0, 1e-7, 123456789.125, 9.999999999999999, 3.0e300, 4.9e-300 }) {
 		std::string text = format_double(value);
 		double parsed = std::strtod(text.c_str(), nullptr);
-		double error = std::fabs(parsed - value);
-		reads_back = reads_back && error <= std::fabs(value) * 1e-15;
+		reads_back = reads_back && parsed == value;
 	}
-	check("a text reads back as its number", reads_back);
-	// Not derived by hand: it pins what this arithmetic gives today, so a change to it is seen.
-	check_text("134.65382385253906", format_double(134.65382385253906), "1.3465382385253906e+2");
-	// A shortest-round-trip printer, the obvious thing to write instead, gives 134.65382385253906.
-	control("the stock form is not the shortest form", format_double(134.65382385253906) != "134.65382385253906");
+	check("a text reads back as exactly its number", reads_back);
+	// The form is the map's, not the library's own: the library alone prints 134.65382385253906.
+	control("the map's form always has one digit before the point",
+	        format_double(134.65382385253906) != "134.65382385253906");
 }
 
 struct TestIdentity {
@@ -893,6 +978,7 @@ int main(int argc, char** argv) {
 	test_engine_and_socket_io();
 	test_datagram_fragment();
 	test_session();
+	test_canonical_json();
 	test_object_json();
 	test_signed_fabric(corpus);
 	test_fabric_document(corpus);
