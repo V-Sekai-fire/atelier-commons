@@ -33,11 +33,11 @@ Every row of the table is the true value correctly rounded: the double nearest i
 The others were worked by MPFR 4.2.2 (through gmpy2 2.3.2, at 53 bits, to nearest) and by mpmath 1.4.1 (its own
 arithmetic at 400 bits, then to the nearest double), which agree on every one, and `rows_hold` below proves each
 again from a series in exact arithmetic. A host whose library is not correctly rounded at one of these arguments
-gives another last digit there, and the steps of the script that rest on the row are the ones to hold against a
-real database.
+gives another last digit there. The stock engine was asked for all thirteen and gave these doubles, bit for bit
+(`design/stock/measured.md`).
 
-`RADIANS` is one multiplication by the double nearest pi over 180. That is how the stock engine is known to
-work it; the sources do not show it.
+`RADIANS` is one multiplication by the double nearest pi over 180. The sources do not show it; the stock engine
+gave that product, bit for bit, for every whole degree from -360 to 360.
 -/
 namespace SpatialFabric.Map
 
