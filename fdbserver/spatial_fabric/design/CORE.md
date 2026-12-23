@@ -123,7 +123,7 @@ The stock database decides these in stored procedures. Here they're rows.
 - Rights: a persona may write when the rules say so. Today that's one fact a persona, the stock `Admin` table.
 - Type order: a celestial under a celestial, or a terrestrial under a terrestrial, can't have a type below its
   parent's. If the types are equal, its subtype must be greater.
-- Bridges: a terrestrial sits on a celestial only if that celestial is a Surface (type 17). A physical sits on
+- Bridges: a terrestrial sits on a celestial only if that celestial is a Surface (type 20). A physical sits on
   a terrestrial only if that terrestrial is a Parcel (type 11).
 - Listing: reading an object returns its children of one class. A surface lists terrestrials, a parcel lists
   physicals, and any other object lists its own class. A root lists all three.

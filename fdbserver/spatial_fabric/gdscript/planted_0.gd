@@ -13,8 +13,8 @@ func msf_lists(a0, a1):
 		given(func(v0): return [type_match(a0, v0), type_match(a1, 71), msf_class(v0, 70)]),
 		given(func(v0): return [type_match(a0, v0), type_match(a1, 72), msf_class(v0, 70)]),
 		given(func(v0): return [type_match(a0, v0), type_match(a1, 73), msf_class(v0, 70)]),
-		given(func(v0): return [type_match(a0, v0), type_match(a1, 72), msf_class(v0, 71), msf_type(v0, 17)]),
-		given(func(v0, v3): return [type_match(a0, v0), type_match(a1, 71), msf_class(v0, 71), msf_type(v0, v3), type_match(math_eq(v3, 17), false)]),
+		given(func(v0): return [type_match(a0, v0), type_match(a1, 72), msf_class(v0, 71), msf_type(v0, 20)]),
+		given(func(v0, v3): return [type_match(a0, v0), type_match(a1, 71), msf_class(v0, 71), msf_type(v0, v3), type_match(math_eq(v3, 20), false)]),
 		given(func(v0): return [type_match(a0, v0), type_match(a1, 73), msf_class(v0, 72), msf_type(v0, 11)]),
 		given(func(v0, v3): return [type_match(a0, v0), type_match(a1, 72), msf_class(v0, 72), msf_type(v0, v3), type_match(math_eq(v3, 11), false)]),
 		given(func(v0): return [type_match(a0, v0), type_match(a1, 73), msf_class(v0, 73)]),
@@ -34,7 +34,7 @@ func msf_class(a0, a1):
 func msf_type(a0, a1):
 	return any([
 		[type_match(a0, &"71:00000000000000000001"), type_match(a1, 12)],
-		[type_match(a0, &"71:00000000000000000002"), type_match(a1, 17)],
+		[type_match(a0, &"71:00000000000000000002"), type_match(a1, 20)],
 		[type_match(a0, &"72:00000000000000000001"), type_match(a1, 3)],
 		[type_match(a0, &"72:00000000000000000002"), type_match(a1, 11)],
 		[type_match(a0, &"73:00000000000000000001"), type_match(a1, 1)],
@@ -62,7 +62,7 @@ func msf_type_violation(a0, a1, a2, a3, a4, a5):
 		given(func(v0, v1, v2, v4): return [type_match(a0, 71), type_match(a1, v0), type_match(a2, 71), type_match(a3, v1), type_match(a4, v2), type_match(a5, &"Type_bSubtype must be greater than its parent's Type_bType"), msf_type(v0, v1), msf_subtype(v0, v4), type_match(math_le(v2, v4), true)]),
 		given(func(v0, v1, v2, v3): return [type_match(a0, 72), type_match(a1, v0), type_match(a2, 72), type_match(a3, v1), type_match(a4, v2), type_match(a5, &"Type_bType must be greater than or equal to its parent's Type_bType"), msf_type(v0, v3), type_match(math_lt(v1, v3), true)]),
 		given(func(v0, v1, v2, v4): return [type_match(a0, 72), type_match(a1, v0), type_match(a2, 72), type_match(a3, v1), type_match(a4, v2), type_match(a5, &"Type_bSubtype must be greater than its parent's Type_bType"), msf_type(v0, v1), msf_subtype(v0, v4), type_match(math_le(v2, v4), true)]),
-		given(func(v0, v1, v2, v3): return [type_match(a0, 71), type_match(a1, v0), type_match(a2, 72), type_match(a3, v1), type_match(a4, v2), type_match(a5, &"Parent's Type_bType must be equal to SURFACE when its parent's class is RMCOBJECT"), msf_type(v0, v3), type_match(math_eq(v3, 17), false)]),
+		given(func(v0, v1, v2, v3): return [type_match(a0, 71), type_match(a1, v0), type_match(a2, 72), type_match(a3, v1), type_match(a4, v2), type_match(a5, &"Parent's Type_bType must be equal to SURFACE when its parent's class is RMCOBJECT"), msf_type(v0, v3), type_match(math_eq(v3, 20), false)]),
 		given(func(v0, v1, v2, v3): return [type_match(a0, 72), type_match(a1, v0), type_match(a2, 73), type_match(a3, v1), type_match(a4, v2), type_match(a5, &"Parent's Type_bType must be equal to PARCEL when its parent's class is RMTOBJECT"), msf_type(v0, v3), type_match(math_eq(v3, 11), false)]),
 	])
 
