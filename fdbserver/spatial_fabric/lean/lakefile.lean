@@ -17,6 +17,8 @@ lean_lib «MapRules» where
 
 lean_lib «MapNumbers» where
 
+lean_lib «MapTrigonometry» where
+
 lean_lib «MapObjects» where
 
 lean_lib «MapProcedures» where
