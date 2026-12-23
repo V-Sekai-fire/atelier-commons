@@ -1,9 +1,9 @@
 /*
  * upstream_origin.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,9 +22,9 @@
 //
 // A map with an upstream answers what it holds and forwards everything else (map_dispatch.h). Forwarding
 // is nothing new: an action goes to the upstream as a Socket.IO request over the WebSocket carrier, a file
-// as an HTTP GET, both through the client code a browser uses. Each of this map's clients has its own
-// session at the upstream, so that what the upstream knows of a client (whether it logged in) is that
-// client's, and the events the upstream pushes reach the client they are for.
+// as an HTTP GET, both through the client code a browser uses (map_client.h). Each of this map's clients has
+// its own session at the upstream, so that what the upstream knows of a client (whether it logged in) is
+// that client's, and the events the upstream pushes reach the client they are for.
 //
 // A map with no upstream sends nothing anywhere. This is the one place a request leaves the cluster, and
 // it goes only to the origin the operator named.
@@ -35,10 +35,9 @@
 #define FDBSERVER_SPATIAL_FABRIC_UPSTREAM_ORIGIN_H
 
 #include "fdbserver/spatial_fabric/http_request.h"
-#include "fdbserver/spatial_fabric/socket_io_client.h"
-#include "fdbserver/spatial_fabric/web_socket_carrier.h"
+#include "fdbserver/spatial_fabric/map_client.h"
 
-#include "flow/IRandom.h"
+#include "flow/CoroUtils.h"
 #include "flow/flow.h"
 
 #include <cstdint>
@@ -51,11 +50,8 @@ namespace spatial_fabric {
 
 struct ByteLink {
 	virtual ~ByteLink() = default;
-	// Hands bytes to the origin. Ready when the origin has them.
-	virtual Future<Void> write(std::string bytes) = 0;
-	// What the origin has sent since the last call.
-	virtual Future<std::string> take() = 0;
-	virtual bool closed() = 0;
+	// Hands bytes to the origin.
+	virtual void write(std::string bytes) = 0;
 };
 
 struct UpstreamFile {
@@ -64,113 +60,90 @@ struct UpstreamFile {
 	std::string body;
 };
 
-struct UpstreamSession {
-	std::unique_ptr<ByteLink> link;
-	WebSocketClientEnd carrier;
-	SocketIoClient client;
-	bool failed = false;
-
-	UpstreamSession() : carrier(1048576), client(false, 1.0) {}
-};
-
 struct UpstreamOrigin {
-	// Opens a link to the origin, or returns null when it cannot be reached.
-	std::function<ByteLink*()> connect;
+	// Opens a link to the origin; what the origin sends is handed to `from_origin`. Null when the origin cannot
+	// be reached.
+	std::function<std::shared_ptr<ByteLink>(Address<std::string> from_origin)> connect;
 	std::string host;
 	double timeout_seconds = 5.0;
-	std::vector<std::unique_ptr<UpstreamSession>> sessions;
+	size_t maximum_file = 67108864; // the longest file taken from the origin
 };
 
-// What every event the origin pushes for a client is handed to.
-using UpstreamRelay = std::function<void(const std::string&)>;
+// One of this map's clients, as the origin sees it.
+struct UpstreamSession {
+	ClientSession client;
+	WebSocketClientLink carrier;
+	std::shared_ptr<ByteLink> link;
+	bool failed = false; // it did not answer in time; the next request opens another
 
-// One turn of a session: what the client has to send goes out, what the origin sent comes in, and the
-// origin's events are relayed.
-inline Future<Void> turn_upstream_session(UpstreamSession* session, UpstreamRelay relay) {
-	for (const std::string& packet : session->client.take_outbox()) {
-		uint32_t drawn = deterministicRandom()->randomUInt32();
-		const uint8_t mask[4] = { static_cast<uint8_t>(drawn),
-			                      static_cast<uint8_t>(drawn >> 8),
-			                      static_cast<uint8_t>(drawn >> 16),
-			                      static_cast<uint8_t>(drawn >> 24) };
-		session->carrier.send_packet(packet, mask);
-	}
-	std::string outgoing = session->carrier.take_outbound();
-	if (!outgoing.empty()) {
-		co_await session->link->write(outgoing);
-	}
-	std::string incoming = co_await session->link->take();
-	for (const std::string& packet : session->carrier.on_bytes(incoming)) {
-		session->client.on_packet(packet, now());
-	}
-	for (const SocketIoEvent& event : session->client.take_events()) {
-		if (event.name == "refresh" && event.has_argument) {
-			relay(event.argument);
-		}
-	}
-	if (session->carrier.failed() || session->carrier.closed() || session->link->closed()) {
-		session->failed = true;
-	}
-	co_return;
-}
+	UpstreamSession() : client(false, 1.0), carrier(&client) {}
+};
 
 // The answer the origin gives to `action`, or the stock failure answer when the origin cannot be reached,
 // closes, or does not answer in time. `session` is the client's own; it is made here on first use and
-// made again after a failure.
+// made again after a failure. Every event the origin pushes for the client is handed to `relay`, from the
+// moment the session is made and for as long as it lives.
 inline Future<std::string> forward_upstream_action(UpstreamOrigin* origin,
-                                                   UpstreamSession*& session,
-                                                   UpstreamRelay relay,
+                                                   std::shared_ptr<UpstreamSession>* session,
+                                                   Address<std::string> relay,
                                                    std::string action,
                                                    std::string data_json) {
 	const std::string failed_answer = "{\"nResult\":-1,\"aResultSet\":[]}";
-	if (session == nullptr || session->failed) {
-		ByteLink* link = origin->connect ? origin->connect() : nullptr;
-		if (link == nullptr) {
+	if (!*session || (*session)->failed || (*session)->carrier.ended.isSet()) {
+		std::shared_ptr<UpstreamSession> made = std::make_shared<UpstreamSession>();
+		PromiseStream<WebSocketClientEnd::Event> to_carrier = made->carrier.mailbox;
+		Address<std::string> from_origin = [to_carrier](std::string bytes) mutable {
+			WebSocketClientEnd::Event event;
+			event.kind = WebSocketClientEnd::EventKind::bytes;
+			event.text = std::move(bytes);
+			to_carrier.send(event);
+		};
+		made->link = origin->connect ? origin->connect(from_origin) : std::shared_ptr<ByteLink>();
+		if (!made->link) {
 			co_return failed_answer;
 		}
-		origin->sessions.push_back(std::make_unique<UpstreamSession>());
-		session = origin->sessions.back().get();
-		session->link.reset(link);
-		std::string key;
-		for (int index = 0; index < 4; index++) {
-			uint32_t drawn = deterministicRandom()->randomUInt32();
-			key.append(reinterpret_cast<const char*>(&drawn), 4);
-		}
-		session->carrier.start(origin->host, key);
-		session->client.start(now());
+		std::shared_ptr<ByteLink> link = made->link;
+		made->carrier.write = [link](std::string bytes) { link->write(std::move(bytes)); };
+		made->client.refreshed = relay;
+		made->carrier.start(origin->host);
+		*session = made;
 	}
-	UpstreamSession* held = session;
-	uint64_t identifier = held->client.emit(action, data_json, now());
-	double deadline = now() + origin->timeout_seconds;
-	for (;;) {
-		co_await turn_upstream_session(held, relay);
-		const ClientRequest* request = held->client.find(identifier);
-		if (request != nullptr && request->answered) {
-			co_return request->result;
-		}
-		if (held->failed || now() >= deadline) {
-			held->failed = true;
-			co_return failed_answer;
-		}
-		co_await delay(0.01);
+	// Held here, so that a session replaced while this request waits is not let go under it.
+	std::shared_ptr<UpstreamSession> held = *session;
+	std::string answer = co_await ask_client(&held->client, action, data_json, origin->timeout_seconds);
+	if (answer.empty()) {
+		held->failed = true;
+		co_return failed_answer;
 	}
+	co_return answer;
 }
 
 // A file from the origin. 502 when the origin cannot be reached or answers with something that is not a
 // whole response.
 inline Future<UpstreamFile> fetch_upstream_file(UpstreamOrigin* origin, std::string target) {
 	UpstreamFile file;
-	std::unique_ptr<ByteLink> link(origin->connect ? origin->connect() : nullptr);
+	PromiseStream<std::string> arrived;
+	Address<std::string> from_origin = [arrived](std::string bytes) mutable { arrived.send(std::move(bytes)); };
+	std::shared_ptr<ByteLink> link = origin->connect ? origin->connect(from_origin) : std::shared_ptr<ByteLink>();
 	if (!link) {
 		co_return file;
 	}
-	co_await link->write(format_http_get(origin->host, target));
+	link->write(format_http_get(origin->host, target));
 	std::string received;
-	double deadline = now() + origin->timeout_seconds;
+	Future<Void> deadline = delay(origin->timeout_seconds);
+	FutureStream<std::string> pieces = arrived.getFuture();
 	for (;;) {
-		std::string more = co_await link->take();
-		received += more;
-		HttpResponse response = parse_http_response(received);
+		bool late = false;
+		co_await Choose()
+		    .When(pieces, [&received](std::string const& piece) { received += piece; })
+		    .When(deadline, [&late](Void const&) { late = true; })
+		    .run();
+		if (late) {
+			co_return file;
+		}
+		// Woken from inside the link's own actor: go on from the event loop, since returning lets the link go.
+		co_await delay(0);
+		HttpResponse response = parse_http_response(received, 16384, origin->maximum_file);
 		if (response.status == ParseStatus::complete) {
 			file.status = response.code;
 			file.body = std::move(response.body);
@@ -181,10 +154,9 @@ inline Future<UpstreamFile> fetch_upstream_file(UpstreamOrigin* origin, std::str
 			}
 			co_return file;
 		}
-		if (response.status == ParseStatus::invalid || link->closed() || now() >= deadline) {
+		if (response.status == ParseStatus::invalid) {
 			co_return file;
 		}
-		co_await delay(0.01);
 	}
 }
 

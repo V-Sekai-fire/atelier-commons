@@ -1,9 +1,9 @@
 /*
  * guest_suite.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -53,6 +53,18 @@ inline std::string value_of(const KeyValues& contents, const std::string& key) {
 		}
 	}
 	return std::string("(no such key)");
+}
+
+// The text of the map's nth event, counted from one in the order the cluster committed them.
+inline std::string event_at(const KeyValues& contents, size_t number) {
+	const std::string log = map_event_log_prefix();
+	size_t seen = 0;
+	for (const std::pair<std::string, std::string>& row : contents) {
+		if (row.first.size() == log.size() + 12 && row.first.compare(0, log.size(), log) == 0 && ++seen == number) {
+			return row.second;
+		}
+	}
+	return std::string();
 }
 
 inline Future<Void> run_guest_suite(Database database,
@@ -105,19 +117,16 @@ inline Future<Void> run_guest_suite(Database database,
 	KeyValues contents = co_await map_contents(database, prefix);
 	// call_RMRoot_Event_RMPObject_Open: the event sits on the parent, carries the child whole, flag OPEN,
 	// and the parent's event count as it was before this event.
-	report->check_text("its event",
-	                   value_of(contents, netphys::releng::encodeTuple({ "msf", "event", decimal_text(1, 20) })),
-	                   expected_open_event(1, 0, members));
-	report->check_text("the event head names the last event",
-	                   value_of(contents, netphys::releng::encodeTuple({ "msf", "event_head" })),
-	                   decimal_text(1, 20));
+	report->check_text("its event", event_at(contents, 1), expected_open_event(1, 0, members));
+	report->check("the event head holds a commit's ten-byte stamp",
+	              value_of(contents, map_event_head_key()).size() == 10);
 	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", open, 1, limits);
 	report->check_text("a second object takes the next index",
 	                   opened.result,
 	                   "{\"nResult\":0,\"aResultSet\":[[{\"twRMPObjectIx\":2}]]}");
 	contents = co_await map_contents(database, prefix);
 	report->check_text("its event is the second, with the parent's count now one",
-	                   value_of(contents, netphys::releng::encodeTuple({ "msf", "event", decimal_text(2, 20) })),
+	                   event_at(contents, 2),
 	                   expected_open_event(2, 1, members));
 
 	// call_RMPObject_Select: full for the object asked for, partial for a child listed under its parent.
@@ -199,9 +208,7 @@ inline Future<Void> run_guest_suite(Database database,
 	report->check_text("an admin renames", named.result, "{\"nResult\":0,\"aResultSet\":[]}");
 	contents = co_await map_contents(database, prefix);
 	// call_RMPObject_Event_Name: on the object itself, no child, flag PARTIAL, the count before the event.
-	report->check_text("its event",
-	                   value_of(contents, netphys::releng::encodeTuple({ "msf", "event", decimal_text(3, 20) })),
-	                   expected_name_event(1, 0, "Seat"));
+	report->check_text("its event", event_at(contents, 3), expected_name_event(1, 0, "Seat"));
 	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":1}", 0, limits);
 	report->check_text("the object carries the new name and has counted one event",
 	                   read.result,

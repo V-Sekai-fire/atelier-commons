@@ -1,9 +1,9 @@
 /*
  * map_host.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,6 +36,7 @@
 //   5 query   (pattern, pattern length)               answers found, or -1 when the search was incomplete
 //   6 next    (out, capacity)                         the next row's full length, or -1 when none is left
 //   8 format  (double bits, out, capacity)            the length of the number's stock text
+//   9 event   (text, text length)                     0; appends to the map's event log if the run is kept
 //  93 exit    (result length, keep)                   ends the run; the result is in the output buffer, and
 //                                                     the run's writes are kept only when keep is not zero
 //
@@ -107,6 +108,7 @@ struct MapOutcome {
 	uint64_t instructions = 0;
 	uint64_t calls = 0;
 	std::vector<std::pair<std::string, std::optional<std::string>>> writes; // what was applied, in key order
+	std::vector<std::string> events; // what was appended to the event log, in the order the guest made them
 };
 
 // What the stock service answers when an action cannot be run at all.
@@ -203,6 +205,18 @@ inline std::string encode_map_request(const MapRequest& request) {
 // The transaction the host runs over: FoundationDB's, in the shape the relational engine reads by, with
 // every key under `prefix`. The prefix is how two maps live in one cluster; the guest and the rules never
 // see it. `transaction` must outlive every call made through this.
+// The event log is every change to the map in the order the cluster committed them: a key is this prefix and
+// then the commit's ten-byte versionstamp and the event's two-byte number within its commit. The head is set
+// with every append, for the processes that serve the map to watch. Neither is read or written by an action,
+// so two actions never conflict over the log.
+inline std::string map_event_log_prefix() {
+	return netphys::releng::encodeTuple({ "msf", "event" });
+}
+
+inline std::string map_event_head_key() {
+	return netphys::releng::encodeTuple({ "msf", "event_head" });
+}
+
 struct MapTransaction {
 	Transaction* transaction = nullptr;
 	std::string prefix;
@@ -248,6 +262,29 @@ struct MapTransaction {
 	}
 	void clear(netphys::ByteView key) { transaction->clear(full_key(key)); }
 
+	// Appends to the event log at this transaction's place in the commit order.
+	void append_event(netphys::ByteView text, uint16_t number) {
+		std::string key = prefix + map_event_log_prefix();
+		uint32_t stamp_offset = static_cast<uint32_t>(key.size());
+		key.append(10, '\0');
+		key.push_back(static_cast<char>(number >> 8));
+		key.push_back(static_cast<char>(number & 0xFF));
+		for (int byte = 0; byte < 4; byte++) {
+			key.push_back(static_cast<char>((stamp_offset >> (8 * byte)) & 0xFF));
+		}
+		transaction->atomicOp(Key(StringRef(reinterpret_cast<const uint8_t*>(key.data()), key.size())),
+		                      Value(StringRef(reinterpret_cast<const uint8_t*>(text.data()), text.size())),
+		                      MutationRef::SetVersionstampedKey);
+	}
+
+	void mark_event_head() {
+		// Ten bytes the commit fills in, and the four-byte offset of them.
+		const std::string stamp(14, '\0');
+		transaction->atomicOp(full_key(map_event_head_key()),
+		                      Value(StringRef(reinterpret_cast<const uint8_t*>(stamp.data()), stamp.size())),
+		                      MutationRef::SetVersionstampedValue);
+	}
+
 	Future<netphys::Unit> commit() {
 		co_await transaction->commit();
 		co_return netphys::Unit{};
@@ -272,6 +309,7 @@ struct MapNoDriver final : netphys::IIoDriver {
 struct MapRun {
 	netphys::FlowRV machine;
 	std::map<std::string, std::optional<std::string>> pending; // nullopt is a clear
+	std::vector<std::string> events;
 	std::vector<std::string> cursor;
 	size_t cursor_next = 0;
 	uint64_t arena_end = 0;
@@ -473,6 +511,12 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		answer = static_cast<int64_t>(text.size());
 		break;
 	}
+	case 9:
+		if (!run.copy_in(a0, a1, limits.value, value) || run.events.size() >= 0xFFFF) {
+			co_return false;
+		}
+		run.events.push_back(std::move(value));
+		break;
 	case 93:
 		exited = true;
 		result_length = a0;
@@ -557,6 +601,7 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 	// An action that answered with errors wrote nothing that may stand: its writes go no further than here.
 	if (!keep_writes) {
 		run.pending.clear();
+		run.events.clear();
 	}
 	for (const std::pair<const std::string, std::optional<std::string>>& write : run.pending) {
 		if (write.second.has_value()) {
@@ -566,6 +611,13 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		}
 		outcome.writes.emplace_back(write.first, write.second);
 	}
+	for (size_t number = 0; number < run.events.size(); number++) {
+		transaction.append_event(run.events[number], static_cast<uint16_t>(number));
+	}
+	if (!run.events.empty()) {
+		transaction.mark_event_head();
+	}
+	outcome.events = std::move(run.events);
 	outcome.result = std::move(result);
 	co_return outcome;
 }

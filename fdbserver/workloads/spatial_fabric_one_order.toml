@@ -1,0 +1,7 @@
+# Two hubs on one map: a change made through one reaches a client of the other, and each client sees one order.
+[[test]]
+testTitle = 'spatial_fabric_one_order'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'one_order'
+    guestElf = 'map_guest.elf'

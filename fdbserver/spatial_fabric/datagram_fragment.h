@@ -1,9 +1,9 @@
 /*
  * datagram_fragment.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.

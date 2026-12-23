@@ -65,12 +65,12 @@ Nothing is sent again at this level. This is what loss costs, and who pays:
 | What's lost             | What happens                                                                                       |
 | ----------------------- | -------------------------------------------------------------------------------------------------- |
 | A fragment              | The message is dropped whole 5 s after its last new fragment. A datagram that arrives twice delivers nothing twice. |
-| A request or its answer | The client sends the request again under the same id. The session's replay table answers it. A repeated answer goes out under the message number it first had, so fragments of the two sendings complete one message. |
+| A request or its answer | The client sends the request again under the same id. The answer kept in the cluster with what the request wrote is given again. A repeated answer goes out under the message number it first had, so fragments of the two sendings complete one message. |
 | The connection          | QUIC gives up when it loses too much. The client connects again and sends `40`. The session is the same one, and requests not yet answered are asked again under their ids. |
 | The open packet         | The client sends `40` anyway, and again until it sees `40{"sid":…}`. Every `40` brings the open packet again. |
 | A `refresh`             | It isn't sent again. The client re-reads the object when it sees a gap, and when it's been idle.   |
 | Order                   | Nothing in a session depends on order between messages. A client orders an object's events by `twEventIz`. |
-| The peer                | The host's ping goes unanswered for the ping timeout, and the session closes.                      |
+| The peer                | The host sends its ping again every second until it hears anything from the client. If it hears nothing for the ping timeout, the session closes. |
 
 `pControl.twEventIz` counts an object's events, so a client that follows an object sees a gap when one is
 missing. A lost last event leaves no gap to see. So a follower also re-reads what it follows after it's heard
@@ -128,7 +128,8 @@ the point. So 0.5 is `5e-1`, 10 is `1e+1`, and 0.25 is `2.5000000000000000e-1`.
 ```
 
 - `twEventIz` is the object's count before this event.
-- A change to a field has `wFlags` 16 and carries the field in `pObject`.
+- A session is sent answers and events in one order, the order of the commits. An answer to an action that
+  changed the map comes before that action's own events.- A change to a field has `wFlags` 16 and carries the field in `pObject`.
 - An open has `wFlags` 1. It's on the parent, and `pChild` carries the child whole.
 
 ## The guest ABI
@@ -168,7 +169,8 @@ comes back in `a0`. A buffer is an address and a length.
 | 5    | query  | Pattern                                     | The answers found, or −1 when the search was incomplete   |
 | 6    | next   | Output buffer                               | The next row's full length, or −1 when none is left       |
 | 8    | format | A double's bits, output buffer              | The length of the number's stock text                     |
-| 93   | exit   | The answer's length, and whether to keep the writes | Doesn't return                                    |
+| 9    | event  | Text                                        | 0. Appends to the event log if the run is kept            |
+  | exit   | The answer's length, and whether to keep the writes | Doesn't return                                    |
 
 - A write is held by the host and laid over every later read of the same run. It reaches the transaction only
   when the guest exits with keep set.
@@ -215,9 +217,8 @@ The map's own keys:
 | `("msf", "object", class, index)`                          | The object's row               | Roots and physical objects |
 | `("msf", "child", parent class, parent index, class, index)` | Empty; children in index order | Yes           |
 | `("msf", "next", class)`                                   | The next index of the class    | Yes           |
-| `("msf", "event", sequence)`                               | One event's text               | Yes           |
-| `("msf", "event_next")`                                    | The next sequence              | Yes           |
-| `("msf", "event_head")`                                    | The last sequence, for a watch | Yes           |
+| `("msf", "event")`, then 12 bytes                          | One event's text. The bytes are the commit's 10-byte versionstamp and the event's 2-byte number in its commit, so key order is commit order. | Yes |
+| `("msf", "event_head")`                                    | The versionstamp of the last commit that appended. Each process that serves the map watches it. | Yes |
 | `("msf", "done", session, id)`                             | The answer to a request already run | Yes      |
 | `("msf", "name", class, name, index)`                      | Empty; for search              | No            |
 | `("msf", "subsurface", index)`, `("msf", "matrix", ±index)` | Terrestrial geometry          | No            |
@@ -283,5 +284,34 @@ Other changes, on purpose:
 - A resource name of the form `~x:digits` is stored and returned as given. The stock service rewrites it to
   an address on a vendor's network.
 - The audit tables that nothing reads aren't kept.
-- Events are a log read by sequence, not a queue emptied by a poll every second. What a client sees is the same.
+- Events are a log in commit order that each serving process watches, not a queue emptied by a poll every
+  second. A client is sent an answer after every event committed before it and before any committed after:
+  the stock service sends events up to a second late, in no fixed order with answers.
 - A certificate chain is checked against the roots the client names, not the operating system's.
+
+## What the stock browser asks for
+
+Read from the browser engine's public source (MetaversalCorp `Sneeze`, `RMAP` and `Map`) and seen on the wire
+from Artemis 0.4.10 on 2026-12-22. What was only read, and not yet seen, is marked.
+
+Seen:
+
+- Artemis opens the address in its settings' `home`. Plain `http://` is accepted for a fabric, and the fabric
+  may be unsigned JSON.
+- Addresses in a fabric are relative to the fabric's own. From `/fabric/artemis.msf.json` it asked for
+  `/fabric/wasm/map.wasm`, `/fabric/earth-system.msf.json`, and fifteen textures under `/res/texture/celestial/`.
+- A file that isn't there costs only itself: the scene was drawn without its textures.
+- The stock home fabric has no service. Opening it calls no map action.
+
+Read, not yet seen:
+
+- A fabric names a map service under `Services`, an object keyed by name:
+  `"Map": { "sService": "Socket.IO", "sConnect": "secure=true;server=<host>;port=<port>", "wClass": 70, "twObjectIx": 1 }`.
+- A service is only called when the fabric's module asks the engine for it (`Node_Map_Service_Ex`). The stock
+  `map.wasm` doesn't. No published module does.
+- The engine's Socket.IO client is built with TLS on. It connects with `wss://`, whatever `secure` says.
+- It emits `subscribe` for an object, then the object's `…:update`, each with one argument: a string holding
+  the JSON. It never emits `login`.
+- It reads objects in the shape of the map database's `version-003` branch: `ObjectHead` holding `Parent` and
+  `Self`, and flat fields such as `wsName` and `dp3Position`. The `main` branch, which this map follows today,
+  writes `pObjectHead` and nested `pName` and `pTransform`. This browser can't read that.

@@ -1,9 +1,9 @@
 /*
  * map_guest.c
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -95,6 +95,7 @@ enum {
 	CALL_QUERY = 5,
 	CALL_NEXT = 6,
 	CALL_FORMAT = 8,
+	CALL_EVENT = 9,
 	CALL_EXIT = 93
 };
 enum { CLASS_ROOT = 70, CLASS_PHYSICAL = 73 };
@@ -1033,26 +1034,14 @@ static struct text begin_event(const char* type,
 	return event;
 }
 
-/* Appends the event to the log, in the order events are made, and moves the head the roles watch. */
+/* Appends the event to the map's log. The host gives it its place: the commit's, and within the commit the
+ * order events were made in. */
 static void push_event(struct text* event) {
-	char key_bytes[96];
-	char digits[24];
 	if (event->overflowed) {
 		action_failed = 1;
 		return;
 	}
-	u64 sequence = take_counter("event_next", 0, 0, 1);
-	struct text key = make_text(key_bytes, sizeof(key_bytes));
-	put_word(&key, "msf");
-	put_word(&key, "event");
-	put_number_element(&key, sequence, 20);
-	host_call(CALL_SET, (i64)key_bytes, (i64)key.length, (i64)event->bytes, (i64)event->length, 0);
-	struct text head = make_text(key_bytes, sizeof(key_bytes));
-	put_word(&head, "msf");
-	put_word(&head, "event_head");
-	struct text number = make_text(digits, sizeof(digits));
-	put_padded(&number, sequence, 20);
-	host_call(CALL_SET, (i64)key_bytes, (i64)head.length, (i64)digits, (i64)number.length, 0);
+	host_call(CALL_EVENT, (i64)event->bytes, (i64)event->length, 0, 0, 0);
 }
 
 /* ---- actions --------------------------------------------------------------------------------------------- */

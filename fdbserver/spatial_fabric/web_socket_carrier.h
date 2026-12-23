@@ -1,9 +1,9 @@
 /*
  * web_socket_carrier.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,8 +18,9 @@
  * limitations under the License.
  */
 
-// The WebSocket carrier, both ends, over bytes: no socket here. A connection is fed the bytes that arrived
-// and gives back the Engine.IO packets they held; it is handed packets to send and gives back bytes.
+// The WebSocket carrier, both ends, as state machines (state_machine.h) over bytes: no socket here. An end is
+// given the bytes that arrived and says which Engine.IO packets they held; it is given packets and says which
+// bytes to write.
 //
 // The server end is also the map's HTTP face, since both arrive on the one port: a request that is not the
 // Socket.IO upgrade is handed back to the caller as a file request, to be answered from the map's files.
@@ -51,39 +52,88 @@ inline bool query_has(std::string_view query, std::string_view pair) {
 	return false;
 }
 
-struct ServerInput {
-	std::vector<std::string> packets; // Engine.IO packets that arrived, in order
-	std::vector<HttpRequest> files; // requests that are not the upgrade: the caller answers each with `respond`
-};
-
 class WebSocketServerEnd {
 public:
+	// awaiting_request: HTTP requests are read, until one is the upgrade. open: frames.
+	enum class State { awaiting_request, open, closed };
+	enum class EventKind { bytes, send, respond, close };
+	struct Event {
+		EventKind kind = EventKind::close;
+		std::string text; // bytes: what arrived. send: an Engine.IO packet. respond: the body.
+		int status = 0; // respond: the answer to the file request last handed out
+		std::string reason;
+		std::string content_type;
+	};
+	// write: bytes for the connection. packet: an Engine.IO packet that arrived. file: a request that is not
+	// the upgrade, to be answered with `respond`. upgraded: the session may begin. closed: said once.
+	enum class ActionKind { write, packet, file, upgraded, closed };
+	struct Action {
+		ActionKind kind = ActionKind::closed;
+		std::string text;
+		HttpRequest request;
+	};
+
 	explicit WebSocketServerEnd(uint64_t maximum_message) : maximum_message(maximum_message), joiner(maximum_message) {}
 
-	ServerInput on_bytes(std::string_view bytes) {
-		ServerInput input;
-		if (closed_flag) {
-			return input;
+	State state = State::awaiting_request;
+	bool stopped() const { return false; }
+
+	static bool timer_request(const Action&, int&, double&) { return false; }
+	static Event timeout_event(int) { return Event(); }
+
+	std::vector<Action> handle_event(const Event& event) {
+		std::vector<Action> actions;
+		if (state == State::closed) {
+			return actions;
 		}
-		inbound.append(bytes);
-		while (!upgraded_flag && !closed_flag) {
+		switch (event.kind) {
+		case EventKind::send:
+			if (state == State::open) {
+				actions.push_back(write(encode_web_socket_frame(WEB_SOCKET_TEXT, event.text, nullptr)));
+			}
+			return actions;
+		case EventKind::respond: {
+			// The connection stays open for the next request.
+			std::vector<HttpHeader> headers = { HttpHeader{ "Access-Control-Allow-Origin", "*" } };
+			if (!event.content_type.empty()) {
+				headers.push_back(HttpHeader{ "Content-Type", event.content_type });
+			}
+			actions.push_back(write(format_http_response(event.status, event.reason, headers, event.text)));
+			return actions;
+		}
+		case EventKind::close:
+			// 1000: the session above is over.
+			if (state == State::open) {
+				actions.push_back(
+				    write(encode_web_socket_frame(WEB_SOCKET_CLOSE, std::string("\x03\xe8", 2), nullptr)));
+			}
+			close(actions);
+			return actions;
+		case EventKind::bytes:
+			break;
+		}
+		inbound.append(event.text);
+		while (state == State::awaiting_request) {
 			HttpParseResult parsed = parse_http_request(inbound);
 			if (parsed.status == ParseStatus::incomplete) {
-				return input;
+				return actions;
 			}
 			if (parsed.status == ParseStatus::invalid) {
-				refuse(parsed.error_status, "Bad Request");
-				return input;
+				refuse(parsed.error_status, "Bad Request", actions);
+				return actions;
 			}
 			inbound.erase(0, parsed.consumed);
 			if (parsed.request.path != "/socket.io/") {
-				input.files.push_back(std::move(parsed.request));
+				Action file;
+				file.kind = ActionKind::file;
+				file.request = std::move(parsed.request);
+				actions.push_back(std::move(file));
 				continue;
 			}
-			accept_upgrade(parsed.request);
+			accept_upgrade(parsed.request, actions);
 		}
-		if (closed_flag) {
-			return input;
+		if (state == State::closed) {
+			return actions;
 		}
 		WebSocketDecodeResult decoded = decode_web_socket_frames(inbound, true, maximum_message);
 		inbound.erase(0, decoded.consumed);
@@ -98,13 +148,16 @@ public:
 				continue;
 			}
 			if (message.opcode == WEB_SOCKET_TEXT) {
-				input.packets.push_back(std::move(message.payload));
+				Action packet;
+				packet.kind = ActionKind::packet;
+				packet.text = std::move(message.payload);
+				actions.push_back(std::move(packet));
 			} else if (message.opcode == WEB_SOCKET_PING) {
-				outbound += encode_web_socket_frame(WEB_SOCKET_PONG, message.payload, nullptr);
+				actions.push_back(write(encode_web_socket_frame(WEB_SOCKET_PONG, message.payload, nullptr)));
 			} else if (message.opcode == WEB_SOCKET_CLOSE) {
-				outbound += encode_web_socket_frame(WEB_SOCKET_CLOSE, message.payload, nullptr);
-				closed_flag = true;
-				break;
+				actions.push_back(write(encode_web_socket_frame(WEB_SOCKET_CLOSE, message.payload, nullptr)));
+				close(actions);
+				return actions;
 			} else if (message.opcode == WEB_SOCKET_BINARY) {
 				// The map carries text only.
 				decoded.invalid = true;
@@ -113,48 +166,38 @@ public:
 		}
 		if (decoded.invalid) {
 			// 1002: protocol error.
-			outbound += encode_web_socket_frame(WEB_SOCKET_CLOSE, std::string("\x03\xea", 2), nullptr);
-			closed_flag = true;
+			actions.push_back(write(encode_web_socket_frame(WEB_SOCKET_CLOSE, std::string("\x03\xea", 2), nullptr)));
+			close(actions);
 		}
-		return input;
+		return actions;
 	}
-
-	void send_packet(std::string_view packet) {
-		if (upgraded_flag && !closed_flag) {
-			outbound += encode_web_socket_frame(WEB_SOCKET_TEXT, packet, nullptr);
-		}
-	}
-
-	// The answer to a file request. The connection stays open for the next request.
-	void respond(int status, std::string_view reason, std::string_view content_type, std::string_view body) {
-		std::vector<HttpHeader> headers = { HttpHeader{ "Access-Control-Allow-Origin", "*" } };
-		if (!content_type.empty()) {
-			headers.push_back(HttpHeader{ "Content-Type", std::string(content_type) });
-		}
-		outbound += format_http_response(status, reason, headers, body);
-	}
-
-	std::string take_outbound() {
-		std::string taken;
-		taken.swap(outbound);
-		return taken;
-	}
-
-	bool upgraded() const { return upgraded_flag; }
-	bool closed() const { return closed_flag; }
 
 	// A gate's planted defect: answer the upgrade with an accept value for some other key.
 	bool plant_wrong_accept = false;
 
 private:
-	void refuse(int status, const char* reason) {
-		outbound += format_http_response(status, reason, { HttpHeader{ "Connection", "close" } }, "");
-		closed_flag = true;
+	static Action write(std::string bytes) {
+		Action action;
+		action.kind = ActionKind::write;
+		action.text = std::move(bytes);
+		return action;
+	}
+
+	void close(std::vector<Action>& actions) {
+		state = State::closed;
+		Action action;
+		action.kind = ActionKind::closed;
+		actions.push_back(std::move(action));
+	}
+
+	void refuse(int status, const char* reason, std::vector<Action>& actions) {
+		actions.push_back(write(format_http_response(status, reason, { HttpHeader{ "Connection", "close" } }, "")));
+		close(actions);
 	}
 
 	// Only this is served on the Socket.IO path: a WebSocket upgrade for Engine.IO protocol 4. Long-polling,
 	// which the same path carries on a stock server, is not.
-	void accept_upgrade(const HttpRequest& request) {
+	void accept_upgrade(const HttpRequest& request, std::vector<Action>& actions) {
 		const std::string* upgrade = find_header(request, "upgrade");
 		const std::string* connection = find_header(request, "connection");
 		const std::string* version = find_header(request, "sec-websocket-version");
@@ -165,57 +208,99 @@ private:
 		    to_lowercase(*upgrade) != "websocket" || connection == nullptr ||
 		    !header_has_token(*connection, "upgrade") || version == nullptr || *version != "13" || key == nullptr ||
 		    !decode_base64(*key, false, key_bytes) || key_bytes.size() != 16) {
-			refuse(400, "Bad Request");
+			refuse(400, "Bad Request", actions);
 			return;
 		}
 		std::string accept = web_socket_accept_key(plant_wrong_accept ? std::string("AAAAAAAAAAAAAAAAAAAAAA==") : *key);
-		outbound +=
+		actions.push_back(write(
 		    "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
-		    accept + "\r\n\r\n";
-		upgraded_flag = true;
+		    accept + "\r\n\r\n"));
+		state = State::open;
+		Action upgraded;
+		upgraded.kind = ActionKind::upgraded;
+		actions.push_back(std::move(upgraded));
 	}
 
 	uint64_t maximum_message;
 	WebSocketMessageJoiner joiner;
 	std::string inbound;
-	std::string outbound;
-	bool upgraded_flag = false;
-	bool closed_flag = false;
 };
 
 class WebSocketClientEnd {
 public:
+	// idle: not started. awaiting_response: the upgrade was asked for. failed: the server's answer was not this
+	// connection's, or its frames were not frames.
+	enum class State { idle, awaiting_response, open, failed, closed };
+	enum class EventKind { start, bytes, send, frame };
+	struct Event {
+		EventKind kind = EventKind::start;
+		std::string text; // start: the host. bytes: what arrived. send: an Engine.IO packet. frame: its payload.
+		std::string key; // start: sixteen bytes the caller drew for this connection
+		uint8_t opcode = 0; // frame
+		uint8_t mask[4] = { 0, 0, 0, 0 }; // send, frame: four bytes the caller drew for this frame
+	};
+	// write: bytes for the connection. packet: an Engine.IO packet that arrived. ended: the connection failed
+	// or was closed, said once.
+	enum class ActionKind { write, packet, ended };
+	struct Action {
+		ActionKind kind = ActionKind::ended;
+		std::string text;
+	};
+
 	explicit WebSocketClientEnd(uint64_t maximum_message) : maximum_message(maximum_message), joiner(maximum_message) {}
 
-	// `key` is sixteen bytes the caller drew for this connection.
-	void start(std::string_view host, std::string_view key) {
-		key_text = encode_base64(key, false, true);
-		outbound +=
-		    "GET /socket.io/?EIO=4&transport=websocket HTTP/1.1\r\nHost: " + std::string(host) +
-		    "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " +
-		    key_text + "\r\n\r\n";
-	}
+	State state = State::idle;
+	bool stopped() const { return false; }
 
-	std::vector<std::string> on_bytes(std::string_view bytes) {
-		std::vector<std::string> packets;
-		if (failed_flag || closed_flag) {
-			return packets;
+	static bool timer_request(const Action&, int&, double&) { return false; }
+	static Event timeout_event(int) { return Event(); }
+
+	std::vector<Action> handle_event(const Event& event) {
+		std::vector<Action> actions;
+		switch (event.kind) {
+		case EventKind::start:
+			if (state != State::idle) {
+				return actions;
+			}
+			state = State::awaiting_response;
+			key_text = encode_base64(event.key, false, true);
+			actions.push_back(write(
+			    "GET /socket.io/?EIO=4&transport=websocket HTTP/1.1\r\nHost: " + event.text +
+			    "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " +
+			    key_text + "\r\n\r\n"));
+			return actions;
+		case EventKind::send:
+			if (state == State::open) {
+				actions.push_back(
+				    write(encode_web_socket_frame(WEB_SOCKET_TEXT, event.text, plant_unmasked ? nullptr : event.mask)));
+			}
+			return actions;
+		case EventKind::frame:
+			if (state == State::open) {
+				actions.push_back(write(encode_web_socket_frame(event.opcode, event.text, event.mask)));
+			}
+			return actions;
+		case EventKind::bytes:
+			break;
 		}
-		inbound.append(bytes);
-		if (!upgraded_flag) {
+		if (state != State::awaiting_response && state != State::open) {
+			return actions;
+		}
+		inbound.append(event.text);
+		if (state == State::awaiting_response) {
 			size_t head_end = inbound.find("\r\n\r\n");
 			if (head_end == std::string::npos) {
-				return packets;
+				return actions;
 			}
 			std::string head = inbound.substr(0, head_end + 2);
 			inbound.erase(0, head_end + 4);
 			// The server must prove it read this key: any other accept value is not this connection's answer.
 			std::string expected = "sec-websocket-accept: " + to_lowercase(web_socket_accept_key(key_text)) + "\r\n";
 			if (head.rfind("HTTP/1.1 101 ", 0) != 0 || to_lowercase(head).find(expected) == std::string::npos) {
-				failed_flag = true;
-				return packets;
+				end(State::failed, actions);
+				return actions;
 			}
-			upgraded_flag = true;
+			state = State::open;
 		}
 		WebSocketDecodeResult decoded = decode_web_socket_frames(inbound, false, maximum_message);
 		inbound.erase(0, decoded.consumed);
@@ -230,51 +315,43 @@ public:
 				continue;
 			}
 			if (message.opcode == WEB_SOCKET_TEXT) {
-				packets.push_back(std::move(message.payload));
+				Action packet;
+				packet.kind = ActionKind::packet;
+				packet.text = std::move(message.payload);
+				actions.push_back(std::move(packet));
 			} else if (message.opcode == WEB_SOCKET_CLOSE) {
-				closed_flag = true;
-				break;
+				end(State::closed, actions);
+				return actions;
 			}
 		}
 		if (decoded.invalid) {
-			failed_flag = true;
+			end(State::failed, actions);
 		}
-		return packets;
+		return actions;
 	}
-
-	// `mask` is four bytes the caller drew for this frame.
-	void send_packet(std::string_view packet, const uint8_t* mask) {
-		if (upgraded_flag && !closed_flag && !failed_flag) {
-			outbound += encode_web_socket_frame(WEB_SOCKET_TEXT, packet, plant_unmasked ? nullptr : mask);
-		}
-	}
-
-	void send_frame(uint8_t opcode, std::string_view payload, const uint8_t* mask) {
-		outbound += encode_web_socket_frame(opcode, payload, mask);
-	}
-
-	std::string take_outbound() {
-		std::string taken;
-		taken.swap(outbound);
-		return taken;
-	}
-
-	bool upgraded() const { return upgraded_flag; }
-	bool failed() const { return failed_flag; }
-	bool closed() const { return closed_flag; }
 
 	// A gate's planted defect: send frames with no mask, as a client must not.
 	bool plant_unmasked = false;
 
 private:
+	static Action write(std::string bytes) {
+		Action action;
+		action.kind = ActionKind::write;
+		action.text = std::move(bytes);
+		return action;
+	}
+
+	void end(State ended, std::vector<Action>& actions) {
+		state = ended;
+		Action action;
+		action.kind = ActionKind::ended;
+		actions.push_back(std::move(action));
+	}
+
 	uint64_t maximum_message;
 	WebSocketMessageJoiner joiner;
 	std::string key_text;
 	std::string inbound;
-	std::string outbound;
-	bool upgraded_flag = false;
-	bool failed_flag = false;
-	bool closed_flag = false;
 };
 
 } // namespace spatial_fabric

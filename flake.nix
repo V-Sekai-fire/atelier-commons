@@ -141,6 +141,7 @@
         ./fdbserver/spatial_fabric/corpus
         ./fdbserver/spatial_fabric/guest
         ./fdbserver/spatial_fabric/lean
+        ./fdbserver/spatial_fabric/gdscript
         (pkgs.lib.fileset.fileFilter (file: file.hasExt "md") ./fdbserver/spatial_fabric)
       ];
       netphysdSource = mkFdbSource (pkgs.lib.fileset.toSource {
@@ -577,6 +578,38 @@
         url = "https://github.com/V-Sekai-fire/godot-4-8-stable.git";
         rev = "780382cd0c1f1ab873a8af5a150882c0aba754ee";
         hash = "sha256-oYo+zfOx/h6B2wCokUokWrGW+FLzy7Jag6nnv+wdmuA=";
+      };
+
+      # .#logic_language_tools — the logic language's own compiler and kernel (V-Sekai-fire/hidama-logic-language,
+      # relations/): gdrel_to_json reads a program in its GDScript surface, vkrc compiles it, vkr_native runs it on
+      # the microKanren kernel. gates/spatial_fabric_model.sh runs the map's rules on it, as the Lean model prints
+      # them, and compares its answers with the model's. The kernel's C++ is generated from Slang and includes
+      # Slang's C++ prelude, so the release the logic language's own checks pin is fetched for its headers.
+      logicLanguageSource = pkgs.fetchgit {
+        url = "https://github.com/V-Sekai-fire/hidama-logic-language.git";
+        rev = "e54717f71784169fad272a09ed5a27f752d31e90";
+        hash = "sha256-OY6nzzSju0GaRBprxcpTRTtbMfFXWQxQ+UWneC2b6Co=";
+      };
+      slangRelease = pkgs.fetchurl {
+        url = "https://github.com/shader-slang/slang/releases/download/v2026.21/slang-2026.21-linux-x86_64.tar.gz";
+        sha256 = "691f9341e5bec099eec97ee30a83bcbef541cee7fe3b4de68a821d42f9506c2f";
+      };
+      logicLanguageTools = pkgs.stdenv.mkDerivation {
+        pname = "logic-language-tools";
+        version = "e54717f";
+        src = logicLanguageSource;
+        dontConfigure = true;
+        buildPhase = ''
+          mkdir slang
+          tar -xzf ${slangRelease} -C slang
+          g++ -std=c++17 -O2 -fno-exceptions -fno-rtti -DGDREL_MAIN relations/compiler/gdrel.cpp -o gdrel_to_json
+          g++ -std=c++17 -O2 relations/compiler/vkrc.cpp -o vkrc
+          g++ -std=c++17 -O2 -w -fno-exceptions -fno-rtti -Islang/include -DVKR_NATIVE \
+            relations/runtime/vkr_runtime.cpp -o vkr_native
+        '';
+        installPhase = ''
+          install -Dm755 -t $out/bin gdrel_to_json vkrc vkr_native
+        '';
       };
 
       # .#avbd-guest — the resident physics guest ELF (cube.elf, V-Sekai-fire/interactor-avbd-guest) that netphysd,
@@ -1477,6 +1510,7 @@ EOF
         netphysd-flow-sim = netphysFlowSim;
         # Plan I layer outputs (sketch; see the derivations in the let block).
         godot-engine-source = godotEngineSource;
+        logic_language_tools = logicLanguageTools;
         avbd-guest = avbdGuestDrv;
         libnetphys = libnetphysDrv;
         netphysd = netphysdDrv;

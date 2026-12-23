@@ -1,9 +1,9 @@
 /*
  * spatial_fabric_codec_test.cpp
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -352,102 +352,228 @@ void test_datagram_fragment() {
 	control("no room for payload", split_into_datagrams(1, "abc", 6).empty());
 }
 
-size_t count_kind(const std::vector<SessionOutput>& outputs, SessionOutputKind kind) {
-	size_t count = 0;
-	for (const SessionOutput& output : outputs) {
-		if (output.kind == kind) {
-			count++;
-		}
-	}
-	return count;
+EngineIoServer::Event engine_event(EngineIoServer::EventKind kind, std::string text) {
+	EngineIoServer::Event event;
+	event.kind = kind;
+	event.text = std::move(text);
+	return event;
 }
 
+SocketIoServer::Event socket_event(SocketIoServer::EventKind kind, std::string text) {
+	SocketIoServer::Event event;
+	event.kind = kind;
+	event.text = std::move(text);
+	return event;
+}
+
+bool transmits(const std::vector<EngineIoServer::Action>& actions, const std::string& packet) {
+	for (const EngineIoServer::Action& action : actions) {
+		if (action.kind == EngineIoServer::ActionKind::transmit && action.text == packet) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool starts_timer(const std::vector<EngineIoServer::Action>& actions, int timer, double seconds) {
+	for (const EngineIoServer::Action& action : actions) {
+		if (action.kind == EngineIoServer::ActionKind::timer && action.timer == timer && action.seconds == seconds) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The sends among the actions, joined by a bar, with a run shown as "run:" and its action's name.
+std::string sent_by(const std::vector<SocketIoServer::Action>& actions) {
+	std::string all;
+	for (const SocketIoServer::Action& action : actions) {
+		std::string one;
+		switch (action.kind) {
+		case SocketIoServer::ActionKind::send:
+			one = action.text;
+			break;
+		case SocketIoServer::ActionKind::run:
+			one = "run:" + action.action;
+			break;
+		case SocketIoServer::ActionKind::sync:
+			one = "sync:" + std::to_string(action.version);
+			break;
+		case SocketIoServer::ActionKind::reopen:
+			one = "reopen";
+			break;
+		case SocketIoServer::ActionKind::close:
+			one = "close";
+			break;
+		}
+		all += (all.empty() ? "" : "|") + one;
+	}
+	return all;
+}
+
+// The two machines of session.h, each driven by hand: one event in, its actions out. Neither reads a clock
+// or awaits anything, so everything a session does can be checked here without a cluster.
 void test_session() {
 	SessionOptions options;
-	Session session("engine-1", "socket-1", options);
-	std::vector<SessionOutput> outputs = session.open(100.0);
-	check("the first packet is the open packet",
-	      outputs.size() == 1 && outputs[0].packet == encode_engine_io_open("engine-1", 25000, 20000, 1000000));
-	check("nothing is pushed before the client connects", session.push("refresh", "{}").empty());
-	check("an event before connect is not run", session.on_packet("420[\"login\",{}]", 100.0).empty());
+	EngineIoServer engine("engine-1", options);
+	std::vector<EngineIoServer::Action> did =
+	    engine.handle_event(engine_event(EngineIoServer::EventKind::packet, "40"));
+	check("a packet before the carrier is up is not acted on", did.empty());
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::carrier_up, ""));
+	check("the carrier coming up sends the open packet and starts the ping's timer",
+	      did.size() == 2 && did[0].kind == EngineIoServer::ActionKind::transmit &&
+	          did[0].text == "0{\"sid\":\"engine-1\",\"upgrades\":[],\"pingInterval\":25000,\"pingTimeout\":20000,"
+	                         "\"maxPayload\":1000000}" &&
+	          starts_timer(did, EngineIoServer::PING_TIMER, 25.0));
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::packet, "40"));
+	check("a message is passed up without its type",
+	      did.size() == 1 && did[0].kind == EngineIoServer::ActionKind::message && did[0].text == "0");
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::send, "0{\"sid\":\"socket-1\"}"));
+	check("a message to send is given its type", transmits(did, "40{\"sid\":\"socket-1\"}"));
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::packet, "2probe"));
+	check("a ping from the client is answered with its payload", transmits(did, "3probe"));
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::ping_due, ""));
+	check("when the ping is due it is sent and the pong's timer started",
+	      engine.state == EngineIoServer::State::awaiting_pong && transmits(did, "2") &&
+	          starts_timer(did, EngineIoServer::PONG_TIMER, 20.0) &&
+	          starts_timer(did, EngineIoServer::PING_TIMER, 25.0));
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::packet, "42[\"a\"]"));
+	check("on a reliable carrier only a pong answers a ping", engine.state == EngineIoServer::State::awaiting_pong);
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::packet, "3"));
+	check("the pong ends the wait and stops its timer",
+	      engine.state == EngineIoServer::State::open && starts_timer(did, EngineIoServer::PONG_TIMER, -1));
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::pong_due, ""));
+	check("a pong's timer that runs out after the pong does nothing",
+	      did.empty() && engine.state == EngineIoServer::State::open);
+	engine.handle_event(engine_event(EngineIoServer::EventKind::ping_due, ""));
+	did = engine.handle_event(engine_event(EngineIoServer::EventKind::pong_due, ""));
+	check("a ping left unanswered closes the session",
+	      did.size() == 1 && did[0].kind == EngineIoServer::ActionKind::closed && engine.stopped());
+	check("a closed session does nothing more",
+	      engine.handle_event(engine_event(EngineIoServer::EventKind::packet, "40")).empty());
 
-	outputs = session.on_packet("40", 100.0);
-	check("connect is answered with the socket id",
-	      outputs.size() == 1 && outputs[0].packet == "40{\"sid\":\"socket-1\"}" && session.connected());
+	EngineIoServer other("engine-2", options);
+	other.handle_event(engine_event(EngineIoServer::EventKind::carrier_up, ""));
+	did = other.handle_event(engine_event(EngineIoServer::EventKind::packet, "x"));
+	control("a packet that is not Engine.IO closes the session",
+	        did.size() == 1 && did[0].kind == EngineIoServer::ActionKind::closed);
+	SessionOptions small = options;
+	small.maximum_payload = 8;
+	EngineIoServer limited("engine-3", small);
+	limited.handle_event(engine_event(EngineIoServer::EventKind::carrier_up, ""));
+	did = limited.handle_event(engine_event(EngineIoServer::EventKind::packet, "42[\"a long one\"]"));
+	control("a packet over the payload limit closes the session",
+	        did.size() == 1 && did[0].kind == EngineIoServer::ActionKind::closed);
 
-	outputs = session.on_packet("420[\"RMRoot:rmpobject_open\",{\"twRMRootIx\":1}]", 101.0);
-	check("an event is dispatched once",
-	      outputs.size() == 1 && outputs[0].kind == SessionOutputKind::dispatch &&
-	          outputs[0].action == "RMRoot:rmpobject_open" && outputs[0].argument == "{\"twRMRootIx\":1}" &&
-	          outputs[0].wants_acknowledgement && outputs[0].acknowledgement_identifier == 0);
-	check("a repeat while it runs is ignored",
-	      session.on_packet("420[\"RMRoot:rmpobject_open\",{\"twRMRootIx\":1}]", 101.0).empty());
-	outputs = session.complete(0, "{\"nResult\":0,\"aResultSet\":[[{\"twRMPObjectIx\":5}]]}");
-	std::string answer = "430[{\"nResult\":0,\"aResultSet\":[[{\"twRMPObjectIx\":5}]]}]";
-	check("its answer", outputs.size() == 1 && outputs[0].packet == answer);
-	outputs = session.on_packet("420[\"RMRoot:rmpobject_open\",{\"twRMRootIx\":1}]", 102.0);
-	check("a repeat after the answer gets the same answer and runs nothing",
-	      outputs.size() == 1 && outputs[0].kind == SessionOutputKind::send && outputs[0].packet == answer);
-	check("an answer is given once", session.complete(0, "{}").empty());
-
-	// The replay is keyed by the id, not by what the event says: the same words under a new id are a new
-	// request. Without this the check above could pass by refusing everything.
-	outputs = session.on_packet("421[\"RMRoot:rmpobject_open\",{\"twRMRootIx\":1}]", 102.0);
-	control("the same event under a new id runs again", count_kind(outputs, SessionOutputKind::dispatch) == 1);
-
-	outputs = session.on_packet("42[\"logout\"]", 102.0);
-	check("an event that asks for no answer",
-	      outputs.size() == 1 && outputs[0].kind == SessionOutputKind::dispatch && !outputs[0].wants_acknowledgement);
-	outputs = session.push("refresh", "{\"sType\":\"NAME\"}");
-	check("a pushed event", outputs.size() == 1 && outputs[0].packet == "42[\"refresh\",{\"sType\":\"NAME\"}]");
-	outputs = session.on_packet("2probe", 102.0);
-	check("a ping from the client is answered", outputs.size() == 1 && outputs[0].packet == "3probe");
-
-	check("no ping before the interval", session.on_tick(120.0).empty());
-	outputs = session.on_tick(125.0);
-	check("a ping at the interval", outputs.size() == 1 && outputs[0].packet == "2");
-	check("a pong keeps the session",
-	      session.on_packet("3", 126.0).empty() && session.on_tick(146.0).empty() && !session.closed());
-	outputs = session.on_tick(150.0);
-	check("the next ping", outputs.size() == 1 && outputs[0].packet == "2");
-	outputs = session.on_tick(170.0);
-	check("no pong in time closes the session",
-	      outputs.size() == 1 && outputs[0].kind == SessionOutputKind::close && session.closed());
-	check("a closed session answers nothing",
-	      session.on_packet("40", 171.0).empty() && session.push("refresh", "{}").empty());
-
+	// On a carrier that loses packets the ping is repeated, and anything heard is life.
 	SessionOptions lossy_options;
-	lossy_options.open_with_every_connect = true;
-	Session lossy("engine-2", "socket-2", lossy_options);
-	lossy.open(0);
-	outputs = lossy.on_packet("40", 0);
-	bool twice = outputs.size() == 2 && outputs[0].packet[0] == '0' && outputs[1].packet == "40{\"sid\":\"socket-2\"}";
-	outputs = lossy.on_packet("40", 1);
-	check("on a lossy carrier every connect brings the open packet again",
-	      twice && outputs.size() == 2 && outputs[1].packet == "40{\"sid\":\"socket-2\"}");
+	lossy_options.lossy_carrier = true;
+	EngineIoServer lossy("engine-4", lossy_options);
+	lossy.handle_event(engine_event(EngineIoServer::EventKind::carrier_up, ""));
+	did = lossy.handle_event(engine_event(EngineIoServer::EventKind::ping_due, ""));
+	check("on a lossy carrier the ping has a timer to be sent again",
+	      starts_timer(did, EngineIoServer::PING_AGAIN_TIMER, 1.0));
+	did = lossy.handle_event(engine_event(EngineIoServer::EventKind::ping_again, ""));
+	check("and is sent again while unanswered",
+	      transmits(did, "2") && starts_timer(did, EngineIoServer::PING_AGAIN_TIMER, 1.0));
+	did = lossy.handle_event(engine_event(EngineIoServer::EventKind::packet, "42[\"a\"]"));
+	check("and anything heard from the client ends the wait",
+	      lossy.state == EngineIoServer::State::open && starts_timer(did, EngineIoServer::PONG_TIMER, -1) &&
+	          starts_timer(did, EngineIoServer::PING_AGAIN_TIMER, -1));
+	check("a ping's repeat that comes due after that sends nothing",
+	      lossy.handle_event(engine_event(EngineIoServer::EventKind::ping_again, "")).empty());
 
-	Session other("engine-3", "socket-3", options);
-	other.open(0);
-	outputs = other.on_packet("40/admin,", 0);
-	check("another namespace is refused, not served",
-	      outputs.size() == 1 && outputs[0].packet == "44/admin,{\"message\":\"Invalid namespace\"}" &&
-	          !other.connected());
-	control("a packet of no known type closes the session",
-	        count_kind(other.on_packet("x", 0), SessionOutputKind::close) == 1);
+	// The Socket.IO layer. A place in the log is ten bytes, and an event's has two more.
+	const std::string before_place = std::string(9, '\0') + "\x05";
+	const std::string answer_place = std::string(9, '\0') + "\x07";
+	SocketIoServer socket("socket-1", options);
+	std::vector<SocketIoServer::Action> made =
+	    socket.handle_event(socket_event(SocketIoServer::EventKind::message, "2[\"early\"]"));
+	check("an event before the connect is not run", made.empty());
+	SocketIoServer::Event log_event = socket_event(SocketIoServer::EventKind::log_event, "{\"early\":1}");
+	log_event.place = before_place + std::string(2, '\0');
+	check("and nothing is pushed before the connect", socket.handle_event(log_event).empty());
+	made = socket.handle_event(socket_event(SocketIoServer::EventKind::message, "0"));
+	check_text("the connect is answered with the socket's id", sent_by(made), "0{\"sid\":\"socket-1\"}");
+	made = socket.handle_event(socket_event(SocketIoServer::EventKind::message, "0/admin,"));
+	check_text("another namespace is refused", sent_by(made), "4/admin,{\"message\":\"Invalid namespace\"}");
+	made = socket.handle_event(
+	    socket_event(SocketIoServer::EventKind::message, "21[\"RMRoot:update\",{ \"twRMRootIx\" : 1 }]"));
+	check("a request is run, with its id and its argument's own bytes",
+	      made.size() == 1 && made[0].kind == SocketIoServer::ActionKind::run && made[0].action == "RMRoot:update" &&
+	          made[0].has_argument && made[0].argument == "{ \"twRMRootIx\" : 1 }" && made[0].has_identifier &&
+	          made[0].identifier == 1 && socket.state == SocketIoServer::State::running);
+	made = socket.handle_event(socket_event(SocketIoServer::EventKind::message, "22[\"second\"]"));
+	check("a request that arrives while one is in hand waits", made.empty());
 
-	SessionOptions tiny;
-	tiny.replay_capacity = 2;
-	Session forgetful("engine-4", "socket-4", tiny);
-	forgetful.open(0);
-	forgetful.on_packet("40", 0);
-	for (int identifier = 0; identifier < 3; identifier++) {
-		forgetful.on_packet("42" + std::to_string(identifier) + "[\"a\"]", 0);
-		forgetful.complete(static_cast<uint64_t>(identifier), "{}");
-	}
-	check("the newest answers are kept", forgetful.on_packet("422[\"a\"]", 0)[0].kind == SessionOutputKind::send);
-	// The table is bounded and says so: past its capacity a repeat is a new request.
-	control("an answer older than the table holds is gone",
-	        forgetful.on_packet("420[\"a\"]", 0)[0].kind == SessionOutputKind::dispatch);
+	SocketIoServer::Event done = socket_event(SocketIoServer::EventKind::done, "{\"nResult\":0}");
+	done.has_identifier = true;
+	done.identifier = 1;
+	done.place = answer_place;
+	done.version = 7;
+	made = socket.handle_event(done);
+	check_text("an answer the log has not been read up to is held, and the log asked for", sent_by(made), "sync:7");
+	log_event.text = "{\"before\":1}";
+	made = socket.handle_event(log_event);
+	check_text("an event before the answer's place is sent, and the answer still held",
+	           sent_by(made),
+	           "2[\"refresh\",{\"before\":1}]");
+	control("the answer does not go ahead of what the log has yet to say",
+	        socket.state == SocketIoServer::State::releasing);
+	log_event.text = "{\"after\":1}";
+	log_event.place = answer_place + std::string(2, '\0');
+	made = socket.handle_event(log_event);
+	check_text("an event at the answer's place lets the answer go first, then itself, then the request that waited",
+	           sent_by(made),
+	           "31[{\"nResult\":0}]|2[\"refresh\",{\"after\":1}]|run:second");
+
+	done.identifier = 2;
+	done.version = 9;
+	made = socket.handle_event(done);
+	check_text("the second answer is held in its turn", sent_by(made), "sync:9");
+	SocketIoServer::Event through = socket_event(SocketIoServer::EventKind::log_through, "");
+	through.version = 8;
+	check("the log read short of the answer's version does not let it go", socket.handle_event(through).empty());
+	through.version = 9;
+	check_text(
+	    "the log read through the answer's version does", sent_by(socket.handle_event(through)), "32[{\"nResult\":0}]");
+
+	socket.handle_event(socket_event(SocketIoServer::EventKind::message, "23[\"third\"]"));
+	done.identifier = 3;
+	done.version = 9;
+	check_text("an answer the log has already been read up to goes at once",
+	           sent_by(socket.handle_event(done)),
+	           "33[{\"nResult\":0}]");
+	socket.handle_event(socket_event(SocketIoServer::EventKind::message, "24[\"forwarded\"]"));
+	done.identifier = 4;
+	done.version = 0;
+	done.place.clear();
+	check_text("an answer with no place in this map's log goes at once",
+	           sent_by(socket.handle_event(done)),
+	           "34[{\"nResult\":0}]");
+	made = socket.handle_event(socket_event(SocketIoServer::EventKind::message, "2[\"quiet\"]"));
+	check("an event that asks for no answer is run without an id",
+	      made.size() == 1 && made[0].kind == SocketIoServer::ActionKind::run && !made[0].has_identifier);
+	done.has_identifier = false;
+	check("and its end sends nothing",
+	      socket.handle_event(done).empty() && socket.state == SocketIoServer::State::idle);
+	check_text("an event the upstream pushed is passed on",
+	           sent_by(socket.handle_event(socket_event(SocketIoServer::EventKind::relay, "{\"theirs\":1}"))),
+	           "2[\"refresh\",{\"theirs\":1}]");
+	check_text("a disconnect ends the session",
+	           sent_by(socket.handle_event(socket_event(SocketIoServer::EventKind::message, "1"))),
+	           "close");
+
+	SocketIoServer lossy_socket("socket-2", lossy_options);
+	check_text("on a lossy carrier every connect brings the open packet again",
+	           sent_by(lossy_socket.handle_event(socket_event(SocketIoServer::EventKind::message, "0"))),
+	           "reopen|0{\"sid\":\"socket-2\"}");
+	check_text("however often it is asked",
+	           sent_by(lossy_socket.handle_event(socket_event(SocketIoServer::EventKind::message, "0"))),
+	           "reopen|0{\"sid\":\"socket-2\"}");
+	SocketIoServer broken("socket-3", options);
+	control("a message that is not Socket.IO closes the session",
+	        sent_by(broken.handle_event(socket_event(SocketIoServer::EventKind::message, "x"))) == "close");
 }
 
 void test_object_json() {

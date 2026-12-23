@@ -1,9 +1,9 @@
 /*
  * session.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,19 +18,21 @@
  * limitations under the License.
  */
 
-// The server end of one Socket.IO session, with no carrier in it: Engine.IO packets in, Engine.IO packets
-// and actions to run out. A WebSocket connection and a WebTransport datagram session both drive this same
-// object, so the two carriers cannot differ in what they answer.
+// The server end of one session, as two state machines (state_machine.h), with no carrier in either. A
+// WebSocket connection and a WebTransport datagram session both drive these same machines, so the two
+// carriers cannot differ in what they answer.
 //
-// The carrier may deliver a packet twice, or not at all. Two things here make that safe:
+//   EngineIoServer   the Engine.IO layer: the open packet, the ping and its timeout, and messages passed up
+//   SocketIoServer   the Socket.IO layer: the connect, the requests, and what is sent back in what order
 //
-//  - An event that asks for an acknowledgement is run once per acknowledgement id. While it runs, a repeat
-//    is ignored; once answered, a repeat is answered again from the replay table without running anything.
-//    A client that loses an answer therefore repeats the request under the same id, and an action that
-//    creates something creates it once.
-//  - The handshake answers are the same however often they are asked for.
+// SocketIoServer is where the one order a client sees is made. It runs one request at a time. A request's
+// answer comes back with its place in the map's event log, and is held until every event before that place
+// has been sent; an event at or past that place is sent after it. So a client is never told of a change
+// after an answer that already showed it, nor shown an answer older than a change it was already told of.
 //
-// The caller must hand `complete` the result of every dispatched action it means to answer, in any order.
+// The carrier may deliver a packet twice, or not at all. A request that arrives again is run again like any
+// other, and what makes that safe is not here: the answer to a request that wrote is kept in the cluster with
+// what it wrote, and the repeat is given that answer (map_dispatch.h).
 #ifndef FDBSERVER_SPATIAL_FABRIC_SESSION_H
 #define FDBSERVER_SPATIAL_FABRIC_SESSION_H
 
@@ -38,6 +40,7 @@
 #include "fdbserver/spatial_fabric/socket_io.h"
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,164 +51,339 @@ struct SessionOptions {
 	uint32_t ping_interval_milliseconds = 25000;
 	uint32_t ping_timeout_milliseconds = 20000;
 	uint32_t maximum_payload = 1000000;
-	// Acknowledgement ids rise by one per request, so this many answers cover a client that has that many
-	// requests outstanding at once. Past that the oldest entry is forgotten, and a repeat of it would run
-	// again.
-	size_t replay_capacity = 64;
-	// For a carrier that can lose the open packet: a client that has not seen it sends its connect anyway,
-	// and every connect is then answered with the open packet first.
-	bool open_with_every_connect = false;
-	// A gate's planted defect: a repeated request is run again, as if no answer had been kept.
-	bool plant_no_replay = false;
+	// For a carrier that can lose packets. A client that has not seen the open packet sends its connect anyway,
+	// and every connect is then answered with the open packet first. A ping that may be lost, or its pong, is
+	// sent again until something is heard, and anything heard from the client is taken for the pong.
+	bool lossy_carrier = false;
+	uint32_t ping_again_milliseconds = 1000;
 };
 
-enum class SessionOutputKind { send, dispatch, close };
-
-struct SessionOutput {
-	SessionOutputKind kind = SessionOutputKind::send;
-	std::string packet; // send: one Engine.IO packet for the carrier
-	std::string action; // dispatch: the event name
-	bool has_argument = false;
-	std::string argument; // dispatch: JSON text of the first argument
-	bool wants_acknowledgement = false;
-	uint64_t acknowledgement_identifier = 0;
-};
-
-class Session {
+class EngineIoServer {
 public:
-	Session(std::string engine_identifier, std::string socket_identifier, SessionOptions options)
-	  : engine_identifier(std::move(engine_identifier)), socket_identifier(std::move(socket_identifier)),
-	    options(options) {}
+	// waiting: the carrier is not up. open: nothing is owed. awaiting_pong: a ping is out.
+	enum class State { waiting, open, awaiting_pong, closed };
+	enum class EventKind { carrier_up, packet, send, reopen, ping_due, ping_again, pong_due, close };
+	struct Event {
+		EventKind kind = EventKind::close;
+		std::string text; // packet: one Engine.IO packet from the carrier. send: a message's data to send.
+	};
+	// transmit: a packet for the carrier. message: a message's data for the layer above. closed: this session
+	// is over, said once.
+	enum class ActionKind { transmit, message, closed, timer };
+	struct Action {
+		ActionKind kind = ActionKind::closed;
+		std::string text;
+		int timer = 0;
+		double seconds = 0;
+	};
+	enum Timer { PING_TIMER = 1, PONG_TIMER = 2, PING_AGAIN_TIMER = 3 };
 
-	// The first packet of a session, sent as soon as the carrier is up.
-	std::vector<SessionOutput> open(double now) {
-		std::vector<SessionOutput> outputs;
-		last_heard = now;
-		next_ping = now + options.ping_interval_milliseconds / 1000.0;
-		outputs.push_back(send(open_packet()));
-		return outputs;
+	EngineIoServer(std::string identifier, SessionOptions options)
+	  : identifier(std::move(identifier)), options(options) {}
+
+	State state = State::waiting;
+	bool stopped() const { return state == State::closed; }
+
+	static bool timer_request(const Action& action, int& timer, double& seconds) {
+		timer = action.timer;
+		seconds = action.seconds;
+		return action.kind == ActionKind::timer;
 	}
 
-	std::vector<SessionOutput> on_packet(std::string_view text, double now) {
-		std::vector<SessionOutput> outputs;
-		if (closed_flag) {
-			return outputs;
-		}
-		EngineIoPacket engine_packet;
-		if (text.size() > options.maximum_payload || !parse_engine_io_packet(text, engine_packet)) {
-			return close(outputs);
-		}
-		last_heard = now;
-		switch (engine_packet.type) {
-		case EngineIoType::pong:
-			awaiting_pong = false;
-			return outputs;
-		case EngineIoType::ping:
-			// A probe of this carrier; the server is the one that pings in protocol 4.
-			outputs.push_back(send(encode_engine_io_packet(EngineIoType::pong, engine_packet.data)));
-			return outputs;
-		case EngineIoType::close:
-			return close(outputs);
-		case EngineIoType::message:
-			on_message(engine_packet.data, outputs);
-			return outputs;
-		default:
-			return outputs;
-		}
+	static Event timeout_event(int timer) {
+		Event event;
+		event.kind = timer == PING_TIMER         ? EventKind::ping_due
+		             : timer == PING_AGAIN_TIMER ? EventKind::ping_again
+		                                         : EventKind::pong_due;
+		return event;
 	}
 
-	// The answer to a dispatched action. Returns nothing when the id is unknown or already answered.
-	std::vector<SessionOutput> complete(uint64_t acknowledgement_identifier, std::string_view result_json) {
-		std::vector<SessionOutput> outputs;
-		if (closed_flag) {
-			return outputs;
+	std::vector<Action> handle_event(const Event& event) {
+		std::vector<Action> actions;
+		if (state == State::closed) {
+			return actions;
 		}
-		for (ReplayEntry& entry : replay) {
-			if (entry.identifier != acknowledgement_identifier || !entry.in_flight) {
-				continue;
+		switch (event.kind) {
+		case EventKind::carrier_up:
+			if (state == State::waiting) {
+				state = State::open;
+				actions.push_back(transmit(open_packet()));
+				actions.push_back(start(PING_TIMER, options.ping_interval_milliseconds / 1000.0));
 			}
-			SocketIoPacket packet;
-			packet.type = SocketIoType::acknowledgement;
-			packet.has_identifier = true;
-			packet.identifier = acknowledgement_identifier;
-			packet.data = encode_socket_io_acknowledgement_data(result_json);
-			entry.in_flight = false;
-			entry.packet = encode_engine_io_packet(EngineIoType::message, encode_socket_io_packet(packet));
-			outputs.push_back(send(entry.packet));
-			return outputs;
+			return actions;
+		case EventKind::close:
+			return close(actions);
+		case EventKind::reopen:
+			if (state != State::waiting) {
+				actions.push_back(transmit(open_packet()));
+			}
+			return actions;
+		case EventKind::send:
+			if (state != State::waiting) {
+				actions.push_back(transmit(encode_engine_io_packet(EngineIoType::message, event.text)));
+			}
+			return actions;
+		case EventKind::ping_due:
+			// The server is the one that pings in protocol 4. A ping is not sent over one still unanswered.
+			actions.push_back(start(PING_TIMER, options.ping_interval_milliseconds / 1000.0));
+			if (state == State::open) {
+				state = State::awaiting_pong;
+				actions.push_back(transmit(encode_engine_io_packet(EngineIoType::ping, "")));
+				actions.push_back(start(PONG_TIMER, options.ping_timeout_milliseconds / 1000.0));
+				if (options.lossy_carrier) {
+					actions.push_back(start(PING_AGAIN_TIMER, options.ping_again_milliseconds / 1000.0));
+				}
+			}
+			return actions;
+		case EventKind::ping_again:
+			if (state == State::awaiting_pong) {
+				actions.push_back(transmit(encode_engine_io_packet(EngineIoType::ping, "")));
+				actions.push_back(start(PING_AGAIN_TIMER, options.ping_again_milliseconds / 1000.0));
+			}
+			return actions;
+		case EventKind::pong_due:
+			if (state == State::awaiting_pong) {
+				return close(actions);
+			}
+			return actions;
+		case EventKind::packet:
+			break;
 		}
-		return outputs;
+		if (state == State::waiting) {
+			return actions;
+		}
+		EngineIoPacket packet;
+		if (event.text.size() > options.maximum_payload || !parse_engine_io_packet(event.text, packet)) {
+			return close(actions);
+		}
+		if (state == State::awaiting_pong && (options.lossy_carrier || packet.type == EngineIoType::pong)) {
+			state = State::open;
+			actions.push_back(start(PONG_TIMER, -1));
+			actions.push_back(start(PING_AGAIN_TIMER, -1));
+		}
+		switch (packet.type) {
+		case EngineIoType::pong:
+			return actions;
+		case EngineIoType::ping:
+			// A probe of this carrier.
+			actions.push_back(transmit(encode_engine_io_packet(EngineIoType::pong, packet.data)));
+			return actions;
+		case EngineIoType::close:
+			return close(actions);
+		case EngineIoType::message: {
+			Action message;
+			message.kind = ActionKind::message;
+			message.text = std::move(packet.data);
+			actions.push_back(std::move(message));
+			return actions;
+		}
+		default:
+			return actions;
+		}
 	}
-
-	// An event from the server, such as `refresh`. Nothing is sent before the client has connected.
-	std::vector<SessionOutput> push(std::string_view event_name, std::string_view argument_json) {
-		std::vector<SessionOutput> outputs;
-		if (closed_flag || !connected_flag) {
-			return outputs;
-		}
-		SocketIoPacket packet;
-		packet.type = SocketIoType::event;
-		packet.data = encode_socket_io_event_data(event_name, argument_json);
-		outputs.push_back(send(encode_engine_io_packet(EngineIoType::message, encode_socket_io_packet(packet))));
-		return outputs;
-	}
-
-	// Call at least as often as the shorter of the two ping times.
-	std::vector<SessionOutput> on_tick(double now) {
-		std::vector<SessionOutput> outputs;
-		if (closed_flag) {
-			return outputs;
-		}
-		if (awaiting_pong && now >= pong_deadline) {
-			return close(outputs);
-		}
-		if (!awaiting_pong && now >= next_ping) {
-			awaiting_pong = true;
-			pong_deadline = now + options.ping_timeout_milliseconds / 1000.0;
-			next_ping = now + options.ping_interval_milliseconds / 1000.0;
-			outputs.push_back(send(encode_engine_io_packet(EngineIoType::ping, "")));
-		}
-		return outputs;
-	}
-
-	bool connected() const { return connected_flag && !closed_flag; }
-	bool closed() const { return closed_flag; }
-	double last_heard_at() const { return last_heard; }
-	const std::string& identifier() const { return engine_identifier; }
 
 private:
-	struct ReplayEntry {
-		uint64_t identifier = 0;
-		bool in_flight = false;
-		std::string packet;
-	};
+	static Action transmit(std::string packet) {
+		Action action;
+		action.kind = ActionKind::transmit;
+		action.text = std::move(packet);
+		return action;
+	}
 
-	static SessionOutput send(std::string packet) {
-		SessionOutput output;
-		output.kind = SessionOutputKind::send;
-		output.packet = std::move(packet);
-		return output;
+	static Action start(int timer, double seconds) {
+		Action action;
+		action.kind = ActionKind::timer;
+		action.timer = timer;
+		action.seconds = seconds;
+		return action;
+	}
+
+	std::vector<Action>& close(std::vector<Action>& actions) {
+		state = State::closed;
+		Action action;
+		action.kind = ActionKind::closed;
+		actions.push_back(std::move(action));
+		return actions;
 	}
 
 	std::string open_packet() const {
-		return encode_engine_io_open(engine_identifier,
-		                             options.ping_interval_milliseconds,
-		                             options.ping_timeout_milliseconds,
-		                             options.maximum_payload);
+		return encode_engine_io_open(
+		    identifier, options.ping_interval_milliseconds, options.ping_timeout_milliseconds, options.maximum_payload);
 	}
 
-	std::vector<SessionOutput>& close(std::vector<SessionOutput>& outputs) {
-		closed_flag = true;
-		SessionOutput output;
-		output.kind = SessionOutputKind::close;
-		outputs.push_back(std::move(output));
-		return outputs;
+	std::string identifier;
+	SessionOptions options;
+};
+
+// A place in the map's event log is the ten bytes of a versionstamp, which order as the commits did. An
+// event's place has two more bytes, its number among the events of its commit.
+constexpr size_t LOG_PLACE_BYTES = 10;
+
+class SocketIoServer {
+public:
+	// awaiting_connect: the client has not connected to the namespace. idle: nothing is being run.
+	// running: a request is being run. releasing: its answer is held for the events before it.
+	enum class State { awaiting_connect, idle, running, releasing, closed };
+	enum class EventKind { message, done, log_event, log_through, relay, engine_closed };
+	struct Event {
+		EventKind kind = EventKind::engine_closed;
+		// message: a Socket.IO packet. done: the answer, JSON. log_event, relay: an event's text.
+		std::string text;
+		// log_event: the event's place. done: the place the answer goes before; empty for an answer that has no
+		// place in this map's log.
+		std::string place;
+		// log_through: every event committed at or before this version has been put in this mailbox.
+		// done: the version the log must have been read through before the answer may go.
+		int64_t version = 0;
+		bool has_identifier = false;
+		uint64_t identifier = 0;
+		bool sets_persona = false;
+		int64_t persona = 0;
+	};
+	// send: a Socket.IO packet for the layer below. reopen: send the open packet again. run: run a request and
+	// come back with `done`. sync: ask for the log to be read through `version`. close: end the session.
+	enum class ActionKind { send, reopen, run, sync, close };
+	struct Action {
+		ActionKind kind = ActionKind::close;
+		std::string text;
+		std::string action;
+		bool has_argument = false;
+		std::string argument;
+		bool has_identifier = false;
+		uint64_t identifier = 0;
+		int64_t persona = 0;
+		int64_t version = 0;
+	};
+
+	SocketIoServer(std::string identifier, SessionOptions options)
+	  : identifier(std::move(identifier)), options(options) {}
+
+	State state = State::awaiting_connect;
+	bool stopped() const { return state == State::closed; }
+
+	static bool timer_request(const Action&, int&, double&) { return false; }
+	static Event timeout_event(int) { return Event(); }
+
+	std::vector<Action> handle_event(const Event& event) {
+		std::vector<Action> actions;
+		if (state == State::closed) {
+			return actions;
+		}
+		switch (event.kind) {
+		case EventKind::engine_closed:
+			state = State::closed;
+			return actions;
+		case EventKind::message:
+			// One request at a time: what arrives while one is in hand waits its turn, in the order it came.
+			if (state == State::running || state == State::releasing) {
+				postponed.push_back(event.text);
+			} else {
+				on_message(event.text, actions);
+			}
+			return actions;
+		case EventKind::done:
+			if (state != State::running) {
+				return actions;
+			}
+			if (event.sets_persona) {
+				persona = event.persona;
+			}
+			if (!event.has_identifier) {
+				become_idle(actions);
+				return actions;
+			}
+			held_answer = answer_packet(event.identifier, event.text);
+			held_place = event.place;
+			held_version = event.version;
+			if (held_place.empty() || held_version <= through) {
+				release(actions);
+			} else {
+				state = State::releasing;
+				Action sync;
+				sync.kind = ActionKind::sync;
+				sync.version = held_version;
+				actions.push_back(std::move(sync));
+			}
+			return actions;
+		case EventKind::log_through:
+			if (event.version > through) {
+				through = event.version;
+			}
+			if (state == State::releasing && held_version <= through) {
+				release(actions);
+			}
+			return actions;
+		case EventKind::log_event:
+			if (state == State::releasing && event.place.compare(0, LOG_PLACE_BYTES, held_place) >= 0) {
+				// The answer, then the event, and only then the next request: an event does not wait on one.
+				actions.push_back(send(std::move(held_answer)));
+				push(event.text, actions);
+				become_idle(actions);
+			} else {
+				push(event.text, actions);
+			}
+			return actions;
+		case EventKind::relay:
+			push(event.text, actions);
+			return actions;
+		}
+		return actions;
 	}
 
-	void on_message(std::string_view data, std::vector<SessionOutput>& outputs) {
+private:
+	static Action send(std::string packet) {
+		Action action;
+		action.kind = ActionKind::send;
+		action.text = std::move(packet);
+		return action;
+	}
+
+	static std::string answer_packet(uint64_t identifier, std::string_view result_json) {
 		SocketIoPacket packet;
-		if (!parse_socket_io_packet(data, packet)) {
-			close(outputs);
+		packet.type = SocketIoType::acknowledgement;
+		packet.has_identifier = true;
+		packet.identifier = identifier;
+		packet.data = encode_socket_io_acknowledgement_data(result_json);
+		return encode_socket_io_packet(packet);
+	}
+
+	void close(std::vector<Action>& actions) {
+		state = State::closed;
+		Action action;
+		action.kind = ActionKind::close;
+		actions.push_back(std::move(action));
+	}
+
+	// An event of the map, such as `refresh`. Nothing is sent before the client has connected.
+	void push(const std::string& text, std::vector<Action>& actions) {
+		if (state == State::awaiting_connect) {
+			return;
+		}
+		SocketIoPacket packet;
+		packet.type = SocketIoType::event;
+		packet.data = encode_socket_io_event_data("refresh", text);
+		actions.push_back(send(encode_socket_io_packet(packet)));
+	}
+
+	void release(std::vector<Action>& actions) {
+		actions.push_back(send(std::move(held_answer)));
+		held_answer.clear();
+		become_idle(actions);
+	}
+
+	void become_idle(std::vector<Action>& actions) {
+		state = State::idle;
+		while (state == State::idle && !postponed.empty()) {
+			std::string text = std::move(postponed.front());
+			postponed.pop_front();
+			on_message(text, actions);
+		}
+	}
+
+	void on_message(const std::string& text, std::vector<Action>& actions) {
+		SocketIoPacket packet;
+		if (!parse_socket_io_packet(text, packet)) {
+			close(actions);
 			return;
 		}
 		if (packet.name_space != "/") {
@@ -213,94 +391,64 @@ private:
 			refusal.type = SocketIoType::connect_error;
 			refusal.name_space = packet.name_space;
 			refusal.data = "{\"message\":\"Invalid namespace\"}";
-			outputs.push_back(send(encode_engine_io_packet(EngineIoType::message, encode_socket_io_packet(refusal))));
+			actions.push_back(send(encode_socket_io_packet(refusal)));
 			return;
 		}
 		switch (packet.type) {
 		case SocketIoType::connect: {
-			connected_flag = true;
-			if (options.open_with_every_connect) {
-				outputs.push_back(send(open_packet()));
+			if (state == State::awaiting_connect) {
+				state = State::idle;
+			}
+			if (options.lossy_carrier) {
+				Action reopen;
+				reopen.kind = ActionKind::reopen;
+				actions.push_back(std::move(reopen));
 			}
 			SocketIoPacket answer;
 			answer.type = SocketIoType::connect;
 			answer.data = "{\"sid\":";
-			append_json_string(answer.data, socket_identifier);
+			append_json_string(answer.data, identifier);
 			answer.data += "}";
-			outputs.push_back(send(encode_engine_io_packet(EngineIoType::message, encode_socket_io_packet(answer))));
+			actions.push_back(send(encode_socket_io_packet(answer)));
 			return;
 		}
 		case SocketIoType::disconnect:
-			close(outputs);
+			close(actions);
 			return;
-		case SocketIoType::event:
-			on_event(packet, outputs);
+		case SocketIoType::event: {
+			if (state == State::awaiting_connect) {
+				return;
+			}
+			SocketIoEvent event;
+			if (!parse_socket_io_event(packet.data, event)) {
+				close(actions);
+				return;
+			}
+			state = State::running;
+			Action run;
+			run.kind = ActionKind::run;
+			run.action = std::move(event.name);
+			run.has_argument = event.has_argument;
+			run.argument = std::move(event.argument);
+			run.has_identifier = packet.has_identifier;
+			run.identifier = packet.identifier;
+			run.persona = persona;
+			actions.push_back(std::move(run));
 			return;
+		}
 		default:
 			return;
 		}
 	}
 
-	void on_event(const SocketIoPacket& packet, std::vector<SessionOutput>& outputs) {
-		if (!connected_flag) {
-			return;
-		}
-		SocketIoEvent event;
-		if (!parse_socket_io_event(packet.data, event)) {
-			close(outputs);
-			return;
-		}
-		if (packet.has_identifier && options.plant_no_replay) {
-			for (size_t index = 0; index < replay.size();) {
-				if (replay[index].identifier == packet.identifier) {
-					replay.erase(replay.begin() + static_cast<std::ptrdiff_t>(index));
-					replay_next = 0;
-				} else {
-					index++;
-				}
-			}
-		}
-		if (packet.has_identifier) {
-			for (const ReplayEntry& entry : replay) {
-				if (entry.identifier != packet.identifier) {
-					continue;
-				}
-				if (!entry.in_flight) {
-					outputs.push_back(send(entry.packet));
-				}
-				return;
-			}
-			ReplayEntry fresh;
-			fresh.identifier = packet.identifier;
-			fresh.in_flight = true;
-			if (replay.size() < options.replay_capacity) {
-				replay.push_back(std::move(fresh));
-			} else {
-				replay[replay_next] = std::move(fresh);
-				replay_next = (replay_next + 1) % options.replay_capacity;
-			}
-		}
-		SessionOutput output;
-		output.kind = SessionOutputKind::dispatch;
-		output.action = std::move(event.name);
-		output.has_argument = event.has_argument;
-		output.argument = std::move(event.argument);
-		output.wants_acknowledgement = packet.has_identifier;
-		output.acknowledgement_identifier = packet.identifier;
-		outputs.push_back(std::move(output));
-	}
-
-	std::string engine_identifier;
-	std::string socket_identifier;
+	std::string identifier;
 	SessionOptions options;
-	bool connected_flag = false;
-	bool closed_flag = false;
-	bool awaiting_pong = false;
-	double last_heard = 0;
-	double next_ping = 0;
-	double pong_deadline = 0;
-	std::vector<ReplayEntry> replay;
-	size_t replay_next = 0;
+	int64_t persona = 0;
+	int64_t through = 0;
+	std::deque<std::string> postponed;
+	std::string held_answer;
+	std::string held_place;
+	int64_t held_version = 0;
 };
 
 } // namespace spatial_fabric

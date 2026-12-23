@@ -1,9 +1,9 @@
 /*
  * socket_io_client.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,12 +18,14 @@
  * limitations under the License.
  */
 
-// The client end of a Socket.IO session, with no carrier in it: Engine.IO packets in, Engine.IO packets
-// out. The gates' clients, the overlay's upstream session and the headless browser are all this object.
+// The client end of a Socket.IO session as a state machine (state_machine.h), with no carrier in it:
+// Engine.IO packets in, Engine.IO packets out. The gates' clients, the overlay's upstream session and the
+// headless browser are all this machine.
 //
-// On a carrier that loses packets (`lossy`), it does what design/PROTOCOL.md asks of a client: it sends
-// its connect until it is answered, and sends a request again, under the same acknowledgement id, until
-// that request is answered. On a carrier that does not, it never sends anything twice.
+// On a carrier that loses packets (`lossy`), it does what design/PROTOCOL.md asks of a client: it sends its
+// connect until it is answered, and sends a request again, under the same acknowledgement id, until that
+// request is answered. Each of those is a timer, and so an event. On a carrier that does not lose packets it
+// never sends anything twice.
 //
 // RootFollower is the other half of surviving loss: it follows a root and its children by the events it is
 // pushed, and says when it must read the root again because an event went missing.
@@ -46,55 +48,160 @@ namespace spatial_fabric {
 struct ClientRequest {
 	uint64_t identifier = 0;
 	std::string packet;
-	double last_sent = 0;
 	bool sent = false;
 	bool answered = false;
 	int answers = 0; // how many times an answer for this id arrived
-	std::string result;
 };
 
 class SocketIoClient {
 public:
+	// idle: not started. connecting: the connect is not yet answered. connected: requests go out.
+	enum class State { idle, connecting, connected };
+	enum class EventKind { start, packet, emit, carrier_reset, timeout };
+	struct Event {
+		EventKind kind = EventKind::start;
+		std::string text; // packet: one Engine.IO packet. emit: the action's name.
+		std::string data; // emit: the action's data, JSON
+		uint64_t identifier = 0; // emit: the acknowledgement id, which the asker chose and no other request has
+		int timer = 0;
+	};
+	// transmit: a packet for the carrier. answer: the result of the request `identifier`, said once.
+	// pushed: an event from the server. connected: the connect was answered.
+	enum class ActionKind { transmit, answer, pushed, connected, timer };
+	struct Action {
+		ActionKind kind = ActionKind::connected;
+		std::string text; // transmit: the packet. answer: the result, JSON. pushed: the event's name.
+		std::string data; // pushed: the event's first argument, JSON
+		bool has_data = false;
+		uint64_t identifier = 0;
+		int timer = 0;
+		double seconds = 0;
+	};
+	// The connect's timer. A request's timer is this plus one plus its identifier.
+	static constexpr int CONNECT_TIMER = 0;
+
 	SocketIoClient(bool lossy, double resend_seconds) : lossy(lossy), resend_seconds(resend_seconds) {}
 
-	// On a lossy carrier the connect goes out at once, and again until answered. On a reliable one it waits
-	// for the open packet, as the Socket.IO client does.
-	void start(double now) {
-		started = true;
+	State state = State::idle;
+	bool stopped() const { return false; }
+
+	static bool timer_request(const Action& action, int& timer, double& seconds) {
+		timer = action.timer;
+		seconds = action.seconds;
+		return action.kind == ActionKind::timer;
+	}
+
+	static Event timeout_event(int timer) {
+		Event event;
+		event.kind = EventKind::timeout;
+		event.timer = timer;
+		return event;
+	}
+
+	std::vector<Action> handle_event(const Event& event) {
+		std::vector<Action> actions;
+		switch (event.kind) {
+		case EventKind::start:
+		case EventKind::carrier_reset:
+			// A new carrier under the same session: the client connects again, and when it is answered every
+			// request not yet answered is asked again under the id it had, so the server answers it once
+			// however many carriers it took. On a reliable carrier the connect waits for the open packet, as
+			// the Socket.IO client's does.
+			state = State::connecting;
+			if (lossy) {
+				send_connect(actions);
+			}
+			return actions;
+		case EventKind::emit: {
+			ClientRequest request;
+			request.identifier = event.identifier;
+			SocketIoPacket packet;
+			packet.type = SocketIoType::event;
+			packet.has_identifier = true;
+			packet.identifier = event.identifier;
+			packet.data = encode_socket_io_event_data(event.text, event.data);
+			request.packet = encode_engine_io_packet(EngineIoType::message, encode_socket_io_packet(packet));
+			requests.push_back(std::move(request));
+			if (state == State::connected) {
+				send_request(requests.back(), actions);
+			}
+			return actions;
+		}
+		case EventKind::timeout:
+			if (event.timer == CONNECT_TIMER) {
+				if (state == State::connecting) {
+					resends++;
+					send_connect(actions);
+				}
+				return actions;
+			}
+			for (ClientRequest& request : requests) {
+				if (timer_of(request) == event.timer && request.sent && !request.answered &&
+				    state == State::connected) {
+					resends++;
+					send_request(request, actions);
+				}
+			}
+			return actions;
+		case EventKind::packet:
+			on_packet(event.text, actions);
+			return actions;
+		}
+		return actions;
+	}
+
+	// What a gate reads once its script is over.
+	uint64_t resend_count() const { return resends; }
+	const std::vector<ClientRequest>& all_requests() const { return requests; }
+
+private:
+	static Action transmit(std::string packet) {
+		Action action;
+		action.kind = ActionKind::transmit;
+		action.text = std::move(packet);
+		return action;
+	}
+
+	static Action start(int timer, double seconds) {
+		Action action;
+		action.kind = ActionKind::timer;
+		action.timer = timer;
+		action.seconds = seconds;
+		return action;
+	}
+
+	static int timer_of(const ClientRequest& request) {
+		return CONNECT_TIMER + 1 + static_cast<int>(request.identifier);
+	}
+
+	void send_connect(std::vector<Action>& actions) {
+		actions.push_back(transmit("40"));
 		if (lossy) {
-			send_connect(now);
+			actions.push_back(start(CONNECT_TIMER, resend_seconds));
 		}
 	}
 
-	// Queues a request and returns its acknowledgement id.
-	uint64_t emit(std::string_view action, std::string_view data_json, double now) {
-		ClientRequest request;
-		request.identifier = next_identifier++;
-		SocketIoPacket packet;
-		packet.type = SocketIoType::event;
-		packet.has_identifier = true;
-		packet.identifier = request.identifier;
-		packet.data = encode_socket_io_event_data(action, data_json);
-		request.packet = encode_engine_io_packet(EngineIoType::message, encode_socket_io_packet(packet));
-		requests.push_back(std::move(request));
-		flush(now);
-		return requests.back().identifier;
+	void send_request(ClientRequest& request, std::vector<Action>& actions) {
+		request.sent = true;
+		actions.push_back(transmit(request.packet));
+		if (lossy) {
+			actions.push_back(start(timer_of(request), resend_seconds));
+		}
 	}
 
-	void on_packet(std::string_view text, double now) {
+	void on_packet(const std::string& text, std::vector<Action>& actions) {
 		EngineIoPacket engine_packet;
 		if (!parse_engine_io_packet(text, engine_packet)) {
 			return;
 		}
 		if (engine_packet.type == EngineIoType::open) {
-			opened = true;
-			if (!connected_flag && !lossy) {
-				send_connect(now);
+			if (state == State::connecting && !lossy) {
+				send_connect(actions);
 			}
 			return;
 		}
 		if (engine_packet.type == EngineIoType::ping) {
-			outbox.push_back(encode_engine_io_packet(EngineIoType::pong, engine_packet.data));
+			actions.push_back(transmit(encode_engine_io_packet(EngineIoType::pong, engine_packet.data)));
 			return;
 		}
 		if (engine_packet.type != EngineIoType::message) {
@@ -105,122 +212,54 @@ public:
 			return;
 		}
 		if (packet.type == SocketIoType::connect) {
-			connected_flag = true;
-			flush(now);
+			if (state != State::connecting) {
+				return;
+			}
+			state = State::connected;
+			actions.push_back(start(CONNECT_TIMER, -1));
+			Action connected;
+			connected.kind = ActionKind::connected;
+			actions.push_back(std::move(connected));
+			for (ClientRequest& request : requests) {
+				if (!request.answered) {
+					send_request(request, actions);
+				}
+			}
 		} else if (packet.type == SocketIoType::acknowledgement && packet.has_identifier) {
 			for (ClientRequest& request : requests) {
 				if (request.identifier != packet.identifier) {
 					continue;
 				}
 				request.answers++;
-				if (!request.answered) {
-					request.answered = true;
-					// The data is a one-element list holding the result.
-					request.result =
-					    packet.data.size() >= 2 ? packet.data.substr(1, packet.data.size() - 2) : std::string();
+				if (request.answered) {
+					continue;
 				}
+				request.answered = true;
+				actions.push_back(start(timer_of(request), -1));
+				Action answer;
+				answer.kind = ActionKind::answer;
+				answer.identifier = request.identifier;
+				// The data is a one-element list holding the result.
+				answer.text = packet.data.size() >= 2 ? packet.data.substr(1, packet.data.size() - 2) : std::string();
+				actions.push_back(std::move(answer));
 			}
 		} else if (packet.type == SocketIoType::event) {
 			SocketIoEvent event;
 			if (parse_socket_io_event(packet.data, event)) {
-				events.push_back(std::move(event));
-			}
-		}
-	}
-
-	// The carrier under this session was lost and a new one is up. The session is the same one: the client
-	// connects again, and every request not yet answered is asked again under the id it had, so the server
-	// answers it once however many carriers it took.
-	void carrier_reset(double now) {
-		connected_flag = false;
-		opened = false;
-		for (ClientRequest& request : requests) {
-			if (request.sent && !request.answered) {
-				request.last_sent = now - resend_seconds;
-			}
-		}
-		if (started && lossy) {
-			send_connect(now);
-		}
-	}
-
-	// Sends again what a lossy carrier may have lost. Does nothing on a reliable one.
-	void on_tick(double now) {
-		if (!lossy || !started) {
-			return;
-		}
-		if (!connected_flag) {
-			if (now - connect_sent >= resend_seconds) {
-				send_connect(now);
-				resends++;
-			}
-			return;
-		}
-		for (ClientRequest& request : requests) {
-			if (request.sent && !request.answered && now - request.last_sent >= resend_seconds) {
-				outbox.push_back(request.packet);
-				request.last_sent = now;
-				resends++;
-			}
-		}
-	}
-
-	std::vector<std::string> take_outbox() {
-		std::vector<std::string> taken;
-		taken.swap(outbox);
-		return taken;
-	}
-
-	std::vector<SocketIoEvent> take_events() {
-		std::vector<SocketIoEvent> taken;
-		taken.swap(events);
-		return taken;
-	}
-
-	const ClientRequest* find(uint64_t identifier) const {
-		for (const ClientRequest& request : requests) {
-			if (request.identifier == identifier) {
-				return &request;
-			}
-		}
-		return nullptr;
-	}
-
-	bool connected() const { return connected_flag; }
-	bool saw_open() const { return opened; }
-	uint64_t resend_count() const { return resends; }
-	const std::vector<ClientRequest>& all_requests() const { return requests; }
-
-private:
-	void send_connect(double now) {
-		outbox.push_back("40");
-		connect_sent = now;
-	}
-
-	void flush(double now) {
-		if (!connected_flag) {
-			return;
-		}
-		for (ClientRequest& request : requests) {
-			if (!request.sent) {
-				outbox.push_back(request.packet);
-				request.sent = true;
-				request.last_sent = now;
+				Action pushed;
+				pushed.kind = ActionKind::pushed;
+				pushed.text = std::move(event.name);
+				pushed.has_data = event.has_argument;
+				pushed.data = std::move(event.argument);
+				actions.push_back(std::move(pushed));
 			}
 		}
 	}
 
 	bool lossy;
 	double resend_seconds;
-	bool started = false;
-	bool opened = false;
-	bool connected_flag = false;
-	double connect_sent = 0;
-	uint64_t next_identifier = 0;
 	uint64_t resends = 0;
 	std::vector<ClientRequest> requests;
-	std::vector<std::string> outbox;
-	std::vector<SocketIoEvent> events;
 };
 
 struct FollowedObject {

@@ -1,9 +1,9 @@
 /*
  * gate_support.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,7 +26,7 @@
 #ifndef FDBSERVER_SPATIAL_FABRIC_SUITES_GATE_SUPPORT_H
 #define FDBSERVER_SPATIAL_FABRIC_SUITES_GATE_SUPPORT_H
 
-#include "fdbserver/spatial_fabric/map_dispatch.h"
+#include "fdbserver/spatial_fabric/map_connection.h"
 #include "fdbserver/spatial_fabric/map_rules.h"
 #include "fdbserver/spatial_fabric/socket_io_client.h"
 #include "fdbserver/spatial_fabric/web_socket_carrier.h"
@@ -229,135 +229,119 @@ inline Future<Void> seed_map(Database database,
 // lets a process listen on its own port and no other, so the listening socket belongs to the role.
 
 struct PipeConnection {
-	MapHub* hub;
-	MapClient client;
-	WebSocketServerEnd server;
-	bool opened = false;
+	WebSocketServerConnection server;
 	bool cut = false; // the far end is unreachable from now on
+	std::string written; // every byte the server end wrote
+	PromiseStream<std::string> writes; // and each write as it was made, for a caller with no client end
+	Address<std::string> to_client;
 
-	PipeConnection(MapHub* hub, std::string name, SessionOptions options)
-	  : hub(hub), client(name + "-engine", name + "-socket", options), server(options.maximum_payload) {}
+	PipeConnection(MapHub* hub, std::string name, SessionOptions options) : server(hub, name, options) {
+		server.write = [this](std::string bytes) {
+			if (cut) {
+				return;
+			}
+			written += bytes;
+			if (to_client) {
+				to_client(std::move(bytes));
+			} else {
+				writes.send(std::move(bytes));
+			}
+		};
+		server.start();
+	}
+	PipeConnection(const PipeConnection&) = delete;
+
+	void deliver(std::string bytes) {
+		if (!cut) {
+			server.deliver(std::move(bytes));
+		}
+	}
+
+	bool closed() const { return server.machine.state == WebSocketServerEnd::State::closed; }
 };
 
-inline void flush_pipe(PipeConnection* connection) {
-	for (const std::string& packet : connection->client.outbox) {
-		connection->server.send_packet(packet);
-	}
-	connection->client.outbox.clear();
-}
-
-// Hands bytes to the server end and lets the hub act on what they hold. Returns what the server wrote back.
-inline Future<std::string> pipe_to_server(PipeConnection* connection, std::string bytes) {
-	if (connection->cut) {
-		co_return std::string();
-	}
-	ServerInput input = connection->server.on_bytes(bytes);
-	for (HttpRequest& request : input.files) {
-		UpstreamFile file = co_await serve_map_file(connection->hub, request);
-		const char* reason = file.status == 200   ? "OK"
-		                     : file.status == 404 ? "Not Found"
-		                     : file.status == 405 ? "Method Not Allowed"
-		                                          : "Bad Gateway";
-		connection->server.respond(file.status, reason, file.content_type, file.body);
-	}
-	if (connection->server.upgraded() && !connection->opened) {
-		connection->opened = true;
-		open_map_client(connection->hub, &connection->client, now());
-	}
-	for (std::string& packet : input.packets) {
-		co_await dispatch_map_packet(connection->hub, &connection->client, packet, now());
-	}
-	flush_pipe(connection);
-	std::string written = connection->server.take_outbound();
-	co_return written;
-}
-
-// What the server has to say unasked: the events pushed since the last bytes went either way.
-inline std::string drain_pipe(PipeConnection* connection) {
-	if (connection->cut) {
-		return std::string();
-	}
-	flush_pipe(connection);
-	return connection->server.take_outbound();
+// Bytes with no client end behind them, and what the server end wrote back to the first of them.
+inline Future<std::string> raw_exchange(PipeConnection* connection, std::string bytes) {
+	FutureStream<std::string> writes = connection->writes.getFuture();
+	connection->deliver(std::move(bytes));
+	std::string answer;
+	Future<Void> deadline = delay(60.0);
+	co_await Choose()
+	    .When(writes, [&answer](std::string const& written) { answer = written; })
+	    .When(deadline, [](Void const&) {})
+	    .run();
+	co_return answer;
 }
 
 // A client on the other end of a pipe.
 struct PipeClient {
 	PipeConnection* connection;
-	WebSocketClientEnd carrier;
-	SocketIoClient client;
+	ClientSession client;
+	WebSocketClientLink carrier;
+	std::vector<std::string> refreshes; // the text of each `refresh` pushed, in the order they came
+	// Everything the server sent that a client acts on, in the order it came: true with an answer, false with a
+	// refresh.
+	std::vector<std::pair<bool, std::string>> observed;
 	bool cut_bytes = true; // hand the stream across in pieces cut at seeded points
 
-	explicit PipeClient(PipeConnection* connection) : connection(connection), carrier(1048576), client(false, 1.0) {}
+	explicit PipeClient(PipeConnection* connection) : connection(connection), client(false, 1.0), carrier(&client) {
+		// A stream has no message boundaries: a frame's header and an HTTP head must survive any cut.
+		carrier.write = [this](std::string bytes) {
+			for (std::string& piece : pieces_of(bytes)) {
+				this->connection->deliver(std::move(piece));
+			}
+		};
+		connection->to_client = [this](std::string bytes) {
+			for (std::string& piece : pieces_of(bytes)) {
+				carrier.deliver(std::move(piece));
+			}
+		};
+		client.refreshed = [this](std::string text) {
+			observed.emplace_back(false, text);
+			refreshes.push_back(std::move(text));
+		};
+		client.answered = [this](std::string text) { observed.emplace_back(true, std::move(text)); };
+	}
+	PipeClient(const PipeClient&) = delete;
+	~PipeClient() { connection->to_client = nullptr; }
+
+	std::vector<std::string> pieces_of(const std::string& bytes) const {
+		std::vector<std::string> pieces;
+		size_t offset = 0;
+		while (offset < bytes.size()) {
+			size_t piece = cut_bytes ? static_cast<size_t>(deterministicRandom()->randomInt(1, 40)) : bytes.size();
+			pieces.push_back(bytes.substr(offset, piece));
+			offset += piece;
+		}
+		return pieces;
+	}
+
+	std::vector<std::string> take_refreshes() {
+		std::vector<std::string> taken;
+		taken.swap(refreshes);
+		return taken;
+	}
 };
 
-inline void draw_mask(uint8_t* mask) {
-	uint32_t drawn = deterministicRandom()->randomUInt32();
-	for (int index = 0; index < 4; index++) {
-		mask[index] = static_cast<uint8_t>(drawn >> (8 * index));
-	}
-}
-
-// One turn: what the client has to send crosses to the server, and what the server wrote crosses back.
-inline Future<Void> turn_pipe_client(PipeClient* self) {
-	for (const std::string& packet : self->client.take_outbox()) {
-		uint8_t mask[4];
-		draw_mask(mask);
-		self->carrier.send_packet(packet, mask);
-	}
-	std::string outgoing = self->carrier.take_outbound();
-	std::string incoming;
-	size_t offset = 0;
-	while (offset < outgoing.size()) {
-		// A stream has no message boundaries: a frame's header and an HTTP head must survive any cut.
-		size_t piece = self->cut_bytes ? static_cast<size_t>(deterministicRandom()->randomInt(1, 40)) : outgoing.size();
-		std::string answer = co_await pipe_to_server(self->connection, outgoing.substr(offset, piece));
-		incoming += answer;
-		offset += piece;
-	}
-	incoming += drain_pipe(self->connection);
-	offset = 0;
-	while (offset < incoming.size()) {
-		size_t piece = self->cut_bytes ? static_cast<size_t>(deterministicRandom()->randomInt(1, 40)) : incoming.size();
-		for (const std::string& packet : self->carrier.on_bytes(std::string_view(incoming).substr(offset, piece))) {
-			self->client.on_packet(packet, now());
-		}
-		offset += piece;
-	}
-	co_return;
-}
-
 inline Future<bool> connect_pipe_client(PipeClient* self) {
-	std::string key;
-	for (int index = 0; index < 4; index++) {
-		uint32_t drawn = deterministicRandom()->randomUInt32();
-		key.append(reinterpret_cast<const char*>(&drawn), 4);
-	}
-	self->carrier.start("map.test", key);
-	self->client.start(now());
-	for (int turn = 0; turn < 50 && !self->client.connected(); turn++) {
-		co_await turn_pipe_client(self);
-		if (self->carrier.failed() || self->carrier.closed()) {
-			co_return false;
-		}
-	}
-	co_return self->client.connected();
+	self->carrier.start("map.test");
+	bool up = false;
+	Future<Void> connected = self->client.first_connected.getFuture();
+	Future<Void> ended = self->carrier.ended.getFuture();
+	Future<Void> deadline = delay(60.0);
+	co_await Choose()
+	    .When(connected, [&up](Void const&) { up = true; })
+	    .When(ended, [](Void const&) {})
+	    .When(deadline, [](Void const&) {})
+	    .run();
+	// Go on from the event loop, not from inside the actor that said so.
+	co_await delay(0);
+	co_return up;
 }
 
 // Asks and waits for the answer. Empty when none comes.
 inline Future<std::string> ask_over_pipe(PipeClient* self, std::string action, std::string data) {
-	uint64_t identifier = self->client.emit(action, data, now());
-	for (int turn = 0; turn < 50; turn++) {
-		co_await turn_pipe_client(self);
-		const ClientRequest* request = self->client.find(identifier);
-		if (request != nullptr && request->answered) {
-			co_return request->result;
-		}
-		if (self->carrier.failed() || self->carrier.closed()) {
-			break;
-		}
-	}
-	co_return std::string();
+	return ask_client(&self->client, std::move(action), std::move(data), 60.0);
 }
 
 } // namespace spatial_fabric

@@ -1,9 +1,9 @@
 /-
  * Emit.lean
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,6 +27,9 @@ from it:
 
 - `map_rules_gen.h`: the rule rows and the fixed table, for the host to seed a map with;
 - `rules_gold.txt`: questions and the model's answers, which the simulation gate puts to the C++ engine.
+- `gdscript/map_rules.gd`: the rules in the GDScript surface of the logic language, to read, change and run;
+- `gdscript/`: the two worlds in that surface, the questions, and planted programs, which the model's gate runs on the
+  logic language's own kernel.
 
 It exits non-zero, printing nothing usable, when a hand-worked answer does not hold or a planted control is not
 caught: a model that is wrong must not print.
@@ -47,8 +50,8 @@ def cText (text : String) : String :=
   "\"" ++ (text.replace "\\" "\\\\").replace "\"" "\\\"" ++ "\""
 
 def header : String :=
-  "/*\n * map_rules_gen.h\n *\n * This source file is part of the FoundationDB open source project\n *\n" ++
-  " * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors\n *\n" ++
+  "/*\n * map_rules_gen.h\n *\n * This source file is part of the V-Sekai fork of FoundationDB.\n *\n" ++
+  " * Copyright (c) 2026 K. S. Ernest (iFire) Lee\n *\n" ++
   " * Licensed under the Apache License, Version 2.0 (the \"License\");\n" ++
   " * you may not use this file except in compliance with the License.\n" ++
   " * You may obtain a copy of the License at\n *\n *     http://www.apache.org/licenses/LICENSE-2.0\n *\n" ++
@@ -186,6 +189,123 @@ def goldLine (question : Question) : String :=
   let rows := ";".intercalate (answer.rows.map fun row => "|".intercalate row)
   s!"{question.world}\t{question.predicate}\t{question.fuel}\t{pattern}\t{if answer.complete then 1 else 0}\t{rows}\n"
 
+/-! ## The rules in gdrel's GDScript surface
+
+The same rules and facts as a program of hidama-logic-language (`gdrel_to_json --gd`), which its microKanren
+kernel runs. It is the form to read and to change when the logic is to be debugged: a relation is a `func`, its
+facts and rules are the arms of one `any`, and a rule's variables are a `given`. A number is written as a number,
+so that `lt`, `le` and `ne` are the kernel's own `math_lt`, `math_le` and `math_eq`.
+-/
+
+def builtins : List String := ["lt", "le", "ne"]
+
+def gdConstant (text : String) : String :=
+  if isDecimal text then stripZeros text
+  else "&\"" ++ (text.replace "\\" "\\\\").replace "\"" "\\\"" ++ "\""
+
+def gdTerm : Term → String
+  | .var index => "v" ++ toString index
+  | .const text => gdConstant text
+
+def gdGoal (literal : Literal) : String :=
+  let arguments := literal.arguments.map gdTerm
+  let both := ", ".intercalate arguments
+  if literal.predicate == "lt" then "type_match(math_lt(" ++ both ++ "), true)"
+  else if literal.predicate == "le" then "type_match(math_le(" ++ both ++ "), true)"
+  else if literal.predicate == "ne" then "type_match(math_eq(" ++ both ++ "), false)"
+  else literal.predicate ++ "(" ++ both ++ ")"
+
+def termVariables : Term → List Nat
+  | .var index => [index]
+  | .const _ => []
+
+def ruleVariables (rule : Rule) : List Nat :=
+  ((rule.head :: rule.body).flatMap fun literal => literal.arguments.flatMap termVariables).eraseDups
+
+def gdHead (arguments : List String) : List String :=
+  (List.range arguments.length).zip arguments |>.map fun (position, argument) =>
+    "type_match(a" ++ toString position ++ ", " ++ argument ++ ")"
+
+def gdRuleArm (rule : Rule) : String :=
+  let goals := gdHead (rule.head.arguments.map gdTerm) ++ rule.body.map gdGoal
+  let conjunction := "[" ++ ", ".intercalate goals ++ "]"
+  match ruleVariables rule with
+  | [] => conjunction
+  | variables =>
+    "given(func(" ++ ", ".intercalate (variables.map fun index => "v" ++ toString index) ++ "): return " ++
+      conjunction ++ ")"
+
+def gdFactArm (fact : Fact) : String :=
+  "[" ++ ", ".intercalate (gdHead [gdConstant fact.first, gdConstant fact.second]) ++ "]"
+
+/-- Every relation a program names, with its arity, in the order first named. -/
+def relationsOf (program : Program) : List (String × Nat) :=
+  let fromRules := program.rules.flatMap fun rule =>
+    (rule.head :: rule.body.filter fun literal => !builtins.contains literal.predicate).map fun literal =>
+      (literal.predicate, literal.arguments.length)
+  (fromRules ++ program.facts.map fun (fact : Fact) => (fact.relation, 2)).eraseDups
+
+def gdRelation (program : Program) (relation : String) (arity : Nat) : String :=
+  let parameters := (List.range arity).map fun position => "a" ++ toString position
+  let arms := (program.facts.filter (·.relation == relation)).map gdFactArm ++
+    (program.rules.filter (·.head.predicate == relation)).map gdRuleArm
+  "func " ++ relation ++ "(" ++ ", ".intercalate parameters ++ "):\n\treturn any([\n" ++
+    String.join (arms.map fun arm => "\t\t" ++ arm ++ ",\n") ++ "\t])\n\n"
+
+/-- `also` names relations that must be there to be asked about, though the program may say nothing of them. -/
+def gdProgram (program : Program) (also : List (String × Nat) := []) : String :=
+  String.join (((relationsOf program ++ also).eraseDups).map fun (relation, arity) =>
+    gdRelation program relation arity)
+
+/-- The question as the program's `solve`, and how many variables it asks for. A question with nothing left to
+ask for asks whether it holds at all, and is answered `yes`. -/
+def gdSolve (question : Question) : String × Nat :=
+  let (arguments, asked) := question.pattern.foldl (init := (([] : List String), 0)) fun (arguments, asked) argument =>
+    match argument with
+    | some text => (arguments ++ [gdConstant text], asked)
+    | none => (arguments ++ ["q" ++ toString asked], asked + 1)
+  let call := question.predicate ++ "(" ++ ", ".intercalate arguments ++ ")"
+  if asked == 0 then
+    ("func holds(q0):\n\treturn [" ++ call ++ ", type_match(q0, &\"yes\")]\n\nfunc solve(q0):\n\tholds(q0)\n", 0)
+  else
+    ("func solve(" ++ ", ".intercalate ((List.range asked).map fun index => "q" ++ toString index) ++ "):\n\t" ++
+      call ++ "\n", asked)
+
+def gdValue (text : String) : String := if isDecimal text then stripZeros text else text
+
+/-- The answers the kernel must print for the question, one a line as it prints them, each once, sorted. -/
+def gdExpected (question : Question) (answer : Answer) : List String :=
+  let asked := (question.pattern.filter (·.isNone)).length
+  if asked == 0 then (if answer.rows.isEmpty then [] else ["yes"])
+  else
+    let lines := answer.rows.map fun row =>
+      " ".intercalate (((question.pattern.zip row).filter fun (argument, _) => argument.isNone).map fun (_, value) =>
+        gdValue value)
+    sorted lines.eraseDups
+
+def gdHeader : String :=
+  "# map_rules.gd\n#\n# This source file is part of the V-Sekai fork of FoundationDB.\n#\n" ++
+  "# Copyright (c) 2026 K. S. Ernest (iFire) Lee\n#\n" ++
+  "# Licensed under the Apache License, Version 2.0 (the \"License\");\n" ++
+  "# you may not use this file except in compliance with the License.\n" ++
+  "# You may obtain a copy of the License at\n#\n#     http://www.apache.org/licenses/LICENSE-2.0\n#\n" ++
+  "# Unless required by applicable law or agreed to in writing, software\n" ++
+  "# distributed under the License is distributed on an \"AS IS\" BASIS,\n" ++
+  "# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n" ++
+  "# See the License for the specific language governing permissions and\n" ++
+  "# limitations under the License.\n\n" ++
+  "# Generated by fdbserver/spatial_fabric/lean (lake exe spatial_fabric_emit). Do not edit: change the model\n" ++
+  "# and print again.\n#\n" ++
+  "# The map's rules in the GDScript surface of the logic language (hidama-logic-language, relations/). To ask\n" ++
+  "# them something, add the facts of a map and a solve, then:\n" ++
+  "#   gdrel_to_json --gd program.gd program.json && vkrc program.json program.vkr && vkr_native program.vkr\n\n"
+
+/-- One line for the gate: the world, the `solve` to add to it, and the answers, joined by `;`. -/
+def gdQuestionLine (question : Question) : String :=
+  let (solve, _) := gdSolve question
+  question.world ++ "\t" ++ (solve.replace "\n" "\\n").replace "\t" "\\t" ++ "\t" ++
+    ";".intercalate (gdExpected question (ask question)) ++ "\n"
+
 def main (arguments : List String) : IO UInt32 := do
   let directory := arguments.headD "out"
   let mut failed := false
@@ -209,6 +329,26 @@ def main (arguments : List String) : IO UInt32 := do
   IO.FS.writeFile s!"{directory}/rules_gold.txt"
     ("# Generated by spatial_fabric_emit. world, predicate, fuel, pattern, complete, rows.\n" ++
       String.join (worked.map fun (_, question, _) => goldLine question))
+  -- The same in the logic language's GDScript surface, with the questions the model answered in full.
+  let asked := (worked.map fun (_, question, _) => question).filter fun question => (ask question).complete
+  IO.FS.createDirAll s!"{directory}/gdscript"
+  IO.FS.writeFile s!"{directory}/gdscript/map_rules.gd" (gdHeader ++ gdProgram { rules := rules, facts := mayContain })
+  IO.FS.writeFile s!"{directory}/gdscript/world.gd" (gdProgram world)
+  IO.FS.writeFile s!"{directory}/gdscript/deep.gd" (gdProgram deepWorld)
+  IO.FS.writeFile s!"{directory}/gdscript/questions.txt" (String.join (asked.map gdQuestionLine))
+  -- Each planted program with the question that catches it, and the answers of the program it was made from:
+  -- the kernel must not give these.
+  let mut plantedLines := ""
+  let mut plantedCount := 0
+  for (_, program, question, _) in planted do
+    let truth := ask question
+    let defect := query program question.predicate question.pattern { fuel := question.fuel }
+    if truth.complete && defect.complete && gdExpected question truth != gdExpected question defect then
+      IO.FS.writeFile s!"{directory}/gdscript/planted_{plantedCount}.gd" (gdProgram program [(question.predicate, question.pattern.length)] ++ (gdSolve question).1)
+      plantedLines := plantedLines ++ s!"planted_{plantedCount}\t" ++ ";".intercalate (gdExpected question truth) ++ "\n"
+      plantedCount := plantedCount + 1
+  IO.FS.writeFile s!"{directory}/gdscript/planted.txt" plantedLines
+  IO.println s!"spatial_fabric_emit: {asked.length} questions and {plantedCount} planted programs printed for the logic language's kernel"
   IO.println s!"spatial_fabric_emit: {worked.length} hand-worked answers hold, {planted.length} planted controls caught, {rules.length} rules printed"
   IO.println "SPATIAL_FABRIC_MODEL_PASS"
   return 0

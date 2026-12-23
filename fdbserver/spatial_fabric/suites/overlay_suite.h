@@ -1,9 +1,9 @@
 /*
  * overlay_suite.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -43,38 +43,31 @@ namespace spatial_fabric {
 // within what a JavaScript client reads exactly.
 constexpr uint64_t OVERLAY_INDEX_BASE = uint64_t(1) << 40;
 
-// A link to the lower hub: the upper's bytes are handed to a server end there.
+// A link to the lower hub: the upper's bytes are handed to a server end there, and what that end writes is
+// handed back.
 struct PipeLink final : ByteLink {
 	PipeConnection connection;
-	std::string buffer;
 	const bool* cut;
 
-	PipeLink(MapHub* lower, std::string name, const bool* cut) : connection(lower, name, SessionOptions()), cut(cut) {}
-
-	Future<Void> write(std::string bytes) override {
-		if (*cut) {
-			co_return;
-		}
-		std::string answer = co_await pipe_to_server(&connection, bytes);
-		buffer += answer;
-		co_return;
+	PipeLink(MapHub* lower, std::string name, const bool* cut, Address<std::string> from_origin)
+	  : connection(lower, name, SessionOptions()), cut(cut) {
+		connection.to_client = [cut, from_origin](std::string bytes) {
+			if (!*cut) {
+				from_origin(std::move(bytes));
+			}
+		};
 	}
 
-	Future<std::string> take() override {
+	void write(std::string bytes) override {
 		if (!*cut) {
-			buffer += drain_pipe(&connection);
+			connection.deliver(std::move(bytes));
 		}
-		std::string taken;
-		taken.swap(buffer);
-		co_return taken;
 	}
-
-	bool closed() override { return *cut || connection.server.closed(); }
 };
 
 inline Future<HttpResponse> get_file(MapHub* hub, std::string path) {
 	PipeConnection connection(hub, "file", SessionOptions());
-	std::string answer = co_await pipe_to_server(&connection, format_http_get("map.test", path));
+	std::string answer = co_await raw_exchange(&connection, format_http_get("map.test", path));
 	co_return parse_http_response(answer);
 }
 
@@ -127,11 +120,11 @@ inline Future<Void> run_overlay_suite(Database database,
 	int links = 0;
 	UpstreamOrigin origin;
 	origin.host = "lower.test";
-	origin.connect = [&lower, &cut, &links]() -> ByteLink* {
+	origin.connect = [&lower, &cut, &links](Address<std::string> from_origin) -> std::shared_ptr<ByteLink> {
 		if (cut) {
-			return nullptr;
+			return std::shared_ptr<ByteLink>();
 		}
-		return new PipeLink(&lower, "from-upper-" + std::to_string(links++), &cut);
+		return std::make_shared<PipeLink>(&lower, "from-upper-" + std::to_string(links++), &cut, from_origin);
 	};
 
 	MapHub upper;
@@ -218,16 +211,15 @@ inline Future<Void> run_overlay_suite(Database database,
 
 	// What changes in the lower map reaches the upper map's client, in order, beside the upper's own events.
 	answer = co_await ask_over_pipe(&direct, "RMRoot:rmpobject_open", expected_open_data("Stool"));
-	co_await poll_map_upstream(&upper);
-	co_await turn_pipe_client(&client);
+	// An answer comes after every event before it, on each side: a read of each map through the upper brings
+	// the client up to date with both.
+	co_await ask_over_pipe(&client, "RMRoot:update", lower_root);
+	co_await ask_over_pipe(&client, "RMRoot:update", "{\"twRMRootIx\":" + base_text + "}");
 	std::vector<std::string> from_lower;
 	size_t own = 0;
-	for (const SocketIoEvent& event : client.client.take_events()) {
-		if (event.name != "refresh") {
-			continue;
-		}
-		if (event.argument.find("\"wClass_Object\": 70, \"twObjectIx\": 1,") != std::string::npos) {
-			from_lower.push_back(event.argument);
+	for (const std::string& event : client.take_refreshes()) {
+		if (event.find("\"wClass_Object\": 70, \"twObjectIx\": 1,") != std::string::npos) {
+			from_lower.push_back(event);
 		} else {
 			own++;
 		}

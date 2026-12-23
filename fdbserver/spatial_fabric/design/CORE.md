@@ -70,7 +70,7 @@ Take the steps in order. Each step stands on the one before it.
 | 4    | Carry the same session over unreliable WebTransport datagrams    | The same script under loss; each open makes exactly one object          | No replay table; no recovery; no fragmenting             | In progress |
 | 5    | Lay the cluster over an upstream origin                          | The upper map answers what it holds and forwards the rest               | No upstream; upstream asked first; no relay              | In progress |
 | 6    | Write the model: the logic language, the rules, every procedure  | The engine and the guest give the model's answers; all 51 stock actions | A dropped rule; a procedure left out of the model        | In progress |
-| 7    | Make every stateful part a state machine; put the shared queues in the cluster | Two processes serve one map; a client of either sees one order | No watch; an answer sent ahead of earlier events         | Not started |
+| 7    | Make every stateful part a state machine; put the shared queues in the cluster | Two processes serve one map; a client of either sees one order | No watch; an answer sent ahead of earlier events         | Done        |
 | 8    | Make `WebOrigin` and `Edge` recruited roles                      | Both serve the script under faults and restarts                         | Either role's knob off                                   | Not started |
 | 9    | Write `fabric_probe` and serve static files from the cluster     | It loads a signed fabric from the cluster and walks its map             | A fabric signed under a root it wasn't told to trust     | Not started |
 | 10   | Point a stock browser at the cluster                             | A person opens and edits a scene; done by hand, once                    | None: this is a look, not a gate                         | Not started |
@@ -78,7 +78,8 @@ Take the steps in order. Each step stands on the one before it.
 ### Follow-up
 
 A step is done when its gate passes and its control fails in the same run, not when it compiles. To run the
-gates and print the table, run `nix run .#gates -- spatial_fabric web_socket web_transport_unreliable reverse_proxy_overlay`. Step 10
+gates and print the table, run `nix run .#gates -- spatial_fabric web_socket web_transport_unreliable reverse_proxy_overlay one_order
+spatial_fabric_model`. Step 10
 is the first contact with stock software, and until it happens every "matches the stock service" here means
 "matches our reading of its source".
 
@@ -163,9 +164,32 @@ raises, so writers go one after another, as the stock table's auto-increment mak
 Every connected session gets every event, in order. There are no per-object channels: the stock service has
 the rooms and sends nothing to them.
 
-## State machines and queues
+## The rules, written once
 
-This section is the design of step 7. The code doesn't follow it yet.
+The map's rules are written once, in the Lean model (`lean/MapRules.lean`). The model's evaluator gives them
+their meaning, and everything else is printed from it:
+
+| Printed                    | Read by                                           | Checked by                              |
+| -------------------------- | ------------------------------------------------- | --------------------------------------- |
+| `map_rules_gen.h`          | The host, which seeds a map's rule rows from it   | The rules suite: the engine in the cluster gives the model's answers |
+| `corpus/rules_gold.txt`    | The rules suite                                   | The same                                |
+| `gdscript/map_rules.gd`    | A person, and the logic language's own tools      | `spatial_fabric_model`: the logic language's kernel gives the model's answers |
+
+To debug a rule, work in the GDScript. `gdscript/world.gd` is the rules with a small map's facts. Add a `solve`
+from `gdscript/questions.txt`, or your own, and run it with the logic language's tools
+(`nix build .#logic_language_tools`):
+
+```
+gdrel_to_json --gd program.gd program.json && vkrc program.json program.vkr && vkr_native program.vkr
+```
+
+When the answer is right there, make the same change in `lean/MapRules.lean` and print again
+(`lake exe spatial_fabric_emit out`). The gate fails while the tree's GDScript and the model differ.
+
+> Note: The cluster doesn't run the GDScript. It runs the rule rows on the relational engine. The logic
+> language's kernel is a third reading of the same rules, and the gate holds all three to the same answers.
+
+## State machines and queues
 
 Every stateful part is a state machine in the manner of Erlang's `gen_statem`: named states, events, and one
 transition function that takes a state and an event and gives the next state and a list of actions. A timeout
@@ -191,6 +215,24 @@ What must be rows for that, and is:
 
 A session's answers and the map's events reach its client in one order: an answer carries the commit version of
 its action, and it's sent after every event up to that version and before any event past it.
+
+The machines, each a class with one `handle_event` and an actor that runs it (`state_machine.h`):
+
+| Machine              | States                                             | Where               |
+| -------------------- | -------------------------------------------------- | ------------------- |
+| `EngineIoServer`     | waiting, open, awaiting_pong, closed                | `session.h`         |
+| `SocketIoServer`     | awaiting_connect, idle, running, releasing, closed  | `session.h`         |
+| `EventFollower`      | waiting, reading                                    | `map_dispatch.h`    |
+| `WebSocketServerEnd` | awaiting_request, open, closed                      | `web_socket_carrier.h` |
+| `WebSocketClientEnd` | idle, awaiting_response, open, failed, closed       | `web_socket_carrier.h` |
+| `SocketIoClient`     | idle, connecting, connected                         | `socket_io_client.h` |
+
+A session runs one request at a time. While an answer is held for the log (`releasing`), the session asks its
+hub's follower to read the log through the answer's version. That's one read for each request, and it's the
+price of the order.
+
+> Warning: Sending to a mailbox runs the receiving actor at once if it's waiting. Code that sends must be
+> ready for its own state to have changed when the send returns.
 
 What stays in an actor's memory belongs to one connection and dies with it: a mailbox of packets not yet run,
 Engine.IO's ping, WebSocket framing, datagram fragments, QUIC, and how far the log has been delivered. A

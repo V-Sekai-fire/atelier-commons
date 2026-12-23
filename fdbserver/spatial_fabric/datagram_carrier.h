@@ -1,9 +1,9 @@
 /*
  * datagram_carrier.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,6 +27,7 @@
 #define FDBSERVER_SPATIAL_FABRIC_DATAGRAM_CARRIER_H
 
 #include "fdbserver/spatial_fabric/datagram_fragment.h"
+#include "fdbserver/spatial_fabric/state_machine.h"
 
 #include <cstdint>
 #include <string>
@@ -80,7 +81,7 @@ private:
 		std::string packet;
 		uint16_t number;
 	};
-	// As many as the session keeps to answer again with (SessionOptions::replay_capacity's default).
+	// As many requests as a client may have unanswered at once and still have a repeated answer keep its number.
 	static constexpr size_t ANSWERS_KEPT = 64;
 
 	size_t maximum_datagram;
@@ -88,6 +89,48 @@ private:
 	std::vector<SentAnswer> answers;
 	size_t answers_next = 0;
 	DatagramReassembler reassembler;
+};
+
+struct DatagramEvent {
+	bool outgoing = false; // a packet to send; otherwise a datagram that arrived
+	std::string bytes;
+};
+
+// An end with its actor and mailbox: packets to send and datagrams that arrived go in, in the order they came,
+// and datagrams to send and whole packets come out.
+struct DatagramActor {
+	DatagramEnd end;
+	PromiseStream<DatagramEvent> mailbox;
+	Future<Void> actor;
+
+	DatagramActor(size_t maximum_datagram, size_t maximum_message, double timeout_seconds)
+	  : end(maximum_datagram, maximum_message, timeout_seconds) {}
+	DatagramActor(const DatagramActor&) = delete;
+	~DatagramActor() { actor.cancel(); }
+
+	void start(Address<std::string> packet_arrived, Address<std::string> send_datagram) {
+		actor = run(this, mailbox.getFuture(), std::move(packet_arrived), std::move(send_datagram));
+	}
+
+	static Future<Void> run(DatagramActor* self,
+	                        FutureStream<DatagramEvent> mailbox,
+	                        Address<std::string> packet_arrived,
+	                        Address<std::string> send_datagram) {
+		for (;;) {
+			DatagramEvent event;
+			co_await Choose().When(mailbox, [&event](DatagramEvent const& arrived) { event = arrived; }).run();
+			if (event.outgoing) {
+				for (std::string& datagram : self->end.wrap(event.bytes)) {
+					send_datagram(std::move(datagram));
+				}
+			} else {
+				std::string packet;
+				if (self->end.unwrap(event.bytes, now(), packet)) {
+					packet_arrived(std::move(packet));
+				}
+			}
+		}
+	}
 };
 
 } // namespace spatial_fabric

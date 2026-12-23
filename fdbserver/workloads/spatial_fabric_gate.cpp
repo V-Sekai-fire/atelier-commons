@@ -1,9 +1,9 @@
 /*
  * spatial_fabric_gate.cpp
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -40,6 +40,7 @@
 #include "fdbserver/spatial_fabric/suites/carrier_suite.h"
 #include "fdbserver/spatial_fabric/suites/gate_support.h"
 #include "fdbserver/spatial_fabric/suites/guest_suite.h"
+#include "fdbserver/spatial_fabric/suites/order_suite.h"
 #include "fdbserver/spatial_fabric/suites/overlay_suite.h"
 #include "fdbserver/spatial_fabric/suites/rules_suite.h"
 #include "fdbserver/tester/workloads.h"
@@ -109,6 +110,8 @@ struct SpatialFabricGateWorkload : TestWorkload {
 			co_await spatial_fabric::run_rules_suite(database, stock, gold, self->plant, &report);
 		} else if (self->suite == "overlay") {
 			co_await spatial_fabric::run_overlay_suite(database, &guest, self->plant, &report);
+		} else if (self->suite == "one_order") {
+			co_await spatial_fabric::run_order_suite(database, &guest, self->plant, &report);
 		} else {
 			report.check("the suite is one this gate has", false);
 		}

@@ -1,9 +1,9 @@
 /*
  * carrier_suite.h
  *
- * This source file is part of the FoundationDB open source project
+ * This source file is part of the V-Sekai fork of FoundationDB.
  *
- * Copyright 2013-2026 Apple Inc. and the FoundationDB project authors
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -187,7 +187,7 @@ inline Future<Void> run_carrier_script(Database database,
 
 inline Future<std::string> raw_request(MapHub* hub, std::string bytes) {
 	PipeConnection connection(hub, "raw", SessionOptions());
-	std::string answer = co_await pipe_to_server(&connection, bytes);
+	std::string answer = co_await raw_exchange(&connection, bytes);
 	co_return answer;
 }
 
@@ -209,8 +209,8 @@ inline Future<Void> run_web_socket_suite(Database database,
 	PipeConnection listener_connection(&hub, "listener", options);
 	PipeClient actor(&actor_connection);
 	PipeClient listener(&listener_connection);
-	actor.carrier.plant_unmasked = plant == "unmasked";
-	actor_connection.server.plant_wrong_accept = plant == "wrong_accept";
+	actor.carrier.machine.plant_unmasked = plant == "unmasked";
+	actor_connection.server.machine.plant_wrong_accept = plant == "wrong_accept";
 
 	bool actor_up = co_await connect_pipe_client(&actor);
 	bool listener_up = co_await connect_pipe_client(&listener);
@@ -222,25 +222,19 @@ inline Future<Void> run_web_socket_suite(Database database,
 			return ask_over_pipe(&listener, action, data);
 		};
 		driver.listener_events = [&listener]() -> Future<std::vector<std::string>> {
-			co_await turn_pipe_client(&listener);
-			std::vector<std::string> texts;
-			for (const SocketIoEvent& event : listener.client.take_events()) {
-				if (event.name == "refresh") {
-					texts.push_back(event.argument);
-				}
-			}
-			co_return texts;
+			// An answer comes after every event before it, so a read of the listener's own brings it up to date.
+			co_await ask_over_pipe(&listener, "RMRoot:update", "{\"twRMRootIx\":1}");
+			co_return listener.take_refreshes();
 		};
 		co_await run_carrier_script(database, prefix, guest, &driver, report);
 		report->check("a reliable carrier sent nothing twice",
-		              actor.client.resend_count() == 0 && listener.client.resend_count() == 0);
+		              actor.client.machine.resend_count() == 0 && listener.client.machine.resend_count() == 0);
 	}
 
-	// The same handshake and a read with the stream handed across one byte at a time.
+	// The same handshake and a read with the stream handed across in pieces cut at seeded points.
 	{
 		PipeConnection connection(&hub, "bytewise", options);
 		PipeClient client(&connection);
-		client.cut_bytes = true;
 		bool up = co_await connect_pipe_client(&client);
 		std::string answer;
 		if (up) {
@@ -251,30 +245,34 @@ inline Future<Void> run_web_socket_suite(Database database,
 		    "a stream cut at seeded points reads the same", answer, expected_error(3, "Root does not exist"));
 
 		// A WebSocket ping is answered with a pong carrying its payload; a close is answered and ends it.
-		uint8_t mask[4];
-		draw_mask(mask);
-		client.carrier.send_frame(WEB_SOCKET_PING, "hi", mask);
-		std::string ponged = co_await pipe_to_server(&connection, client.carrier.take_outbound());
-		report->check_text("a ping is answered", ponged, encode_web_socket_frame(WEB_SOCKET_PONG, "hi", nullptr));
-		client.carrier.send_frame(WEB_SOCKET_CLOSE, "", mask);
-		std::string closing = co_await pipe_to_server(&connection, client.carrier.take_outbound());
-		report->check("a close is answered and ends the connection", connection.server.closed() && !closing.empty());
+		size_t before = connection.written.size();
+		client.carrier.send_frame(WEB_SOCKET_PING, "hi");
+		co_await delay(1.0);
+		report->check_text("a ping is answered",
+		                   connection.written.substr(before),
+		                   encode_web_socket_frame(WEB_SOCKET_PONG, "hi", nullptr));
+		before = connection.written.size();
+		client.carrier.send_frame(WEB_SOCKET_CLOSE, "");
+		co_await delay(1.0);
+		report->check("a close is answered and ends the connection",
+		              connection.closed() && connection.written.size() > before);
 	}
 
 	// Planted controls: each of these must be refused.
 	{
 		PipeConnection connection(&hub, "unmasked", options);
 		PipeClient client(&connection);
-		client.carrier.plant_unmasked = true;
+		client.carrier.machine.plant_unmasked = true;
 		bool up = co_await connect_pipe_client(&client);
-		report->control("a client whose frames have no mask", !up && connection.server.closed());
+		report->control("a client whose frames have no mask", !up && connection.closed());
 	}
 	{
 		PipeConnection connection(&hub, "accept", options);
-		connection.server.plant_wrong_accept = true;
+		connection.server.machine.plant_wrong_accept = true;
 		PipeClient client(&connection);
 		bool up = co_await connect_pipe_client(&client);
-		report->control("a server that answers with another key's accept value", !up && client.carrier.failed());
+		report->control("a server that answers with another key's accept value",
+		                !up && client.carrier.machine.state == WebSocketClientEnd::State::failed);
 	}
 	const std::string upgrade_headers =
 	    "Host: map.test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
@@ -299,7 +297,7 @@ inline Future<Void> run_web_socket_suite(Database database,
 		bool up = co_await connect_pipe_client(&client);
 		std::string answer = co_await ask_over_pipe(
 		    &client, "RMRoot:update", "{\"twRMRootIx\":1,\"padding\":\"" + std::string(200, 'x') + "\"}");
-		report->control("a frame over the size limit", up && answer.empty() && connection.server.closed());
+		report->control("a frame over the size limit", up && answer.empty() && connection.closed());
 	}
 	co_return;
 }
@@ -345,6 +343,130 @@ struct QuicLossyNetwork {
 	double hold = 0.1; // of each datagram message, delivered after the ones that follow it
 };
 
+// Keeps a link connected, as a client on a lossy network must. A QUIC connection that loses too many of its
+// packets gives up, in the handshake or long after it, and both ends close. The client then connects again
+// and its Socket.IO session carries on: the server end of the link still holds the session, so what was
+// asked and not answered is asked again and answered once.
+class QuicSupervisor {
+public:
+	// connecting: a QUIC connection is being made, and the session over it. up: the session answers.
+	// backing_off: the connection is lost, and a moment is left before the next, as a client leaves one.
+	enum class State { down, backing_off, connecting, up, given_up };
+	enum class EventKind { start, engine_closed, session_up, session_refused, stalled, retry, connect_failed };
+	struct Event {
+		EventKind kind = EventKind::start;
+	};
+	enum class ActionKind { connect, reset_client, gave_up, timer };
+	struct Action {
+		ActionKind kind = ActionKind::connect;
+		int timer = 0;
+		double seconds = 0;
+	};
+	static constexpr int STALL_TIMER = 1;
+	static constexpr int RETRY_TIMER = 2;
+	// Bounded, so that a network that delivers nothing ends in "no session" and not in a run that never ends.
+	static constexpr int MOST_CONNECTIONS = 40;
+
+	State state = State::down;
+	int connections = 0; // how many QUIC connections it has taken
+	bool stopped() const { return state == State::given_up; }
+
+	static bool timer_request(const Action& action, int& timer, double& seconds) {
+		timer = action.timer;
+		seconds = action.seconds;
+		return action.kind == ActionKind::timer;
+	}
+
+	static Event timeout_event(int timer) {
+		Event event;
+		event.kind = timer == STALL_TIMER ? EventKind::stalled : EventKind::retry;
+		return event;
+	}
+
+	std::vector<Action> handle_event(const Event& event) {
+		std::vector<Action> actions;
+		if (state == State::given_up) {
+			return actions;
+		}
+		switch (event.kind) {
+		case EventKind::session_up:
+			if (state == State::connecting) {
+				state = State::up;
+				actions.push_back(timer(STALL_TIMER, -1));
+			}
+			return actions;
+		case EventKind::connect_failed:
+		case EventKind::session_refused:
+			// The server will not serve this path. That is an answer, not a loss: asking again gets it again.
+			return give_up(actions);
+		case EventKind::start:
+			if (state != State::down) {
+				return actions;
+			}
+			break;
+		case EventKind::stalled:
+			if (state != State::connecting) {
+				return actions;
+			}
+			[[fallthrough]];
+		case EventKind::engine_closed:
+			if (state == State::backing_off) {
+				return actions;
+			}
+			state = State::backing_off;
+			actions.push_back(timer(STALL_TIMER, -1));
+			actions.push_back(timer(RETRY_TIMER, 0.05));
+			return actions;
+		case EventKind::retry:
+			if (state != State::backing_off) {
+				return actions;
+			}
+			break;
+		}
+		if (connections >= MOST_CONNECTIONS) {
+			return give_up(actions);
+		}
+		bool again = connections > 0;
+		connections++;
+		state = State::connecting;
+		Action connect;
+		connect.kind = ActionKind::connect;
+		actions.push_back(connect);
+		if (again) {
+			Action reset;
+			reset.kind = ActionKind::reset_client;
+			actions.push_back(reset);
+		}
+		actions.push_back(timer(STALL_TIMER, 60.0));
+		return actions;
+	}
+
+private:
+	static Action timer(int which, double seconds) {
+		Action action;
+		action.kind = ActionKind::timer;
+		action.timer = which;
+		action.seconds = seconds;
+		return action;
+	}
+
+	std::vector<Action>& give_up(std::vector<Action>& actions) {
+		state = State::given_up;
+		Action action;
+		action.kind = ActionKind::gave_up;
+		actions.push_back(action);
+		return actions;
+	}
+};
+
+struct QuicLink;
+
+// What an engine's datagram callback is given: the link, and which end of it the engine is.
+struct QuicInbox {
+	QuicLink* link = nullptr;
+	bool at_server = false;
+};
+
 // One client and the server engine that serves it, each on its own simulated UDP socket.
 struct QuicLink {
 	fz_quic* client_engine = nullptr;
@@ -354,33 +476,45 @@ struct QuicLink {
 	NetworkAddress client_address;
 	NetworkAddress server_address;
 	QuicLossyNetwork network;
-	std::deque<std::string> client_sending;
+	std::deque<std::string> client_sending; // what each engine has yet to take
 	std::deque<std::string> server_sending;
-	std::vector<std::string> client_received;
-	std::vector<std::string> server_received;
-	DatagramEnd client_end;
-	DatagramEnd server_end;
-	SocketIoClient client;
-	MapClient map_client;
-	MapHub* hub;
-	bool server_opened = false;
+	// What was made to send before the WebTransport session was up. An engine is offered nothing until it is: a
+	// datagram for a session the server has not accepted is a protocol error, and closes the connection.
+	std::deque<std::string> client_waiting;
+	std::deque<std::string> server_waiting;
+	QuicInbox client_inbox;
+	QuicInbox server_inbox;
+	DatagramActor client_end;
+	ClientSession client;
+	DatagramServerSession server;
+	std::vector<std::string> refreshes; // the text of each `refresh` the client was pushed
+	std::vector<Future<Void>> held; // datagram messages on their way late
+	QuicSupervisor supervisor;
+	PromiseStream<QuicSupervisor::Event> supervisor_mailbox;
+	Future<Void> supervisor_actor;
+	Promise<Void> gave_up;
+	Future<Void> telling;
+	bool closed_told = false; // the supervisor has been told how this connection ended
 	bool stopped = false;
-	int connections = 0; // how many QUIC connections it took to get the session up
 	Future<Void> actors;
-	Future<Void> supervisor;
 	const QuicCredentials* credentials = nullptr;
 	std::string client_path;
-	double connected_at = 0;
 
 	QuicLink(MapHub* hub, std::string name, SessionOptions options, double resend_seconds)
-	  : client_end(FZ_WT_DATAGRAM_MAX, options.maximum_payload, 5.0),
-	    server_end(FZ_WT_DATAGRAM_MAX, options.maximum_payload, 5.0), client(true, resend_seconds),
-	    map_client(name + "-engine", name + "-socket", options), hub(hub) {}
+	  : client_end(FZ_WT_DATAGRAM_MAX, options.maximum_payload, 5.0), client(true, resend_seconds),
+	    server(hub, name, options, FZ_WT_DATAGRAM_MAX) {
+		client_inbox.link = this;
+		server_inbox.link = this;
+		server_inbox.at_server = true;
+	}
+	QuicLink(const QuicLink&) = delete;
 
 	~QuicLink() {
 		stopped = true;
-		supervisor.cancel();
+		telling.cancel();
+		supervisor_actor.cancel();
 		actors.cancel();
+		held.clear();
 		if (client_engine != nullptr) {
 			fz_quic_free(client_engine);
 		}
@@ -388,10 +522,53 @@ struct QuicLink {
 			fz_quic_free(server_engine);
 		}
 	}
+
+	std::vector<std::string> take_refreshes() {
+		std::vector<std::string> taken;
+		taken.swap(refreshes);
+		return taken;
+	}
+
+	// A datagram message an engine took, handed to the end it is for.
+	void arrived(bool at_server, std::string datagram) {
+		if (!at_server) {
+			client_end.mailbox.send(DatagramEvent{ false, std::move(datagram) });
+			return;
+		}
+		// A datagram here means the WebTransport session is up, which is when the Socket.IO session may begin.
+		server.session.start();
+		server.deliver(std::move(datagram));
+	}
+
+	Future<Void> perform(const QuicSupervisor::Action& action, std::vector<QuicSupervisor::Event>& next);
 };
 
+inline Future<Void> hold_datagram(QuicLink* link, bool at_server, std::string datagram) {
+	co_await delay(0.05);
+	link->arrived(at_server, std::move(datagram));
+	co_return;
+}
+
+// Called by an engine with each datagram message it took. Some are handed on twice and some late: the
+// simulator's own UDP does neither.
 inline void quic_received(void* context, const uint8_t* bytes, size_t count) {
-	static_cast<std::vector<std::string>*>(context)->emplace_back(reinterpret_cast<const char*>(bytes), count);
+	QuicInbox* inbox = static_cast<QuicInbox*>(context);
+	QuicLink* link = inbox->link;
+	if (link->stopped) {
+		return;
+	}
+	std::string datagram(reinterpret_cast<const char*>(bytes), count);
+	if (deterministicRandom()->random01() < link->network.repeat) {
+		link->arrived(inbox->at_server, datagram);
+	}
+	if (deterministicRandom()->random01() < link->network.hold) {
+		if (link->held.size() > 256) {
+			link->held.erase(link->held.begin(), link->held.begin() + 128);
+		}
+		link->held.push_back(hold_datagram(link, inbox->at_server, std::move(datagram)));
+	} else {
+		link->arrived(inbox->at_server, std::move(datagram));
+	}
 }
 
 inline size_t quic_source(void* context, uint64_t, uint8_t* out, size_t capacity, int* more) {
@@ -452,85 +629,46 @@ inline Future<Void> quic_receive(QuicLink* link, bool at_server) {
 	}
 }
 
-// The datagram messages an engine took, in the order to act on them: some twice, some held to the end.
-inline std::vector<std::string> disorder(std::vector<std::string>& received, const QuicLossyNetwork& network) {
-	std::vector<std::string> ordered;
-	std::vector<std::string> held;
-	for (std::string& datagram : received) {
-		if (deterministicRandom()->random01() < network.repeat) {
-			ordered.push_back(datagram);
-		}
-		if (deterministicRandom()->random01() < network.hold) {
-			held.push_back(std::move(datagram));
-		} else {
-			ordered.push_back(std::move(datagram));
-		}
-	}
-	received.clear();
-	for (std::string& datagram : held) {
-		ordered.push_back(std::move(datagram));
-	}
-	return ordered;
+// Tells the supervisor from a stack of its own. A send runs a waiting actor at once, and what the supervisor does
+// with this is cancel the pump and free the engines: it must not be running inside the pump when it does.
+inline Future<Void> tell_supervisor(PromiseStream<QuicSupervisor::Event> supervisor, QuicSupervisor::EventKind kind) {
+	co_await delay(0);
+	QuicSupervisor::Event event;
+	event.kind = kind;
+	supervisor.send(event);
+	co_return;
 }
 
-inline void queue_packets(std::vector<std::string> packets,
-                          DatagramEnd& end,
-                          std::deque<std::string>& sending,
-                          fz_quic* engine) {
-	for (const std::string& packet : packets) {
-		for (std::string& datagram : end.wrap(packet)) {
-			sending.push_back(std::move(datagram));
-		}
+inline void offer_datagrams(fz_quic* engine, std::deque<std::string>& waiting, std::deque<std::string>& sending) {
+	if (fz_quic_session(engine) != FZ_WT_UP) {
+		return;
+	}
+	while (!waiting.empty()) {
+		sending.push_back(std::move(waiting.front()));
+		waiting.pop_front();
 	}
 	if (!sending.empty()) {
 		fz_quic_datagram_ready(engine);
 	}
 }
 
-// The server's side of a link: what a role's edge does for one session.
-inline Future<Void> quic_serve(QuicLink* link) {
-	for (;;) {
-		if (!link->server_opened && fz_quic_session(link->server_engine) == FZ_WT_UP) {
-			link->server_opened = true;
-			open_map_client(link->hub, &link->map_client, now());
-		}
-		std::vector<std::string> datagrams = disorder(link->server_received, link->network);
-		for (const std::string& datagram : datagrams) {
-			std::string packet;
-			if (link->server_opened && link->server_end.unwrap(datagram, now(), packet)) {
-				co_await dispatch_map_packet(link->hub, &link->map_client, packet, now());
-			}
-		}
-		std::vector<std::string> outgoing;
-		outgoing.swap(link->map_client.outbox);
-		queue_packets(std::move(outgoing), link->server_end, link->server_sending, link->server_engine);
-		co_await delay(0.002);
-	}
-}
-
-// The client's side of a link.
-inline Future<Void> quic_client(QuicLink* link) {
-	for (;;) {
-		std::vector<std::string> datagrams = disorder(link->client_received, link->network);
-		for (const std::string& datagram : datagrams) {
-			std::string packet;
-			if (link->client_end.unwrap(datagram, now(), packet)) {
-				link->client.on_packet(packet, now());
-			}
-		}
-		if (fz_quic_session(link->client_engine) == FZ_WT_UP) {
-			link->client.on_tick(now());
-			queue_packets(link->client.take_outbox(), link->client_end, link->client_sending, link->client_engine);
-		}
-		co_await delay(0.002);
-	}
-}
-
+// The engines are not actors: they are asked what they have to send. This is the one loop that asks, and
+// that tells the supervisor when an engine has closed.
 inline Future<Void> quic_pump(QuicLink* link) {
 	for (;;) {
 		feed_quic_entropy();
+		offer_datagrams(link->client_engine, link->client_waiting, link->client_sending);
+		offer_datagrams(link->server_engine, link->server_waiting, link->server_sending);
 		co_await quic_drain(link->client_engine, link->client_socket, link->server_address);
 		co_await quic_drain(link->server_engine, link->server_socket, link->client_address);
+		if (!link->closed_told && (fz_quic_state(link->client_engine) == FZ_QUIC_CLOSED ||
+		                           fz_quic_state(link->server_engine) == FZ_QUIC_CLOSED)) {
+			link->closed_told = true;
+			link->telling = tell_supervisor(link->supervisor_mailbox, QuicSupervisor::EventKind::engine_closed);
+		} else if (!link->closed_told && fz_quic_session(link->client_engine) == FZ_WT_REFUSED) {
+			link->closed_told = true;
+			link->telling = tell_supervisor(link->supervisor_mailbox, QuicSupervisor::EventKind::session_refused);
+		}
 		co_await delay(0.001);
 	}
 }
@@ -546,8 +684,9 @@ inline bool quic_connect(QuicLink* link) {
 	}
 	link->client_sending.clear();
 	link->server_sending.clear();
-	link->client_received.clear();
-	link->server_received.clear();
+	link->client_waiting.clear();
+	link->server_waiting.clear();
+	link->closed_told = false;
 	uint64_t started = quic_now();
 	const QuicCredentials* credentials = link->credentials;
 	link->server_engine =
@@ -559,37 +698,40 @@ inline bool quic_connect(QuicLink* link) {
 	}
 	fz_quic_set_path(link->server_engine, "/map");
 	fz_quic_set_path(link->client_engine, link->client_path.c_str());
-	fz_quic_set_datagram_receiver(link->server_engine, quic_received, &link->server_received);
-	fz_quic_set_datagram_receiver(link->client_engine, quic_received, &link->client_received);
+	fz_quic_set_datagram_receiver(link->server_engine, quic_received, &link->server_inbox);
+	fz_quic_set_datagram_receiver(link->client_engine, quic_received, &link->client_inbox);
 	fz_quic_set_datagram_source(link->server_engine, quic_source, &link->server_sending);
 	fz_quic_set_datagram_source(link->client_engine, quic_source, &link->client_sending);
 	fz_quic_connect(
 	    link->client_engine, QUIC_LOOPBACK, link->server_address.port, "server.zone.fabric.internal", started);
-	link->actors = quic_receive(link, true) && quic_receive(link, false) && quic_pump(link) && quic_serve(link) &&
-	               quic_client(link);
-	link->connections++;
-	link->connected_at = now();
+	link->actors = quic_receive(link, true) && quic_receive(link, false) && quic_pump(link);
 	return true;
 }
 
-// Keeps the link connected, as a client on a lossy network must. A QUIC connection that loses too many of
-// its packets gives up, in the handshake or long after it, and both ends close. The client then connects
-// again and its Socket.IO session carries on: the server end of the link still holds the session, so what
-// was asked and not answered is asked again and answered once.
-inline Future<Void> quic_supervise(QuicLink* link) {
-	for (;;) {
-		bool down = link->client_engine == nullptr || fz_quic_state(link->client_engine) == FZ_QUIC_CLOSED ||
-		            fz_quic_state(link->server_engine) == FZ_QUIC_CLOSED;
-		bool stalled = !link->client.connected() && now() - link->connected_at > 60.0;
-		if (down || stalled) {
-			// Bounded, so that a network that delivers nothing ends in "no session" and not in a run that never ends.
-			if (link->connections >= 40 || !quic_connect(link)) {
-				co_return;
-			}
-			link->client.carrier_reset(now());
+inline Future<Void> QuicLink::perform(const QuicSupervisor::Action& action, std::vector<QuicSupervisor::Event>& next) {
+	switch (action.kind) {
+	case QuicSupervisor::ActionKind::connect:
+		if (!quic_connect(this)) {
+			QuicSupervisor::Event failed;
+			failed.kind = QuicSupervisor::EventKind::connect_failed;
+			next.push_back(failed);
 		}
-		co_await delay(0.05);
+		break;
+	case QuicSupervisor::ActionKind::reset_client: {
+		SocketIoClient::Event reset;
+		reset.kind = SocketIoClient::EventKind::carrier_reset;
+		client.mailbox.send(reset);
+		break;
 	}
+	case QuicSupervisor::ActionKind::gave_up:
+		if (gave_up.canBeSet()) {
+			gave_up.send(Void());
+		}
+		break;
+	case QuicSupervisor::ActionKind::timer:
+		break;
+	}
+	return Void();
 }
 
 inline Future<bool> start_quic_link(QuicLink* link,
@@ -609,38 +751,63 @@ inline Future<bool> start_quic_link(QuicLink* link,
 	link->client_socket->bind(link->client_address);
 	link->credentials = credentials;
 	link->client_path = client_path;
-	link->client.start(now());
-	link->supervisor = quic_supervise(link);
+
+	// The client's side: its Socket.IO machine over a datagram end over the client engine.
+	PromiseStream<SocketIoClient::Event> to_client = link->client.mailbox;
+	link->client_end.start(
+	    [to_client](std::string packet) mutable {
+		    SocketIoClient::Event event;
+		    event.kind = SocketIoClient::EventKind::packet;
+		    event.text = std::move(packet);
+		    to_client.send(event);
+	    },
+	    [link](std::string datagram) { link->client_waiting.push_back(std::move(datagram)); });
+	PromiseStream<DatagramEvent> to_client_end = link->client_end.mailbox;
+	link->client.transmit = [to_client_end](std::string packet) mutable {
+		to_client_end.send(DatagramEvent{ true, std::move(packet) });
+	};
+	link->client.refreshed = [link](std::string text) { link->refreshes.push_back(std::move(text)); };
+	PromiseStream<QuicSupervisor::Event> to_supervisor = link->supervisor_mailbox;
+	link->client.connected = [to_supervisor](bool) mutable {
+		QuicSupervisor::Event up;
+		up.kind = QuicSupervisor::EventKind::session_up;
+		to_supervisor.send(up);
+	};
+	// The server's side: what a role's edge does for one session.
+	link->server.attach([link](std::string datagram) { link->server_waiting.push_back(std::move(datagram)); });
+
+	link->client.start();
+	link->supervisor_actor = run_state_machine(&link->supervisor, link->supervisor_mailbox.getFuture(), link);
+	link->supervisor_mailbox.send(QuicSupervisor::Event());
 
 	// Up means the Socket.IO session is: QUIC, the WebTransport session, and the connect and its answer.
-	double deadline = now() + 600.0;
-	while (now() < deadline && !link->client.connected()) {
-		co_await delay(0.01);
-	}
-	if (!link->client.connected()) {
+	bool up = false;
+	Future<Void> connected = link->client.first_connected.getFuture();
+	Future<Void> gave_up = link->gave_up.getFuture();
+	Future<Void> deadline = delay(600.0);
+	co_await Choose()
+	    .When(connected, [&up](Void const&) { up = true; })
+	    .When(gave_up, [](Void const&) {})
+	    .When(deadline, [](Void const&) {})
+	    .run();
+	// Go on from the event loop: this was woken from inside an engine's callback, and what follows may free the
+	// engine.
+	co_await delay(0);
+	if (!up) {
 		// Which layer did not come up says where to look: QUIC, the WebTransport session, or Socket.IO.
 		std::printf("        web_transport link down after %d connections: quic client %d server %d, session client %d "
 		            "server %d\n",
-		            link->connections,
+		            link->supervisor.connections,
 		            link->client_engine == nullptr ? -1 : fz_quic_state(link->client_engine),
 		            link->server_engine == nullptr ? -1 : fz_quic_state(link->server_engine),
 		            link->client_engine == nullptr ? -1 : fz_quic_session(link->client_engine),
 		            link->server_engine == nullptr ? -1 : fz_quic_session(link->server_engine));
 	}
-	co_return link->client.connected();
+	co_return up;
 }
 
 inline Future<std::string> ask_over_quic(QuicLink* link, std::string action, std::string data) {
-	uint64_t identifier = link->client.emit(action, data, now());
-	double deadline = now() + 300.0;
-	while (now() < deadline) {
-		const ClientRequest* request = link->client.find(identifier);
-		if (request != nullptr && request->answered) {
-			co_return request->result;
-		}
-		co_await delay(0.01);
-	}
-	co_return std::string();
+	return ask_client(&link->client, std::move(action), std::move(data), 300.0);
 }
 
 inline Future<Void> run_web_transport_phase(Database database,
@@ -661,14 +828,13 @@ inline Future<Void> run_web_transport_phase(Database database,
 	hub.plant = plant == "no_replay" ? plant : "";
 
 	SessionOptions options;
-	options.open_with_every_connect = true;
-	options.plant_no_replay = plant == "no_replay";
+	options.lossy_carrier = true;
 	// With nothing lost, nothing may need sending twice: a client that never re-sends must still finish.
 	double resend_seconds = loss == 0 ? 1e9 : 1.0;
 	std::unique_ptr<QuicLink> actor = std::make_unique<QuicLink>(&hub, "actor", options, resend_seconds);
 	std::unique_ptr<QuicLink> listener = std::make_unique<QuicLink>(&hub, "listener", options, resend_seconds);
 	actor->network.loss = listener->network.loss = plant == "dead_network" ? 1.0 : loss;
-	actor->server_end.plant_no_fragments = plant == "no_fragments";
+	actor->server.end.end.plant_no_fragments = plant == "no_fragments";
 
 	bool actor_up = co_await start_quic_link(actor.get(), credentials, port, plant == "wrong_path" ? "/zone" : "/map");
 	bool listener_up = co_await start_quic_link(listener.get(), credentials, static_cast<uint16_t>(port + 2), "/map");
@@ -688,32 +854,26 @@ inline Future<Void> run_web_transport_phase(Database database,
 	driver.listener_events = [listening]() -> Future<std::vector<std::string>> {
 		// Long enough for a held datagram to be let go and a late one to land.
 		co_await delay(2.0);
-		std::vector<std::string> texts;
-		for (const SocketIoEvent& event : listening->client.take_events()) {
-			if (event.name == "refresh") {
-				texts.push_back(event.argument);
-			}
-		}
-		co_return texts;
+		co_return listening->take_refreshes();
 	};
 	GateReport phase;
 	co_await run_carrier_script(database, prefix, guest, &driver, &phase);
 	bool answered = true;
-	for (const ClientRequest& request : acting->client.all_requests()) {
+	for (const ClientRequest& request : acting->client.machine.all_requests()) {
 		answered = answered && request.answered;
 	}
 	phase.check("every request was answered", answered);
 	if (loss == 0) {
 		phase.check("with nothing lost, nothing was sent twice",
-		            acting->client.resend_count() == 0 && listening->client.resend_count() == 0);
+		            acting->client.machine.resend_count() == 0 && listening->client.machine.resend_count() == 0);
 	}
 	std::printf(
 	    "        web_transport_unreliable at %s: %zu checks, %zu failed; client re-sent %llu, events pushed %llu\n",
 	    label.c_str(),
 	    phase.checks,
 	    phase.failed,
-	    static_cast<unsigned long long>(acting->client.resend_count()),
-	    static_cast<unsigned long long>(hub.events_pushed));
+	    static_cast<unsigned long long>(acting->client.machine.resend_count()),
+	    static_cast<unsigned long long>(hub.follower.events_pushed));
 	report->checks += phase.checks;
 	report->failed += phase.failed;
 	co_return;

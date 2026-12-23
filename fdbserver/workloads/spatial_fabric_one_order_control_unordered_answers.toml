@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_one_order: unordered_answers. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_one_order_control_unordered_answers'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'one_order'
+    plant = 'unordered_answers'
+    guestElf = 'map_guest.elf'
