@@ -311,7 +311,7 @@ public:
 		if (object_class != 73) {
 			return;
 		}
-		if (children.count(index) == 0 || numbered > children[index].events) {
+		if (!children.contains(index) || numbered > children[index].events) {
 			needs_read = true;
 			return;
 		}
@@ -356,7 +356,7 @@ public:
 			child.events = object["pObjectHead"]["twEventIz"].GetUint64();
 			uint64_t index = object["pObjectHead"]["twObjectIx"].GetUint64();
 			// An object followed past this read keeps what it was followed to.
-			bool followed_past = children.count(index) != 0 && children.at(index).events > child.events;
+			bool followed_past = children.contains(index) && children.at(index).events > child.events;
 			read_children[index] = followed_past ? children.at(index) : child;
 		}
 		root_events = read_events;
