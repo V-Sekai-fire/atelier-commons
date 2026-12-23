@@ -27,7 +27,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   x-status: draft
   x-open:
-    - Which of the remaining map actions come first. The host serves the physical actions and the root actions that touch physical objects. It holds no celestial and no terrestrial object.
+    - Which of the remaining map actions come first. The host serves the physical and the celestial actions and the root actions that touch them. A terrestrial object is made and deleted through a celestial surface, and no action on one is served.
 servers:
   host:
     host: '{name}:{port}'
@@ -124,6 +124,50 @@ channels:
         $ref: '#/components/messages/physicalTransform'
       physicalType:
         $ref: '#/components/messages/physicalType'
+      rootOpenCelestial:
+        $ref: '#/components/messages/rootOpenCelestial'
+      rootCloseCelestial:
+        $ref: '#/components/messages/rootCloseCelestial'
+      celestialUpdate:
+        $ref: '#/components/messages/celestialUpdate'
+      celestialSearch:
+        $ref: '#/components/messages/celestialSearch'
+      celestialInfo:
+        $ref: '#/components/messages/celestialInfo'
+      celestialBound:
+        $ref: '#/components/messages/celestialBound'
+      celestialName:
+        $ref: '#/components/messages/celestialName'
+      celestialOrbit:
+        $ref: '#/components/messages/celestialOrbit'
+      celestialOwner:
+        $ref: '#/components/messages/celestialOwner'
+      celestialProperties:
+        $ref: '#/components/messages/celestialProperties'
+      celestialResource:
+        $ref: '#/components/messages/celestialResource'
+      celestialCloseCelestial:
+        $ref: '#/components/messages/celestialCloseCelestial'
+      celestialOpenCelestial:
+        $ref: '#/components/messages/celestialOpenCelestial'
+      celestialCloseTerrestrial:
+        $ref: '#/components/messages/celestialCloseTerrestrial'
+      celestialOpenTerrestrial:
+        $ref: '#/components/messages/celestialOpenTerrestrial'
+      celestialPosition:
+        $ref: '#/components/messages/celestialPosition'
+      celestialPrecession:
+        $ref: '#/components/messages/celestialPrecession'
+      celestialRing:
+        $ref: '#/components/messages/celestialRing'
+      celestialRotation:
+        $ref: '#/components/messages/celestialRotation'
+      celestialScale:
+        $ref: '#/components/messages/celestialScale'
+      celestialSpin:
+        $ref: '#/components/messages/celestialSpin'
+      celestialType:
+        $ref: '#/components/messages/celestialType'
   sessionOut:
     address: /socket.io/
     title: Packets from the host
@@ -470,6 +514,270 @@ operations:
     summary: Set a physical object's type. A subtype of 255 can't be given or taken away. The session must be logged in.
     messages:
       - $ref: '#/channels/sessionIn/messages/physicalType'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  openCelestialUnderRoot:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Make a celestial object under a root. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/rootOpenCelestial'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  closeCelestialUnderRoot:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Delete a celestial object and everything under it. The event is on the root named. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/rootCloseCelestial'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  readCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Read a celestial object and its children. A surface lists its terrestrial children, and anything else its celestial ones.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialUpdate'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  searchCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Find the celestial objects under one whose name starts with a text. At most ten are given, and then the objects above each. No login is needed.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialSearch'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  readCelestialInfo:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Ask for a celestial object's information file. The host keeps none, and the answer is -2.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialInfo'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  boundCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a celestial object's bound. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialBound'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  nameCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a celestial object a new name. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialName'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  orbitCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Put a celestial object that is no body in an orbit. Its brightness and reflectivity are lost, because an orbit keeps its axis where they were. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialOrbit'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  ownCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a celestial object another owner. The session must be logged in. No event follows.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialOwner'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  propertiesCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a celestial object's mass, gravity, colour, brightness and reflectivity. Each is kept as a single. An object in orbit keeps its axis. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialProperties'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  resourceCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a celestial object's resource. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialResource'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  closeCelestialUnderCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Delete a celestial object and everything under it. The event is on the object named. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialCloseCelestial'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  openCelestialUnderCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Make a celestial object under a celestial object that is no surface. Its type must not rank above its parent's. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialOpenCelestial'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  closeTerrestrialUnderCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Delete a terrestrial object and everything under it. The event is on the object named. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialCloseTerrestrial'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  openTerrestrialUnderCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Make a terrestrial object under a celestial object that is a surface. Cylindrical and geographic coordinates aren't served yet. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialOpenTerrestrial'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  positionCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a celestial object that is no body a position, with no spin and no orbit. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialPosition'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  precessionCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set the precession of a body that is no ring. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialPrecession'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  ringCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set the inner and the outer radius of a ring. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialRing'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  rotationCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a celestial object's rotation. Any four numbers are taken. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialRotation'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  scaleCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a celestial object's scale. Any three numbers are taken. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialScale'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  spinCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a celestial object that is no body a spin and a position, with no orbit. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialSpin'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  typeCelestial:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Ask to change a celestial object's type. It is always refused, because other types read the same columns as other things.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/celestialType'
     reply:
       channel:
         $ref: '#/channels/sessionOut'
@@ -850,6 +1158,282 @@ components:
       examples:
         - payload: >-
             4220["RMPObject:type",{"twRMPObjectIx":1,"Type_bType":2,"Type_bSubtype":3,"Type_bFiction":0,"Type_bMovable":1}]
+    rootOpenCelestial:
+      summary: Make a celestial object under a root.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMRoot:rmcobject_open"[,\]]'
+      x-socket-io:
+        event: RMRoot:rmcobject_open
+        data:
+          $ref: '#/components/schemas/RootOpenCelestialData'
+      examples:
+        - payload: >-
+            4230["RMRoot:rmcobject_open",{"twRMRootIx":1,"Name_wsRMCObjectId":"Sun","Type_bType":10,"Type_bSubtype":0,"Type_bFiction":0,"Owner_twRPersonaIx":1,"Resource_qwResource":0,"Resource_sName":"","Resource_sReference":"","Transform_Position_dX":0,"Transform_Position_dY":0,"Transform_Position_dZ":0,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1,"Transform_Scale_dX":1,"Transform_Scale_dY":1,"Transform_Scale_dZ":1,"Orbit_Spin_dttxPeriod":0,"Orbit_Spin_dttxOrigin":0,"Orbit_Spin_dA":0,"Orbit_Spin_dB":0,"Bound_dX":696000000,"Bound_dY":696000000,"Bound_dZ":696000000,"Properties_fMass":1.989e+30,"Properties_fGravity":274,"Properties_fColor":5772,"Properties_fBrightness":1,"Properties_fReflectivity":-1}]
+    rootCloseCelestial:
+      summary: Delete a celestial object, named through a root.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMRoot:rmcobject_close"[,\]]'
+      x-socket-io:
+        event: RMRoot:rmcobject_close
+        data:
+          $ref: '#/components/schemas/RootCloseCelestialData'
+      examples:
+        - payload: '4231["RMRoot:rmcobject_close",{"twRMRootIx":1,"twRMCObjectIx_Close":1,"bDeleteAll":1}]'
+    celestialUpdate:
+      summary: Read a celestial object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:update"[,\]]'
+      x-socket-io:
+        event: RMCObject:update
+        data:
+          $ref: '#/components/schemas/CelestialUpdateData'
+      examples:
+        - payload: '4232["RMCObject:update",{"twRMCObjectIx":1}]'
+    celestialSearch:
+      summary: Find celestial objects by the start of their name.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:search"[,\]]'
+      x-socket-io:
+        event: RMCObject:search
+        data:
+          $ref: '#/components/schemas/CelestialSearchData'
+      examples:
+        - payload: '4233["RMCObject:search",{"twRMCObjectIx":1,"dX":0,"dY":0,"dZ":0,"sText":"ear"}]'
+    celestialInfo:
+      summary: Ask for a celestial object's information file.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:info"[,\]]'
+      x-socket-io:
+        event: RMCObject:info
+        data:
+          $ref: '#/components/schemas/CelestialInfoData'
+      examples:
+        - payload: '4234["RMCObject:info",{"sType":"info","twRMCObjectIx":1}]'
+    celestialBound:
+      summary: Set a celestial object's bound.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:bound"[,\]]'
+      x-socket-io:
+        event: RMCObject:bound
+        data:
+          $ref: '#/components/schemas/CelestialBoundData'
+      examples:
+        - payload: >-
+            4235["RMCObject:bound",{"twRMCObjectIx":4,"Bound_dX":6378137,"Bound_dY":6378137,"Bound_dZ":6356752.3}]
+    celestialName:
+      summary: Rename a celestial object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:name"[,\]]'
+      x-socket-io:
+        event: RMCObject:name
+        data:
+          $ref: '#/components/schemas/CelestialNameData'
+      examples:
+        - payload: '4236["RMCObject:name",{"twRMCObjectIx":4,"Name_wsRMCObjectId":"Terra"}]'
+    celestialOrbit:
+      summary: Put a celestial object in an orbit.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:orbit"[,\]]'
+      x-socket-io:
+        event: RMCObject:orbit
+        data:
+          $ref: '#/components/schemas/CelestialOrbitData'
+      examples:
+        - payload: >-
+            4237["RMCObject:orbit",{"twRMCObjectIx":1,"Orbit_dttxPeriod":1000,"Orbit_dttxOrigin":500,"Orbit_dA":2,"Orbit_dB":1.5,"Orbit_Precession_dX":0.001,"Orbit_Precession_dY":0,"Orbit_Precession_dZ":-0.001,"Orbit_Axis_dX":0.1,"Orbit_Axis_dY":0.2}]
+    celestialOwner:
+      summary: Give a celestial object another owner.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:owner"[,\]]'
+      x-socket-io:
+        event: RMCObject:owner
+        data:
+          $ref: '#/components/schemas/CelestialOwnerData'
+      examples:
+        - payload: '4238["RMCObject:owner",{"twRMCObjectIx":4,"Owner_twRPersonaIx":7}]'
+    celestialProperties:
+      summary: Set a celestial object's properties.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:properties"[,\]]'
+      x-socket-io:
+        event: RMCObject:properties
+        data:
+          $ref: '#/components/schemas/CelestialPropertiesData'
+      examples:
+        - payload: >-
+            4239["RMCObject:properties",{"twRMCObjectIx":4,"Properties_fMass":5.9722e+24,"Properties_fGravity":9.80665,"Properties_fColor":16711680,"Properties_fBrightness":0.5,"Properties_fReflectivity":0.25}]
+    celestialResource:
+      summary: Set a celestial object's resource.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:resource"[,\]]'
+      x-socket-io:
+        event: RMCObject:resource
+        data:
+          $ref: '#/components/schemas/CelestialResourceData'
+      examples:
+        - payload: >-
+            4240["RMCObject:resource",{"twRMCObjectIx":4,"Resource_qwResource":7,"Resource_sName":"","Resource_sReference":"/objects/earth.glb"}]
+    celestialCloseCelestial:
+      summary: Delete a celestial object, named through a celestial object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:rmcobject_close"[,\]]'
+      x-socket-io:
+        event: RMCObject:rmcobject_close
+        data:
+          $ref: '#/components/schemas/CelestialCloseCelestialData'
+      examples:
+        - payload: '4241["RMCObject:rmcobject_close",{"twRMCObjectIx":3,"twRMCObjectIx_Close":6,"bDeleteAll":0}]'
+    celestialOpenCelestial:
+      summary: Make a celestial object under a celestial object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:rmcobject_open"[,\]]'
+      x-socket-io:
+        event: RMCObject:rmcobject_open
+        data:
+          $ref: '#/components/schemas/CelestialOpenCelestialData'
+      examples:
+        - payload: >-
+            4242["RMCObject:rmcobject_open",{"twRMCObjectIx":1,"Name_wsRMCObjectId":"Sun","Type_bType":10,"Type_bSubtype":0,"Type_bFiction":0,"Owner_twRPersonaIx":1,"Resource_qwResource":0,"Resource_sName":"","Resource_sReference":"","Transform_Position_dX":0,"Transform_Position_dY":0,"Transform_Position_dZ":0,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1,"Transform_Scale_dX":1,"Transform_Scale_dY":1,"Transform_Scale_dZ":1,"Orbit_Spin_dttxPeriod":0,"Orbit_Spin_dttxOrigin":0,"Orbit_Spin_dA":0,"Orbit_Spin_dB":0,"Bound_dX":696000000,"Bound_dY":696000000,"Bound_dZ":696000000,"Properties_fMass":1.989e+30,"Properties_fGravity":274,"Properties_fColor":5772,"Properties_fBrightness":1,"Properties_fReflectivity":-1}]
+    celestialCloseTerrestrial:
+      summary: Delete a terrestrial object, named through a celestial object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:rmtobject_close"[,\]]'
+      x-socket-io:
+        event: RMCObject:rmtobject_close
+        data:
+          $ref: '#/components/schemas/CelestialCloseTerrestrialData'
+      examples:
+        - payload: '4243["RMCObject:rmtobject_close",{"twRMCObjectIx":5,"twRMTObjectIx_Close":1,"bDeleteAll":1}]'
+    celestialOpenTerrestrial:
+      summary: Make a terrestrial object on a surface.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:rmtobject_open"[,\]]'
+      x-socket-io:
+        event: RMCObject:rmtobject_open
+        data:
+          $ref: '#/components/schemas/CelestialOpenTerrestrialData'
+      examples:
+        - payload: >-
+            4244["RMCObject:rmtobject_open",{"twRMCObjectIx":5,"Name_wsRMTObjectId":"Land","Type_bType":3,"Type_bSubtype":0,"Type_bFiction":0,"Owner_twRPersonaIx":1,"Resource_qwResource":0,"Resource_sName":"","Resource_sReference":"","Transform_Position_dX":10,"Transform_Position_dY":20,"Transform_Position_dZ":30,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1,"Transform_Scale_dX":2,"Transform_Scale_dY":3,"Transform_Scale_dZ":4,"Bound_dX":100,"Bound_dY":100,"Bound_dZ":10,"Properties_bLockToGround":1,"Properties_bYouth":0,"Properties_bAdult":1,"Properties_bAvatar":0,"bCoord":0,"dA":null,"dB":null,"dC":null}]
+    celestialPosition:
+      summary: Give a celestial object a position.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:position"[,\]]'
+      x-socket-io:
+        event: RMCObject:position
+        data:
+          $ref: '#/components/schemas/CelestialPositionData'
+      examples:
+        - payload: >-
+            4245["RMCObject:position",{"twRMCObjectIx":1,"Transform_Position_dX":1.5,"Transform_Position_dY":-2,"Transform_Position_dZ":0}]
+    celestialPrecession:
+      summary: Set a body's precession.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:precession"[,\]]'
+      x-socket-io:
+        event: RMCObject:precession
+        data:
+          $ref: '#/components/schemas/CelestialPrecessionData'
+      examples:
+        - payload: >-
+            4246["RMCObject:precession",{"twRMCObjectIx":4,"Precession_dX":0,"Precession_dY":0,"Precession_dZ":0.00001}]
+    celestialRing:
+      summary: Set a ring's radii.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:ring"[,\]]'
+      x-socket-io:
+        event: RMCObject:ring
+        data:
+          $ref: '#/components/schemas/CelestialRingData'
+      examples:
+        - payload: '4247["RMCObject:ring",{"twRMCObjectIx":7,"Ring_dInner":80000000,"Ring_dOuter":150000000}]'
+    celestialRotation:
+      summary: Set a celestial object's rotation.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:rotation"[,\]]'
+      x-socket-io:
+        event: RMCObject:rotation
+        data:
+          $ref: '#/components/schemas/CelestialRotationData'
+      examples:
+        - payload: >-
+            4248["RMCObject:rotation",{"twRMCObjectIx":4,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1}]
+    celestialScale:
+      summary: Set a celestial object's scale.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:scale"[,\]]'
+      x-socket-io:
+        event: RMCObject:scale
+        data:
+          $ref: '#/components/schemas/CelestialScaleData'
+      examples:
+        - payload: >-
+            4249["RMCObject:scale",{"twRMCObjectIx":4,"Transform_Scale_dX":1,"Transform_Scale_dY":1,"Transform_Scale_dZ":1}]
+    celestialSpin:
+      summary: Give a celestial object a spin and a position.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:spin"[,\]]'
+      x-socket-io:
+        event: RMCObject:spin
+        data:
+          $ref: '#/components/schemas/CelestialSpinData'
+      examples:
+        - payload: >-
+            4250["RMCObject:spin",{"twRMCObjectIx":1,"Spin_dttxPeriod":86400,"Spin_dttxOrigin":0,"Transform_Position_dX":1,"Transform_Position_dY":2,"Transform_Position_dZ":3}]
+    celestialType:
+      summary: Ask to change a celestial object's type.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMCObject:type"[,\]]'
+      x-socket-io:
+        event: RMCObject:type
+        data:
+          $ref: '#/components/schemas/CelestialTypeData'
+      examples:
+        - payload: '4251["RMCObject:type",{"twRMCObjectIx":4,"Type_bType":12,"Type_bSubtype":0,"Type_bFiction":0}]'
     answer:
       summary: The answer to the request that carried the same id.
       description: >-
@@ -926,7 +1510,7 @@ components:
       required: [wClass_Object, twObjectIx]
       properties:
         wClass_Object:
-          description: The object's class, as the number or its text. 70 is a root and 73 a physical object.
+          description: The object's class, as the number or its text. 70 is a root, 71 a celestial object, 72 a terrestrial object and 73 a physical object.
           type: [integer, string]
         twObjectIx:
           $ref: '#/components/schemas/Index'
@@ -1011,7 +1595,7 @@ components:
           required: [wClass, twObjectIx]
           properties:
             wClass:
-              description: The new parent's class, 70 or 73.
+              description: The new parent's class, 70, 73, or 72 for a terrestrial object that is a parcel.
               type: integer
             twObjectIx:
               $ref: '#/components/schemas/Index'
@@ -1023,6 +1607,278 @@ components:
       allOf:
         - $ref: '#/components/schemas/PhysicalIndex'
         - $ref: '#/components/schemas/TypeFields'
+    CelestialIndex:
+      type: object
+      required: [twRMCObjectIx]
+      properties:
+        twRMCObjectIx:
+          $ref: '#/components/schemas/Index'
+    RootOpenCelestialData:
+      allOf:
+        - type: object
+          required: [twRMRootIx]
+          properties:
+            twRMRootIx:
+              $ref: '#/components/schemas/Index'
+        - $ref: '#/components/schemas/NewCelestialFields'
+    RootCloseCelestialData:
+      allOf:
+        - type: object
+          required: [twRMRootIx]
+          properties:
+            twRMRootIx:
+              $ref: '#/components/schemas/Index'
+        - $ref: '#/components/schemas/CelestialCloseFields'
+    CelestialUpdateData:
+      $ref: '#/components/schemas/CelestialIndex'
+    CelestialSearchData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required: [dX, dY, dZ, sText]
+          properties:
+            dX: { type: number, description: Read by nothing. }
+            dY: { type: number, description: Read by nothing. }
+            dZ: { type: number, description: Read by nothing. }
+            sText:
+              description: >-
+                The start of a name. The spaces at its two ends are dropped. A per cent sign stands for any run of
+                characters, an underscore for any one, and a backslash takes the character after it as itself.
+                Letters from A to Z match in either case. An empty text finds nothing.
+              type: [string, 'null']
+              maxLength: 48
+    CelestialInfoData:
+      type: object
+      description: Nothing in it is read.
+    CelestialBoundData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/BoundFields'
+    CelestialNameData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/CelestialNameFields'
+    CelestialOrbitData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required:
+            - Orbit_dttxPeriod
+            - Orbit_dttxOrigin
+            - Orbit_dA
+            - Orbit_dB
+            - Orbit_Precession_dX
+            - Orbit_Precession_dY
+            - Orbit_Precession_dZ
+            - Orbit_Axis_dX
+            - Orbit_Axis_dY
+          properties:
+            Orbit_dttxPeriod: { type: integer, description: 'Any whole number but 0. A negative one turns the other way.' }
+            Orbit_dttxOrigin: { type: integer, minimum: 0, description: At most the size of the period. }
+            Orbit_dA: { type: number, exclusiveMinimum: 0 }
+            Orbit_dB: { type: number, exclusiveMinimum: 0 }
+            Orbit_Precession_dX: { type: number }
+            Orbit_Precession_dY: { type: number }
+            Orbit_Precession_dZ: { type: number }
+            Orbit_Axis_dX:
+              description: With Orbit_Axis_dY, two numbers of a unit vector. Their squares may not sum to more than 1. Each is kept as a single.
+              type: number
+            Orbit_Axis_dY: { type: number }
+    CelestialOwnerData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/OwnerFields'
+    CelestialPropertiesData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/CelestialPropertiesFields'
+    CelestialResourceData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/ResourceFields'
+    CelestialCloseCelestialData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/CelestialCloseFields'
+    CelestialOpenCelestialData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/NewCelestialFields'
+    CelestialCloseTerrestrialData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required: [twRMTObjectIx_Close, bDeleteAll]
+          properties:
+            twRMTObjectIx_Close:
+              description: The object to delete. Nothing holds it to be a child of the object the action names.
+              $ref: '#/components/schemas/Index'
+            bDeleteAll:
+              description: 0 refuses an object that has children. Anything else deletes them with it.
+              type: integer
+              minimum: 0
+              maximum: 255
+    CelestialOpenTerrestrialData:
+      description: Every member is needed. A member that is null is refused by name, in an error row.
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required: [Name_wsRMTObjectId]
+          properties:
+            Name_wsRMTObjectId: { type: string, maxLength: 48 }
+        - $ref: '#/components/schemas/PlacedTypeFields'
+        - $ref: '#/components/schemas/OwnerFields'
+        - $ref: '#/components/schemas/ResourceFields'
+        - $ref: '#/components/schemas/TransformFields'
+        - $ref: '#/components/schemas/BoundFields'
+        - type: object
+          required: [Properties_bLockToGround, Properties_bYouth, Properties_bAdult, Properties_bAvatar, bCoord, dA, dB, dC]
+          properties:
+            Properties_bLockToGround: { type: integer, enum: [0, 1] }
+            Properties_bYouth: { type: integer, enum: [0, 1] }
+            Properties_bAdult: { type: integer, enum: [0, 1] }
+            Properties_bAvatar: { type: integer, enum: [0, 1] }
+            bCoord:
+              description: >-
+                The kind of coordinates. 0 is none: the object is placed by its transform, and dA, dB and dC are
+                read by nothing. 1 is Cartesian: dA, dB and dC are a position. 2 is cylindrical and 3 geographic,
+                which the host validates and then does not serve.
+              type: integer
+              enum: [0, 1, 2, 3]
+            dA: { type: [number, 'null'] }
+            dB: { type: [number, 'null'] }
+            dC: { type: [number, 'null'] }
+    CelestialPositionData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/PositionFields'
+    CelestialPrecessionData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required: [Precession_dX, Precession_dY, Precession_dZ]
+          properties:
+            Precession_dX: { type: number }
+            Precession_dY: { type: number }
+            Precession_dZ: { type: number }
+    CelestialRingData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required: [Ring_dInner, Ring_dOuter]
+          properties:
+            Ring_dInner: { type: number, exclusiveMinimum: 0 }
+            Ring_dOuter: { type: number, description: Greater than Ring_dInner. }
+    CelestialRotationData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required: [Transform_Rotation_dX, Transform_Rotation_dY, Transform_Rotation_dZ, Transform_Rotation_dW]
+          properties:
+            Transform_Rotation_dX: { type: number }
+            Transform_Rotation_dY: { type: number }
+            Transform_Rotation_dZ: { type: number }
+            Transform_Rotation_dW: { type: number }
+    CelestialScaleData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required: [Transform_Scale_dX, Transform_Scale_dY, Transform_Scale_dZ]
+          properties:
+            Transform_Scale_dX: { type: number }
+            Transform_Scale_dY: { type: number }
+            Transform_Scale_dZ: { type: number }
+    CelestialSpinData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - type: object
+          required: [Spin_dttxPeriod, Spin_dttxOrigin]
+          properties:
+            Spin_dttxPeriod: { type: integer, description: 'Any whole number but 0. A negative one turns the other way.' }
+            Spin_dttxOrigin: { type: integer, minimum: 0, description: At most the size of the period. }
+        - $ref: '#/components/schemas/PositionFields'
+    CelestialTypeData:
+      allOf:
+        - $ref: '#/components/schemas/CelestialIndex'
+        - $ref: '#/components/schemas/PlacedTypeFields'
+    CelestialNameFields:
+      type: object
+      required: [Name_wsRMCObjectId]
+      properties:
+        Name_wsRMCObjectId: { type: string, maxLength: 48 }
+    PlacedTypeFields:
+      description: The type of a celestial or a terrestrial object.
+      type: object
+      required: [Type_bType, Type_bSubtype, Type_bFiction]
+      properties:
+        Type_bType:
+          description: >-
+            Of a celestial object: 10 is a star, 12 a planet, 14 a moon, 16 debris and 18 a satellite, which are
+            bodies; 20 is a surface, the one celestial object that holds terrestrial objects. Of a terrestrial
+            object: 11 is a parcel, the one that holds physical objects.
+          type: integer
+          minimum: 0
+          maximum: 255
+        Type_bSubtype:
+          description: 255 makes the object an attachment point. 1 makes celestial debris a ring.
+          type: integer
+          minimum: 0
+          maximum: 255
+        Type_bFiction: { type: integer, enum: [0, 1] }
+    PositionFields:
+      type: object
+      required: [Transform_Position_dX, Transform_Position_dY, Transform_Position_dZ]
+      properties:
+        Transform_Position_dX: { type: number }
+        Transform_Position_dY: { type: number }
+        Transform_Position_dZ: { type: number }
+    CelestialPropertiesFields:
+      description: Each is kept as a single. A number too large for one is refused.
+      type: object
+      required: [Properties_fMass, Properties_fGravity, Properties_fColor, Properties_fBrightness, Properties_fReflectivity]
+      properties:
+        Properties_fMass: { type: number, minimum: 0 }
+        Properties_fGravity: { type: number, minimum: 0 }
+        Properties_fColor:
+          description: A star's temperature. Any other object's colour, 0xRRGGBB as a number.
+          type: number
+          minimum: 0
+          maximum: 2147483647
+        Properties_fBrightness: { type: number, description: A negative one is kept and not sent. }
+        Properties_fReflectivity: { type: number, description: A negative one is kept and not sent. }
+    CelestialCloseFields:
+      type: object
+      required: [twRMCObjectIx_Close, bDeleteAll]
+      properties:
+        twRMCObjectIx_Close:
+          description: The object to delete. Nothing holds it to be a child of the object the action names.
+          $ref: '#/components/schemas/Index'
+        bDeleteAll:
+          description: 0 refuses an object that has children. Anything else deletes them with it.
+          type: integer
+          minimum: 0
+          maximum: 255
+    NewCelestialFields:
+      description: >-
+        Every member is needed. A member that is null is refused by name, in an error row. The placement must be
+        the one form the type allows: a ring has two radii in Orbit_Spin_dA and Orbit_Spin_dB and nothing else, a
+        body has no period and no radii, and anything else has an orbit (a period and both semi-axes, its axis in
+        Properties_fBrightness and Properties_fReflectivity), a spin (a period alone) or a position.
+      allOf:
+        - $ref: '#/components/schemas/CelestialNameFields'
+        - $ref: '#/components/schemas/PlacedTypeFields'
+        - $ref: '#/components/schemas/OwnerFields'
+        - $ref: '#/components/schemas/ResourceFields'
+        - $ref: '#/components/schemas/TransformFields'
+        - type: object
+          required: [Orbit_Spin_dttxPeriod, Orbit_Spin_dttxOrigin, Orbit_Spin_dA, Orbit_Spin_dB]
+          properties:
+            Orbit_Spin_dttxPeriod: { type: integer }
+            Orbit_Spin_dttxOrigin: { type: integer, minimum: 0, description: At most the size of the period. }
+            Orbit_Spin_dA: { type: number, minimum: 0 }
+            Orbit_Spin_dB: { type: number, minimum: 0 }
+        - $ref: '#/components/schemas/BoundFields'
+        - $ref: '#/components/schemas/CelestialPropertiesFields'
     NameFields:
       type: object
       required: [Name_wsRMPObjectId]
@@ -1125,6 +1981,9 @@ components:
                 - $ref: '#/components/schemas/ObjectRow'
                 - $ref: '#/components/schemas/ErrorRow'
                 - $ref: '#/components/schemas/OpenedRow'
+                - $ref: '#/components/schemas/CelestialOpenedRow'
+                - $ref: '#/components/schemas/TerrestrialOpenedRow'
+                - $ref: '#/components/schemas/SearchRow'
         sSessionToken:
           type: string
           description: Only in the answer to a login that was taken.
@@ -1153,6 +2012,51 @@ components:
         twRMPObjectIx:
           type: integer
           description: The index the new object was given.
+    CelestialOpenedRow:
+      type: object
+      required: [twRMCObjectIx]
+      properties:
+        twRMCObjectIx:
+          type: integer
+          description: The index the new celestial object was given.
+    TerrestrialOpenedRow:
+      type: object
+      required: [twRMTObjectIx]
+      properties:
+        twRMTObjectIx:
+          type: integer
+          description: The index the new terrestrial object was given.
+    SearchRow:
+      type: object
+      description: >-
+        A row of a search's answer. The first result set is the objects found, by rising type and then by name,
+        each with dFactor and dDistance. The second is the celestial objects above each of them, nearest first,
+        each with nAncestor.
+      required:
+        - ObjectHead_wClass_Parent
+        - ObjectHead_twParentIx
+        - ObjectHead_wClass_Object
+        - ObjectHead_twObjectIx
+        - ObjectHead_wFlags
+        - ObjectHead_twEventIz
+        - Name_wsRMCObjectId
+        - Type_bType
+        - Type_bSubtype
+        - Type_bFiction
+      properties:
+        ObjectHead_wClass_Parent: { type: integer }
+        ObjectHead_twParentIx: { type: integer }
+        ObjectHead_wClass_Object: { type: integer }
+        ObjectHead_twObjectIx: { type: integer }
+        ObjectHead_wFlags: { type: integer, description: The stored flags, 32. }
+        ObjectHead_twEventIz: { type: integer }
+        Name_wsRMCObjectId: { type: string }
+        Type_bType: { type: integer }
+        Type_bSubtype: { type: integer }
+        Type_bFiction: { type: integer }
+        dFactor: { type: number, description: Two to the power of twice the type less seven. }
+        dDistance: { type: number, description: Always -1. }
+        nAncestor: { type: integer, description: 1 for the object's parent, 2 for the one above that. }
     ObjectPair:
       type: object
       description: An object's class and index. Both are 0 where there is no object.
@@ -1166,7 +2070,26 @@ components:
       properties:
         sType:
           type: string
-          enum: [NAME, TYPE, RESOURCE, TRANSFORM, BOUND, RMPOBJECT_OPEN, RMPOBJECT_CLOSE]
+          enum:
+            - NAME
+            - TYPE
+            - RESOURCE
+            - TRANSFORM
+            - BOUND
+            - PROPERTIES
+            - ROTATION
+            - SCALE
+            - POSITION
+            - SPIN
+            - ORBIT
+            - PRECESSION
+            - RING
+            - RMCOBJECT_OPEN
+            - RMCOBJECT_CLOSE
+            - RMTOBJECT_OPEN
+            - RMTOBJECT_CLOSE
+            - RMPOBJECT_OPEN
+            - RMPOBJECT_CLOSE
         pControl:
           type: object
           required: [Self, Child, wFlags, twEventIz]

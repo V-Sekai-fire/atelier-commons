@@ -31,7 +31,10 @@
 // Plants, each of which must fail the run: `altered_gold` (one expected text of the gold file is changed
 // before the replay), `drop_events` (the host appends none of one step's events), `lost_write` (the host
 // applies none of one step's writes, so the counters and rows stay as they were), `no_recover` (a subscribe
-// that succeeds sends its answer and no recover).
+// that succeeds sends its answer and no recover), `single_as_stored` (the host sends a single as its own digits
+// and not as the stock database's text of it reads), `exchanged_cells` (the guest is the build that reads two
+// cells of a terrestrial object's matrix into each other's place, as the stock text does; the test file names
+// that guest).
 #ifndef FDBSERVER_SPATIAL_FABRIC_SUITES_PROCEDURES_SUITE_H
 #define FDBSERVER_SPATIAL_FABRIC_SUITES_PROCEDURES_SUITE_H
 
@@ -179,6 +182,7 @@ inline Future<Void> run_procedures_suite(Database database,
 	hub.guest = *guest;
 	hub.admin_key = GATE_ADMIN_KEY;
 	hub.plant = plant == "no_recover" ? plant : "";
+	hub.limits.plant_single_as_stored = plant == "single_as_stored";
 	ProceduresSession anonymous(&hub, "anonymous");
 	ProceduresSession administrator(&hub, "administrator");
 	bool anonymous_up = co_await connect_pipe_client(&anonymous.client);
@@ -215,6 +219,7 @@ inline Future<Void> run_procedures_suite(Database database,
 			MapLimits limits;
 			limits.plant_drop_events = plant == "drop_events" && index == planted_step;
 			limits.plant_drop_writes = plant == "lost_write" && index == planted_step;
+			limits.plant_single_as_stored = plant == "single_as_stored";
 			MapOutcome outcome =
 			    co_await act_on_map(database, prefix, guest, step.action, step.data, step.persona, limits);
 			acknowledgement = std::move(outcome.result);
