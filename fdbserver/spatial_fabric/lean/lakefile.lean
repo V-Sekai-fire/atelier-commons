@@ -47,3 +47,5 @@ lean_lib «StockTerrestrial» where
 lean_lib «StockPhysical» where
 
 lean_lib «StockRepairs» where
+
+lean_lib «StockService» where
