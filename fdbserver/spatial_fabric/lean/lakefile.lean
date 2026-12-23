@@ -51,3 +51,6 @@ lean_lib «StockRepairs» where
 lean_lib «StockService» where
 
 lean_lib «StockProofs» where
+
+lean_exe «spatial_fabric_stock_compare» where
+  root := `StockCompare
