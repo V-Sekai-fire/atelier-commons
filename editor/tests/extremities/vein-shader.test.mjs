@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {footVeinPaths} from '../../src/extremities/foot-veins.js'
+import {footVeinGLSL,footVeinPaths,veinSpan} from '../../src/extremities/foot-veins.js'
+import {handVeinGLSL,handVeinRoutes} from '../../src/extremities/hand-veins.js'
 
 // A route suppressed by a style must never strand a visible branch.
 // The full, unfiltered graph can hide these errors at shared junctions.
@@ -62,5 +63,29 @@ test('swept and outer layouts taper toward the toes without a loop across the in
       edges+=path.length-1
     }
     assert.equal(edges,points.size-1)
+  }
+})
+
+// The shader reads the network from tables, so a wrong range would silently
+// drop or repeat a vessel. Read the tables back and compare every segment.
+test('the shader tables hold every segment of both networks once and in order',()=>{
+  const table=(source,name)=>{
+    const [,count,body]=source.match(new RegExp('const \\w+ '+name+'\\[(\\d+)\\]=\\w+\\[\\]\\((.*)\\);'))
+    const rows=[...body.matchAll(/vec\d\(([^)]*)\)/g)].map(m=>m[1].split(',').map(Number))
+    assert.equal(rows.length,+count)
+    assert.ok(rows.flat().every(Number.isFinite),name)
+    return rows
+  }
+  for(const [source,prefix,paths] of [[footVeinGLSL,'vein',footVeinPaths],[handVeinGLSL,'handVein',handVeinRoutes]]){
+    const parts=['Basis','Curve','Shape','Rates'].map(part=>table(source,prefix+part))
+    const ranges=table(source,prefix+'Range')
+    assert.equal(ranges.length,paths.length)
+    let next=0
+    for(const [k,{points,fine}] of paths.entries()){
+      assert.deepEqual(ranges[k],[next,next+points.length-1,fine?1:0])
+      for(let i=0;i<points.length-1;i++,next++)veinSpan(points,i).forEach((row,part)=>row.forEach((value,j)=>
+        assert.ok(Math.abs(value-parts[part][next][j])<1e-5)))
+    }
+    assert.ok(parts.every(rows=>rows.length===next))
   }
 })

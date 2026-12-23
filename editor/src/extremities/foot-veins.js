@@ -95,24 +95,20 @@ export function veinSpan(route,i){
     [derivative(i,1,start),derivative(i+1,1,end),derivative(i,2,start),derivative(i+1,2,end)]]
 }
 // Both extremities use the same filtered tube and slope accumulator.
-// Emit the entire declaration and call site together when its layout changes.
-export function veinPath(points,width='w',branch='branch'){
-  const vec=values=>'vec'+values.length+'('+values.map(t=>t.toFixed(5)).join(',')+')'
-  const calls=points.slice(1).map((_,i)=>
-    '    footSpan(path,uv,pixel,'+width+','+branch+','+veinSpan(points,i).map(vec).join(',')+');')
-  return '    vec4 path=vec4(0.);\n'+calls.join('\n')
-}
-function emitPath({points,visibility,fine}){
-  const gains=visibility.map(x=>x.toFixed(2)).join(',')
-  const factor='dot(blend,vec4('+gains+'))'+(fine?'*style.y':'')
-  return `  gain=${factor};
-  if(gain>.001){
-${veinPath(points)}
-    // Combine distinct tributaries only after the contiguous tube has
-    // been reconstructed. Absorption accumulates, relief blends smoothly.
-    path*=gain;
-    field+=vec4(path.x,path.y*path.yzw);
-  }`
+// Each network is a table walked by one loop. Direct3D expands every written
+// call: over a hundred copies of footSpan took its compiler more than a minute.
+export const glslArray=(type,name,rows)=>'const '+type+' '+name+'['+rows.length+']='+type+'[]('+
+  rows.map(row=>type+'('+row.join(',')+')').join(',')+');'
+export function veinTable(paths,name='vein'){
+  const spans=[],ranges=[]
+  for(const {points,fine} of paths){
+    const first=spans.length
+    for(let i=0;i<points.length-1;i++)spans.push(veinSpan(points,i).map(v=>v.map(t=>t.toFixed(5))))
+    ranges.push([first,spans.length,fine?1:0])
+  }
+  return [glslArray('vec4',name+'Basis',spans.map(v=>v[0])),glslArray('vec3',name+'Curve',spans.map(v=>v[1])),
+    glslArray('vec4',name+'Shape',spans.map(v=>v[2])),glslArray('vec4',name+'Rates',spans.map(v=>v[3])),
+    glslArray('ivec3',name+'Range',ranges)].join('\n')
 }
 
 export const footVeinGLSL=`
@@ -156,6 +152,8 @@ void footSpan(inout vec4 field,vec2 uv,float pixel,float w,float branch,vec4 bas
   vec2 radial=vec2(dot(delta,vec2(basis.z,-basis.w)),dot(delta,basis.wz));
   field+=vec4(part,(-2.*part.y/blurred.y)*radial);
 }
+${veinTable(footVeinPaths)}
+${glslArray('vec4','veinGain',footVeinPaths.map(p=>p.visibility.map(x=>x.toFixed(2))))}
 float footRampSlope(float a,float b,float x){
   float t=clamp((x-a)/(b-a),0.,1.);
   return 6.*t*(1.-t)/(b-a);
@@ -199,8 +197,19 @@ vec3 footVessels(vec3 q,vec3 controls,float side,float pixel,vec2 style,vec2 var
   float branch=variation.x*smoothstep(2.,18.,uv.y)*(1.-smoothstep(63.,94.,uv.y));
   float w=controls.z*(1.+.095*sin(uv.x*.073-uv.y*.087+side));
   vec4 field=vec4(0.);
-  float gain;
-${footVeinPaths.map(emitPath).join('\n')}
+  for(int route=0;route<${footVeinPaths.length};route++){
+    ivec3 range=veinRange[route];
+    float gain=dot(blend,veinGain[route])*(range.z==1?style.y:1.);
+    if(gain>.001){
+      vec4 path=vec4(0.);
+      for(int i=range.x;i<range.y;i++)
+        footSpan(path,uv,pixel,w,branch,veinBasis[i],veinCurve[i],veinShape[i],veinRates[i]);
+      // Combine distinct tributaries only after the contiguous tube has
+      // been reconstructed. Absorption accumulates, relief blends smoothly.
+      path*=gain;
+      field+=vec4(path.x,path.y*path.yzw);
+    }
+  }
   field.y=sqrt(field.y);\n  float depth=.83+.19*cos(.082*uv.x+.069*uv.y+side)+.10*sin(.153*uv.x-.047*uv.y);
   // Different sections of the circuit are superficial on the two feet.
   float buried=side>0.?footGauss((uv.x-158.)/16.)*footGauss((uv.y-110.)/22.):
