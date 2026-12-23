@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: altered_gold. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_altered_gold'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'altered_gold'
+    guestElf = 'map_guest.elf'

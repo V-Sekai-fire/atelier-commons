@@ -8,9 +8,9 @@ document=${1:-fdbserver/spatial_fabric/design/asyncapi.yaml}
 guest=fdbserver/spatial_fabric/guest/map_guest.c
 dispatch=fdbserver/spatial_fabric/map_dispatch.h
 
-# What a client may send: every event the document names but the one the host sends.
-named=$(grep -E '^ +event: ' "$document" | sed -E 's/^ +event: //' | grep -v '^refresh$' | sort -u)
-# What the code serves: the guest's actions, but the host's own (msf:), and the two the hub answers itself.
+# What a client may send: every event the document names but the two the host sends.
+named=$(grep -E '^ +event: ' "$document" | sed -E 's/^ +event: //' | grep -vE '^(refresh|recover)$' | sort -u)
+# What the code serves: the guest's actions, but the host's own (msf:), and the four the hub answers itself.
 served=$({
 	grep -oE 'same_text\(request_action, request_action_length, "[^"]+"\)' "$guest" | sed -E 's/.*"([^"]+)"\)/\1/' | grep -v '^msf:'
 	grep -oE 'action\.action == "[^"]+"' "$dispatch" | sed -E 's/.*"([^"]+)"/\1/'
