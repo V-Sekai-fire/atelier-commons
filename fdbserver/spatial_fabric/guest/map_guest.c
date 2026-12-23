@@ -28,7 +28,7 @@
  * Who may write, whether a new celestial object ranks above its celestial parent, and whether a terrestrial
  * parent is a parcel are asked of the rules (map_rules.h) through the query call. A query that comes back
  * incomplete fails the action: no answer from a search that was cut short is not a "no". That a terrestrial
- * object sits only on a surface is decided here: the rules still name the surface of an older stock database.
+ * object sits only on a surface is decided here, with the number the rules name too.
  *
  * Actions: the eleven RMPObject actions, the twenty RMCObject actions, RMRoot:update, :name, :owner,
  * :rmpobject_open, :rmpobject_close, :rmcobject_open and :rmcobject_close, and three of the host's own that no
