@@ -45,3 +45,5 @@ lean_lib «StockMatrix» where
 lean_lib «StockTerrestrial» where
 
 lean_lib «StockPhysical» where
+
+lean_lib «StockRepairs» where
