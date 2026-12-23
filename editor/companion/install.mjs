@@ -59,9 +59,9 @@ async function setupSolvers(release){
     :'Cloth solver setup did not finish. See '+log+'. You can install it later from the editor.')
 }
 
-// Install the FOSS LAM-A2E voice model and its pixi runtime at first run, so a
-// fresh Companion comes up with Voice ready. The model is Apache-2.0, published
-// by chibifire; downloadVerified enforces its byte count and SHA-256. The pixi
+// Install the Audio2Face-3D voice model and its pixi runtime at first run, so a
+// fresh Companion comes up with Voice ready. NVIDIA publishes the model under the
+// NVIDIA Open Model License; downloadVerified enforces its byte count and SHA-256. The pixi
 // runtime (NumPy, ONNX Runtime) installs from the committed lock and self-tests
 // by baking silence. Kept non-fatal — an offline host or a failed install must
 // not stop the Companion from starting; the editor can install it on demand.
@@ -76,7 +76,7 @@ async function setupVoice(release){
     if(!model){
       await mkdir(root,{recursive:true})
       model=join(root,asset.path)
-      console.log('Downloading the voice model (LAM-A2E, about '+Math.round(asset.bytes/1e6)+' MB)…')
+      console.log('Downloading the voice model (NVIDIA Audio2Face-3D, about '+Math.round(asset.bytes/1e6)+' MB)…')
       let shown=-10
       await downloadVerified(model,asset,bytes=>{
         const pct=Math.floor(100*bytes/asset.bytes)
@@ -85,7 +85,7 @@ async function setupVoice(release){
     }
     console.log('Installing the voice runtime (pixi)…')
     await installLipsyncRuntime(model,{progress:({message})=>message&&console.log(message)})
-    console.log('Local voice (LAM-A2E) ready.')
+    console.log('Local voice (Audio2Face-3D) ready.')
   }catch(error){
     console.error('Voice setup did not finish: '+error.message+' You can install it later from the editor.')
   }

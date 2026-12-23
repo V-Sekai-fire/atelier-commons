@@ -14,7 +14,7 @@ const features={
   connection:[null,companionPurpose],
   cloth:['Cloth baking','Companion fits cloth to your character using a local solver.'],
   garment:['Garment baking','Companion tests your GPU and CPU to find a working garment solver on this computer.'],
-  lipsync:['Voice','Companion animates your character from recorded speech on this computer with the local LAM-A2E model.'],
+  lipsync:['Voice','Companion animates your character from recorded speech on this computer with the local voice model.'],
   hair:['Hair generation','SAFE-Hair processes portraits on this computer. The local image model generates portraits on this computer too.'],
   lips:['Lip texture generation','Companion draws lip relief from the chart with the local image model on this computer.'],
   mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.']

@@ -82,7 +82,7 @@ test('task-specific checks do not start other solvers and reject unsupported rep
   assert.equal(calls,2)
 })
 
-test('lip sync refuses to run and reports unavailable when the LAM model and runtime are absent',async t=>{
+test('lip sync refuses to run and reports unavailable when the voice model and runtime are absent',async t=>{
   const home=await mkdtemp(join(tmpdir(),'Anime Atelier lipsync test '))
   t.after(()=>rm(home,{recursive:true,force:true}))
   const env={PATH:'/usr/bin',ANIME_ATELIER_PACKAGES_ROOT:join(home,'Packages')}
@@ -91,7 +91,7 @@ test('lip sync refuses to run and reports unavailable when the LAM model and run
   const {lipsync}=await nativeCapabilities('lipsync')
   assert.equal(lipsync.available,false)
   assert.equal(lipsync.backend,null)
-  assert.match(lipsync.reason,/LAM-A2E/)
+  assert.match(lipsync.reason,/Audio2Face-3D/)
   assert.ok(!lipsync.reason.includes(home))
 })
 

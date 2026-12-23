@@ -54,16 +54,16 @@ for(const [id,file] of Object.entries(models))Object.freeze(Object.assign(file,{
   revision:'mediapipe-v1-'+file.sha256,path:id+'.task'
 }))
 Object.freeze(models)
-// Speech to face shapes. Converted to ONNX from the upstream checkpoint and
-// published unchanged in weights (stored as fp16). Local only: the runner
-// reads it from disk, so the editor never downloads it into the browser.
+// Voice to face shapes. The publisher's own ONNX file at a fixed revision. Local
+// only: the runner reads it from disk, so the editor never downloads it into the
+// browser.
 export const voices={
-  lipsync:{title:'Lip sync',use:'Animate face shapes from recorded speech on this computer.',
-    publisher:'Alibaba 3DAIGC · LAM-A2E',license:'Apache 2.0',terms:'./licenses/LAM-A2E.txt',
-    source:'https://huggingface.co/chibifire/lam-a2e-onnx',local:true,runtime:'voice',
-    url:'https://huggingface.co/chibifire/lam-a2e-onnx/resolve/77a4645c3909f946b0c5ba2733c66b05b9012fe8/lam_a2e_streaming_fp16w.onnx',
-    bytes:201628094,sha256:'c0f736292a4b145e53d71213219a276487a4616acf111089b63bcbb94e72921e',
-    revision:'lam-a2e-77a4645c3909f946b0c5ba2733c66b05b9012fe8',path:'lam_a2e_streaming_fp16w.onnx'}
+  lipsync:{title:'Lip sync',use:'Animate the whole face from recorded speech or singing on this computer.',
+    publisher:'NVIDIA · Audio2Face-3D',license:'NVIDIA Open Model License',terms:'./licenses/Audio2Face-3D-Notice.txt',
+    source:'https://huggingface.co/nvidia/Audio2Face-3D-v3.0',local:true,runtime:'voice',
+    url:'https://huggingface.co/nvidia/Audio2Face-3D-v3.0/resolve/b74132732fd9a9d29b237bec193ded64c9745e91/network.onnx',
+    bytes:724844664,sha256:'db47c2701ca849de443c9e9f25657210f829a74fc458ee6fed603a8a501253a8',
+    revision:'audio2face-3d-v3-b74132732fd9a9d29b237bec193ded64c9745e91',path:'audio2face_3d_v3.onnx'}
 }
 for(const item of Object.values(voices))Object.freeze(item)
 Object.freeze(voices)

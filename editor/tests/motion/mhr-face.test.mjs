@@ -18,10 +18,10 @@ test('MHR lists 72 unique face expressions and every route resolves',()=>{
 })
 
 test('every shape the lip sync bake writes reaches MHR once, except known duplicates and the tongue',()=>{
-  // Shapes written by scripts/speech/lam.py, read from its table.
+  // Shapes written by scripts/speech/a2f.py, read from its table.
   // Normalise line endings: on a CRLF checkout the dict's closing brace is '}\r\n',
   // so a bare '}\n' slice below would overrun past the table.
-  const source=readFileSync(new URL('../../scripts/speech/lam.py',import.meta.url),'utf8').replace(/\r\n/g,'\n')
+  const source=readFileSync(new URL('../../scripts/speech/a2f.py',import.meta.url),'utf8').replace(/\r\n/g,'\n')
   const table=source.slice(source.indexOf('UNIFIED = {'),source.indexOf('}\n',source.indexOf('UNIFIED = {')))
   const written=new Set([...table.matchAll(/"([A-Z][A-Za-z]+)"/g)].map(m=>m[1]))
   const skipped=new Set(['BrowPinchLeft','BrowPinchRight','MouthCornerSlantLeft','MouthCornerSlantRight','MouthLowerLeft','MouthLowerRight','TongueOut'])

@@ -8,8 +8,9 @@ import {managed,modelRoute} from '../../services/package-catalog.mjs'
 import {packageSize,terms,transferPackage} from './package-install.js'
 import {attr,button,div,h,icon,info,pressed,readFile,span,titleRow,tool} from './ui.js'
 import {isolateVocals,separationControls} from './vocal-separation.js'
+import {performancePicker} from './performance-picker.js'
 import {getAsset,saveAsset} from './storage.js'
-import {lipsyncSlot,maxVoiceBytes,maxVoiceSeconds,readVoiceFacs,voiceRate,waveform} from '../motion/voice.js'
+import {lipsyncSlot,maxVoiceBytes,maxVoiceSeconds,readBakedFacs,readVoiceFacs,voiceRate,waveform} from '../motion/voice.js'
 import {toMhrExpressions} from '../motion/mhr-face.js'
 import './voice.css'
 
@@ -33,7 +34,7 @@ async function decode(file){
 
 export function lipsyncPlayback(ctx){
   let key,installed=null,take=null,audio=null,raf=0,time=0,refresh=()=>{}
-  const separation=separationControls()
+  const separation=separationControls(),performance=performancePicker()
   const current=()=>ctx.s.attachments[key]
   const takes=()=>Object.entries(ctx.s.attachments).filter(([slot])=>lipsyncSlot(slot)).reverse()
 
@@ -56,14 +57,14 @@ export function lipsyncPlayback(ctx){
     if(separation.isolate)mono=await isolateVocals(ctx,bytes)
     ctx.dom.busy.textContent='Baking lip sync on this computer…'
     const response=await localFetch('lipsync','/api/voice/lipsync',{
-      method:'POST',headers:{'Content-Type':'application/octet-stream'},body:mono
+      method:'POST',headers:{'Content-Type':'application/octet-stream','X-Atelier':performance.value},body:mono
     },{interactive:false})
     if(!response.ok||response.headers.get('Content-Type')!=='application/octet-stream'){
       const reason=response.headers.get('Content-Type')==='text/plain'&&await response.text()
       throw Error(reason||'Check that Companion is running and try again.')
     }
     const record=new Uint8Array(await response.arrayBuffer())
-    const {length}=readVoiceFacs(record)
+    const {length}=readBakedFacs(record)
     if(length!==mono.length/voiceRate)throw Error('The baked animation does not match the recording.')
     const data=new Uint8Array(record.length+bytes.byteLength)
     data.set(record);data.set(new Uint8Array(bytes),record.length)
@@ -114,7 +115,7 @@ export function lipsyncPlayback(ctx){
     const item=managed.lipsync
     const intro=div('pad stack voice-import',titleRow('Lip sync'))
     const download=button('Download lip sync',()=>install().catch(e=>ctx.error(e)),'Download','primary fill')
-    const licence=info(h('span','',['LAM-A2E model and voice runtime · ',packageSize(item.bytes),' · ',terms(item),'. Runs on this computer.']))
+    const licence=info(h('span','',['Audio2Face-3D model and voice runtime · ',packageSize(item.bytes),' · ',terms(item),'. Runs on this computer.']))
     const upload=button('Upload and bake voice',async()=>{
       const file=await readFile(accept)
       if(!file)return
@@ -126,8 +127,8 @@ export function lipsyncPlayback(ctx){
       ctx.focus('head')
       ctx.notify('Baked lip sync. Save the project to keep this recording.')
     },'Upload','primary fill')
-    const vocals=separation.elements()
-    intro.append(download,licence,upload,info('Bakes the face from speech locally, up to 10 minutes and 64 MiB. The tongue is not animated yet.'),
+    const vocals=separation.elements(),styles=performance.element()
+    intro.append(download,licence,styles,upload,info('Bakes the face from speech locally, up to 10 minutes and 64 MiB. The tongue is not animated yet.'),
       ...vocals.nodes)
     area.append(intro)
 
@@ -161,6 +162,7 @@ export function lipsyncPlayback(ctx){
       const ready=installed===true,entry=current()
       download.hidden=licence.hidden=installed!==false
       upload.disabled=!ready
+      styles.hidden=!ready
       vocals.show(ready)
       transport.hidden=!entry
       if(!entry)return

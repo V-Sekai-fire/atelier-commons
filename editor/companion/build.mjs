@@ -39,7 +39,7 @@ const sources=[
   'scripts/hair-studio/turnaround.mjs','services/safe-hair.mjs','scripts/hair-studio/safe-hair.py',
   'services/safe-hair-setup.mjs','services/safe-hair-assets.mjs','services/safe-hair-python.mjs',
   'scripts/hair-studio/build-safe-template.py','public/licenses/SAFE-Hair.txt',
-  'scripts/speech/lam.py','services/lipsync.mjs',
+  'scripts/speech/a2f.py','services/lipsync.mjs','services/performances.mjs',
   'scripts/audio/roformer.py','services/separation.mjs',
   'scripts/image/qwen_edit.py','services/local-image.mjs','services/local-image-assets.mjs',
   ...['solve.py','body.py','body.cpp','fold.py','knit_motion.py','pullover.py','apple_optimizer.py','garment.py','garment_portable.py','setup.sh']
@@ -48,7 +48,7 @@ const sources=[
   'mcp/SKILL.md','AUTHORS','LICENSE','LICENSES.md','public/body/NOTICE.txt','public/body/LICENSE.txt',
   'public/hair-solver/NOTICE.txt','public/hair-solver/LICENSE',
   ...['index.html','Anime-Atelier.txt','Unreal-Engine.txt','OpenRigLogic.txt','NixieFX.txt','BodyParts3D.txt',
-    'MediaPipe.txt','Open-Character.txt','LAM-A2E.txt','Mel-Band-RoFormer.txt','Qwen-Image-Edit.txt','Native-Web.txt','SeparableSSS.txt','Dependencies.txt'].map(file=>'public/licenses/'+file)
+    'MediaPipe.txt','Open-Character.txt','Audio2Face-3D-Notice.txt','NVIDIA-Open-Model-License.txt','Mel-Band-RoFormer.txt','Qwen-Image-Edit.txt','Native-Web.txt','SeparableSSS.txt','Dependencies.txt'].map(file=>'public/licenses/'+file)
 ]
 
 // Use the actual bundle graph, including transitive packages the browser

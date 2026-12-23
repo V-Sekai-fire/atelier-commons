@@ -18,3 +18,9 @@
 .voice-take .motion-item[aria-pressed=true]{color:var(--strong);background:var(--soft);border-color:var(--accent)}
 .voice-take .motion-item .motion-seconds{margin-left:auto}
 .voice-take .ic{width:14px;flex-shrink:0}
+.performance-picker{display:grid;gap:6px}
+.performance-picker h4{margin:0;font-size:12px;font-weight:500}
+.performance-swatches{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.performance-swatch{display:grid;justify-items:center;gap:3px;padding:6px 2px 5px;border:1px solid var(--line);border-radius:6px;background:var(--fill);font-size:10.5px;min-width:0}
+.performance-swatch svg{width:100%;max-width:38px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.performance-swatch[aria-pressed=true]{color:var(--strong);background:var(--soft);border-color:var(--accent)}

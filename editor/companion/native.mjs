@@ -90,11 +90,11 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
         PATH:condaLibraryPath(program,base.PATH)}}}
   }
 
-  // Voice runs the LAM-A2E model on an NVIDIA GPU when its CUDA runtime is installed, otherwise on the CPU.
-  async function lipsyncCommand(mode='--pcm'){
+  // Voice runs the Audio2Face-3D model on an NVIDIA GPU when its CUDA runtime is installed, otherwise on the CPU.
+  async function lipsyncCommand(mode='--pcm',performance){
     const program=lipsyncPython(env,platform),model=await lipsyncModelPath(home,env)
     if(!model||!existsSync(program))throw Error('Lip sync is not installed.')
-    return {program,args:lipsyncArgs(mode,model),options:{windowsHide:true,env:{...base,PATH:condaLibraryPath(program,base.PATH)}}}
+    return {program,args:lipsyncArgs(mode,model,performance),options:{windowsHide:true,env:{...base,PATH:condaLibraryPath(program,base.PATH)}}}
   }
 
   // Vocal separation runs Mel-Band RoFormer on the GPU (CUDA) only.
@@ -130,12 +130,12 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
       return checkBake('auto',35000,['cuda','cpu'])
     },'No working pattern solver was found on this machine.'),
     lipsync:cachedProbe(async()=>{
-      // Loads the verified LAM-A2E model and bakes 200 ms of silence into FAC1.
-      const result=await probe(await lipsyncCommand('--probe'),60000)
+      // Loads the verified voice model and bakes 200 ms of silence into FAC2.
+      const result=await probe(await lipsyncCommand('--probe'),120000)
       const backend=JSON.parse(result.toString().trim().split('\n').at(-1)).backend
       if(!['cuda','cpu'].includes(backend))throw Error('Unexpected voice backend')
       return backend
-    },'The local voice (LAM-A2E) model or Python environment is missing or failed its self-test.'),
+    },'The local voice (Audio2Face-3D) model or Python environment is missing or failed its self-test.'),
     separation:cachedProbe(async()=>{
       // Runs one silent segment through the verified model and reports its ONNX Runtime provider.
       const result=await probe(await separateCommand('--probe'),60000)

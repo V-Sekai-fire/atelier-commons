@@ -9,7 +9,11 @@ either already in-tree or named below. Audit basis: the `anime-atelier-licensing
 
 ## Units (each: a build + `test:public`-gated commit)
 
-### 1. Speech → LAM-A2E  (DONE — solver swapped, both panels kept)
+### 1. Speech → local model  (DONE — solver swapped, both panels kept)
+Since 2026-12-22 both panels bake with **NVIDIA Audio2Face-3D v3.0** (NVIDIA Open Model License: commercial
+use and redistribution allowed with its notice, but not an open-source licence) because LAM-A2E leaves the
+brows and eyes still. The history of the LAM-A2E swap follows; saved LAM takes still play.
+
 LAM-A2E now powers **both** voice surfaces. The Epic UE5.9 Speech2Face *solver* (operator-local
 models) is removed, but `src/app/voice-panel.js` is **kept**: instead of removing it (the original
 plan), it bakes with LAM and converts the Unified-Expression output back onto the MetaHuman rig, so
@@ -62,7 +66,7 @@ Drop non-FOSS content references (stocking / After-Hours textiles, the Sunburst 
 REUSE / `public/licenses` so a licence check is clean.
 
 ## Replacement licences (verified via GitHub API)
-- LAM-A2E — `aigc3d/LAM_Audio2Expression` — Apache-2.0 (already integrated as `scripts/speech/lam.py`).
+- LAM-A2E — `aigc3d/LAM_Audio2Expression` — Apache-2.0 (used until 2026-12-22, replaced by NVIDIA Audio2Face-3D).
 - Perm — `c-he/perm` — MIT (code only; no released weights — see unit 3).
 - Momentum Human Rig / Open-Character — Apache-2.0 / MIT (already in `public/body/`).
 

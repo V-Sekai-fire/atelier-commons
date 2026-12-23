@@ -28,7 +28,7 @@ async function fixture(t) {
     'scripts/cloth-bake/garment.py': 'garment',
     'services/python/pixi.toml': '[workspace]',
     'services/python/pixi.lock': 'version: 6',
-    'scripts/speech/lam.py': 'lipsync',
+    'scripts/speech/a2f.py': 'lipsync',
     'node_modules/example/index.js': 'example',
   }
   for (const [name, contents] of Object.entries(entries)) {

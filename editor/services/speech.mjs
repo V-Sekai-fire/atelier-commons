@@ -2,16 +2,22 @@
 // SPDX-License-Identifier: MIT
 import {spawn} from 'node:child_process'
 import {lipsyncCommand,separateCommand} from '../companion/native.mjs'
+import {defaultPerformance,isPerformance} from './performances.mjs'
 const local=/^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i
 
 // Each bake streams float32 PCM in and bytes out. `frame` is bytes per audio
 // frame (mono 16 kHz = 4; stereo = 8) and `limit` caps the upload at ~10 minutes.
 const bakes=[
   {route:'/api/voice/lipsync',name:'Voice',frame:4,limit:16000*4*600,
-    command:()=>lipsyncCommand().catch(()=>{throw Error('The voice model is not installed. Download it in Settings → Integrations → Packages.')})},
+    // The editor names the performance in X-Atelier.
+    option:req=>req.headers['x-atelier']??defaultPerformance,valid:isPerformance,
+    command:performance=>lipsyncCommand('--pcm',performance).catch(()=>{throw Error('The voice model is not installed. Download it in Settings → Integrations → Packages.')})},
   {route:'/api/voice/separate',name:'Vocal separation',frame:8,limit:44100*8*600,
     command:()=>separateCommand().catch(()=>{throw Error('Vocal separation is not installed. The Companion setup installs it on a computer with an NVIDIA GPU.')})}
 ]
+
+// Ten minutes of audio on a computer without an NVIDIA GPU.
+const bakeTimeout=1200000
 
 function install(server){
   let running
@@ -27,8 +33,10 @@ function install(server){
     if(!local.test(host)||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||
       origin&&origin!=='http://'+host&&origin!=='https://'+host)return error(403,'Local requests only.')
     if(req.method!=='POST'||req.headers['content-type']!=='application/octet-stream')return error(400,'Expected PCM audio.')
+    const option=bake.option?.(req)
+    if(bake.option&&!bake.valid(option))return error(400,'Unknown performance.')
     let command
-    try{command=await bake.command()}catch(e){return error(503,e.message)}
+    try{command=await bake.command(option)}catch(e){return error(503,e.message)}
     const chunks=[]
     let size=0
     try{
@@ -40,7 +48,7 @@ function install(server){
     if(size<bake.frame*320||size%bake.frame)return error(400,'Choose a longer recording.')
     if(running)return error(409,'Another voice is baking. Try again when it finishes.')
     const {program,args,options}=command
-    const child=running=spawn(program,args,{...options,timeout:300000})
+    const child=running=spawn(program,args,{...options,timeout:bakeTimeout})
     res.once('close',()=>{if(!res.writableEnded)child.kill()})
     const output=[]
     child.stdout.on('data',buf=>output.push(buf))

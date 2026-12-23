@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {checkVoice,jawGain,lipsyncSlot,readVoice,readVoiceFacs,translateJaw,voiceSlot,waveform} from '../../src/motion/voice.js'
+import {checkVoice,jawGain,lipsyncSlot,readVoice,readVoiceFacs,translateJaw,voiceSlot,waveform,isVoiceFacs,readBakedFacs} from '../../src/motion/voice.js'
 import {unifiedExpressions} from '../../src/motion/unified-expressions.js'
 
 function pack(names=['jawOpen','blink'],magic='UHV1'){
@@ -117,4 +117,17 @@ test('lip sync takes use their own slot family and the same checks',()=>{
   checkVoice('voice_'+item.id,item)
   assert.throws(()=>checkVoice('lipsync_'+'d'.repeat(64),item))
   assert.throws(()=>checkVoice('lipsync_'+item.id,{...item,duration:601}))
+})
+test('a new take plays its jaw as baked, a saved LAM take keeps the jaw taken from its lips',()=>{
+  const jaw=unifiedExpressions.indexOf('JawOpen'),names=['MouthLowerDownLeft','EyeClosedLeft']
+  // The lower lip is up at .049 s and the jaw channel is absent.
+  const played=magic=>readVoiceFacs(pack(names,magic)).sampler()(.049).raw[jaw]
+  assert.equal(played('FAC2'),0)
+  assert.ok(played('FAC1')>.9)
+  for(const magic of ['FAC1','FAC2'])assert.equal(isVoiceFacs(pack(names,magic)),true)
+  assert.equal(isVoiceFacs(pack(['jawOpen','blink'])),false)
+})
+test('a bake from an older Companion asks for an update',()=>{
+  assert.throws(()=>readBakedFacs(pack(['JawOpen','EyeClosedLeft'],'FAC1')),/Update Anime Atelier Companion/)
+  assert.equal(readBakedFacs(pack(['JawOpen','EyeClosedLeft'],'FAC2')).frames,2)
 })

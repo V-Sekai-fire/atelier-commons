@@ -25,8 +25,8 @@ export function waveform(samples){
   if(!Number.isFinite(top)||top===0)throw Error('The recording is silent. Choose a file with speech.')
   return peaks.map(v=>Math.round(100*Math.sqrt(v/top)))
 }
-// UHV1 carries MetaHuman rig controls. FAC1 carries Unified Expressions face
-// shapes. Both: magic, samples, header size and width, a JSON list of the
+// UHV1 carries MetaHuman rig controls. FAC2 carries Unified Expressions face
+// shapes, and so does FAC1 from the earlier LAM-A2E bake. All: magic, samples, header size and width, a JSON list of the
 // active channels, 50 fps u16 frames and, in a stored clip, the audio.
 function decode(bytes,magic,names,meta,size){
   const check=ok=>{if(!ok)throw Error('The voice bake is incomplete or incompatible. Import the recording again.')}
@@ -85,11 +85,16 @@ export function jawGain(sample,frames){
   for(let i=0;i<frames;i++)peak=Math.max(peak,jawDrive(sample(i/voiceFps).raw))
   return peak>1?1/peak:1
 }
-// Shape weights come back indexed like unifiedExpressions, with the jaw translated
-// from the lip channels at sample time (see translateJaw) so both the MetaHuman
-// and MHR retargets, and already-baked clips, get an opening jaw.
+const lamTake=0x46414331,facsTake=0x46414332
+const magicOf=bytes=>bytes.length>=4?new DataView(bytes.buffer,bytes.byteOffset,4).getUint32(0):0
+export const isVoiceFacs=bytes=>[lamTake,facsTake].includes(magicOf(bytes))
+// Shape weights come back indexed like unifiedExpressions. A FAC2 jaw opens the
+// jaw as baked. A saved FAC1 take keeps its jaw translated from the lip channels
+// at sample time (see translateJaw).
 export function readVoiceFacs(bytes,meta=null){
-  const clip=decode(bytes,0x46414331,unifiedExpressions,meta,unifiedExpressions.length)
+  const lam=magicOf(bytes)===lamTake
+  const clip=decode(bytes,lam?lamTake:facsTake,unifiedExpressions,meta,unifiedExpressions.length)
+  if(!lam)return clip
   const make=clip.sampler
   let gain
   clip.sampler=()=>{
@@ -98,4 +103,10 @@ export function readVoiceFacs(bytes,meta=null){
     return t=>{const frame=sample(t);translateJaw(frame.raw,gain);return frame}
   }
   return clip
+}
+// A record straight from the bake. An older Companion still answers with the
+// earlier model, which knows no performances.
+export function readBakedFacs(bytes){
+  if(magicOf(bytes)===lamTake)throw Error('Update Anime Atelier Companion, then bake this recording again.')
+  return readVoiceFacs(bytes)
 }
