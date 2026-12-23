@@ -46,6 +46,12 @@ int fz_quic_prepare(fz_quic *p_quic, uint64_t p_now_us, uint8_t *r_out, size_t p
 // mutual TLS on, the server-to-server / sim posture.
 void fz_quic_set_require_client_cert(fz_quic *p_quic, int p_require);
 
+// The path of the WebTransport session, FZ_WT_PATH unless set: the one a server engine accepts a CONNECT on and
+// refuses every other, and the one a client engine asks for. Call after fz_quic_new and before the handshake
+// (before fz_quic_connect on a client). Any length. Returns -1, changing nothing, for a path that does not
+// start with '/'.
+int fz_quic_set_path(fz_quic *p_quic, const char *p_path);
+
 // Once the connection closes, a server engine drops it (picoquic deletes it) and reports FZ_QUIC_CLOSED
 // and FZ_WT_CLOSED from then on; it refuses datagrams and takes no new connection, so free it.
 int fz_quic_state(const fz_quic *p_quic);
