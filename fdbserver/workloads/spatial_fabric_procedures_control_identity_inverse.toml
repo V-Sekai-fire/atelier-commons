@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: identity_inverse, a guest built with the defect. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_identity_inverse'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'identity_inverse'
+    guestElf = 'map_guest_identity_inverse.elf'
