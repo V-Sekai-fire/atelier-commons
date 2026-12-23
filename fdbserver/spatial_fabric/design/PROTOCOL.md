@@ -280,8 +280,9 @@ JSON, everywhere:
 - The stock database writes an object's text with spaces and its own number form (`1.5e+2`), and the stock
   service passes that through. A client that parses the text sees the same values. One that compares the
   bytes doesn't.
-- A number's digits are the ones the Godot engine prints (`grisu2`). They always read back as the same
-  number. In rare cases there is one digit more than JavaScript would print.
+- A number's digits are the fewest that read back as the same number, as JavaScript requires. The Godot
+  engine's library (`grisu2`) prints them first. For about one number in 270 its text is longer than the
+  fewest (`751427.2072300001` for 751427.20723), so a shorter text is tried until none reads back.
 
 Strings:
 
