@@ -15,12 +15,13 @@ const features={
   cloth:['Cloth baking','Companion fits cloth to your character using a local solver.'],
   garment:['Garment baking','Companion tests your GPU and CPU to find a working garment solver on this computer.'],
   lipsync:['Voice','Companion animates your character from recorded speech on this computer with the local voice model.'],
+  scene:['Godot scene export','Companion builds the Godot scene and encodes its textures on the GPU of this computer.'],
   hair:['Hair generation','SAFE-Hair processes portraits on this computer. The local image model generates portraits on this computer too.'],
   lips:['Lip texture generation','Companion draws lip relief from the chart with the local image model on this computer.'],
   mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.']
 }
 const routes={
-  cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],lipsync:['/api/voice/lipsync','/api/voice/separate'],
+  cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],lipsync:['/api/voice/lipsync','/api/voice/separate'],scene:['/api/godot/scene'],
   lips:['/api/forma-lips/status','/api/forma-lips/height'],
   hair:['/api/forma-hair/status','/api/forma-hair/concept',
     '/api/forma-hair/safe-start','/api/forma-hair/safe-poll','/api/forma-hair/safe-setup']

@@ -202,6 +202,7 @@ export function bindDialogs(ctx){
     main.append(div('line atlas',span('','Texture size per tile'),size),assetTerms(ctx))
     save('Editable project','Anime Atelier file with local assets','FileBox',()=>ctx.downloadProject())
     save('Rigged model','GLB with current pose and visible wardrobe','PersonStanding',send('glb'))
+    save('Godot scene','Godot 4.8 .scn with rig and visible wardrobe','Clapperboard',send('scene'))
     if(ctx.s.engine==='epic'){
       save('Game-ready GLB','Neutral A-pose · 52 Mixamo bones · 51 facial shapes','Waypoints',send('game'))
       if(isRigged(ctx.s))save('Animation rig','Neutral GLB with the clips selected in Pose → Rigging','Bone',send('animation'))

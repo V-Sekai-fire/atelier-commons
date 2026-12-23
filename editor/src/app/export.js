@@ -28,9 +28,10 @@ export function measurements(ctx){
   return rows.map(r=>r.map(quote).join(',')).join('\r\n')+'\r\n'
 }
 export async function exportAsset(ctx,kind,save=download){
-  if(!isCharacterFile(kind)&&!['glb','obj','assembly','animation','game','csv','maps','faceMaps'].includes(kind))
+  if(!isCharacterFile(kind)&&!['glb','scene','obj','assembly','animation','game','csv','maps','faceMaps'].includes(kind))
     throw Error('Unsupported export format.')
   if(ctx.s.engine==='epic'&&kind!=='csv'&&!await confirmExport(kind))return false
+  if(kind==='scene'&&!await (await import('../godot/export.js')).sceneReady())return false
   const studio=ctx.stage?.figure?.studio
   if(!await confirmHairExport(exportGroom(ctx.s.look,studio,kind),studio?.asset,studio?.assetId))return false
   const run=()=>ctx.eyes ? ctx.eyes.still(()=>exportStill(ctx,kind,save)) : exportStill(ctx,kind,save)
@@ -41,6 +42,25 @@ export async function exportAsset(ctx,kind,save=download){
   }finally{
     if(inspecting){ctx.suspendDental=false;ctx.draw();ctx.repaint()}
   }
+}
+// The terms of the hair and character travel inside the scene file.
+async function saveScene(ctx,bytes,name,groom,{voice,download}){
+  const {godotScene}=await import('../godot/export.js'),studio=ctx.stage.figure.studio,terms={}
+  includeHairNotice(terms,groom,studio?.asset,studio?.assetId)
+  const notice=terms['TERMS.txt']?new TextDecoder().decode(terms['TERMS.txt']):''
+  const scene=await godotScene(ctx,bytes,{voice,notice})
+  return download(scene,name+'.scn','application/octet-stream',{covered:ctx.s.engine==='epic'})
+}
+// A recording with the character that performs it, in one Godot scene.
+export async function exportVoiceScene(ctx,clip,name,save=download){
+  const studio=ctx.stage.figure.studio,groom=exportGroom(ctx.s.look,studio,ctx.s.engine==='epic'?'voice':'scene')
+  if(ctx.s.engine==='epic'&&!await confirmExport('scene'))return false
+  if(!await (await import('../godot/export.js')).sceneReady())return false
+  if(!await confirmHairExport(groom,studio?.asset,studio?.assetId))return false
+  return ctx.task('Exporting Godot scene…',()=>ctx.eyes.still(async()=>{
+    const write=ctx.s.engine==='epic'?(await import('../rig/local.js')).exportVoice:(await import('../rig/face-shapes.js')).exportFaceVoice
+    return saveScene(ctx,await write(ctx,name,clip),name,groom,{voice:clip,download:save})
+  }))
 }
 async function exportStill(ctx,kind,download){
   const {s}=ctx
@@ -115,6 +135,7 @@ async function exportStill(ctx,kind,download){
   }
   const bytes=await glb(ctx.stage,name,ctx.resolution,null,posedOptions)
   if(clothing)ctx.notify(wardrobeNote(posed)+' Posed bind. Live cloth and skin response stay in Anime Atelier.')
+  if(kind==='scene')return saveScene(ctx,bytes,name,s.look.groom,{download})
   return download(bytes,name+'.glb','model/gltf-binary',{covered:s.engine==='epic'})
   })
 }

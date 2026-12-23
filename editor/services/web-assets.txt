@@ -20,6 +20,7 @@ atelier.png
 licenses/BodyParts3D.txt
 licenses/Dependencies.txt
 licenses/Anime-Atelier.txt
+licenses/Godot-Scene.txt
 licenses/Mel-Band-RoFormer.txt
 licenses/Qwen-Image-Edit.txt
 licenses/Audio2Face-3D-Notice.txt

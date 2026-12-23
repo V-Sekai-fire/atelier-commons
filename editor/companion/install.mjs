@@ -161,6 +161,23 @@ async function setupLocalImage(release){
   }
 }
 
+// Install the Godot scene exporter. It needs a GPU with Vulkan, so a computer
+// without one skips it: there is no CPU path. Non-fatal.
+async function setupScene(release){
+  try{
+    const {installSceneRuntime,scenePlatforms}=await import(pathToFileURL(join(release,'services','scene.mjs')))
+    if(!scenePlatforms.includes(process.platform+'-'+process.arch)){
+      console.log('Godot scene export runs on Windows and Linux. Skipped on this computer.')
+      return
+    }
+    console.log('Installing the Godot scene exporter (pixi)…')
+    const gpu=await installSceneRuntime({progress:({message})=>message&&console.log(message)})
+    console.log('Godot scene export ready on '+gpu+'.')
+  }catch(error){
+    console.error('Godot scene export setup did not finish: '+error.message+' Setup tries again when Companion is next updated.')
+  }
+}
+
 // First-run setup after the server is already listening, so nothing here can
 // block or fail the launch. Tools are essential, so a failure leaves the marker
 // unset and the next launch retries them; the solver and voice are optional and
@@ -176,6 +193,7 @@ async function prepareAll(release,marker,summary){
   await setupSolvers(release)
   await setupVoice(release)
   await setupSeparation(release)
+  await setupScene(release)
   await setupLocalImage(release)
   await mkdir(marker,{recursive:true}).catch(()=>{})
   console.log('First-run setup complete.')

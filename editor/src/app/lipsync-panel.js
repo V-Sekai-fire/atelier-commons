@@ -6,7 +6,7 @@ import {ensureCompanion,localFetch} from '../platform/companion.js'
 import {packageStatus} from '../platform/packages.js'
 import {managed,modelRoute} from '../../services/package-catalog.mjs'
 import {packageSize,terms,transferPackage} from './package-install.js'
-import {attr,button,div,h,icon,info,pressed,readFile,span,titleRow,tool} from './ui.js'
+import {attr,button,div,h,icon,info,pressed,readFile,slug,span,titleRow,tool} from './ui.js'
 import {isolateVocals,separationControls} from './vocal-separation.js'
 import {performancePicker} from './performance-picker.js'
 import {originalFile,performerName,sourceOf,versionOf} from './voice-takes.js'
@@ -125,6 +125,13 @@ export function lipsyncPlayback(ctx){
     refresh()
   }
 
+  async function exportScene(){
+    const item=current()
+    stop()
+    const {exportVoiceScene}=await import('./export.js')
+    await exportVoiceScene(ctx,readVoiceFacs(new Uint8Array(await getAsset(item.id)),item),slug(basename(item.name)))
+  }
+
   function panel(){
     const area=div('param-body motion-panel')
     if(installed===null)checkInstalled()
@@ -158,7 +165,9 @@ export function lipsyncPlayback(ctx){
       refresh()
     }
     const transport=div('motion-transport voice-player',timeLabel,range,div('motion-buttons',playButton,stopButton))
-    area.append(div('pad stack motion-main',transport))
+    const save=div('pad stack',button('Export Godot scene',()=>exportScene().catch(e=>ctx.error(e)),'Clapperboard','secondary fill'),
+      info('One Godot 4.8 file with the character, performance and recording.'))
+    area.append(div('pad stack motion-main',transport),save)
 
     const list=div('stack')
     for(const [slot,entry] of takes()){
@@ -181,7 +190,7 @@ export function lipsyncPlayback(ctx){
       upload.disabled=!ready
       styles.hidden=!ready
       vocals.show(ready)
-      transport.hidden=!entry
+      transport.hidden=save.hidden=!entry
       if(!entry)return
       const playing=!!audio&&!audio.paused
       playButton.replaceChildren(icon(playing?'Pause':'Play'))
