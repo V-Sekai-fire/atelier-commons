@@ -1,0 +1,22 @@
+<script>
+// One button changes between paper and ink and the observatory, and the browser remembers the choice.
+(function () {
+  var button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn scheme-switch';
+  var dark = function () {
+    var set = document.documentElement.getAttribute('data-theme');
+    if (set) return set === 'observatory' || set === 'dark';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  };
+  var label = function () { button.textContent = dark() ? 'Paper and ink' : 'Observatory'; };
+  button.addEventListener('click', function () {
+    var next = dark() ? 'light' : 'observatory';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('theme', next); } catch (error) {}
+    label();
+  });
+  label();
+  document.body.appendChild(button);
+})();
+</script>

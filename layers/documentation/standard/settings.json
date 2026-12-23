@@ -1,0 +1,11 @@
+{
+  "_comment": "The settings the Typst template and the Lua share. Lengths that the design system has a token for are not here: both sides read the tokens.",
+  "paper": "a4",
+  "paper-width-pt": 595.28,
+  "paper-height-pt": 841.89,
+  "css-pixel-pt": 0.75,
+  "mono-advance-em": 0.6,
+  "continuation-mark": "\u00bb",
+  "continuation-indent": 4,
+  "unbreakable-code-lines": 30
+}
