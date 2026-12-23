@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: exchanged_cells, a guest built with the defect. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_exchanged_cells'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'exchanged_cells'
+    guestElf = 'map_guest_exchanged_cells.elf'
