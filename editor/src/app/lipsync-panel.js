@@ -9,6 +9,7 @@ import {packageSize,terms,transferPackage} from './package-install.js'
 import {attr,button,div,h,icon,info,pressed,readFile,span,titleRow,tool} from './ui.js'
 import {isolateVocals,separationControls} from './vocal-separation.js'
 import {performancePicker} from './performance-picker.js'
+import {originalFile,performerName,sourceOf,versionOf} from './voice-takes.js'
 import {getAsset,saveAsset} from './storage.js'
 import {lipsyncSlot,maxVoiceBytes,maxVoiceSeconds,readBakedFacs,readVoiceFacs,voiceRate,waveform} from '../motion/voice.js'
 import {toMhrExpressions} from '../motion/mhr-face.js'
@@ -50,14 +51,15 @@ export function lipsyncPlayback(ctx){
     }))
     await checkInstalled()
   }
-  async function bake(file){
+  async function bake(file,source){
     if(!await ensureCompanion('lipsync'))return
+    const performer=performance.value
     let {bytes,mono}=await decode(file)
     // The face is baked from the vocals alone; playback keeps the upload.
     if(separation.isolate)mono=await isolateVocals(ctx,bytes)
     ctx.dom.busy.textContent='Baking lip sync on this computer…'
     const response=await localFetch('lipsync','/api/voice/lipsync',{
-      method:'POST',headers:{'Content-Type':'application/octet-stream','X-Atelier':performance.value},body:mono
+      method:'POST',headers:{'Content-Type':'application/octet-stream','X-Atelier':performer},body:mono
     },{interactive:false})
     if(!response.ok||response.headers.get('Content-Type')!=='application/octet-stream'){
       const reason=response.headers.get('Content-Type')==='text/plain'&&await response.text()
@@ -69,7 +71,22 @@ export function lipsyncPlayback(ctx){
     const data=new Uint8Array(record.length+bytes.byteLength)
     data.set(record);data.set(new Uint8Array(bytes),record.length)
     const mime=/^audio\/[a-z0-9.+_-]{1,64}$/i.test(file.type)?file.type:'audio/wav'
-    return saveAsset(data,file.name.trim()||'Voice',{duration:length,peaks:waveform(mono),mime})
+    return saveAsset(data,file.name.trim()||'Voice',{duration:length,peaks:waveform(mono),mime,performance:performer,...source&&{source}})
+  }
+  function keep(entry){
+    key='lipsync_'+entry.id
+    ctx.edit(s=>{s.attachments[key]=entry},'commit',{scene:false,panel:true})
+  }
+  // Hand the selected recording to another performer, at the same moment.
+  async function perform(id){
+    const item=current(),at=time,made=versionOf(takes(),item,id)
+    stop()
+    if(made){key=made;time=at;return ctx.panel(true)}
+    const entry=await ctx.task('Baking with '+performerName(id)+'…',async()=>
+      bake(originalFile(readVoiceFacs(new Uint8Array(await getAsset(item.id)),item),item),sourceOf(item)))
+    time=at
+    if(entry)keep(entry)
+    else ctx.panel(true)
   }
 
   function show(t){
@@ -122,12 +139,11 @@ export function lipsyncPlayback(ctx){
       stop()
       const entry=await ctx.task('Reading recording…',()=>bake(file))
       if(!entry)return
-      key='lipsync_'+entry.id
-      ctx.edit(s=>{s.attachments[key]=entry},'commit',{scene:false,panel:true})
+      keep(entry)
       ctx.focus('head')
       ctx.notify('Baked lip sync. Save the project to keep this recording.')
     },'Upload','primary fill')
-    const vocals=separation.elements(),styles=performance.element()
+    const vocals=separation.elements(),styles=performance.element(current(),perform)
     intro.append(download,licence,styles,upload,info('Bakes the face from speech locally, up to 10 minutes and 64 MiB. The tongue is not animated yet.'),
       ...vocals.nodes)
     area.append(intro)
@@ -147,6 +163,7 @@ export function lipsyncPlayback(ctx){
     const list=div('stack')
     for(const [slot,entry] of takes()){
       const pick=button(basename(entry.name),()=>{stop();key=slot;ctx.panel(true)},'Play','motion-item',entry.name)
+      if(entry.performance)pick.append(span('voice-performer',performerName(entry.performance)))
       pick.append(span('motion-seconds',clock(entry.duration)))
       pressed(pick,slot===key)
       const remove=tool('Trash2','Remove '+entry.name,()=>{
