@@ -79,7 +79,7 @@ nothing for a while. Both use the stock read, `…:update`, and add nothing to a
 
 ## Actions
 
-The stock service fixes the actions: 56, with `login` and `logout` beside them. The map serves these 20. They
+The stock service fixes the actions: 56, with `login` and `logout` beside them. The map serves these 42. They
 follow the `version-003` branch of the stock database and service as `design/stock/` reads it, and the Lean
 model (`lean/MapProcedures.lean`) is the reference for every answer.
 
@@ -90,6 +90,8 @@ model (`lean/MapProcedures.lean`) is the reference for every answer.
 | `subscribe`                 | `wClass_Object`, `twObjectIx`                                     | A `recover` event, then no record sets         |
 | `unsubscribe`               | `wClass_Object`, `twObjectIx`                                     | No record sets                                 |
 | `RMRoot:update`             | `twRMRootIx`                                                      | Four record sets: the root, then its celestial, terrestrial, and physical children |
+| `RMRoot:rmcobject_open`     | `twRMRootIx`, then the 30 values of a new celestial object        | `[[{"twRMCObjectIx":N}]]`                      |
+| `RMRoot:rmcobject_close`    | `twRMRootIx`, `twRMCObjectIx_Close`, `bDeleteAll`                 | No record sets                                 |
 | `RMRoot:name`               | `twRMRootIx`, `Name_wsRMRootId`                                   | No record sets                                 |
 | `RMRoot:owner`              | `twRMRootIx`, `Owner_twRPersonaIx`                                | No record sets, and no event                   |
 | `RMRoot:rmpobject_open`     | `twRMRootIx`, then the 22 values of a new object                  | `[[{"twRMPObjectIx":N}]]`                      |
@@ -105,21 +107,63 @@ model (`lean/MapProcedures.lean`) is the reference for every answer.
 | `RMPObject:rmpobject_open`  | `twRMPObjectIx`, then the 22 values of a new object               | `[[{"twRMPObjectIx":N}]]`                      |
 | `RMPObject:rmpobject_close` | `twRMPObjectIx`, `twRMPObjectIx_Close`, `bDeleteAll`              | No record sets                                 |
 | `RMPObject:parent`          | `twRMPObjectIx`, `wClass`, `twObjectIx`                           | No record sets                                 |
+| `RMCObject:update`          | `twRMCObjectIx`                                                   | Two record sets: the object, then its children |
+| `RMCObject:search`          | `twRMCObjectIx`, `dX`, `dY`, `dZ`, `sText`                        | Two record sets: the objects found, then the objects above them |
+| `RMCObject:info`            | Anything                                                          | Never: the answer is `{"nResult":-2}`          |
+| `RMCObject:name`            | `twRMCObjectIx`, `Name_wsRMCObjectId`                             | No record sets                                 |
+| `RMCObject:type`            | `twRMCObjectIx`, `Type_bType`, `_bSubtype`, `_bFiction`           | Never: a celestial object's type can't be changed |
+| `RMCObject:owner`           | `twRMCObjectIx`, `Owner_twRPersonaIx`                             | No record sets, and no event                   |
+| `RMCObject:resource`        | `twRMCObjectIx`, `Resource_qwResource`, `_sName`, `_sReference`   | No record sets                                 |
+| `RMCObject:bound`           | `twRMCObjectIx`, `Bound_dX`, `Bound_dY`, `Bound_dZ`               | No record sets                                 |
+| `RMCObject:properties`      | `twRMCObjectIx`, `Properties_fMass`, `_fGravity`, `_fColor`, `_fBrightness`, `_fReflectivity` | No record sets     |
+| `RMCObject:rotation`        | `twRMCObjectIx`, `Transform_Rotation_dX` to `_dW`                 | No record sets                                 |
+| `RMCObject:scale`           | `twRMCObjectIx`, `Transform_Scale_dX` to `_dZ`                    | No record sets                                 |
+| `RMCObject:position`        | `twRMCObjectIx`, `Transform_Position_dX` to `_dZ`                 | No record sets                                 |
+| `RMCObject:spin`            | `twRMCObjectIx`, `Spin_dttxPeriod`, `Spin_dttxOrigin`, `Transform_Position_dX` to `_dZ` | No record sets           |
+| `RMCObject:orbit`           | `twRMCObjectIx`, `Orbit_dttxPeriod`, `Orbit_dttxOrigin`, `Orbit_dA`, `Orbit_dB`, `Orbit_Precession_dX` to `_dZ`, `Orbit_Axis_dX`, `Orbit_Axis_dY` | No record sets |
+| `RMCObject:precession`      | `twRMCObjectIx`, `Precession_dX` to `_dZ`                         | No record sets                                 |
+| `RMCObject:ring`            | `twRMCObjectIx`, `Ring_dInner`, `Ring_dOuter`                     | No record sets                                 |
+| `RMCObject:rmcobject_open`  | `twRMCObjectIx`, then the 30 values of a new celestial object     | `[[{"twRMCObjectIx":N}]]`                      |
+| `RMCObject:rmcobject_close` | `twRMCObjectIx`, `twRMCObjectIx_Close`, `bDeleteAll`              | No record sets                                 |
+| `RMCObject:rmtobject_open`  | `twRMCObjectIx`, then the 29 values of a new terrestrial object   | `[[{"twRMTObjectIx":N}]]`                      |
+| `RMCObject:rmtobject_close` | `twRMCObjectIx`, `twRMTObjectIx_Close`, `bDeleteAll`              | No record sets                                 |
 
-The 22 values of a new object are its name, four of type, its owner, three of resource, ten of transform, and
-three of bound, named as the setters name them.
+The 22 values of a new physical object are its name, four of type, its owner, three of resource, ten of
+transform, and three of bound, named as the setters name them. The 30 of a new celestial object are its name,
+three of type, its owner, three of resource, ten of transform, `Orbit_Spin_dttxPeriod`, `_dttxOrigin`, `_dA` and
+`_dB`, three of bound, and the five properties. The 29 of a new terrestrial object are `Name_wsRMTObjectId`,
+three of type, its owner, three of resource, ten of transform, three of bound, `Properties_bLockToGround`,
+`_bYouth`, `_bAdult` and `_bAvatar`, and `bCoord`, `dA`, `dB` and `dC`.
 
 - `subscribe` runs the `update` of the class in `wClass_Object` (70 to 73, as the number or its text) with
   `twObjectIx` as its index. When that read succeeds, its whole result is sent to the session as `recover`, and
   then the request is answered `{"nResult":0,"aResultSet":[]}`. When it fails, its answer is the request's. A
-  class outside 70 to 73 is answered `{"nResult":-1}`. The map holds no celestial or terrestrial object, so a
-  read of class 71 or 72 finds none.
+  class outside 70 to 73 is answered `{"nResult":-1}`. The read of a terrestrial object isn't served: one that
+  isn't there is answered as the stock read answers it, and one that is there is answered
+  `{"nResult":-1,"aResultSet":[]}`.
 - `unsubscribe` is answered `{"nResult":0,"aResultSet":[]}` and changes nothing: every session is sent every event.
-- A close deletes the object and everything under it. With `bDeleteAll` 0, an object that has children is
-  refused. Nothing holds the closed object to be a child of the object the action names, and the event is on the
-  object named.
-- `RMPObject:parent` moves an object under a root or a physical object. It queues a close on the old parent and
-  then an open on the new one. Nothing refuses a move under the object itself or under its own descendant.
+- A close deletes the object and everything under it: under a celestial object its celestial objects, the
+  terrestrial objects of its surfaces, and the physical objects of their parcels. With `bDeleteAll` 0, an object
+  that has children is refused. Nothing holds the closed object to be a child of the object the action names,
+  or to be another object than it, and the event is on the object named.
+- `RMPObject:parent` moves an object under a root, a physical object, or a terrestrial object that is a parcel.
+  It queues a close on the old parent and then an open on the new one. Nothing refuses a move under the object
+  itself or under its own descendant.
+- `RMCObject:update` lists the terrestrial children of a surface (type 20) and the celestial children of
+  anything else. `nChildren` counts both kinds, whatever the type.
+- A celestial object's placement is one of five forms, and its type says which it may have. A ring (type 16,
+  subtype 1) has two radii, set by `ring`. Any other body (type 10, 12, 14, 16 or 18) has a precession, set by
+  `precession`. Anything else has a position, a spin with a position, or an orbit, set by `position`, `spin`
+  and `orbit`. An open must send the one form its type allows.
+- `RMCObject:search` finds the celestial objects under the one named whose name starts with `sText` and whose
+  type is above that object's and at most 18. It gives at most ten, by rising type and then by name, and then
+  the celestial objects above each. In `sText`, `%` stands for any run of characters, `_` for any one, and a
+  backslash takes the character after it as itself. Letters from A to Z match in either case. No login is needed.
+- `RMCObject:rmtobject_open` makes a terrestrial object under a surface. With `bCoord` 0 it's placed by its
+  transform, and with 1 by `dA`, `dB` and `dC` as a position. The row keeps the transform read back from the
+  object's matrix, which isn't in general the one sent: a negative scale comes back positive. With `bCoord` 2
+  or 3 (cylindrical, geographic) the matrix needs a sine and a cosine, which aren't served: once its values
+  pass their checks, such an open is answered `{"nResult":-1,"aResultSet":[]}`.
 - A name that's no stock action is answered `{"nResult":-1}`, with no `aResultSet`.
 
 ### Parameters
@@ -130,13 +174,18 @@ A member is read as the database reads a value bound to a procedure's parameter:
 | ---------------- | -------------------------------------------------- | ------------------------------------ |
 | An integer       | Rounded, a half going away from zero               | Read as a number, then the same      |
 | A double         | Taken                                              | Read as a number                     |
+| A single         | Rounded to the nearest single                      | Read as a number, then the same      |
 | A text           | Its text, as JavaScript writes it                  | Taken, when it fits the column       |
 
 - A null is a null, and the procedure's own check names it.
 - An index is a 64-bit integer, `wClass` a 16-bit one, and a type or `bDeleteAll` a byte. A name is at most 48
   characters, a resource's name 48, its reference 128.
-- A member that's missing, a string that writes no number where one is wanted, a number outside its integer,
-  and a text too long for its column all give `{"nResult":-1,"aResultSet":[]}`: the call is never made.
+- The five properties of a celestial object are singles. An orbit's axis is given as two doubles and kept as
+  two singles.
+- A member that's missing, a string that writes no number where one is wanted, a number outside its integer or
+  too large for a single, and a text too long for its column all give `{"nResult":-1,"aResultSet":[]}`: the
+  call is never made. So do a colour above 2147483647 once the other values pass their checks, and arithmetic
+  on a terrestrial object's matrix that isn't finite.
 
 ### Objects
 
@@ -153,6 +202,38 @@ An object row is `{"Object":"<text>"}`. The text is JSON:
 - A resource name of the form `~<prefix>:<ten characters>` is stored as given and sent as
   `https://<prefix>-cdn.rp1.com/sector/<1>/<3>/<3>/<the ten>.json`, the ten characters cut one, three, and three.
 - The owner is stored and never sent.
+
+A celestial object's text has the same head, then `bType`, `bSubtype`, `bFiction`, `wsName`, its placement,
+`dq4Rotation`, `dd3Scale`, `dd3Bound`, `Resource` or `sAttachment`, `fMass`, `fGravity`, its colour, and
+`nChildren`.
+
+| Placement              | Members                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| An orbit               | `"Orbit":{"dttxPeriod":…,"dttxOrigin":…,"dA":…,"dB":…,"d3Precession":[…],"dv3Axis":[…]}`   |
+| A spin                 | `"Spin":{"dttxPeriod":…,"dttxOrigin":…},"dp3Position":[…]`                                 |
+| A ring                 | `"Ring":{"dInner":…,"dOuter":…}`                                                          |
+| A body's precession    | `"dv3Precession":[…]`                                                                     |
+| A position             | `"dp3Position":[…]`                                                                       |
+
+- Every placement but an orbit is followed by `fBrightness` and `fReflectivity`, each only when it isn't
+  negative.
+- The third number of `dv3Axis` is the square root of one less the squares of the other two, and 0 where that's
+  negative.
+- A star (type 10) sends `"fTemperature":N`, its colour column as a whole number. Anything else sends
+  `"rgbColor":"RRGGBB"`, six upper-case hexadecimal digits. A half rounds to the even number.
+- A single is sent as the number a client reads from the stock database's text of it: its digits rounded to
+  six, or to as many up to nine as it takes to read back as the same single. The single nearest 0.3 is sent as
+  `0.3`. The two singles of an orbit's axis are sent as the doubles they widen to, `0.10000000149011612`.
+
+A terrestrial object's text has the head, then `bType`, `bSubtype`, `bFiction`, `wsName`, `dp3Position`,
+`dq4Rotation`, `dd3Scale`, `dd3Bound`, `Resource` or `sAttachment`, `bLockToGround`, `bYouth`, `bAdult`,
+`bAvatar`, and `nChildren`.
+
+A row of a search's answer isn't an object's text. It has ten columns: `ObjectHead_wClass_Parent`,
+`ObjectHead_twParentIx`, `ObjectHead_wClass_Object`, `ObjectHead_twObjectIx`, `ObjectHead_wFlags` (the stored
+32), `ObjectHead_twEventIz`, `Name_wsRMCObjectId`, `Type_bType`, `Type_bSubtype`, and `Type_bFiction`. An
+object found adds `dFactor`, two to the power of twice its type less seven, and `dDistance`, always −1. An
+object above one adds `nAncestor`, 1 for the parent.
 
 ### Failures
 
@@ -171,12 +252,12 @@ An object row is `{"Object":"<text>"}`. The text is JSON:
 | 5    | A close names an index of zero or below.                              |
 | 6    | A close with `bDeleteAll` 0 names an object that has children.        |
 | 21   | A field failed its check. These accumulate.                           |
-| 99   | A move names the parent the object already has, or one that can't be. |
+| 99   | A move names the parent the object already has, or one that can't be. `bCoord` isn't 0 to 3. |
 | −1   | A close names an object that isn't there.                             |
 
 For a write, the first four are checked in that order and at most one is reported. Field checks then all run. A
-read checks only the persona (below zero) and the index, and may report both. An action that answers with
-errors has written nothing.
+read checks only the persona (below zero) and the index, and may report both. A search checks only that its
+object is there, and reports number 1 when it isn't. An action that answers with errors has written nothing.
 
 ### Numbers
 
@@ -200,10 +281,15 @@ writes it: `150`, `0.5`, `1e+21`, `1e-7`. Minus zero is `0`.
 | `RESOURCE`        | The object | 16       | `pObject`: `Resource`, or `sAttachment` for an attachment point    |
 | `TRANSFORM`       | The object | 16       | `pObject`: `dp3Position`, `dq4Rotation`, `dd3Scale`                |
 | `BOUND`           | The object | 16       | `pObject`: `dd3Bound`                                              |
-| `RMPOBJECT_OPEN`  | The parent | 1        | `Child` names the new object; `pChild` is its fields, with no `ObjectHead` and no `nChildren` |
-| `RMPOBJECT_CLOSE` | The parent | 2        | `Child` names the closed object. Nothing is sent for what was under it. |
+| `ROTATION`, `SCALE` | The object | 16     | `pObject`: `dq4Rotation`; `dd3Scale`. Of a celestial object.       |
+| `PROPERTIES`      | The object | 16       | `pObject`: `fMass`, `fGravity`, the colour, then the whole placement |
+| `POSITION`, `SPIN`, `ORBIT`, `PRECESSION`, `RING` | The object | 16 | `pObject`: the whole placement as it now is |
+| `RMPOBJECT_OPEN`, `RMCOBJECT_OPEN`, `RMTOBJECT_OPEN` | The parent | 1 | `Child` names the new object; `pChild` is its fields, with no `ObjectHead` and no `nChildren` |
+| `RMPOBJECT_CLOSE`, `RMCOBJECT_CLOSE`, `RMTOBJECT_CLOSE` | The parent | 2 | `Child` names the closed object. Nothing is sent for what was under it. |
 
-A change of owner sends no event and leaves the count as it was.
+- A change of owner sends no event and leaves the count as it was.
+- The open event of a terrestrial object carries the transform as it was sent. The row keeps the one read back
+  from its matrix.
 
 ## The guest ABI
 
@@ -244,6 +330,14 @@ comes back in `a0`. A buffer is an address and a length.
 | 8    | format | A double's bits, output buffer              | The length of the number's text, as JavaScript writes it  |
 | 9    | event  | Text                                        | 0. Appends to the event log if the run is kept            |
 | 10   | number | Text, an eight-byte output                  | 0 with the double the text writes, or −1 when it writes none a double holds |
+| 11   | add    | Two doubles' bits, an eight-byte output     | 0 with the nearest double to the sum, or −1 when it isn't finite |
+| 12   | subtract | The same                                  | The same, of the first less the second                    |
+| 13   | multiply | The same                                  | The same, of the product                                  |
+| 14   | divide | The same                                    | The same, of the first over the second, or −1 when the second is zero |
+| 15   | square root | A double's bits, nothing, an eight-byte output | 0 with the nearest double to the root, or −1 for a negative number |
+| 16   | compare | Two doubles' bits                          | 0 when the first is less, 1 when they're equal, 2 when it's greater |
+| 17   | single | A double's bits, an eight-byte output       | 0 with the nearest single, as the double it widens to, or −1 when the number is too large for a single |
+| 18   | single sent | A double's bits, an eight-byte output  | 0 with the number a client reads from the stock database's text of that single |
 | 93   | exit   | The answer's length, and whether to keep the writes | Doesn't return                                    |
 
 - A write is held by the host and laid over every later read of the same run. It reaches the transaction only
@@ -254,13 +348,17 @@ comes back in `a0`. A buffer is an address and a length.
   argument one byte that's 1 when bound, and when bound a 16-bit length and the bytes.
 - A row from `range` is the key then the value. A row from `query` is its columns. Each is a 32-bit length and
   the bytes.
-- An unknown call, a length over its limit, or an address outside the guest's memory ends the run. Numbers
-  7 and 11 to 92 are unassigned.
-- The guest computes no floating point. It rounds a double to an integer from its bits, and asks the host for
-  a number's text (call 8) and for the number a text writes (call 10).
+- An unknown call, a length over its limit, an address outside the guest's memory, or a number that isn't
+  finite ends the run. Numbers 7 and 19 to 92 are unassigned.
+- The guest computes no floating point. It rounds a double to an integer and tells its sign from its bits. It
+  asks the host for a number's text (call 8), for the number a text writes (call 10), and for every step of
+  arithmetic (calls 11 to 18).
+- Each of calls 11 to 15 is one IEEE-754 operation, rounded once to the nearest double, ties to even. The guest
+  makes one call a step, in the order the stock text writes the arithmetic, so a sum of products is rounded
+  where the stock database rounds it. The two zeros are one number: both compare equal, and both are written `0`.
 - Three actions are the host's own and no socket can ask them: `msf:seed`, which writes the root a new stock
-  database holds, and `msf:celestial_update` and `msf:terrestrial_update`, the reads `subscribe` runs for the
-  two classes the map holds no object of.
+  database holds, and `msf:celestial_update` and `msf:terrestrial_update`, the reads `subscribe` runs for
+  classes 71 and 72 on a map that stands alone.
 
 ## Keys
 
@@ -293,35 +391,47 @@ The map's own keys:
 
 | Key                                                        | Value                          | Written today |
 | ---------------------------------------------------------- | ------------------------------ | ------------- |
-| `("msf", "object", class, index)`                          | The object's row, see below    | Roots and physical objects |
+| `("msf", "object", class, index)`                          | The object's row, see below    | Yes           |
 | `("msf", "child", parent class, parent index, class, index)` | Empty; children in index order | Yes           |
 | `("msf", "next", class)`                                   | The next index of the class    | Yes           |
 | `("msf", "event")`, then 12 bytes                          | One event's text. The bytes are the commit's 10-byte versionstamp and the event's 2-byte number in its commit, so key order is commit order. | Yes |
 | `("msf", "event_head")`                                    | The versionstamp of the last commit that appended. Each process that serves the map watches it. | Yes |
 | `("msf", "done", session, id)`                             | The answer to a request already run | Yes      |
 | `("msf", "name", class, name, index)`                      | Empty; for search              | No            |
-| `("msf", "subsurface", index)`, `("msf", "matrix", ±index)` | Terrestrial geometry          | No            |
+| `("msf", "subsurface", index)`                             | A terrestrial object's coordinates: their kind (8 bits) and three doubles | Yes |
+| `("msf", "matrix", "+" then index)`                        | A terrestrial object's matrix: sixteen doubles by rows | Yes |
+| `("msf", "matrix", "-" then index)`                        | Its inverse                    | No            |
 | `("msf", "file", path)`                                    | A file: content type, line feed, bytes. One value, so under 90 kB today. | Yes |
 | `("msf", "index_base")`                                    | Where this map's indexes begin | Yes           |
 | `("msf", "chunk", digest, n)`                              | Larger files, in pieces        | No            |
 | `("msf", "guest", n)`                                      | The guest's ELF                | No            |
 
-An object's row holds the columns of its stock table (`design/stock/root.md` 2.2, `physical.md` 2.1) in the
-table's order, little-endian. A text is a 16-bit length and its bytes. A double is its 64 bits. The class is in
-the key.
+An object's row holds the columns of its stock table (`design/stock/root.md` 2.2, `celestial.md` 1.2,
+`terrestrial.md` 1.2, `physical.md` 2.1) in the table's order, little-endian. A text is a 16-bit length and its
+bytes. A double is its 64 bits, and a single is the 64 bits of the double it widens to. The class is in the key.
 
 | Row      | Columns                                                                                               |
 | -------- | ----------------------------------------------------------------------------------------------------- |
 | Root     | Parent class (16 bits), parent index (64), count of events (64), flags (16), name, owner (64)          |
+| Celestial | Parent class (16), parent index (64), count of events (64), flags (16), name, type, subtype, fiction (8 each), owner (64), resource (64), resource name, resource reference, ten doubles of transform, period (64), origin (64), two doubles of orbit and spin, three of bound, five singles of properties |
+| Terrestrial | Parent class (16), parent index (64), count of events (64), flags (16), name, type, subtype, fiction (8 each), owner (64), resource (64), resource name, resource reference, ten doubles of transform, three of bound, lock to ground, youth, adult, avatar (8 each) |
 | Physical | Parent class (16), parent index (64), count of events (64), flags (16), name, type, subtype, fiction, movable (8 each), owner (64), resource (64), resource name, resource reference, ten doubles of transform, three of bound |
 
 - The stored flags are 32 and are never sent.
-- A physical object has a `("msf", "child", …)` row under its parent and the four facts `msf_class`,
-  `msf_parent`, `msf_type`, and `msf_subtype`. A change of type, a move, and a close keep them in step with
-  the row, in the same transaction.
+- A celestial, a terrestrial, and a physical object each have a `("msf", "child", …)` row under their parent
+  and the four facts `msf_class`, `msf_parent`, `msf_type`, and `msf_subtype`. An open, a change of type, a
+  move, and a close keep them in step with the row, in the same transaction.
+- The numbers of a celestial row's position, period, origin, orbit and spin, brightness and reflectivity
+  together hold one of the five placements, and what each means follows from which
+  (`design/stock/celestial.md` 1.2).
 - A close finds what's under an object through the `child` rows and deletes each object as it reaches it, so
   an object that a move made its own ancestor is reached once. It doesn't ask the rules for the subtree: that
-  search is cut short on a deep tree and never ends on such a loop.
+  search is cut short on a deep tree and never ends on such a loop. A search finds what's under an object the
+  same way.
+- The guest asks the rules who may write, whether a new celestial object ranks above its celestial parent, and
+  whether a terrestrial parent is a parcel. It decides by itself that a surface is type 20: the rules' own
+  bridge from a celestial object to a terrestrial one still names type 17, the surface of an older stock
+  database.
 
 `("msf", "done", …)` is written in the same transaction as the action it records. A commit whose outcome is
 unknown is retried, and the retry finds the row and returns its answer instead of running the action twice.
