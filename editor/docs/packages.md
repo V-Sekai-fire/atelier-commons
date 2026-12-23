@@ -32,7 +32,7 @@ Vocal separation is optional. Turn on **Isolate vocals** in the Animation panel 
 
 ### Godot Scene Export
 
-**Godot scene** in the Export dialog saves the character as one Godot 4.8 `.scn` with its skeleton, meshes and Basis Universal textures. **Export Godot scene** in the voice and lip sync panels adds the selected recording: the sound, the face animation and an `AnimationTree` that plays them once when the scene loads. Call `perform()` or `stop()` on the root node to control it. The Companion setup installs the exporter, not the editor: it downloads a small program built from [interactor-scene-bake-guest](https://github.com/V-Sekai-fire/interactor-scene-bake-guest), checks its SHA-256 and looks for a Vulkan GPU. It needs one, on Windows or Linux. On another computer the setup skips it. See the [notice](../public/licenses/Godot-Scene.txt).
+**Godot scene** in the Export dialog saves the character as one Godot 4.8 `.scn` with its skeleton, meshes and Basis Universal textures. **Export Godot scene** in the voice and lip sync panels adds the selected recording: the sound, the face animation and an `AnimationTree` that plays them once when the scene loads. Motion between keys uses Godot's makima interpolation. Call `perform()` or `stop()` on the root node to control it. The Companion setup installs the exporter, not the editor: it downloads a small program built from [interactor-scene-bake-guest](https://github.com/V-Sekai-fire/interactor-scene-bake-guest), checks its SHA-256 and looks for a Vulkan GPU. It needs one, on Windows or Linux. On another computer the setup skips it. See the [notice](../public/licenses/Godot-Scene.txt).
 
 ### Local Image Model
 

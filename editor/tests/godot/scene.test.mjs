@@ -73,6 +73,17 @@ test('a character with a voice becomes one scene of Godot calls',async()=>{
   assert.match(sets('advance_expression').join(),/performing.*not performing/)
   assert.match(sets('script/source')[0],/^.{8}extends Node\n/s)
   assert.ok(sets('tracks/0/path').some(v=>v.includes('JawOpen')))
+  const clips=calls.filter(c=>c.type==='Animation')
+  assert.equal(clips.length,2,'one clip performs and one rests')
+  for(const clip of clips){
+    const own=calls.filter(c=>c.op==='set'&&c.object===clip.reg),tracks=own.filter(c=>/^tracks\/\d+\/type$/.test(c.key))
+    assert.ok(tracks.length>1)
+    for(const {key} of tracks){
+      const [mode,...more]=own.filter(c=>c.key===key.replace('type','interp'))
+      assert.deepEqual([...values.get(mode.reg).bytes],[2,0,0,0,5,0,0,0],'every track is INTERPOLATION_MAKIMA')
+      assert.equal(more.length,0)
+    }
+  }
   const surfaces=calls.filter(c=>c.method==='mesh_surface')
   assert.equal(surfaces.length,2,'the still triangle is split from the moving one')
   assert.equal(calls.filter(c=>c.op==='set'&&c.key==='_blend_shape_names').length,1)

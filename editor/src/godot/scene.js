@@ -8,6 +8,7 @@ import {colors,float,name as stringName,path,vector2,vector3,quaternion,color,tr
 import {unifiedExpressions} from '../motion/unified-expressions.js'
 
 export const textureKinds={color:0,normal:1,data:2,cutout:3}
+const makima=5 // Animation.INTERPOLATION_MAKIMA: smooth between keys, with little overshoot
 const eightWeights=2**27 // Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
 const clean=(text,fallback)=>(text||'').replace(/[.:@/"%]/g,'_').trim()||fallback
 // Godot wants each parent bone before its children.
@@ -310,7 +311,7 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
     const animation=(tracks,seconds,loop)=>{
       const clip=calls.resource('Animation',{length:float(seconds),loop_mode:loop?1:0})
       tracks.forEach(({type,target,keys,extra},i)=>{
-        for(const [key,v] of [['type',type],['imported',false],['enabled',true],['path',path(target)],['interp',1],['loop_wrap',true],['keys',keys],
+        for(const [key,v] of [['type',type],['imported',false],['enabled',true],['path',path(target)],['interp',makima],['loop_wrap',true],['keys',keys],
           ...Object.entries(extra||{})])calls.set(clip,'tracks/'+i+'/'+key,v)
       })
       return clip
