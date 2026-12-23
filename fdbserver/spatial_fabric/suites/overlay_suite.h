@@ -206,7 +206,7 @@ inline Future<Void> run_overlay_suite(Database database,
 	              upper_objects.size() == 1 && lower_objects.size() == 1);
 	answer = co_await ask_over_pipe(&client, "RMRoot:update", "{\"twRMRootIx\":" + base_text + "}");
 	report->check("the upper map's root lists it",
-	              answer.find("\\\"twRMPObjectIx\\\": " + base_text) != std::string::npos);
+	              answer.find("\\\"twRMPObjectIx\\\":" + base_text) != std::string::npos);
 	report->check("the lower map was asked nothing for either", lower.actions_run == lower_ran);
 
 	// What changes in the lower map reaches the upper map's client, in order, beside the upper's own events.
@@ -218,7 +218,7 @@ inline Future<Void> run_overlay_suite(Database database,
 	std::vector<std::string> from_lower;
 	size_t own = 0;
 	for (const std::string& event : client.take_refreshes()) {
-		if (event.find("\"wClass_Object\": 70, \"twObjectIx\": 1,") != std::string::npos) {
+		if (event.find("\"wClass_Object\":70,\"twObjectIx\":1,") != std::string::npos) {
 			from_lower.push_back(event);
 		} else {
 			own++;
@@ -242,7 +242,7 @@ inline Future<Void> run_overlay_suite(Database database,
 	file = co_await get_file(&upper, "/upper.txt");
 	answer = co_await ask_over_pipe(&client, "RMRoot:update", "{\"twRMRootIx\":" + base_text + "}");
 	report->check("while what the upper map holds is still served",
-	              file.code == 200 && answer.find("\\\"twRMPObjectIx\\\": " + base_text) != std::string::npos);
+	              file.code == 200 && answer.find("\\\"twRMPObjectIx\\\":" + base_text) != std::string::npos);
 
 	// A map with no upstream forwards nothing: the control that the overlay is what made the above work.
 	MapHub alone;

@@ -28,6 +28,7 @@
 #define FDBSERVER_SPATIAL_FABRIC_EXPECTED_TEXTS_H
 
 #include "fdbserver/spatial_fabric/byte_text.h"
+#include "fdbserver/spatial_fabric/canonical_json.h"
 
 #include <string>
 
@@ -42,7 +43,7 @@ inline std::string expected_members(const std::string& name) {
 	       "\"pOwner\": { \"twRPersonaIx\": 1 }, "
 	       "\"pResource\": { \"qwResource\": 0, \"sName\": \"\", \"sReference\": \"/objects/stool.glb\" }, "
 	       "\"pTransform\": { \"Position\": [0,5e-1,1e+1], \"Rotation\": [0,0,0,1], \"Scale\": [1,1,1] }, "
-	       "\"pBound\": { \"Max\": [2.5000000000000000e-1,2.5000000000000000,5] }";
+	       "\"pBound\": { \"Max\": [2.5e-1,2.5,5] }";
 }
 
 // The data of an RMRoot:rmpobject_open that opens that object under root 1.
@@ -77,27 +78,34 @@ inline std::string expected_physical_text(int index,
 }
 
 // One row of a record set holding an object's text.
+// An object or an event is written here as the database's text, and sent as JavaScript would write that.
+inline std::string as_sent(const std::string& text) {
+	std::string sent;
+	canonical_json(text, sent);
+	return sent;
+}
+
 inline std::string expected_object_row(const std::string& text) {
 	std::string row = "{\"Object\":";
-	append_json_string(row, text);
+	append_json_string(row, as_sent(text));
 	row += "}";
 	return row;
 }
 
 // call_RMRoot_Event_RMPObject_Open's event, as etl_Events writes it: on the root, the child whole.
 inline std::string expected_open_event(int child_index, int root_event_count, const std::string& members) {
-	return "{ \"sType\": \"RMPOBJECT_OPEN\", \"pControl\": { \"wClass_Object\": 70, \"twObjectIx\": 1, "
-	       "\"wClass_Child\": 73, \"twChildIx\": " +
-	       std::to_string(child_index) + ", \"wFlags\": 1, \"twEventIz\": " + std::to_string(root_event_count) +
-	       " }, \"pObject\": { }, \"pChild\": { " + members + " }, \"pChange\": { } }";
+	return as_sent("{ \"sType\": \"RMPOBJECT_OPEN\", \"pControl\": { \"wClass_Object\": 70, \"twObjectIx\": 1, "
+	               "\"wClass_Child\": 73, \"twChildIx\": " +
+	               std::to_string(child_index) + ", \"wFlags\": 1, \"twEventIz\": " + std::to_string(root_event_count) +
+	               " }, \"pObject\": { }, \"pChild\": { " + members + " }, \"pChange\": { } }");
 }
 
 // call_RMPObject_Event_Name's event: on the object itself, no child.
 inline std::string expected_name_event(int index, int event_count, const std::string& name) {
-	return "{ \"sType\": \"NAME\", \"pControl\": { \"wClass_Object\": 73, \"twObjectIx\": " + std::to_string(index) +
-	       ", \"wClass_Child\": 0, \"twChildIx\": 0, \"wFlags\": 16, \"twEventIz\": " + std::to_string(event_count) +
-	       " }, \"pObject\": { \"pName\": { \"wsRMPObjectId\": \"" + name +
-	       "\" } }, \"pChild\": { }, \"pChange\": { } }";
+	return as_sent(
+	    "{ \"sType\": \"NAME\", \"pControl\": { \"wClass_Object\": 73, \"twObjectIx\": " + std::to_string(index) +
+	    ", \"wClass_Child\": 0, \"twChildIx\": 0, \"wFlags\": 16, \"twEventIz\": " + std::to_string(event_count) +
+	    " }, \"pObject\": { \"pName\": { \"wsRMPObjectId\": \"" + name + "\" } }, \"pChild\": { }, \"pChange\": { } }");
 }
 
 inline std::string expected_error(int code, const std::string& message) {

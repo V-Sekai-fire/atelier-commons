@@ -9,6 +9,8 @@
 add_library(spatial_fabric INTERFACE)
 target_include_directories(spatial_fabric INTERFACE ${CMAKE_SOURCE_DIR})
 target_include_directories(spatial_fabric SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/contrib/rapidjson)
+# The number printer the Godot engine uses, copied from the Godot source the flake pins. A gate compares the copy.
+target_include_directories(spatial_fabric SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/contrib/grisu2)
 target_link_libraries(spatial_fabric INTERFACE OpenSSL::Crypto)
 
 # The gate workload (fdbserver/workloads/spatial_fabric_gate.cpp) runs these headers, so the workload

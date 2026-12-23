@@ -53,6 +53,7 @@
 #include "fdbserver/netphys/FlowRV.h"
 #include "fdbserver/netphys/INetphysTxn.h"
 #include "fdbserver/netphys/RelEngine.h"
+#include "fdbserver/spatial_fabric/canonical_json.h"
 #include "fdbserver/spatial_fabric/object_json.h"
 #include "fdbclient/NativeAPI.h"
 #include "flow/flow.h"
@@ -124,7 +125,7 @@ inline bool map_request_from_json(std::string_view action,
 	request.action = std::string(action);
 	request.persona = persona;
 	rapidjson::Document document;
-	document.Parse(object_json.data(), object_json.size());
+	document.Parse<rapidjson::kParseValidateEncodingFlag>(object_json.data(), object_json.size());
 	if (document.HasParseError() || !document.IsObject()) {
 		return false;
 	}
@@ -132,6 +133,13 @@ inline bool map_request_from_json(std::string_view action,
 	     ++member) {
 		MapField field;
 		field.name = std::string(member->name.GetString(), member->name.GetStringLength());
+		// A name written twice has its last value, as in JavaScript.
+		for (size_t earlier = 0; earlier < request.fields.size(); earlier++) {
+			if (request.fields[earlier].name == field.name) {
+				request.fields.erase(request.fields.begin() + static_cast<std::ptrdiff_t>(earlier));
+				break;
+			}
+		}
 		if (member->value.IsNull()) {
 			field.kind = MAP_FIELD_NULL;
 		} else if (member->value.IsString()) {
@@ -143,10 +151,9 @@ inline bool map_request_from_json(std::string_view action,
 			if (!std::isfinite(field.number)) {
 				return false;
 			}
-			if (member->value.IsInt64()) {
-				field.is_integer = true;
-				field.integer = member->value.GetInt64();
-			}
+			// A number is a double, as in JavaScript: 5, 5.0 and 5e0 are the same integer, and an integer too
+			// large for a double to hold exactly is not one.
+			field.is_integer = js_safe_integer(field.number, field.integer);
 		} else {
 			return false;
 		}
@@ -515,7 +522,11 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		if (!run.copy_in(a0, a1, limits.value, value) || run.events.size() >= 0xFFFF) {
 			co_return false;
 		}
-		run.events.push_back(std::move(value));
+		// An event goes to clients as JavaScript would write it, whatever spacing the guest gave it.
+		if (!canonical_json(value, key)) {
+			co_return false;
+		}
+		run.events.push_back(std::move(key));
 		break;
 	case 93:
 		exited = true;
@@ -528,6 +539,43 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 	machine.x[10] = answer;
 	machine.pc += 4;
 	co_return true;
+}
+
+// An answer as JavaScript would write it. An object in a result row is JSON text inside a string, `Object`; that
+// text is rewritten the same way, so nothing the map sends has a form of its own. False when the answer, or an
+// `Object` in it, is not JSON.
+inline bool canonical_answer(std::string_view answer, std::string& out) {
+	rapidjson::Document document;
+	document.Parse<rapidjson::kParseValidateEncodingFlag>(answer.data(), answer.size());
+	if (document.HasParseError() || !document.IsObject()) {
+		return false;
+	}
+	rapidjson::Value::MemberIterator sets = document.FindMember("aResultSet");
+	if (sets != document.MemberEnd() && sets->value.IsArray()) {
+		for (rapidjson::Value& rows : sets->value.GetArray()) {
+			if (!rows.IsArray()) {
+				continue;
+			}
+			for (rapidjson::Value& row : rows.GetArray()) {
+				if (!row.IsObject()) {
+					continue;
+				}
+				rapidjson::Value::MemberIterator object = row.FindMember("Object");
+				if (object == row.MemberEnd() || !object->value.IsString()) {
+					continue;
+				}
+				std::string text;
+				if (!canonical_json(std::string_view(object->value.GetString(), object->value.GetStringLength()),
+				                    text)) {
+					return false;
+				}
+				object->value.SetString(
+				    text.data(), static_cast<rapidjson::SizeType>(text.size()), document.GetAllocator());
+			}
+		}
+	}
+	out.clear();
+	return append_canonical_json(out, document);
 }
 
 // Runs `request` on a fresh machine loaded with `guest`. On success the guest's writes have been applied
@@ -618,7 +666,12 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		transaction.mark_event_head();
 	}
 	outcome.events = std::move(run.events);
-	outcome.result = std::move(result);
+	// What the guest answered goes out as JavaScript would write it, and so does each object inside it.
+	if (!canonical_answer(result, outcome.result)) {
+		outcome.failure = MapFailure::bad_result;
+		outcome.result = MAP_FAILED_RESULT;
+		co_return outcome;
+	}
 	co_return outcome;
 }
 

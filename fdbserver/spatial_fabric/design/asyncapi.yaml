@@ -18,6 +18,7 @@ info:
   title: Spatial fabric map
   version: 0.1.0
   description: >-
+    Every JSON text here is read and written as JavaScript reads and writes it, with nothing between tokens.
     How a client talks to a map host. A map is a tree of objects kept in a FoundationDB cluster. A client reads
     files from the host over HTTP. It reads and changes the map over a Socket.IO session. The session runs over
     a WebSocket, or over unreliable WebTransport datagrams. Both carry the same packets.
@@ -499,7 +500,7 @@ components:
           $ref: '#/components/schemas/Event'
       examples:
         - payload: >-
-            42["refresh",{ "sType": "NAME", "pControl": { "wClass_Object": 73, "twObjectIx": 1, "wClass_Child": 0, "twChildIx": 0, "wFlags": 16, "twEventIz": 0 }, "pObject": { "pName": { "wsRMPObjectId": "Seat" } }, "pChild": null }]
+            42["refresh",{"sType":"NAME","pControl":{"wClass_Object":73,"twObjectIx":1,"wClass_Child":0,"twChildIx":0,"wFlags":16,"twEventIz":0},"pObject":{"pName":{"wsRMPObjectId":"Seat"}},"pChild":{},"pChange":{}}]
     fragment:
       summary: One piece of one packet.
       contentType: application/octet-stream
