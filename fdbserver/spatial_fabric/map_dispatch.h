@@ -547,13 +547,22 @@ inline Future<std::string> forward_map_action(MapSession* session, std::string a
 		if (drop) {
 			return;
 		}
+		// An upstream writes as it likes. What is passed on is written as JavaScript would write it.
+		std::string written;
+		if (!canonical_json(text, written)) {
+			return;
+		}
 		SocketIoServer::Event event;
 		event.kind = SocketIoServer::EventKind::relay;
-		event.text = std::move(text);
+		event.text = std::move(written);
 		to_socket.send(event);
 	};
 	std::string answer = co_await forward_upstream_action(hub->upstream, &session->upstream, relay, action, data_json);
-	co_return answer;
+	std::string written;
+	if (!canonical_answer(answer, written)) {
+		co_return std::string(MAP_FAILED_RESULT);
+	}
+	co_return written;
 }
 
 // Runs one action for one session and returns its answer and the answer's place. `has_identifier` says the
