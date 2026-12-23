@@ -320,7 +320,7 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
       const clip=calls.dictionary([['end_offset',float(0)],['start_offset',float(0)],['stream',stream]])
       perform.push(track('audio','Voice',calls.dictionary([['clips',calls.array([clip])],['times',Float32Array.of(0)]])))
       perform.at(-1).extra={use_blend:true}
-      add(root,'AudioStreamPlayer','Voice',{})
+      add(root,'AudioStreamPlayer','Voice',{stream})
     }
     const library=calls.resource('AnimationLibrary',{_data:calls.dictionary([
       [stringName('perform'),animation(perform,Math.max(length,.01),false)],[stringName('rest'),animation(rest,1,true)]])})

@@ -68,6 +68,8 @@ test('a character with a voice becomes one scene of Godot calls',async()=>{
   assert.match(sets('bones/1/name')[0],/child_bone/,'a colon is not allowed in a bone name')
   assert.match(sets('bind/0/name')[0],/child_bone/,'the skin keeps the order its vertices use')
   assert.match(sets('metadata/terms')[0],/Terms travel with the file\.\n\nHair terms\./)
+  const player=calls.find(c=>c.type==='AudioStreamPlayer'),recording=calls.find(c=>c.type==='AudioStreamMP3')
+  assert.equal(calls.find(c=>c.object===player.reg&&c.key==='stream')?.reg,recording.reg,'the sound player shows the recording')
   assert.match(sets('advance_expression').join(),/performing.*not performing/)
   assert.match(sets('script/source')[0],/^.{8}extends Node\n/s)
   assert.ok(sets('tracks/0/path').some(v=>v.includes('JawOpen')))
