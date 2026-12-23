@@ -39,7 +39,16 @@
 //   9 event   (text, text length)                     0; appends to the map's event log if the run is kept
 //  10 number  (text, text length, out)                0 with the double the text writes as eight bytes at out,
 //                                                     or -1 when the text is no number a double holds
-//  93 exit    (result length, keep)                   ends the run; the result is in the output buffer, and
+//  11 add, 12 subtract, 13 multiply, 14 divide  (left bits, right bits, out)
+//                                                     0 with the nearest double to the result as eight bytes at
+//                                                     out, or -1 when it is not finite or the divisor is zero
+//  15 square root  (double bits, unused, out)         the same, or -1 for a negative number
+//  16 compare (left bits, right bits)                 0 when left is less, 1 when they are equal, 2 when greater
+//  17 single  (double bits, out)                      0 with the nearest single, as the double it widens to, or
+//                                                     -1 when the number is too large for a single
+//  18 single sent  (double bits, out)                 0 with the number a client reads from the stock database's
+//                                                     text of that single
+//  93 exit   (result length, keep)                   ends the run; the result is in the output buffer, and
 //                                                     the run's writes are kept only when keep is not zero
 //
 // A write is held here until the guest exits cleanly and is laid over every later read of the same run, so
@@ -105,6 +114,8 @@ struct MapLimits {
 	// A gate's planted defects: the run's events are not appended; the run's writes are not applied.
 	bool plant_drop_events = false;
 	bool plant_drop_writes = false;
+	// Another: a single is sent as its own digits, 0.30000001192092896 for the single nearest 0.3.
+	bool plant_single_as_stored = false;
 };
 
 enum class MapFailure { none, bad_guest, fault, out_of_fuel, bad_call, bad_result };
@@ -399,6 +410,96 @@ inline bool parse_js_number(const std::string& text, double& number) {
 	return end == text.c_str() + text.size() && std::isfinite(number);
 }
 
+inline std::string double_bytes(double number) {
+	uint64_t bits = 0;
+	std::memcpy(&bits, &number, sizeof(bits));
+	std::string bytes;
+	append_u64(bytes, bits);
+	return bytes;
+}
+
+// Calls 11 to 15: add, subtract, multiply, divide, square root (of `left`). False for what the stock database
+// refuses: a result that is not finite, a division by zero, the root of a negative number.
+inline bool map_arithmetic(uint64_t call, double left, double right, double& result) {
+	switch (call) {
+	case 11:
+		result = left + right;
+		break;
+	case 12:
+		result = left - right;
+		break;
+	case 13:
+		result = left * right;
+		break;
+	case 14:
+		if (right == 0) {
+			return false;
+		}
+		result = left / right;
+		break;
+	default:
+		if (left < 0) {
+			return false;
+		}
+		result = std::sqrt(left);
+		break;
+	}
+	return std::isfinite(result);
+}
+
+// The single nearest a finite double, ties to even. False when it is past the largest single: at or beyond the
+// middle of that one and the next power of two, where rounding gives infinity.
+inline bool nearest_single(double number, float& single) {
+	const double largest = 0x1.fffffep+127; // 2^128 - 2^104
+	const double overflow = 0x1.ffffffp+127; // 2^128 - 2^103
+	double magnitude = std::fabs(number);
+	if (magnitude >= overflow) {
+		return false;
+	}
+	single = magnitude > largest ? static_cast<float>(largest) : static_cast<float>(magnitude);
+	single = std::signbit(number) ? -single : single;
+	return true;
+}
+
+// What a client reads where the stock database writes a single (its Format_Float): the widened single's fewest
+// digits, rounded with a half going away from zero to six of them, or to seven or eight when the shorter text
+// does not read back as the same single, or to nine unchecked. The number a client holds is the double that
+// text reads as: for the single nearest 0.3 the text is 3e-1, and the number is the double 0.3.
+inline double single_sent(float single) {
+	if (single == 0) {
+		return 0;
+	}
+	double magnitude = std::fabs(static_cast<double>(single));
+	char digits[40];
+	int length = 0;
+	int decimal_exponent = 0;
+	shortest_digits<double>(magnitude, digits, length, decimal_exponent);
+	unsigned long long whole = 0;
+	for (int index = 0; index < length; index++) {
+		whole = whole * 10 + static_cast<unsigned long long>(digits[index] - '0');
+	}
+	double sent = magnitude;
+	for (int kept = 6; kept <= 9; kept++) {
+		unsigned long long rounded = whole;
+		int exponent = decimal_exponent;
+		if (length > kept) {
+			unsigned long long cut = 1;
+			for (int place = kept; place < length; place++) {
+				cut *= 10;
+			}
+			rounded = (whole + cut / 2) / cut;
+			exponent += length - kept;
+		}
+		std::string text = std::to_string(rounded) + "e" + std::to_string(exponent);
+		sent = std::strtod(text.c_str(), nullptr);
+		float read = 0;
+		if (kept == 9 || (nearest_single(sent, read) && std::fabs(read) == std::fabs(single))) {
+			break;
+		}
+	}
+	return std::signbit(single) ? -sent : sent;
+}
+
 // Serves one call. Returns false when the call is malformed, which ends the run.
 inline Future<bool> serve_map_call(MapTransaction& transaction,
                                    MapRun& run,
@@ -558,6 +659,59 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		key.clear();
 		append_u64(key, bits);
 		if (!run.copy_out(a2, key.size(), key)) {
+			co_return false;
+		}
+		break;
+	}
+	case 11:
+	case 12:
+	case 13:
+	case 14:
+	case 15: {
+		// One step of arithmetic, rounded once to the nearest double. The guest makes one call a step, so a sum
+		// of products is rounded where the guest's text of it says, and nothing here is fused or reordered.
+		double left = 0;
+		double right = 0;
+		std::memcpy(&left, &a0, sizeof(left));
+		std::memcpy(&right, &a1, sizeof(right));
+		if (!std::isfinite(left) || !std::isfinite(right)) {
+			co_return false;
+		}
+		double result = 0;
+		if (!map_arithmetic(call, left, right, result)) {
+			answer = -1;
+			break;
+		}
+		if (!run.copy_out(a2, sizeof(result), double_bytes(result))) {
+			co_return false;
+		}
+		break;
+	}
+	case 16: {
+		double left = 0;
+		double right = 0;
+		std::memcpy(&left, &a0, sizeof(left));
+		std::memcpy(&right, &a1, sizeof(right));
+		if (!std::isfinite(left) || !std::isfinite(right)) {
+			co_return false;
+		}
+		answer = left < right ? 0 : left == right ? 1 : 2;
+		break;
+	}
+	case 17:
+	case 18: {
+		double number = 0;
+		std::memcpy(&number, &a0, sizeof(number));
+		if (!std::isfinite(number)) {
+			co_return false;
+		}
+		float single = 0;
+		if (!nearest_single(number, single)) {
+			answer = -1;
+			break;
+		}
+		double result = call == 17 || limits.plant_single_as_stored ? static_cast<double>(single) : single_sent(single);
+		if (!run.copy_out(a1, sizeof(result), double_bytes(result))) {
 			co_return false;
 		}
 		break;

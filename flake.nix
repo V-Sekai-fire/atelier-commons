@@ -1088,6 +1088,9 @@
           mkdir -p "$out/share/spatial_fabric/guest"
           ${mapGuestCompile} "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest.elf"
+          # The same guest with one defect planted, for the control that must catch it.
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_EXCHANGED_CELLS "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_exchanged_cells.elf"
           runHook postInstall
         '';
       });
