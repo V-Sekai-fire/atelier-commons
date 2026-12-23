@@ -48,28 +48,29 @@ constexpr int ORDER_OPENS = 24;
 // The root's count of events in an answer to RMRoot:update, or -1 when the answer is not one.
 inline int64_t root_events_in(const std::string& answer) {
 	rapidjson::Document result;
-	result.Parse(answer.data(), answer.size());
+	result.Parse<JAVASCRIPT_PARSE>(answer.data(), answer.size());
 	if (result.HasParseError() || !result.IsObject() || !result.HasMember("aResultSet") ||
 	    !result["aResultSet"].IsArray() || result["aResultSet"].Size() != 4 || result["aResultSet"][0].Size() != 1 ||
 	    !result["aResultSet"][0][0].IsObject() || !result["aResultSet"][0][0].HasMember("Object")) {
 		return -1;
 	}
 	rapidjson::Document root;
-	root.Parse(result["aResultSet"][0][0]["Object"].GetString(),
-	           result["aResultSet"][0][0]["Object"].GetStringLength());
-	if (root.HasParseError() || !root.IsObject() || !root.HasMember("pObjectHead") ||
-	    !root["pObjectHead"].HasMember("twEventIz")) {
+	root.Parse<JAVASCRIPT_PARSE>(result["aResultSet"][0][0]["Object"].GetString(),
+	                             result["aResultSet"][0][0]["Object"].GetStringLength());
+	if (root.HasParseError() || !root.IsObject() || !root.HasMember("ObjectHead") || !root["ObjectHead"].IsObject() ||
+	    !root["ObjectHead"].HasMember("twEventIz") || !root["ObjectHead"]["twEventIz"].IsInt64()) {
 		return -1;
 	}
-	return root["pObjectHead"]["twEventIz"].GetInt64();
+	return root["ObjectHead"]["twEventIz"].GetInt64();
 }
 
 inline bool is_root_event(const std::string& event) {
 	rapidjson::Document parsed;
-	parsed.Parse(event.data(), event.size());
+	parsed.Parse<JAVASCRIPT_PARSE>(event.data(), event.size());
 	return !parsed.HasParseError() && parsed.IsObject() && parsed.HasMember("pControl") &&
-	       parsed["pControl"].IsObject() && parsed["pControl"].HasMember("wClass_Object") &&
-	       parsed["pControl"]["wClass_Object"].GetInt() == 70;
+	       parsed["pControl"].IsObject() && parsed["pControl"].HasMember("Self") &&
+	       parsed["pControl"]["Self"].IsObject() && parsed["pControl"]["Self"].HasMember("wClass") &&
+	       parsed["pControl"]["Self"]["wClass"].IsInt() && parsed["pControl"]["Self"]["wClass"].GetInt() == 70;
 }
 
 inline Future<Void> open_many(PipeClient* actor, int count, int* opened) {
