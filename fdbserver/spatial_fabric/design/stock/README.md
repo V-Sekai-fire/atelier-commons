@@ -1,0 +1,50 @@
+# The stock map, as read
+
+What the stock map database and service do, read from their source and checked against the vendor's own
+documents. Nothing here was learned by running them. The Lean model's procedures are written from these
+files, and each claim in them cites a file and line of the source.
+
+## What was read
+
+| Source | Commit |
+| --- | --- |
+| `MetaversalCorp/MSF_Map_Db`, branch `version-003` | `8fd13614cf66a068da11f2593d7a855050b74df7` |
+| `MetaversalCorp/MSF_Map_Svc`, branch `version-003` | `315d1b0c91b29477ac640bae933dddad64f42273` |
+| The vendor's documents: `MSF_Map_Db/Docs`, the project wiki, `MetaversalCorp/SneezeDoc`, `MetaversalCorp/start-fabric` | As of 2026-12-23 |
+
+Both are Apache-2.0. No normative specification of the wire exists. The closest is a draft in `SneezeDoc`
+(`docs/spec/msf-node-tree.md`), and its map section uses names that neither the service nor the browser uses.
+
+## The files
+
+| File | Covers |
+| --- | --- |
+| `root.md` | The 9 root actions |
+| `celestial.md` | The 20 celestial actions |
+| `terrestrial.md` | The 14 terrestrial actions |
+| `matrix.md` | The matrix arithmetic the terrestrial actions use |
+| `physical.md` | The 11 physical actions |
+| `search.md` | Search, for every class |
+| `service.md` | The service: sessions, `subscribe`, `unsubscribe`, `recover`, `refresh`, `login`, `logout` |
+| `fabric.md` | The fabric file, and how a module asks for a map service |
+| `browser_client.md` | What the stock browser's engine sends and expects, read from its source at an earlier commit |
+
+That's 56 actions, with `login` and `logout` beside them.
+
+## The rules for writing the model from them
+
+These were decided on 2026-12-23.
+
+1. Where the code plainly can't do what it means to, the model does what was meant. Each file lists these
+   under "Plainly broken".
+2. Where the vendor's documents and working code disagree, the model follows the documents.
+3. Where neither says what happens (closing an object through a parent that isn't its own, a move that would
+   make an object its own ancestor), the model does what the stock code does.
+4. A rule the documents state and the code never checks isn't enforced. It's listed.
+5. `unsubscribe` ends the subscription and is acknowledged with `{"nResult":0,"aResultSet":[]}`.
+6. A string is stored as sent and written out by the rules of JavaScript's `JSON.stringify`.
+7. A number is written by the library the Godot engine uses, `grisu2`. Its text always reads back as the same
+   number, and in rare cases has one digit more than the stock database would print.
+
+> Warning: Rule 2 can make an answer differ from what the stock service sends. The stock browser was written
+> against the service, so each such difference is tested with the browser before it's relied on.
