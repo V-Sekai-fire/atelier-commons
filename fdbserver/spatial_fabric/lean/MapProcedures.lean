@@ -75,7 +75,10 @@ An action is one transaction: an answer other than success leaves the map as it 
 | 3 | What is under an object does not move when the object is given a new transform | `matrix.md` 6.3, 9 item 6 |
 | 3 | A terrestrial close through an object that is not the parent, or of the object the action names itself, succeeds | `terrestrial.md` 10.8, 14 second list item 4 |
 | 3 | A search's rows are numbered from 0, as the one stock text that can run numbers them | `search.md` 5 S9 |
-| 3 | A search puts first an object whose matrix has no origin to measure to: its distance is the database's NULL | `terrestrial.md` 2.9 |
+| 3 | A search from a place is refused, with -1, when one object it would measure to has a matrix with no origin: the stock mode makes the division by zero an error | `terrestrial.md` 2.9; `search.md` 3.2 |
+| 3 | A physical object that is above itself cannot be closed: the call is refused, with -1 | `physical.md` 8 U2 |
+| 3 | A celestial open refused for its colour has used the index it would have been given | `celestial.md` 2.2 |
+| 3 | A period that is the most negative whole number is refused, with -1, where there is an origin to hold to its size | `celestial.md` 3.2 |
 | 4 | A parcel holding only physical objects, an attachment point holding nothing, a terrestrial type from 0 to 11, finite coordinates: not enforced | `terrestrial.md` D.3 items 10 to 13 |
 
 Rule 2 was not applied where the vendor's pages disagree among themselves and the stock files settle on the
@@ -144,6 +147,11 @@ structure Variant where
   terrestrial_search_takes_parcels : Bool := true
   search_order_base : Nat := 0
   search_distance_exchanged : Bool := false
+  close_of_cycle_refused : Bool := true
+  failed_open_consumes_index : Bool := true
+  search_refuses_no_origin : Bool := true
+  refuses_most_negative_period : Bool := true
+  transform_writes_inverse : Bool := true
   login_sends_token : Bool := true
   failed_login_ends_session : Bool := false
   logout_ends_session : Bool := true
@@ -204,6 +212,9 @@ def convert (variant : Variant) (kind : Kind) : Json → Option Value
   | .number number =>
     match kind with
     | .single => if variant.properties_rounded_to_single then convertNumber kind number else some (.real number)
+    -- The service sends a number as JavaScript writes it, and it writes the double -2^63 as
+    -- -9223372036854776000, which no parameter holds. The same number sent as a string is held (measured).
+    | .bigInteger => if number.rounded ≤ -9223372036854775808 then none else convertNumber kind number
     | _ => convertNumber kind number
   | .string text =>
     match kind with
@@ -622,6 +633,16 @@ def physicalOpen (variant : Variant) (map : Map) (persona : Int) (data : List (S
                childClass := classPhysical, childIndex := object.index, flags := variant.openFlags, counter,
                object := [], child := physicalMembers object }]
 
+/-- Whether a physical object is above itself, which a move can make it. `fuel` is the number of objects. -/
+def above_itself (map : Map) (index : Nat) : Nat → Nat → Bool
+  | 0, _ => false
+  | fuel + 1, at_index =>
+    match map.physical? at_index with
+    | some object =>
+      object.parentClass == classPhysical &&
+        (object.parentIndex == index || above_itself map index fuel object.parentIndex)
+    | none => false
+
 /-- An object and every physical object under it. A set, so a map with a cycle still ends. -/
 def subtree (map : Map) : Nat → List Nat → List Nat
   | 0, members => members
@@ -634,7 +655,11 @@ def subtree (map : Map) : Nat → List Nat → List Nat
 /-- `set_RMRoot_RMPObject_Close`, `set_RMTObject_RMPObject_Close` and `set_RMPObject_RMPObject_Close`. Nothing
 checks that the closed object is a child of the object the action names, and the stock behaviour is kept: any
 physical object closes, with its subtree, and the one event is on the object named. A terrestrial parent counts
-the physical children as the others do, where the stock text counts rows of another table and so refuses nothing. -/
+the physical children as the others do, where the stock text counts rows of another table and so refuses nothing.
+
+An object that is above itself cannot be closed. The stock text gathers what is under the object by a query that
+follows children and never asks whether it has been there, so on a cycle it does not end: the database stops it
+after 1000 rounds and refuses the call (`physical.md` 8 U2, measured). -/
 def physicalClose (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
     (parentClass : Nat) (parameter : String) : Outcome :=
   match call variant data [(parameter, .bigInteger), ("twRMPObjectIx_Close", .bigInteger), ("bDeleteAll", .tinyInteger)] with
@@ -651,6 +676,8 @@ def physicalClose (variant : Variant) (map : Map) (persona : Int) (data : List (
           (parentClass != classTerrestrial || variant.physical_close_counts_physical_children) &&
           !(map.physicalChildren classPhysical closed.toNat).isEmpty then
         refused variant map [(6, "twRMPObjectIx_Close is not empty")]
+      else if variant.close_of_cycle_refused && above_itself map closed.toNat map.physicals.length closed.toNat then
+        notRun map
       else
         match advance variant map parentClass parent.toNat, map.physical? closed with
         | some (counter, advanced), some _ =>
@@ -783,6 +810,12 @@ def period_failures (name : String) (period : Option Int) : List Failure :=
   match period with
   | none => [(21, name ++ " is NULL")]
   | some value => failing (value == 0) 21 (name ++ " is invalid")
+
+/-- The one period that has no size: the database cannot take the absolute value of the most negative whole
+number it holds, and refuses the call when it is asked to, which is whenever there is an origin to compare with
+it (`celestial.md` 3.2, measured). -/
+def size_unworkable (variant : Variant) (period origin : Option Int) : Bool :=
+  variant.refuses_most_negative_period && origin.isSome && period == some (-9223372036854775808)
 
 /-- An origin lies from zero to the size of the period. With no period it is not compared. -/
 def origin_failures (name : String) (period origin : Option Int) : List Failure :=
@@ -1072,9 +1105,11 @@ def celestial_spin (variant : Variant) (map : Map) (persona : Int) (data : List 
     ([("Spin_dttxPeriod", .bigInteger), ("Spin_dttxOrigin", .bigInteger)] ++ doubles position_names) 19
     (fun object values =>
       let period := integerOf values "Spin_dttxPeriod"
-      some (placement_class_failures object ++ period_failures "Spin_dttxPeriod" period ++
-        origin_failures "Spin_dttxOrigin" period (integerOf values "Spin_dttxOrigin") ++
-        missing_failures position_names values))
+      if size_unworkable variant period (integerOf values "Spin_dttxOrigin") then none
+      else
+        some (placement_class_failures object ++ period_failures "Spin_dttxPeriod" period ++
+          origin_failures "Spin_dttxOrigin" period (integerOf values "Spin_dttxOrigin") ++
+          missing_failures position_names values))
     (fun values object =>
       { leaving_orbit variant object with period := (integerOf values "Spin_dttxPeriod").getD 0,
                                           origin := (integerOf values "Spin_dttxOrigin").getD 0,
@@ -1096,7 +1131,8 @@ def celestial_orbit (variant : Variant) (map : Map) (persona : Int) (data : List
         positive_failures "Orbit_dA" (realOf values "Orbit_dA") ++
         positive_failures "Orbit_dB" (realOf values "Orbit_dB") ++
         missing_failures (orbit_precession_names ++ orbit_axis_names) values
-      if !failures.isEmpty then some failures
+      if size_unworkable variant period (integerOf values "Orbit_dttxOrigin") then none
+      else if !failures.isEmpty then some failures
       else
         (axis_outside (real values "Orbit_Axis_dX") (real values "Orbit_Axis_dY")).map fun outside =>
           failing outside 21 "Orbit_Axis is invalid")
@@ -1200,7 +1236,8 @@ def celestial_type (variant : Variant) (map : Map) (persona : Int) (data : List 
 /-- `set_RMRoot_RMCObject_Open` and `set_RMCObject_RMCObject_Open`: the eight validators all run and their
 errors accumulate, and the placement is checked when they found nothing; then the parent's counter advances,
 the row is made, and one open event names the new child. A colour too large for the text of the event to be
-made is refused by the database. -/
+made is refused by the database, and by then the row has been given its index: nothing of the object is kept,
+but the index is not given out again (`celestial.md` 2.2, measured). -/
 def celestial_open (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
     (parent_class : Nat) (parameter : String) : Outcome :=
   match call variant data ((parameter, .bigInteger) :: celestial_signature) with
@@ -1219,8 +1256,13 @@ def celestial_open (variant : Variant) (map : Map) (persona : Int) (data : List 
       let failures :=
         if value_failures.isEmpty && variant.checks_placement_on_open then new_placement_failures values
         else value_failures
-      if !failures.isEmpty then refused variant map failures
-      else if color_whole (real values "Properties_fColor") > color_limit then notRun map
+      if size_unworkable variant (integerOf values "Orbit_Spin_dttxPeriod") (integerOf values "Orbit_Spin_dttxOrigin") then
+        notRun map
+      else if !failures.isEmpty then refused variant map failures
+      else if color_whole (real values "Properties_fColor") > color_limit then
+        notRun (if variant.failed_open_consumes_index then
+                  { map with next_celestial_index := map.next_celestial_index + 1 }
+                else map)
       else
         match advance variant map parent_class parent.toNat with
         | none => refused variant map [(-1, "Failed to insert RMCObject")]
@@ -1795,9 +1837,9 @@ def terrestrial_ancestors (map : Map) : Nat → Terrestrial → List Terrestrial
 /-- What a step of a search's arithmetic gives. -/
 inductive Measured where
   | distance (value : Double)
-  /-- The database's NULL: a division by zero, or an arcsine of more than one. -/
+  /-- The database's NULL: an arcsine of more than one. -/
   | nothing
-  /-- A step that is not finite: the database refuses the whole call. -/
+  /-- A step that is not finite, or a division by zero: the database refuses the whole call. -/
   | refused
   /-- An arcsine the model does not hold. -/
   | unknown
@@ -1813,11 +1855,12 @@ def sum_of_squares (first second third : Double) : Option Double := do
 
 /-- `ArcLength`: the length along a sphere from a point on it to the place where the line from the centre
 through a second point meets it: twice the radius times the arcsine of half the chord over the radius. -/
-def arc_length (trigonometry : Trigonometry) (radius : Double) (start finish : Triple) : Measured :=
+def arc_length (variant : Variant) (radius : Double) (start finish : Triple) : Measured :=
+  let trigonometry := variant.trigonometry
   match (sum_of_squares finish.x finish.y finish.z).bind Double.squareRoot with
   | none => .refused
   | some length =>
-    if length.is_zero then .nothing
+    if length.is_zero then (if variant.search_refuses_no_origin then .refused else .nothing)
     else
       let half_chord : Option (Double × Double) := do
         let normal ← radius.divide length
@@ -1868,7 +1911,8 @@ and no right is needed.
 The distance is along a sphere of the one radius, from the three coordinates put on it to the origin of the
 object's matrix put on it. With no coordinates, three zeros, or one that is NULL, there is nowhere to measure
 from, and every object is given the radius itself for a distance. An object whose matrix has no origin to put on
-the sphere has no distance: its distance is NULL and it comes first.
+the sphere has no distance to be measured to: the measure divides by zero, and under the stock mode the
+database refuses the whole call for it, whichever objects would have been kept (`search.md` 3.2, measured).
 
 Names are put in order as in the celestial search. `none` where the model does not hold an arcsine a distance
 needs. -/
@@ -1919,7 +1963,7 @@ def terrestrial_search (variant : Variant) (map : Map) (data : List (String × J
               match origin with
               | none => .distance search_radius
               | some point =>
-                arc_length variant.trigonometry search_radius point
+                arc_length variant search_radius point
                   { x := matrix_cell object.matrix 0 3, y := matrix_cell object.matrix 1 3,
                     z := matrix_cell object.matrix 2 3 })
           if measured.any fun (_, result) => match result with | .unknown => true | _ => false then none
@@ -2083,7 +2127,8 @@ def terrestrial_transform (variant : Variant) (map : Map) (persona : Int) (data 
                          coordinate_a := if kind == coordinate_null then Double.zero else real values "dA",
                          coordinate_b := if kind == coordinate_null then Double.zero else real values "dB",
                          coordinate_c := if kind == coordinate_null then Double.zero else real values "dC",
-                         matrix := placed.matrix, inverse := placed.inverse }
+                         matrix := placed.matrix,
+                         inverse := if variant.transform_writes_inverse then placed.inverse else row.inverse }
             some (answered (changed.logged classTerrestrial 5 persona index) []
               [{ type := "TRANSFORM", selfClass := classTerrestrial, selfIndex := object.index, childClass := 0,
                  childIndex := 0, flags := eventFlagsChange, counter,

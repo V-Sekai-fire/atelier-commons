@@ -863,7 +863,8 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		outcome.failure = MapFailure::bad_result;
 		co_return outcome;
 	}
-	// An action that answered with errors wrote nothing that may stand: its writes go no further than here.
+	// An action that answered with errors wrote nothing that may stand: its writes go no further than here. The
+	// guest asks to keep the writes of one refusal, the one that used an index and wrote nothing else.
 	if (!keep_writes) {
 		run.pending.clear();
 		run.events.clear();

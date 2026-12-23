@@ -330,17 +330,20 @@ def physical_script : List Step :=
     step 0 "RMRoot:update" (root []) (rootRead 8 "World" [objectRow (physicalObject 70 1 7 0 16 otherFields 0)]),
     step 0 "RMPObject:update" (physical 5 [])
       (sets [[objectRow (physicalObject 73 6 5 1 32 outerFields 1)], [objectRow (physicalObject 73 5 6 1 16 innerFields 1)]]),
-    -- physical.md 8 U1: a close through an object that is not the parent; the event is on the object named.
-    step 1 "RMPObject:rmpobject_close" (physical 7 (close 5 1)) ok [closeEvent 73 7 5 0],
-    step 0 "RMPObject:update" (physical 6 []) (refusal "3" "PObject does not exist"),
-    step 0 "RMPObject:update" (physical 7 []) (sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]),
+    -- physical.md 8 U2, measured: objects 5 and 6 are each above the other now, and neither can be closed. The
+    -- query that gathers what is under one never ends, the database stops it and refuses the call, and they
+    -- stay for good. (The close through an object that is not the parent is among the last steps of the script.)
+    step 1 "RMPObject:rmpobject_close" (physical 7 (close 5 1)) noCall,
+    step 0 "RMPObject:update" (physical 6 [])
+      (sets [[objectRow (physicalObject 73 5 6 1 32 innerFields 1)], [objectRow (physicalObject 73 6 5 1 16 outerFields 1)]]),
+    step 0 "RMPObject:update" (physical 7 []) (sets [[objectRow (physicalObject 70 1 7 0 32 otherFields 0)], []]),
     -- root.md 0.3: numeric text is a number, a fraction rounds, other text is refused.
-    step 0 "RMPObject:update" [("twRMPObjectIx", text "7")] (sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]),
-    step 0 "RMPObject:update" [("twRMPObjectIx", number "6.5")] (sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]),
+    step 0 "RMPObject:update" [("twRMPObjectIx", text "7")] (sets [[objectRow (physicalObject 70 1 7 0 32 otherFields 0)], []]),
+    step 0 "RMPObject:update" [("twRMPObjectIx", number "6.5")] (sets [[objectRow (physicalObject 70 1 7 0 32 otherFields 0)], []]),
     step 0 "RMPObject:update" [("twRMPObjectIx", text "seven")] noCall,
-    step 0 "subscribe" (subscription (integer 73) 7) ok [sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]],
+    step 0 "subscribe" (subscription (integer 73) 7) ok [sets [[objectRow (physicalObject 70 1 7 0 32 otherFields 0)], []]],
     -- physical.md 8 U1: an object can close itself.
-    step 1 "RMPObject:rmpobject_close" (physical 7 (close 7 0)) ok [closeEvent 73 7 7 1],
+    step 1 "RMPObject:rmpobject_close" (physical 7 (close 7 0)) ok [closeEvent 73 7 7 0],
     step 0 "RMRoot:update" (root []) (rootRead 8 "World" []),
     -- Doubles that are awkward to print. A literal is read as the double nearest it, and printed as the shortest
     -- decimal that reads back as that double.
@@ -644,7 +647,7 @@ transform read back from a matrix) were worked apart from the model, in the mach
 Celestial objects, by the index each is given: 1 `Sol System` under the root; 2 `Sun`, a star, and 3
 `Earth System`, in orbit, under 1; 4 `Earth`, a planet, 6 `Moon`, 7 `Rings`, a ring, 8 `Station`, an attachment
 point that spins, 9 `europa` and 10 `Io` under 3; 5 `Ground`, a surface, under 4; 11 `Sirius System` under the
-root and 12 `Sirius` under it; 13 a star under the root. Terrestrial objects under 5: 1 `Land`, 2 `Parcel`,
+root and 12 `Sirius` under it; 14 a star under the root, 13 having gone to an open that was refused. Terrestrial objects under 5: 1 `Land`, 2 `Parcel`,
 3 `Offset`, 4 `Tilted`. -/
 
 def rights : String := refusal "4" "Invalid rights"
@@ -790,7 +793,8 @@ def celestial_script : List Step :=
     -- root.md 0.3: a number too large for a single makes no answer but -1, and so does a member left out.
     step 1 "RMRoot:rmcobject_open" (root (replaced system_request [("Properties_fMass", number "1e39")])) noCall,
     step 1 "RMRoot:rmcobject_open" (root (system_request.filter (·.1 != "Orbit_Spin_dB"))) noCall,
-    -- celestial.md 2.2: the colour is put in a 32-bit integer to be written, and this one does not fit.
+    -- celestial.md 2.2: the colour is put in a 32-bit integer to be written, and this one does not fit. Measured:
+    -- the row is made before the text is, so the refusal has used index 13.
     step 1 "RMRoot:rmcobject_open" (root (replaced system_request [("Properties_fColor", integer 3000000000)])) noCall,
     -- celestial.md 1.3: the three rules that tie a new object's type to a celestial parent's.
     step 1 "RMCObject:rmcobject_open" (celestial 5 (small_moon_request "x"))
@@ -1093,15 +1097,16 @@ def celestial_script : List Step :=
     step 0 "RMRoot:update" (root [])
       (sets [[objectRow (rootObject 13 "World")], [objectRow (celestial_object 70 1 11 1 16 sirius_system_fields 1)],
              [], []]),
-    -- An index is not given out twice. Under a root a body needs no parent's leave, and a string is kept as sent.
-    step 1 "RMRoot:rmcobject_open" (root vega_request) (opened_as "twRMCObjectIx" 13)
-      [celestial_open_event 70 1 13 13 vega_fields],
+    -- An index is not given out twice, and the open refused for its colour used 13. Under a root a body needs no
+    -- parent's leave, and a string is kept as sent.
+    step 1 "RMRoot:rmcobject_open" (root vega_request) (opened_as "twRMCObjectIx" 14)
+      [celestial_open_event 70 1 14 13 vega_fields],
     -- root.md 6.5: a close through the root of an object that is not its child.
     step 1 "RMRoot:rmcobject_close" (root (close_celestial 12 0)) ok [celestial_close_event 70 1 12 14],
     step 0 "RMRoot:update" (root [])
       (sets [[objectRow (rootObject 15 "World")],
              [objectRow (celestial_object 70 1 11 1 16 sirius_system_fields 0),
-              objectRow (celestial_object 70 1 13 0 16 vega_fields 0)],
+              objectRow (celestial_object 70 1 14 0 16 vega_fields 0)],
              [], []]) ]
 
 /-! ## Expected texts of the terrestrial script, by hand -/
@@ -1312,7 +1317,7 @@ def hollow_request : List (String × Json) := port_request "Hollow" 3 3 (integer
 /-! ## The terrestrial script
 
 The steps go on from the map the second script leaves: root 1 named `World` with its counter at 15, celestial
-objects 11 and 13 under it, and nothing else. Each expectation was worked by hand from
+objects 11 and 14 under it, and nothing else. Each expectation was worked by hand from
 `design/stock/terrestrial.md`, `matrix.md`, `root.md`, `search.md` and `service.md`. The numbers a matrix gives (a
 transform read back, a distance) were worked apart from the model, in the machine's own IEEE arithmetic, with
 each sine, cosine and arcsine taken from MPFR and held against mpmath.
@@ -1320,7 +1325,7 @@ each sine, cosine and arcsine taken from MPFR and held against mpmath.
 Terrestrial objects, by the index each is given: 5 `Mantle` and 6 `Null Island` under the root; 7 `Mainland`,
 10 `Tower`, 12 `Port Zero`, 13 `Port East`, 14 `Port Far`, 15 `port origin` and 17 `Port Sector` under 5; 8 `City`,
 9 `Outpost` and 11 `Shore` under 7; 18 `Plot`, a parcel, and 19 `Gate`, an attachment point, under 8; 16
-`Port Parcel` under 12; 20 `Drum` and 21 `Hollow` under celestial object 14, a surface. Physical objects 9 to 12
+`Port Parcel` under 12; 20 `Drum` and 21 `Hollow` under celestial object 15, a surface. Physical objects 9 to 12
 are opened under 18.
 
 The steps of `login` and `logout` are one session's, in order: the persona each is given is the one that
@@ -1360,7 +1365,7 @@ def terrestrial_script : List Step :=
     step 0 "RMRoot:update" (root [])
       (sets [[objectRow (rootObject 17 "World")],
              [objectRow (celestial_object 70 1 11 1 16 sirius_system_fields 0),
-              objectRow (celestial_object 70 1 13 0 16 vega_fields 0)],
+              objectRow (celestial_object 70 1 14 0 16 vega_fields 0)],
              [objectRow (terrestrial_object_under 70 1 5 0 16 mantle_fields 0),
               objectRow (terrestrial_object_under 70 1 6 0 16 (island_fields island_kept) 0)],
              []]),
@@ -1478,16 +1483,11 @@ def terrestrial_script : List Step :=
               port_parcel_row (placed 4 "256" radius)],
              [mantle_row (over 0 1), mantle_row (over 1 1), mantle_row (over 2 1), mantle_row (over 3 1),
               port_zero_row (over 4 1), mantle_row (over 4 2)]]),
-    -- terrestrial.md 2.9, 14 item 4: from a place, the distance is along the sphere, and the order is by the
-    -- factor times it. The place (2, 0, 0) is put on the sphere at (6371000, 0, 0). `port origin` has no place
-    -- to put on the sphere, so no distance, and comes first; a parcel and a city both at the place tie at
-    -- nothing and go by name; a quarter and a half of the way round follow.
-    step 0 "RMTObject:search" (searching_terrestrial (integer 5) (integers [2, 0, 0]) (text "port"))
-      (sets [[port_origin_row (placed 0 "4" "null"), port_parcel_row (placed 1 "256" "0"),
-              port_zero_row (placed 2 "4" "0"), port_east_row (placed 3 "4" "10007543.398010284"),
-              port_far_row (placed 4 "4" "20015086.79602057")],
-             [mantle_row (over 0 1), port_zero_row (over 1 1), mantle_row (over 1 2), mantle_row (over 2 1),
-              mantle_row (over 3 1), mantle_row (over 4 1)]]),
+    -- terrestrial.md 2.9, search.md 3.2, measured: from a place, the distance is along the sphere to each
+    -- object's origin put on it. `port origin` has no origin to put there: the measure divides by zero, and
+    -- under the stock mode the database refuses the whole call. (The search from a place that finds objects a
+    -- quarter and a half of the way round is among the last steps of the script.)
+    step 0 "RMTObject:search" (searching_terrestrial (integer 5) (integers [2, 0, 0]) (text "port")) noCall,
     -- The first ten: the two parcels are left out.
     step 0 "RMTObject:search" (searching_terrestrial (integer 5) nowhere (text "%"))
       (sets [[mainland_row (placed 0 "0.00390625" radius), shore_row (placed 1 "0.00390625" radius),
@@ -1679,17 +1679,17 @@ def terrestrial_script : List Step :=
       noCall,
     -- celestial.md 4.16: a surface, and under it the two coordinate kinds the celestial script left out. Object
     -- 11's counter was 1.
-    step 1 "RMCObject:rmcobject_open" (celestial 11 plain_request) (opened_as "twRMCObjectIx" 14)
-      [celestial_open_event 71 11 14 1 plain_fields],
-    step 1 "RMCObject:rmtobject_open" (celestial 14 drum_request) (opened_as "twRMTObjectIx" 20)
-      [terrestrial_open_event 14 20 0 (drum_fields 3 at_rest)],
+    step 1 "RMCObject:rmcobject_open" (celestial 11 plain_request) (opened_as "twRMCObjectIx" 15)
+      [celestial_open_event 71 11 15 1 plain_fields],
+    step 1 "RMCObject:rmtobject_open" (celestial 15 drum_request) (opened_as "twRMTObjectIx" 20)
+      [terrestrial_open_event 15 20 0 (drum_fields 3 at_rest)],
     -- A negative radius faces the centre.
-    step 1 "RMCObject:rmtobject_open" (celestial 14 hollow_request) (opened_as "twRMTObjectIx" 21)
-      [terrestrial_open_event 14 21 1 (hollow_fields at_rest)],
-    step 0 "RMCObject:update" (celestial 14 [])
-      (sets [[objectRow (celestial_object 71 11 14 2 32 plain_fields 2)],
-             [objectRow (terrestrial_object 14 20 0 16 (drum_fields 3 drum_kept) 0),
-              objectRow (terrestrial_object 14 21 0 16 (hollow_fields hollow_kept) 0)]]),
+    step 1 "RMCObject:rmtobject_open" (celestial 15 hollow_request) (opened_as "twRMTObjectIx" 21)
+      [terrestrial_open_event 15 21 1 (hollow_fields at_rest)],
+    step 0 "RMCObject:update" (celestial 15 [])
+      (sets [[objectRow (celestial_object 71 11 15 2 32 plain_fields 2)],
+             [objectRow (terrestrial_object 15 20 0 16 (drum_fields 3 drum_kept) 0),
+              objectRow (terrestrial_object 15 21 0 16 (hollow_fields hollow_kept) 0)]]),
     -- Cartesian coordinates under a celestial parent: a place and nothing else.
     step 1 "RMTObject:transform"
       (terrestrial 20 (transformed (integers [9, 9, 9, 0, 0, 1, 0, 5, 5, 5]) (integer 1) (integers [1, 2, 3]))) ok
@@ -1698,7 +1698,7 @@ def terrestrial_script : List Step :=
     step 1 "RMTObject:type" (terrestrial 20 (retyped 0 0 0)) ok
       [changeEvent "TYPE" 72 20 1 r#""bType":0,"bSubtype":0,"bFiction":0"#],
     step 0 "RMTObject:update" (terrestrial 20 [])
-      (sets [[objectRow (terrestrial_object 14 20 2 32 (drum_fields 0 drum_moved) 0)], []]),
+      (sets [[objectRow (terrestrial_object 15 20 2 32 (drum_fields 0 drum_moved) 0)], []]),
     -- terrestrial.md 10.8: an object that holds a terrestrial or a physical object is not empty.
     step 1 "RMTObject:rmtobject_close" (terrestrial 5 (close_terrestrial 7 0)) (refusal "6" "twRMTObjectIx_Close is not empty"),
     step 1 "RMTObject:rmtobject_close" (terrestrial 5 (close_terrestrial 0 1)) (refusal "5" "twRMTObjectIx_Close is invalid"),
@@ -1730,31 +1730,151 @@ def terrestrial_script : List Step :=
     step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 6 0)) ok [terrestrial_close_under 70 1 6 17],
     -- A close through the root of an object that is not its child.
     step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 13 0)) ok [terrestrial_close_under 70 1 13 18],
-    step 1 "RMCObject:rmtobject_close" (celestial 14 (close_terrestrial 21 0)) ok [terrestrial_close_event 14 21 2],
+    step 1 "RMCObject:rmtobject_close" (celestial 15 (close_terrestrial 21 0)) ok [terrestrial_close_event 15 21 2],
     step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 5 1)) ok [terrestrial_close_under 70 1 5 19],
     step 0 "subscribe" (subscription (integer 72) 7) (refusal "3" "TObject does not exist"),
-    step 0 "RMCObject:update" (celestial 14 [])
-      (sets [[objectRow (celestial_object 71 11 14 3 32 plain_fields 1)],
-             [objectRow (terrestrial_object 14 20 2 16 (drum_fields 0 drum_moved) 0)]]),
+    step 0 "RMCObject:update" (celestial 15 [])
+      (sets [[objectRow (celestial_object 71 11 15 3 32 plain_fields 1)],
+             [objectRow (terrestrial_object 15 20 2 16 (drum_fields 0 drum_moved) 0)]]),
     step 0 "RMRoot:update" (root [])
       (sets [[objectRow (rootObject 20 "World")],
              [objectRow (celestial_object 70 1 11 2 16 sirius_system_fields 1),
-              objectRow (celestial_object 70 1 13 0 16 vega_fields 0)],
+              objectRow (celestial_object 70 1 14 0 16 vega_fields 0)],
              [], []]) ]
 
-def script : List Step := physical_script ++ celestial_script ++ terrestrial_script
+/-! ## The steps a real database settled
+
+The steps go on from the map the third script leaves: root 1 with its counter at 20; celestial objects 11, 14 and
+15; terrestrial object 20, `Drum`, under 15, at (1, 2, 3); and physical objects 5 and 6, each above the other.
+These were added after the script was replayed on the stock procedures in a MySQL 8.0 server under its default
+mode, and each of them was held against what that server answered.
+
+Terrestrial objects under 20 once it has its new transform, each placed so that its origin in the top frame is
+on an axis: 22 `Skin` at (2, 0, 0), 23 `Side` at (0, 2, 0), 24 `Shell` at (-2, 0, 0) and 25 `Navel` at the
+centre. Celestial object 16, `Last`, is under the root, and physical object 13 is opened and closed. -/
+
+def most_negative : Json := text "-9223372036854775808"
+
+def drum_turned : String := r#""dp3Position":[4,5,6],"dq4Rotation":[0,0,1,0],"dd3Scale":[2,4,8]"#
+/-- The transform read back from the matrix of a half turn about Z and a scale of (2, 4, 8). The matrix has -2,
+-4 and 8 down its diagonal, and the rotation is read from it with the scale still in it (`matrix.md` 5): the
+diagonal adds to more than nothing, so the first branch is taken, and it gives no turn at all. -/
+def drum_turned_kept : String := r#""dp3Position":[4,5,6],"dq4Rotation":[0,0,0,1],"dd3Scale":[2,4,8]"#
+
+/-- A request for an object under `Drum` whose own Z is -0.75. -/
+def under_drum (name : String) (x y : String) : List (String × Json) :=
+  new_terrestrial (text name) 3
+    [number x, number y, number "-0.75", integer 0, integer 0, integer 0, integer 1, integer 1, integer 1, integer 1]
+    (integers [1, 1, 1]) [0, 0, 0, 0] (integer 0) no_coordinates
+
+def under_drum_fields (name x y : String) : String :=
+  terrestrial_fields 3 name
+    (r#""dp3Position":["# ++ x ++ "," ++ y ++ r#",-0.75],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#) "1,1,1" no_flags
+
+def skin_fields : String := under_drum_fields "Skin" "1" "1.25"
+def side_fields : String := under_drum_fields "Side" "2" "0.75"
+def shell_fields : String := under_drum_fields "Shell" "3" "1.25"
+def navel_fields : String := under_drum_fields "Navel" "2" "1.25"
+
+def drum_row (counter : Nat) (rest : String) : String := terrestrial_search_row 71 15 20 counter "Drum" 0 0 rest
+def skin_row (rest : String) : String := terrestrial_search_row 72 20 22 0 "Skin" 3 0 rest
+def side_row (rest : String) : String := terrestrial_search_row 72 20 23 0 "Side" 3 0 rest
+def shell_row (rest : String) : String := terrestrial_search_row 72 20 24 0 "Shell" 3 0 rest
+def navel_row (rest : String) : String := terrestrial_search_row 72 20 25 0 "Navel" 3 0 rest
+
+def last_fields : String := celestial_fields 9 0 "Last" at_origin unturned system_bound plain_resource no_properties
+def last_request : List (String × Json) := replaced system_request [("Name_wsRMCObjectId", text "Last")]
+def spare_fields : String := plainFields "Spare" "150,150,150" ""
+
+def settled_script : List Step :=
+  [ -- matrix.md 6.3: a transform writes the object's matrix and the inverse of it. Object 20's counter was 2.
+    step 1 "RMTObject:transform"
+      (terrestrial 20 (transformed (integers [4, 5, 6, 0, 0, 1, 0, 2, 4, 8]) (integer 0) no_coordinates)) ok
+      [changeEvent "TRANSFORM" 72 20 2 drum_turned],
+    -- An object opened under it is kept as its matrix in the top frame times the parent's inverse: with the
+    -- inverse the transform just wrote, that is the transform sent. An inverse left as it was would give
+    -- another.
+    step 1 "RMTObject:rmtobject_open" (terrestrial 20 (under_drum "Skin" "1" "1.25")) (opened_as "twRMTObjectIx" 22)
+      [terrestrial_open_under 72 20 22 3 skin_fields],
+    step 0 "RMTObject:update" (terrestrial 22 [])
+      (sets [[objectRow (terrestrial_object_under 72 20 22 0 32 skin_fields 0)], []]),
+    step 1 "RMTObject:rmtobject_open" (terrestrial 20 (under_drum "Side" "2" "0.75")) (opened_as "twRMTObjectIx" 23)
+      [terrestrial_open_under 72 20 23 4 side_fields],
+    step 1 "RMTObject:rmtobject_open" (terrestrial 20 (under_drum "Shell" "3" "1.25")) (opened_as "twRMTObjectIx" 24)
+      [terrestrial_open_under 72 20 24 5 shell_fields],
+    step 0 "RMTObject:update" (terrestrial 20 [])
+      (sets [[objectRow (terrestrial_object 15 20 6 32 (drum_fields 0 drum_turned_kept) 3)],
+             [objectRow (terrestrial_object_under 72 20 22 0 16 skin_fields 0),
+              objectRow (terrestrial_object_under 72 20 23 0 16 side_fields 0),
+              objectRow (terrestrial_object_under 72 20 24 0 16 shell_fields 0)]]),
+    -- search.md 3.2: from the place (2, 0, 0), put on the sphere at (6371000, 0, 0), the three are at the place,
+    -- a quarter of the way round and half of the way round.
+    step 0 "RMTObject:search" (searching_terrestrial (integer 20) (integers [2, 0, 0]) (text "s"))
+      (sets [[skin_row (placed 0 "0.00390625" "0"), side_row (placed 1 "0.00390625" "10007543.398010284"),
+              shell_row (placed 2 "0.00390625" "20015086.79602057")],
+             [drum_row 6 (over 0 1), drum_row 6 (over 1 1), drum_row 6 (over 2 1)]]),
+    -- An object whose origin is the centre has nowhere to be put on the sphere. Measured: the search from a
+    -- place that would measure to it is refused, and the search from nowhere is not.
+    step 1 "RMTObject:rmtobject_open" (terrestrial 20 (under_drum "Navel" "2" "1.25")) (opened_as "twRMTObjectIx" 25)
+      [terrestrial_open_under 72 20 25 6 navel_fields],
+    step 0 "RMTObject:search" (searching_terrestrial (integer 20) (integers [2, 0, 0]) (text "%")) noCall,
+    step 0 "RMTObject:search" (searching_terrestrial (integer 20) (integers [2, 0, 0]) (text "s"))
+      (sets [[skin_row (placed 0 "0.00390625" "0"), side_row (placed 1 "0.00390625" "10007543.398010284"),
+              shell_row (placed 2 "0.00390625" "20015086.79602057")],
+             [drum_row 7 (over 0 1), drum_row 7 (over 1 1), drum_row 7 (over 2 1)]]),
+    step 0 "RMTObject:search" (searching_terrestrial (integer 20) nowhere (text "%"))
+      (sets [[navel_row (placed 0 "0.00390625" radius), shell_row (placed 1 "0.00390625" radius),
+              side_row (placed 2 "0.00390625" radius), skin_row (placed 3 "0.00390625" radius)],
+             [drum_row 7 (over 0 1), drum_row 7 (over 1 1), drum_row 7 (over 2 1), drum_row 7 (over 3 1)]]),
+    -- celestial.md 3.2, measured: the most negative period has no size. It is refused where there is an origin
+    -- to hold to it, and is a period like any other where there is none. Sent as a number it is refused before
+    -- anything is looked at.
+    step 1 "RMCObject:spin" (celestial 11 (spinning most_negative (integer 0) nowhere)) noCall,
+    step 1 "RMCObject:spin" (celestial 11 (spinning most_negative .null nowhere)) (refusal "21" "Spin_dttxOrigin is NULL"),
+    step 1 "RMCObject:spin" (celestial 11 (spinning (integer (-9223372036854775808)) .null nowhere)) noCall,
+    step 1 "RMCObject:orbit"
+      (celestial 11 (orbiting most_negative (integer 0) (integer 1) (integer 1) nowhere (integers [0, 0]))) noCall,
+    -- An open refused before its row is made uses no index: the next is 16. The root's counter was 20.
+    step 1 "RMRoot:rmcobject_open" (root (replaced last_request [("Orbit_Spin_dttxPeriod", most_negative)])) noCall,
+    step 1 "RMRoot:rmcobject_open" (root last_request) (opened_as "twRMCObjectIx" 16)
+      [celestial_open_event 70 1 16 20 last_fields],
+    -- celestial.md 2.2, measured: a colour that is exactly a half goes to the even whole number.
+    step 1 "RMCObject:properties"
+      (celestial 16 (with_properties [integer 0, integer 0, number "2.5", integer (-1), integer (-1)])) ok
+      [changeEvent "PROPERTIES" 71 16 0 r#""fMass":0,"fGravity":0,"rgbColor":"000002","dp3Position":[0,0,0]"#],
+    step 1 "RMCObject:properties"
+      (celestial 16 (with_properties [integer 0, integer 0, number "3.5", integer (-1), integer (-1)])) ok
+      [changeEvent "PROPERTIES" 71 16 1 r#""fMass":0,"fGravity":0,"rgbColor":"000004","dp3Position":[0,0,0]"#],
+    -- physical.md 8 U1: a close through an object that is not the parent; the event is on the object named,
+    -- whose counter was 1. The root's was 21.
+    step 1 "RMRoot:rmpobject_open" (root (plainObject "Spare")) (opened 13) [openEvent 70 1 13 21 spare_fields],
+    step 1 "RMPObject:rmpobject_close" (physical 5 (close 13 0)) ok [closeEvent 73 5 13 1],
+    step 0 "RMPObject:update" (physical 13 []) (refusal "3" "PObject does not exist"),
+    -- The two objects that are each above the other: not empty, and not to be closed with all under them.
+    step 1 "RMRoot:rmpobject_close" (root (close 5 0)) (refusal "6" "twRMPObjectIx_Close is not empty"),
+    step 1 "RMRoot:rmpobject_close" (root (close 6 1)) noCall,
+    step 0 "RMRoot:update" (root [])
+      (sets [[objectRow (rootObject 22 "World")],
+             [objectRow (celestial_object 70 1 11 2 16 sirius_system_fields 1),
+              objectRow (celestial_object 70 1 14 0 16 vega_fields 0),
+              objectRow (celestial_object 70 1 16 2 16
+                (celestial_fields 9 0 "Last" at_origin unturned system_bound plain_resource
+                  r#""fMass":0,"fGravity":0,"rgbColor":"000004""#) 0)],
+             [], []]) ]
+
+def script : List Step := physical_script ++ celestial_script ++ terrestrial_script ++ settled_script
 
 /-- The log's operation numbers after the script, worked by hand: `root.md` 2.3, `physical.md` 1.1,
 `celestial.md` 1.4, `terrestrial.md` 0.1. -/
-def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16, 16, 12, 12, 14, 12, 14, 13, 13, 14, 14, 14]
+def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16, 16, 12, 12, 14, 12, 14, 13, 13, 14, 14, 14, 12, 16]
 def physicalOperations : List Nat :=
-  [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 17, 8, 8, 8, 5, 8, 8, 18, 16]
+  [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 8, 8, 8, 5, 8, 8, 18, 16, 17]
 def celestial_operations : List Nat :=
   [11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 1, 1, 3, 4, 4, 7, 8, 8, 8, 8, 21, 21, 22, 17, 19, 18, 19, 18, 18, 17, 23,
-   20, 13, 13, 13, 13, 14, 14, 12, 12, 12, 11, 13, 13, 14]
+   20, 13, 13, 13, 13, 14, 14, 12, 12, 12, 11, 13, 13, 14, 8, 8]
 def terrestrial_operations : List Nat :=
   [14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 1, 2, 2, 3, 4, 4, 8, 9, 16, 17, 16, 2, 17, 5, 5, 5, 5, 5, 5, 2, 2,
-   16, 15, 15, 15]
+   16, 15, 15, 15, 5, 14, 14, 14, 14]
 
 /-! ## Planted controls: the model with one defect each. The script must catch every one. -/
 
@@ -1835,7 +1955,13 @@ def planted : List (String × Variant) :=
      { search_distance_exchanged := true }),
    ("a login that sends no token back", { login_sends_token := false }),
    ("a failed login that ends the session", { failed_login_ends_session := true }),
-   ("a logout that leaves the session as it was", { logout_ends_session := false })]
+   ("a logout that leaves the session as it was", { logout_ends_session := false }),
+   ("a physical object that is above itself closed with all under it", { close_of_cycle_refused := false }),
+   ("an open refused for its colour that uses no index", { failed_open_consumes_index := false }),
+   ("a search that puts first an object with no origin, as a mode that is not the stock one does",
+     { search_refuses_no_origin := false }),
+   ("the most negative period taken as any other", { refuses_most_negative_period := false }),
+   ("a transform that leaves the inverse matrix as it was", { transform_writes_inverse := false })]
 
 /-! ## Numbers
 
@@ -2013,7 +2139,9 @@ def replay (variant : Variant) : List String × Map × List String := Id.run do
         faults := faults ++ [s!"step {number} {entry.action}: pushed {pushedBy outcome}, expected {entry.pushed}"]
       if outcome.persona != entry.persona_after then
         faults := faults ++ [s!"step {number} {entry.action}: the session is left {outcome.persona}, expected {entry.persona_after}"]
-      if outcome.result != 0 && (!(outcome.map == map) || !outcome.events.isEmpty) then
+      -- A refusal keeps nothing but an index the database has used on the way to it.
+      if outcome.result != 0 &&
+          (!({ outcome.map with next_celestial_index := map.next_celestial_index } == map) || !outcome.events.isEmpty) then
         faults := faults ++ [s!"step {number} {entry.action}: a refusal left a trace"]
       let columns := [toString entry.persona, entry.action, (Json.object entry.data).render, outcome.acknowledgement,
                       pushedSeparator.intercalate (pushedBy outcome)]
@@ -2078,6 +2206,10 @@ def main (arguments : List String) : IO UInt32 := do
       finalMap.celestial_log.map (·.operation) != celestial_operations ||
       finalMap.terrestrial_log.map (·.operation) != terrestrial_operations then
     IO.eprintln "FAIL    the log's operations are not the ones worked by hand"
+    IO.eprintln s!"        root {finalMap.rootLog.map (·.operation)}"
+    IO.eprintln s!"        physical {finalMap.physicalLog.map (·.operation)}"
+    IO.eprintln s!"        celestial {finalMap.celestial_log.map (·.operation)}"
+    IO.eprintln s!"        terrestrial {finalMap.terrestrial_log.map (·.operation)}"
     failed := true
   for (name, variant) in planted do
     if (replay variant).1.isEmpty then

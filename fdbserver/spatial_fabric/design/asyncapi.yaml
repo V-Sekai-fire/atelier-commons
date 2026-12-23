@@ -2602,7 +2602,7 @@ components:
           description: >-
             Of a celestial search, always -1. Of a terrestrial search, the length along a sphere of radius 6371000
             from the place given to the origin of the object's matrix, each put on the sphere; the radius itself
-            when no place was given; and null for an object whose matrix has no origin to put there.
+            when no place was given. Null only where the arithmetic gives a chord longer than the diameter.
           type: [number, 'null']
         nAncestor: { type: integer, description: 1 for the object's parent, 2 for the one above that. }
     ObjectPair:
