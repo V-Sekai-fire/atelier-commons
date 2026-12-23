@@ -686,8 +686,8 @@ inline bool login_answer(MapHub* hub, const std::string& argument, bool has_argu
 // The read that `subscribe` runs: the `update` of the class the request names, with the request's `twObjectIx`
 // as its index. The class may be the number or its text. False when it names none of the four classes. On a
 // map that stands alone the reads of a celestial and a terrestrial object go to the guest under names of the
-// host's own, the second because no stock read of a terrestrial object is served. Over an upstream origin they
-// go by their stock names, and the overlay's rule sends each to whichever holds its object.
+// host's own. Over an upstream origin they go by their stock names, and the overlay's rule sends each to
+// whichever holds its object.
 inline bool subscribe_read(const std::string& data, bool has_upstream, std::string& action, std::string& read_data) {
 	struct ClassRead {
 		const char* object_class;
@@ -787,7 +787,8 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 			}
 		}
 	} else if (action.action == "logout") {
-		done.sets_persona = true;
+		// The planted defect: the session stays who it was.
+		done.sets_persona = hub->plant != "logout_keeps_persona";
 		done.persona = 0;
 		done.text = "{\"nResult\":0}";
 	} else if (action.action == "unsubscribe") {
