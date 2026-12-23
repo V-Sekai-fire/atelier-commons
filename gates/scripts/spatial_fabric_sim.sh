@@ -7,7 +7,7 @@
 #
 # Then each of the suite's planted control files runs once. A control must end in the gate's own FAIL
 # line and a non-zero exit: a control that passes means the suite cannot see the defect, and a control that
-# dies some other way proves nothing.
+# dies some other way proves nothing. Nor does one that could not read the guest its test file names.
 #
 # $ROOT and $WORK are the gate's. $FDBSERVER names another server binary, for a run outside the gates.
 set -euo pipefail
@@ -19,7 +19,7 @@ fail=0
 
 run_one() { # <test file> <seed> <directory>
 	mkdir -p "$3"
-	cp "$share/guest/map_guest.elf" "$share/stock/artemis.msf.json" "$share/corpus/rules_gold.txt" \
+	cp "$share"/guest/*.elf "$share/stock/artemis.msf.json" "$share/corpus/rules_gold.txt" \
 		"$share/corpus/procedures_gold.txt" "$3/"
 	(cd "$3" && "$server" -r simulation -f "$1" -s "$2" -b on > out.log 2>&1)
 }
@@ -63,6 +63,9 @@ for control in "$tests/spatial_fabric_${suite}_control_"*.toml; do
 	run_one "$control" 1 "$directory" || status=$?
 	if [ "$status" = 0 ]; then
 		echo "FAIL: planted control $name passed"
+		fail=1
+	elif grep -qF 'FAIL    the guest ELF is readable' "$directory/out.log"; then
+		echo "FAIL: planted control $name could not read its guest"
 		fail=1
 	elif ! grep -qF 'SPATIAL_FABRIC_GATE_FAIL' "$directory/out.log"; then
 		echo "FAIL: planted control $name failed, but not by the gate's verdict"
