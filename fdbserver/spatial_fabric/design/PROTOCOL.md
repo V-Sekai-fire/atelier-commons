@@ -270,6 +270,19 @@ A `.msf` file is an RFC 7515 JWS in compact form: three base64url segments joine
 The rule: where the stock service does what its source plainly did not mean, the map does what was meant. Every
 such place is listed here. Where the stock service is merely unusual, the map does the same, byte for byte.
 
+JSON, everywhere:
+
+- Every JSON text the map takes in is read as JavaScript reads it, and every one it sends is written as
+  JavaScript writes it: what `JSON.stringify(JSON.parse(text))` gives. That covers an action's data, an
+  answer, the `Object` text inside an answer, an event, and anything an upstream origin hands on.
+- So a number is `150`, `0.5`, `1e+21`, never `1.5e+2`; nothing stands between tokens; a name written twice
+  has its last value; names that are array indexes come first. `5`, `5.0` and `5e0` are the same integer.
+- The stock database writes an object's text with spaces and its own number form (`1.5e+2`), and the stock
+  service passes that through. A client that parses the text sees the same values. One that compares the
+  bytes doesn't.
+- A number's digits are the ones the Godot engine prints (`grisu2`). They always read back as the same
+  number. In rare cases there is one digit more than JavaScript would print.
+
 Strings:
 
 - A string is stored as it was sent. In an answer or an event it's escaped the way JavaScript's
