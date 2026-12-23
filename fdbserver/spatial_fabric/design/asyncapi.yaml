@@ -27,9 +27,7 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   x-status: draft
   x-open:
-    - Which shape an object's text takes. The host writes the nested shape today. One known client reads a flat shape.
-    - Whether the host serves subscribe. A known client sends it before it reads.
-    - Which of the remaining map actions come first. The host serves the four listed here.
+    - Which of the remaining map actions come first. The host serves the physical actions and the root actions that touch physical objects. It holds no celestial and no terrestrial object.
 servers:
   host:
     host: '{name}:{port}'
@@ -90,14 +88,42 @@ channels:
         $ref: '#/components/messages/login'
       logout:
         $ref: '#/components/messages/logout'
+      subscribe:
+        $ref: '#/components/messages/subscribe'
+      unsubscribe:
+        $ref: '#/components/messages/unsubscribe'
       rootUpdate:
         $ref: '#/components/messages/rootUpdate'
+      rootName:
+        $ref: '#/components/messages/rootName'
+      rootOwner:
+        $ref: '#/components/messages/rootOwner'
       rootOpenPhysical:
         $ref: '#/components/messages/rootOpenPhysical'
+      rootClosePhysical:
+        $ref: '#/components/messages/rootClosePhysical'
       physicalUpdate:
         $ref: '#/components/messages/physicalUpdate'
+      physicalInfo:
+        $ref: '#/components/messages/physicalInfo'
+      physicalBound:
+        $ref: '#/components/messages/physicalBound'
       physicalName:
         $ref: '#/components/messages/physicalName'
+      physicalOwner:
+        $ref: '#/components/messages/physicalOwner'
+      physicalResource:
+        $ref: '#/components/messages/physicalResource'
+      physicalClosePhysical:
+        $ref: '#/components/messages/physicalClosePhysical'
+      physicalOpenPhysical:
+        $ref: '#/components/messages/physicalOpenPhysical'
+      physicalParent:
+        $ref: '#/components/messages/physicalParent'
+      physicalTransform:
+        $ref: '#/components/messages/physicalTransform'
+      physicalType:
+        $ref: '#/components/messages/physicalType'
   sessionOut:
     address: /socket.io/
     title: Packets from the host
@@ -119,6 +145,8 @@ channels:
         $ref: '#/components/messages/answer'
       refresh:
         $ref: '#/components/messages/refresh'
+      recover:
+        $ref: '#/components/messages/recover'
   datagramsIn:
     address: /map
     title: Datagrams from the client
@@ -231,6 +259,30 @@ operations:
         $ref: '#/channels/sessionOut'
       messages:
         - $ref: '#/channels/sessionOut/messages/answer'
+  subscribeToObject:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Ask for an object's state. It comes as a recover event, and the answer that follows it is empty. A class that is not 70 to 73 is answered -1.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/subscribe'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  unsubscribeFromObject:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Stop following an object. The host sends every event to every session, so this changes nothing and is answered with success.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/unsubscribe'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
   readRoot:
     action: send
     channel:
@@ -238,6 +290,30 @@ operations:
     summary: Read a root and its children.
     messages:
       - $ref: '#/channels/sessionIn/messages/rootUpdate'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  nameRoot:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a root a new name. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/rootName'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  ownRoot:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a root another owner. The session must be logged in. No event follows.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/rootOwner'
     reply:
       channel:
         $ref: '#/channels/sessionOut'
@@ -255,6 +331,18 @@ operations:
         $ref: '#/channels/sessionOut'
       messages:
         - $ref: '#/channels/sessionOut/messages/answer'
+  closePhysicalUnderRoot:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Delete a physical object and everything under it. The event is on the root named. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/rootClosePhysical'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
   readPhysical:
     action: send
     channel:
@@ -262,6 +350,30 @@ operations:
     summary: Read a physical object and its children.
     messages:
       - $ref: '#/channels/sessionIn/messages/physicalUpdate'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  readPhysicalInfo:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Ask for a physical object's information file. The host keeps none, and answers -2.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalInfo'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  boundPhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a physical object's bound. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalBound'
     reply:
       channel:
         $ref: '#/channels/sessionOut'
@@ -279,6 +391,90 @@ operations:
         $ref: '#/channels/sessionOut'
       messages:
         - $ref: '#/channels/sessionOut/messages/answer'
+  ownPhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a physical object another owner. The session must be logged in. No event follows.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalOwner'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  resourcePhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a physical object's resource. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalResource'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  closePhysicalUnderPhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Delete a physical object and everything under it. The event is on the object named. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalClosePhysical'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  openPhysicalUnderPhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Make a physical object under a physical object. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalOpenPhysical'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  movePhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Move a physical object under a root or another physical object. A close event on the old parent and an open event on the new one follow. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalParent'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  transformPhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a physical object's position, rotation and scale. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalTransform'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  typePhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Set a physical object's type. A subtype of 255 can't be given or taken away. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalType'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
   hearOfChanges:
     action: receive
     channel:
@@ -289,6 +485,13 @@ operations:
       committed before it. An action's own events come after its answer.
     messages:
       - $ref: '#/channels/sessionOut/messages/refresh'
+  takeRecoveredState:
+    action: receive
+    channel:
+      $ref: '#/channels/sessionOut'
+    summary: Take an object's state. The host sends it once for each subscribe that succeeds, just before that subscribe's answer.
+    messages:
+      - $ref: '#/channels/sessionOut/messages/recover'
   sendDatagram:
     action: send
     channel:
@@ -426,6 +629,30 @@ components:
         event: logout
       examples:
         - payload: '422["logout"]'
+    subscribe:
+      summary: Ask for an object's state.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["subscribe"[,\]]'
+      x-socket-io:
+        event: subscribe
+        data:
+          $ref: '#/components/schemas/SubscribeData'
+      examples:
+        - payload: '423["subscribe",{"wClass_Object":73,"twObjectIx":1}]'
+    unsubscribe:
+      summary: Stop following an object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["unsubscribe"[,\]]'
+      x-socket-io:
+        event: unsubscribe
+        data:
+          $ref: '#/components/schemas/SubscribeData'
+      examples:
+        - payload: '424["unsubscribe",{"wClass_Object":73,"twObjectIx":1}]'
     rootUpdate:
       summary: Read a root.
       contentType: text/plain
@@ -437,7 +664,31 @@ components:
         data:
           $ref: '#/components/schemas/RootUpdateData'
       examples:
-        - payload: '423["RMRoot:update",{"twRMRootIx":1}]'
+        - payload: '425["RMRoot:update",{"twRMRootIx":1}]'
+    rootName:
+      summary: Rename a root.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMRoot:name"[,\]]'
+      x-socket-io:
+        event: RMRoot:name
+        data:
+          $ref: '#/components/schemas/RootNameData'
+      examples:
+        - payload: '426["RMRoot:name",{"twRMRootIx":1,"Name_wsRMRootId":"World"}]'
+    rootOwner:
+      summary: Give a root another owner.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMRoot:owner"[,\]]'
+      x-socket-io:
+        event: RMRoot:owner
+        data:
+          $ref: '#/components/schemas/RootOwnerData'
+      examples:
+        - payload: '427["RMRoot:owner",{"twRMRootIx":1,"Owner_twRPersonaIx":9}]'
     rootOpenPhysical:
       summary: Make a physical object under a root.
       contentType: text/plain
@@ -447,10 +698,22 @@ components:
       x-socket-io:
         event: RMRoot:rmpobject_open
         data:
-          $ref: '#/components/schemas/OpenPhysicalData'
+          $ref: '#/components/schemas/RootOpenPhysicalData'
       examples:
         - payload: >-
-            424["RMRoot:rmpobject_open",{"twRMRootIx":1,"Name_wsRMPObjectId":"Stool","Type_bType":1,"Type_bSubtype":0,"Type_bFiction":0,"Type_bMovable":1,"Owner_twRPersonaIx":1,"Resource_qwResource":0,"Resource_sName":"","Resource_sReference":"/objects/stool.glb","Transform_Position_dX":0,"Transform_Position_dY":0.5,"Transform_Position_dZ":10,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1,"Transform_Scale_dX":1,"Transform_Scale_dY":1,"Transform_Scale_dZ":1,"Bound_dX":0.25,"Bound_dY":2.5,"Bound_dZ":5}]
+            428["RMRoot:rmpobject_open",{"twRMRootIx":1,"Name_wsRMPObjectId":"Stool","Type_bType":1,"Type_bSubtype":0,"Type_bFiction":0,"Type_bMovable":1,"Owner_twRPersonaIx":1,"Resource_qwResource":0,"Resource_sName":"","Resource_sReference":"/objects/stool.glb","Transform_Position_dX":0,"Transform_Position_dY":0.5,"Transform_Position_dZ":10,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1,"Transform_Scale_dX":1,"Transform_Scale_dY":1,"Transform_Scale_dZ":1,"Bound_dX":0.25,"Bound_dY":2.5,"Bound_dZ":5}]
+    rootClosePhysical:
+      summary: Delete a physical object, named through a root.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMRoot:rmpobject_close"[,\]]'
+      x-socket-io:
+        event: RMRoot:rmpobject_close
+        data:
+          $ref: '#/components/schemas/RootClosePhysicalData'
+      examples:
+        - payload: '429["RMRoot:rmpobject_close",{"twRMRootIx":1,"twRMPObjectIx_Close":1,"bDeleteAll":1}]'
     physicalUpdate:
       summary: Read a physical object.
       contentType: text/plain
@@ -462,7 +725,31 @@ components:
         data:
           $ref: '#/components/schemas/PhysicalUpdateData'
       examples:
-        - payload: '425["RMPObject:update",{"twRMPObjectIx":1}]'
+        - payload: '4210["RMPObject:update",{"twRMPObjectIx":1}]'
+    physicalInfo:
+      summary: Ask for a physical object's information file.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:info"[,\]]'
+      x-socket-io:
+        event: RMPObject:info
+        data:
+          $ref: '#/components/schemas/PhysicalInfoData'
+      examples:
+        - payload: '4211["RMPObject:info",{"twRMPObjectIx":1}]'
+    physicalBound:
+      summary: Set a physical object's bound.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:bound"[,\]]'
+      x-socket-io:
+        event: RMPObject:bound
+        data:
+          $ref: '#/components/schemas/PhysicalBoundData'
+      examples:
+        - payload: '4212["RMPObject:bound",{"twRMPObjectIx":1,"Bound_dX":0.25,"Bound_dY":2.5,"Bound_dZ":5}]'
     physicalName:
       summary: Rename a physical object.
       contentType: text/plain
@@ -474,7 +761,95 @@ components:
         data:
           $ref: '#/components/schemas/PhysicalNameData'
       examples:
-        - payload: '426["RMPObject:name",{"twRMPObjectIx":1,"Name_wsRMPObjectId":"Seat"}]'
+        - payload: '4213["RMPObject:name",{"twRMPObjectIx":1,"Name_wsRMPObjectId":"Seat"}]'
+    physicalOwner:
+      summary: Give a physical object another owner.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:owner"[,\]]'
+      x-socket-io:
+        event: RMPObject:owner
+        data:
+          $ref: '#/components/schemas/PhysicalOwnerData'
+      examples:
+        - payload: '4214["RMPObject:owner",{"twRMPObjectIx":1,"Owner_twRPersonaIx":5}]'
+    physicalResource:
+      summary: Set a physical object's resource.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:resource"[,\]]'
+      x-socket-io:
+        event: RMPObject:resource
+        data:
+          $ref: '#/components/schemas/PhysicalResourceData'
+      examples:
+        - payload: >-
+            4215["RMPObject:resource",{"twRMPObjectIx":1,"Resource_qwResource":0,"Resource_sName":"","Resource_sReference":"/objects/duck.glb"}]
+    physicalClosePhysical:
+      summary: Delete a physical object, named through a physical object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:rmpobject_close"[,\]]'
+      x-socket-io:
+        event: RMPObject:rmpobject_close
+        data:
+          $ref: '#/components/schemas/PhysicalClosePhysicalData'
+      examples:
+        - payload: '4216["RMPObject:rmpobject_close",{"twRMPObjectIx":1,"twRMPObjectIx_Close":2,"bDeleteAll":0}]'
+    physicalOpenPhysical:
+      summary: Make a physical object under a physical object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:rmpobject_open"[,\]]'
+      x-socket-io:
+        event: RMPObject:rmpobject_open
+        data:
+          $ref: '#/components/schemas/PhysicalOpenPhysicalData'
+      examples:
+        - payload: >-
+            4217["RMPObject:rmpobject_open",{"twRMPObjectIx":1,"Name_wsRMPObjectId":"Stool","Type_bType":1,"Type_bSubtype":0,"Type_bFiction":0,"Type_bMovable":1,"Owner_twRPersonaIx":1,"Resource_qwResource":0,"Resource_sName":"","Resource_sReference":"/objects/stool.glb","Transform_Position_dX":0,"Transform_Position_dY":0.5,"Transform_Position_dZ":10,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1,"Transform_Scale_dX":1,"Transform_Scale_dY":1,"Transform_Scale_dZ":1,"Bound_dX":0.25,"Bound_dY":2.5,"Bound_dZ":5}]
+    physicalParent:
+      summary: Move a physical object under another parent.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:parent"[,\]]'
+      x-socket-io:
+        event: RMPObject:parent
+        data:
+          $ref: '#/components/schemas/PhysicalParentData'
+      examples:
+        - payload: '4218["RMPObject:parent",{"twRMPObjectIx":2,"wClass":70,"twObjectIx":1}]'
+    physicalTransform:
+      summary: Set a physical object's transform.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:transform"[,\]]'
+      x-socket-io:
+        event: RMPObject:transform
+        data:
+          $ref: '#/components/schemas/PhysicalTransformData'
+      examples:
+        - payload: >-
+            4219["RMPObject:transform",{"twRMPObjectIx":1,"Transform_Position_dX":1,"Transform_Position_dY":2,"Transform_Position_dZ":3,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1,"Transform_Scale_dX":1,"Transform_Scale_dY":1,"Transform_Scale_dZ":1}]
+    physicalType:
+      summary: Set a physical object's type.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:type"[,\]]'
+      x-socket-io:
+        event: RMPObject:type
+        data:
+          $ref: '#/components/schemas/PhysicalTypeData'
+      examples:
+        - payload: >-
+            4220["RMPObject:type",{"twRMPObjectIx":1,"Type_bType":2,"Type_bSubtype":3,"Type_bFiction":0,"Type_bMovable":1}]
     answer:
       summary: The answer to the request that carried the same id.
       description: >-
@@ -500,7 +875,23 @@ components:
           $ref: '#/components/schemas/Event'
       examples:
         - payload: >-
-            42["refresh",{"sType":"NAME","pControl":{"wClass_Object":73,"twObjectIx":1,"wClass_Child":0,"twChildIx":0,"wFlags":16,"twEventIz":0},"pObject":{"pName":{"wsRMPObjectId":"Seat"}},"pChild":{},"pChange":{}}]
+            42["refresh",{"sType":"NAME","pControl":{"Self":{"wClass":73,"twObjectIx":1},"Child":{"wClass":0,"twObjectIx":0},"wFlags":16,"twEventIz":0},"pObject":{"wsName":"Seat"},"pChild":{},"pChange":{}}]
+    recover:
+      summary: An object's state, after a subscribe.
+      description: >-
+        What the object's update action would have answered: the object in the first result set, its children in
+        the sets after it.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42\["recover",'
+      x-socket-io:
+        event: recover
+        data:
+          $ref: '#/components/schemas/Result'
+      examples:
+        - payload: >-
+            42["recover",{"nResult":0,"aResultSet":[[{"Object":"{\"ObjectHead\":{\"Parent\":{\"wClass\":0,\"twObjectIx\":0},\"Self\":{\"wClass\":70,\"twObjectIx\":1},\"twEventIz\":0,\"wFlags\":32},\"wsName\":\"Root\"}"}],[],[],[]]}]
     fragment:
       summary: One piece of one packet.
       contentType: application/octet-stream
@@ -525,41 +916,145 @@ components:
         acToken64U_RP1:
           type: string
           description: The host's key.
+    Index:
+      description: >-
+        An object's index. Where the host wants an integer, a number with a fraction is rounded, a half going away
+        from zero, and a string that writes a number is read as that number. So it is for every integer here.
+      type: [integer, number, string, 'null']
+    SubscribeData:
+      type: object
+      required: [wClass_Object, twObjectIx]
+      properties:
+        wClass_Object:
+          description: The object's class, as the number or its text. 70 is a root and 73 a physical object.
+          type: [integer, string]
+        twObjectIx:
+          $ref: '#/components/schemas/Index'
     RootUpdateData:
       type: object
       required: [twRMRootIx]
       properties:
         twRMRootIx:
-          type: integer
-    PhysicalUpdateData:
+          $ref: '#/components/schemas/Index'
+    RootNameData:
+      type: object
+      required: [twRMRootIx, Name_wsRMRootId]
+      properties:
+        twRMRootIx:
+          $ref: '#/components/schemas/Index'
+        Name_wsRMRootId:
+          type: string
+          maxLength: 48
+    RootOwnerData:
+      allOf:
+        - type: object
+          required: [twRMRootIx]
+          properties:
+            twRMRootIx:
+              $ref: '#/components/schemas/Index'
+        - $ref: '#/components/schemas/OwnerFields'
+    RootOpenPhysicalData:
+      allOf:
+        - type: object
+          required: [twRMRootIx]
+          properties:
+            twRMRootIx:
+              $ref: '#/components/schemas/Index'
+        - $ref: '#/components/schemas/NewPhysicalFields'
+    RootClosePhysicalData:
+      allOf:
+        - type: object
+          required: [twRMRootIx]
+          properties:
+            twRMRootIx:
+              $ref: '#/components/schemas/Index'
+        - $ref: '#/components/schemas/CloseFields'
+    PhysicalIndex:
       type: object
       required: [twRMPObjectIx]
       properties:
         twRMPObjectIx:
-          type: integer
+          $ref: '#/components/schemas/Index'
+    PhysicalUpdateData:
+      $ref: '#/components/schemas/PhysicalIndex'
+    PhysicalInfoData:
+      type: object
+      description: Nothing in it is read.
+    PhysicalBoundData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - $ref: '#/components/schemas/BoundFields'
     PhysicalNameData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - $ref: '#/components/schemas/NameFields'
+    PhysicalOwnerData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - $ref: '#/components/schemas/OwnerFields'
+    PhysicalResourceData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - $ref: '#/components/schemas/ResourceFields'
+    PhysicalClosePhysicalData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - $ref: '#/components/schemas/CloseFields'
+    PhysicalOpenPhysicalData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - $ref: '#/components/schemas/NewPhysicalFields'
+    PhysicalParentData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - type: object
+          required: [wClass, twObjectIx]
+          properties:
+            wClass:
+              description: The new parent's class, 70 or 73.
+              type: integer
+            twObjectIx:
+              $ref: '#/components/schemas/Index'
+    PhysicalTransformData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - $ref: '#/components/schemas/TransformFields'
+    PhysicalTypeData:
+      allOf:
+        - $ref: '#/components/schemas/PhysicalIndex'
+        - $ref: '#/components/schemas/TypeFields'
+    NameFields:
       type: object
-      required: [twRMPObjectIx, Name_wsRMPObjectId]
+      required: [Name_wsRMPObjectId]
       properties:
-        twRMPObjectIx:
-          type: integer
-        Name_wsRMPObjectId:
-          type: string
-          maxLength: 48
-    OpenPhysicalData:
+        Name_wsRMPObjectId: { type: string, maxLength: 48 }
+    TypeFields:
       type: object
-      description: Every member is needed. A number may not be sent as a string.
+      required: [Type_bType, Type_bSubtype, Type_bFiction, Type_bMovable]
+      properties:
+        Type_bType: { type: integer, minimum: 0, maximum: 255 }
+        Type_bSubtype:
+          description: 255 makes the object an attachment point, which sends sAttachment where another sends Resource.
+          type: integer
+          minimum: 0
+          maximum: 255
+        Type_bFiction: { type: integer, enum: [0, 1] }
+        Type_bMovable: { type: integer, enum: [0, 1] }
+    OwnerFields:
+      type: object
+      required: [Owner_twRPersonaIx]
+      properties:
+        Owner_twRPersonaIx: { type: integer, minimum: 1, maximum: 281474976710652 }
+    ResourceFields:
+      type: object
+      required: [Resource_qwResource, Resource_sName, Resource_sReference]
+      properties:
+        Resource_qwResource: { type: integer }
+        Resource_sName: { type: string, maxLength: 48 }
+        Resource_sReference: { type: string, maxLength: 128 }
+    TransformFields:
+      type: object
       required:
-        - twRMRootIx
-        - Name_wsRMPObjectId
-        - Type_bType
-        - Type_bSubtype
-        - Type_bFiction
-        - Type_bMovable
-        - Owner_twRPersonaIx
-        - Resource_qwResource
-        - Resource_sName
-        - Resource_sReference
         - Transform_Position_dX
         - Transform_Position_dY
         - Transform_Position_dZ
@@ -570,20 +1065,7 @@ components:
         - Transform_Scale_dX
         - Transform_Scale_dY
         - Transform_Scale_dZ
-        - Bound_dX
-        - Bound_dY
-        - Bound_dZ
       properties:
-        twRMRootIx: { type: integer }
-        Name_wsRMPObjectId: { type: string, maxLength: 48 }
-        Type_bType: { type: integer }
-        Type_bSubtype: { type: integer }
-        Type_bFiction: { type: integer }
-        Type_bMovable: { type: integer }
-        Owner_twRPersonaIx: { type: integer }
-        Resource_qwResource: { type: integer }
-        Resource_sName: { type: string, maxLength: 48 }
-        Resource_sReference: { type: string, maxLength: 128 }
         Transform_Position_dX: { type: number }
         Transform_Position_dY: { type: number }
         Transform_Position_dZ: { type: number }
@@ -594,19 +1076,46 @@ components:
         Transform_Scale_dX: { type: number }
         Transform_Scale_dY: { type: number }
         Transform_Scale_dZ: { type: number }
-        Bound_dX: { type: number }
-        Bound_dY: { type: number }
-        Bound_dZ: { type: number }
+    BoundFields:
+      type: object
+      required: [Bound_dX, Bound_dY, Bound_dZ]
+      properties:
+        Bound_dX: { type: number, minimum: 0 }
+        Bound_dY: { type: number, minimum: 0 }
+        Bound_dZ: { type: number, minimum: 0 }
+    CloseFields:
+      type: object
+      required: [twRMPObjectIx_Close, bDeleteAll]
+      properties:
+        twRMPObjectIx_Close:
+          description: The object to delete. Nothing holds it to be a child of the object the action names.
+          $ref: '#/components/schemas/Index'
+        bDeleteAll:
+          description: 0 refuses an object that has children. Anything else deletes them with it.
+          type: integer
+          minimum: 0
+          maximum: 255
+    NewPhysicalFields:
+      description: Every member is needed. A member that is null is refused by name, in an error row.
+      allOf:
+        - $ref: '#/components/schemas/NameFields'
+        - $ref: '#/components/schemas/TypeFields'
+        - $ref: '#/components/schemas/OwnerFields'
+        - $ref: '#/components/schemas/ResourceFields'
+        - $ref: '#/components/schemas/TransformFields'
+        - $ref: '#/components/schemas/BoundFields'
     Result:
       type: object
       description: >-
-        nResult is 0 when the action was done, -1 when it could not be run at all, and -2 when it was refused.
-        A refusal lists its reasons in the first result set.
+        nResult is 0 when the action was done and -1 when it could not be run at all. When the action was refused
+        it is -1 less the number of reasons, and the reasons are the rows of the first result set. The service
+        answers some requests itself, with nResult alone: -1 for an action it does not have, -2 for an
+        information file it does not keep.
       required: [nResult]
       properties:
         nResult:
           type: integer
-          enum: [0, -1, -2]
+          maximum: 0
         aResultSet:
           type: array
           items:
@@ -625,7 +1134,10 @@ components:
       properties:
         Object:
           type: string
-          description: An object, as JSON text inside this string.
+          description: >-
+            An object, as JSON text inside this string: ObjectHead, holding Parent, Self, twEventIz and wFlags,
+            then the object's fields, such as wsName and dp3Position. wFlags is 32 for the object asked for and
+            16 for a child listed under it.
     ErrorRow:
       type: object
       required: [dwError, sError]
@@ -641,26 +1153,42 @@ components:
         twRMPObjectIx:
           type: integer
           description: The index the new object was given.
+    ObjectPair:
+      type: object
+      description: An object's class and index. Both are 0 where there is no object.
+      required: [wClass, twObjectIx]
+      properties:
+        wClass: { type: integer }
+        twObjectIx: { type: integer }
     Event:
       type: object
-      required: [sType, pControl]
+      required: [sType, pControl, pObject, pChild, pChange]
       properties:
         sType:
           type: string
-          enum: [NAME, RMPOBJECT_OPEN]
+          enum: [NAME, TYPE, RESOURCE, TRANSFORM, BOUND, RMPOBJECT_OPEN, RMPOBJECT_CLOSE]
         pControl:
           type: object
-          required: [wClass_Object, twObjectIx, wClass_Child, twChildIx, wFlags, twEventIz]
+          required: [Self, Child, wFlags, twEventIz]
           properties:
-            wClass_Object: { type: integer }
-            twObjectIx: { type: integer }
-            wClass_Child: { type: integer }
-            twChildIx: { type: integer }
-            wFlags: { type: integer }
+            Self:
+              description: The object the event is on. For an open or a close, the parent.
+              $ref: '#/components/schemas/ObjectPair'
+            Child:
+              description: The object opened or closed.
+              $ref: '#/components/schemas/ObjectPair'
+            wFlags:
+              description: 1 for an open, 2 for a close, 16 for a change to the object's own fields.
+              type: integer
             twEventIz:
               type: integer
-              description: The object's count of events before this one.
+              description: The count of events of the object the event is on, before this one.
         pObject:
-          type: [object, 'null']
+          type: object
+          description: The fields that changed, named as an object's text names them. Empty for an open or a close.
         pChild:
-          type: [object, 'null']
+          type: object
+          description: For an open, the new child's fields, with no ObjectHead and no nChildren. Empty otherwise.
+        pChange:
+          type: object
+          description: Always empty.

@@ -49,6 +49,7 @@
 #include "fdbclient/NativeAPI.h"
 #include "flow/flow.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -567,14 +568,17 @@ inline Future<std::string> forward_map_action(MapSession* session, std::string a
 
 // Runs one action for one session and returns its answer and the answer's place. `has_identifier` says the
 // client wants the answer and will repeat the request under `identifier` until it has it.
-inline Future<RequestOutcome> run_map_request(MapSession* session, SocketIoServer::Action asked) {
+inline Future<RequestOutcome> run_map_request(MapSession* session,
+                                              SocketIoServer::Action asked,
+                                              bool hosts_own = false) {
 	MapHub* hub = session->hub;
 	RequestOutcome outcome;
 	std::string data = "{}";
 	// The planted defect, in full: no kept answer, so a repeated request runs again.
 	bool keeps_answer = asked.has_identifier && hub->plant != "no_replay";
-	// An action whose name begins "msf:" is the host's own (the seed) and is not for a socket to ask.
-	if ((asked.has_argument && !normalize_action_data(asked.argument, data)) || asked.action.rfind("msf:", 0) == 0) {
+	// An action whose name begins "msf:" is the host's own (the seed, say) and is not for a socket to ask.
+	if ((asked.has_argument && !normalize_action_data(asked.argument, data)) ||
+	    (!hosts_own && asked.action.rfind("msf:", 0) == 0)) {
 		outcome.answer = "{\"nResult\":-1}";
 		co_return outcome;
 	}
@@ -663,7 +667,7 @@ inline bool login_answer(MapHub* hub, const std::string& argument, bool has_argu
 	std::string data;
 	rapidjson::Document document;
 	if (has_argument && normalize_action_data(argument, data)) {
-		document.Parse(data.data(), data.size());
+		document.Parse<JAVASCRIPT_PARSE>(data.data(), data.size());
 	}
 	answer = "{\"nResult\":-1}";
 	if (!document.IsObject() || !document.HasMember("acToken64U_RP1") || !document["acToken64U_RP1"].IsString()) {
@@ -677,6 +681,63 @@ inline bool login_answer(MapHub* hub, const std::string& argument, bool has_argu
 	append_json_string(answer, token);
 	answer += "}";
 	return true;
+}
+
+// The read that `subscribe` runs: the `update` of the class the request names, with the request's `twObjectIx`
+// as its index. The class may be the number or its text. False when it names none of the four classes. A map
+// that stands alone holds no celestial and no terrestrial object, and their reads are the guest's own; over an
+// upstream origin they are the upstream's.
+inline bool subscribe_read(const std::string& data, bool has_upstream, std::string& action, std::string& read_data) {
+	struct ClassRead {
+		const char* object_class;
+		const char* action;
+		const char* own_action;
+		const char* parameter;
+	};
+	static const ClassRead reads[] = { { "70", "RMRoot:update", "RMRoot:update", "twRMRootIx" },
+		                               { "71", "RMCObject:update", "msf:celestial_update", "twRMCObjectIx" },
+		                               { "72", "RMTObject:update", "msf:terrestrial_update", "twRMTObjectIx" },
+		                               { "73", "RMPObject:update", "RMPObject:update", "twRMPObjectIx" } };
+	rapidjson::Document document;
+	document.Parse<JAVASCRIPT_PARSE>(data.data(), data.size());
+	if (document.HasParseError() || !document.IsObject()) {
+		return false;
+	}
+	// A name written twice has its last value, as in JavaScript.
+	const rapidjson::Value* object_class = nullptr;
+	const rapidjson::Value* index = nullptr;
+	for (rapidjson::Value::ConstMemberIterator member = document.MemberBegin(); member != document.MemberEnd();
+	     ++member) {
+		std::string_view name(member->name.GetString(), member->name.GetStringLength());
+		if (name == "wClass_Object") {
+			object_class = &member->value;
+		} else if (name == "twObjectIx") {
+			index = &member->value;
+		}
+	}
+	std::string key;
+	if (object_class != nullptr && object_class->IsString()) {
+		key = std::string(object_class->GetString(), object_class->GetStringLength());
+	} else if (object_class != nullptr && object_class->IsNumber() && std::isfinite(object_class->GetDouble())) {
+		key = format_js_number(object_class->GetDouble());
+	}
+	for (const ClassRead& read : reads) {
+		if (key != read.object_class) {
+			continue;
+		}
+		action = has_upstream ? read.action : read.own_action;
+		read_data = "{";
+		if (index != nullptr) {
+			append_json_string(read_data, read.parameter);
+			read_data += ':';
+			if (!append_canonical_json(read_data, *index)) {
+				return false;
+			}
+		}
+		read_data += '}';
+		return true;
+	}
+	return false;
 }
 
 inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
@@ -728,6 +789,31 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 		done.sets_persona = true;
 		done.persona = 0;
 		done.text = "{\"nResult\":0}";
+	} else if (action.action == "unsubscribe") {
+		// Every session is sent every event, so there is nothing to end.
+		done.text = "{\"nResult\":0,\"aResultSet\":[]}";
+	} else if (action.action == "subscribe") {
+		std::string data = "{}";
+		SocketIoServer::Action read = action;
+		read.has_argument = true;
+		if ((action.has_argument && !normalize_action_data(action.argument, data)) ||
+		    !subscribe_read(data, hub->upstream != nullptr, read.action, read.argument)) {
+			done.text = "{\"nResult\":-1}";
+		} else {
+			RequestOutcome outcome = co_await run_map_request(this, read, true);
+			forwarded = outcome.forwarded;
+			done.version = outcome.version;
+			done.place = std::move(outcome.place);
+			if (outcome.answer.rfind("{\"nResult\":0,", 0) == 0) {
+				// The state goes out as `recover`, and the answer that follows it is empty. The planted defect
+				// sends the answer alone.
+				done.has_recover = hub->plant != "no_recover";
+				done.recover = std::move(outcome.answer);
+				done.text = "{\"nResult\":0,\"aResultSet\":[]}";
+			} else {
+				done.text = std::move(outcome.answer);
+			}
+		}
 	} else {
 		RequestOutcome outcome = co_await run_map_request(this, action);
 		done.text = std::move(outcome.answer);

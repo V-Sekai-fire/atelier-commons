@@ -1,0 +1,9 @@
+# spatial_fabric_procedures -- the Lean model's script of the stock procedures (corpus/procedures_gold.txt), replayed
+# step by step on a freshly seeded map: every acknowledgement and every pushed text must be the model's, byte for
+# byte. Its planted controls are the spatial_fabric_procedures_control_*.toml files.
+[[test]]
+testTitle = 'spatial_fabric_procedures'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    guestElf = 'map_guest.elf'

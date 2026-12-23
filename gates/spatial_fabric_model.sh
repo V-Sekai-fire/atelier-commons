@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# spatial_fabric_model -- the logic language's Lean model holds its hand-worked answers, the committed rule rows, gold answers and GDScript are what it prints, and the logic language's own kernel gives the model's answers
+# spatial_fabric_model -- the logic language's Lean model holds its hand-worked answers, the committed rule rows, gold answers, GDScript and script of the procedures are what the models print, and the logic language's own kernel gives the model's answers
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # The emitter checks the model against answers worked by hand before it prints anything, and checks that each
@@ -36,6 +36,40 @@ if cmp -s "$WORK/changed.h" "$WORK/out/map_rules_gen.h"; then
 fi
 if cmp -s "$WORK/changed.h" fdbserver/spatial_fabric/map_rules_gen.h; then
 	echo "control: a changed header compared equal"
+	exit 1
+fi
+STEP
+
+# The model of the stock procedures checks itself against steps worked by hand, and against its own planted
+# defects, before it prints the script the map guest is held to (gates/procedures.sh replays it).
+step "Build the model of the procedures and print its script" <<'STEP'
+mkdir -p "$WORK/procedures"
+out="$WORK/procedures"
+nix develop --print-build-logs .#morton-lean --command bash -euo pipefail -c "
+  cd fdbserver/spatial_fabric/lean
+  lake build spatial_fabric_procedures
+  lake exe spatial_fabric_procedures '$out'
+" | tee "$WORK/procedures.log"
+grep -F 'SPATIAL_FABRIC_PROCEDURES_PASS' "$WORK/procedures.log"
+grep -E '[1-9][0-9]* hand-worked steps hold, [1-9][0-9]* planted controls caught' "$WORK/procedures.log"
+STEP
+
+step "The committed script of the procedures is what the model prints (fail on drift)" <<'STEP'
+if ! cmp "$WORK/procedures/procedures_gold.txt" fdbserver/spatial_fabric/corpus/procedures_gold.txt; then
+	echo "FAIL: the committed script is not what the model prints. Run, in fdbserver/spatial_fabric/lean: lake exe spatial_fabric_procedures out, and copy out/procedures_gold.txt into corpus." >&2
+	exit 1
+fi
+STEP
+
+# The comparison must be able to fail: one byte changed in a copy of the printed script is a difference.
+step "Control: a changed copy of the printed script is seen as drift" <<'STEP'
+sed '$s/0/1/' "$WORK/procedures/procedures_gold.txt" > "$WORK/changed_gold.txt"
+if cmp -s "$WORK/changed_gold.txt" "$WORK/procedures/procedures_gold.txt"; then
+	echo "control: the copy was not changed"
+	exit 1
+fi
+if cmp -s "$WORK/changed_gold.txt" fdbserver/spatial_fabric/corpus/procedures_gold.txt; then
+	echo "control: a changed script compared equal"
 	exit 1
 fi
 STEP
