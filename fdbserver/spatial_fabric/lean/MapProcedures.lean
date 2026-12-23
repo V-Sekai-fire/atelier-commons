@@ -95,24 +95,25 @@ inductive Kind where
 inductive Value where
   | null
   | integer (value : Int)
-  | real (value : Number)
+  | real (value : Double)
   | text (value : String)
 
 /-- A request read by `JSON.parse` keeps the last of two members with one name. -/
 def lastMember (data : List (String × Json)) (name : String) : Option Json :=
   (data.reverse.find? (·.1 == name)).map (·.2)
 
-def integerWithin (low high : Int) (number : Number) : Option Value :=
-  let rounded := number.rounded
+def integerWithin (low high : Int) (number : Double) : Option Value :=
+  -- 5, 5.0 and 5e0 are one integer; anything else rounds as MySQL assigns a number to an integer parameter.
+  let rounded := if number.isSafeInteger then number.value.num else number.rounded
   if low ≤ rounded ∧ rounded ≤ high then some (.integer rounded) else none
 
-def convertNumber (kind : Kind) (number : Number) : Option Value :=
+def convertNumber (kind : Kind) (number : Double) : Option Value :=
   match kind with
   | .bigInteger => integerWithin (-9223372036854775808) 9223372036854775807 number
   | .smallInteger => integerWithin (-32768) 32767 number
   | .tinyInteger => integerWithin 0 255 number
   | .double => some (.real number)
-  | .text limit => if number.text.length ≤ limit then some (.text number.text) else none
+  | .text limit => if number.toJavaScript.length ≤ limit then some (.text number.toJavaScript) else none
 
 /-- One member as one parameter. `none` is a call that is not made or that the database refuses before the
 procedure runs; both are answered -1 with no result set, so they are not told apart. A number, a string and
@@ -125,7 +126,7 @@ def convert (variant : Variant) (kind : Kind) : Json → Option Value
     | .text limit =>
       let stored := if variant.doublesApostrophes then text.replace "'" "''" else text
       if stored.length ≤ limit then some (.text stored) else none
-    | _ => (Number.parse text).bind (convertNumber kind)
+    | _ => (Double.ofDecimal text).bind (convertNumber kind)
   | _ => none
 
 /-- The parameters of one call, by name, or `none` when the answer is -1. -/
@@ -139,7 +140,7 @@ def integerOf (values : List (String × Value)) (name : String) : Option Int :=
   | some (.integer value) => some value
   | _ => none
 
-def realOf (values : List (String × Value)) (name : String) : Option Number :=
+def realOf (values : List (String × Value)) (name : String) : Option Double :=
   match values.lookup name with
   | some (.real value) => some value
   | _ => none
@@ -279,7 +280,7 @@ def physicalSignature : List (String × Kind) :=
   [("Name_wsRMPObjectId", .text 48)] ++ typeSignature ++ [("Owner_twRPersonaIx", .bigInteger)] ++
   resourceSignature ++ transformSignature ++ boundSignature
 
-def real (values : List (String × Value)) (name : String) : Number := (realOf values name).getD (Number.ofInt 0)
+def real (values : List (String × Value)) (name : String) : Double := (realOf values name).getD (Double.ofInt 0)
 
 def tripleOf (values : List (String × Value)) (stem : String) : Triple :=
   { x := real values (stem ++ "X"), y := real values (stem ++ "Y"), z := real values (stem ++ "Z") }
@@ -612,7 +613,7 @@ the number or its text. Which objects a session is subscribed to is the session'
 def subscribe (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
   let key :=
     match lastMember data "wClass_Object" with
-    | some (.number value) => value.text
+    | some (.number value) => value.toJavaScript
     | some (.string value) => value
     | _ => ""
   let renamed (parameter : String) : List (String × Json) :=
