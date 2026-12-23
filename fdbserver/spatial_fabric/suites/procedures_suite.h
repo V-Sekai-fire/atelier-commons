@@ -41,7 +41,9 @@
 // cells of a terrestrial object's matrix into each other's place, as the stock text does; the test file names
 // that guest), `exchanged_sine_cosine` (the host gives a sine where a cosine is asked for and a cosine for a
 // sine), `identity_inverse` (the guest is the build that works no inverse matrix and keeps the identity for
-// one; the test file names that guest), `logout_keeps_persona` (a session that logs out stays who it was).
+// one; the test file names that guest), `stale_inverse` (the guest is the build whose transform writes an
+// object's new matrix and leaves the inverse of the old one; the test file names that guest),
+// `logout_keeps_persona` (a session that logs out stays who it was).
 #ifndef FDBSERVER_SPATIAL_FABRIC_SUITES_PROCEDURES_SUITE_H
 #define FDBSERVER_SPATIAL_FABRIC_SUITES_PROCEDURES_SUITE_H
 
