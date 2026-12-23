@@ -43,3 +43,5 @@ lean_lib «StockCelestial» where
 lean_lib «StockMatrix» where
 
 lean_lib «StockTerrestrial» where
+
+lean_lib «StockPhysical» where
