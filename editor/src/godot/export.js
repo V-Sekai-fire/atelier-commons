@@ -5,7 +5,7 @@
 import {ensureCompanion,localFetch} from '../platform/companion.js'
 import {godotAudio} from './audio.js'
 import {texturePixels} from './pixels.js'
-import {godotTape} from './scene.js'
+import {godotCalls} from './scene.js'
 
 // Ask before the long bake, so a missing Companion costs nothing.
 export const sceneReady=()=>ensureCompanion('scene')
@@ -13,10 +13,10 @@ export const sceneReady=()=>ensureCompanion('scene')
 export async function godotScene(ctx,glb,{voice=null,notice=''}={}){
   const progress=label=>{ctx.dom.busy.textContent=label;return new Promise(requestAnimationFrame)}
   const audio=voice&&{...await godotAudio(voice.audioBytes),duration:voice.length}
-  const tape=await godotTape(glb,{pixels:texturePixels,audio,notice,progress})
+  const calls=await godotCalls(glb,{pixels:texturePixels,audio,notice,progress})
   await progress('Building the Godot scene on this computer…')
   const response=await localFetch('scene','/api/godot/scene',{
-    method:'POST',headers:{'Content-Type':'application/octet-stream'},body:tape
+    method:'POST',headers:{'Content-Type':'application/octet-stream'},body:calls
   },{interactive:false})
   if(!response.ok||response.headers.get('Content-Type')!=='application/octet-stream'){
     const reason=response.headers.get('Content-Type')==='text/plain'&&await response.text()

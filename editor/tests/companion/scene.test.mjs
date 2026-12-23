@@ -41,7 +41,7 @@ test('the scene exporter needs both of its files, and probes with a scrubbed env
 })
 test('the program gets its guest and a cache beside the environment',()=>{
   const env={ANIME_ATELIER_SCENE_HOME:'/data/scene'}
-  assert.deepEqual(sceneArgs('--tape',env,'linux'),['--cache','/data/scene/gpu-cache.bin','/data/scene/env/.pixi/envs/scene/share/scene-bake/scene-guest.elf'])
+  assert.deepEqual(sceneArgs('calls',env,'linux'),['--cache','/data/scene/gpu-cache.bin','/data/scene/env/.pixi/envs/scene/share/scene-bake/scene-guest.elf'])
   assert.match(sceneProgram(env,'win32').program,/scene-bake\.exe$/)
 })
 test('the scene route streams the calls in and the scene out',{skip:process.platform==='win32'},async()=>{

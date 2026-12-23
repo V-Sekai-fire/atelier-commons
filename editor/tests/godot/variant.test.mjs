@@ -24,3 +24,17 @@ test('every value has the bytes Godot writes',()=>{
 test('an unmarked fraction is refused, because Godot keeps ints and floats apart',()=>{
   assert.throws(()=>g.variantBytes(.5),/float/)
 })
+
+test('bytes written across pieces are the bytes written at once',()=>{
+  const small=new g.Bytes(4),large=new g.Bytes(1<<16)
+  const long=Uint8Array.from({length:1001},(_,i)=>i%251)
+  for(const out of [small,large])for(let i=0;i<20;i++){
+    out.u32(i);out.text('né'+i);out.f64(i/3);out.i64(-i);out.raw(long);out.pad();out.f32(i)
+  }
+  assert.equal(large.pieces().length,1)
+  assert.ok(small.pieces().length>1,'the small one had to grow')
+  assert.equal(small.length,large.length)
+  assert.equal(small.pieces().reduce((n,p)=>n+p.length,0),small.length)
+  assert.deepEqual(Buffer.from(small.done()),Buffer.from(large.done()))
+  assert.deepEqual(Buffer.concat(small.pieces()),Buffer.from(large.done()))
+})

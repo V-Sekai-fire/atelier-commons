@@ -2,26 +2,33 @@
 // SPDX-License-Identifier: MIT
 // Godot values in the bytes of Godot's own var_to_bytes (core/io/marshalls.cpp).
 const utf8=new TextEncoder()
+// A list of calls can pass 2 GB, so it grows by pieces and is never copied whole.
+const piece=1<<24
 export class Bytes{
-  constructor(size=1<<16){this.data=new Uint8Array(size);this.view=new DataView(this.data.buffer);this.length=0}
-  room(n){
-    if(this.length+n<=this.data.length)return
-    const next=new Uint8Array(Math.max(this.length+n,this.data.length*2))
-    next.set(this.data.subarray(0,this.length))
-    this.data=next;this.view=new DataView(next.buffer)
-  }
-  u32(v){this.room(4);this.view.setUint32(this.length,v,true);this.length+=4}
-  f32(v){this.room(4);this.view.setFloat32(this.length,v,true);this.length+=4}
-  f64(v){this.room(8);this.view.setFloat64(this.length,v,true);this.length+=8}
-  i64(v){this.room(8);this.view.setBigInt64(this.length,BigInt(v),true);this.length+=8}
+  constructor(size=1<<16){this.parts=[];this.length=0;this.#open(size)}
+  #open(size){this.data=new Uint8Array(size);this.view=new DataView(this.data.buffer);this.at=0}
+  #close(){if(this.at)this.parts.push(this.data.subarray(0,this.at))}
+  room(n){if(this.at+n>this.data.length){this.#close();this.#open(Math.max(n,Math.min(piece,this.data.length*2)))}}
+  #took(n){this.at+=n;this.length+=n}
+  u32(v){this.room(4);this.view.setUint32(this.at,v,true);this.#took(4)}
+  f32(v){this.room(4);this.view.setFloat32(this.at,v,true);this.#took(4)}
+  f64(v){this.room(8);this.view.setFloat64(this.at,v,true);this.#took(8)}
+  i64(v){this.room(8);this.view.setBigInt64(this.at,BigInt(v),true);this.#took(8)}
   raw(bytes){
-    this.room(bytes.byteLength+3)
-    this.data.set(new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength),this.length)
-    this.length+=bytes.byteLength
+    this.room(bytes.byteLength)
+    this.data.set(new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength),this.at)
+    this.#took(bytes.byteLength)
   }
-  pad(){while(this.length%4){this.room(1);this.data[this.length++]=0}}
+  pad(){while(this.length%4){this.room(1);this.data[this.at]=0;this.#took(1)}}
   text(s){const b=utf8.encode(s);this.u32(b.length);this.raw(b);this.pad()}
-  done(){return this.data.subarray(0,this.length)}
+  pieces(){return [...this.parts,this.data.subarray(0,this.at)]}
+  done(){
+    if(!this.parts.length)return this.data.subarray(0,this.at)
+    const all=new Uint8Array(this.length)
+    let at=0
+    for(const part of this.pieces()){all.set(part,at);at+=part.length}
+    return all
+  }
 }
 class Value{constructor(type,value){this.type=type;this.value=value}}
 const typed=type=>value=>new Value(type,value)

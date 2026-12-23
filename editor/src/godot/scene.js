@@ -3,7 +3,7 @@
 // Turn an exported GLB into the calls that build the same character in Godot 4.8.
 import {Matrix4,Quaternion,Vector3} from 'three'
 import {readGlb} from './glb.js'
-import {Tape} from './tape.js'
+import {CallList} from './calls.js'
 import {colors,float,name as stringName,path,vector2,vector3,quaternion,color,transform,strings,vectors2,vectors3} from './variant.js'
 import {unifiedExpressions} from '../motion/unified-expressions.js'
 
@@ -120,17 +120,17 @@ func _finished(clip: StringName) -> void:
 `
 
 // pixels(blob, {opaque}) resolves to {data, width, height} as RGBA bytes.
-export async function godotTape(bytes,{pixels,audio=null,notice='',progress=()=>{}}){
-  const {json,accessor,image}=readGlb(bytes),tape=new Tape(),nodeName=unique(),boneName=unique()
+export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=>{}}){
+  const {json,accessor,image}=readGlb(bytes),calls=new CallList(),nodeName=unique(),boneName=unique()
   const parents=[],world=[]
   json.nodes.forEach((node,i)=>(node.children||[]).forEach(child=>{parents[child]=i}))
   const global=i=>world[i]??=(parents[i]===undefined?new Matrix4():global(parents[i]).clone()).multiply(localMatrix(json.nodes[i]))
 
-  const root=tape.node('Node3D',nodeName(json.nodes[json.scenes[json.scene||0].nodes[0]]?.name,'Character'))
-  if(json.asset.copyright||notice)tape.set(root,'metadata/terms',[json.asset.copyright,notice].filter(Boolean).join('\n\n'))
+  const root=calls.node('Node3D',nodeName(json.nodes[json.scenes[json.scene||0].nodes[0]]?.name,'Character'))
+  if(json.asset.copyright||notice)calls.set(root,'metadata/terms',[json.asset.copyright,notice].filter(Boolean).join('\n\n'))
   const add=(parent,type,title,properties)=>{
-    const chosen=nodeName(title,type),node=tape.node(type,chosen,properties)
-    return {node:tape.add(parent,node,root),name:chosen}
+    const chosen=nodeName(title,type),node=calls.node(type,chosen,properties)
+    return {node:calls.add(parent,node,root),name:chosen}
   }
   // One skeleton carries every skinned part.
   const palette=json.skins?.[0]?.joints||[],joints=parentsFirst(palette,parents),bones=new Map(joints.map((node,i)=>[node,i]))
@@ -145,14 +145,14 @@ export async function godotTape(bytes,{pixels,audio=null,notice='',progress=()=>
       local.decompose(p,q,s)
       rests.push({position:p.toArray(),rotation:q.toArray(),scale:s.toArray()})
       for(const [name,v] of [['name',names[i]],['parent',bones.get(parents[node])??-1],['rest',transform(local.elements)],['enabled',true],
-        ['position',vector3(...p.toArray())],['rotation',quaternion(...q.toArray())],['scale',vector3(...s.toArray())]])tape.set(skeleton.node,key+name,v)
+        ['position',vector3(...p.toArray())],['rotation',quaternion(...q.toArray())],['scale',vector3(...s.toArray())]])calls.set(skeleton.node,key+name,v)
     })
     const {array}=accessor(json.skins[0].inverseBindMatrices)
     // Vertices point at the skin's own order, which finds each bone by name.
-    skin=tape.resource('Skin',{bind_count:palette.length})
+    skin=calls.resource('Skin',{bind_count:palette.length})
     palette.forEach((node,i)=>{
-      tape.set(skin,'bind/'+i+'/name',stringName(names[bones.get(node)]))
-      tape.set(skin,'bind/'+i+'/pose',transform(array.subarray(16*i,16*i+16)))
+      calls.set(skin,'bind/'+i+'/name',stringName(names[bones.get(node)]))
+      calls.set(skin,'bind/'+i+'/pose',transform(array.subarray(16*i,16*i+16)))
     })
   }
 
@@ -164,8 +164,8 @@ export async function godotTape(bytes,{pixels,audio=null,notice='',progress=()=>
       const {data,width,height}=await pixels(image(index),{opaque:kind!=='cutout'})
       // A two-channel normal keeps X in red, green and blue, and Y in alpha.
       if(kind==='normal')for(let i=0;i<data.length;i+=4){data[i+3]=data[i+1];data[i+1]=data[i+2]=data[i]}
-      textures.set(key,tape.resource('PortableCompressedTexture2D',{
-        _data:tape.maker('basis_texture',new Uint8Array(data.buffer,data.byteOffset,data.byteLength),width,height,textureKinds[kind]),
+      textures.set(key,calls.resource('PortableCompressedTexture2D',{
+        _data:calls.maker('basis_texture',new Uint8Array(data.buffer,data.byteOffset,data.byteLength),width,height,textureKinds[kind]),
         size_override:vector2(width,height)}))
     }
     return textures.get(key)
@@ -193,7 +193,7 @@ export async function godotTape(bytes,{pixels,audio=null,notice='',progress=()=>
     }
     if(m.normalTexture)Object.assign(properties,{normal_enabled:true,normal_scale:float(m.normalTexture.scale??1),
       normal_texture:await texture(m.normalTexture.index,'normal')})
-    materials.set(key,tape.resource('StandardMaterial3D',properties))
+    materials.set(key,calls.resource('StandardMaterial3D',properties))
     return materials.get(key)
   }
 
@@ -240,12 +240,12 @@ export async function godotTape(bytes,{pixels,audio=null,notice='',progress=()=>
       }
       return [vectors3(place),vectors3(turned),arrays[2]]
     })
-    return tape.maker('mesh_surface',arrays,moved,await material(p.material,paint!==undefined),flags)
+    return calls.maker('mesh_surface',arrays,moved,await material(p.material,paint!==undefined),flags)
   }
   function instance(node,title,surfaces,shapes){
     const skinned=json.nodes[node].skin!==undefined
-    const properties={mesh:tape.resource('ArrayMesh',{resource_name:title,
-      ...shapes.length?{_blend_shape_names:strings(shapes),blend_shape_mode:0}:{},_surfaces:tape.array(surfaces)})}
+    const properties={mesh:calls.resource('ArrayMesh',{resource_name:title,
+      ...shapes.length?{_blend_shape_names:strings(shapes),blend_shape_mode:0}:{},_surfaces:calls.array(surfaces)})}
     if(skinned)return add(skeleton.node,'MeshInstance3D',title,{...properties,skin,skeleton:path('..')})
     let joint=parents[node]
     while(joint!==undefined&&!bones.has(joint))joint=parents[joint]
@@ -308,33 +308,33 @@ export async function godotTape(bytes,{pixels,audio=null,notice='',progress=()=>
       rest.push(track(type,'Skeleton:'+names[bone],Float32Array.of(0,1,...rests[bone][key])))
     }
     const animation=(tracks,seconds,loop)=>{
-      const clip=tape.resource('Animation',{length:float(seconds),loop_mode:loop?1:0})
+      const clip=calls.resource('Animation',{length:float(seconds),loop_mode:loop?1:0})
       tracks.forEach(({type,target,keys,extra},i)=>{
         for(const [key,v] of [['type',type],['imported',false],['enabled',true],['path',path(target)],['interp',1],['loop_wrap',true],['keys',keys],
-          ...Object.entries(extra||{})])tape.set(clip,'tracks/'+i+'/'+key,v)
+          ...Object.entries(extra||{})])calls.set(clip,'tracks/'+i+'/'+key,v)
       })
       return clip
     }
     if(audio){
-      const stream=tape.resource(audio.type,audio.properties)
-      const clip=tape.dictionary([['end_offset',float(0)],['start_offset',float(0)],['stream',stream]])
-      perform.push(track('audio','Voice',tape.dictionary([['clips',tape.array([clip])],['times',Float32Array.of(0)]])))
+      const stream=calls.resource(audio.type,audio.properties)
+      const clip=calls.dictionary([['end_offset',float(0)],['start_offset',float(0)],['stream',stream]])
+      perform.push(track('audio','Voice',calls.dictionary([['clips',calls.array([clip])],['times',Float32Array.of(0)]])))
       perform.at(-1).extra={use_blend:true}
       add(root,'AudioStreamPlayer','Voice',{})
     }
-    const library=tape.resource('AnimationLibrary',{_data:tape.dictionary([
+    const library=calls.resource('AnimationLibrary',{_data:calls.dictionary([
       [stringName('perform'),animation(perform,Math.max(length,.01),false)],[stringName('rest'),animation(rest,1,true)]])})
     const player=add(root,'AnimationPlayer','Player',{'libraries/':library})
-    const state=clip=>tape.resource('AnimationNodeAnimation',{animation:stringName(clip)})
-    const go=(expression,fade)=>tape.resource('AnimationNodeStateMachineTransition',{xfade_time:float(fade),advance_mode:2,
+    const state=clip=>calls.resource('AnimationNodeAnimation',{animation:stringName(clip)})
+    const go=(expression,fade)=>calls.resource('AnimationNodeStateMachineTransition',{xfade_time:float(fade),advance_mode:2,
       ...expression?{advance_expression:expression}:{}})
-    const machine=tape.resource('AnimationNodeStateMachine',{
+    const machine=calls.resource('AnimationNodeStateMachine',{
       'states/Start/position':vector2(0,100),
       'states/rest/node':state('rest'),'states/rest/position':vector2(200,100),
       'states/perform/node':state('perform'),'states/perform/position':vector2(400,100),
-      transitions:tape.array(['Start','rest',go('',0),'rest','perform',go('performing',0),'perform','rest',go('not performing',.2)])})
+      transitions:calls.array(['Start','rest',go('',0),'rest','perform',go('performing',0),'perform','rest',go('not performing',.2)])})
     add(root,'AnimationTree','Tree',{root_node:path('..'),tree_root:machine,advance_expression_base_node:path('..'),anim_player:path('../'+player.name)})
-    tape.set(root,'script',tape.resource('GDScript',{'script/source':behaviour}))
+    calls.set(root,'script',calls.resource('GDScript',{'script/source':behaviour}))
   }
-  return tape.finish(root)
+  return calls.finish(root)
 }

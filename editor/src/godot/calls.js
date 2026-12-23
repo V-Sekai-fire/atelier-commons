@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-// A tape is a list of Godot calls: create, set and call. The Companion's
-// guest plays it on Godot's own object core and saves the scene.
+// A list of Godot calls: create, set and call. The Companion's guest plays it
+// on Godot's own object core and saves the scene.
 import {Bytes,variantBytes} from './variant.js'
 const CREATE_VALUE=17,CREATE_OBJECT=32,CALL=1,SET=46,MAKER=0xffffffff
 export class Register{constructor(id){this.id=id}}
-export class Tape{
+export class CallList{
   constructor(){
     this.out=new Bytes(1<<20);this.count=0;this.registers=1
     for(const v of [0x50415447,1,0,0])this.out.u32(v)
@@ -52,8 +52,9 @@ export class Tape{
   finish(root){
     const scene=this.#create(1,'PackedScene',{},new Register(0))
     this.call(scene,'pack',root)
-    this.out.view.setUint32(8,this.count,true)
-    this.out.view.setUint32(12,this.registers,true)
-    return this.out.done()
+    const pieces=this.out.pieces(),head=new DataView(pieces[0].buffer)
+    head.setUint32(8,this.count,true)
+    head.setUint32(12,this.registers,true)
+    return new Blob(pieces)
   }
 }

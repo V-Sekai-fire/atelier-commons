@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
+import {Readable} from 'node:stream'
 import {spawn} from 'node:child_process'
 import {lipsyncCommand,sceneCommand,separateCommand} from '../companion/native.mjs'
 import {defaultPerformance,isPerformance} from './performances.mjs'
@@ -64,9 +65,10 @@ function install(server){
       if(res.destroyed||res.writableEnded)return
       if(code!==0)return error(500,bake.failed??bake.name+' could not bake this recording. Check the local server log.')
       res.writeHead(200,{'Content-Type':'application/octet-stream'})
-      res.end(Buffer.concat(output))
+      Readable.from(output).pipe(res)
     })
-    child.stdin.end(Buffer.concat(chunks))
+    // A scene can pass 2 GB: too much for one buffer, or for one write.
+    Readable.from(chunks).pipe(child.stdin)
   })
 }
 export const voiceService={name:'local-voice-bake',configureServer:install,configurePreviewServer:install}

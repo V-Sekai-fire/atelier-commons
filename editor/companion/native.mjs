@@ -106,7 +106,7 @@ export function nativeRuntime({platform=process.platform,arch=process.arch,env=p
   }
 
   // Godot scenes are built in a RISC-V sandbox, with their textures encoded on the GPU.
-  async function sceneCommand(mode='--tape'){
+  async function sceneCommand(mode='calls'){
     if(!sceneRuntimeReady(env,platform))throw Error('Godot scene export is not installed.')
     return {program:sceneProgram(env,platform).program,args:sceneArgs(mode,env,platform),options:{windowsHide:true,env:base}}
   }

@@ -3,19 +3,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {writeGlb} from '../../src/rig/sparse.js'
-import {compact,godotTape,influences,parentsFirst,splitMoved,tangents} from '../../src/godot/scene.js'
+import {compact,godotCalls,influences,parentsFirst,splitMoved,tangents} from '../../src/godot/scene.js'
 import {readGlb} from '../../src/godot/glb.js'
 import {isMp3,readPcm16,pcm16,godotAudio} from '../../src/godot/audio.js'
 
-// Read a tape back as calls. Values stay as bytes.
-function read(tape){
-  const view=new DataView(tape.buffer,tape.byteOffset,tape.byteLength),calls=[]
+// Read a call list back. Values stay as bytes.
+async function read(blob){
+  const list=new Uint8Array(await blob.arrayBuffer())
+  const view=new DataView(list.buffer,list.byteOffset,list.byteLength),calls=[]
   let at=16
   const u32=()=>{const v=view.getUint32(at,true);at+=4;return v}
-  const text=()=>{const n=u32(),s=new TextDecoder().decode(tape.subarray(at,at+n));at+=Math.ceil(n/4)*4;return s}
-  while(at<tape.length){
+  const text=()=>{const n=u32(),s=new TextDecoder().decode(list.subarray(at,at+n));at+=Math.ceil(n/4)*4;return s}
+  while(at<list.length){
     const op=u32()
-    if(op===17){const reg=u32(),n=u32();calls.push({op:'value',reg,bytes:tape.slice(at,at+n)});at+=Math.ceil(n/4)*4}
+    if(op===17){const reg=u32(),n=u32();calls.push({op:'value',reg,bytes:list.slice(at,at+n)});at+=Math.ceil(n/4)*4}
     else if(op===32){const reg=u32(),kind=u32();calls.push({op:kind?'resource':'node',reg,type:text()})}
     else if(op===46){const object=u32(),key=text();calls.push({op:'set',object,key,reg:u32()})}
     else if(op===1){const reg=u32(),object=u32(),method=text(),args=[];for(let n=u32();n--;)args.push(u32());calls.push({op:'call',reg,object,method,args})}
@@ -58,7 +59,7 @@ const text=call=>new TextDecoder().decode(call.bytes)
 
 test('a character with a voice becomes one scene of Godot calls',async()=>{
   const audio={type:'AudioStreamMP3',properties:{data:Uint8Array.of(1,2,3)},duration:1}
-  const calls=read(await godotTape(character(),{pixels,audio,notice:'Hair terms.'}))
+  const calls=await read(await godotCalls(character(),{pixels,audio,notice:'Hair terms.'}))
   const types=calls.filter(c=>c.op==='node').map(c=>c.type)
   assert.deepEqual(types.toSorted(),['AnimationPlayer','AnimationTree','AudioStreamPlayer','MeshInstance3D','MeshInstance3D','Node3D','Skeleton3D','XRFaceModifier3D'])
   const values=new Map(calls.filter(c=>c.op==='value').map(c=>[c.reg,c]))
@@ -80,13 +81,13 @@ test('a character with a voice becomes one scene of Godot calls',async()=>{
   assert.deepEqual([last.object,last.method],[0,'pack'])
 })
 test('an opaque material uses an opaque texture and no cut-out',async()=>{
-  const calls=read(await godotTape(character({alphaMode:'OPAQUE'}),{pixels}))
+  const calls=await read(await godotCalls(character({alphaMode:'OPAQUE'}),{pixels}))
   const values=new Map(calls.filter(c=>c.op==='value').map(c=>[c.reg,c]))
   assert.equal(values.get(calls.find(c=>c.method==='basis_texture').args[3]).bytes[4],0)
   assert.ok(!calls.some(c=>c.key==='alpha_scissor_threshold'||c.type==='AudioStreamPlayer'))
 })
 test('blended hair keeps its coverage and is not cut out',async()=>{
-  const calls=read(await godotTape(character({alphaMode:'BLEND'}),{pixels}))
+  const calls=await read(await godotCalls(character({alphaMode:'BLEND'}),{pixels}))
   const values=new Map(calls.filter(c=>c.op==='value').map(c=>[c.reg,c]))
   assert.equal(values.get(calls.find(c=>c.method==='basis_texture').args[3]).bytes[4],3)
   assert.deepEqual(calls.filter(c=>c.key==='transparency').map(c=>values.get(c.reg).bytes[4]),[1])

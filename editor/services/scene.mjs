@@ -27,7 +27,7 @@ export function sceneRuntimeReady(env=process.env,platform=process.platform){
   return existsSync(program)&&existsSync(guest)
 }
 // The cache holds the compiled GPU program, which takes seconds to build.
-export function sceneArgs(mode='--tape',env=process.env,platform=process.platform){
+export function sceneArgs(mode='calls',env=process.env,platform=process.platform){
   return mode==='--probe'?['--probe']:['--cache',join(sceneRoot(env,platform),'gpu-cache.bin'),sceneProgram(env,platform).guest]
 }
 export function sceneProject(){
