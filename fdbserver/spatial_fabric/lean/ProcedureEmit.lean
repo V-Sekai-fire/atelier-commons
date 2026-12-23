@@ -25,11 +25,12 @@ open SpatialFabric.Map
 `spatial_fabric_procedures <directory>` checks the model of the stock procedures against answers worked by
 hand from `design/stock/`, then prints `procedures_gold.txt`: the same script of steps with the model's
 answers, for the C++ implementation to replay. A second argument `controls` also lists, for each action of the
-celestial slice, the planted controls caught at its own steps and how many steps it has.
+celestial and the terrestrial slice, the planted controls caught at its own steps and how many steps it has.
 
 It exits non-zero, printing nothing usable, when a hand-worked answer does not hold, a planted control is not
-caught, an action of the celestial slice has no planted control caught at a step of its own, or a stock action
-is missing from the model's list: a model that is wrong must not print.
+caught, an action of the celestial or the terrestrial slice has no planted control caught at a step of its own, a
+row of sine, cosine or arcsine is not proved, or a stock action is missing from the model's list: a model that is
+wrong must not print.
 
 The expected texts below are written out, or put together from written fragments by plain concatenation. They
 share no code with the model.
@@ -173,10 +174,17 @@ structure Step where
   acknowledgement : String
   /-- The step's events, or for a `subscribe` that succeeds its `recover` payload. -/
   pushed : List String := []
+  /-- The persona the session has after a `login` or a `logout` that sets it. -/
+  persona_after : Option Int := none
 
 def step (persona : Int) (action : String) (data : List (String × Json)) (acknowledgement : String)
     (pushed : List String := []) : Step :=
   { persona, action, data, acknowledgement, pushed }
+
+/-- A `login` or a `logout`: it pushes nothing, and may leave the session another persona. -/
+def session_step (persona : Int) (action : String) (data : List (String × Json)) (acknowledgement : String)
+    (persona_after : Option Int) : Step :=
+  { persona, action, data, acknowledgement, persona_after }
 
 def physical_script : List Step :=
   [ -- root.md 3.14, 6.1: a read needs no login; four result sets.
@@ -1096,18 +1104,667 @@ def celestial_script : List Step :=
               objectRow (celestial_object 70 1 13 0 16 vega_fields 0)],
              [], []]) ]
 
-def script : List Step := physical_script ++ celestial_script
+/-! ## Expected texts of the terrestrial script, by hand -/
+
+def terrestrial_object_under (parent_class parent_index index counter flags : Nat) (fields : String) (children : Nat) :
+    String :=
+  "{" ++ object_head parent_class parent_index 72 index counter flags ++ "," ++ fields ++ r#","nChildren":"# ++
+  toString children ++ "}"
+
+/-- A terrestrial object's fields in the order the stock text has them: the type, the name, the transform, the
+bound, the resource, the four flags. -/
+def terrestrial_text_fields (type subtype fiction : Nat) (name transform bound resource flags : String) : String :=
+  r#""bType":"# ++ toString type ++ r#","bSubtype":"# ++ toString subtype ++ r#","bFiction":"# ++ toString fiction ++
+  r#","wsName":""# ++ name ++ "\"," ++ transform ++ r#","dd3Bound":["# ++ bound ++ "]," ++ resource ++ "," ++ flags
+
+/-- No position, no rotation and a scale of one. -/
+def at_rest : String := r#""dp3Position":[0,0,0],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+
+def mantle_fields : String := terrestrial_fields 1 "Mantle" at_rest "12742000,12742000,12742000" no_flags
+
+def island_fields (transform : String) : String := terrestrial_fields 3 "Null Island" transform "100,100,10" no_flags
+def island_sent : String := r#""dp3Position":[1,2,3],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+/-- Latitude 0 and longitude 0: the origin on the X axis, the object's own Z along it. -/
+def island_kept : String := r#""dp3Position":[6371000,0,0],"dq4Rotation":[0.5,0.5,0.5,0.5],"dd3Scale":[1,1,1]"#
+/-- A cylinder's angle of 180 degrees, a height of 2 and a radius of 4. -/
+def island_moved : String :=
+  r#""dp3Position":[-4,4.898587196589413e-16,2],"dq4Rotation":[-0.5,0.5000000000000001,0.5,-0.5],"dd3Scale":[1,1,1]"#
+
+def mainland_fields (transform : String) : String :=
+  terrestrial_fields 3 "Mainland" transform "1000,1000,100" r#""bLockToGround":1,"bYouth":0,"bAdult":1,"bAvatar":0"#
+def mainland_sent : String :=
+  r#""dp3Position":[10,20,30],"dq4Rotation":[0,0,0.7071067811865476,0.7071067811865476],"dd3Scale":[2,2,2]"#
+/-- A scale of two is still in the matrix when the rotation is read from it, so a quarter turn comes back as
+another turn. -/
+def mainland_kept : String :=
+  r#""dp3Position":[10,20,30],"dq4Rotation":[0,0,0.8000000000000002,0.5999999999999999],"dd3Scale":[2.0000000000000004,2.0000000000000004,2]"#
+
+def city_fields (transform : String) : String := terrestrial_fields 8 "City" transform "50,50,20" no_flags
+def city_sent : String := r#""dp3Position":[100,-50,0.25],"dq4Rotation":[0,0,0,1],"dd3Scale":[0.5,0.5,0.5]"#
+def city_turned_sent : String :=
+  r#""dp3Position":[5,6,7],"dq4Rotation":[0,0,0.7071067811865476,0.7071067811865476],"dd3Scale":[2,2,2]"#
+def city_turned_kept : String :=
+  r#""dp3Position":[5,6,7],"dq4Rotation":[0,0,0.8000000000000002,0.5999999999999999],"dd3Scale":[2.0000000000000004,2.0000000000000004,2]"#
+
+def outpost_fields (transform : String) : String := terrestrial_fields 9 "Outpost" transform "1,1,1" no_flags
+def outpost_sent : String := r#""dp3Position":[1,1,1],"dq4Rotation":[0,0,1,0],"dd3Scale":[5,5,5]"#
+/-- The point (7, 8, 9) of the top object's frame, in the frame of `Mainland`. -/
+def outpost_kept : String :=
+  r#""dp3Position":[-5.999999999999998,1.5000000000000009,-10.5],"dq4Rotation":[0,0,-0.5547001962252291,0.8320502943378438],"dd3Scale":[0.4999999999999999,0.4999999999999999,0.5]"#
+/-- Latitude 30 and longitude 60 on the sphere, in the frame of `Mainland`. -/
+def outpost_moved : String :=
+  r#""dp3Position":[2389114.999999999,-1379356.9618776652,1592734.9999999998],"dq4Rotation":[0.34114411961050667,0.1969596492895838,0.34114411961050645,0.8534918135881966],"dd3Scale":[0.4999999999999999,0.49999999999999994,0.49999999999999994]"#
+
+def tower_fields (transform : String) : String := terrestrial_fields 8 "Tower" transform "10,10,100" no_flags
+/-- A cylinder's angle of 90 degrees, a height of 100 and a radius of -50, which faces the axis. -/
+def tower_kept : String :=
+  r#""dp3Position":[3.061616997868383e-15,50,100],"dq4Rotation":[0.7071067811865475,-2.164890140588733e-17,-2.164890140588733e-17,0.7071067811865476],"dd3Scale":[1,1,1]"#
+def tower_sent_again : String := r#""dp3Position":[9,9,9],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+def tower_moved : String := r#""dp3Position":[3,0,7],"dq4Rotation":[0.5,0.5,0.5,0.5],"dd3Scale":[1,1,1]"#
+
+def shore_fields : String := terrestrial_text_fields 3 1 0 "Shore" at_rest "1,1,1" plain_resource no_flags
+
+/-- Object 11 after its name, type, resource, bound and properties were each set. -/
+def shore_edited : String :=
+  terrestrial_text_fields 4 2 1 r#"O'Hare \"Field\""# at_rest "2.5,0,1e+21"
+    r#""Resource":{"qwResource":7,"sName":"https://abc-cdn.rp1.com/sector/0/123/456/0123456789.json","sReference":"/objects/shore.glb"}"#
+    r#""bLockToGround":1,"bYouth":1,"bAdult":0,"bAvatar":1"#
+
+def port_fields (type : Nat) (name transform : String) : String := terrestrial_fields type name transform "1,1,1" no_flags
+def port_zero_kept : String := island_kept
+def port_east_kept : String :=
+  r#""dp3Position":[3.901112378683894e-10,6371000,0],"dq4Rotation":[2.1648901405887332e-17,0.7071067811865475,0.7071067811865476,2.1648901405887332e-17],"dd3Scale":[1,1,1]"#
+def port_far_kept : String :=
+  r#""dp3Position":[-6371000,7.802224757367787e-10,0],"dq4Rotation":[-0.5,0.5000000000000001,0.5,-0.5],"dd3Scale":[1,1,1]"#
+def port_sector_kept : String := r#""dp3Position":[6371000,0,0],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+
+def plot_fields (type : Nat) (transform : String) : String := terrestrial_fields type "Plot" transform "20,20,10" no_flags
+def plot_sent : String := r#""dp3Position":[1,2,3],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+def plot_kept : String :=
+  r#""dp3Position":[0.9999999999999716,2.000000000000014,3],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+
+/-- An attachment point: `sAttachment` stands where `Resource` would. -/
+def gate_fields (transform reference : String) : String :=
+  terrestrial_text_fields 9 255 0 "Gate" transform "1,1,1" (r#""sAttachment":""# ++ reference ++ "\"") no_flags
+def gate_kept : String :=
+  r#""dp3Position":[-2.842170943040401e-14,1.4210854715202004e-14,0],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+
+def plain_fields : String :=
+  celestial_fields 20 0 "Plain" at_origin unturned "1000,1000,1000" plain_resource no_properties
+
+def drum_fields (type : Nat) (transform : String) : String := terrestrial_fields type "Drum" transform "1,1,1" no_flags
+/-- A cylinder's angle of 0, a height of 5 and a radius of 10. -/
+def drum_kept : String := r#""dp3Position":[10,0,5],"dq4Rotation":[0.5,0.5,0.5,0.5],"dd3Scale":[1,1,1]"#
+def drum_moved : String := r#""dp3Position":[1,2,3],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+
+def hollow_fields (transform : String) : String := terrestrial_fields 3 "Hollow" transform "1,1,1" no_flags
+/-- Latitude 0, longitude 0 and a radius of -6371000, which faces the centre. -/
+def hollow_kept : String := r#""dp3Position":[6371000,0,0],"dq4Rotation":[-0.5,0.5,0.5,-0.5],"dd3Scale":[1,1,1]"#
+
+def bench_fields : String := plainFields "Bench" "150,150,150" ""
+def cushion_fields : String := plainFields "Cushion" "150,150,150" ""
+def lamp_fields : String := plainFields "Lamp" "150,150,150" ""
+
+def terrestrial_open_under (self_class self_index child counter : Nat) (fields : String) : String :=
+  event "RMTOBJECT_OPEN" self_class self_index 72 child 1 counter "" fields
+
+def terrestrial_close_under (self_class self_index child counter : Nat) : String :=
+  event "RMTOBJECT_CLOSE" self_class self_index 72 child 2 counter "" ""
+
+/-- A row of a terrestrial search: the ten columns every row has, then its own. -/
+def terrestrial_search_row (parent_class parent_index index counter : Nat) (name : String) (type subtype : Nat)
+    (rest : String) : String :=
+  r#"{"ObjectHead_wClass_Parent":"# ++ toString parent_class ++ r#","ObjectHead_twParentIx":"# ++
+  toString parent_index ++ r#","ObjectHead_wClass_Object":72,"ObjectHead_twObjectIx":"# ++ toString index ++
+  r#","ObjectHead_wFlags":32,"ObjectHead_twEventIz":"# ++ toString counter ++ r#","Name_wsRMTObjectId":""# ++ name ++
+  r#"","Type_bType":"# ++ toString type ++ r#","Type_bSubtype":"# ++ toString subtype ++ r#","Type_bFiction":0,"# ++
+  rest ++ "}"
+
+def placed (order : Nat) (factor distance : String) : String :=
+  r#""nOrder":"# ++ toString order ++ r#","dFactor":"# ++ factor ++ r#","dDistance":"# ++ distance
+def over (order number : Nat) : String := r#""nOrder":"# ++ toString order ++ r#","nAncestor":"# ++ toString number
+
+/-- The terrestrial objects as a search's rows, with the counters they have when the searches run. -/
+def mantle_row (rest : String) : String := terrestrial_search_row 70 1 5 7 "Mantle" 1 0 rest
+def mainland_row (rest : String) : String := terrestrial_search_row 72 5 7 3 "Mainland" 3 0 rest
+def city_row (rest : String) : String := terrestrial_search_row 72 7 8 2 "City" 8 0 rest
+def outpost_row (rest : String) : String := terrestrial_search_row 72 7 9 0 "Outpost" 9 0 rest
+def tower_row (rest : String) : String := terrestrial_search_row 72 5 10 0 "Tower" 8 0 rest
+def shore_row (rest : String) : String := terrestrial_search_row 72 7 11 0 "Shore" 3 1 rest
+def port_zero_row (rest : String) : String := terrestrial_search_row 72 5 12 1 "Port Zero" 8 0 rest
+def port_east_row (rest : String) : String := terrestrial_search_row 72 5 13 0 "Port East" 8 0 rest
+def port_far_row (rest : String) : String := terrestrial_search_row 72 5 14 0 "Port Far" 8 0 rest
+def port_origin_row (rest : String) : String := terrestrial_search_row 72 5 15 0 "port origin" 8 0 rest
+def port_parcel_row (rest : String) : String := terrestrial_search_row 72 12 16 0 "Port Parcel" 11 0 rest
+def plot_row (rest : String) : String := terrestrial_search_row 72 8 18 0 "Plot" 11 0 rest
+def gate_row (rest : String) : String := terrestrial_search_row 72 8 19 0 "Gate" 9 255 rest
+
+/-- The radius every search measures on. -/
+def radius : String := "6371000"
+
+/-! ## Requests of the terrestrial script -/
+
+def terrestrial (index : Int) (fields : List (String × Json)) : List (String × Json) :=
+  ("twRMTObjectIx", integer index) :: fields
+def terrestrial_named (name : Json) : List (String × Json) := [("Name_wsRMTObjectId", name)]
+def with_flags (values : List Json) : List (String × Json) := terrestrial_properties_names.zip values
+def token (value : Json) : List (String × Json) := [("acToken64U_RP1", value)]
+
+def resting : List Json := integers [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]
+def no_coordinates : List Json := [.null, .null, .null]
+def quarter_turn : Json := number "0.7071067811865476"
+
+/-- The values of `RMTObject:transform` after the object's index. -/
+def transformed (transform : List Json) (kind : Json) (coordinates : List Json) : List (String × Json) :=
+  transformNames.zip transform ++ [("bCoord", kind)] ++ ["dA", "dB", "dC"].zip coordinates
+
+def searching_terrestrial (index : Json) (position : List Json) (words : Json) : List (String × Json) :=
+  [("twRMTObjectIx", index)] ++ ["dX", "dY", "dZ"].zip position ++ [("sText", words)]
+
+def mantle_request : List (String × Json) :=
+  new_terrestrial (text "Mantle") 1 resting (integers [12742000, 12742000, 12742000]) [0, 0, 0, 0] (integer 0)
+    no_coordinates
+
+def island_request : List (String × Json) :=
+  new_terrestrial (text "Null Island") 3 (integers [1, 2, 3, 0, 0, 0, 1, 1, 1, 1]) (integers [100, 100, 10]) [0, 0, 0, 0]
+    (integer 3) (integers [0, 0, 6371000])
+
+def mainland_request : List (String × Json) :=
+  new_terrestrial (text "Mainland") 3
+    [integer 10, integer 20, integer 30, integer 0, integer 0, quarter_turn, quarter_turn, integer 2, integer 2, integer 2]
+    (integers [1000, 1000, 100]) [1, 0, 1, 0] (integer 0) no_coordinates
+
+def city_request : List (String × Json) :=
+  new_terrestrial (text "City") 8
+    [integer 100, integer (-50), number "0.25", integer 0, integer 0, integer 0, integer 1, number "0.5", number "0.5",
+     number "0.5"]
+    (integers [50, 50, 20]) [0, 0, 0, 0] (integer 0) no_coordinates
+
+def outpost_request : List (String × Json) :=
+  new_terrestrial (text "Outpost") 9 (integers [1, 1, 1, 0, 0, 1, 0, 5, 5, 5]) (integers [1, 1, 1]) [0, 0, 0, 0]
+    (integer 1) (integers [7, 8, 9])
+
+def tower_request : List (String × Json) :=
+  new_terrestrial (text "Tower") 8 resting (integers [10, 10, 100]) [0, 0, 0, 0] (integer 2) (integers [90, 100, -50])
+
+def shore_request : List (String × Json) :=
+  replaced (new_terrestrial (text "Shore") 3 resting (integers [1, 1, 1]) [0, 0, 0, 0] (integer 0) no_coordinates)
+    [("Type_bSubtype", integer 1)]
+
+/-- An object of the search: nothing sent but its name, its type and where it is. -/
+def port_request (name : String) (type : Int) (kind : Int) (coordinates : List Json) : List (String × Json) :=
+  new_terrestrial (text name) type resting (integers [1, 1, 1]) [0, 0, 0, 0] (integer kind) coordinates
+
+def plot_request : List (String × Json) :=
+  new_terrestrial (text "Plot") 11 (integers [1, 2, 3, 0, 0, 0, 1, 1, 1, 1]) (integers [20, 20, 10]) [0, 0, 0, 0] (integer 0)
+    no_coordinates
+
+def gate_request : List (String × Json) :=
+  replaced (new_terrestrial (text "Gate") 9 resting (integers [1, 1, 1]) [0, 0, 0, 0] (integer 0) no_coordinates)
+    [("Type_bSubtype", integer 255), ("Resource_sReference", text "/fabric/gate.msf.json")]
+
+def plain_request : List (String × Json) :=
+  new_celestial (text "Plain") 20 0 "" nowhere no_orbit (integers [1000, 1000, 1000]) dark
+
+def drum_request : List (String × Json) := port_request "Drum" 3 2 (integers [0, 5, 10])
+def hollow_request : List (String × Json) := port_request "Hollow" 3 3 (integers [0, 0, -6371000])
+
+/-! ## The terrestrial script
+
+The steps go on from the map the second script leaves: root 1 named `World` with its counter at 15, celestial
+objects 11 and 13 under it, and nothing else. Each expectation was worked by hand from
+`design/stock/terrestrial.md`, `matrix.md`, `root.md`, `search.md` and `service.md`. The numbers a matrix gives (a
+transform read back, a distance) were worked apart from the model, in the machine's own IEEE arithmetic, with
+each sine, cosine and arcsine taken from MPFR and held against mpmath.
+
+Terrestrial objects, by the index each is given: 5 `Mantle` and 6 `Null Island` under the root; 7 `Mainland`,
+10 `Tower`, 12 `Port Zero`, 13 `Port East`, 14 `Port Far`, 15 `port origin` and 17 `Port Sector` under 5; 8 `City`,
+9 `Outpost` and 11 `Shore` under 7; 18 `Plot`, a parcel, and 19 `Gate`, an attachment point, under 8; 16
+`Port Parcel` under 12; 20 `Drum` and 21 `Hollow` under celestial object 14, a surface. Physical objects 9 to 12
+are opened under 18.
+
+The steps of `login` and `logout` are one session's, in order: the persona each is given is the one that
+session has by then. -/
+
+def unknown_terrestrial : String := refusal "3" "twRMTObjectIx is unknown"
+def nobody : String := refusal "1" "twRPersonaIx is invalid"
+def below_parent : String := refusal "21" "Type_bType must be greater than or equal to its parent's Type_bType"
+def subtype_not_above : String := refusal "21" "Type_bSubtype must be greater than its parent's Type_bType"
+def attachment_fixed : String := refusal "21" "Type_bSubtype can't change to or from 255"
+def parcel_only : String :=
+  refusal "21" "Parent's Type_bType must be equal to PARCEL when its parent's class is RMTOBJECT"
+
+def terrestrial_script : List Step :=
+  [ -- service.md 6: a session is nobody until it sends the key, and is nobody again after `logout`. A wrong key
+    -- leaves it as it was.
+    session_step 0 "logout" [] r#"{"nResult":0}"# (some 0),
+    session_step 0 "login" (token (text "not the key")) r#"{"nResult":-1}"# none,
+    session_step 0 "login" [] r#"{"nResult":-1}"# none,
+    session_step 0 "login" (token .null) r#"{"nResult":-1}"# none,
+    session_step 0 "login" (token (text "gate-key")) r#"{"nResult":0,"sSessionToken":"gate-key"}"# (some 1),
+    session_step 1 "login" (token (text "not the key")) r#"{"nResult":-1}"# none,
+    session_step 1 "logout" [] r#"{"nResult":0}"# (some 0),
+    -- root.md 4.6, 6.6: a write needs an administrator.
+    step 0 "RMRoot:rmtobject_open" (root mantle_request) nobody,
+    step 2 "RMRoot:rmtobject_open" (root mantle_request) rights,
+    step 1 "RMRoot:rmtobject_open" (("twRMRootIx", integer 2) :: mantle_request) (refusal "3" "twRMRootIx is unknown"),
+    step 1 "RMRoot:rmtobject_open" (("twRMRootIx", integer 0) :: mantle_request) (refusal "2" "twRMRootIx is invalid"),
+    -- root.md 6.6: the root's counter was 15. Under a root no rule ties the type to the parent.
+    step 1 "RMRoot:rmtobject_open" (root mantle_request) (opened_as "twRMTObjectIx" 5)
+      [terrestrial_open_under 70 1 5 15 mantle_fields],
+    -- matrix.md 4.4: geographic coordinates. The sine of 0 is 0 and the cosine 1, with no library to ask. The
+    -- event carries the transform sent, which is read by nothing else.
+    step 1 "RMRoot:rmtobject_open" (root island_request) (opened_as "twRMTObjectIx" 6)
+      [terrestrial_open_under 70 1 6 16 (island_fields island_sent)],
+    -- root.md 6.1: the root's third result set is its terrestrial children, each with the transform kept.
+    step 0 "RMRoot:update" (root [])
+      (sets [[objectRow (rootObject 17 "World")],
+             [objectRow (celestial_object 70 1 11 1 16 sirius_system_fields 0),
+              objectRow (celestial_object 70 1 13 0 16 vega_fields 0)],
+             [objectRow (terrestrial_object_under 70 1 5 0 16 mantle_fields 0),
+              objectRow (terrestrial_object_under 70 1 6 0 16 (island_fields island_kept) 0)],
+             []]),
+    -- root.md 5.2: name, type, owner, resource, bound, properties, then the coordinate kind's own validator.
+    step 1 "RMRoot:rmtobject_open"
+      (root (replaced mantle_request
+        [("Name_wsRMTObjectId", .null), ("Type_bType", .null), ("Type_bSubtype", .null), ("Type_bFiction", integer 2),
+         ("Owner_twRPersonaIx", integer 0), ("Resource_sReference", .null), ("Bound_dX", integer (-1)),
+         ("Properties_bLockToGround", .null), ("Properties_bYouth", integer 2), ("Properties_bAdult", .null),
+         ("Properties_bAvatar", integer 2), ("Transform_Position_dX", .null)]))
+      (failures [("21", "Name_wsRMTObjectId is NULL"), ("21", "Type_bType is NULL"), ("21", "Type_bSubtype is NULL"),
+                 ("21", "Type_bFiction is invalid"), ("21", "Owner_twRPersonaIx is invalid"),
+                 ("21", "Resource_sReference is NULL"), ("21", "Bound_dX is invalid"),
+                 ("21", "Properties_bLockToGround is NULL"), ("21", "Properties_bYouth is invalid"),
+                 ("21", "Properties_bAdult is NULL"), ("21", "Properties_bAvatar is invalid"),
+                 ("21", "Transform_Position_dX is NULL or NaN")]),
+    step 1 "RMRoot:rmtobject_open" (root (replaced mantle_request [("bCoord", integer 4)])) (refusal "99" "bCoord is invalid"),
+    -- With coordinates nothing checks the transform, and the row cannot hold one that is NULL.
+    step 1 "RMRoot:rmtobject_open" (root (replaced island_request [("Transform_Scale_dX", .null)])) noCall,
+    -- terrestrial.md 5.1, 10.7.
+    step 0 "RMTObject:rmtobject_open" (terrestrial 5 mainland_request) nobody,
+    step 2 "RMTObject:rmtobject_open" (terrestrial 5 mainland_request) rights,
+    step 1 "RMTObject:rmtobject_open" (terrestrial 99 mainland_request) unknown_terrestrial,
+    step 1 "RMTObject:rmtobject_open" (terrestrial 0 mainland_request) (refusal "2" "twRMTObjectIx is invalid"),
+    -- terrestrial.md 10.7: object 5's counter was 0. The event carries the transform sent.
+    step 1 "RMTObject:rmtobject_open" (terrestrial 5 mainland_request) (opened_as "twRMTObjectIx" 7)
+      [terrestrial_open_under 72 5 7 0 (mainland_fields mainland_sent)],
+    -- matrix.md 4.1: with no coordinates the matrix is the parent's times the transform.
+    step 1 "RMTObject:rmtobject_open" (terrestrial 7 city_request) (opened_as "twRMTObjectIx" 8)
+      [terrestrial_open_under 72 7 8 0 (city_fields city_sent)],
+    -- matrix.md 4.2: Cartesian coordinates are a place in the top object's frame, whatever the parent.
+    step 1 "RMTObject:rmtobject_open" (terrestrial 7 outpost_request) (opened_as "twRMTObjectIx" 9)
+      [terrestrial_open_under 72 7 9 1 (outpost_fields outpost_sent)],
+    -- matrix.md 4.3: cylindrical coordinates. The cosine of 90 degrees is that of the double nearest a quarter
+    -- turn, which is not zero.
+    step 1 "RMTObject:rmtobject_open" (terrestrial 5 tower_request) (opened_as "twRMTObjectIx" 10)
+      [terrestrial_open_under 72 5 10 1 (tower_fields at_rest)],
+    -- terrestrial.md 6.2: under a terrestrial parent a type may not rank above the parent's, and an equal type
+    -- needs a greater subtype.
+    step 1 "RMTObject:rmtobject_open" (terrestrial 7 (replaced shore_request [("Type_bType", integer 2)])) below_parent,
+    step 1 "RMTObject:rmtobject_open" (terrestrial 7 (replaced shore_request [("Type_bSubtype", integer 0)]))
+      subtype_not_above,
+    step 1 "RMTObject:rmtobject_open" (terrestrial 7 shore_request) (opened_as "twRMTObjectIx" 11)
+      [terrestrial_open_under 72 7 11 2 shore_fields],
+    step 1 "RMTObject:rmtobject_open" (terrestrial 5 (port_request "Port Zero" 8 3 (integers [0, 0, 6371000])))
+      (opened_as "twRMTObjectIx" 12) [terrestrial_open_under 72 5 12 2 (port_fields 8 "Port Zero" at_rest)],
+    step 1 "RMTObject:rmtobject_open" (terrestrial 5 (port_request "Port East" 8 3 (integers [0, 90, 6371000])))
+      (opened_as "twRMTObjectIx" 13) [terrestrial_open_under 72 5 13 3 (port_fields 8 "Port East" at_rest)],
+    step 1 "RMTObject:rmtobject_open" (terrestrial 5 (port_request "Port Far" 8 3 (integers [0, 180, 6371000])))
+      (opened_as "twRMTObjectIx" 14) [terrestrial_open_under 72 5 14 4 (port_fields 8 "Port Far" at_rest)],
+    step 1 "RMTObject:rmtobject_open" (terrestrial 5 (port_request "port origin" 8 0 no_coordinates))
+      (opened_as "twRMTObjectIx" 15) [terrestrial_open_under 72 5 15 5 (port_fields 8 "port origin" at_rest)],
+    -- A parcel may hold a terrestrial object's place as any type may: only a physical object asks for one.
+    step 1 "RMTObject:rmtobject_open" (terrestrial 12 (port_request "Port Parcel" 11 0 no_coordinates))
+      (opened_as "twRMTObjectIx" 16) [terrestrial_open_under 72 12 16 0 (port_fields 11 "Port Parcel" at_rest)],
+    step 1 "RMTObject:rmtobject_open" (terrestrial 5 (port_request "Port Sector" 10 1 (integers [6371000, 0, 0])))
+      (opened_as "twRMTObjectIx" 17) [terrestrial_open_under 72 5 17 6 (port_fields 10 "Port Sector" at_rest)],
+    step 1 "RMTObject:rmtobject_open" (terrestrial 8 plot_request) (opened_as "twRMTObjectIx" 18)
+      [terrestrial_open_under 72 8 18 0 (plot_fields 11 plot_sent)],
+    step 1 "RMTObject:rmtobject_open" (terrestrial 8 gate_request) (opened_as "twRMTObjectIx" 19)
+      [terrestrial_open_under 72 8 19 1 (gate_fields at_rest "/fabric/gate.msf.json")],
+    -- A type that is NULL is held to no parent.
+    step 1 "RMTObject:rmtobject_open"
+      (terrestrial 7 (replaced mainland_request
+        [("Name_wsRMTObjectId", .null), ("Type_bType", .null), ("Type_bFiction", .null), ("Owner_twRPersonaIx", .null),
+         ("Resource_qwResource", .null), ("Bound_dZ", .null), ("Properties_bAvatar", .null), ("bCoord", integer 1),
+         ("dB", integer 0)]))
+      (failures [("21", "Name_wsRMTObjectId is NULL"), ("21", "Type_bType is NULL"), ("21", "Type_bFiction is NULL"),
+                 ("21", "Owner_twRPersonaIx is NULL"), ("21", "Resource_qwResource is NULL"),
+                 ("21", "Bound_dZ is NULL or NaN"), ("21", "Properties_bAvatar is NULL"), ("21", "dX is NULL or NaN"),
+                 ("21", "dZ is NULL or NaN")]),
+    step 1 "RMTObject:rmtobject_open" (terrestrial 7 (replaced city_request [("bCoord", .null)]))
+      (refusal "99" "bCoord is invalid"),
+    step 1 "RMTObject:rmtobject_open" (terrestrial 7 (replaced outpost_request [("Transform_Rotation_dW", .null)])) noCall,
+    -- terrestrial.md 10.2: the object, then its terrestrial children in rising index order, each with the
+    -- transform read back from its matrix. Object 5 advanced its counter once for each of its seven children.
+    step 0 "RMTObject:update" (terrestrial 5 [])
+      (sets [[objectRow (terrestrial_object_under 70 1 5 7 32 mantle_fields 7)],
+             [objectRow (terrestrial_object_under 72 5 7 3 16 (mainland_fields mainland_kept) 3),
+              objectRow (terrestrial_object_under 72 5 10 0 16 (tower_fields tower_kept) 0),
+              objectRow (terrestrial_object_under 72 5 12 1 16 (port_fields 8 "Port Zero" port_zero_kept) 1),
+              objectRow (terrestrial_object_under 72 5 13 0 16 (port_fields 8 "Port East" port_east_kept) 0),
+              objectRow (terrestrial_object_under 72 5 14 0 16 (port_fields 8 "Port Far" port_far_kept) 0),
+              objectRow (terrestrial_object_under 72 5 15 0 16 (port_fields 8 "port origin" at_rest) 0),
+              objectRow (terrestrial_object_under 72 5 17 0 16 (port_fields 10 "Port Sector" port_sector_kept) 0)]]),
+    -- matrix.md 5: under a terrestrial parent the transform kept is read from the parent's inverse times the
+    -- object's matrix.
+    step 0 "RMTObject:update" (terrestrial 7 [])
+      (sets [[objectRow (terrestrial_object_under 72 5 7 3 32 (mainland_fields mainland_kept) 3)],
+             [objectRow (terrestrial_object_under 72 7 8 2 16 (city_fields city_sent) 2),
+              objectRow (terrestrial_object_under 72 7 9 0 16 (outpost_fields outpost_kept) 0),
+              objectRow (terrestrial_object_under 72 7 11 0 16 shore_fields 0)]]),
+    -- A parcel lists its physical children, and has none yet.
+    step 0 "RMTObject:update" (terrestrial 18 [])
+      (sets [[objectRow (terrestrial_object_under 72 8 18 0 32 (plot_fields 11 plot_kept) 0)], []]),
+    -- service.md 3.2: a subscription to a terrestrial object is answered with its read.
+    step 0 "subscribe" (subscription (integer 72) 8) ok
+      [sets [[objectRow (terrestrial_object_under 72 7 8 2 32 (city_fields city_sent) 2)],
+             [objectRow (terrestrial_object_under 72 8 18 0 16 (plot_fields 11 plot_kept) 0),
+              objectRow (terrestrial_object_under 72 8 19 0 16 (gate_fields gate_kept "/fabric/gate.msf.json") 0)]]],
+    step 0 "subscribe" (subscription (text "72") 6) ok
+      [sets [[objectRow (terrestrial_object_under 70 1 6 0 32 (island_fields island_kept) 0)], []]],
+    step 0 "subscribe" (subscription (integer 72) 99) (refusal "3" "TObject does not exist"),
+    step 0 "RMTObject:update" (terrestrial 0 []) (refusal "2" "TObject is invalid"),
+    step 0 "RMTObject:update" (terrestrial 99 []) (refusal "3" "TObject does not exist"),
+    step 0 "RMTObject:update" [] noCall,
+    -- terrestrial.md 4.2: no settings file names the folder.
+    step 0 "RMTObject:info" [("sType", text "info"), ("twRMTObjectIx", integer 5)] r#"{"nResult":-2}"#,
+    -- search.md 7: under object 5, a name that starts with the text in either case, a type above the object's
+    -- and at most 9, or 11. With nowhere to measure from, each is given the radius for a distance, so the order
+    -- is by type and then by name. `Port Sector` is type 10. Then the terrestrial objects above what was found.
+    step 0 "RMTObject:search" (searching_terrestrial (integer 5) nowhere (text "port"))
+      (sets [[port_east_row (placed 0 "4" radius), port_far_row (placed 1 "4" radius),
+              port_origin_row (placed 2 "4" radius), port_zero_row (placed 3 "4" radius),
+              port_parcel_row (placed 4 "256" radius)],
+             [mantle_row (over 0 1), mantle_row (over 1 1), mantle_row (over 2 1), mantle_row (over 3 1),
+              port_zero_row (over 4 1), mantle_row (over 4 2)]]),
+    -- terrestrial.md 2.9, 14 item 4: from a place, the distance is along the sphere, and the order is by the
+    -- factor times it. The place (2, 0, 0) is put on the sphere at (6371000, 0, 0). `port origin` has no place
+    -- to put on the sphere, so no distance, and comes first; a parcel and a city both at the place tie at
+    -- nothing and go by name; a quarter and a half of the way round follow.
+    step 0 "RMTObject:search" (searching_terrestrial (integer 5) (integers [2, 0, 0]) (text "port"))
+      (sets [[port_origin_row (placed 0 "4" "null"), port_parcel_row (placed 1 "256" "0"),
+              port_zero_row (placed 2 "4" "0"), port_east_row (placed 3 "4" "10007543.398010284"),
+              port_far_row (placed 4 "4" "20015086.79602057")],
+             [mantle_row (over 0 1), port_zero_row (over 1 1), mantle_row (over 1 2), mantle_row (over 2 1),
+              mantle_row (over 3 1), mantle_row (over 4 1)]]),
+    -- The first ten: the two parcels are left out.
+    step 0 "RMTObject:search" (searching_terrestrial (integer 5) nowhere (text "%"))
+      (sets [[mainland_row (placed 0 "0.00390625" radius), shore_row (placed 1 "0.00390625" radius),
+              city_row (placed 2 "4" radius), port_east_row (placed 3 "4" radius), port_far_row (placed 4 "4" radius),
+              port_origin_row (placed 5 "4" radius), port_zero_row (placed 6 "4" radius),
+              tower_row (placed 7 "4" radius), gate_row (placed 8 "16" radius), outpost_row (placed 9 "16" radius)],
+             [mantle_row (over 0 1), mainland_row (over 1 1), mantle_row (over 1 2), mainland_row (over 2 1),
+              mantle_row (over 2 2), mantle_row (over 3 1), mantle_row (over 4 1), mantle_row (over 5 1),
+              mantle_row (over 6 1), mantle_row (over 7 1), city_row (over 8 1), mainland_row (over 8 2),
+              mantle_row (over 8 3), mainland_row (over 9 1), mantle_row (over 9 2)]]),
+    -- A parcel is found whatever the type of the object searched; the spaces at the two ends go. The objects
+    -- above it are listed past the object searched.
+    step 0 "RMTObject:search" (searching_terrestrial (integer 7) nowhere (text "  p "))
+      (sets [[plot_row (placed 0 "256" radius)], [city_row (over 0 1), mainland_row (over 0 2), mantle_row (over 0 3)]]),
+    -- Only what is under the object: not the object itself, and not an object beside it.
+    step 0 "RMTObject:search" (searching_terrestrial (integer 18) nowhere (text "%")) (sets [[], []]),
+    step 0 "RMTObject:search" (searching_terrestrial (integer 6) nowhere (text "port")) (sets [[], []]),
+    step 0 "RMTObject:search" (searching_terrestrial (integer 5) nowhere (text "port s")) (sets [[], []]),
+    step 0 "RMTObject:search" (searching_terrestrial (integer 5) nowhere (text "   ")) (sets [[], []]),
+    step 0 "RMTObject:search" (searching_terrestrial (integer 5) nowhere .null) (sets [[], []]),
+    step 0 "RMTObject:search" (searching_terrestrial (integer 99) nowhere (text "port"))
+      (refusal "1" "twRMTObjectIx is invalid"),
+    step 0 "RMTObject:search" (searching_terrestrial .null nowhere (text "port")) (refusal "1" "twRMTObjectIx is invalid"),
+    step 0 "RMTObject:search" [("twRMTObjectIx", integer 5), ("sText", text "port")] noCall,
+    -- A coordinate that is NULL leaves nowhere to measure from.
+    step 0 "RMTObject:search" (searching_terrestrial (integer 5) [.null, integer 0, integer 5] (text "port z"))
+      (sets [[port_zero_row (placed 0 "4" radius)], [mantle_row (over 0 1)]]),
+    -- A coordinate whose square is not finite is refused by the database, before it looks at anything.
+    step 0 "RMTObject:search" (searching_terrestrial (integer 99) [number "1e200", integer 0, integer 0] (text "port"))
+      noCall,
+    -- terrestrial.md 10.5: object 11's counter was 0. A string is stored as sent.
+    step 1 "RMTObject:name" (terrestrial 11 (terrestrial_named (text "O'Hare \"Field\""))) ok
+      [changeEvent "NAME" 72 11 0 r#""wsName":"O'Hare \"Field\"""#],
+    step 1 "RMTObject:name" (terrestrial 11 (terrestrial_named .null)) (refusal "21" "Name_wsRMTObjectId is NULL"),
+    step 2 "RMTObject:name" (terrestrial 11 (terrestrial_named (text "x"))) rights,
+    step 0 "RMTObject:name" (terrestrial 11 (terrestrial_named (text "x"))) nobody,
+    step 1 "RMTObject:name" (terrestrial 99 (terrestrial_named (text "x"))) unknown_terrestrial,
+    step 1 "RMTObject:name" (terrestrial 0 (terrestrial_named (text "x"))) (refusal "2" "twRMTObjectIx is invalid"),
+    step 1 "RMTObject:name" (terrestrial 11 (terrestrial_named (text (String.ofList (List.replicate 49 'n'))))) noCall,
+    -- terrestrial.md 6.2, 10.5: a new type is held to the object's own parent, here object 7 of type 3.
+    step 1 "RMTObject:type" (terrestrial 11 (retyped 4 2 1)) ok
+      [changeEvent "TYPE" 72 11 1 r#""bType":4,"bSubtype":2,"bFiction":1"#],
+    step 1 "RMTObject:type" (terrestrial 11 (retyped 2 0 0)) below_parent,
+    step 1 "RMTObject:type" (terrestrial 11 (retyped 3 0 0)) subtype_not_above,
+    step 1 "RMTObject:type" (terrestrial 11 (retyped 4 255 0)) attachment_fixed,
+    step 1 "RMTObject:type" (terrestrial 19 (retyped 9 0 0)) attachment_fixed,
+    step 1 "RMTObject:type"
+      (terrestrial 11 [("Type_bType", .null), ("Type_bSubtype", .null), ("Type_bFiction", integer 2)])
+      (failures [("21", "Type_bType is NULL"), ("21", "Type_bSubtype is NULL"), ("21", "Type_bFiction is invalid")]),
+    step 1 "RMTObject:type" (terrestrial 11 (retyped 256 0 0)) noCall,
+    step 2 "RMTObject:type" (terrestrial 11 (retyped 4 2 1)) rights,
+    -- Under a root any type does.
+    step 1 "RMTObject:type" (terrestrial 6 (retyped 0 7 1)) ok
+      [changeEvent "TYPE" 72 6 0 r#""bType":0,"bSubtype":7,"bFiction":1"#],
+    -- terrestrial.md 10.5, 14 item 5, intended: no event, and the counter stays.
+    step 1 "RMTObject:owner" (terrestrial 11 (owned (integer 7))) ok,
+    step 1 "RMTObject:owner" (terrestrial 11 (owned .null)) (refusal "21" "Owner_twRPersonaIx is NULL"),
+    step 1 "RMTObject:owner" (terrestrial 11 (owned (integer 0))) (refusal "21" "Owner_twRPersonaIx is invalid"),
+    step 2 "RMTObject:owner" (terrestrial 11 (owned (integer 7))) rights,
+    -- The counter was 2, so the owner change did not move it.
+    step 1 "RMTObject:resource"
+      (terrestrial 11 (resourced (integer 7) (text "~abc:0123456789") (text "/objects/shore.glb"))) ok
+      [changeEvent "RESOURCE" 72 11 2
+        r#""Resource":{"qwResource":7,"sName":"https://abc-cdn.rp1.com/sector/0/123/456/0123456789.json","sReference":"/objects/shore.glb"}"#],
+    step 1 "RMTObject:resource" (terrestrial 19 (resourced (integer 0) (text "") (text "/fabric/new.msf.json"))) ok
+      [changeEvent "RESOURCE" 72 19 0 r#""sAttachment":"/fabric/new.msf.json""#],
+    step 1 "RMTObject:resource" (terrestrial 11 (resourced .null .null .null))
+      (failures [("21", "Resource_qwResource is NULL"), ("21", "Resource_sName is NULL"),
+                 ("21", "Resource_sReference is NULL")]),
+    step 2 "RMTObject:resource" (terrestrial 11 (resourced (integer 0) (text "") (text ""))) rights,
+    step 1 "RMTObject:bound" (terrestrial 11 (boundNames.zip [number "2.5", integer 0, number "1e21"])) ok
+      [changeEvent "BOUND" 72 11 3 r#""dd3Bound":[2.5,0,1e+21]"#],
+    step 1 "RMTObject:bound" (terrestrial 11 (boundNames.zip [integer (-1), .null, integer 0]))
+      (failures [("21", "Bound_dX is invalid"), ("21", "Bound_dY is NULL or NaN")]),
+    step 2 "RMTObject:bound" (terrestrial 11 (boundNames.zip (integers [1, 1, 1]))) rights,
+    -- terrestrial.md 6.6, 7.7.
+    step 1 "RMTObject:properties" (terrestrial 11 (with_flags (integers [1, 1, 0, 1]))) ok
+      [changeEvent "PROPERTIES" 72 11 4 r#""bLockToGround":1,"bYouth":1,"bAdult":0,"bAvatar":1"#],
+    step 1 "RMTObject:properties" (terrestrial 11 (with_flags [.null, integer 2, .null, integer 2]))
+      (failures [("21", "Properties_bLockToGround is NULL"), ("21", "Properties_bYouth is invalid"),
+                 ("21", "Properties_bAdult is NULL"), ("21", "Properties_bAvatar is invalid")]),
+    step 2 "RMTObject:properties" (terrestrial 11 (with_flags (integers [0, 0, 0, 0]))) rights,
+    step 1 "RMTObject:properties" (terrestrial 11 (with_flags (integers [256, 0, 0, 0]))) noCall,
+    step 0 "RMTObject:update" (terrestrial 11 [])
+      (sets [[objectRow (terrestrial_object_under 72 7 11 5 32 shore_edited 0)], []]),
+    -- terrestrial.md 10.9: a physical object under a parcel. Object 18's counter was 0.
+    step 1 "RMTObject:rmpobject_open" (terrestrial 18 (plainObject "Bench")) (opened 9) [openEvent 72 18 9 0 bench_fields],
+    step 1 "RMPObject:rmpobject_open" (physical 9 (plainObject "Cushion")) (opened 10) [openEvent 73 9 10 0 cushion_fields],
+    step 1 "RMTObject:rmpobject_open" (terrestrial 8 (plainObject "x")) parcel_only,
+    -- terrestrial.md 6.12: the six validators all run; the parcel rule is the last of the type's.
+    step 1 "RMTObject:rmpobject_open"
+      (terrestrial 8 (replaced (plainObject "x")
+        [("Name_wsRMPObjectId", .null), ("Type_bMovable", .null), ("Owner_twRPersonaIx", integer 0),
+         ("Bound_dY", integer (-1))]))
+      (failures [("21", "Name_wsRMPObjectId is NULL"), ("21", "Type_bMovable is NULL"),
+                 ("21", "Parent's Type_bType must be equal to PARCEL when its parent's class is RMTOBJECT"),
+                 ("21", "Owner_twRPersonaIx is invalid"), ("21", "Bound_dY is invalid")]),
+    step 0 "RMTObject:rmpobject_open" (terrestrial 18 (plainObject "x")) nobody,
+    step 2 "RMTObject:rmpobject_open" (terrestrial 18 (plainObject "x")) rights,
+    step 1 "RMTObject:rmpobject_open" (terrestrial 99 (plainObject "x")) unknown_terrestrial,
+    -- terrestrial.md 10.2: a parcel lists its physical children.
+    step 0 "RMTObject:update" (terrestrial 18 [])
+      (sets [[objectRow (terrestrial_object_under 72 8 18 1 32 (plot_fields 11 plot_kept) 1)],
+             [objectRow (physicalObject 72 18 9 1 16 bench_fields 1)]]),
+    -- terrestrial.md 10.10, 14 items 6 and 10, intended: a physical object that holds another is not empty, and
+    -- one that is not there is one that could not be deleted.
+    step 1 "RMTObject:rmpobject_close" (terrestrial 18 (close 9 0)) (refusal "6" "twRMPObjectIx_Close is not empty"),
+    step 1 "RMTObject:rmpobject_close" (terrestrial 18 (close 0 1)) (refusal "5" "twRMPObjectIx_Close is invalid"),
+    step 1 "RMTObject:rmpobject_close" (terrestrial 18 (close 99 1)) (refusal "-1" "Failed to delete RMPObject"),
+    step 2 "RMTObject:rmpobject_close" (terrestrial 18 (close 9 1)) rights,
+    step 0 "RMTObject:rmpobject_close" (terrestrial 18 (close 9 1)) nobody,
+    step 1 "RMTObject:rmpobject_close" (terrestrial 18 (close 9 1)) ok [closeEvent 72 18 9 1],
+    step 0 "RMPObject:update" (physical 10 []) (refusal "3" "PObject does not exist"),
+    step 1 "RMTObject:rmpobject_open" (terrestrial 18 (plainObject "Lamp")) (opened 11) [openEvent 72 18 11 2 lamp_fields],
+    -- A type has no upper end, and what is under the object is not looked at when its type changes.
+    step 1 "RMTObject:type" (terrestrial 18 (retyped 12 0 0)) ok
+      [changeEvent "TYPE" 72 18 3 r#""bType":12,"bSubtype":0,"bFiction":0"#],
+    -- physical.md 5.5: a physical object's own type is held to its parent, which is a parcel no longer.
+    step 1 "RMPObject:type" (physical 11 (typed (integer 1) (integer 0) (integer 1) (integer 0))) parcel_only,
+    -- What is no parcel lists its terrestrial children, though the one child it counts is physical.
+    step 0 "RMTObject:update" (terrestrial 18 [])
+      (sets [[objectRow (terrestrial_object_under 72 8 18 4 32 (plot_fields 12 plot_kept) 1)], []]),
+    -- A close through an object that is not the parent: the event is on the object named, whose counter was 7.
+    step 1 "RMTObject:rmpobject_close" (terrestrial 5 (close 11 0)) ok [closeEvent 72 5 11 7],
+    -- terrestrial.md 10.6: the event carries the transform sent, and the row keeps the one read back. Object
+    -- 8's counter was 2.
+    step 1 "RMTObject:transform"
+      (terrestrial 8 (transformed
+        [integer 5, integer 6, integer 7, integer 0, integer 0, quarter_turn, quarter_turn, integer 2, integer 2, integer 2]
+        (integer 0) no_coordinates)) ok
+      [changeEvent "TRANSFORM" 72 8 2 city_turned_sent],
+    -- A cylinder's angle of 0: the sine of 0 is 0 and the cosine 1. The transform sent is read by nothing else.
+    step 1 "RMTObject:transform"
+      (terrestrial 10 (transformed (integers [9, 9, 9, 0, 0, 0, 1, 1, 1, 1]) (integer 2) (integers [0, 7, 3]))) ok
+      [changeEvent "TRANSFORM" 72 10 0 tower_sent_again],
+    -- Latitude 30 and longitude 60, under a parent that is turned and scaled.
+    step 1 "RMTObject:transform" (terrestrial 9 (transformed resting (integer 3) (integers [30, 60, 6371000]))) ok
+      [changeEvent "TRANSFORM" 72 9 0 at_rest],
+    -- A cylinder's angle of 180 degrees under a root: the sine is that of the double nearest a half turn, which
+    -- is not zero. Object 6's counter was 1.
+    step 1 "RMTObject:transform" (terrestrial 6 (transformed resting (integer 2) (integers [180, 2, 4]))) ok
+      [changeEvent "TRANSFORM" 72 6 1 at_rest],
+    step 0 "RMTObject:update" (terrestrial 7 [])
+      (sets [[objectRow (terrestrial_object_under 72 5 7 3 32 (mainland_fields mainland_kept) 3)],
+             [objectRow (terrestrial_object_under 72 7 8 3 16 (city_fields city_turned_kept) 2),
+              objectRow (terrestrial_object_under 72 7 9 1 16 (outpost_fields outpost_moved) 0),
+              objectRow (terrestrial_object_under 72 7 11 5 16 shore_edited 0)]]),
+    step 0 "RMTObject:update" (terrestrial 10 [])
+      (sets [[objectRow (terrestrial_object_under 72 5 10 1 32 (tower_fields tower_moved) 0)], []]),
+    step 0 "RMTObject:update" (terrestrial 6 [])
+      (sets [[objectRow (terrestrial_object_under 70 1 6 2 32
+               (terrestrial_text_fields 0 7 1 "Null Island" island_moved "100,100,10" plain_resource no_flags) 0)], []]),
+    -- matrix.md 6.3: what is under an object does not move with it. Object 7's counter was 3.
+    step 1 "RMTObject:transform" (terrestrial 7 (transformed resting (integer 0) no_coordinates)) ok
+      [changeEvent "TRANSFORM" 72 7 3 at_rest],
+    step 0 "RMTObject:update" (terrestrial 7 [])
+      (sets [[objectRow (terrestrial_object_under 72 5 7 4 32 (mainland_fields at_rest) 3)],
+             [objectRow (terrestrial_object_under 72 7 8 3 16 (city_fields city_turned_kept) 2),
+              objectRow (terrestrial_object_under 72 7 9 1 16 (outpost_fields outpost_moved) 0),
+              objectRow (terrestrial_object_under 72 7 11 5 16 shore_edited 0)]]),
+    step 0 "RMTObject:transform" (terrestrial 8 (transformed resting (integer 0) no_coordinates)) nobody,
+    step 2 "RMTObject:transform" (terrestrial 8 (transformed resting (integer 0) no_coordinates)) rights,
+    step 1 "RMTObject:transform" (terrestrial 99 (transformed resting (integer 0) no_coordinates)) unknown_terrestrial,
+    -- terrestrial.md 10.6: the one validator the coordinate kind picks.
+    step 1 "RMTObject:transform"
+      (terrestrial 8 (transformed
+        [integer 0, .null, integer 0, integer 0, integer 0, integer 0, integer 1, integer 1, integer 1, .null] (integer 0)
+        no_coordinates))
+      (failures [("21", "Transform_Position_dY is NULL or NaN"), ("21", "Transform_Scale_dZ is NULL or NaN")]),
+    step 1 "RMTObject:transform" (terrestrial 8 (transformed resting (integer 1) [.null, integer 0, .null]))
+      (failures [("21", "dX is NULL or NaN"), ("21", "dZ is NULL or NaN")]),
+    step 1 "RMTObject:transform" (terrestrial 8 (transformed resting (integer 2) [integer 181, .null, integer 0]))
+      (failures [("21", "dTheta is invalid"), ("21", "dY is NULL or NaN"), ("21", "dRadius is invalid")]),
+    step 1 "RMTObject:transform" (terrestrial 8 (transformed resting (integer 3) [integer (-181), number "180.5", .null]))
+      (failures [("21", "dLatitude is invalid"), ("21", "dLongitude is invalid"), ("21", "dRadius is NULL or NaN")]),
+    step 1 "RMTObject:transform" (terrestrial 8 (transformed resting (integer 9) no_coordinates))
+      (refusal "99" "bCoord is invalid"),
+    -- With coordinates nothing checks the transform, and the row cannot hold one that is NULL.
+    step 1 "RMTObject:transform"
+      (terrestrial 8 (replaced (transformed resting (integer 1) (integers [1, 2, 3])) [("Transform_Scale_dX", .null)]))
+      noCall,
+    step 1 "RMTObject:transform" (terrestrial 8 ((transformed resting (integer 0) no_coordinates).filter (·.1 != "dC")))
+      noCall,
+    -- matrix.md 7: a scale whose square is not finite is refused by the database.
+    step 1 "RMTObject:transform"
+      (terrestrial 8 (transformed
+        [integer 0, integer 0, integer 0, integer 0, integer 0, integer 0, integer 1, number "1e200", integer 1, integer 1]
+        (integer 0) no_coordinates))
+      noCall,
+    -- celestial.md 4.16: a surface, and under it the two coordinate kinds the celestial script left out. Object
+    -- 11's counter was 1.
+    step 1 "RMCObject:rmcobject_open" (celestial 11 plain_request) (opened_as "twRMCObjectIx" 14)
+      [celestial_open_event 71 11 14 1 plain_fields],
+    step 1 "RMCObject:rmtobject_open" (celestial 14 drum_request) (opened_as "twRMTObjectIx" 20)
+      [terrestrial_open_event 14 20 0 (drum_fields 3 at_rest)],
+    -- A negative radius faces the centre.
+    step 1 "RMCObject:rmtobject_open" (celestial 14 hollow_request) (opened_as "twRMTObjectIx" 21)
+      [terrestrial_open_event 14 21 1 (hollow_fields at_rest)],
+    step 0 "RMCObject:update" (celestial 14 [])
+      (sets [[objectRow (celestial_object 71 11 14 2 32 plain_fields 2)],
+             [objectRow (terrestrial_object 14 20 0 16 (drum_fields 3 drum_kept) 0),
+              objectRow (terrestrial_object 14 21 0 16 (hollow_fields hollow_kept) 0)]]),
+    -- Cartesian coordinates under a celestial parent: a place and nothing else.
+    step 1 "RMTObject:transform"
+      (terrestrial 20 (transformed (integers [9, 9, 9, 0, 0, 1, 0, 5, 5, 5]) (integer 1) (integers [1, 2, 3]))) ok
+      [changeEvent "TRANSFORM" 72 20 0 r#""dp3Position":[9,9,9],"dq4Rotation":[0,0,1,0],"dd3Scale":[5,5,5]"#],
+    -- Under a surface any type does.
+    step 1 "RMTObject:type" (terrestrial 20 (retyped 0 0 0)) ok
+      [changeEvent "TYPE" 72 20 1 r#""bType":0,"bSubtype":0,"bFiction":0"#],
+    step 0 "RMTObject:update" (terrestrial 20 [])
+      (sets [[objectRow (terrestrial_object 14 20 2 32 (drum_fields 0 drum_moved) 0)], []]),
+    -- terrestrial.md 10.8: an object that holds a terrestrial or a physical object is not empty.
+    step 1 "RMTObject:rmtobject_close" (terrestrial 5 (close_terrestrial 7 0)) (refusal "6" "twRMTObjectIx_Close is not empty"),
+    step 1 "RMTObject:rmtobject_close" (terrestrial 5 (close_terrestrial 0 1)) (refusal "5" "twRMTObjectIx_Close is invalid"),
+    step 1 "RMTObject:rmtobject_close" (terrestrial 5 (close_terrestrial 99 1)) (refusal "-1" "Failed to delete RMTObject"),
+    step 2 "RMTObject:rmtobject_close" (terrestrial 5 (close_terrestrial 7 1)) rights,
+    step 0 "RMTObject:rmtobject_close" (terrestrial 5 (close_terrestrial 7 1)) nobody,
+    step 1 "RMTObject:rmtobject_close" (terrestrial 99 (close_terrestrial 7 1)) unknown_terrestrial,
+    -- Object 18 is a parcel again and holds a physical object.
+    step 1 "RMTObject:type" (terrestrial 18 (retyped 11 0 0)) ok
+      [changeEvent "TYPE" 72 18 4 r#""bType":11,"bSubtype":0,"bFiction":0"#],
+    step 1 "RMTObject:rmpobject_open" (terrestrial 18 (plainObject "Lamp")) (opened 12) [openEvent 72 18 12 5 lamp_fields],
+    step 1 "RMTObject:rmtobject_close" (terrestrial 8 (close_terrestrial 18 0)) (refusal "6" "twRMTObjectIx_Close is not empty"),
+    -- One event for all that goes: object 8, the two objects under it, and the physical object under one of
+    -- them. Object 7's counter was 4.
+    step 1 "RMTObject:rmtobject_close" (terrestrial 7 (close_terrestrial 8 1)) ok [terrestrial_close_under 72 7 8 4],
+    step 0 "RMPObject:update" (physical 12 []) (refusal "3" "PObject does not exist"),
+    step 0 "RMTObject:update" (terrestrial 18 []) (refusal "3" "TObject does not exist"),
+    -- terrestrial.md 14, second list, item 4: an object can close itself.
+    step 1 "RMTObject:rmtobject_close" (terrestrial 15 (close_terrestrial 15 0)) ok [terrestrial_close_under 72 15 15 0],
+    -- A close through an object that is not the parent: the event is on the object named, whose counter was 1.
+    step 1 "RMTObject:rmtobject_close" (terrestrial 10 (close_terrestrial 16 0)) ok [terrestrial_close_under 72 10 16 1],
+    -- root.md 6.7.
+    step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 5 0)) (refusal "6" "twRMTObjectIx_Close is not empty"),
+    step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 0 1)) (refusal "5" "twRMTObjectIx_Close is invalid"),
+    step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 99 1)) (refusal "-1" "Failed to delete RMTObject"),
+    step 2 "RMRoot:rmtobject_close" (root (close_terrestrial 6 0)) rights,
+    step 0 "RMRoot:rmtobject_close" (root (close_terrestrial 6 0)) nobody,
+    -- root.md 9 B3: the event's type is in upper case. The root's counter was 17.
+    step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 6 0)) ok [terrestrial_close_under 70 1 6 17],
+    -- A close through the root of an object that is not its child.
+    step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 13 0)) ok [terrestrial_close_under 70 1 13 18],
+    step 1 "RMCObject:rmtobject_close" (celestial 14 (close_terrestrial 21 0)) ok [terrestrial_close_event 14 21 2],
+    step 1 "RMRoot:rmtobject_close" (root (close_terrestrial 5 1)) ok [terrestrial_close_under 70 1 5 19],
+    step 0 "subscribe" (subscription (integer 72) 7) (refusal "3" "TObject does not exist"),
+    step 0 "RMCObject:update" (celestial 14 [])
+      (sets [[objectRow (celestial_object 71 11 14 3 32 plain_fields 1)],
+             [objectRow (terrestrial_object 14 20 2 16 (drum_fields 0 drum_moved) 0)]]),
+    step 0 "RMRoot:update" (root [])
+      (sets [[objectRow (rootObject 20 "World")],
+             [objectRow (celestial_object 70 1 11 2 16 sirius_system_fields 1),
+              objectRow (celestial_object 70 1 13 0 16 vega_fields 0)],
+             [], []]) ]
+
+def script : List Step := physical_script ++ celestial_script ++ terrestrial_script
 
 /-- The log's operation numbers after the script, worked by hand: `root.md` 2.3, `physical.md` 1.1,
-`celestial.md` 1.4. -/
-def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16, 16, 12, 12, 14, 12, 14]
+`celestial.md` 1.4, `terrestrial.md` 0.1. -/
+def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16, 16, 12, 12, 14, 12, 14, 13, 13, 14, 14, 14]
 def physicalOperations : List Nat :=
-  [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 17, 8, 8, 8, 5, 8, 8, 18]
+  [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 17, 8, 8, 8, 5, 8, 8, 18, 16]
 def celestial_operations : List Nat :=
   [11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 1, 1, 3, 4, 4, 7, 8, 8, 8, 8, 21, 21, 22, 17, 19, 18, 19, 18, 18, 17, 23,
-   20, 13, 13, 13, 13, 14, 14, 12, 12, 12]
+   20, 13, 13, 13, 13, 14, 14, 12, 12, 12, 11, 13, 13, 14]
+def terrestrial_operations : List Nat :=
+  [14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 1, 2, 2, 3, 4, 4, 8, 9, 16, 17, 16, 2, 17, 5, 5, 5, 5, 5, 5, 2, 2,
+   16, 15, 15, 15]
 
 /-! ## Planted controls: the model with one defect each. The script must catch every one. -/
+
+/-- The host with one row of a table changed. -/
+def with_sine (argument result : String) : Trigonometry :=
+  { host_trigonometry with sine := known_result ((argument, result) :: known_sines) }
+def with_cosine (argument result : String) : Trigonometry :=
+  { host_trigonometry with cosine := known_result ((argument, result) :: known_cosines) }
+def with_arcsine (argument result : String) : Trigonometry :=
+  { host_trigonometry with arcsine := known_result ((argument, result) :: known_arcsines) }
 
 def planted : List (String × Variant) :=
   [("the rights check removed", { checksRights := false }),
@@ -1150,7 +1807,35 @@ def planted : List (String × Variant) :=
    ("a terrestrial transform kept as sent", { terrestrial_transform_rewritten := false }),
    ("two cells of a matrix exchanged, as the stock text does", { terrestrial_matrix_exchanges_cells := true }),
    ("a terrestrial close event in mixed case, as the root's stock text has it",
-     { terrestrial_close_event_type := "RMTOBJECT_Close" })]
+     { terrestrial_close_event_type := "RMTOBJECT_Close" }),
+   ("the cosine of a quarter turn taken as zero", { trigonometry := with_cosine "1.5707963267948966" "0" }),
+   ("the sine of a half turn taken as zero", { trigonometry := with_sine "3.141592653589793" "0" }),
+   ("the arcsine of one taken a digit off", { trigonometry := with_arcsine "1" "1.5707963267948968" }),
+   ("a terrestrial object under a root held to a surface", { terrestrial_under_root_needs_surface := true }),
+   ("a terrestrial object's type not held to its terrestrial parent's", { terrestrial_type_held_to_parent := false }),
+   ("a transform that is not composed with the parent's matrix", { terrestrial_composes_with_parent := false }),
+   ("coordinates taken in the parent's frame, as one of the vendor's pages has it",
+     { coordinates_in_parent_frame := true }),
+   ("a transform kept in the top object's frame under a terrestrial parent", { transform_relative_to_parent := false }),
+   ("a transform event that carries the transform kept", { transform_event_carries_kept := true }),
+   ("a parcel that lists terrestrial children", { parcel_lists_physical_children := false }),
+   ("a terrestrial flag above one accepted", { terrestrial_properties_checked := false }),
+   ("a terrestrial subtype changed to or from 255", { subtype_attachment_fixed := false }),
+   ("a physical object under what is no parcel", { physical_requires_parcel := false }),
+   ("a physical close under a terrestrial object that counts no children, as the stock text does",
+     { physical_close_counts_physical_children := false }),
+   ("a physical close under a terrestrial object that fails as an update, as the stock text does",
+     { physical_close_failure_message := "Failed to update RMTObject" }),
+   ("a terrestrial info that answers -1", { terrestrial_info_result := -1 }),
+   ("a terrestrial search that takes a sector, as the other dialect's text does",
+     { terrestrial_search_takes_sectors := true }),
+   ("a terrestrial search that takes no parcel, as the stock text does", { terrestrial_search_takes_parcels := false }),
+   ("a terrestrial search numbered from one, as the stock text does", { search_order_base := 1 }),
+   ("a terrestrial search that measures nothing from a place, as the stock text does",
+     { search_distance_exchanged := true }),
+   ("a login that sends no token back", { login_sends_token := false }),
+   ("a failed login that ends the session", { failed_login_ends_session := true }),
+   ("a logout that leaves the session as it was", { logout_ends_session := false })]
 
 /-! ## Numbers
 
@@ -1230,6 +1915,22 @@ def plantedNumbers : List (String × NumberDefect) :=
    ("a literal's tie rounded away from even", { tiesAwayFromEven := true }),
    ("a printer that always writes 17 digits", { seventeenDigits := true })]
 
+/-! ## The rows of sine, cosine and arcsine
+
+`rows_unproved` proves every row of the three tables from a series. These are rows a digit off, which the same
+proof must refuse: a proof that passes them proves nothing. -/
+
+def unproved_controls : List (String × Bool) :=
+  let read (literal : String) : Double := (Double.ofDecimal literal).getD Double.zero
+  [("the sine of a sixth of a turn a digit up", sine_row_holds (read "0.5235987755982988") (read "0.5")),
+   ("the cosine of a quarter turn taken as zero", cosine_row_holds (read "1.5707963267948966") (read "0")),
+   ("the cosine of a quarter turn a digit off",
+     cosine_row_holds (read "1.5707963267948966") (read "6.123233995736767e-17")),
+   ("the sine of a half turn taken as zero", sine_row_holds (read "3.141592653589793") (read "0")),
+   ("the arcsine of a quarter turn's chord a digit up",
+     arcsine_row_holds (read "0.7071067811865475") (read "0.7853981633974483")),
+   ("the arcsine of one a digit up", arcsine_row_holds (read "1") (read "1.5707963267948968"))]
+
 /-! ## Every stock action, from the handler tables of `service.md` section 1 -/
 
 def baseActions : List String := ["subscribe", "unsubscribe"]
@@ -1262,11 +1963,17 @@ object. -/
 def celestial_slice : List String :=
   ["rmcobject_close", "rmcobject_open"].map ("RMRoot:" ++ ·) ++ celestialActions.map ("RMCObject:" ++ ·)
 
+/-- The actions of the terrestrial slice: every terrestrial action, the root's that open and close a terrestrial
+object, and the two of the session. -/
+def terrestrial_slice : List String :=
+  ["rmtobject_close", "rmtobject_open"].map ("RMRoot:" ++ ·) ++ terrestrialActions.map ("RMTObject:" ++ ·) ++
+  sessionActions
+
 /-- The actions modelled: every physical action and the root's that touch the same objects, then the celestial
-slice. -/
+slice and the terrestrial slice. -/
 def slice : List String :=
   baseActions ++ ["update", "name", "owner", "rmpobject_close", "rmpobject_open"].map ("RMRoot:" ++ ·) ++
-  physicalActions.map ("RMPObject:" ++ ·) ++ celestial_slice
+  physicalActions.map ("RMPObject:" ++ ·) ++ celestial_slice ++ terrestrial_slice
 
 def exhaustivenessFaults : List String :=
   let listed := actions.map (·.1)
@@ -1304,6 +2011,8 @@ def replay (variant : Variant) : List String × Map × List String := Id.run do
         faults := faults ++ [s!"step {number} {entry.action}: acknowledged {outcome.acknowledgement}, expected {entry.acknowledgement}"]
       if pushedBy outcome != entry.pushed then
         faults := faults ++ [s!"step {number} {entry.action}: pushed {pushedBy outcome}, expected {entry.pushed}"]
+      if outcome.persona != entry.persona_after then
+        faults := faults ++ [s!"step {number} {entry.action}: the session is left {outcome.persona}, expected {entry.persona_after}"]
       if outcome.result != 0 && (!(outcome.map == map) || !outcome.events.isEmpty) then
         faults := faults ++ [s!"step {number} {entry.action}: a refusal left a trace"]
       let columns := [toString entry.persona, entry.action, (Json.object entry.data).render, outcome.acknowledgement,
@@ -1326,17 +2035,22 @@ def caught_at (variant : Variant) : List String := Id.run do
     let differs :=
       match run variant map entry.persona entry.action entry.data with
       | none => true
-      | some outcome => outcome.acknowledgement != entry.acknowledgement || pushedBy outcome != entry.pushed
+      | some outcome =>
+        outcome.acknowledgement != entry.acknowledgement || pushedBy outcome != entry.pushed ||
+          outcome.persona != entry.persona_after
     if differs && !actions.contains entry.action then actions := actions ++ [entry.action]
     match run stock map entry.persona entry.action entry.data with
     | some outcome => map := outcome.map
     | none => pure ()
   return actions
 
-/-- Each action of the celestial slice with the planted controls caught at its own steps. -/
-def celestial_controls : List (String × List String) :=
+/-- Each action of a slice with the planted controls caught at its own steps. -/
+def controls_of (actions : List String) : List (String × List String) :=
   let caught := planted.map fun (name, variant) => (name, caught_at variant)
-  celestial_slice.map fun action => (action, (caught.filter fun (_, actions) => actions.contains action).map (·.1))
+  actions.map fun action => (action, (caught.filter fun (_, caught_actions) => caught_actions.contains action).map (·.1))
+
+def celestial_controls : List (String × List String) := controls_of celestial_slice
+def terrestrial_controls : List (String × List String) := controls_of terrestrial_slice
 
 def goldHeader : String :=
   "# Generated by spatial_fabric_procedures from fdbserver/spatial_fabric/lean. Do not edit: change the model and\n" ++
@@ -1345,7 +2059,13 @@ def goldHeader : String :=
   "# pushed. Persona 0 has not logged in; persona 2 is no administrator. Every text is canonical JSON. `pushed` is\n" ++
   "# what the step sends besides its acknowledgement, in order: its refresh events, or for a subscribe that succeeds\n" ++
   "# its one recover payload. The texts in it are joined by the one character U+001E (record separator), which\n" ++
-  "# canonical JSON never holds unescaped. It is empty when nothing is pushed.\n"
+  "# canonical JSON never holds unescaped. It is empty when nothing is pushed.\n" ++
+  "# The steps of login and logout are one session's, in order, and the persona of each is the one that session has\n" ++
+  "# by then: a login answered with nResult 0 leaves it persona 1, a logout leaves it persona 0, and nothing else\n" ++
+  "# changes it. The key the script logs in with is gate-key.\n" ++
+  "# A sine, a cosine and an arcsine are the host's, each the double nearest the true value. The script asks for a\n" ++
+  "# sine and a cosine at the radians of 0, 30, 60, 90 and 180 degrees, and for an arcsine at 0, 0.7071067811865475\n" ++
+  "# and 1.\n"
 
 def main (arguments : List String) : IO UInt32 := do
   let directory := arguments.headD "out"
@@ -1355,7 +2075,8 @@ def main (arguments : List String) : IO UInt32 := do
     IO.eprintln s!"FAIL    {fault}"
     failed := true
   if finalMap.rootLog.map (·.operation) != rootOperations || finalMap.physicalLog.map (·.operation) != physicalOperations ||
-      finalMap.celestial_log.map (·.operation) != celestial_operations then
+      finalMap.celestial_log.map (·.operation) != celestial_operations ||
+      finalMap.terrestrial_log.map (·.operation) != terrestrial_operations then
     IO.eprintln "FAIL    the log's operations are not the ones worked by hand"
     failed := true
   for (name, variant) in planted do
@@ -1373,9 +2094,16 @@ def main (arguments : List String) : IO UInt32 := do
   for fault in exhaustivenessFaults do
     IO.eprintln s!"FAIL    {fault}"
     failed := true
-  for (action, controls) in celestial_controls do
+  for (action, controls) in celestial_controls ++ terrestrial_controls do
     if controls.isEmpty then
       IO.eprintln s!"FAIL    {action}: no planted control is caught at a step of its own"
+      failed := true
+  for row in rows_unproved do
+    IO.eprintln s!"FAIL    {row} is not proved to be the double nearest the true value"
+    failed := true
+  for (name, holds) in unproved_controls do
+    if holds then
+      IO.eprintln s!"CONTROL PASSED (it must not): {name}"
       failed := true
   if failed then
     IO.eprintln "SPATIAL_FABRIC_PROCEDURES_FAIL"
@@ -1386,8 +2114,10 @@ def main (arguments : List String) : IO UInt32 := do
   IO.println s!"spatial_fabric_procedures: {(numberChecks {}).length} number checks hold, {plantedNumbers.length} planted number controls caught"
   IO.println s!"spatial_fabric_procedures: {script.length} hand-worked steps hold, {planted.length} planted controls caught, {lines.length} gold steps printed, {modelled} of {actions.length} stock actions modelled"
   IO.println s!"spatial_fabric_procedures: {celestial_controls.length} celestial actions each have a planted control caught at a step of their own"
+  IO.println s!"spatial_fabric_procedures: {terrestrial_controls.length} terrestrial and session actions each have a planted control caught at a step of their own"
+  IO.println s!"spatial_fabric_procedures: {known_sines.length + known_cosines.length + known_arcsines.length} rows of sine, cosine and arcsine proved, {unproved_controls.length} planted rows refused"
   if arguments.contains "controls" then
-    for (action, controls) in celestial_controls do
+    for (action, controls) in celestial_controls ++ terrestrial_controls do
       IO.println s!"  {action}: {controls.length}: {"; ".intercalate controls}"
     for (name, count) in slice.map fun action => (action, (script.filter (·.action == action)).length) do
       IO.println s!"  steps of {name}: {count}"
