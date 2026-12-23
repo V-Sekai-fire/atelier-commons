@@ -414,8 +414,9 @@ Orbit_Spin_dB IS NULL (or NaN)                                 -> ERR(21, 'Orbit
 ```
 
 With a NULL period the origin range test is false (no second error). With period 0 the origin must be 0.
-`ABS` of the most negative period, -9223372036854775808, is an SQL error (inferred), here and in the spin and
-orbit validators of §3.2.9.
+`ABS` of the most negative period, -9223372036854775808, is an SQL error, here and in the spin and orbit
+validators of §3.2.9 (measured: `measured.md`). It is reached only where the origin is not NULL, and only by a
+period sent as a string.
 
 #### 3.2.6 `call_RMCObject_Validate_Bound.sql` (36-58)
 
@@ -974,7 +975,8 @@ Search: the same procedure text apart from the Satellite constant (15 -> 18); it
    `ROUND (@fColor, 0)` (`SS/Functions/Format_Properties_C.sql` 39) rounds away from zero. A colour or a
    temperature is normally a whole number, so this shows only for values ending in `.5`. MySQL's manual says
    `ROUND` of an approximate value follows the C library, which on most systems rounds a half to the even
-   integer (inferred). The Lean model takes the even integer, and no step of its script depends on it.
+   integer (inferred). The Lean model takes the even integer. Measured since: 0.5, 1.5, 2.5 and 3.5 give 0, 2, 2
+and 4 (`measured.md`), and two steps of the script hold it.
 3. What the REST `search` route should pass as persona (§6 C5). The procedure does not use the persona, so any
    value gives the same answer.
 4. Engine and driver behaviour listed in `root.md` §10 (sql_mode, number text, JSON_QUOTE details, libm,

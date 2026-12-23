@@ -1200,6 +1200,7 @@ Not broken, but worth knowing
 
 1. `sql_mode` of the target server (nothing in DB or SVC sets it). §0.3 assumes the MySQL 8 default. Under a
    non-strict mode out-of-range numbers clamp and over-long strings truncate with a warning in place of an error.
+   Items 2, 3 and 5 below were measured under that default on MySQL 8.0.44 (`measured.md`).
 2. The exact text of `CAST (double AS CHAR)`, of `JSON_QUOTE` for control characters (case of the hex digits in
    `\u00XX`), and whether `ROUND` of a FLOAT rounds a half to even or away from zero (`Format_Color_C`,
    `celestial.md` §2.2): engine behaviour, not in the tree. §3.1 depends only on the digits being the shortest
