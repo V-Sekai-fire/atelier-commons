@@ -35,3 +35,5 @@ lean_lib «StockSql» where
 lean_lib «StockTables» where
 
 lean_lib «StockFunctions» where
+
+lean_lib «StockRoot» where
