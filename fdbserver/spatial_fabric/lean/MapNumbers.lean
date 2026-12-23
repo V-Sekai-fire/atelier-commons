@@ -23,7 +23,7 @@
 
 A JSON number is an IEEE-754 binary64 value. The model holds one exactly, as a rational, and does every step
 in integer and rational arithmetic: reading a literal, printing, and arithmetic all round to nearest, ties to
-even, with no `Float` anywhere.
+even, with no `Float` anywhere. A single (binary32) is held the same way.
 
 Trigonometric functions are not provided: their results are not rational, so they cannot be rounded correctly
 by exact arithmetic of this kind.
@@ -52,27 +52,36 @@ def tenToThe (power : Int) : Rat :=
 
 def magnitudeOf (value : Rat) : Rat := if value < 0 then -value else value
 
-/-- The double nearest a rational, ties to even, subnormals included. `none` when it is not finite. -/
-def Double.roundWith (defect : NumberDefect) (exact : Rat) : Option Double :=
-  if exact.num == 0 then some { value := 0 }
+/-- The value nearest a rational in a binary format, ties to even, subnormals included: `mantissa_bits` bits, no
+step finer than two to the `lowest_power`, every magnitude below two to the `overflow_power`. `none` when it is
+not finite. -/
+def round_to_binary (defect : NumberDefect) (mantissa_bits : Nat) (lowest_power overflow_power : Int) (exact : Rat) :
+    Option Rat :=
+  if exact.num == 0 then some 0
   else
     let numerator := exact.num.natAbs
     let denominator := exact.den
-    -- The quotient lies between 2^(estimate + 51) and 2^(estimate + 53), so one step settles the exponent.
-    let estimate : Int := (numerator.log2 : Int) - (denominator.log2 : Int) - 52
+    -- The quotient lies between two to the (bits - 2) and two to the bits, so one step settles the exponent.
+    let estimate : Int := (numerator.log2 : Int) - (denominator.log2 : Int) - ((mantissa_bits : Int) - 1)
     let scaled (power : Int) : Nat × Nat :=
       if power ≥ 0 then (numerator, denominator * 2 ^ power.toNat) else (numerator * 2 ^ (-power).toNat, denominator)
     let settled : Int :=
       let (above, below) := scaled estimate
-      if above / below ≥ 2 ^ 53 then estimate + 1 else if above / below < 2 ^ 52 then estimate - 1 else estimate
-    let power : Int := if settled < -1074 then -1074 else settled
+      if above / below ≥ 2 ^ mantissa_bits then estimate + 1
+      else if above / below < 2 ^ (mantissa_bits - 1) then estimate - 1
+      else estimate
+    let power : Int := if settled < lowest_power then lowest_power else settled
     let (above, below) := scaled power
     let mantissa := above / below
     let remainder := above % below
     let up := 2 * remainder > below || (2 * remainder == below && (defect.tiesAwayFromEven || mantissa % 2 == 1))
     let magnitude := (((if up then mantissa + 1 else mantissa) : Nat) : Rat) * twoToThe power
-    if magnitude ≥ twoToThe 1024 then none
-    else some { value := if exact.num < 0 then -magnitude else magnitude }
+    if magnitude ≥ twoToThe overflow_power then none
+    else some (if exact.num < 0 then -magnitude else magnitude)
+
+/-- The double nearest a rational, ties to even, subnormals included. `none` when it is not finite. -/
+def Double.roundWith (defect : NumberDefect) (exact : Rat) : Option Double :=
+  (round_to_binary defect 53 (-1074) 1024 exact).map fun value => { value }
 
 def Double.round (exact : Rat) : Option Double := Double.roundWith {} exact
 
@@ -190,6 +199,55 @@ def Double.toJavaScriptWith (defect : NumberDefect) (number : Double) : String :
         (if power < 0 then "e-" else "e+") ++ toString power.natAbs
 
 def Double.toJavaScript (number : Double) : String := Double.toJavaScriptWith {} number
+
+/-! ## Singles
+
+A `FLOAT` column holds an IEEE-754 binary32 value. The model holds one as the double it widens to, which is
+exact. -/
+
+/-- The single nearest a double, ties to even, subnormals included, as a double. `none` when it is not finite,
+which the database refuses. -/
+def Double.to_single (number : Double) : Option Double :=
+  (round_to_binary {} 24 (-149) 128 number.value).map fun value => { value }
+
+/-- The digits and the place of the point of the shortest decimal that reads back as a magnitude that is not
+zero, as `shortestDigits` gives them. -/
+def shortest_decimal (magnitude : Rat) : Nat × Int :=
+  let guess : Int := ((toString magnitude.num.natAbs).length : Int) - ((toString magnitude.den).length : Int)
+  shortestDigits {} magnitude (if magnitude ≥ tenToThe guess then guess + 1 else guess) 17 1
+
+/-- What a client reads where the stock database writes a single. The stock text is the widened single's
+shortest decimal rounded, a half going away from zero, to six significant digits, or to seven or eight when the
+shorter text does not read back as the same single, or to nine unchecked. The number a client holds is the
+double that text reads as: for the single nearest 0.3 the text is `3e-1`, and the number is the double 0.3. -/
+def Double.single_sent (single : Double) : Double :=
+  if single.value.num == 0 then Double.zero
+  else
+    let magnitude := magnitudeOf single.value
+    let (digits, point) := shortest_decimal magnitude
+    let count := (toString digits).length
+    let written (kept : Nat) : Rat :=
+      if count ≤ kept then (digits : Rat) * tenToThe (point - count)
+      else (((digits + 5 * 10 ^ (count - kept - 1)) / 10 ^ (count - kept) : Nat) : Rat) * tenToThe (point - kept)
+    let reads_back (kept : Nat) : Bool :=
+      ((Double.round (written kept)).bind Double.to_single).map (·.value) == some magnitude
+    let kept := if reads_back 6 then 6 else if reads_back 7 then 7 else if reads_back 8 then 8 else 9
+    let sent := (Double.round (written kept)).getD Double.zero
+    if single.value < 0 then { value := -sent.value } else sent
+
+/-- The nearest integer, a half going to the even one. -/
+def Double.rounded_half_even (number : Double) : Int :=
+  let magnitude := number.value.num.natAbs
+  let whole := magnitude / number.value.den
+  let twice_remainder := 2 * (magnitude % number.value.den)
+  let nearest : Nat :=
+    if twice_remainder > number.value.den || (twice_remainder == number.value.den && whole % 2 == 1) then whole + 1
+    else whole
+  if number.value.num < 0 then -(nearest : Int) else nearest
+
+def Double.is_positive (number : Double) : Bool := number.value > 0
+
+def Double.is_zero (number : Double) : Bool := number.value.num == 0
 
 /-! ## Arithmetic
 

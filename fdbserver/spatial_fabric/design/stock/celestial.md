@@ -212,6 +212,12 @@ else:           , "rgbColor": "<the low 24 bits of nColor as exactly six UPPERCA
 `LPAD (HEX (nColor & 0xFFFFFF), 6, '0')`: 255 -> `0000FF`, 16777215 -> `FFFFFF`. `rgbColor` is a quoted string;
 `fTemperature` is a bare integer. Rounding of an exact half: §8 item 2.
 
+`nColor` is declared `INT` (38), which is 32 bits. A colour of 2147483647.5 or more doesn't fit it, and under the
+strict mode of `root.md` §0.3 the assignment is an SQL error (inferred). The function then can't be evaluated
+for that row: an open or a `properties` action that stores such a colour fails when it builds its event text,
+and the answer is `{ nResult: -1, aResultSet: [] }`. Both validators accept any colour that isn't negative
+(§3.2.7), so nothing else stops one.
+
 `Format_Properties_C (bType TINYINT UNSIGNED, fMass FLOAT, fGravity FLOAT, fColor FLOAT)` (48-64):
 "fBrightness and fReflectivity are sent with the placement" (47).
 
@@ -408,6 +414,8 @@ Orbit_Spin_dB IS NULL (or NaN)                                 -> ERR(21, 'Orbit
 ```
 
 With a NULL period the origin range test is false (no second error). With period 0 the origin must be 0.
+`ABS` of the most negative period, -9223372036854775808, is an SQL error (inferred), here and in the spin and
+orbit validators of §3.2.9.
 
 #### 3.2.6 `call_RMCObject_Validate_Bound.sql` (36-58)
 
@@ -454,7 +462,7 @@ elif Orbit_Spin_dA <> 0 or Orbit_Spin_dB <> 0:                                  
 ```
 
 The axis test squares the two FLOAT parameters (the caller's numbers already rounded to single) in double
-arithmetic.
+arithmetic. So an open refuses the pair 0.6, 0.8: as singles their squares add to 1.0000000476837165.
 
 #### 3.2.9 Validators of the five placement actions and of rotation and scale
 
@@ -488,7 +496,11 @@ ERR(21, 'Orbit_Axis_dX is NULL or NaN'), ERR(21, 'Orbit_Axis_dY is NULL or NaN')
 if nError = 0 and Orbit_Axis_dX * Orbit_Axis_dX + Orbit_Axis_dY * Orbit_Axis_dY > 1 -> ERR(21, 'Orbit_Axis is invalid') -- 110-112
 ```
 
-(the axis test here is on the DOUBLE parameters, before they are stored as singles).
+(the axis test here is on the DOUBLE parameters, before they are stored as singles). The two tests don't agree
+at the edge. The `orbit` action accepts 0.6, 0.8, because 0.36 and 0.6400000000000001 add to exactly 1 in
+doubles. The row then holds two singles whose squares pass 1, and the clamp of §2.3 sends a third axis number of
+0. An open refuses the same pair (§3.2.8). A square that isn't finite (an axis number above about 1.3e154) is
+an SQL error (inferred), answer -1.
 
 `call_RMCObject_Validate_Precession.sql` (37-58): `IsRing_C = 1 -> ERR(21, R)` else
 `IsBody_C = 0 -> ERR(21, 'The object isn't a body')` (37-43); then `ERR(21, 'Precession_dX is NULL or NaN')`,
@@ -960,7 +972,9 @@ Search: the same procedure text apart from the Satellite constant (15 -> 18); it
    object (not ancestors or siblings)" (`Docs/RMCObject-Search.md` 86).
 2. How `ROUND (fColor)` treats an exact half in MySQL for a FLOAT (to even, or away from zero); SQL Server's
    `ROUND (@fColor, 0)` (`SS/Functions/Format_Properties_C.sql` 39) rounds away from zero. A colour or a
-   temperature is normally a whole number, so this shows only for values ending in `.5`.
+   temperature is normally a whole number, so this shows only for values ending in `.5`. MySQL's manual says
+   `ROUND` of an approximate value follows the C library, which on most systems rounds a half to the even
+   integer (inferred). The Lean model takes the even integer, and no step of its script depends on it.
 3. What the REST `search` route should pass as persona (§6 C5). The procedure does not use the persona, so any
    value gives the same answer.
 4. Engine and driver behaviour listed in `root.md` §10 (sql_mode, number text, JSON_QUOTE details, libm,
