@@ -107,7 +107,7 @@ inline Future<Void> run_carrier_script(Database database,
 	report->check_text(
 	    "the key logs in", answer, std::string("{\"nResult\":0,\"sSessionToken\":\"") + GATE_ADMIN_KEY + "\"}");
 	answer = co_await driver->ask("RMRoot:nothing", "{}");
-	report->check_text("an action there is none of", answer, MAP_FAILED_RESULT);
+	report->check_text("an action there is none of", answer, "{\"nResult\":-1}");
 	answer = co_await driver->ask("msf:seed", "{}");
 	report->check_text("the host's own action is not a socket's to ask", answer, "{\"nResult\":-1}");
 

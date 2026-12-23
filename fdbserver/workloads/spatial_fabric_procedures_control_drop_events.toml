@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: drop_events. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_drop_events'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'drop_events'
+    guestElf = 'map_guest.elf'
