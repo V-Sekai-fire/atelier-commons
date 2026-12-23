@@ -1,0 +1,17 @@
+[workspace]
+name = "pixal3d-win-wheels"
+channels = ["conda-forge"]
+platforms = ["win-64"]
+
+[dependencies]
+python = "3.12.*"
+cuda-toolkit = "13.0.*"
+cmake = "*"
+ninja = "*"
+pip = "*"
+setuptools = "<82"
+
+[pypi-dependencies]
+wheel = "*"
+numpy = "*"
+torch = { version = "==2.11.0+cu130", index = "https://download.pytorch.org/whl/cu130" }
