@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: lost_write. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_lost_write'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'lost_write'
+    guestElf = 'map_guest.elf'
