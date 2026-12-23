@@ -27,9 +27,13 @@ if [ "$status" != 0 ]; then
 fi
 STEP
 
-# The comparison must be able to fail: one byte changed in a copy of the printed header is a difference.
+# The comparison must be able to fail: one byte added to a copy of the printed header is a difference.
 step "Control: a changed copy of the printed rows is seen as drift" <<'STEP'
-sed '0,/msf_/s//msg_/' "$WORK/out/map_rules_gen.h" > "$WORK/changed.h"
+sed '1s/^/x/' "$WORK/out/map_rules_gen.h" > "$WORK/changed.h"
+if cmp -s "$WORK/changed.h" "$WORK/out/map_rules_gen.h"; then
+	echo "control: the copy was not changed"
+	exit 1
+fi
 if cmp -s "$WORK/changed.h" fdbserver/spatial_fabric/map_rules_gen.h; then
 	echo "control: a changed header compared equal"
 	exit 1
