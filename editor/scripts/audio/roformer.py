@@ -25,7 +25,7 @@ import sys
 import numpy as np
 
 RATE = 44100  # the model's rate, and the rate the editor decodes the mix to
-OUT_RATE = 16000  # LAM-A2E input rate (mono)
+OUT_RATE = 16000  # the voice model's input rate (mono)
 N_FFT = 2048
 HOP = 441
 SEGMENT = 352800  # samples per run: 8 s, 801 frames

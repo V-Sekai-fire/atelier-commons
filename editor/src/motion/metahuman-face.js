@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-// Drive the MetaHuman rig from LAM-A2E Unified Expressions. LAM bakes face
+// Drive the MetaHuman rig from Unified Expressions. The voice bake writes face
 // shapes named like unifiedExpressions (readVoiceFacs); the MetaHuman rig is
 // driven by rawControls (UHV1). The rig ships 51 ARKit poses (rig/mapping.json,
 // licensed Epic data), each a named combination of rawControls, already used by

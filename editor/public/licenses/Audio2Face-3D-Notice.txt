@@ -1,0 +1,27 @@
+Notice
+
+Licensed by NVIDIA Corporation under the NVIDIA Open Model License
+
+The agreement is in NVIDIA-Open-Model-License.txt, as published at
+https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+(version of October 24, 2025). Use of the model must also be consistent with
+NVIDIA's Trustworthy AI terms: https://www.nvidia.com/en-us/agreements/trustworthy-ai/terms/
+
+Voice animation uses NVIDIA Audio2Face-3D v3.0 to move a face from recorded
+speech or singing. Companion downloads the files below from NVIDIA to the local
+package store. They are not in the source tree, the web build or the Companion
+installer, and they are never sent to the browser.
+
+Files published by NVIDIA, unchanged, at
+https://huggingface.co/nvidia/Audio2Face-3D-v3.0/resolve/b74132732fd9a9d29b237bec193ded64c9745e91/
+
+network.onnx
+724844664 bytes · SHA256 db47c2701ca849de443c9e9f25657210f829a74fc458ee6fed603a8a501253a8
+bs_skin_Claire.npz
+15297809 bytes · SHA256 bcb1fde2c7384fe9ec3cf9932b0fdeeda01fe4a1e42bba3817bba14e7f1716d3
+bs_skin_Mark.npz
+15297809 bytes · SHA256 a13234c0fa07e5c3bea3b2f4ad1d5c17fcec5482285607a2c3cd79099ed81297
+
+scripts/speech/a2f.py follows the windowing of the Audio2Face-3D SDK,
+https://github.com/NVIDIA/Audio2Face-3D-SDK
+Copyright (c) 2025, NVIDIA CORPORATION. All rights reserved. MIT License.
