@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: exchanged_sine_cosine. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_exchanged_sine_cosine'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'exchanged_sine_cosine'
+    guestElf = 'map_guest.elf'
