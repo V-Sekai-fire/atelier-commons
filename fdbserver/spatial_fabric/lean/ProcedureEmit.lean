@@ -99,6 +99,12 @@ def outerFields : String := plainFields "Outer" "150,150,150" ""
 def innerFields : String := plainFields "Inner" "150,150,150" ""
 def otherFields : String := plainFields "Other" "150,150,150" ""
 
+def numbersFields : String := plainFields "Numbers" "150,150,150" ""
+
+/-- Object 8 after its transform and its last bound were set. -/
+def numbersEdited : String :=
+  r#""bType":1,"bSubtype":0,"bFiction":1,"bMovable":0,"wsName":"Numbers","dp3Position":[0.000001,1.5e-7,100000000000000000000],"dq4Rotation":[0,0,0.7071067811865476,0.7071067811865476],"dd3Scale":[123456789012345680000,0.3333333333333333,2.2250738585072014e-308],"dd3Bound":[4188.890450536353,50795864152661500,914438.33223],"Resource":{"qwResource":0,"sName":"","sReference":""}"#
+
 /-- Object 2 after its name, type, resource, transform and bound were each set. -/
 def editedFields : String :=
   r#""bType":2,"bSubtype":3,"bFiction":0,"bMovable":1,"wsName":"say \"hi\" O'Brien","dp3Position":[1,2,3],"dq4Rotation":[0,0,0.7071067811865476,0.7071067811865476],"dd3Scale":[2.5,0.5,0.25],"dd3Bound":[1e+21,1e-7,0],"Resource":{"qwResource":7,"sName":"https://abc-cdn.rp1.com/sector/0/123/456/0123456789.json","sReference":"/objects/duck.glb"}"#
@@ -111,7 +117,8 @@ def portalFields (reference : String) : String :=
 /-! ## Requests -/
 
 def integer (value : Int) : Json := .ofInt value
-def decimal (coefficient exponent : Int) : Json := .number (Number.ofDecimal coefficient exponent)
+/-- A number as a request's JSON writes it. -/
+def number (literal : String) : Json := .number ((Double.ofDecimal literal).getD Double.zero)
 def text (value : String) : Json := .string value
 
 def newObject (name : Json) (type subtype fiction movable : Int) (reference : Json) (bound : List Json) :
@@ -128,7 +135,7 @@ def plainObject (name : String) : List (String × Json) :=
 
 def helloObject : List (String × Json) :=
   newObject (text "Hello World!") 1 0 1 0 (text "/objects/capsule.glb")
-    [decimal 13465382385253906 (-14), decimal 13596150933846705 (-15), decimal 12960743890149325 (-14)]
+    [number "134.65382385253906", number "13.596150933846705", number "129.60743890149325"]
 
 def portalObject : List (String × Json) :=
   newObject (text "Portal") 1 255 0 0 (text "/fabric/other.msf.json") [integer 150, integer 150, integer 150]
@@ -205,12 +212,12 @@ def script : List Step :=
     -- physical.md 6.4.
     step 1 "RMPObject:transform"
       (physical 2 (transformNames.zip
-        [integer 1, integer 2, integer 3, integer 0, integer 0, decimal 7071067811865476 (-16),
-         decimal 7071067811865476 (-16), decimal 25 (-1), decimal 5 (-1), decimal 25 (-2)])) ok
+        [integer 1, integer 2, integer 3, integer 0, integer 0, number "0.7071067811865476",
+         number "0.7071067811865476", number "2.5", number "0.5", number "0.25"])) ok
       [changeEvent "TRANSFORM" 73 2 4
         r#""dp3Position":[1,2,3],"dq4Rotation":[0,0,0.7071067811865476,0.7071067811865476],"dd3Scale":[2.5,0.5,0.25]"#],
     -- physical.md 6.6; zero is accepted.
-    step 1 "RMPObject:bound" (physical 2 (boundNames.zip [decimal 1 21, decimal 1 (-7), integer 0])) ok
+    step 1 "RMPObject:bound" (physical 2 (boundNames.zip [number "1e21", number "1e-7", integer 0])) ok
       [changeEvent "BOUND" 73 2 5 r#""dd3Bound":[1e+21,1e-7,0]"#],
     step 1 "RMPObject:bound" (physical 2 (boundNames.zip [integer (-1), .null, integer 0]))
       (failures [("21", "Bound_dX is invalid"), ("21", "Bound_dY is NULL or NaN")]),
@@ -319,16 +326,44 @@ def script : List Step :=
     step 0 "RMPObject:update" (physical 7 []) (sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]),
     -- root.md 0.3: numeric text is a number, a fraction rounds, other text is refused.
     step 0 "RMPObject:update" [("twRMPObjectIx", text "7")] (sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]),
-    step 0 "RMPObject:update" [("twRMPObjectIx", decimal 65 (-1))] (sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]),
+    step 0 "RMPObject:update" [("twRMPObjectIx", number "6.5")] (sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]),
     step 0 "RMPObject:update" [("twRMPObjectIx", text "seven")] noCall,
     step 0 "subscribe" (subscription (integer 73) 7) ok [sets [[objectRow (physicalObject 70 1 7 1 32 otherFields 0)], []]],
     -- physical.md 8 U1: an object can close itself.
     step 1 "RMPObject:rmpobject_close" (physical 7 (close 7 0)) ok [closeEvent 73 7 7 1],
-    step 0 "RMRoot:update" (root []) (rootRead 8 "World" []) ]
+    step 0 "RMRoot:update" (root []) (rootRead 8 "World" []),
+    -- Doubles that are awkward to print. A literal is read as the double nearest it, and printed as the shortest
+    -- decimal that reads back as that double.
+    step 1 "RMRoot:rmpobject_open" (root (plainObject "Numbers")) (opened 8) [openEvent 70 1 8 8 numbersFields],
+    step 1 "RMPObject:bound" (physical 8 (boundNames.zip [number "0.1", number "1e21", number "1e-7"])) ok
+      [changeEvent "BOUND" 73 8 0 r#""dd3Bound":[0.1,1e+21,1e-7]"#],
+    step 1 "RMPObject:bound"
+      (physical 8 (boundNames.zip [number "123456789.123456789", number "5e-324", number "0.30000000000000004"])) ok
+      [changeEvent "BOUND" 73 8 1 r#""dd3Bound":[123456789.12345679,5e-324,0.30000000000000004]"#],
+    step 1 "RMPObject:bound"
+      (physical 8 (boundNames.zip [number "4.9e-324", number "1.7976931348623157e308", number "9007199254740993"])) ok
+      [changeEvent "BOUND" 73 8 2 r#""dd3Bound":[5e-324,1.7976931348623157e+308,9007199254740992]"#],
+    step 1 "RMPObject:transform"
+      (physical 8 (transformNames.zip
+        [number "0.000001", number "1.5e-7", number "1e20", integer 0, integer 0, number "0.7071067811865476",
+         number "0.7071067811865476", number "123456789012345680000", number "0.3333333333333333",
+         number "2.2250738585072014e-308"])) ok
+      [changeEvent "TRANSFORM" 73 8 3
+        r#""dp3Position":[0.000001,1.5e-7,100000000000000000000],"dq4Rotation":[0,0,0.7071067811865476,0.7071067811865476],"dd3Scale":[123456789012345680000,0.3333333333333333,2.2250738585072014e-308]"#],
+    -- Doubles for which the Grisu2 printer in contrib/grisu2 was seen to give a longer text that reads back as
+    -- the same double: 751427.2072300001, 145087.67886000001, 580.7343386945211, 4188.8904505363525,
+    -- 50795864152661504, 914438.3322300001.
+    step 1 "RMPObject:bound"
+      (physical 8 (boundNames.zip [number "751427.20723", number "145087.67886", number "580.734338694521"])) ok
+      [changeEvent "BOUND" 73 8 4 r#""dd3Bound":[751427.20723,145087.67886,580.734338694521]"#],
+    step 1 "RMPObject:bound"
+      (physical 8 (boundNames.zip [number "4188.890450536353", number "50795864152661500", number "914438.33223"])) ok
+      [changeEvent "BOUND" 73 8 5 r#""dd3Bound":[4188.890450536353,50795864152661500,914438.33223]"#],
+    step 0 "RMPObject:update" (physical 8 []) (sets [[objectRow (physicalObject 70 1 8 6 32 numbersEdited 0)], []]) ]
 
 /-- The log's operation numbers after the script, worked by hand: `root.md` 2.3, `physical.md` 1.1. -/
-def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16]
-def physicalOperations : List Nat := [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 17]
+def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16, 16]
+def physicalOperations : List Nat := [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 17, 8, 8, 8, 5, 8, 8]
 
 /-! ## Planted controls: the model with one defect each. The script must catch every one. -/
 
@@ -347,6 +382,72 @@ def planted : List (String × Variant) :=
    ("a re-parent that opens before it closes", { reparentOpensBeforeClosing := true }),
    ("a close that leaves the descendants", { deletesDescendants := false }),
    ("validators that stop at the first error", { accumulatesErrors := false })]
+
+/-! ## Numbers
+
+What the number handling gives against what JavaScript gives, worked by hand: `String(Number(literal))` for the
+printing, IEEE-754 for the rest. -/
+
+def shown (defect : NumberDefect) (value : Option Double) : String :=
+  match value with
+  | some number => number.toJavaScriptWith defect
+  | none => "refused"
+
+def truth (holds : Bool) : String := if holds then "true" else "false"
+
+/-- A literal and the text JavaScript prints for it; `refused` where it is not a finite number. -/
+def printedLiterals : List (String × String) :=
+  [("0", "0"), ("-1.5", "-1.5"), ("150", "150"), ("0.5", "0.5"), ("1e21", "1e+21"), ("1e20", "100000000000000000000"),
+   ("123456789012345680000", "123456789012345680000"), ("0.000001", "0.000001"), ("1e-7", "1e-7"),
+   ("1.5e-7", "1.5e-7"), ("1.5e300", "1.5e+300"), ("5e-324", "5e-324"), ("6371000", "6371000"),
+   ("149598023000", "149598023000"), ("0.7071067811865476", "0.7071067811865476"),
+   ("9007199254740991", "9007199254740991"), ("134.65382385253906", "134.65382385253906"),
+   ("13.596150933846705", "13.596150933846705"), ("129.60743890149325", "129.60743890149325"),
+   ("1.7976931348623157e308", "1.7976931348623157e+308"), ("1.7976931348623158e308", "1.7976931348623157e+308"),
+   ("1.7976931348623159e308", "refused"), ("1e400", "refused"), ("123456789.123456789", "123456789.12345679"),
+   ("9007199254740993", "9007199254740992"), ("4.9e-324", "5e-324"), ("5.0", "5"), ("5e0", "5"),
+   ("2.2250738585072014e-308", "2.2250738585072014e-308"), ("751427.20723", "751427.20723"),
+   ("145087.67886", "145087.67886"), ("580.734338694521", "580.734338694521"),
+   ("4188.890450536353", "4188.890450536353"), ("50795864152661500", "50795864152661500"),
+   ("914438.33223", "914438.33223")]
+
+/-- Each check as its name, what the number handling gives, and what was worked by hand. -/
+def numberChecks (defect : NumberDefect) : List (String × String × String) :=
+  let read (literal : String) : Option Double := Double.ofDecimalWith defect literal
+  let both (left right : String) (operation : Double → Double → Option Double) : Option Double :=
+    match read left, read right with
+    | some first, some second => operation first second
+    | _, _ => none
+  let equal (left right : Option Double) : Bool := left.isSome && left == right
+  printedLiterals.map (fun (literal, expected) => (literal, shown defect (read literal), expected)) ++
+  [("0.1 + 0.2", shown defect (both "0.1" "0.2" Double.add), "0.30000000000000004"),
+   ("0.3 - 0.1", shown defect (both "0.3" "0.1" Double.subtract), "0.19999999999999998"),
+   ("0.1 * 3", shown defect (both "0.1" "3" Double.multiply), "0.30000000000000004"),
+   ("1 / 3", shown defect (both "1" "3" Double.divide), "0.3333333333333333"),
+   ("1 / 3 * 3", shown defect ((both "1" "3" Double.divide).bind fun third => (read "3").bind (Double.multiply third)), "1"),
+   ("1 / 0", shown defect (both "1" "0" Double.divide), "refused"),
+   ("the largest double doubled", shown defect (both "1.7976931348623157e308" "2" Double.multiply), "refused"),
+   ("the square root of 2", shown defect ((read "2").bind Double.squareRoot), "1.4142135623730951"),
+   ("the square root of 0.25", shown defect ((read "0.25").bind Double.squareRoot), "0.5"),
+   ("the square root of -1", shown defect ((read "-1").bind Double.squareRoot), "refused"),
+   ("1.5 negated", shown defect ((read "1.5").map Double.negate), "-1.5"),
+   ("2 to the -1074", shown defect (Double.round (twoToThe (-1074))), "5e-324"),
+   ("the largest double", shown defect (Double.round (((2 ^ 53 - 1 : Nat) : Rat) * twoToThe 971)), "1.7976931348623157e+308"),
+   ("0.1 is 3602879701896397 / 2^55", truth ((read "0.1").map (·.value) == some (mkRat 3602879701896397 (2 ^ 55))), "true"),
+   ("9007199254740993 is 9007199254740992", truth (equal (read "9007199254740993") (some (Double.ofInt 9007199254740992))), "true"),
+   ("4.9e-324 is 5e-324", truth (equal (read "4.9e-324") (read "5e-324")), "true"),
+   ("0.1 + 0.2 is 0.3", truth (equal (both "0.1" "0.2" Double.add) (read "0.3")), "false"),
+   ("0.1 is below 0.2", truth ((both "0.1" "0.2" fun left right => some (Double.ofInt (if left.compare right == .lt then 1 else 0))) == some (Double.ofInt 1)), "true"),
+   ("5, 5.0 and 5e0 are one safe integer",
+     truth (equal (read "5.0") (read "5") && equal (read "5e0") (read "5") && ((read "5.0").map Double.isSafeInteger == some true)), "true"),
+   ("2^53 is a safe integer", truth ((read "9007199254740992").map Double.isSafeInteger == some true), "false"),
+   ("0.5 is a safe integer", truth ((read "0.5").map Double.isSafeInteger == some true), "false")]
+
+/-- The number handling with one defect each. Some check above must catch every one. -/
+def plantedNumbers : List (String × NumberDefect) :=
+  [("a printer that truncates where it should round", { truncatingPrinter := true }),
+   ("a literal's tie rounded away from even", { tiesAwayFromEven := true }),
+   ("a printer that always writes 17 digits", { seventeenDigits := true })]
 
 /-! ## Every stock action, from the handler tables of `service.md` section 1 -/
 
@@ -451,6 +552,14 @@ def main (arguments : List String) : IO UInt32 := do
     if (replay variant).1.isEmpty then
       IO.eprintln s!"CONTROL PASSED (it must not): {name}"
       failed := true
+  for (name, got, expected) in numberChecks {} do
+    if got != expected then
+      IO.eprintln s!"FAIL    number: {name} gives {got}, expected {expected}"
+      failed := true
+  for (name, defect) in plantedNumbers do
+    if (numberChecks defect).all fun (_, got, expected) => got == expected then
+      IO.eprintln s!"CONTROL PASSED (it must not): {name}"
+      failed := true
   for fault in exhaustivenessFaults do
     IO.eprintln s!"FAIL    {fault}"
     failed := true
@@ -460,6 +569,7 @@ def main (arguments : List String) : IO UInt32 := do
   IO.FS.createDirAll directory
   IO.FS.writeFile s!"{directory}/procedures_gold.txt" (goldHeader ++ String.join lines)
   let modelled := (actions.filter (·.2)).length
+  IO.println s!"spatial_fabric_procedures: {(numberChecks {}).length} number checks hold, {plantedNumbers.length} planted number controls caught"
   IO.println s!"spatial_fabric_procedures: {script.length} hand-worked steps hold, {planted.length} planted controls caught, {lines.length} gold steps printed, {modelled} of {actions.length} stock actions modelled"
   IO.println "SPATIAL_FABRIC_PROCEDURES_PASS"
   return 0
