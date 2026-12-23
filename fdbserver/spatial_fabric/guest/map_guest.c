@@ -21,20 +21,20 @@
 /*
  * The map guest: what the stock map database does in stored procedures, as a freestanding rv64imac program
  * run once per action by map_host.h. The shape is the stock map's version-003 (design/stock/physical.md,
- * celestial.md and root.md), and the behaviour is the Lean model's (lean/MapProcedures.lean), action for
- * action: the same checks in the same order with the same numbers and messages, the same object text, the same
- * events.
+ * celestial.md, terrestrial.md, matrix.md and root.md), and the behaviour is the Lean model's
+ * (lean/MapProcedures.lean), action for action: the same checks in the same order with the same numbers and
+ * messages, the same object text, the same events.
  *
- * Who may write, whether a new celestial object ranks above its celestial parent, and whether a terrestrial
- * parent is a parcel are asked of the rules (map_rules.h) through the query call. A query that comes back
- * incomplete fails the action: no answer from a search that was cut short is not a "no". That a terrestrial
- * object sits only on a surface is decided here, with the number the rules name too.
+ * Who may write, and what type an object may have under its parent, are asked of the rules (map_rules.h)
+ * through the query call: a celestial or a terrestrial object must not rank above a parent of its own class, a
+ * celestial parent of a terrestrial object must be a surface, and a terrestrial parent of a physical object
+ * must be a parcel. A query that comes back incomplete fails the action: no answer from a search that was cut
+ * short is not a "no".
  *
- * Actions: the eleven RMPObject actions, the twenty RMCObject actions, RMRoot:update, :name, :owner,
- * :rmpobject_open, :rmpobject_close, :rmcobject_open and :rmcobject_close, and three of the host's own that no
- * socket can ask: msf:seed, which writes the root a new stock database holds, and msf:celestial_update and
- * msf:terrestrial_update, the reads `subscribe` runs for those two classes. A terrestrial object is here only
- * as RMCObject:rmtobject_open makes one under a surface: none of its own actions is served, nor its read.
+ * Actions: the nine RMRoot actions, the twenty RMCObject actions, the fourteen RMTObject actions and the eleven
+ * RMPObject actions, and three of the host's own that no socket can ask: msf:seed, which writes the root a new
+ * stock database holds, and msf:celestial_update and msf:terrestrial_update, the reads `subscribe` runs for
+ * those two classes.
  *
  * Where this differs from the stock database, the model's header says why. In short: a string is stored as it
  * was sent; a change of owner succeeds and queues no event; a search finds only what is under the object it
@@ -43,7 +43,8 @@
  *
  * No double is computed here: the machine has no floating point. A number is carried as its 64 bits. The host
  * writes its text, reads a number out of text, and does each step of arithmetic, one call a step in the order
- * the stock text writes it. A single is carried as the double it widens to.
+ * the stock text writes it. A sine, a cosine and an arcsine are the host's too. A single is carried as the
+ * double it widens to.
  *
  * Built freestanding and with no builtins, so the compiler does not turn a loop below into a call to a
  * library that is not there:
@@ -106,13 +107,16 @@ enum {
 	CALL_COMPARE = 16,
 	CALL_SINGLE = 17,
 	CALL_SINGLE_SENT = 18,
+	CALL_SINE = 19,
+	CALL_COSINE = 20,
+	CALL_ARCSINE = 21,
 	CALL_EXIT = 93
 };
 enum { CLASS_ROOT = 70, CLASS_CELESTIAL = 71, CLASS_TERRESTRIAL = 72, CLASS_PHYSICAL = 73 };
 enum { FLAG_OPEN = 0x01, FLAG_CLOSE = 0x02, FLAG_PARTIAL = 0x10, FLAG_FULL = 0x20 };
 enum { SUBTYPE_ATTACHMENT = 255 };
-/* The celestial types and the subtype that carry meaning, the one terrestrial type that does, and the kinds of
- * coordinates a terrestrial object is opened with. */
+/* The celestial types and the subtype that carry meaning, the two terrestrial types that do, and the kinds of
+ * coordinates a terrestrial object is placed by. */
 enum {
 	CELESTIAL_STAR = 10,
 	CELESTIAL_PLANET = 12,
@@ -122,6 +126,7 @@ enum {
 	CELESTIAL_SURFACE = 20,
 	CELESTIAL_SUBTYPE_RING = 1
 };
+enum { TERRESTRIAL_COMMUNITY = 9, TERRESTRIAL_PARCEL = 11 };
 enum { COORDINATE_NONE = 0, COORDINATE_CARTESIAN = 1, COORDINATE_CYLINDRICAL = 2, COORDINATE_GEOGRAPHIC = 3 };
 enum { COMPARED_LESS = 0, COMPARED_EQUAL = 1, COMPARED_GREATER = 2 };
 enum { FIELD_NULL = 0, FIELD_NUMBER = 1, FIELD_STRING = 2 };
@@ -558,6 +563,10 @@ static const u64 DOUBLE_TWO = 0x4000000000000000;
 static const u64 DOUBLE_FOUR = 0x4010000000000000;
 static const u64 DOUBLE_HALF_TURN = 0x4066800000000000; /* 180 */
 static const u64 DOUBLE_SIGN = 0x8000000000000000;
+/* The double nearest pi over 180: an angle in degrees times this is the angle in radians, in one step. */
+static const u64 DOUBLE_RADIANS_PER_DEGREE = 0x3F91DF46A2529D39;
+/* The radius every search measures on, whatever the object searched: 6371000. */
+static const u64 DOUBLE_SEARCH_RADIUS = 0x41584DAE00000000;
 
 static int number_refused;
 
@@ -590,6 +599,18 @@ static u64 square_root(u64 number) {
 	return work(CALL_SQUARE_ROOT, number, 0);
 }
 
+/* A sine, a cosine or an arcsine, each the double nearest the true value. Where the host has no answer the step
+ * is refused like any other, and the action is answered as one the database refuses. No action asks for one
+ * there: an angle is held to half a turn either way before its sine is asked for, and a chord to the diameter. */
+static u64 work_angle(i64 call, u64 number) {
+	u8 result[8];
+	if (number_refused || host_call(call, (i64)number, (i64)result, 0, 0, 0) != 0) {
+		number_refused = 1;
+		return 0;
+	}
+	return read_number(result, 8);
+}
+
 static int is_greater(u64 left, u64 right) {
 	return host_call(CALL_COMPARE, (i64)left, (i64)right, 0, 0, 0) == COMPARED_GREATER;
 }
@@ -609,6 +630,10 @@ static int is_negative(u64 bits) {
 
 static int is_positive(u64 bits) {
 	return (bits >> 63) == 0 && !is_zero(bits);
+}
+
+static u64 negate(u64 bits) {
+	return is_zero(bits) ? DOUBLE_ZERO : bits ^ DOUBLE_SIGN;
 }
 
 /* The nearest integer to a double that is not negative, a half going to the even one. 0 when it is outside a
@@ -1160,9 +1185,9 @@ static int read_terrestrial(u64 index, struct terrestrial_row* row) {
 	return 1;
 }
 
-/* The two rows a terrestrial object has beside its own: RMTSubsurface, the kind of its coordinates and the three
- * of them, and its row of RMTMatrix, sixteen cells by rows. The inverse matrix the stock database keeps under
- * the index negated is not kept: only an action on a terrestrial object reads it, and none is served. */
+/* The three rows a terrestrial object has beside its own: RMTSubsurface, the kind of its coordinates and the
+ * three of them, and its two rows of RMTMatrix, each sixteen cells by rows: its matrix, and the inverse of it,
+ * which the stock database keeps under the index negated. */
 static void geometry_key(struct text* key, const char* word, const char* sign, u64 index) {
 	char digits[24];
 	struct text number = make_text(digits, sizeof(digits));
@@ -1173,7 +1198,30 @@ static void geometry_key(struct text* key, const char* word, const char* sign, u
 	put_element(key, digits, number.length);
 }
 
-static void write_geometry(u64 index, u64 coordinate, const u64* coordinates, const u64* cells) {
+static void write_matrix(u64 index, const char* sign, const u64* cells) {
+	char key_bytes[96];
+	struct text key = make_text(key_bytes, sizeof(key_bytes));
+	geometry_key(&key, "matrix", sign, index);
+	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	put_raw_list(&value, cells, 16, 8);
+	host_call(CALL_SET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, (i64)value.length, 0);
+}
+
+/* 1 when read, 0 when the object has no such matrix. */
+static int read_matrix(u64 index, const char* sign, u64* cells) {
+	char key_bytes[96];
+	struct text key = make_text(key_bytes, sizeof(key_bytes));
+	geometry_key(&key, "matrix", sign, index);
+	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
+	if (length != 16 * 8) {
+		return 0;
+	}
+	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	take_raw_list(&in, cells, 16, 8);
+	return 1;
+}
+
+static void write_geometry(u64 index, u64 coordinate, const u64* coordinates, const u64* cells, const u64* inverse) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	geometry_key(&key, "subsurface", "", index);
@@ -1181,21 +1229,21 @@ static void write_geometry(u64 index, u64 coordinate, const u64* coordinates, co
 	put_raw(&value, coordinate, 1);
 	put_raw_list(&value, coordinates, 3, 8);
 	host_call(CALL_SET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, (i64)value.length, 0);
-	key = make_text(key_bytes, sizeof(key_bytes));
-	geometry_key(&key, "matrix", "+", index);
-	value = make_text(row_bytes, sizeof(row_bytes));
-	put_raw_list(&value, cells, 16, 8);
-	host_call(CALL_SET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, (i64)value.length, 0);
+	write_matrix(index, "+", cells);
+	write_matrix(index, "-", inverse);
 }
 
 static void clear_geometry(u64 index) {
+	static const char* const signs[2] = { "+", "-" };
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	geometry_key(&key, "subsurface", "", index);
 	host_call(CALL_CLEAR, (i64)key_bytes, (i64)key.length, 0, 0, 0);
-	key = make_text(key_bytes, sizeof(key_bytes));
-	geometry_key(&key, "matrix", "+", index);
-	host_call(CALL_CLEAR, (i64)key_bytes, (i64)key.length, 0, 0, 0);
+	for (int row = 0; row < 2; row++) {
+		key = make_text(key_bytes, sizeof(key_bytes));
+		geometry_key(&key, "matrix", signs[row], index);
+		host_call(CALL_CLEAR, (i64)key_bytes, (i64)key.length, 0, 0, 0);
+	}
 }
 
 static void clear_object(u64 object_class, u64 index) {
@@ -1369,9 +1417,13 @@ static int may_write(i64 persona) {
 
 static char violation_messages[8][160];
 
+/* No type and no subtype is this large. A value that is NULL is asked of the rules as this, so it breaks no rule
+ * that compares it and still answers to a rule that reads the parent alone. */
+enum { TYPE_NOT_GIVEN = 999 };
+
 /* Adds an error for each type rule the proposed child would break under this parent. The message is the
- * rule's own: the last column of each answer. No rule speaks of a physical object under a root or under
- * another physical object, so in a map of those two classes this adds nothing. */
+ * rule's own: the last column of each answer. No rule speaks of an object under a root or of a physical object
+ * under another, so there this adds nothing. */
 static void add_type_violations(u64 parent_class, u64 parent_index, u64 child_class, u64 type, u64 subtype) {
 	char pattern_bytes[256];
 	char name[32];
@@ -2048,9 +2100,11 @@ static void check_type(const struct value* type, i64 stored_subtype, u64 parent_
 	}
 	check_flag(&type[2], "Type_bFiction");
 	check_flag(&type[3], "Type_bMovable");
-	if (!type[0].is_null && !type[1].is_null) {
-		add_type_violations(parent_class, parent_index, CLASS_PHYSICAL, (u64)type[0].integer, (u64)type[1].integer);
-	}
+	add_type_violations(parent_class,
+	                    parent_index,
+	                    CLASS_PHYSICAL,
+	                    type[0].is_null ? TYPE_NOT_GIVEN : (u64)type[0].integer,
+	                    type[1].is_null ? TYPE_NOT_GIVEN : (u64)type[1].integer);
 }
 
 static void check_owner(const struct value* owner) {
@@ -2185,20 +2239,30 @@ static void physical_update(void) {
 	add_physical_children(CLASS_PHYSICAL, (u64)index.integer);
 }
 
-/* get_RMTObject_Update, as far as it is served: the checks, then "does not exist". The read of a terrestrial
- * object that is there is not served yet, and fails. */
+static const struct parameter TERRESTRIAL_INDEX_PARAMETER = { "twRMTObjectIx", KIND_BIG_INTEGER, 0 };
+
+/* get_RMTObject_Update: the object, then its children in index order. A parcel lists its physical children and
+ * nothing else does; any other object lists its terrestrial children. */
 static void terrestrial_update(void) {
-	static const struct parameter index_parameter = { "twRMTObjectIx", KIND_BIG_INTEGER, 0 };
 	struct value index;
-	convert_all(&index_parameter, 1, &index);
+	convert_all(&TERRESTRIAL_INDEX_PARAMETER, 1, &index);
 	if (request_unusable || reader_refused(index.integer, "TObject")) {
 		return;
 	}
-	if (object_exists(CLASS_TERRESTRIAL, index.integer)) {
-		action_failed = 1;
+	static struct terrestrial_row object;
+	if (!read_terrestrial((u64)index.integer, &object)) {
+		add_error(3, "TObject", " does not exist");
 		return;
 	}
-	add_error(3, "TObject", " does not exist");
+	u64 count = count_terrestrial_children((u64)index.integer);
+	open_record_set();
+	add_object_row(terrestrial_text((u64)index.integer, &object, FLAG_FULL, count));
+	close_record_set();
+	if (object.type == TERRESTRIAL_PARCEL) {
+		add_physical_children(CLASS_TERRESTRIAL, (u64)index.integer);
+	} else {
+		add_terrestrial_children(CLASS_TERRESTRIAL, (u64)index.integer);
+	}
 }
 
 /* ---- search ---------------------------------------------------------------------------------------------- */
@@ -2301,6 +2365,61 @@ static int folded_at_most(const char* left, u64 left_length, const char* right, 
 	return left_length <= right_length;
 }
 
+static struct pattern_part search_parts[MAXIMUM_PATTERN];
+static u64 search_part_count;
+
+/* Cuts a search's text into the pattern names are held against: the text without the spaces at its two ends,
+ * then any run of characters, so a name that starts with it. A backslash that ends the text takes that last per
+ * cent sign as itself. 0 when the text is empty, which finds nothing, or too long to cut, which fails. */
+static int cut_search_pattern(const struct value* given) {
+	static char pattern[MAXIMUM_NAME_CHARACTERS + 8];
+	const char* text = given->text;
+	u64 length = given->text_length;
+	while (length > 0 && text[0] == ' ') {
+		text++;
+		length--;
+	}
+	while (length > 0 && text[length - 1] == ' ') {
+		length--;
+	}
+	if (length == 0) {
+		return 0;
+	}
+	if (length > MAXIMUM_NAME_CHARACTERS) {
+		action_failed = 1;
+		return 0;
+	}
+	memcpy(pattern, text, length);
+	pattern[length++] = '%';
+	search_part_count = 0;
+	u64 offset = 0;
+	while (offset < length) {
+		if (search_part_count >= MAXIMUM_PATTERN) {
+			action_failed = 1;
+			return 0;
+		}
+		struct pattern_part* part = &search_parts[search_part_count++];
+		part->kind = pattern[offset] == '%'   ? PATTERN_ANY_RUN
+		             : pattern[offset] == '_' ? PATTERN_ANY_ONE
+		                                      : PATTERN_LITERAL;
+		if (pattern[offset] == '\\' && offset + 1 < length) {
+			offset++;
+		}
+		part->bytes = pattern + offset;
+		part->length = character_length(pattern + offset, length - offset);
+		offset += part->length;
+	}
+	return 1;
+}
+
+/* What a search answers when it found nothing: its two record sets, both empty. */
+static void answer_nothing_found(void) {
+	open_record_set();
+	close_record_set();
+	open_record_set();
+	close_record_set();
+}
+
 struct found_row {
 	u64 index;
 	struct celestial_row row;
@@ -2339,29 +2458,55 @@ static void keep_found(void) {
 	}
 }
 
+/* What the ten columns of a search row are read from. */
+struct search_columns {
+	u64 object_class;
+	u64 index;
+	u64 parent_class;
+	u64 parent_index;
+	u64 flags;
+	u64 event_count;
+	const char* name_column; /* the name's own column, which the class names */
+	const char* name;
+	u64 name_length;
+	u64 type;
+	u64 subtype;
+	u64 fiction;
+};
+
 /* The ten columns a search row and an ancestor row share. The flags are the stored ones. */
-static void put_search_columns(u64 index, const struct celestial_row* row) {
+static void put_search_columns(const struct search_columns* columns) {
 	open_column_row();
 	put(&body, "\"ObjectHead_wClass_Parent\":");
-	put_unsigned(&body, row->parent_class);
+	put_unsigned(&body, columns->parent_class);
 	put(&body, ",\"ObjectHead_twParentIx\":");
-	put_unsigned(&body, row->parent_index);
+	put_unsigned(&body, columns->parent_index);
 	put(&body, ",\"ObjectHead_wClass_Object\":");
-	put_unsigned(&body, CLASS_CELESTIAL);
+	put_unsigned(&body, columns->object_class);
 	put(&body, ",\"ObjectHead_twObjectIx\":");
-	put_unsigned(&body, index);
+	put_unsigned(&body, columns->index);
 	put(&body, ",\"ObjectHead_wFlags\":");
-	put_unsigned(&body, row->flags);
+	put_unsigned(&body, columns->flags);
 	put(&body, ",\"ObjectHead_twEventIz\":");
-	put_unsigned(&body, row->event_count);
-	put(&body, ",\"Name_wsRMCObjectId\":");
-	put_string(&body, row->name, row->name_length);
+	put_unsigned(&body, columns->event_count);
+	put(&body, ",");
+	put_string(&body, columns->name_column, length_of(columns->name_column));
+	put(&body, ":");
+	put_string(&body, columns->name, columns->name_length);
 	put(&body, ",\"Type_bType\":");
-	put_unsigned(&body, row->type);
+	put_unsigned(&body, columns->type);
 	put(&body, ",\"Type_bSubtype\":");
-	put_unsigned(&body, row->subtype);
+	put_unsigned(&body, columns->subtype);
 	put(&body, ",\"Type_bFiction\":");
-	put_unsigned(&body, row->fiction);
+	put_unsigned(&body, columns->fiction);
+}
+
+static void put_celestial_search_columns(u64 index, const struct celestial_row* row) {
+	struct search_columns columns = {
+		CLASS_CELESTIAL,      index,     row->parent_class, row->parent_index, row->flags,   row->event_count,
+		"Name_wsRMCObjectId", row->name, row->name_length,  row->type,         row->subtype, row->fiction
+	};
+	put_search_columns(&columns);
 }
 
 /* search_RMCObject, as it was meant (design/stock/celestial.md 4.3 and 6 C1 to C3): the celestial objects under
@@ -2376,7 +2521,6 @@ static void celestial_search(void) {
 		                                            { "dY", KIND_DOUBLE, 0 },
 		                                            { "dZ", KIND_DOUBLE, 0 },
 		                                            { "sText", KIND_TEXT, 48 } };
-	static struct pattern_part parts[MAXIMUM_PATTERN];
 	static struct celestial_row top;
 	struct value values[5];
 	convert_all(parameters, 5, values);
@@ -2387,48 +2531,9 @@ static void celestial_search(void) {
 		add_error(1, "twRMCObjectIx", " is invalid");
 		return;
 	}
-	const char* text = values[4].text;
-	u64 length = values[4].text_length;
-	while (length > 0 && text[0] == ' ') {
-		text++;
-		length--;
-	}
-	while (length > 0 && text[length - 1] == ' ') {
-		length--;
-	}
-	if (length == 0) {
-		open_record_set();
-		close_record_set();
-		open_record_set();
-		close_record_set();
+	if (!cut_search_pattern(&values[4])) {
+		answer_nothing_found();
 		return;
-	}
-	/* The pattern is the text, then any run of characters: a name that starts with it. A backslash that ends the
-	 * text takes that last per cent sign as itself. */
-	static char pattern[MAXIMUM_NAME_CHARACTERS + 8];
-	if (length > MAXIMUM_NAME_CHARACTERS) {
-		action_failed = 1;
-		return;
-	}
-	memcpy(pattern, text, length);
-	pattern[length++] = '%';
-	u64 part_count = 0;
-	u64 offset = 0;
-	while (offset < length) {
-		if (part_count >= MAXIMUM_PATTERN) {
-			action_failed = 1;
-			return;
-		}
-		struct pattern_part* part = &parts[part_count++];
-		part->kind = pattern[offset] == '%'   ? PATTERN_ANY_RUN
-		             : pattern[offset] == '_' ? PATTERN_ANY_ONE
-		                                      : PATTERN_LITERAL;
-		if (pattern[offset] == '\\' && offset + 1 < length) {
-			offset++;
-		}
-		part->bytes = pattern + offset;
-		part->length = character_length(pattern + offset, length - offset);
-		offset += part->length;
 	}
 
 	found_count = 0;
@@ -2454,7 +2559,7 @@ static void celestial_search(void) {
 			return;
 		}
 		if (candidate->row.type > top.type && candidate->row.type <= CELESTIAL_SATELLITE &&
-		    like_matches(parts, part_count, candidate->row.name, candidate->row.name_length)) {
+		    like_matches(search_parts, search_part_count, candidate->row.name, candidate->row.name_length)) {
 			keep_found();
 		}
 	}
@@ -2463,7 +2568,7 @@ static void celestial_search(void) {
 	}
 	open_record_set();
 	for (u64 place = 0; place < found_count; place++) {
-		put_search_columns(search_found[place].index, &search_found[place].row);
+		put_celestial_search_columns(search_found[place].index, &search_found[place].row);
 		/* Two to the power of twice the type less seven, made from its bits. */
 		put(&body, ",\"dFactor\":");
 		put_double(&body, (u64)(1023 + 2 * ((i64)search_found[place].row.type - 7)) << 52);
@@ -2482,7 +2587,7 @@ static void celestial_search(void) {
 				action_failed = 1;
 				return;
 			}
-			put_search_columns(parent_index, &ancestor);
+			put_celestial_search_columns(parent_index, &ancestor);
 			put(&body, ",\"nAncestor\":");
 			put_unsigned(&body, number++);
 			put(&body, "}");
@@ -2700,8 +2805,9 @@ static void put_close_event(u64 parent_class, u64 parent_index, u64 child_index,
 	push_event(&event);
 }
 
-/* set_RMRoot_RMPObject_Open and set_RMPObject_RMPObject_Open: all six validators run and their errors
- * accumulate; then the parent's count advances, the row is made, and one open event names the new child. */
+/* set_RMRoot_RMPObject_Open, set_RMTObject_RMPObject_Open and set_RMPObject_RMPObject_Open: all six validators
+ * run and their errors accumulate; then the parent's count advances, the row is made, and one open event names
+ * the new child. A terrestrial parent must be a parcel, which the rules say. */
 static void open_physical(u64 parent_class, const struct parameter* parent_parameter) {
 	struct value values[23];
 	convert_all(parent_parameter, 1, &values[0]);
@@ -2782,9 +2888,9 @@ static void delete_subtree(u64 index) {
 	}
 }
 
-/* set_RMRoot_RMPObject_Close and set_RMPObject_RMPObject_Close. Nothing checks that the closed object is a
- * child of the object the action names, and the stock behaviour is kept: any physical object closes, with
- * everything under it, and the one event is on the object named. */
+/* set_RMRoot_RMPObject_Close, set_RMTObject_RMPObject_Close and set_RMPObject_RMPObject_Close. Nothing checks
+ * that the closed object is a child of the object the action names, and the stock behaviour is kept: any
+ * physical object closes, with everything under it, and the one event is on the object named. */
 static void close_physical(u64 parent_class, const struct parameter* parent_parameter) {
 	static const struct parameter parameters[2] = { { "twRMPObjectIx_Close", KIND_BIG_INTEGER, 0 },
 		                                            { "bDeleteAll", KIND_TINY_INTEGER, 0 } };
@@ -3302,10 +3408,6 @@ enum {
 	CELESTIAL_OPEN_COUNT = 31
 };
 
-/* No subtype is this large, so a new object whose subtype is NULL is asked of the rules with it and answers to
- * the rule of the type alone. */
-enum { SUBTYPE_NOT_GIVEN = 999 };
-
 /* call_RMCObject_Validate_Placement: a new object's placement must be the one form its type allows. It runs only
  * when no validator before it found anything, so every value here is there and in its own range. */
 static void check_new_placement(const struct value* values) {
@@ -3417,7 +3519,7 @@ static void open_celestial(u64 parent_class, const struct parameter* parent_para
 			                    parent_index,
 			                    CLASS_CELESTIAL,
 			                    (u64)type[0].integer,
-			                    type[1].is_null ? SUBTYPE_NOT_GIVEN : (u64)type[1].integer);
+			                    type[1].is_null ? TYPE_NOT_GIVEN : (u64)type[1].integer);
 		}
 	}
 	check_owner(&values[CELESTIAL_OPEN_OWNER]);
@@ -3588,7 +3690,11 @@ static void close_celestial(u64 parent_class, const struct parameter* parent_par
 	push_event(&event);
 }
 
-/* ---- terrestrial objects under a celestial object ------------------------------------------------------------ */
+/* ---- terrestrial objects: matrices ------------------------------------------------------------------------- */
+
+/* Every terrestrial object keeps the matrix that takes its own frame to the frame of the top terrestrial object,
+ * and the inverse of it (design/stock/matrix.md). Each cell is worked in the order the stock text writes it, one
+ * call a step, so each is rounded where the stock database rounds it. */
 
 static u64 twice(u64 left, u64 right) {
 	return multiply(multiply(DOUBLE_TWO, left), right);
@@ -3598,49 +3704,170 @@ static u64 squares(u64 first, u64 second, u64 third) {
 	return add(add(multiply(first, first), multiply(second, second)), multiply(third, third));
 }
 
-/* call_RMTMatrix_Nul for a parent that is no terrestrial object: the matrix of a translation, then a rotation,
- * then a scale, sixteen cells by rows. Each cell is worked in the order the stock text writes it
- * (design/stock/root.md 5.5). */
-static void matrix_of_transform(const u64* transform, u64* cells) {
+static void identity_matrix(u64* cells) {
+	for (int place = 0; place < 16; place++) {
+		cells[place] = place % 5 == 0 ? DOUBLE_ONE : DOUBLE_ZERO;
+	}
+}
+
+/* The product of two matrices. Each cell is four products added from the left. `product` is neither of them. */
+static void matrix_product(const u64* left, const u64* right, u64* product) {
+	for (int row = 0; row < 4; row++) {
+		for (int column = 0; column < 4; column++) {
+			u64 sum = multiply(left[4 * row], right[column]);
+			for (int step = 1; step < 4; step++) {
+				sum = add(sum, multiply(left[4 * row + step], right[4 * step + column]));
+			}
+			product[4 * row + column] = sum;
+		}
+	}
+}
+
+/* call_RMTMatrix_Nul: the matrix of an object with no coordinates is its parent's, then its translation, its
+ * rotation and its scale, in that order. `frame` is the identity when the parent is no terrestrial object. The
+ * four numbers of the rotation are used as given, whatever their length. */
+static void matrix_of_transform(const u64* frame, const u64* transform, u64* cells) {
 	u64 x = transform[3];
 	u64 y = transform[4];
 	u64 z = transform[5];
 	u64 w = transform[6];
-	u64 turn[9];
-	turn[0] = subtract(subtract(DOUBLE_ONE, twice(y, y)), twice(z, z));
-	turn[1] = subtract(twice(x, y), twice(z, w));
-	turn[2] = add(twice(x, z), twice(y, w));
-	turn[3] = add(twice(x, y), twice(z, w));
-	turn[4] = subtract(subtract(DOUBLE_ONE, twice(x, x)), twice(z, z));
-	turn[5] = subtract(twice(y, z), twice(x, w));
-	turn[6] = subtract(twice(x, z), twice(y, w));
-	turn[7] = add(twice(y, z), twice(x, w));
-	turn[8] = subtract(subtract(DOUBLE_ONE, twice(x, x)), twice(y, y));
-	for (int row = 0; row < 3; row++) {
-		for (int column = 0; column < 3; column++) {
-			cells[4 * row + column] = multiply(turn[3 * row + column], transform[7 + column]);
-		}
-		cells[4 * row + 3] = transform[row];
-	}
-	cells[12] = DOUBLE_ZERO;
-	cells[13] = DOUBLE_ZERO;
-	cells[14] = DOUBLE_ZERO;
-	cells[15] = DOUBLE_ONE;
+	u64 step[16];
+	u64 moved[16];
+	u64 turned[16];
+	identity_matrix(step);
+	step[3] = transform[0];
+	step[7] = transform[1];
+	step[11] = transform[2];
+	matrix_product(frame, step, moved);
+	identity_matrix(step);
+	step[0] = subtract(subtract(DOUBLE_ONE, twice(y, y)), twice(z, z));
+	step[1] = subtract(twice(x, y), twice(z, w));
+	step[2] = add(twice(x, z), twice(y, w));
+	step[4] = add(twice(x, y), twice(z, w));
+	step[5] = subtract(subtract(DOUBLE_ONE, twice(x, x)), twice(z, z));
+	step[6] = subtract(twice(y, z), twice(x, w));
+	step[8] = subtract(twice(x, z), twice(y, w));
+	step[9] = add(twice(y, z), twice(x, w));
+	step[10] = subtract(subtract(DOUBLE_ONE, twice(x, x)), twice(y, y));
+	matrix_product(moved, step, turned);
+	identity_matrix(step);
+	step[0] = transform[7];
+	step[5] = transform[8];
+	step[10] = transform[9];
+	matrix_product(turned, step, cells);
 }
 
-/* call_RMTMatrix_Relative for a parent that is no terrestrial object: the transform read back from the object's
- * own matrix, as it was meant, with no two cells exchanged. The rotation is taken with the scale still in the
- * matrix and the scale is the length of each column, so the transform kept is not in general the one sent: a
- * negative scale comes back positive. */
-static void transform_of_matrix(const u64* cells, u64* transform) {
-#ifdef MAP_GUEST_PLANT_EXCHANGED_CELLS
-	/* The planted build: two cells are read into each other's place, as the stock text does. */
-	u64 exchanged[16];
+/* The last row of every matrix a kind of coordinates builds, and the zeros a caller does not write. */
+static void clear_matrix(u64* cells) {
 	for (int place = 0; place < 16; place++) {
-		exchanged[place] = cells[place == 10 ? 11 : place == 11 ? 10 : place];
+		cells[place] = place == 15 ? DOUBLE_ONE : DOUBLE_ZERO;
 	}
-	cells = exchanged;
-#endif
+}
+
+/* call_RMTMatrix_Cyl: on a cylinder about the Z axis, at an angle whose cosine and sine these are. The object's
+ * own X runs along the angle, its Y along the axis, its Z away from the axis. A negative radius faces inward. */
+static void matrix_of_cylindrical(u64 cosine, u64 sine, u64 height, u64 radius, u64* cells) {
+	u64 outward = is_negative(radius) ? negate(DOUBLE_ONE) : DOUBLE_ONE;
+	u64 distance = is_negative(radius) ? negate(radius) : radius;
+	clear_matrix(cells);
+	cells[0] = multiply(outward, negate(sine));
+	cells[2] = multiply(outward, cosine);
+	cells[3] = multiply(distance, cosine);
+	cells[4] = multiply(outward, cosine);
+	cells[6] = multiply(outward, sine);
+	cells[7] = multiply(distance, sine);
+	cells[9] = DOUBLE_ONE;
+	cells[11] = height;
+}
+
+/* call_RMTMatrix_Geo: on a sphere whose north pole is on the Z axis. The object's own X runs east, its Y north,
+ * its Z up. A negative radius faces inward. */
+static void matrix_of_geographic(u64 cosine_latitude,
+                                 u64 sine_latitude,
+                                 u64 cosine_longitude,
+                                 u64 sine_longitude,
+                                 u64 radius,
+                                 u64* cells) {
+	u64 outward = is_negative(radius) ? negate(DOUBLE_ONE) : DOUBLE_ONE;
+	u64 distance = is_negative(radius) ? negate(radius) : radius;
+	u64 up = multiply(outward, cosine_latitude);
+	u64 out = multiply(distance, cosine_latitude);
+	clear_matrix(cells);
+	cells[0] = multiply(outward, negate(sine_longitude));
+	cells[1] = multiply(negate(sine_latitude), cosine_longitude);
+	cells[2] = multiply(up, cosine_longitude);
+	cells[3] = multiply(out, cosine_longitude);
+	cells[4] = multiply(outward, cosine_longitude);
+	cells[5] = multiply(negate(sine_latitude), sine_longitude);
+	cells[6] = multiply(up, sine_longitude);
+	cells[7] = multiply(out, sine_longitude);
+	cells[9] = cosine_latitude;
+	cells[10] = multiply(outward, sine_latitude);
+	cells[11] = multiply(distance, sine_latitude);
+}
+
+static u64 minor(u64 first, u64 second, u64 third, u64 fourth) {
+	return subtract(multiply(first, second), multiply(third, fourth));
+}
+
+/* One cell of an inverse: the first product less the second, plus the third, all of it negated where the
+ * cofactor is, times one over the determinant. */
+static u64 cofactor(int negated,
+                    u64 reciprocal,
+                    u64 first,
+                    u64 first_minor,
+                    u64 second,
+                    u64 second_minor,
+                    u64 third,
+                    u64 third_minor) {
+	u64 sum = add(subtract(multiply(first, first_minor), multiply(second, second_minor)), multiply(third, third_minor));
+	return multiply(negated ? negate(sum) : sum, reciprocal);
+}
+
+/* call_RMTMatrix_Inverse: the inverse by cofactors. A matrix whose determinant is zero is given the identity
+ * for an inverse. */
+static void matrix_inverse(const u64* cells, u64* inverse) {
+	u64 s0 = minor(cells[0], cells[5], cells[4], cells[1]);
+	u64 s1 = minor(cells[0], cells[6], cells[4], cells[2]);
+	u64 s2 = minor(cells[0], cells[7], cells[4], cells[3]);
+	u64 s3 = minor(cells[1], cells[6], cells[5], cells[2]);
+	u64 s4 = minor(cells[1], cells[7], cells[5], cells[3]);
+	u64 s5 = minor(cells[2], cells[7], cells[6], cells[3]);
+	u64 c5 = minor(cells[10], cells[15], cells[14], cells[11]);
+	u64 c4 = minor(cells[9], cells[15], cells[13], cells[11]);
+	u64 c3 = minor(cells[9], cells[14], cells[13], cells[10]);
+	u64 c2 = minor(cells[8], cells[15], cells[12], cells[11]);
+	u64 c1 = minor(cells[8], cells[14], cells[12], cells[10]);
+	u64 c0 = minor(cells[8], cells[13], cells[12], cells[9]);
+	u64 first_three = add(subtract(multiply(s0, c5), multiply(s1, c4)), multiply(s2, c3));
+	u64 determinant = add(subtract(add(first_three, multiply(s3, c2)), multiply(s4, c1)), multiply(s5, c0));
+	if (number_refused || is_zero(determinant)) {
+		identity_matrix(inverse);
+		return;
+	}
+	u64 reciprocal = divide(DOUBLE_ONE, determinant);
+	inverse[0] = cofactor(0, reciprocal, cells[5], c5, cells[6], c4, cells[7], c3);
+	inverse[1] = cofactor(1, reciprocal, cells[1], c5, cells[2], c4, cells[3], c3);
+	inverse[2] = cofactor(0, reciprocal, cells[13], s5, cells[14], s4, cells[15], s3);
+	inverse[3] = cofactor(1, reciprocal, cells[9], s5, cells[10], s4, cells[11], s3);
+	inverse[4] = cofactor(1, reciprocal, cells[4], c5, cells[6], c2, cells[7], c1);
+	inverse[5] = cofactor(0, reciprocal, cells[0], c5, cells[2], c2, cells[3], c1);
+	inverse[6] = cofactor(1, reciprocal, cells[12], s5, cells[14], s2, cells[15], s1);
+	inverse[7] = cofactor(0, reciprocal, cells[8], s5, cells[10], s2, cells[11], s1);
+	inverse[8] = cofactor(0, reciprocal, cells[4], c4, cells[5], c2, cells[7], c0);
+	inverse[9] = cofactor(1, reciprocal, cells[0], c4, cells[1], c2, cells[3], c0);
+	inverse[10] = cofactor(0, reciprocal, cells[12], s4, cells[13], s2, cells[15], s0);
+	inverse[11] = cofactor(1, reciprocal, cells[8], s4, cells[9], s2, cells[11], s0);
+	inverse[12] = cofactor(1, reciprocal, cells[4], c3, cells[5], c1, cells[6], c0);
+	inverse[13] = cofactor(0, reciprocal, cells[0], c3, cells[1], c1, cells[2], c0);
+	inverse[14] = cofactor(1, reciprocal, cells[12], s3, cells[13], s1, cells[14], s0);
+	inverse[15] = cofactor(0, reciprocal, cells[8], s3, cells[9], s1, cells[10], s0);
+}
+
+/* call_RMTMatrix_Relative, from its matrix on: the transform read back from a matrix. The rotation is taken with
+ * the scale still in the matrix and the scale is the length of each column, so the transform kept is not in
+ * general the one sent: a negative scale comes back positive. */
+static void transform_of_matrix(const u64* cells, u64* transform) {
 	u64 cell_00 = cells[0];
 	u64 cell_01 = cells[1];
 	u64 cell_02 = cells[2];
@@ -3693,18 +3920,109 @@ static void transform_of_matrix(const u64* cells, u64* transform) {
 	transform[9] = square_root(squares(cell_02, cell_12, cell_22));
 }
 
-/* The values of a new terrestrial object, in the order the open action sends them, after the parent's index. */
-enum {
-	TERRESTRIAL_OPEN_NAME = 1,
-	TERRESTRIAL_OPEN_TYPE = 2,
-	TERRESTRIAL_OPEN_OWNER = 5,
-	TERRESTRIAL_OPEN_RESOURCE = 6,
-	TERRESTRIAL_OPEN_TRANSFORM = 9,
-	TERRESTRIAL_OPEN_BOUND = 19,
-	TERRESTRIAL_OPEN_PROPERTIES = 22,
-	TERRESTRIAL_OPEN_COORDINATE = 26,
-	TERRESTRIAL_OPEN_COUNT = 30
+/* The cosine and the sine of an angle given in degrees. */
+static void cosine_and_sine(u64 degrees, u64* cosine, u64* sine) {
+	u64 angle = multiply(degrees, DOUBLE_RADIANS_PER_DEGREE);
+	*cosine = work_angle(CALL_COSINE, angle);
+	*sine = work_angle(CALL_SINE, angle);
+}
+
+static const struct parameter COORDINATE_PARAMETERS[4] = { { "bCoord", KIND_TINY_INTEGER, 0 },
+	                                                       { "dA", KIND_DOUBLE, 0 },
+	                                                       { "dB", KIND_DOUBLE, 0 },
+	                                                       { "dC", KIND_DOUBLE, 0 } };
+
+/* What a placement leaves in an object's rows: the kind of its coordinates and the three of them as they were
+ * sent, its matrix, the inverse, and the transform read back. */
+struct placement {
+	u64 coordinate;
+	u64 coordinates[3];
+	u64 cells[16];
+	u64 inverse[16];
+	u64 kept[10];
 };
+
+/* The matrix the kind of coordinates builds, its inverse, and the transform read back from the matrix, which
+ * under a terrestrial parent is first multiplied by that parent's inverse. Only a transform with no coordinates
+ * is composed with the parent's matrix: three coordinates of any kind are a place in the frame of the top
+ * terrestrial object, whatever the parent. `transform` is the ten values sent and `coordinates` the four of
+ * COORDINATE_PARAMETERS, all checked already.
+ *
+ * 0, with the request unusable, when a step is one the database refuses, or the parent has no matrix to
+ * multiply by. */
+static int place_terrestrial(u64 parent_class,
+                             u64 parent_index,
+                             const struct value* transform,
+                             const struct value* coordinates,
+                             struct placement* made) {
+	u64 frame[16];
+	u64 above_inverse[16];
+	u64 relative[16];
+	u64 sent[10];
+	u64 cosine = 0;
+	u64 sine = 0;
+	int under_terrestrial = parent_class == CLASS_TERRESTRIAL && parent_index != 0;
+	identity_matrix(frame);
+	if (under_terrestrial) {
+		if (!read_matrix(parent_index, "+", frame)) {
+			request_unusable = 1;
+			return 0;
+		}
+		/* An object made before the inverse was kept has no row of it: it is worked from the matrix. */
+		if (!read_matrix(parent_index, "-", above_inverse)) {
+			matrix_inverse(frame, above_inverse);
+		}
+	}
+	made->coordinate = (u64)coordinates[0].integer;
+	for (int part = 0; part < 3; part++) {
+		made->coordinates[part] = made->coordinate == COORDINATE_NONE ? DOUBLE_ZERO : coordinates[1 + part].bits;
+	}
+	if (made->coordinate == COORDINATE_NONE) {
+		for (int part = 0; part < 10; part++) {
+			sent[part] = transform[part].bits;
+		}
+		matrix_of_transform(frame, sent, made->cells);
+	} else if (made->coordinate == COORDINATE_CARTESIAN) {
+		identity_matrix(made->cells);
+		for (int part = 0; part < 3; part++) {
+			made->cells[4 * part + 3] = made->coordinates[part];
+		}
+	} else if (made->coordinate == COORDINATE_CYLINDRICAL) {
+		cosine_and_sine(made->coordinates[0], &cosine, &sine);
+		matrix_of_cylindrical(cosine, sine, made->coordinates[1], made->coordinates[2], made->cells);
+	} else {
+		u64 cosine_longitude = 0;
+		u64 sine_longitude = 0;
+		cosine_and_sine(made->coordinates[0], &cosine, &sine);
+		cosine_and_sine(made->coordinates[1], &cosine_longitude, &sine_longitude);
+		matrix_of_geographic(cosine, sine, cosine_longitude, sine_longitude, made->coordinates[2], made->cells);
+	}
+	matrix_inverse(made->cells, made->inverse);
+#ifdef MAP_GUEST_PLANT_IDENTITY_INVERSE
+	/* The planted build: no inverse is worked, and every object keeps the identity for one. */
+	identity_matrix(made->inverse);
+#endif
+	if (under_terrestrial) {
+		matrix_product(above_inverse, made->cells, relative);
+	} else {
+		for (int place = 0; place < 16; place++) {
+#ifdef MAP_GUEST_PLANT_EXCHANGED_CELLS
+			/* The planted build: two cells are read into each other's place, as the stock text does. */
+			relative[place] = made->cells[place == 10 ? 11 : place == 11 ? 10 : place];
+#else
+			relative[place] = made->cells[place];
+#endif
+		}
+	}
+	transform_of_matrix(relative, made->kept);
+	if (number_refused) {
+		request_unusable = 1;
+		return 0;
+	}
+	return 1;
+}
+
+/* ---- terrestrial objects: the checks their procedures share ------------------------------------------------- */
 
 static const struct parameter TERRESTRIAL_NAME_PARAMETER = { "Name_wsRMTObjectId", KIND_TEXT, 48 };
 static const struct parameter TERRESTRIAL_PROPERTY_PARAMETERS[4] = {
@@ -3713,10 +4031,6 @@ static const struct parameter TERRESTRIAL_PROPERTY_PARAMETERS[4] = {
 	{ "Properties_bAdult", KIND_TINY_INTEGER, 0 },
 	{ "Properties_bAvatar", KIND_TINY_INTEGER, 0 }
 };
-static const struct parameter COORDINATE_PARAMETERS[4] = { { "bCoord", KIND_TINY_INTEGER, 0 },
-	                                                       { "dA", KIND_DOUBLE, 0 },
-	                                                       { "dB", KIND_DOUBLE, 0 },
-	                                                       { "dC", KIND_DOUBLE, 0 } };
 
 static void check_coordinate(const struct value* value, const char* name) {
 	if (value->is_null) {
@@ -3741,56 +4055,11 @@ static void check_radius(const struct value* value) {
 	}
 }
 
-/* set_RMCObject_RMTObject_Open: the parent must be a surface. All validators run and their errors accumulate;
- * the kind of coordinates picks the last, and only the kind with no coordinates looks at the transform. The
- * open event carries the transform as sent; the row then keeps the transform read back from its matrix.
- *
- * With cylindrical or geographic coordinates the matrix needs a sine and a cosine. Those are not served: once
- * validated, such an open fails. */
-static void open_terrestrial(void) {
-	struct value values[TERRESTRIAL_OPEN_COUNT];
-	convert_all(&CELESTIAL_INDEX_PARAMETER, 1, &values[0]);
-	convert_all(&TERRESTRIAL_NAME_PARAMETER, 1, &values[TERRESTRIAL_OPEN_NAME]);
-	convert_all(TYPE_PARAMETERS, 3, &values[TERRESTRIAL_OPEN_TYPE]);
-	convert_all(&OWNER_PARAMETER, 1, &values[TERRESTRIAL_OPEN_OWNER]);
-	convert_all(RESOURCE_PARAMETERS, 3, &values[TERRESTRIAL_OPEN_RESOURCE]);
-	convert_all(TRANSFORM_PARAMETERS, 10, &values[TERRESTRIAL_OPEN_TRANSFORM]);
-	convert_all(BOUND_PARAMETERS, 3, &values[TERRESTRIAL_OPEN_BOUND]);
-	convert_all(TERRESTRIAL_PROPERTY_PARAMETERS, 4, &values[TERRESTRIAL_OPEN_PROPERTIES]);
-	convert_all(COORDINATE_PARAMETERS, 4, &values[TERRESTRIAL_OPEN_COORDINATE]);
-	if (request_unusable || writer_refused(CLASS_CELESTIAL, values[0].integer, "twRMCObjectIx")) {
-		return;
-	}
-	u64 parent_index = (u64)values[0].integer;
-	static struct celestial_row above;
-	if (!read_celestial(parent_index, &above)) {
-		action_failed = 1;
-		return;
-	}
-	const struct value* type = &values[TERRESTRIAL_OPEN_TYPE];
-	const struct value* coordinates = &values[TERRESTRIAL_OPEN_COORDINATE];
+/* The validator the kind of coordinates picks. Only the kind with no coordinates looks at the transform. */
+static void check_coordinates(const struct value* coordinates, const struct value* transform) {
 	i64 coordinate = coordinates[0].is_null ? -1 : coordinates[0].integer;
-	if (values[TERRESTRIAL_OPEN_NAME].is_null) {
-		add_error(21, "Name_wsRMTObjectId", " is NULL");
-	}
-	if (type[0].is_null) {
-		add_error(21, "Type_bType", " is NULL");
-	}
-	if (type[1].is_null) {
-		add_error(21, "Type_bSubtype", " is NULL");
-	}
-	check_flag(&type[2], "Type_bFiction");
-	if (above.type != CELESTIAL_SURFACE) {
-		add_error(21, "Parent's Type_bType must be equal to SURFACE when its parent's class is RMCOBJECT", "");
-	}
-	check_owner(&values[TERRESTRIAL_OPEN_OWNER]);
-	check_resource(&values[TERRESTRIAL_OPEN_RESOURCE]);
-	check_bound(&values[TERRESTRIAL_OPEN_BOUND]);
-	for (int part = 0; part < 4; part++) {
-		check_flag(&values[TERRESTRIAL_OPEN_PROPERTIES + part], TERRESTRIAL_PROPERTY_PARAMETERS[part].name);
-	}
 	if (coordinate == COORDINATE_NONE) {
-		check_transform(&values[TERRESTRIAL_OPEN_TRANSFORM]);
+		check_transform(transform);
 	} else if (coordinate == COORDINATE_CARTESIAN) {
 		check_coordinate(&coordinates[1], "dX");
 		check_coordinate(&coordinates[2], "dY");
@@ -3806,48 +4075,541 @@ static void open_terrestrial(void) {
 	} else {
 		add_error(99, "bCoord", " is invalid");
 	}
-	if (error_count != 0 || action_failed) {
-		return;
-	}
-	/* With coordinates the ten transform values are checked by nothing, and one that is NULL is refused by the
-	 * database. */
+}
+
+/* With coordinates the ten transform values are checked by nothing, and one that is NULL is refused by the
+ * database. 1 when all ten are there. */
+static int transform_is_whole(const struct value* transform) {
 	for (int part = 0; part < 10; part++) {
-		if (values[TERRESTRIAL_OPEN_TRANSFORM + part].is_null) {
+		if (transform[part].is_null) {
 			request_unusable = 1;
-			return;
+			return 0;
 		}
 	}
-	if (coordinate == COORDINATE_CYLINDRICAL || coordinate == COORDINATE_GEOGRAPHIC) {
-		action_failed = 1;
+	return 1;
+}
+
+/* The rule that ties a terrestrial object's type to its parent's, which the rules say: a celestial parent must
+ * be a surface, and a terrestrial parent must not rank below the object. A root asks nothing. */
+static void check_terrestrial_parent(u64 parent_class, u64 parent_index, const struct value* type) {
+	if (parent_class != CLASS_CELESTIAL && parent_class != CLASS_TERRESTRIAL) {
 		return;
 	}
-	static struct terrestrial_row row;
-	u64 cells[16];
-	u64 kept[10];
-	u64 stored_coordinates[3] = { DOUBLE_ZERO, DOUBLE_ZERO, DOUBLE_ZERO };
-	for (int part = 0; part < 10; part++) {
-		row.transform[part] = values[TERRESTRIAL_OPEN_TRANSFORM + part].bits;
+	add_type_violations(parent_class,
+	                    parent_index,
+	                    CLASS_TERRESTRIAL,
+	                    type[0].is_null ? TYPE_NOT_GIVEN : (u64)type[0].integer,
+	                    type[1].is_null ? TYPE_NOT_GIVEN : (u64)type[1].integer);
+}
+
+static void check_terrestrial_properties(const struct value* properties) {
+	for (int part = 0; part < 4; part++) {
+		check_flag(&properties[part], TERRESTRIAL_PROPERTY_PARAMETERS[part].name);
 	}
-	if (coordinate == COORDINATE_NONE) {
-		matrix_of_transform(row.transform, cells);
-	} else {
-		/* Three Cartesian coordinates: a translation and nothing else. */
-		for (int place = 0; place < 16; place++) {
-			cells[place] = place % 5 == 0 ? DOUBLE_ONE : DOUBLE_ZERO;
+}
+
+/* ---- terrestrial objects: reads -------------------------------------------------------------------------- */
+
+static void put_terrestrial_search_columns(u64 index, const struct terrestrial_row* row) {
+	struct search_columns columns = {
+		CLASS_TERRESTRIAL,    index,     row->parent_class, row->parent_index, row->flags,   row->event_count,
+		"Name_wsRMTObjectId", row->name, row->name_length,  row->type,         row->subtype, row->fiction
+	};
+	put_search_columns(&columns);
+}
+
+/* One object a terrestrial search found, with what it is put in order by. An object whose matrix has no origin
+ * to measure to has no distance: the database's NULL, which it puts first. */
+struct terrestrial_found {
+	u64 index;
+	int has_distance;
+	u64 distance;
+	u64 factor;
+	u64 order; /* the factor times the distance */
+	struct terrestrial_row row;
+};
+
+static struct terrestrial_found terrestrial_search_found[SEARCH_LIMIT + 1];
+static u64 terrestrial_found_count;
+
+/* 1 when the first object goes before the second: one with no distance first, then by rising factor times
+ * distance, then by name, then by index. */
+static int terrestrial_found_before(const struct terrestrial_found* first, const struct terrestrial_found* second) {
+	if (first->has_distance != second->has_distance) {
+		return !first->has_distance;
+	}
+	if (first->has_distance) {
+		if (is_less(first->order, second->order)) {
+			return 1;
 		}
-		for (int part = 0; part < 3; part++) {
-			stored_coordinates[part] = coordinates[1 + part].bits;
-			cells[4 * part + 3] = stored_coordinates[part];
+		if (is_greater(first->order, second->order)) {
+			return 0;
 		}
 	}
-	transform_of_matrix(cells, kept);
-	u64 event_count = 0;
-	if (number_refused || !advance(CLASS_CELESTIAL, parent_index, &event_count)) {
+	int first_at_most =
+	    folded_at_most(first->row.name, first->row.name_length, second->row.name, second->row.name_length);
+	int second_at_most =
+	    folded_at_most(second->row.name, second->row.name_length, first->row.name, first->row.name_length);
+	if (first_at_most != second_at_most) {
+		return first_at_most;
+	}
+	return first->index < second->index;
+}
+
+/* Keeps the object among the first ten found, in their order. `terrestrial_search_found[terrestrial_found_count]`
+ * holds it on entry. */
+static void keep_terrestrial_found(void) {
+	u64 place = terrestrial_found_count;
+	while (place > 0 &&
+	       terrestrial_found_before(&terrestrial_search_found[place], &terrestrial_search_found[place - 1])) {
+		struct terrestrial_found moved = terrestrial_search_found[place];
+		terrestrial_search_found[place] = terrestrial_search_found[place - 1];
+		terrestrial_search_found[place - 1] = moved;
+		place--;
+	}
+	if (terrestrial_found_count < SEARCH_LIMIT) {
+		terrestrial_found_count++;
+	}
+}
+
+/* ArcLength: the length along the search's sphere from a point on it to the place where the line from the centre
+ * through a second point meets it: twice the radius times the arcsine of half the chord over the radius. 0 when
+ * there is none, the database's NULL: the second point is the centre, or the chord comes out longer than the
+ * diameter. */
+static int arc_length(const u64* start, const u64* finish, u64* distance) {
+	u64 length = square_root(squares(finish[0], finish[1], finish[2]));
+	if (number_refused || is_zero(length)) {
+		return 0;
+	}
+	u64 normal = divide(DOUBLE_SEARCH_RADIUS, length);
+	u64 across = subtract(multiply(finish[0], normal), start[0]);
+	u64 along = subtract(multiply(finish[1], normal), start[1]);
+	u64 up = subtract(multiply(finish[2], normal), start[2]);
+	u64 diameter = multiply(DOUBLE_TWO, DOUBLE_SEARCH_RADIUS);
+	u64 ratio = divide(square_root(squares(across, along, up)), diameter);
+	if (number_refused || is_greater(ratio, DOUBLE_ONE)) {
+		return 0;
+	}
+	*distance = multiply(diameter, work_angle(CALL_ARCSINE, ratio));
+	return !number_refused;
+}
+
+/* search_RMTObject, as it was meant (design/stock/terrestrial.md 12, search.md): the terrestrial objects under
+ * the object named whose name starts with the text and whose type is above the object's and at most a
+ * community's, or a parcel's; the first ten by their factor times their distance and then by name; and then the
+ * terrestrial objects above each of them. No persona and no right is needed.
+ *
+ * The distance is along a sphere of the one radius, from the three coordinates put on it to the origin of the
+ * object's matrix put on it. With no coordinates, three zeros, or one that is NULL, there is nowhere to measure
+ * from, and every object is given the radius itself for a distance.
+ *
+ * The objects under the one named are reached through the child rows, so nothing outside it is read. */
+static void terrestrial_search(void) {
+	static const struct parameter parameters[5] = { { "twRMTObjectIx", KIND_BIG_INTEGER, 0 },
+		                                            { "dX", KIND_DOUBLE, 0 },
+		                                            { "dY", KIND_DOUBLE, 0 },
+		                                            { "dZ", KIND_DOUBLE, 0 },
+		                                            { "sText", KIND_TEXT, 48 } };
+	static struct terrestrial_row top;
+	struct value values[5];
+	convert_all(parameters, 5, values);
+	if (request_unusable) {
+		return;
+	}
+	/* How far the coordinates reach is worked before anything is looked at, so a square that is not finite
+	 * refuses every call. */
+	int given = !values[1].is_null && !values[2].is_null && !values[3].is_null;
+	u64 reach = given ? square_root(squares(values[1].bits, values[2].bits, values[3].bits)) : DOUBLE_ZERO;
+	if (number_refused) {
 		request_unusable = 1;
 		return;
 	}
+	if (values[0].is_null || values[0].integer <= 0 || !read_terrestrial((u64)values[0].integer, &top)) {
+		add_error(1, "twRMTObjectIx", " is invalid");
+		return;
+	}
+	if (!cut_search_pattern(&values[4])) {
+		answer_nothing_found();
+		return;
+	}
+	/* The place measured from: the coordinates put on the sphere, when they reach anywhere. */
+	int has_start = given && is_positive(reach);
+	u64 start[3] = { DOUBLE_ZERO, DOUBLE_ZERO, DOUBLE_ZERO };
+	if (has_start) {
+		u64 normal = divide(DOUBLE_SEARCH_RADIUS, reach);
+		for (int part = 0; part < 3; part++) {
+			start[part] = multiply(values[1 + part].bits, normal);
+		}
+	}
+
+	terrestrial_found_count = 0;
+	u64 waiting = 0;
+	search_waiting[waiting++] = (u64)values[0].integer;
+	while (waiting > 0 && !action_failed && !number_refused) {
+		u64 above = search_waiting[--waiting];
+		u64 count = list_children(CLASS_TERRESTRIAL, above, CLASS_TERRESTRIAL);
+		if (count > MAXIMUM_CHILDREN - waiting) {
+			action_failed = 1;
+			return;
+		}
+		for (u64 child = 0; child < count; child++) {
+			search_waiting[waiting++] = child_indexes[child];
+		}
+		if (above == (u64)values[0].integer) {
+			continue;
+		}
+		struct terrestrial_found* candidate = &terrestrial_search_found[terrestrial_found_count];
+		candidate->index = above;
+		if (!read_terrestrial(above, &candidate->row)) {
+			action_failed = 1;
+			return;
+		}
+		u64 type = candidate->row.type;
+		if (!((type > top.type && type <= TERRESTRIAL_COMMUNITY) || type == TERRESTRIAL_PARCEL) ||
+		    !like_matches(search_parts, search_part_count, candidate->row.name, candidate->row.name_length)) {
+			continue;
+		}
+		/* Two to the power of twice the type less seven, made from its bits. */
+		candidate->factor = (u64)(1023 + 2 * ((i64)type - 7)) << 52;
+		candidate->has_distance = 1;
+		candidate->distance = DOUBLE_SEARCH_RADIUS;
+		if (has_start) {
+			u64 cells[16];
+			if (!read_matrix(above, "+", cells)) {
+				action_failed = 1;
+				return;
+			}
+			u64 origin[3] = { cells[3], cells[7], cells[11] };
+			candidate->has_distance = arc_length(start, origin, &candidate->distance);
+		}
+		candidate->order = candidate->has_distance ? multiply(candidate->factor, candidate->distance) : DOUBLE_ZERO;
+		if (!number_refused) {
+			keep_terrestrial_found();
+		}
+	}
+	if (number_refused) {
+		request_unusable = 1;
+	}
+	if (action_failed || request_unusable) {
+		return;
+	}
+	open_record_set();
+	for (u64 place = 0; place < terrestrial_found_count; place++) {
+		const struct terrestrial_found* found = &terrestrial_search_found[place];
+		put_terrestrial_search_columns(found->index, &found->row);
+		put(&body, ",\"nOrder\":");
+		put_unsigned(&body, place);
+		put(&body, ",\"dFactor\":");
+		put_double(&body, found->factor);
+		put(&body, ",\"dDistance\":");
+		if (found->has_distance) {
+			put_double(&body, found->distance);
+		} else {
+			put(&body, "null");
+		}
+		put(&body, "}");
+	}
+	close_record_set();
+	open_record_set();
+	for (u64 place = 0; place < terrestrial_found_count && !action_failed; place++) {
+		static struct terrestrial_row ancestor;
+		u64 parent_class = terrestrial_search_found[place].row.parent_class;
+		u64 parent_index = terrestrial_search_found[place].row.parent_index;
+		u64 number = 1;
+		while (parent_class == CLASS_TERRESTRIAL && read_terrestrial(parent_index, &ancestor)) {
+			/* A terrestrial object is never moved, so the way up ends; the bound is against a damaged map. */
+			if (number > MAXIMUM_CHILDREN) {
+				action_failed = 1;
+				return;
+			}
+			put_terrestrial_search_columns(parent_index, &ancestor);
+			put(&body, ",\"nOrder\":");
+			put_unsigned(&body, place);
+			put(&body, ",\"nAncestor\":");
+			put_unsigned(&body, number++);
+			put(&body, "}");
+			parent_class = ancestor.parent_class;
+			parent_index = ancestor.parent_index;
+		}
+	}
+	close_record_set();
+}
+
+/* ---- terrestrial objects: the attribute setters ------------------------------------------------------------- */
+
+static struct terrestrial_row grounded;
+static u64 grounded_index;
+
+/* The head every set_RMTObject_<Attribute> shares: the parameters, then call_RMTObject_Validate. 1 when the
+ * object is in `grounded` and may be written. `values[0]` is the object's index. */
+static int begin_terrestrial_setter(const struct parameter* parameters, int count, struct value* values) {
+	convert_all(&TERRESTRIAL_INDEX_PARAMETER, 1, &values[0]);
+	convert_all(parameters, count, &values[1]);
+	if (request_unusable || writer_refused(CLASS_TERRESTRIAL, values[0].integer, "twRMTObjectIx")) {
+		return 0;
+	}
+	grounded_index = (u64)values[0].integer;
+	return read_terrestrial(grounded_index, &grounded);
+}
+
+/* The tail they share: the count advances, the row is written, and one event is begun, whose members the
+ * caller writes. */
+static struct text end_terrestrial_setter(const char* type) {
+	u64 event_count = grounded.event_count++;
+	write_terrestrial(grounded_index, &grounded);
+	return begin_change_event(type, CLASS_TERRESTRIAL, grounded_index, event_count);
+}
+
+/* set_RMTObject_Name */
+static void terrestrial_name(void) {
+	struct value values[2];
+	if (!begin_terrestrial_setter(&TERRESTRIAL_NAME_PARAMETER, 1, values)) {
+		return;
+	}
+	if (values[1].is_null) {
+		add_error(21, "Name_wsRMTObjectId", " is NULL");
+		return;
+	}
+	grounded.name_length = store_text(grounded.name, &values[1]);
+	struct text event = end_terrestrial_setter("NAME");
+	put(&event, "\"wsName\":");
+	put_string(&event, grounded.name, grounded.name_length);
+	push_change_event(&event);
+}
+
+/* set_RMTObject_Type. The new type is held to the object's own parent. What is under the object is not looked
+ * at. */
+static void terrestrial_type(void) {
+	struct value values[4];
+	if (!begin_terrestrial_setter(TYPE_PARAMETERS, 3, values)) {
+		return;
+	}
+	const struct value* type = &values[1];
+	if (type[0].is_null) {
+		add_error(21, "Type_bType", " is NULL");
+	}
+	if (type[1].is_null) {
+		add_error(21, "Type_bSubtype", " is NULL");
+	} else if ((type[1].integer == SUBTYPE_ATTACHMENT) != (grounded.subtype == SUBTYPE_ATTACHMENT)) {
+		add_error(21, "Type_bSubtype", " can't change to or from 255");
+	}
+	check_flag(&type[2], "Type_bFiction");
+	check_terrestrial_parent(grounded.parent_class, grounded.parent_index, type);
+	if (error_count != 0 || action_failed) {
+		return;
+	}
+	write_object_facts(0,
+	                   CLASS_TERRESTRIAL,
+	                   grounded_index,
+	                   grounded.parent_class,
+	                   grounded.parent_index,
+	                   grounded.type,
+	                   grounded.subtype);
+	grounded.type = (u64)type[0].integer;
+	grounded.subtype = (u64)type[1].integer;
+	grounded.fiction = (u64)type[2].integer;
+	write_object_facts(1,
+	                   CLASS_TERRESTRIAL,
+	                   grounded_index,
+	                   grounded.parent_class,
+	                   grounded.parent_index,
+	                   grounded.type,
+	                   grounded.subtype);
+	struct text event = end_terrestrial_setter("TYPE");
+	put_placed_type_members(&event, grounded.type, grounded.subtype, grounded.fiction);
+	push_change_event(&event);
+}
+
+/* set_RMTObject_Owner: as a physical object's. */
+static void terrestrial_owner(void) {
+	struct value values[2];
+	if (!begin_terrestrial_setter(&OWNER_PARAMETER, 1, values)) {
+		return;
+	}
+	check_owner(&values[1]);
+	if (error_count != 0) {
+		return;
+	}
+	grounded.owner = values[1].integer;
+	write_terrestrial(grounded_index, &grounded);
+}
+
+/* set_RMTObject_Resource. The event's form follows the subtype the object has. */
+static void terrestrial_resource(void) {
+	struct value values[4];
+	if (!begin_terrestrial_setter(RESOURCE_PARAMETERS, 3, values)) {
+		return;
+	}
+	check_resource(&values[1]);
+	if (error_count != 0) {
+		return;
+	}
+	grounded.resource = values[1].integer;
+	grounded.resource_name_length = store_text(grounded.resource_name, &values[2]);
+	grounded.reference_length = store_text(grounded.reference, &values[3]);
+	struct text event = end_terrestrial_setter("RESOURCE");
+	put_resource_members(&event,
+	                     grounded.subtype,
+	                     grounded.resource,
+	                     grounded.resource_name,
+	                     grounded.resource_name_length,
+	                     grounded.reference,
+	                     grounded.reference_length);
+	push_change_event(&event);
+}
+
+/* set_RMTObject_Bound */
+static void terrestrial_bound(void) {
+	struct value values[4];
+	if (!begin_terrestrial_setter(BOUND_PARAMETERS, 3, values)) {
+		return;
+	}
+	check_bound(&values[1]);
+	if (error_count != 0) {
+		return;
+	}
+	for (int part = 0; part < 3; part++) {
+		grounded.bound[part] = values[1 + part].bits;
+	}
+	struct text event = end_terrestrial_setter("BOUND");
+	put(&event, "\"dd3Bound\":");
+	put_list(&event, grounded.bound, 3);
+	push_change_event(&event);
+}
+
+static void put_terrestrial_property_members(struct text* out, const u64* properties) {
+	put(out, "\"bLockToGround\":");
+	put_unsigned(out, properties[0]);
+	put(out, ",\"bYouth\":");
+	put_unsigned(out, properties[1]);
+	put(out, ",\"bAdult\":");
+	put_unsigned(out, properties[2]);
+	put(out, ",\"bAvatar\":");
+	put_unsigned(out, properties[3]);
+}
+
+/* set_RMTObject_Properties: four flags, each 0 or 1. */
+static void terrestrial_properties(void) {
+	struct value values[5];
+	if (!begin_terrestrial_setter(TERRESTRIAL_PROPERTY_PARAMETERS, 4, values)) {
+		return;
+	}
+	check_terrestrial_properties(&values[1]);
+	if (error_count != 0) {
+		return;
+	}
+	for (int part = 0; part < 4; part++) {
+		grounded.properties[part] = (u64)values[1 + part].integer;
+	}
+	struct text event = end_terrestrial_setter("PROPERTIES");
+	put_terrestrial_property_members(&event, grounded.properties);
+	push_change_event(&event);
+}
+
+/* set_RMTObject_Transform: the validator the kind of coordinates picks, then the count, the event with the
+ * transform as sent, the object's matrix built anew for its own parent, and the row left with the transform read
+ * back from it. What is under the object keeps its matrix and its transform: nothing moves with it. */
+static void terrestrial_transform(void) {
+	struct value values[15];
+	static struct placement placed_anew;
+	convert_all(&TERRESTRIAL_INDEX_PARAMETER, 1, &values[0]);
+	convert_all(TRANSFORM_PARAMETERS, 10, &values[1]);
+	convert_all(COORDINATE_PARAMETERS, 4, &values[11]);
+	if (request_unusable || writer_refused(CLASS_TERRESTRIAL, values[0].integer, "twRMTObjectIx")) {
+		return;
+	}
+	grounded_index = (u64)values[0].integer;
+	if (!read_terrestrial(grounded_index, &grounded)) {
+		action_failed = 1;
+		return;
+	}
+	check_coordinates(&values[11], &values[1]);
+	if (error_count != 0 || !transform_is_whole(&values[1]) ||
+	    !place_terrestrial(grounded.parent_class, grounded.parent_index, &values[1], &values[11], &placed_anew)) {
+		return;
+	}
+	for (int part = 0; part < 10; part++) {
+		grounded.transform[part] = values[1 + part].bits;
+	}
+	u64 event_count = grounded.event_count++;
+	struct text event = begin_change_event("TRANSFORM", CLASS_TERRESTRIAL, grounded_index, event_count);
+	put_transform_members(&event, grounded.transform);
+	push_change_event(&event);
+	for (int part = 0; part < 10; part++) {
+		grounded.transform[part] = placed_anew.kept[part];
+	}
+	write_terrestrial(grounded_index, &grounded);
+	write_geometry(
+	    grounded_index, placed_anew.coordinate, placed_anew.coordinates, placed_anew.cells, placed_anew.inverse);
+}
+
+/* ---- terrestrial objects: open and close --------------------------------------------------------------------- */
+
+/* The values of a new terrestrial object, in the order every open action sends them, after the parent's index. */
+enum {
+	TERRESTRIAL_OPEN_NAME = 1,
+	TERRESTRIAL_OPEN_TYPE = 2,
+	TERRESTRIAL_OPEN_OWNER = 5,
+	TERRESTRIAL_OPEN_RESOURCE = 6,
+	TERRESTRIAL_OPEN_TRANSFORM = 9,
+	TERRESTRIAL_OPEN_BOUND = 19,
+	TERRESTRIAL_OPEN_PROPERTIES = 22,
+	TERRESTRIAL_OPEN_COORDINATE = 26,
+	TERRESTRIAL_OPEN_COUNT = 30
+};
+
+/* set_RMRoot_RMTObject_Open, set_RMCObject_RMTObject_Open and set_RMTObject_RMTObject_Open. All validators run
+ * and their errors accumulate; the kind of coordinates picks the last. The open event carries the transform as
+ * sent; the row then keeps the transform read back from its matrix. */
+static void open_terrestrial(u64 parent_class, const struct parameter* parent_parameter) {
+	struct value values[TERRESTRIAL_OPEN_COUNT];
+	static struct placement placed_new;
+	convert_all(parent_parameter, 1, &values[0]);
+	convert_all(&TERRESTRIAL_NAME_PARAMETER, 1, &values[TERRESTRIAL_OPEN_NAME]);
+	convert_all(TYPE_PARAMETERS, 3, &values[TERRESTRIAL_OPEN_TYPE]);
+	convert_all(&OWNER_PARAMETER, 1, &values[TERRESTRIAL_OPEN_OWNER]);
+	convert_all(RESOURCE_PARAMETERS, 3, &values[TERRESTRIAL_OPEN_RESOURCE]);
+	convert_all(TRANSFORM_PARAMETERS, 10, &values[TERRESTRIAL_OPEN_TRANSFORM]);
+	convert_all(BOUND_PARAMETERS, 3, &values[TERRESTRIAL_OPEN_BOUND]);
+	convert_all(TERRESTRIAL_PROPERTY_PARAMETERS, 4, &values[TERRESTRIAL_OPEN_PROPERTIES]);
+	convert_all(COORDINATE_PARAMETERS, 4, &values[TERRESTRIAL_OPEN_COORDINATE]);
+	if (request_unusable || writer_refused(parent_class, values[0].integer, parent_parameter->name)) {
+		return;
+	}
+	u64 parent_index = (u64)values[0].integer;
+	const struct value* type = &values[TERRESTRIAL_OPEN_TYPE];
+	if (values[TERRESTRIAL_OPEN_NAME].is_null) {
+		add_error(21, "Name_wsRMTObjectId", " is NULL");
+	}
+	if (type[0].is_null) {
+		add_error(21, "Type_bType", " is NULL");
+	}
+	if (type[1].is_null) {
+		add_error(21, "Type_bSubtype", " is NULL");
+	}
+	check_flag(&type[2], "Type_bFiction");
+	check_terrestrial_parent(parent_class, parent_index, type);
+	check_owner(&values[TERRESTRIAL_OPEN_OWNER]);
+	check_resource(&values[TERRESTRIAL_OPEN_RESOURCE]);
+	check_bound(&values[TERRESTRIAL_OPEN_BOUND]);
+	check_terrestrial_properties(&values[TERRESTRIAL_OPEN_PROPERTIES]);
+	check_coordinates(&values[TERRESTRIAL_OPEN_COORDINATE], &values[TERRESTRIAL_OPEN_TRANSFORM]);
+	if (error_count != 0 || action_failed || !transform_is_whole(&values[TERRESTRIAL_OPEN_TRANSFORM]) ||
+	    !place_terrestrial(parent_class,
+	                       parent_index,
+	                       &values[TERRESTRIAL_OPEN_TRANSFORM],
+	                       &values[TERRESTRIAL_OPEN_COORDINATE],
+	                       &placed_new)) {
+		return;
+	}
+	u64 event_count = 0;
+	if (!advance(parent_class, parent_index, &event_count)) {
+		add_error(-1, "Failed to insert RMTObject", "");
+		return;
+	}
 	u64 opened = take_counter("next", CLASS_TERRESTRIAL, 2, index_base());
-	row.parent_class = CLASS_CELESTIAL;
+	static struct terrestrial_row row;
+	row.parent_class = parent_class;
 	row.parent_index = parent_index;
 	row.event_count = 0;
 	row.flags = FLAG_FULL;
@@ -3859,6 +4621,9 @@ static void open_terrestrial(void) {
 	row.resource = values[TERRESTRIAL_OPEN_RESOURCE].integer;
 	row.resource_name_length = store_text(row.resource_name, &values[TERRESTRIAL_OPEN_RESOURCE + 1]);
 	row.reference_length = store_text(row.reference, &values[TERRESTRIAL_OPEN_RESOURCE + 2]);
+	for (int part = 0; part < 10; part++) {
+		row.transform[part] = values[TERRESTRIAL_OPEN_TRANSFORM + part].bits;
+	}
 	for (int part = 0; part < 3; part++) {
 		row.bound[part] = values[TERRESTRIAL_OPEN_BOUND + part].bits;
 	}
@@ -3866,28 +4631,29 @@ static void open_terrestrial(void) {
 		row.properties[part] = (u64)values[TERRESTRIAL_OPEN_PROPERTIES + part].integer;
 	}
 	struct text event = begin_child_event(
-	    "RMTOBJECT_OPEN", CLASS_CELESTIAL, parent_index, CLASS_TERRESTRIAL, opened, FLAG_OPEN, event_count);
+	    "RMTOBJECT_OPEN", parent_class, parent_index, CLASS_TERRESTRIAL, opened, FLAG_OPEN, event_count);
 	put_terrestrial_members(&event, &row);
 	push_event(&event);
 	for (int part = 0; part < 10; part++) {
-		row.transform[part] = kept[part];
+		row.transform[part] = placed_new.kept[part];
 	}
 	write_terrestrial(opened, &row);
-	write_geometry(opened, (u64)coordinate, stored_coordinates, cells);
-	write_child(1, CLASS_CELESTIAL, parent_index, CLASS_TERRESTRIAL, opened);
-	write_object_facts(1, CLASS_TERRESTRIAL, opened, CLASS_CELESTIAL, parent_index, row.type, row.subtype);
+	write_geometry(opened, placed_new.coordinate, placed_new.coordinates, placed_new.cells, placed_new.inverse);
+	write_child(1, parent_class, parent_index, CLASS_TERRESTRIAL, opened);
+	write_object_facts(1, CLASS_TERRESTRIAL, opened, parent_class, parent_index, row.type, row.subtype);
 	answer_opened("twRMTObjectIx", opened);
 }
 
-/* set_RMCObject_RMTObject_Close. As with every close, nothing checks that the closed object is a child of the
- * object the action names, or that the object named is a surface. */
-static void close_terrestrial(void) {
+/* set_RMRoot_RMTObject_Close, set_RMCObject_RMTObject_Close and set_RMTObject_RMTObject_Close. As with every
+ * close, nothing checks that the closed object is a child of the object the action names, or that it is not that
+ * object itself. The terrestrial objects under it go with it, and every physical object under any of them. */
+static void close_terrestrial(u64 parent_class, const struct parameter* parent_parameter) {
 	static const struct parameter parameters[2] = { { "twRMTObjectIx_Close", KIND_BIG_INTEGER, 0 },
 		                                            { "bDeleteAll", KIND_TINY_INTEGER, 0 } };
 	struct value values[3];
-	convert_all(&CELESTIAL_INDEX_PARAMETER, 1, &values[0]);
+	convert_all(parent_parameter, 1, &values[0]);
 	convert_all(parameters, 2, &values[1]);
-	if (request_unusable || writer_refused(CLASS_CELESTIAL, values[0].integer, "twRMCObjectIx")) {
+	if (request_unusable || writer_refused(parent_class, values[0].integer, parent_parameter->name)) {
 		return;
 	}
 	u64 parent_index = (u64)values[0].integer;
@@ -3902,13 +4668,13 @@ static void close_terrestrial(void) {
 	}
 	u64 event_count = 0;
 	if (action_failed || !object_exists(CLASS_TERRESTRIAL, closed) ||
-	    !advance(CLASS_CELESTIAL, parent_index, &event_count)) {
+	    !advance(parent_class, parent_index, &event_count)) {
 		add_error(-1, "Failed to delete RMTObject", "");
 		return;
 	}
 	delete_terrestrial_subtree((u64)closed);
 	struct text event = begin_child_event(
-	    "RMTOBJECT_CLOSE", CLASS_CELESTIAL, parent_index, CLASS_TERRESTRIAL, (u64)closed, FLAG_CLOSE, event_count);
+	    "RMTOBJECT_CLOSE", parent_class, parent_index, CLASS_TERRESTRIAL, (u64)closed, FLAG_CLOSE, event_count);
 	push_event(&event);
 }
 
@@ -4036,9 +4802,9 @@ void _start(const u8* input, u64 input_length, char* output, u64 output_capacity
 	} else if (same_text(request_action, request_action_length, "RMCObject:rmcobject_open")) {
 		open_celestial(CLASS_CELESTIAL, &CELESTIAL_INDEX_PARAMETER);
 	} else if (same_text(request_action, request_action_length, "RMCObject:rmtobject_close")) {
-		close_terrestrial();
+		close_terrestrial(CLASS_CELESTIAL, &CELESTIAL_INDEX_PARAMETER);
 	} else if (same_text(request_action, request_action_length, "RMCObject:rmtobject_open")) {
-		open_terrestrial();
+		open_terrestrial(CLASS_CELESTIAL, &CELESTIAL_INDEX_PARAMETER);
 	} else if (same_text(request_action, request_action_length, "RMCObject:position")) {
 		celestial_position();
 	} else if (same_text(request_action, request_action_length, "RMCObject:precession")) {
@@ -4053,6 +4819,39 @@ void _start(const u8* input, u64 input_length, char* output, u64 output_capacity
 		celestial_spin();
 	} else if (same_text(request_action, request_action_length, "RMCObject:type")) {
 		celestial_type();
+	} else if (same_text(request_action, request_action_length, "RMRoot:rmtobject_open")) {
+		open_terrestrial(CLASS_ROOT, &ROOT_INDEX_PARAMETER);
+	} else if (same_text(request_action, request_action_length, "RMRoot:rmtobject_close")) {
+		close_terrestrial(CLASS_ROOT, &ROOT_INDEX_PARAMETER);
+	} else if (same_text(request_action, request_action_length, "RMTObject:update")) {
+		terrestrial_update();
+	} else if (same_text(request_action, request_action_length, "RMTObject:search")) {
+		terrestrial_search();
+	} else if (same_text(request_action, request_action_length, "RMTObject:info")) {
+		/* As RMPObject:info. */
+		bare_answer = "{\"nResult\":-2}";
+	} else if (same_text(request_action, request_action_length, "RMTObject:bound")) {
+		terrestrial_bound();
+	} else if (same_text(request_action, request_action_length, "RMTObject:name")) {
+		terrestrial_name();
+	} else if (same_text(request_action, request_action_length, "RMTObject:owner")) {
+		terrestrial_owner();
+	} else if (same_text(request_action, request_action_length, "RMTObject:properties")) {
+		terrestrial_properties();
+	} else if (same_text(request_action, request_action_length, "RMTObject:resource")) {
+		terrestrial_resource();
+	} else if (same_text(request_action, request_action_length, "RMTObject:rmpobject_close")) {
+		close_physical(CLASS_TERRESTRIAL, &TERRESTRIAL_INDEX_PARAMETER);
+	} else if (same_text(request_action, request_action_length, "RMTObject:rmpobject_open")) {
+		open_physical(CLASS_TERRESTRIAL, &TERRESTRIAL_INDEX_PARAMETER);
+	} else if (same_text(request_action, request_action_length, "RMTObject:rmtobject_close")) {
+		close_terrestrial(CLASS_TERRESTRIAL, &TERRESTRIAL_INDEX_PARAMETER);
+	} else if (same_text(request_action, request_action_length, "RMTObject:rmtobject_open")) {
+		open_terrestrial(CLASS_TERRESTRIAL, &TERRESTRIAL_INDEX_PARAMETER);
+	} else if (same_text(request_action, request_action_length, "RMTObject:transform")) {
+		terrestrial_transform();
+	} else if (same_text(request_action, request_action_length, "RMTObject:type")) {
+		terrestrial_type();
 	} else if (same_text(request_action, request_action_length, "msf:celestial_update")) {
 		celestial_update();
 	} else if (same_text(request_action, request_action_length, "msf:terrestrial_update")) {
