@@ -35,7 +35,7 @@ It has three parts, all in this repository:
 
 - The codecs exist and pass their gate: HTTP/1.1, WebSocket frames, Engine.IO, Socket.IO, datagram fragments,
   the session, the stock number format, signed fabrics, and the fabric reader.
-- The guest covers five of about fifty stock actions: reading the root, opening a physical object under it,
+- The guest covers five of the 51 stock actions: reading the root, opening a physical object under it,
   reading that object, renaming it, and seeding the root.
 - The relational engine reports a search that was cut short, and compares numbers. The map's rights, type,
   listing, and subtree rules are rows.
@@ -69,15 +69,16 @@ Take the steps in order. Each step stands on the one before it.
 | 3    | Carry a session over WebSocket to the guest, under the simulator | A client's script gets the written answers; one seed gives one `Unseed` | An unmasked frame; a hub that drops an event             | In progress |
 | 4    | Carry the same session over unreliable WebTransport datagrams    | The same script under loss; each open makes exactly one object          | No replay table; no recovery; no fragmenting             | In progress |
 | 5    | Lay the cluster over an upstream origin                          | The upper map answers what it holds and forwards the rest               | No upstream; upstream asked first; no relay              | In progress |
-| 6    | Finish the guest: celestial and terrestrial objects, close, move | Every stock action answers as written                                   | Each type rule removed in turn                           | Not started |
-| 7    | Make `WebOrigin` and `Edge` recruited roles                      | Both serve the script under faults and restarts                         | Either role's knob off                                   | Not started |
-| 8    | Write `fabric_probe` and serve static files from the cluster     | It loads a signed fabric from the cluster and walks its map             | A fabric signed under a root it wasn't told to trust     | Not started |
-| 9    | Point a stock browser at the cluster                             | A person opens and edits a scene; done by hand, once                    | None: this is a look, not a gate                         | Not started |
+| 6    | Write the model: the logic language, the rules, every procedure  | The engine and the guest give the model's answers; all 51 stock actions | A dropped rule; a procedure left out of the model        | In progress |
+| 7    | Make every stateful part a state machine; put the shared queues in the cluster | Two processes serve one map; a client of either sees one order | No watch; an answer sent ahead of earlier events         | Not started |
+| 8    | Make `WebOrigin` and `Edge` recruited roles                      | Both serve the script under faults and restarts                         | Either role's knob off                                   | Not started |
+| 9    | Write `fabric_probe` and serve static files from the cluster     | It loads a signed fabric from the cluster and walks its map             | A fabric signed under a root it wasn't told to trust     | Not started |
+| 10   | Point a stock browser at the cluster                             | A person opens and edits a scene; done by hand, once                    | None: this is a look, not a gate                         | Not started |
 
 ### Follow-up
 
 A step is done when its gate passes and its control fails in the same run, not when it compiles. To run the
-gates and print the table, run `nix run .#gates -- spatial_fabric web_socket web_transport_unreliable reverse_proxy_overlay`. Step 9
+gates and print the table, run `nix run .#gates -- spatial_fabric web_socket web_transport_unreliable reverse_proxy_overlay`. Step 10
 is the first contact with stock software, and until it happens every "matches the stock service" here means
 "matches our reading of its source".
 
@@ -161,6 +162,40 @@ raises, so writers go one after another, as the stock table's auto-increment mak
 
 Every connected session gets every event, in order. There are no per-object channels: the stock service has
 the rooms and sends nothing to them.
+
+## State machines and queues
+
+This section is the design of step 7. The code doesn't follow it yet.
+
+Every stateful part is a state machine in the manner of Erlang's `gen_statem`: named states, events, and one
+transition function that takes a state and an event and gives the next state and a list of actions. A timeout
+is an event like any other. A machine reads no clock and touches no socket: an actor owns it, feeds it events
+from its mailbox in arrival order, and carries out its actions.
+
+Machines talk through queues, never by reading each other's fields.
+
+The map must be strictly linearizable: every action has one place in one order, that order agrees with real
+time, and what a client is told agrees with it. FoundationDB gives that for one transaction. So:
+
+> Important: An action is one transaction. It reads the map, writes the map, appends its events to the event
+> log, and records its answer for replay, or does none of these.
+
+What must be rows for that, and is:
+
+| Row                   | Holds                                                         | Why it can't be memory                                  |
+| --------------------- | ------------------------------------------------------------- | ------------------------------------------------------- |
+| The map               | Objects, counters, facts, rules                               | It's the state every action reads and writes            |
+| The event log         | Every change, keyed by versionstamp, so in commit order       | Every process serving the map must deliver the same order |
+| The event log's head  | A value set with each append, which the processes watch       | A process must hear of an event another process committed |
+| The replay of answers | The answer to each request already run, by session and id     | A repeated request must never run twice, whoever retries |
+
+A session's answers and the map's events reach its client in one order: an answer carries the commit version of
+its action, and it's sent after every event up to that version and before any event past it.
+
+What stays in an actor's memory belongs to one connection and dies with it: a mailbox of packets not yet run,
+Engine.IO's ping, WebSocket framing, datagram fragments, QUIC, and how far the log has been delivered. A
+request lost from a mailbox was never answered, so the client asks again. None of it can change what the map
+did or in what order.
 
 ## The carriers
 

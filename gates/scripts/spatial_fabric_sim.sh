@@ -19,7 +19,7 @@ fail=0
 
 run_one() { # <test file> <seed> <directory>
 	mkdir -p "$3"
-	cp "$share/guest/map_guest.elf" "$share/stock/artemis.msf.json" "$3/"
+	cp "$share/guest/map_guest.elf" "$share/stock/artemis.msf.json" "$share/corpus/rules_gold.txt" "$3/"
 	(cd "$3" && "$server" -r simulation -f "$1" -s "$2" -b on > out.log 2>&1)
 }
 
@@ -29,7 +29,7 @@ for seed in 1 2; do
 		directory="$WORK/sim/$suite-$seed-$run"
 		if ! run_one "$test_file" "$seed" "$directory"; then
 			echo "FAIL: $suite seed $seed run $run exited non-zero"
-			grep -E '^FAIL|^CONTROL|spatial_fabric_gate|        ' "$directory/out.log" | head -40 || true
+			grep -E '^FAIL|^CONTROL|^spatial_fabric_gate [a-z_ ]+:|^        (got|expected|stock scene|web_transport)' "$directory/out.log" | head -40 | cut -c1-300 || true
 			tail -5 "$directory/out.log"
 			fail=1
 		fi
@@ -43,7 +43,7 @@ for seed in 1 2; do
 		fi
 		grep -o 'Unseed[^0-9]*[0-9]*' "$directory/out.log" | tail -1 > "$directory/unseed" || true
 	done
-	grep -E 'spatial_fabric_gate .*checks|        ' "$WORK/sim/$suite-$seed-a/out.log" || true
+	grep -E '^spatial_fabric_gate [a-z_ ]+:|^        (stock scene|web_transport)' "$WORK/sim/$suite-$seed-a/out.log" || true
 	if [ -s "$WORK/sim/$suite-$seed-a/unseed" ] && cmp -s "$WORK/sim/$suite-$seed-a/unseed" "$WORK/sim/$suite-$seed-b/unseed"; then
 		echo "$suite seed $seed: $(cat "$WORK/sim/$suite-$seed-a/unseed") on both runs"
 	else

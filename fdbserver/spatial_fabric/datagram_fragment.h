@@ -26,9 +26,10 @@
 //   u16 fragment index   0 .. count-1
 //   u16 fragment count   1 .. 65535, the same in every piece of one message
 //
-// Nothing is retransmitted here. A message missing a piece when its time runs out is dropped whole, and the
-// layer above repeats what it still needs (see session.h). A datagram that arrives twice must not deliver
-// its message twice, so the numbers of the messages last delivered are remembered.
+// Nothing is retransmitted here. A message that gains no piece for its whole time is dropped, and the layer
+// above repeats what it still needs (see session.h). A repeat sent under the same message number adds to
+// the pieces already held, so a large message gets through a lossy carrier over several repeats. A datagram that
+// arrives twice must not deliver its message twice, so the numbers of the messages last delivered are remembered.
 #ifndef FDBSERVER_SPATIAL_FABRIC_DATAGRAM_FRAGMENT_H
 #define FDBSERVER_SPATIAL_FABRIC_DATAGRAM_FRAGMENT_H
 
@@ -123,6 +124,9 @@ public:
 		}
 		entry->pieces[index] = std::string(piece);
 		entry->present[index] = true;
+		// A message that is still gaining pieces is still arriving: its time runs from the last one. A sender
+		// that repeats a message under the same number fills in what was lost, however many repeats it takes.
+		entry->deadline = now + timeout_seconds;
 		entry->size += piece.size();
 		entry->held++;
 		if (entry->held < count) {

@@ -111,6 +111,59 @@ struct SocketIoEvent {
 	std::string argument; // JSON text of the first argument
 };
 
+// The text of the first argument of an event whose data is known to be a JSON array of a name and at least
+// one argument: the bytes as they were sent, not a re-writing of them. An answer or an event is compared
+// byte for byte by its reader, and the stock texts have spaces a writer would not put back.
+inline std::string first_argument_text(std::string_view data) {
+	size_t offset = data.find('"');
+	// Past the name: a string, in which a backslash takes the next character with it.
+	for (offset++; offset < data.size() && data[offset] != '"'; offset++) {
+		if (data[offset] == '\\') {
+			offset++;
+		}
+	}
+	offset = data.find(',', offset);
+	if (offset == std::string_view::npos) {
+		return std::string();
+	}
+	offset++;
+	while (offset < data.size() &&
+	       (data[offset] == ' ' || data[offset] == '\t' || data[offset] == '\r' || data[offset] == '\n')) {
+		offset++;
+	}
+	// To the comma or bracket that ends the argument at the list's own depth.
+	size_t begin = offset;
+	int depth = 0;
+	bool quoted = false;
+	for (; offset < data.size(); offset++) {
+		char character = data[offset];
+		if (quoted) {
+			if (character == '\\') {
+				offset++;
+			} else if (character == '"') {
+				quoted = false;
+			}
+		} else if (character == '"') {
+			quoted = true;
+		} else if (character == '{' || character == '[') {
+			depth++;
+		} else if (character == '}' || character == ']') {
+			if (depth == 0) {
+				break;
+			}
+			depth--;
+		} else if (character == ',' && depth == 0) {
+			break;
+		}
+	}
+	size_t end = offset < data.size() ? offset : data.size();
+	while (end > begin &&
+	       (data[end - 1] == ' ' || data[end - 1] == '\t' || data[end - 1] == '\r' || data[end - 1] == '\n')) {
+		end--;
+	}
+	return std::string(data.substr(begin, end - begin));
+}
+
 // The data of an EVENT packet is a JSON array whose first element names the event.
 inline bool parse_socket_io_event(std::string_view data, SocketIoEvent& event) {
 	rapidjson::Document document;
@@ -120,7 +173,7 @@ inline bool parse_socket_io_event(std::string_view data, SocketIoEvent& event) {
 	}
 	event.name = std::string(document[0].GetString(), document[0].GetStringLength());
 	event.has_argument = document.Size() > 1;
-	event.argument = event.has_argument ? serialize_json(document[1]) : std::string();
+	event.argument = event.has_argument ? first_argument_text(data) : std::string();
 	return true;
 }
 

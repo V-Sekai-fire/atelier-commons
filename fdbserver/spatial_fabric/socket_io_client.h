@@ -128,6 +128,22 @@ public:
 		}
 	}
 
+	// The carrier under this session was lost and a new one is up. The session is the same one: the client
+	// connects again, and every request not yet answered is asked again under the id it had, so the server
+	// answers it once however many carriers it took.
+	void carrier_reset(double now) {
+		connected_flag = false;
+		opened = false;
+		for (ClientRequest& request : requests) {
+			if (request.sent && !request.answered) {
+				request.last_sent = now - resend_seconds;
+			}
+		}
+		if (started && lossy) {
+			send_connect(now);
+		}
+	}
+
 	// Sends again what a lossy carrier may have lost. Does nothing on a reliable one.
 	void on_tick(double now) {
 		if (!lossy || !started) {

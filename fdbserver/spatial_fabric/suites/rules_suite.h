@@ -213,8 +213,103 @@ inline Future<Void> run_stock_scene(Database database, std::string fabric_text, 
 	co_return;
 }
 
+// The model's questions put to the engine. Each line of the gold file is a question the logic language's model
+// (lean/LogicLanguage.lean) answered: the engine must give the same rows in the same order and agree on whether
+// the search ran to its end. The model is the meaning; this is what holds the C++ engine to it.
+inline Future<Void> run_rules_gold(Database database, std::string gold, GateReport* report) {
+	size_t questions = 0;
+	size_t agreed = 0;
+	size_t offset = 0;
+	while (offset < gold.size()) {
+		size_t line_end = gold.find('\n', offset);
+		if (line_end == std::string::npos) {
+			line_end = gold.size();
+		}
+		std::string line = gold.substr(offset, line_end - offset);
+		offset = line_end + 1;
+		if (line.empty() || line[0] == '#') {
+			continue;
+		}
+		std::vector<std::string> fields;
+		size_t field_begin = 0;
+		for (;;) {
+			size_t tab = line.find('\t', field_begin);
+			fields.push_back(
+			    line.substr(field_begin, tab == std::string::npos ? std::string::npos : tab - field_begin));
+			if (tab == std::string::npos) {
+				break;
+			}
+			field_begin = tab + 1;
+		}
+		questions++;
+		if (fields.size() != 6) {
+			continue;
+		}
+		RulePattern pattern;
+		size_t argument_begin = 0;
+		for (;;) {
+			size_t bar = fields[3].find('|', argument_begin);
+			std::string argument =
+			    fields[3].substr(argument_begin, bar == std::string::npos ? std::string::npos : bar - argument_begin);
+			if (argument == "?") {
+				pattern.emplace_back();
+			} else {
+				pattern.emplace_back(argument.substr(1));
+			}
+			if (bar == std::string::npos) {
+				break;
+			}
+			argument_begin = bar + 1;
+		}
+		std::string prefix = fields[0] == "deep" ? "rules/deep/" : "rules/world/";
+		Transaction transaction(database);
+		MapTransaction reader{ &transaction, prefix };
+		std::vector<std::vector<std::string>> solutions;
+		bool complete = false;
+		for (;;) {
+			int failure = 0;
+			try {
+				solutions.clear();
+				co_await netphys::RelEngine<MapTransaction>::queryComplete(
+				    reader, fields[1], pattern, solutions, complete, std::atoi(fields[2].c_str()));
+				break;
+			} catch (Error& error) {
+				if (error.code() == error_code_actor_cancelled) {
+					throw;
+				}
+				failure = error.code();
+			}
+			co_await reader.onError(failure);
+		}
+		std::string rows;
+		for (size_t row = 0; row < solutions.size(); row++) {
+			rows += row == 0 ? "" : ";";
+			for (size_t column = 0; column < solutions[row].size(); column++) {
+				rows += column == 0 ? "" : "|";
+				rows += solutions[row][column];
+			}
+		}
+		if ((complete ? "1" : "0") == fields[4] && rows == fields[5]) {
+			agreed++;
+		} else {
+			std::printf("        engine and model differ on %s in %s: engine %d %s, model %s %s\n",
+			            fields[1].c_str(),
+			            fields[0].c_str(),
+			            complete ? 1 : 0,
+			            rows.c_str(),
+			            fields[4].c_str(),
+			            fields[5].c_str());
+		}
+	}
+	std::printf("        model differential: %zu questions, the engine agreeing on %zu\n", questions, agreed);
+	report->check("the model's questions were read", questions >= 20);
+	report->check("the engine gives the model's answer to every one, row for row", agreed == questions);
+	co_return;
+}
+
 inline Future<Void> run_rules_suite(Database database,
                                     std::string stock_fabric,
+                                    std::string gold,
                                     std::string plant,
                                     GateReport* report) {
 	using netphys::releng::compareDecimal;
@@ -315,9 +410,19 @@ inline Future<Void> run_rules_suite(Database database,
 
 	const std::string swapped = "rules/swapped/";
 	co_await make_rule_world(database, swapped);
-	netphys::releng::Rule below = map_rules()[1];
+	// The printed rule, read back and written again with its comparison's arguments the other way round.
+	netphys::releng::Rule below;
+	for (const MapRow& row : map_rule_rows()) {
+		if (row.key == first_type_rule) {
+			netphys::releng::deserializeRule(row.value, below);
+		}
+	}
+	ASSERT(below.body.size() == 2 && below.body[1].predicate == "lt");
 	std::swap(below.body[1].arguments[0], below.body[1].arguments[1]);
-	co_await put_map_rows(database, swapped, { MapRow{ first_type_rule, netphys::releng::serializeRule(below) } });
+	// A row list is named before the co_await: a braced list inside one is a temporary the compiler warns of.
+	std::vector<MapRow> swapped_rule;
+	swapped_rule.push_back(MapRow{ first_type_rule, netphys::releng::serializeRule(below) });
+	co_await put_map_rows(database, swapped, swapped_rule);
 	answer = co_await ask_violations(database, swapped, "071", planet, "071", 11, 0, 10000);
 	RuleAnswer other = co_await ask_violations(database, swapped, "071", planet, "071", 13, 0, 10000);
 	report->control("the comparison's arguments swapped: the wrong side is refused",
@@ -359,29 +464,27 @@ inline Future<Void> run_rules_suite(Database database,
 	const std::string garbled = "rules/garbled/";
 	co_await make_rule_world(database, garbled);
 	co_await clear_map_key(database, garbled, map_fact_key("msf_type", planet, map_small_number(12)));
-	co_await put_map_rows(database, garbled, { MapRow{ map_fact_key("msf_type", planet, "1x"), "" } });
+	std::vector<MapRow> garbled_type;
+	garbled_type.push_back(MapRow{ map_fact_key("msf_type", planet, "1x"), "" });
+	co_await put_map_rows(database, garbled, garbled_type);
 	answer = co_await ask_violations(database, garbled, "071", planet, "071", 11, 0, 10000);
 	report->control("a type that is not a numeral reports itself", !answer.complete);
 
 	const std::string broken = "rules/broken/";
 	co_await make_rule_world(database, broken);
-	co_await put_map_rows(
-	    database, broken, { MapRow{ netphys::releng::encodeTuple({ "rule", "msf_type_violation", "999" }), "\x05" } });
+	std::vector<MapRow> broken_rule;
+	broken_rule.push_back(MapRow{ netphys::releng::encodeTuple({ "rule", "msf_type_violation", "999" }), "\x05" });
+	co_await put_map_rows(database, broken, broken_rule);
 	answer = co_await ask_violations(database, broken, "071", planet, "071", 13, 0, 10000);
 	report->control("a rule row that does not decode reports itself", !answer.complete);
 
-	answer = co_await ask_rules(database,
-	                            world,
-	                            "msf_type_violation",
-	                            { std::string("071"),
-	                              planet,
-	                              std::string("071"),
-	                              std::nullopt,
-	                              map_small_number(0),
-	                              std::string(MAP_MESSAGE_TYPE_BELOW_PARENT) },
-	                            10000);
+	RulePattern unbound_type = { std::string("071"),  planet,
+		                         std::string("071"),  std::nullopt,
+		                         map_small_number(0), std::string(MAP_MESSAGE_TYPE_BELOW_PARENT) };
+	answer = co_await ask_rules(database, world, "msf_type_violation", unbound_type, 10000);
 	report->control("a comparison over an unbound argument reports itself", !answer.complete);
 
+	co_await run_rules_gold(database, gold, report);
 	co_await run_stock_scene(database, stock_fabric, report);
 	co_return;
 }

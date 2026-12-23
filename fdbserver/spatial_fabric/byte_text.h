@@ -131,8 +131,9 @@ inline std::string to_lowercase(std::string_view text) {
 	return out;
 }
 
-// Appends `text` as a JSON string, quotes included. Bytes at or above 0x80 pass through, so UTF-8 stays
-// UTF-8; what the grammar forbids raw is escaped.
+// Appends `text` as a JSON string, quotes included, escaped as JavaScript's JSON.stringify escapes it: the
+// quote and the backslash, the five control characters that have a short form, and any other byte below 0x20
+// as \u00XX in lowercase hex. Bytes at or above 0x80 pass through, so UTF-8 stays UTF-8.
 inline void append_json_string(std::string& out, std::string_view text) {
 	const char* digits = "0123456789abcdef";
 	out += '"';
@@ -153,6 +154,12 @@ inline void append_json_string(std::string& out, std::string_view text) {
 			break;
 		case '\t':
 			out += "\\t";
+			break;
+		case '\b':
+			out += "\\b";
+			break;
+		case '\f':
+			out += "\\f";
 			break;
 		default:
 			if (byte < 0x20) {

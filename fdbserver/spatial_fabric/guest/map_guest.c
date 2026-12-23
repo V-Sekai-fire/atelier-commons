@@ -34,8 +34,9 @@
  * Known differences from the stock service, all in how a request is read before any procedure runs:
  *   - a parameter that must be a number is refused when given as a string, and the reverse, where MySQL
  *     would convert; a number with a fraction is refused for an integer parameter;
- *   - a name is not escaped when written into object text, as upstream: a quote in a name gives a text
- *     that is not JSON, there as here;
+ *   - a string is stored as it was sent and escaped when written into object text, by the rules of
+ *     JavaScript's JSON.stringify. Upstream doubles apostrophes and backslashes before storing and writes the
+ *     stored text out unescaped;
  *   - the per-table logs (RM*ObjectLog), which nothing reads, are not kept;
  *   - a resource name of the form "~x:digits" is stored and returned as given, not rewritten to an
  *     address on somebody else's network.
@@ -173,14 +174,41 @@ static void put_double(struct text* out, u64 bits) {
 	put_bytes(out, buffer, (u64)length);
 }
 
-/* Text placed inside a JSON string: the quote and the backslash escaped, control bytes as \u00XX. */
+/* Text placed inside a JSON string, escaped as JavaScript's JSON.stringify escapes it: the quote and the
+ * backslash with a backslash, the five control characters that have a short form by that form, and every other
+ * byte below 0x20 as \u00XX in lowercase hex. Everything else, UTF-8 included, is written as it is. */
 static void put_inside_string(struct text* out, const char* bytes, u64 count) {
 	static const char hex[] = "0123456789abcdef";
 	for (u64 index = 0; index < count; index++) {
 		u8 byte = (u8)bytes[index];
-		if (byte == '"' || byte == '\\') {
-			put(out, "\\");
-			put_bytes(out, &bytes[index], 1);
+		const char* brief = 0;
+		switch (byte) {
+		case '"':
+			brief = "\\\"";
+			break;
+		case '\\':
+			brief = "\\\\";
+			break;
+		case '\b':
+			brief = "\\b";
+			break;
+		case '\f':
+			brief = "\\f";
+			break;
+		case '\n':
+			brief = "\\n";
+			break;
+		case '\r':
+			brief = "\\r";
+			break;
+		case '\t':
+			brief = "\\t";
+			break;
+		default:
+			break;
+		}
+		if (brief != 0) {
+			put_bytes(out, brief, 2);
 		} else if (byte < 0x20) {
 			char escape[6] = { '\\', 'u', '0', '0', hex[byte >> 4], hex[byte & 15] };
 			put_bytes(out, escape, 6);
@@ -346,8 +374,8 @@ static struct double_parameter double_of(const char* name) {
 	return parameter;
 }
 
-/* A string as the stock service passes it on: control characters dropped. `maximum_characters` is the
- * column's width; a longer string is an error from the database upstream, and unusable here. */
+/* A string, kept as it was sent. `maximum_characters` is the column's width; a longer string is an error from
+ * the database upstream, and unusable here. */
 static void string_of(const char* name, u64 maximum_characters, struct string_parameter* parameter) {
 	const struct field* entry = find_field(name);
 	parameter->given = 0;
@@ -365,9 +393,6 @@ static void string_of(const char* name, u64 maximum_characters, struct string_pa
 	u64 characters = 0;
 	for (u64 index = 0; index < entry->text_length; index++) {
 		u8 byte = (u8)entry->text[index];
-		if (byte < 0x20 || byte == 0x7F) {
-			continue;
-		}
 		if ((byte & 0xC0) != 0x80) {
 			characters++;
 		}
@@ -883,7 +908,7 @@ static void put_list(struct text* out, const u64* bits, int count) {
 
 static void put_physical_name(struct text* out, const char* name, u64 length) {
 	put(out, "{ \"wsRMPObjectId\": \"");
-	put_bytes(out, name, length);
+	put_inside_string(out, name, length);
 	put(out, "\" }");
 }
 
@@ -904,9 +929,9 @@ static void put_physical_members(struct text* out, const struct physical_row* ro
 	put(out, " }, \"pResource\": { \"qwResource\": ");
 	put_signed(out, (i64)row->resource);
 	put(out, ", \"sName\": \"");
-	put_bytes(out, row->resource_name, row->resource_name_length);
+	put_inside_string(out, row->resource_name, row->resource_name_length);
 	put(out, "\", \"sReference\": \"");
-	put_bytes(out, row->reference, row->reference_length);
+	put_inside_string(out, row->reference, row->reference_length);
 	put(out, "\" }, \"pTransform\": { \"Position\": ");
 	put_list(out, &row->transform[0], 3);
 	put(out, ", \"Rotation\": ");
@@ -944,7 +969,7 @@ static u64 root_text(u64 index, const struct root_row* row, u64 flags) {
 	put(&out, ", \"twRMRootIx\": ");
 	put_unsigned(&out, index);
 	put(&out, ", \"pName\": { \"wsRMRootId\": \"");
-	put_bytes(&out, row->name, row->name_length);
+	put_inside_string(&out, row->name, row->name_length);
 	put(&out, "\" }, \"pOwner\": { \"twRPersonaIx\": ");
 	put_unsigned(&out, row->owner);
 	put(&out, " }");

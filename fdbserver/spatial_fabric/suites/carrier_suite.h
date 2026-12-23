@@ -365,7 +365,12 @@ struct QuicLink {
 	MapHub* hub;
 	bool server_opened = false;
 	bool stopped = false;
+	int connections = 0; // how many QUIC connections it took to get the session up
 	Future<Void> actors;
+	Future<Void> supervisor;
+	const QuicCredentials* credentials = nullptr;
+	std::string client_path;
+	double connected_at = 0;
 
 	QuicLink(MapHub* hub, std::string name, SessionOptions options, double resend_seconds)
 	  : client_end(FZ_WT_DATAGRAM_MAX, options.maximum_payload, 5.0),
@@ -374,6 +379,7 @@ struct QuicLink {
 
 	~QuicLink() {
 		stopped = true;
+		supervisor.cancel();
 		actors.cancel();
 		if (client_engine != nullptr) {
 			fz_quic_free(client_engine);
@@ -529,6 +535,63 @@ inline Future<Void> quic_pump(QuicLink* link) {
 	}
 }
 
+// One QUIC connection for the link: new engines on the link's sockets, and the actors that drive them.
+inline bool quic_connect(QuicLink* link) {
+	link->actors.cancel();
+	if (link->client_engine != nullptr) {
+		fz_quic_free(link->client_engine);
+		fz_quic_free(link->server_engine);
+		link->client_engine = nullptr;
+		link->server_engine = nullptr;
+	}
+	link->client_sending.clear();
+	link->server_sending.clear();
+	link->client_received.clear();
+	link->server_received.clear();
+	uint64_t started = quic_now();
+	const QuicCredentials* credentials = link->credentials;
+	link->server_engine =
+	    fz_quic_new(1, credentials->server_certificate, credentials->server_key, credentials->root, started);
+	link->client_engine =
+	    fz_quic_new(0, credentials->client_certificate, credentials->client_key, credentials->root, started);
+	if (link->server_engine == nullptr || link->client_engine == nullptr) {
+		return false;
+	}
+	fz_quic_set_path(link->server_engine, "/map");
+	fz_quic_set_path(link->client_engine, link->client_path.c_str());
+	fz_quic_set_datagram_receiver(link->server_engine, quic_received, &link->server_received);
+	fz_quic_set_datagram_receiver(link->client_engine, quic_received, &link->client_received);
+	fz_quic_set_datagram_source(link->server_engine, quic_source, &link->server_sending);
+	fz_quic_set_datagram_source(link->client_engine, quic_source, &link->client_sending);
+	fz_quic_connect(
+	    link->client_engine, QUIC_LOOPBACK, link->server_address.port, "server.zone.fabric.internal", started);
+	link->actors = quic_receive(link, true) && quic_receive(link, false) && quic_pump(link) && quic_serve(link) &&
+	               quic_client(link);
+	link->connections++;
+	link->connected_at = now();
+	return true;
+}
+
+// Keeps the link connected, as a client on a lossy network must. A QUIC connection that loses too many of
+// its packets gives up, in the handshake or long after it, and both ends close. The client then connects
+// again and its Socket.IO session carries on: the server end of the link still holds the session, so what
+// was asked and not answered is asked again and answered once.
+inline Future<Void> quic_supervise(QuicLink* link) {
+	for (;;) {
+		bool down = link->client_engine == nullptr || fz_quic_state(link->client_engine) == FZ_QUIC_CLOSED ||
+		            fz_quic_state(link->server_engine) == FZ_QUIC_CLOSED;
+		bool stalled = !link->client.connected() && now() - link->connected_at > 60.0;
+		if (down || stalled) {
+			// Bounded, so that a network that delivers nothing ends in "no session" and not in a run that never ends.
+			if (link->connections >= 40 || !quic_connect(link)) {
+				co_return;
+			}
+			link->client.carrier_reset(now());
+		}
+		co_await delay(0.05);
+	}
+}
+
 inline Future<bool> start_quic_link(QuicLink* link,
                                     const QuicCredentials* credentials,
                                     uint16_t server_port,
@@ -544,30 +607,25 @@ inline Future<bool> start_quic_link(QuicLink* link,
 	    co_await INetworkConnections::net()->createUDPSocket(link->client_address.isV6());
 	link->client_socket = client_socket;
 	link->client_socket->bind(link->client_address);
-
-	uint64_t started = quic_now();
-	link->server_engine =
-	    fz_quic_new(1, credentials->server_certificate, credentials->server_key, credentials->root, started);
-	link->client_engine =
-	    fz_quic_new(0, credentials->client_certificate, credentials->client_key, credentials->root, started);
-	if (link->server_engine == nullptr || link->client_engine == nullptr) {
-		co_return false;
-	}
-	fz_quic_set_path(link->server_engine, "/map");
-	fz_quic_set_path(link->client_engine, client_path.c_str());
-	fz_quic_set_datagram_receiver(link->server_engine, quic_received, &link->server_received);
-	fz_quic_set_datagram_receiver(link->client_engine, quic_received, &link->client_received);
-	fz_quic_set_datagram_source(link->server_engine, quic_source, &link->server_sending);
-	fz_quic_set_datagram_source(link->client_engine, quic_source, &link->client_sending);
-	fz_quic_connect(link->client_engine, QUIC_LOOPBACK, server_port, "server.zone.fabric.internal", started);
+	link->credentials = credentials;
+	link->client_path = client_path;
 	link->client.start(now());
-	link->actors = quic_receive(link, true) && quic_receive(link, false) && quic_pump(link) && quic_serve(link) &&
-	               quic_client(link);
+	link->supervisor = quic_supervise(link);
 
 	// Up means the Socket.IO session is: QUIC, the WebTransport session, and the connect and its answer.
-	double deadline = now() + 120.0;
+	double deadline = now() + 600.0;
 	while (now() < deadline && !link->client.connected()) {
 		co_await delay(0.01);
+	}
+	if (!link->client.connected()) {
+		// Which layer did not come up says where to look: QUIC, the WebTransport session, or Socket.IO.
+		std::printf("        web_transport link down after %d connections: quic client %d server %d, session client %d "
+		            "server %d\n",
+		            link->connections,
+		            link->client_engine == nullptr ? -1 : fz_quic_state(link->client_engine),
+		            link->server_engine == nullptr ? -1 : fz_quic_state(link->server_engine),
+		            link->client_engine == nullptr ? -1 : fz_quic_session(link->client_engine),
+		            link->server_engine == nullptr ? -1 : fz_quic_session(link->server_engine));
 	}
 	co_return link->client.connected();
 }

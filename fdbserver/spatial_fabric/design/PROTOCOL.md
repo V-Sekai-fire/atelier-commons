@@ -64,8 +64,9 @@ Nothing is sent again at this level. This is what loss costs, and who pays:
 
 | What's lost             | What happens                                                                                       |
 | ----------------------- | -------------------------------------------------------------------------------------------------- |
-| A fragment              | The message is dropped whole after 5 s. A datagram that arrives twice delivers nothing twice.      |
-| A request or its answer | The client sends the request again under the same id. The session's replay table answers it.       |
+| A fragment              | The message is dropped whole 5 s after its last new fragment. A datagram that arrives twice delivers nothing twice. |
+| A request or its answer | The client sends the request again under the same id. The session's replay table answers it. A repeated answer goes out under the message number it first had, so fragments of the two sendings complete one message. |
+| The connection          | QUIC gives up when it loses too much. The client connects again and sends `40`. The session is the same one, and requests not yet answered are asked again under their ids. |
 | The open packet         | The client sends `40` anyway, and again until it sees `40{"sid":…}`. Every `40` brings the open packet again. |
 | A `refresh`             | It isn't sent again. The client re-reads the object when it sees a gap, and when it's been idle.   |
 | Order                   | Nothing in a session depends on order between messages. A client orders an object's events by `twEventIz`. |
@@ -265,12 +266,18 @@ A `.msf` file is an RFC 7515 JWS in compact form: three base64url segments joine
 
 ## Differences from the stock service
 
-Kept, because a stock client could depend on it:
+The rule: where the stock service does what its source plainly did not mean, the map does what was meant. Every
+such place is listed here. Where the stock service is merely unusual, the map does the same, byte for byte.
 
-- A name is written into an object's text without escaping. A quote in a name gives text that isn't JSON,
-  there as here.
+Strings:
 
-Changed, on purpose:
+- A string is stored as it was sent. In an answer or an event it's escaped the way JavaScript's
+  `JSON.stringify` escapes it: `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, any other character below U+0020 as
+  `\u00XX` in lowercase, and everything else as it is. The stock service doubles each apostrophe and backslash
+  before it stores a string, and writes what it stored into its text unescaped. So it returns `O'Brien` as
+  `O''Brien`, and its text is JSON only by accident.
+
+Other changes, on purpose:
 
 - A parameter that must be a number is refused as a string, and the reverse. MySQL would convert it.
 - A resource name of the form `~x:digits` is stored and returned as given. The stock service rewrites it to

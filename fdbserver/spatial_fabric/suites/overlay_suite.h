@@ -100,22 +100,22 @@ inline Future<Void> run_overlay_suite(Database database,
 	const std::string base_text = std::to_string(OVERLAY_INDEX_BASE);
 
 	co_await seed_map(database, lower_prefix, guest, "{}");
-	co_await put_map_rows(database,
-	                      lower_prefix,
-	                      { file_row("/lower.txt", "text/plain", "held by the lower map"),
-	                        file_row("/both.txt", "text/plain", "the lower map's copy") });
+	// Rows are built into named lists before a co_await: a braced list written inside one is a temporary the
+	// compiler warns it may let go of too soon.
+	std::vector<MapRow> lower_files = { file_row("/lower.txt", "text/plain", "held by the lower map"),
+		                                file_row("/both.txt", "text/plain", "the lower map's copy") };
+	co_await put_map_rows(database, lower_prefix, lower_files);
 	if (plant != "index_base_one") {
-		co_await put_map_rows(
-		    database,
-		    upper_prefix,
-		    { MapRow{ netphys::releng::encodeTuple({ "msf", "index_base" }), decimal_text(OVERLAY_INDEX_BASE, 20) } });
+		std::vector<MapRow> base_row;
+		base_row.push_back(
+		    MapRow{ netphys::releng::encodeTuple({ "msf", "index_base" }), decimal_text(OVERLAY_INDEX_BASE, 20) });
+		co_await put_map_rows(database, upper_prefix, base_row);
 	}
 	// The upper map's own root is numbered from its base: root 1 is the lower's, and a local root 1 would hide it.
 	co_await seed_map(database, upper_prefix, guest, "{\"twRMRootIx\":" + base_text + "}");
-	co_await put_map_rows(database,
-	                      upper_prefix,
-	                      { file_row("/upper.txt", "text/plain", "held by the upper map"),
-	                        file_row("/both.txt", "text/plain", "the upper map's copy") });
+	std::vector<MapRow> upper_files = { file_row("/upper.txt", "text/plain", "held by the upper map"),
+		                                file_row("/both.txt", "text/plain", "the upper map's copy") };
+	co_await put_map_rows(database, upper_prefix, upper_files);
 
 	MapHub lower;
 	lower.database = database;

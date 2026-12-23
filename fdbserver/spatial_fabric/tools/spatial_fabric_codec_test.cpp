@@ -119,6 +119,12 @@ void test_byte_text() {
 	std::string quoted;
 	append_json_string(quoted, std::string("a\"b\\c\n") + '\x01');
 	check_text("json string", quoted, "\"a\\\"b\\\\c\\n\\u0001\"");
+	// What JSON.stringify("\b\f\t\r\u001f\u007f\u00e9") gives: short forms where there are any, lowercase hex
+	// below 0x20, and everything from 0x20 up as it is.
+	std::string canonical;
+	append_json_string(canonical, std::string("\b\f\t\r\x1f\x7f") + "\xc3\xa9");
+	check_text(
+	    "json string, by the JavaScript rules", canonical, std::string("\"\\b\\f\\t\\r\\u001f\x7f") + "\xc3\xa9\"");
 
 	control("base64 with a character of the other alphabet", !decode_base64("-_8", false, decoded));
 	control("base64 with wrong padding", !decode_base64("Zg=", false, decoded));
@@ -240,6 +246,14 @@ void test_engine_and_socket_io() {
 	check("its name and argument",
 	      parse_socket_io_event(packet.data, event) && event.name == "RMRoot:update" && event.has_argument &&
 	          event.argument == "{\"twRMRootIx\":1}");
+	// The argument is the bytes that were sent: a reader compares an event's text byte for byte, and the stock
+	// texts have spaces that parsing and writing again would lose.
+	SocketIoEvent spaced;
+	check("an argument is kept as it was sent",
+	      parse_socket_io_event("[\"refresh\", { \"a\": [1, \"]},\\\"\"], \"b\": { } } , 2]", spaced) &&
+	          spaced.argument == "{ \"a\": [1, \"]},\\\"\"], \"b\": { } }");
+	control("writing the argument again would not give the same bytes",
+	        spaced.argument != "{\"a\":[1,\"]},\\\"\"],\"b\":{}}");
 	check("an event with no id", parse_socket_io_packet("2[\"logout\"]", packet) && !packet.has_identifier);
 	check("an event with no argument",
 	      parse_socket_io_event(packet.data, event) && event.name == "logout" && !event.has_argument);

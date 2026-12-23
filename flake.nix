@@ -140,6 +140,7 @@
         ./fdbserver/spatial_fabric/tools
         ./fdbserver/spatial_fabric/corpus
         ./fdbserver/spatial_fabric/guest
+        ./fdbserver/spatial_fabric/lean
         (pkgs.lib.fileset.fileFilter (file: file.hasExt "md") ./fdbserver/spatial_fabric)
       ];
       netphysdSource = mkFdbSource (pkgs.lib.fileset.toSource {

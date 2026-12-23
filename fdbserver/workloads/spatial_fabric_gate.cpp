@@ -58,6 +58,7 @@ struct SpatialFabricGateWorkload : TestWorkload {
 	std::string plant;
 	std::string guest_path;
 	std::string stock_fabric_path;
+	std::string rules_gold_path;
 	bool verified = false;
 
 	SpatialFabricGateWorkload(WorkloadContext const& context) : TestWorkload(context) {
@@ -65,6 +66,7 @@ struct SpatialFabricGateWorkload : TestWorkload {
 		plant = getOption(options, "plant"_sr, ""_sr).toString();
 		guest_path = getOption(options, "guestElf"_sr, "map_guest.elf"_sr).toString();
 		stock_fabric_path = getOption(options, "stockFabric"_sr, "artemis.msf.json"_sr).toString();
+		rules_gold_path = getOption(options, "rulesGold"_sr, "rules_gold.txt"_sr).toString();
 	}
 
 	Future<Void> start(Database const& database) override { return clientId == 0 ? run(this, database) : Void(); }
@@ -102,7 +104,9 @@ struct SpatialFabricGateWorkload : TestWorkload {
 		} else if (self->suite == "rules") {
 			std::string stock;
 			report.check("the stock fabric is readable", read_file(self->stock_fabric_path, stock));
-			co_await spatial_fabric::run_rules_suite(database, stock, self->plant, &report);
+			std::string gold;
+			report.check("the model's gold file is readable", read_file(self->rules_gold_path, gold));
+			co_await spatial_fabric::run_rules_suite(database, stock, gold, self->plant, &report);
 		} else if (self->suite == "overlay") {
 			co_await spatial_fabric::run_overlay_suite(database, &guest, self->plant, &report);
 		} else {
