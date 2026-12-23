@@ -28,3 +28,6 @@ lean_exe «spatial_fabric_emit» where
 
 lean_exe «spatial_fabric_procedures» where
   root := `ProcedureEmit
+
+-- The stock procedures transcribed from their SQL, the meaning of that SQL, and the comparison of the two models.
+lean_lib «StockSql» where
