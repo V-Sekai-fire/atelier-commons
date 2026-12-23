@@ -381,6 +381,9 @@ struct value {
 
 static int request_unusable;
 
+/* The one whole number the database holds and cannot take the absolute value of. */
+static const i64 MOST_NEGATIVE = (i64)((u64)1 << 63);
+
 /* The nearest integer to a double. 0 when it is outside a signed 64-bit integer. */
 static int round_double(u64 bits, i64* rounded) {
 	int negative = (bits >> 63) != 0;
@@ -531,6 +534,11 @@ static int convert(const struct parameter* parameter, struct value* value) {
 	}
 	i64 rounded = 0;
 	if (!round_double(bits, &rounded)) {
+		return 0;
+	}
+	/* The stock service sends a number as JavaScript writes it, and it writes the double -2^63 as
+	 * -9223372036854776000, which no parameter holds. The same number sent as a string is held. */
+	if (entry->kind != FIELD_STRING && rounded == MOST_NEGATIVE) {
 		return 0;
 	}
 	if (parameter->kind == KIND_SMALL_INTEGER && (rounded < -32768 || rounded > 32767)) {
@@ -789,6 +797,10 @@ static void write_number_fact(int present, const char* relation, const char* nam
 }
 
 /* ---- a counter: read, add one, write back. Returns the value before, or `first` when there is none. */
+/* Set by an action that is refused after the database has given a new row its index: the index, and nothing
+ * else the action wrote, is kept. */
+static int index_used;
+
 static u64 take_counter(const char* word, u64 scope, int scope_width, u64 first) {
 	char key_bytes[96];
 	char value[24];
@@ -2863,8 +2875,35 @@ static void open_physical(u64 parent_class, const struct parameter* parent_param
 
 static u64 doomed[MAXIMUM_CHILDREN];
 
-/* Deletes a physical object and every physical object under it. An object is deleted as it is reached, so one
- * that is its own ancestor, which a move can make, is reached once. */
+/* Whether a physical object is above itself, which a move can make it. The walk goes up from the object. It
+ * ends at an object with no physical parent, at the object itself, or at a place it has been before: a mark is
+ * left at every power of two steps, so a cycle the object hangs below is seen too. */
+static int physical_above_itself(u64 index) {
+	static struct physical_row row;
+	u64 at = index;
+	u64 mark = index;
+	u64 taken = 0;
+	u64 limit = 1;
+	for (;;) {
+		if (!read_physical(at, &row) || row.parent_class != CLASS_PHYSICAL) {
+			return 0;
+		}
+		at = row.parent_index;
+		if (at == index) {
+			return 1;
+		}
+		if (at == mark) {
+			return 0;
+		}
+		if (++taken == limit) {
+			mark = at;
+			taken = 0;
+			limit *= 2;
+		}
+	}
+}
+
+/* Deletes a physical object and every physical object under it. An object is deleted as it is reached. */
 static void delete_subtree(u64 index) {
 	u64 waiting = 0;
 	doomed[waiting++] = index;
@@ -2890,7 +2929,9 @@ static void delete_subtree(u64 index) {
 
 /* set_RMRoot_RMPObject_Close, set_RMTObject_RMPObject_Close and set_RMPObject_RMPObject_Close. Nothing checks
  * that the closed object is a child of the object the action names, and the stock behaviour is kept: any
- * physical object closes, with everything under it, and the one event is on the object named. */
+ * physical object closes, with everything under it, and the one event is on the object named. An object that is
+ * above itself does not close: the stock query that gathers what is under it never ends there, and the database
+ * stops it and refuses the call. */
 static void close_physical(u64 parent_class, const struct parameter* parent_parameter) {
 	static const struct parameter parameters[2] = { { "twRMPObjectIx_Close", KIND_BIG_INTEGER, 0 },
 		                                            { "bDeleteAll", KIND_TINY_INTEGER, 0 } };
@@ -2908,6 +2949,10 @@ static void close_physical(u64 parent_class, const struct parameter* parent_para
 	}
 	if (values[2].integer == 0 && list_children(CLASS_PHYSICAL, (u64)closed, CLASS_PHYSICAL) != 0) {
 		add_error(6, "twRMPObjectIx_Close", " is not empty");
+		return;
+	}
+	if (!action_failed && physical_above_itself((u64)closed)) {
+		request_unusable = 1;
 		return;
 	}
 	u64 event_count = 0;
@@ -3030,10 +3075,14 @@ static void check_period(const struct value* period, const char* parameter) {
 	}
 }
 
-/* An origin lies from zero to the size of the period. With no period it is not compared. */
+/* An origin lies from zero to the size of the period. With no period it is not compared. The most negative
+ * period has no size: the database refuses the whole call when it is asked for it, which is whenever there is
+ * an origin to compare. */
 static void check_origin(const struct value* origin, const struct value* period, const char* parameter) {
 	if (origin->is_null) {
 		add_error(21, parameter, " is NULL");
+	} else if (!period->is_null && period->integer == MOST_NEGATIVE) {
+		request_unusable = 1;
 	} else if (!period->is_null) {
 		u64 size = period->integer < 0 ? (u64)0 - (u64)period->integer : (u64)period->integer;
 		if (origin->integer < 0 || (u64)origin->integer > size) {
@@ -3536,11 +3585,14 @@ static void open_celestial(u64 parent_class, const struct parameter* parent_para
 	if (error_count == 0 && !action_failed) {
 		check_new_placement(values);
 	}
-	if (error_count != 0 || action_failed) {
+	if (error_count != 0 || action_failed || request_unusable) {
 		return;
 	}
-	/* A colour too large for the text of the event to be made is refused by the database. */
+	/* A colour too large for the text of the event to be made is refused by the database. By then the row has
+	 * been given its index: nothing of the object is kept, and the index is not given out again. */
 	if (color_too_large(values[CELESTIAL_OPEN_PROPERTIES + PROPERTY_COLOR].bits)) {
+		take_counter("next", CLASS_CELESTIAL, 2, index_base());
+		index_used = 1;
 		request_unusable = 1;
 		return;
 	}
@@ -4174,11 +4226,14 @@ static void keep_terrestrial_found(void) {
 
 /* ArcLength: the length along the search's sphere from a point on it to the place where the line from the centre
  * through a second point meets it: twice the radius times the arcsine of half the chord over the radius. 0 when
- * there is none, the database's NULL: the second point is the centre, or the chord comes out longer than the
- * diameter. */
+ * there is none, the database's NULL: the chord comes out longer than the diameter. A second point that is the
+ * centre has nowhere to be put on the sphere: the measure divides by zero, which the database refuses. */
 static int arc_length(const u64* start, const u64* finish, u64* distance) {
 	u64 length = square_root(squares(finish[0], finish[1], finish[2]));
-	if (number_refused || is_zero(length)) {
+	if (!number_refused && is_zero(length)) {
+		number_refused = 1;
+	}
+	if (number_refused) {
 		return 0;
 	}
 	u64 normal = divide(DOUBLE_SEARCH_RADIUS, length);
@@ -4863,8 +4918,10 @@ void _start(const u8* input, u64 input_length, char* output, u64 output_capacity
 		bare_answer = "{\"nResult\":-1}";
 	}
 	finish(&out);
-	/* The second argument tells the host whether what was written may be kept: only a clean success. */
-	int keep = bare_answer == 0 && !request_unusable && !action_failed && !body.overflowed && error_count == 0;
+	/* The second argument tells the host whether what was written may be kept: only a clean success, or a
+	 * refusal that wrote nothing but the index it used. */
+	int keep = (bare_answer == 0 && !request_unusable && !action_failed && !body.overflowed && error_count == 0) ||
+	           (index_used && !action_failed);
 	host_call(CALL_EXIT, (i64)out.length, keep, 0, 0, 0);
 	for (;;) {
 	}
