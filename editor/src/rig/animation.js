@@ -4,6 +4,10 @@ import {facialTransfer} from './transfer.js'
 import {AnimationClip,Quaternion,Vector3,QuaternionKeyframeTrack,VectorKeyframeTrack,NumberKeyframeTrack} from 'three'
 import {animateIdentity} from '../motion/frame.js'
 import {poses} from './morphs.js'
+import {maxVoiceSeconds,voiceFps} from '../motion/voice.js'
+
+// The longest recording at the rate of its bake.
+export const maxFrames=maxVoiceSeconds*voiceFps+1
 
 // Convert the preview's global body matrices back to the local bone channels
 // expected by glTF. Helpers and animated scales are part of the pose.
@@ -28,30 +32,34 @@ export function setBodyPose(assembly,b,m){
     bone.scale.setScalar((m.scales?.[i]||1)/sp)
   }
 }
-function trackTable(rig,n){
+// Most of the rig's channels hold still, so a channel gets memory for its frames
+// when it first moves.
+export function trackTable(rig,n){
   const rows=[]
   for(const [id,bone] of rig.bones.entries()){
     for(const key of ['position','quaternion','scale']){
       const prop=bone[key],d=key==='quaternion'?4:3
-      rows.push({prop,key,d,name:bone.uuid+'.'+key,first:rig.bind[id][key].toArray(),data:new Float32Array(n*d),variable:false})
+      rows.push({prop,key,d,name:bone.uuid+'.'+key,first:rig.bind[id][key].toArray(),last:null,data:null})
     }
   }
   function record(frame){
     for(const row of rows){
-      const {prop,d,data,first}=row,k=frame*d
-      prop.toArray(data,k)
-      if(d===4){
-        const dot=frame?data[k]*data[k-4]+data[k+1]*data[k-3]+data[k+2]*data[k-2]+data[k+3]*data[k-1]:
-          data[0]*first[0]+data[1]*first[1]+data[2]*first[2]+data[3]*first[3]
-        if(dot<0)for(let i=k;i<k+4;i++)data[i]*=-1
+      const {prop,d,first}=row,value=prop.toArray(),last=row.last||first
+      if(d===4&&value[0]*last[0]+value[1]*last[1]+value[2]*last[2]+value[3]*last[3]<0)
+        for(let i=0;i<4;i++)value[i]*=-1
+      row.last=value
+      if(!row.data){
+        if(!value.some((v,i)=>Math.abs(v-first[i])>1e-7))continue
+        row.data=new Float32Array(n*d)
+        for(let i=0;i<frame*d;i++)row.data[i]=first[i%d]
       }
-      if(!row.variable)for(let i=0;i<d;i++)if(Math.abs(data[k+i]-first[i])>1e-7){row.variable=true;break}
+      row.data.set(value,frame*d)
     }
   }
   function complete(name,times){
     const tracks=[]
-    for(const {d,name:key,data,variable} of rows){
-      if(!variable)continue
+    for(const {d,name:key,data} of rows){
+      if(!data)continue
       const Track=d===4?QuaternionKeyframeTrack:VectorKeyframeTrack
       tracks.push(new Track(key,times,data))
     }
@@ -71,7 +79,7 @@ export async function animation(rig,b,m,state,source,progress){
   const {clip,start=0,end=clip.length,fps=clip.fps}=source
   if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>clip.length+1e-6||start>end||fps<1||fps>120)throw Error('Invalid animation range.')
   const frames=Math.max(2,Math.ceil((end-start)*fps-1e-6)+1)
-  if(frames>5500)throw Error('Choose a shorter animation segment.')
+  if(frames>maxFrames)throw Error('Choose a shorter animation segment.')
   const times=Float32Array.from({length:frames},(_,i)=>Math.min(i/fps,Math.max(1/fps,end-start)))
   const table=trackTable(rig,frames)
   const sample=clip.sampler({rig:b})
