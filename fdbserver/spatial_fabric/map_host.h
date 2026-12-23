@@ -48,6 +48,9 @@
 //                                                     -1 when the number is too large for a single
 //  18 single sent  (double bits, out)                 0 with the number a client reads from the stock database's
 //                                                     text of that single
+//  19 sine, 20 cosine, 21 arcsine  (double bits, out) 0 with the nearest double to the result as eight bytes at
+//                                                     out, or -1 where map_trigonometry.h has no answer: a sine
+//                                                     or a cosine past four, an arcsine past one
 //  93 exit   (result length, keep)                   ends the run; the result is in the output buffer, and
 //                                                     the run's writes are kept only when keep is not zero
 //
@@ -65,6 +68,7 @@
 #include "fdbserver/netphys/INetphysTxn.h"
 #include "fdbserver/netphys/RelEngine.h"
 #include "fdbserver/spatial_fabric/canonical_json.h"
+#include "fdbserver/spatial_fabric/map_trigonometry.h"
 #include "fdbserver/spatial_fabric/object_json.h"
 #include "fdbclient/NativeAPI.h"
 #include "flow/flow.h"
@@ -116,6 +120,8 @@ struct MapLimits {
 	bool plant_drop_writes = false;
 	// Another: a single is sent as its own digits, 0.30000001192092896 for the single nearest 0.3.
 	bool plant_single_as_stored = false;
+	// Another: the sine is given where the cosine is asked for, and the cosine for the sine.
+	bool plant_exchanged_sine_cosine = false;
 };
 
 enum class MapFailure { none, bad_guest, fault, out_of_fuel, bad_call, bad_result };
@@ -711,6 +717,29 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 			break;
 		}
 		double result = call == 17 || limits.plant_single_as_stored ? static_cast<double>(single) : single_sent(single);
+		if (!run.copy_out(a1, sizeof(result), double_bytes(result))) {
+			co_return false;
+		}
+		break;
+	}
+	case 19:
+	case 20:
+	case 21: {
+		// Worked in whole numbers and asked of no library, so the answer is the same on every machine.
+		double number = 0;
+		std::memcpy(&number, &a0, sizeof(number));
+		if (!std::isfinite(number)) {
+			co_return false;
+		}
+		uint64_t asked = call != 21 && limits.plant_exchanged_sine_cosine ? 39 - call : call;
+		double result = 0;
+		bool answered = asked == 19   ? map_sine(number, result)
+		                : asked == 20 ? map_cosine(number, result)
+		                              : map_arcsine(number, result);
+		if (!answered) {
+			answer = -1;
+			break;
+		}
 		if (!run.copy_out(a1, sizeof(result), double_bytes(result))) {
 			co_return false;
 		}
