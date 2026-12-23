@@ -25,7 +25,7 @@
 //
 //   root R1
 //   +- celestial C1  type 12 (Planet)  subtype 0
-//      +- celestial C2  type 17 (Surface)  subtype 0
+//      +- celestial C2  type 20 (Surface)  subtype 0
 //         +- terrestrial T1  type 3 (Land)  subtype 0
 //            +- terrestrial T2  type 11 (Parcel)  subtype 0
 //               +- physical P1
@@ -118,7 +118,7 @@ inline Future<Void> make_rule_world(Database database, std::string prefix) {
 	}
 	append_map_object_facts(rows, 70, 1, false, 0, 0, 0, 0);
 	append_map_object_facts(rows, 71, 1, true, 70, 1, 12, 0);
-	append_map_object_facts(rows, 71, 2, true, 71, 1, 17, 0);
+	append_map_object_facts(rows, 71, 2, true, 71, 1, 20, 0);
 	append_map_object_facts(rows, 72, 1, true, 71, 2, 3, 0);
 	append_map_object_facts(rows, 72, 2, true, 72, 1, 11, 0);
 	append_map_object_facts(rows, 73, 1, true, 72, 2, 1, 0);
