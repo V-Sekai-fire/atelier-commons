@@ -22,10 +22,10 @@ import MapNumbers
 /-!
 # The stored map, and its texts
 
-What the stock map database holds for roots, celestial objects and physical objects, and for a terrestrial
-object as far as a celestial action makes and shows one, and the three texts made from it: an object, an
-acknowledgement, an event. Written from `design/stock/physical.md` sections 2 and 3, `design/stock/root.md`
-sections 2, 3 and 5.5, and `design/stock/celestial.md` sections 1 and 2.
+What the stock map database holds for roots, celestial, terrestrial and physical objects, and the three texts
+made from it: an object, an acknowledgement, an event. Written from `design/stock/physical.md` sections 2 and 3,
+`design/stock/root.md` sections 2, 3 and 5.5, `design/stock/celestial.md` sections 1 and 2, and
+`design/stock/terrestrial.md` sections 1 and 2 with `matrix.md` section 1.
 
 Every text is canonical JavaScript: what `JSON.stringify(JSON.parse(text))` gives. The stock database writes
 spaces between tokens and numbers as mantissa and exponent (`1.5e+2`); the model writes `150`. Member order is
@@ -212,8 +212,9 @@ structure Celestial where
   deriving Repr, BEq, Inhabited
 
 /-- A row of `RMTObject` with its `RMTSubsurface` row and its row of `RMTMatrix`: the sixteen cells in the order
-`d00`, `d01` to `d33`. The inverse matrix the stock database keeps beside it is left out: only an action on a
-terrestrial object reads it. -/
+`d00`, `d01` to `d33`, and the sixteen of the inverse matrix the stock database keeps beside it. The matrix takes
+the object's own frame to the frame of the top terrestrial object; `coordinate` says which of four ways it was
+given, and `coordinate_a`, `coordinate_b` and `coordinate_c` hold the three numbers of that way as they were sent. -/
 structure Terrestrial where
   parent_class : Nat
   parent_index : Nat
@@ -241,10 +242,11 @@ structure Terrestrial where
   coordinate_b : Double
   coordinate_c : Double
   matrix : List Double
+  inverse : List Double
   deriving Repr, BEq, Inhabited
 
-/-- A row of `RMRootLog`, `RMCObjectLog` or `RMPObjectLog`, without its time and address. No action reads the
-log. -/
+/-- A row of `RMRootLog`, `RMCObjectLog`, `RMTObjectLog` or `RMPObjectLog`, without its time and address. No action
+reads the log. -/
 structure LogRow where
   operation : Nat
   persona : Int
@@ -264,6 +266,7 @@ structure Map where
   terrestrials : List Terrestrial := []
   next_terrestrial_index : Nat := 1
   celestial_log : List LogRow := []
+  terrestrial_log : List LogRow := []
   deriving Repr, BEq, Inhabited
 
 /-- The parent a root shows. The vendor's schema page gives 0 and 0; the stock seed row holds 52 and 1. -/
