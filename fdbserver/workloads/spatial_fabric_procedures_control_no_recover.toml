@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: no_recover. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_no_recover'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'no_recover'
+    guestElf = 'map_guest.elf'

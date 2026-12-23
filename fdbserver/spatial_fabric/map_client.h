@@ -49,6 +49,7 @@ struct ClientSession {
 	PromiseStream<SocketIoClient::Event> mailbox;
 	Address<std::string> transmit; // Engine.IO packets, to the carrier
 	Address<std::string> refreshed; // the text of each `refresh` the server pushed; may be unset
+	Address<std::string> recovered; // the text of each `recover` the server pushed; may be unset
 	Address<bool> connected; // told each time the connect is answered; may be unset
 	Address<std::string> answered; // each answer as it arrives, before its asker has it; may be unset
 	Promise<Void> first_connected;
@@ -88,6 +89,8 @@ struct ClientSession {
 		case SocketIoClient::ActionKind::pushed:
 			if (action.text == "refresh" && action.has_data && refreshed) {
 				refreshed(action.data);
+			} else if (action.text == "recover" && action.has_data && recovered) {
+				recovered(action.data);
 			}
 			break;
 		case SocketIoClient::ActionKind::connected:

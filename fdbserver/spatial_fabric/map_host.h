@@ -35,8 +35,10 @@
 //   4 range   (begin, begin length, end, end length, limit)   rows found, or -1 when the limit was filled
 //   5 query   (pattern, pattern length)               answers found, or -1 when the search was incomplete
 //   6 next    (out, capacity)                         the next row's full length, or -1 when none is left
-//   8 format  (double bits, out, capacity)            the length of the number's stock text
+//   8 format  (double bits, out, capacity)            the length of the number's text, as JavaScript writes it
 //   9 event   (text, text length)                     0; appends to the map's event log if the run is kept
+//  10 number  (text, text length, out)                0 with the double the text writes as eight bytes at out,
+//                                                     or -1 when the text is no number a double holds
 //  93 exit    (result length, keep)                   ends the run; the result is in the output buffer, and
 //                                                     the run's writes are kept only when keep is not zero
 //
@@ -62,6 +64,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -99,6 +102,9 @@ struct MapLimits {
 	uint64_t value = 90000;
 	int range_rows = 10000;
 	int query_fuel = 100000;
+	// A gate's planted defects: the run's events are not appended; the run's writes are not applied.
+	bool plant_drop_events = false;
+	bool plant_drop_writes = false;
 };
 
 enum class MapFailure { none, bad_guest, fault, out_of_fuel, bad_call, bad_result };
@@ -125,7 +131,7 @@ inline bool map_request_from_json(std::string_view action,
 	request.action = std::string(action);
 	request.persona = persona;
 	rapidjson::Document document;
-	document.Parse<rapidjson::kParseValidateEncodingFlag>(object_json.data(), object_json.size());
+	document.Parse<JAVASCRIPT_PARSE>(object_json.data(), object_json.size());
 	if (document.HasParseError() || !document.IsObject()) {
 		return false;
 	}
@@ -181,8 +187,7 @@ inline void append_u64(std::string& out, uint64_t value) {
 
 // The request as the guest reads it, little-endian:
 //   u32 "MSFQ"; i64 persona; u16 action length, action; u16 field count; then per field
-//   u16 name length, name; u8 kind; a number adds f64 bits, u8 is-integer, i64 integer;
-//   a string adds u32 length, bytes.
+//   u16 name length, name; u8 kind; a number adds f64 bits; a string adds u32 length, bytes.
 inline std::string encode_map_request(const MapRequest& request) {
 	std::string out = "MSFQ";
 	append_u64(out, static_cast<uint64_t>(request.persona));
@@ -197,8 +202,6 @@ inline std::string encode_map_request(const MapRequest& request) {
 			uint64_t bits = 0;
 			std::memcpy(&bits, &field.number, sizeof(bits));
 			append_u64(out, bits);
-			out += static_cast<char>(field.is_integer ? 1 : 0);
-			append_u64(out, static_cast<uint64_t>(field.integer));
 		} else if (field.kind == MAP_FIELD_STRING) {
 			append_u32(out, static_cast<uint32_t>(field.text.size()));
 			out += field.text;
@@ -385,6 +388,17 @@ inline bool decode_query_pattern(std::string_view bytes,
 	return offset == bytes.size();
 }
 
+// The double a JSON number's text writes, as JavaScript reads it. False when the text is not one, or is one too
+// large for a double.
+inline bool parse_js_number(const std::string& text, double& number) {
+	if (text.empty() || text.find_first_not_of("0123456789+-.eE") != std::string::npos) {
+		return false;
+	}
+	char* end = nullptr;
+	number = std::strtod(text.c_str(), &end);
+	return end == text.c_str() + text.size() && std::isfinite(number);
+}
+
 // Serves one call. Returns false when the call is malformed, which ends the run.
 inline Future<bool> serve_map_call(MapTransaction& transaction,
                                    MapRun& run,
@@ -511,7 +525,7 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		if (!std::isfinite(number)) {
 			co_return false;
 		}
-		std::string text = format_double(number);
+		std::string text = format_js_number(number);
 		if (!run.copy_out(a1, a2, text)) {
 			co_return false;
 		}
@@ -528,6 +542,26 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		}
 		run.events.push_back(std::move(key));
 		break;
+	case 10: {
+		// The guest has no floating point, so a number a client sent as a string is read here. The guest has
+		// already held the text to the form of a JSON number; a text that is not one is refused all the same.
+		if (!run.copy_in(a0, a1, limits.key, value)) {
+			co_return false;
+		}
+		double number = 0;
+		if (!parse_js_number(value, number)) {
+			answer = -1;
+			break;
+		}
+		uint64_t bits = 0;
+		std::memcpy(&bits, &number, sizeof(bits));
+		key.clear();
+		append_u64(key, bits);
+		if (!run.copy_out(a2, key.size(), key)) {
+			co_return false;
+		}
+		break;
+	}
 	case 93:
 		exited = true;
 		result_length = a0;
@@ -546,7 +580,7 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 // `Object` in it, is not JSON.
 inline bool canonical_answer(std::string_view answer, std::string& out) {
 	rapidjson::Document document;
-	document.Parse<rapidjson::kParseValidateEncodingFlag>(answer.data(), answer.size());
+	document.Parse<JAVASCRIPT_PARSE>(answer.data(), answer.size());
 	if (document.HasParseError() || !document.IsObject()) {
 		return false;
 	}
@@ -650,6 +684,12 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 	if (!keep_writes) {
 		run.pending.clear();
 		run.events.clear();
+	}
+	if (limits.plant_drop_events) {
+		run.events.clear();
+	}
+	if (limits.plant_drop_writes) {
+		run.pending.clear();
 	}
 	for (const std::pair<const std::string, std::optional<std::string>>& write : run.pending) {
 		if (write.second.has_value()) {

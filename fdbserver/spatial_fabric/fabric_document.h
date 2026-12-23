@@ -298,7 +298,7 @@ inline void read_fabric_service(const std::string& name, const rapidjson::Value&
 inline bool parse_fabric_document(std::string_view json, FabricDocument& document, std::string& error) {
 	document = FabricDocument();
 	rapidjson::Document root;
-	root.Parse(json.data(), json.size());
+	root.Parse<JAVASCRIPT_PARSE>(json.data(), json.size());
 	if (root.HasParseError() || !root.IsObject()) {
 		error = "the fabric is not a JSON object";
 		return false;

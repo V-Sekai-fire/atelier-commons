@@ -239,6 +239,9 @@ public:
 		uint64_t identifier = 0;
 		bool sets_persona = false;
 		int64_t persona = 0;
+		// done: an object's state, sent as `recover` just before the answer.
+		bool has_recover = false;
+		std::string recover;
 	};
 	// send: a Socket.IO packet for the layer below. reopen: send the open packet again. run: run a request and
 	// come back with `done`. sync: ask for the log to be read through `version`. close: end the session.
@@ -289,9 +292,14 @@ public:
 				persona = event.persona;
 			}
 			if (!event.has_identifier) {
+				if (event.has_recover) {
+					push("recover", event.recover, actions);
+				}
 				become_idle(actions);
 				return actions;
 			}
+			held_has_recover = event.has_recover;
+			held_recover = event.recover;
 			held_answer = answer_packet(event.identifier, event.text);
 			held_place = event.place;
 			held_version = event.version;
@@ -316,15 +324,15 @@ public:
 		case EventKind::log_event:
 			if (state == State::releasing && event.place.compare(0, LOG_PLACE_BYTES, held_place) >= 0) {
 				// The answer, then the event, and only then the next request: an event does not wait on one.
-				actions.push_back(send(std::move(held_answer)));
-				push(event.text, actions);
+				send_held(actions);
+				push("refresh", event.text, actions);
 				become_idle(actions);
 			} else {
-				push(event.text, actions);
+				push("refresh", event.text, actions);
 			}
 			return actions;
 		case EventKind::relay:
-			push(event.text, actions);
+			push("refresh", event.text, actions);
 			return actions;
 		}
 		return actions;
@@ -355,19 +363,29 @@ private:
 	}
 
 	// An event of the map, such as `refresh`. Nothing is sent before the client has connected.
-	void push(const std::string& text, std::vector<Action>& actions) {
+	void push(std::string_view name, const std::string& text, std::vector<Action>& actions) {
 		if (state == State::awaiting_connect) {
 			return;
 		}
 		SocketIoPacket packet;
 		packet.type = SocketIoType::event;
-		packet.data = encode_socket_io_event_data("refresh", text);
+		packet.data = encode_socket_io_event_data(name, text);
 		actions.push_back(send(encode_socket_io_packet(packet)));
 	}
 
-	void release(std::vector<Action>& actions) {
+	// The held answer, with the state it stands for sent first, as the stock service sends `recover`.
+	void send_held(std::vector<Action>& actions) {
+		if (held_has_recover) {
+			push("recover", held_recover, actions);
+			held_has_recover = false;
+			held_recover.clear();
+		}
 		actions.push_back(send(std::move(held_answer)));
 		held_answer.clear();
+	}
+
+	void release(std::vector<Action>& actions) {
+		send_held(actions);
 		become_idle(actions);
 	}
 
@@ -447,6 +465,8 @@ private:
 	int64_t through = 0;
 	std::deque<std::string> postponed;
 	std::string held_answer;
+	bool held_has_recover = false;
+	std::string held_recover;
 	std::string held_place;
 	int64_t held_version = 0;
 };
