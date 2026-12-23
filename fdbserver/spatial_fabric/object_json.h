@@ -26,18 +26,52 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include <grisu2.h>
 
 namespace spatial_fabric {
 
+// The fewest decimal digits that read back as `value`, and the power of ten they are an integer times: the
+// number is `digits` (as an integer of `length` digits) times ten to `decimal_exponent`. `value` is positive.
+//
+// The digits are first the ones the Godot engine prints (grisu2, contrib/grisu2). Those always read back as the
+// number, but for about one number in 270 they are not the fewest: 751427.20723 comes out as
+// 751427.2072300001. So a shorter text is tried, one digit fewer at a time, for as long as it still reads back.
+// Rounding to fewer digits can only move the text further from the number, so the first that fails ends it.
+template <class Number>
+void shortest_digits(Number value, char* digits, int& length, int& decimal_exponent) {
+	grisu2::grisu2_wrap(digits, length, decimal_exponent, value);
+	while (length > 1) {
+		// `value` to one digit fewer, correctly rounded, as d.ddde[+-]xx.
+		char shorter[48];
+		std::snprintf(shorter, sizeof(shorter), "%.*e", length - 2, static_cast<double>(value));
+		Number read = sizeof(Number) == sizeof(float) ? static_cast<Number>(std::strtof(shorter, nullptr))
+		                                              : static_cast<Number>(std::strtod(shorter, nullptr));
+		if (read != value) {
+			break;
+		}
+		int count = 0;
+		const char* cursor = shorter;
+		for (; *cursor != 'e'; cursor++) {
+			if (*cursor != '.') {
+				digits[count++] = *cursor;
+			}
+		}
+		length = count;
+		decimal_exponent = std::atoi(cursor + 1) - (count - 1);
+	}
+	// A text such as 1.50e+02 has zeros at its end that are no digits of the number.
+	while (length > 1 && digits[length - 1] == '0') {
+		length--;
+		decimal_exponent++;
+	}
+}
+
 // A number as the map writes it: a digit, the rest of the digits after a point, and a power of ten unless it is
 // zero. So 150 is `1.5e+2` and 0.5 is `5e-1`; only zero and magnitudes from 1 up to 10 have no exponent. Zero of
 // either sign is `0`.
-//
-// The digits are the ones the Godot engine prints (grisu2, contrib/grisu2): few enough to be short, and always
-// enough that the text reads back as the same number. They are not always the fewest that would do.
 //
 // `value` must be finite: the map never stores anything else.
 template <class Number>
@@ -48,7 +82,7 @@ std::string format_number(Number value) {
 	char digits[40];
 	int length = 0;
 	int decimal_exponent = 0;
-	grisu2::grisu2_wrap(digits, length, decimal_exponent, value < 0 ? -value : value);
+	shortest_digits<Number>(value < 0 ? -value : value, digits, length, decimal_exponent);
 	std::string text = value < 0 ? "-" : "";
 	text += digits[0];
 	if (length > 1) {
