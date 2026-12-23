@@ -24,10 +24,12 @@ open SpatialFabric.Map
 /-!
 `spatial_fabric_procedures <directory>` checks the model of the stock procedures against answers worked by
 hand from `design/stock/`, then prints `procedures_gold.txt`: the same script of steps with the model's
-answers, for the C++ implementation to replay.
+answers, for the C++ implementation to replay. A second argument `controls` also lists, for each action of the
+celestial slice, the planted controls caught at its own steps and how many steps it has.
 
 It exits non-zero, printing nothing usable, when a hand-worked answer does not hold, a planted control is not
-caught, or a stock action is missing from the model's list: a model that is wrong must not print.
+caught, an action of the celestial slice has no planted control caught at a step of its own, or a stock action
+is missing from the model's list: a model that is wrong must not print.
 
 The expected texts below are written out, or put together from written fragments by plain concatenation. They
 share no code with the model.
@@ -176,7 +178,7 @@ def step (persona : Int) (action : String) (data : List (String × Json)) (ackno
     (pushed : List String := []) : Step :=
   { persona, action, data, acknowledgement, pushed }
 
-def script : List Step :=
+def physical_script : List Step :=
   [ -- root.md 3.14, 6.1: a read needs no login; four result sets.
     step 0 "RMRoot:update" (root [])
       r#"{"nResult":0,"aResultSet":[[{"Object":"{\"ObjectHead\":{\"Parent\":{\"wClass\":0,\"twObjectIx\":0},\"Self\":{\"wClass\":70,\"twObjectIx\":1},\"twEventIz\":0,\"wFlags\":32},\"wsName\":\"Root\"}"}],[],[],[]]}"#,
@@ -361,9 +363,749 @@ def script : List Step :=
       [changeEvent "BOUND" 73 8 5 r#""dd3Bound":[4188.890450536353,50795864152661500,914438.33223]"#],
     step 0 "RMPObject:update" (physical 8 []) (sets [[objectRow (physicalObject 70 1 8 6 32 numbersEdited 0)], []]) ]
 
-/-- The log's operation numbers after the script, worked by hand: `root.md` 2.3, `physical.md` 1.1. -/
-def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16, 16]
-def physicalOperations : List Nat := [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 17, 8, 8, 8, 5, 8, 8]
+/-! ## Expected texts of celestial and terrestrial objects, by hand -/
+
+def object_head (parent_class parent_index self_class index counter flags : Nat) : String :=
+  r#""ObjectHead":{"Parent":{"wClass":"# ++ toString parent_class ++ r#","twObjectIx":"# ++ toString parent_index ++
+  r#"},"Self":{"wClass":"# ++ toString self_class ++ r#","twObjectIx":"# ++ toString index ++ r#"},"twEventIz":"# ++
+  toString counter ++ r#","wFlags":"# ++ toString flags ++ "}"
+
+def celestial_object (parent_class parent_index index counter flags : Nat) (fields : String) (children : Nat) : String :=
+  "{" ++ object_head parent_class parent_index 71 index counter flags ++ "," ++ fields ++ r#","nChildren":"# ++
+  toString children ++ "}"
+
+def terrestrial_object (parent_index index counter flags : Nat) (fields : String) (children : Nat) : String :=
+  "{" ++ object_head 71 parent_index 72 index counter flags ++ "," ++ fields ++ r#","nChildren":"# ++
+  toString children ++ "}"
+
+def opened_as (column : String) (index : Nat) : String :=
+  r#"{"nResult":0,"aResultSet":[[{""# ++ column ++ "\":" ++ toString index ++ "}]]}"
+
+def plain_resource : String := r#""Resource":{"qwResource":0,"sName":"","sReference":"""# ++ "}"
+
+/-- No rotation and a scale of one. -/
+def unturned : String := r#""dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+
+def no_properties : String := r#""fMass":0,"fGravity":0,"rgbColor":"000000""#
+
+/-- A celestial object's fields in the order the stock text has them: the type, the name, the placement, the
+rotation and scale, the bound, the resource, the properties. -/
+def celestial_fields (type subtype : Nat) (name placement turn bound resource properties : String) : String :=
+  r#""bType":"# ++ toString type ++ r#","bSubtype":"# ++ toString subtype ++ r#","bFiction":0,"wsName":""# ++ name ++
+  "\"," ++ placement ++ "," ++ turn ++ r#","dd3Bound":["# ++ bound ++ "]," ++ resource ++ "," ++ properties
+
+def at_origin : String := r#""dp3Position":[0,0,0]"#
+def still : String := r#""dv3Precession":[0,0,0]"#
+
+def system_bound : String := "7500000000000,7500000000000,7500000000000"
+
+/-- Object 1 as opened and with each placement it is later given. -/
+def system_fields (placement : String) : String :=
+  celestial_fields 9 0 "Sol System" placement unturned system_bound plain_resource no_properties
+
+def sun_fields : String :=
+  celestial_fields 10 0 "Sun" (still ++ r#","fBrightness":1"#) unturned "696000000,696000000,696000000" plain_resource
+    r#""fMass":1.989e+30,"fGravity":274,"fTemperature":5772"#
+
+def earth_system_orbit : String :=
+  r#""Orbit":{"dttxPeriod":31557600,"dttxOrigin":0,"dA":149598023000,"dB":149577000000,"d3Precession":[0,0,0],"dv3Axis":[0,0,1]}"#
+
+def earth_system_fields (properties : String) : String :=
+  celestial_fields 11 0 "Earth System" earth_system_orbit unturned "1000000000,1000000000,1000000000" plain_resource
+    properties
+
+/-- `celestial.md` 2.5: the vendor's example planet, canonical. -/
+def earth_fields : String :=
+  celestial_fields 12 0 "Earth" (still ++ r#","fBrightness":0,"fReflectivity":0.3"#) unturned "6371000,6371000,6371000"
+    plain_resource r#""fMass":5.972e+24,"fGravity":9.81,"rgbColor":"2A5CAA""#
+
+/-- Object 4 after its name, resource, bound, properties, rotation, scale and precession were each set. -/
+def terra_fields : String :=
+  r#""bType":12,"bSubtype":0,"bFiction":0,"wsName":"Terra","dv3Precession":[0,0,0.00001],"fBrightness":0.5,"fReflectivity":0.25,"dq4Rotation":[1,2,3,4],"dd3Scale":[2,-0.5,0],"dd3Bound":[6378137,6378137,6356752.3],"Resource":{"qwResource":7,"sName":"https://abc-cdn.rp1.com/sector/0/123/456/0123456789.json","sReference":"/objects/earth.glb"},"fMass":5.9722e+24,"fGravity":9.80665,"rgbColor":"FF0000""#
+
+def ground_fields : String :=
+  celestial_fields 20 0 "Ground" r#""dp3Position":[0,0,6371000]"# unturned "6371000,6371000,6371000" plain_resource
+    no_properties
+
+def moon_fields : String :=
+  celestial_fields 14 0 "Moon" (still ++ r#","fBrightness":0,"fReflectivity":0.12"#) unturned "1737400,1737400,1737400"
+    plain_resource r#""fMass":7.342e+22,"fGravity":1.62,"rgbColor":"AAAAAA""#
+
+def rings_fields : String :=
+  celestial_fields 16 1 "Rings" r#""Ring":{"dInner":70000000,"dOuter":140000000},"fReflectivity":0.5"# unturned
+    "140000000,140000000,1000" plain_resource r#""fMass":0,"fGravity":0,"rgbColor":"CCCCCC""#
+
+/-- An attachment point that spins: `sAttachment` stands where `Resource` would. -/
+def station_fields : String :=
+  celestial_fields 19 255 "Station" r#""Spin":{"dttxPeriod":86400,"dttxOrigin":0},"dp3Position":[1,2,3],"fBrightness":1"#
+    unturned "100,100,100" r#""sAttachment":"/fabric/station.msf.json""# r#""fMass":0,"fGravity":0,"rgbColor":"FFFFFF""#
+
+def small_moon_fields (name : String) : String :=
+  celestial_fields 14 0 name still unturned "1000,1000,1000" plain_resource no_properties
+
+def sirius_system_fields : String :=
+  celestial_fields 9 0 "Sirius System" at_origin unturned "1000000000000,1000000000000,1000000000000" plain_resource
+    no_properties
+
+def sirius_fields : String :=
+  celestial_fields 10 0 "Sirius" (still ++ r#","fBrightness":25.4"#) unturned "1190000000,1190000000,1190000000"
+    plain_resource r#""fMass":4.018e+30,"fGravity":100,"fTemperature":9940"#
+
+def vega_fields : String :=
+  celestial_fields 10 0 r#"say \"hi\" O'Brien"# still unturned "1,1,1" plain_resource
+    r#""fMass":0,"fGravity":0,"fTemperature":0"#
+
+def terrestrial_fields (type : Nat) (name transform bound flags : String) : String :=
+  r#""bType":"# ++ toString type ++ r#","bSubtype":0,"bFiction":0,"wsName":""# ++ name ++ "\"," ++ transform ++
+  r#","dd3Bound":["# ++ bound ++ "]," ++ plain_resource ++ "," ++ flags
+
+def no_flags : String := r#""bLockToGround":0,"bYouth":0,"bAdult":0,"bAvatar":0"#
+
+def land_fields : String :=
+  terrestrial_fields 3 "Land" r#""dp3Position":[10,20,30],"dq4Rotation":[0,0,0,1],"dd3Scale":[2,3,4]"# "100,100,10"
+    r#""bLockToGround":1,"bYouth":0,"bAdult":1,"bAvatar":0"#
+
+/-- `transform` is the one sent, or the one kept. -/
+def parcel_fields (transform : String) : String := terrestrial_fields 11 "Parcel" transform "50,50,20" no_flags
+def parcel_sent : String :=
+  r#""dp3Position":[-5,0.5,1000],"dq4Rotation":[0,0,0.7071067811865476,0.7071067811865476],"dd3Scale":[-1,1,1]"#
+def parcel_kept : String :=
+  r#""dp3Position":[-5,0.5,1000],"dq4Rotation":[0,0,0,1],"dd3Scale":[1.0000000000000002,1.0000000000000002,1]"#
+
+def offset_fields (transform : String) : String := terrestrial_fields 3 "Offset" transform "1,1,1" no_flags
+def offset_sent : String := r#""dp3Position":[1,1,1],"dq4Rotation":[0,0,1,0],"dd3Scale":[5,5,5]"#
+def offset_kept : String := r#""dp3Position":[7,8,9],"dq4Rotation":[0,0,0,1],"dd3Scale":[1,1,1]"#
+
+def tilted_fields (transform : String) : String := terrestrial_fields 3 "Tilted" transform "1,1,1" no_flags
+def tilted_sent : String := r#""dp3Position":[1,2,3],"dq4Rotation":[0.5,0.5,0.5,0.5],"dd3Scale":[1,2,3]"#
+def tilted_kept : String :=
+  r#""dp3Position":[1,2,3],"dq4Rotation":[0.7745966692414834,0.5163977794943222,0.2581988897471611,0.2581988897471611],"dd3Scale":[1,2,3]"#
+
+def celestial_open_event (self_class self_index child counter : Nat) (fields : String) : String :=
+  event "RMCOBJECT_OPEN" self_class self_index 71 child 1 counter "" fields
+
+def celestial_close_event (self_class self_index child counter : Nat) : String :=
+  event "RMCOBJECT_CLOSE" self_class self_index 71 child 2 counter "" ""
+
+def terrestrial_open_event (self_index child counter : Nat) (fields : String) : String :=
+  event "RMTOBJECT_OPEN" 71 self_index 72 child 1 counter "" fields
+
+def terrestrial_close_event (self_index child counter : Nat) : String :=
+  event "RMTOBJECT_CLOSE" 71 self_index 72 child 2 counter "" ""
+
+/-- A row of a search: the ten columns every row has, then its own. -/
+def search_row (parent_class parent_index index counter : Nat) (name : String) (type subtype : Nat) (rest : String) :
+    String :=
+  r#"{"ObjectHead_wClass_Parent":"# ++ toString parent_class ++ r#","ObjectHead_twParentIx":"# ++
+  toString parent_index ++ r#","ObjectHead_wClass_Object":71,"ObjectHead_twObjectIx":"# ++ toString index ++
+  r#","ObjectHead_wFlags":32,"ObjectHead_twEventIz":"# ++ toString counter ++ r#","Name_wsRMCObjectId":""# ++ name ++
+  r#"","Type_bType":"# ++ toString type ++ r#","Type_bSubtype":"# ++ toString subtype ++ r#","Type_bFiction":0,"# ++
+  rest ++ "}"
+
+def found (factor : String) : String := r#""dFactor":"# ++ factor ++ r#","dDistance":-1"#
+def above (number : Nat) : String := r#""nAncestor":"# ++ toString number
+
+/-- Objects 1 and 3 as the ancestors of what a search finds, with the counters they have when it runs. -/
+def system_above (number : Nat) : String := search_row 70 1 1 2 "Sol System" 9 0 (above number)
+def earth_system_above (number : Nat) : String := search_row 71 1 3 6 "Earth System" 11 0 (above number)
+
+/-! ## Requests for celestial and terrestrial objects -/
+
+def integers (values : List Int) : List Json := values.map integer
+
+def new_celestial (name : Json) (type subtype : Int) (reference : String)
+    (position orbit_spin bound properties : List Json) : List (String × Json) :=
+  [("Name_wsRMCObjectId", name), ("Type_bType", integer type), ("Type_bSubtype", integer subtype),
+   ("Type_bFiction", integer 0), ("Owner_twRPersonaIx", integer 1), ("Resource_qwResource", integer 0),
+   ("Resource_sName", text ""), ("Resource_sReference", text reference)] ++
+  transformNames.zip (position ++ integers [0, 0, 0, 1, 1, 1, 1]) ++
+  ["Orbit_Spin_dttxPeriod", "Orbit_Spin_dttxOrigin", "Orbit_Spin_dA", "Orbit_Spin_dB"].zip orbit_spin ++
+  boundNames.zip bound ++ celestial_properties_names.zip properties
+
+def nowhere : List Json := integers [0, 0, 0]
+def no_orbit : List Json := integers [0, 0, 0, 0]
+def dark : List Json := integers [0, 0, 0, -1, -1]
+
+def system_request : List (String × Json) :=
+  new_celestial (text "Sol System") 9 0 "" nowhere no_orbit (integers [7500000000000, 7500000000000, 7500000000000]) dark
+
+def sun_request : List (String × Json) :=
+  new_celestial (text "Sun") 10 0 "" nowhere no_orbit (integers [696000000, 696000000, 696000000])
+    [number "1.989e30", integer 274, integer 5772, integer 1, integer (-1)]
+
+def earth_system_request : List (String × Json) :=
+  new_celestial (text "Earth System") 11 0 "" nowhere (integers [31557600, 0, 149598023000, 149577000000])
+    (integers [1000000000, 1000000000, 1000000000]) (integers [0, 0, 0, 0, 0])
+
+def earth_request : List (String × Json) :=
+  new_celestial (text "Earth") 12 0 "" nowhere no_orbit (integers [6371000, 6371000, 6371000])
+    [number "5.972e24", number "9.81", integer 2776234, integer 0, number "0.3"]
+
+def ground_request : List (String × Json) :=
+  new_celestial (text "Ground") 20 0 "" (integers [0, 0, 6371000]) no_orbit (integers [6371000, 6371000, 6371000]) dark
+
+def moon_request : List (String × Json) :=
+  new_celestial (text "Moon") 14 0 "" nowhere no_orbit (integers [1737400, 1737400, 1737400])
+    [number "7.342e22", number "1.62", integer 11184810, integer 0, number "0.12"]
+
+def rings_request : List (String × Json) :=
+  new_celestial (text "Rings") 16 1 "" nowhere (integers [0, 0, 140000000, 70000000])
+    (integers [140000000, 140000000, 1000]) [integer 0, integer 0, integer 13421772, integer (-1), number "0.5"]
+
+def station_request : List (String × Json) :=
+  new_celestial (text "Station") 19 255 "/fabric/station.msf.json" (integers [1, 2, 3]) (integers [86400, 0, 0, 0])
+    (integers [100, 100, 100]) (integers [0, 0, 16777215, 1, -1])
+
+def small_moon_request (name : String) : List (String × Json) :=
+  new_celestial (text name) 14 0 "" nowhere no_orbit (integers [1000, 1000, 1000]) dark
+
+def sirius_system_request : List (String × Json) :=
+  new_celestial (text "Sirius System") 9 0 "" nowhere no_orbit
+    (integers [1000000000000, 1000000000000, 1000000000000]) dark
+
+def sirius_request : List (String × Json) :=
+  new_celestial (text "Sirius") 10 0 "" nowhere no_orbit (integers [1190000000, 1190000000, 1190000000])
+    [number "4.018e30", integer 100, integer 9940, number "25.4", integer (-1)]
+
+def vega_request : List (String × Json) :=
+  new_celestial (text "say \"hi\" O'Brien") 10 0 "" nowhere no_orbit (integers [1, 1, 1]) dark
+
+def celestial (index : Int) (fields : List (String × Json)) : List (String × Json) :=
+  ("twRMCObjectIx", integer index) :: fields
+def close_celestial (closed delete_all : Int) : List (String × Json) :=
+  [("twRMCObjectIx_Close", integer closed), ("bDeleteAll", integer delete_all)]
+def close_terrestrial (closed delete_all : Int) : List (String × Json) :=
+  [("twRMTObjectIx_Close", integer closed), ("bDeleteAll", integer delete_all)]
+def celestial_named (name : Json) : List (String × Json) := [("Name_wsRMCObjectId", name)]
+def owned (owner : Json) : List (String × Json) := [("Owner_twRPersonaIx", owner)]
+def with_properties (values : List Json) : List (String × Json) := celestial_properties_names.zip values
+def positioned (values : List Json) : List (String × Json) := position_names.zip values
+def turned (values : List Json) : List (String × Json) := rotation_names.zip values
+def scaled (values : List Json) : List (String × Json) := scale_names.zip values
+def precessing (values : List Json) : List (String × Json) := precession_names.zip values
+def spinning (period origin : Json) (position : List Json) : List (String × Json) :=
+  [("Spin_dttxPeriod", period), ("Spin_dttxOrigin", origin)] ++ positioned position
+def orbiting (period origin first second : Json) (precession axis : List Json) : List (String × Json) :=
+  [("Orbit_dttxPeriod", period), ("Orbit_dttxOrigin", origin), ("Orbit_dA", first), ("Orbit_dB", second)] ++
+  orbit_precession_names.zip precession ++ orbit_axis_names.zip axis
+def ringed (inner outer : Json) : List (String × Json) := [("Ring_dInner", inner), ("Ring_dOuter", outer)]
+def retyped (type subtype fiction : Int) : List (String × Json) :=
+  [("Type_bType", integer type), ("Type_bSubtype", integer subtype), ("Type_bFiction", integer fiction)]
+def searching (index : Json) (words : Json) : List (String × Json) :=
+  [("twRMCObjectIx", index), ("dX", integer 0), ("dY", integer 0), ("dZ", integer 0), ("sText", words)]
+
+def new_terrestrial (name : Json) (type : Int) (transform bound : List Json) (flags : List Int) (coordinate : Json)
+    (coordinates : List Json) : List (String × Json) :=
+  [("Name_wsRMTObjectId", name), ("Type_bType", integer type), ("Type_bSubtype", integer 0),
+   ("Type_bFiction", integer 0), ("Owner_twRPersonaIx", integer 1), ("Resource_qwResource", integer 0),
+   ("Resource_sName", text ""), ("Resource_sReference", text "")] ++
+  transformNames.zip transform ++ boundNames.zip bound ++ terrestrial_properties_names.zip (integers flags) ++
+  [("bCoord", coordinate)] ++ ["dA", "dB", "dC"].zip coordinates
+
+def land_request : List (String × Json) :=
+  new_terrestrial (text "Land") 3 (integers [10, 20, 30, 0, 0, 0, 1, 2, 3, 4]) (integers [100, 100, 10]) [1, 0, 1, 0]
+    (integer 0) [.null, .null, .null]
+
+def parcel_request : List (String × Json) :=
+  new_terrestrial (text "Parcel") 11
+    [integer (-5), number "0.5", integer 1000, integer 0, integer 0, number "0.7071067811865476",
+     number "0.7071067811865476", integer (-1), integer 1, integer 1]
+    (integers [50, 50, 20]) [0, 0, 0, 0] (integer 0) nowhere
+
+def offset_request : List (String × Json) :=
+  new_terrestrial (text "Offset") 3 (integers [1, 1, 1, 0, 0, 1, 0, 5, 5, 5]) (integers [1, 1, 1]) [0, 0, 0, 0]
+    (integer 1) (integers [7, 8, 9])
+
+def tilted_request : List (String × Json) :=
+  new_terrestrial (text "Tilted") 3
+    [integer 1, integer 2, integer 3, number "0.5", number "0.5", number "0.5", number "0.5", integer 1, integer 2,
+     integer 3]
+    (integers [1, 1, 1]) [0, 0, 0, 0] (integer 0) nowhere
+
+/-- A terrestrial request with other coordinates. -/
+def at_coordinates (kind : Json) (coordinates : List Json) : List (String × Json) :=
+  replaced land_request ([("bCoord", kind)] ++ ["dA", "dB", "dC"].zip coordinates)
+
+/-! ## The celestial script
+
+The steps go on from the map the first script leaves: root 1 named `World` with its counter at 9, and physical
+object 8 under it. Each expectation was worked by hand from `design/stock/celestial.md`, `root.md` and
+`search.md`. The numbers a double or a single arithmetic gives (an orbit's third axis, a single's text, a
+transform read back from a matrix) were worked apart from the model, in the machine's own IEEE arithmetic.
+
+Celestial objects, by the index each is given: 1 `Sol System` under the root; 2 `Sun`, a star, and 3
+`Earth System`, in orbit, under 1; 4 `Earth`, a planet, 6 `Moon`, 7 `Rings`, a ring, 8 `Station`, an attachment
+point that spins, 9 `europa` and 10 `Io` under 3; 5 `Ground`, a surface, under 4; 11 `Sirius System` under the
+root and 12 `Sirius` under it; 13 a star under the root. Terrestrial objects under 5: 1 `Land`, 2 `Parcel`,
+3 `Offset`, 4 `Tilted`. -/
+
+def rights : String := refusal "4" "Invalid rights"
+def ring_only : String := refusal "21" "A ring's placement is set by set_RMCObject_Ring"
+def precession_only : String := refusal "21" "A body's placement is set by set_RMCObject_Precession"
+
+def celestial_script : List Step :=
+  [ -- root.md 4.6, 6.4: a write needs an administrator.
+    step 0 "RMRoot:rmcobject_open" (root system_request) (refusal "1" "twRPersonaIx is invalid"),
+    step 2 "RMRoot:rmcobject_open" (root system_request) rights,
+    -- root.md 6.4: the root's counter was 9. A negative brightness or reflectivity is not sent.
+    step 1 "RMRoot:rmcobject_open" (root system_request) (opened_as "twRMCObjectIx" 1)
+      [celestial_open_event 70 1 1 9 (system_fields at_origin)],
+    -- celestial.md 4.16: each open advances its parent's counter. A star sends its temperature.
+    step 1 "RMCObject:rmcobject_open" (celestial 1 sun_request) (opened_as "twRMCObjectIx" 2)
+      [celestial_open_event 71 1 2 0 sun_fields],
+    -- celestial.md 2.3: an orbit; its axis of 0 and 0 gives a third number of 1.
+    step 1 "RMCObject:rmcobject_open" (celestial 1 earth_system_request) (opened_as "twRMCObjectIx" 3)
+      [celestial_open_event 71 1 3 1 (earth_system_fields no_properties)],
+    step 1 "RMCObject:rmcobject_open" (celestial 3 earth_request) (opened_as "twRMCObjectIx" 4)
+      [celestial_open_event 71 3 4 0 earth_fields],
+    -- celestial.md 2.5: the example planet, canonical.
+    step 0 "RMCObject:update" (celestial 4 [])
+      r#"{"nResult":0,"aResultSet":[[{"Object":"{\"ObjectHead\":{\"Parent\":{\"wClass\":71,\"twObjectIx\":3},\"Self\":{\"wClass\":71,\"twObjectIx\":4},\"twEventIz\":0,\"wFlags\":32},\"bType\":12,\"bSubtype\":0,\"bFiction\":0,\"wsName\":\"Earth\",\"dv3Precession\":[0,0,0],\"fBrightness\":0,\"fReflectivity\":0.3,\"dq4Rotation\":[0,0,0,1],\"dd3Scale\":[1,1,1],\"dd3Bound\":[6371000,6371000,6371000],\"Resource\":{\"qwResource\":0,\"sName\":\"\",\"sReference\":\"\"},\"fMass\":5.972e+24,\"fGravity\":9.81,\"rgbColor\":\"2A5CAA\",\"nChildren\":0}"}],[]]}"#,
+    step 1 "RMCObject:rmcobject_open" (celestial 4 ground_request) (opened_as "twRMCObjectIx" 5)
+      [celestial_open_event 71 4 5 0 ground_fields],
+    step 1 "RMCObject:rmcobject_open" (celestial 3 moon_request) (opened_as "twRMCObjectIx" 6)
+      [celestial_open_event 71 3 6 1 moon_fields],
+    -- celestial.md 2.3: a ring sends its inner radius first, though it is stored second.
+    step 1 "RMCObject:rmcobject_open" (celestial 3 rings_request) (opened_as "twRMCObjectIx" 7)
+      [celestial_open_event 71 3 7 2 rings_fields],
+    step 1 "RMCObject:rmcobject_open" (celestial 3 station_request) (opened_as "twRMCObjectIx" 8)
+      [celestial_open_event 71 3 8 3 station_fields],
+    step 1 "RMCObject:rmcobject_open" (celestial 3 (small_moon_request "europa")) (opened_as "twRMCObjectIx" 9)
+      [celestial_open_event 71 3 9 4 (small_moon_fields "europa")],
+    step 1 "RMCObject:rmcobject_open" (celestial 3 (small_moon_request "Io")) (opened_as "twRMCObjectIx" 10)
+      [celestial_open_event 71 3 10 5 (small_moon_fields "Io")],
+    step 1 "RMRoot:rmcobject_open" (root sirius_system_request) (opened_as "twRMCObjectIx" 11)
+      [celestial_open_event 70 1 11 10 sirius_system_fields],
+    step 1 "RMCObject:rmcobject_open" (celestial 11 sirius_request) (opened_as "twRMCObjectIx" 12)
+      [celestial_open_event 71 11 12 0 sirius_fields],
+    -- root.md 6.1: the root's second result set is its celestial children.
+    step 0 "RMRoot:update" (root [])
+      (sets [[objectRow (rootObject 11 "World")],
+             [objectRow (celestial_object 70 1 1 2 16 (system_fields at_origin) 2),
+              objectRow (celestial_object 70 1 11 1 16 sirius_system_fields 1)],
+             [], [objectRow (physicalObject 70 1 8 6 16 numbersEdited 0)]]),
+    -- celestial.md 4.2: the object, then its celestial children in rising index order.
+    step 0 "RMCObject:update" (celestial 3 [])
+      (sets [[objectRow (celestial_object 71 1 3 6 32 (earth_system_fields no_properties) 6)],
+             [objectRow (celestial_object 71 3 4 1 16 earth_fields 1),
+              objectRow (celestial_object 71 3 6 0 16 moon_fields 0),
+              objectRow (celestial_object 71 3 7 0 16 rings_fields 0),
+              objectRow (celestial_object 71 3 8 0 16 station_fields 0),
+              objectRow (celestial_object 71 3 9 0 16 (small_moon_fields "europa") 0),
+              objectRow (celestial_object 71 3 10 0 16 (small_moon_fields "Io") 0)]]),
+    step 0 "subscribe" (subscription (integer 71) 12) ok
+      [sets [[objectRow (celestial_object 71 11 12 0 32 sirius_fields 0)], []]],
+    step 0 "subscribe" (subscription (integer 71) 99) (refusal "3" "CObject does not exist"),
+    step 0 "RMCObject:update" (celestial 0 []) (refusal "2" "CObject is invalid"),
+    step 0 "RMCObject:update" (celestial 99 []) (refusal "3" "CObject does not exist"),
+    step 0 "RMCObject:update" [] noCall,
+    -- celestial.md 0: no settings file names the folder.
+    step 0 "RMCObject:info" [("sType", text "info"), ("twRMCObjectIx", integer 1)] r#"{"nResult":-2}"#,
+    -- search.md 7: under object 1, a name that starts with the text in either case, a type above the object's
+    -- and at most 18. `Sirius` and `Sirius System` are not under object 1, `Sol System` is the object itself and
+    -- `Station` is a transport. Then the celestial objects above what was found.
+    step 0 "RMCObject:search" (searching (integer 1) (text "s"))
+      (sets [[search_row 71 1 2 0 "Sun" 10 0 (found "64")], [system_above 1]]),
+    -- By rising type, then by name with no regard to case: `europa`, `Io`, `Moon`.
+    step 0 "RMCObject:search" (searching (integer 1) (text "%"))
+      (sets [[search_row 71 1 2 0 "Sun" 10 0 (found "64"), search_row 71 1 3 6 "Earth System" 11 0 (found "256"),
+              search_row 71 3 4 1 "Earth" 12 0 (found "1024"), search_row 71 3 9 0 "europa" 14 0 (found "16384"),
+              search_row 71 3 10 0 "Io" 14 0 (found "16384"), search_row 71 3 6 0 "Moon" 14 0 (found "16384"),
+              search_row 71 3 7 0 "Rings" 16 1 (found "262144")],
+             [system_above 1, system_above 1, earth_system_above 1, system_above 2, earth_system_above 1,
+              system_above 2, earth_system_above 1, system_above 2, earth_system_above 1, system_above 2,
+              earth_system_above 1, system_above 2]]),
+    -- The spaces at the two ends go, and `_` is any one character.
+    step 0 "RMCObject:search" (searching (integer 3) (text "  _o "))
+      (sets [[search_row 71 3 10 0 "Io" 14 0 (found "16384"), search_row 71 3 6 0 "Moon" 14 0 (found "16384")],
+             [earth_system_above 1, system_above 2, earth_system_above 1, system_above 2]]),
+    -- A backslash takes the `%` after it as itself, and no name starts with one.
+    step 0 "RMCObject:search" (searching (integer 1) (text "\\%")) (sets [[], []]),
+    step 0 "RMCObject:search" (searching (integer 6) (text "%")) (sets [[], []]),
+    step 0 "RMCObject:search" (searching (integer 1) (text "   ")) (sets [[], []]),
+    step 0 "RMCObject:search" (searching (integer 1) .null) (sets [[], []]),
+    step 0 "RMCObject:search" (searching (integer 99) (text "s")) (refusal "1" "twRMCObjectIx is invalid"),
+    step 0 "RMCObject:search" (searching .null (text "s")) (refusal "1" "twRMCObjectIx is invalid"),
+    step 0 "RMCObject:search" [("twRMCObjectIx", integer 1), ("sText", text "s")] noCall,
+    -- celestial.md 3.2: the eight validators all run, in the order name, type, owner, resource, transform,
+    -- orbit and spin, bound, properties.
+    step 1 "RMRoot:rmcobject_open"
+      (root (replaced system_request
+        [("Name_wsRMCObjectId", .null), ("Type_bType", .null), ("Type_bSubtype", .null), ("Type_bFiction", integer 2),
+         ("Owner_twRPersonaIx", .null), ("Resource_sName", .null), ("Transform_Scale_dY", .null),
+         ("Orbit_Spin_dttxPeriod", .null), ("Orbit_Spin_dttxOrigin", .null), ("Orbit_Spin_dA", integer (-1)),
+         ("Orbit_Spin_dB", .null), ("Bound_dZ", integer (-1)), ("Properties_fMass", integer (-1)),
+         ("Properties_fGravity", .null), ("Properties_fColor", integer (-1)), ("Properties_fBrightness", .null),
+         ("Properties_fReflectivity", .null)]))
+      (failures [("21", "Name_wsRMCObjectId is NULL"), ("21", "Type_bType is NULL"), ("21", "Type_bSubtype is NULL"),
+                 ("21", "Type_bFiction is invalid"), ("21", "Owner_twRPersonaIx is NULL"),
+                 ("21", "Resource_sName is NULL"), ("21", "Transform_Scale_dY is NULL or NaN"),
+                 ("21", "Orbit_Spin_dttxPeriod is NULL"), ("21", "Orbit_Spin_dttxOrigin is NULL"),
+                 ("21", "Orbit_Spin_dA is invalid"), ("21", "Orbit_Spin_dB is NULL or NaN"),
+                 ("21", "Bound_dZ is invalid"), ("21", "Properties_fMass is invalid"),
+                 ("21", "Properties_fGravity is NULL or NaN"), ("21", "Properties_fColor is invalid"),
+                 ("21", "Properties_fBrightness is NULL or NaN"), ("21", "Properties_fReflectivity is NULL or NaN")]),
+    -- An origin lies from 0 to the size of the period.
+    step 1 "RMRoot:rmcobject_open"
+      (root (replaced system_request
+        [("Type_bFiction", .null), ("Owner_twRPersonaIx", integer 0), ("Orbit_Spin_dttxPeriod", integer 10),
+         ("Orbit_Spin_dttxOrigin", integer 11), ("Orbit_Spin_dA", .null), ("Orbit_Spin_dB", integer (-1)),
+         ("Properties_fMass", .null), ("Properties_fGravity", integer (-1)), ("Properties_fColor", .null)]))
+      (failures [("21", "Type_bFiction is NULL"), ("21", "Owner_twRPersonaIx is invalid"),
+                 ("21", "Orbit_Spin_dttxOrigin is invalid"), ("21", "Orbit_Spin_dA is NULL or NaN"),
+                 ("21", "Orbit_Spin_dB is invalid"), ("21", "Properties_fMass is NULL or NaN"),
+                 ("21", "Properties_fGravity is invalid"), ("21", "Properties_fColor is NULL or NaN")]),
+    -- celestial.md 3.2.8: the placement a new object's type allows, checked when nothing else failed.
+    step 1 "RMRoot:rmcobject_open"
+      (root (new_celestial (text "x") 16 1 "" (integers [1, 0, 0]) (integers [0, 0, 2, 1]) (integers [1, 1, 1]) dark))
+      (refusal "21" "A ring has no orbit, spin or position"),
+    step 1 "RMRoot:rmcobject_open"
+      (root (new_celestial (text "x") 16 1 "" nowhere (integers [0, 0, 1, 1]) (integers [1, 1, 1]) dark))
+      (refusal "21" "A ring needs 0 < Orbit_Spin_dB < Orbit_Spin_dA"),
+    step 1 "RMRoot:rmcobject_open"
+      (root (new_celestial (text "x") 12 0 "" nowhere (integers [5, 0, 0, 0]) (integers [1, 1, 1]) dark))
+      (refusal "21" "A body has no orbit or spin"),
+    -- The axis is tested as the two singles kept: 0.6 and 0.8 as singles reach past the unit circle.
+    step 1 "RMRoot:rmcobject_open"
+      (root (new_celestial (text "x") 9 0 "" nowhere (integers [5, 0, 2, 1]) (integers [1, 1, 1])
+        [integer 0, integer 0, integer 0, number "0.6", number "0.8"]))
+      (refusal "21" "An orbit's axis (Properties_fBrightness, Properties_fReflectivity) is invalid"),
+    step 1 "RMRoot:rmcobject_open"
+      (root (new_celestial (text "x") 9 0 "" nowhere (integers [5, 0, 2, 0]) (integers [1, 1, 1]) dark))
+      (refusal "21" "An orbit needs Orbit_Spin_dA and Orbit_Spin_dB, a spin neither"),
+    step 1 "RMRoot:rmcobject_open"
+      (root (new_celestial (text "x") 9 0 "" nowhere (integers [0, 0, 2, 0]) (integers [1, 1, 1]) dark))
+      (refusal "21" "A position has no Orbit_Spin_dA or Orbit_Spin_dB"),
+    step 1 "RMRoot:rmcobject_open"
+      (root (new_celestial .null 16 1 "" (integers [1, 0, 0]) (integers [0, 0, 2, 1]) (integers [1, 1, 1]) dark))
+      (refusal "21" "Name_wsRMCObjectId is NULL"),
+    -- root.md 0.3: a number too large for a single makes no answer but -1, and so does a member left out.
+    step 1 "RMRoot:rmcobject_open" (root (replaced system_request [("Properties_fMass", number "1e39")])) noCall,
+    step 1 "RMRoot:rmcobject_open" (root (system_request.filter (·.1 != "Orbit_Spin_dB"))) noCall,
+    -- celestial.md 2.2: the colour is put in a 32-bit integer to be written, and this one does not fit.
+    step 1 "RMRoot:rmcobject_open" (root (replaced system_request [("Properties_fColor", integer 3000000000)])) noCall,
+    -- celestial.md 1.3: the three rules that tie a new object's type to a celestial parent's.
+    step 1 "RMCObject:rmcobject_open" (celestial 5 (small_moon_request "x"))
+      (refusal "21" "A surface can't have celestial children"),
+    step 1 "RMCObject:rmcobject_open" (celestial 3 sun_request)
+      (refusal "21" "Type_bType must be greater than or equal to its parent's Type_bType"),
+    step 1 "RMCObject:rmcobject_open" (celestial 4 earth_request)
+      (refusal "21" "Type_bSubtype must be greater than its parent's Type_bType"),
+    step 1 "RMCObject:rmcobject_open"
+      (celestial 5 (replaced (small_moon_request "x") [("Name_wsRMCObjectId", .null), ("Owner_twRPersonaIx", .null)]))
+      (failures [("21", "Name_wsRMCObjectId is NULL"), ("21", "A surface can't have celestial children"),
+                 ("21", "Owner_twRPersonaIx is NULL")]),
+    step 0 "RMCObject:rmcobject_open" (celestial 3 (small_moon_request "x")) (refusal "1" "twRPersonaIx is invalid"),
+    step 2 "RMCObject:rmcobject_open" (celestial 3 (small_moon_request "x")) rights,
+    step 1 "RMCObject:rmcobject_open" (celestial 0 (small_moon_request "x")) (refusal "2" "twRMCObjectIx is invalid"),
+    step 1 "RMCObject:rmcobject_open" (celestial 99 (small_moon_request "x")) (refusal "3" "twRMCObjectIx is unknown"),
+    -- celestial.md 4.4: object 4's counter was 1.
+    step 1 "RMCObject:name" (celestial 4 (celestial_named (text "Terra"))) ok
+      [changeEvent "NAME" 71 4 1 r#""wsName":"Terra""#],
+    step 1 "RMCObject:name" (celestial 4 (celestial_named .null)) (refusal "21" "Name_wsRMCObjectId is NULL"),
+    step 2 "RMCObject:name" (celestial 4 (celestial_named (text "x"))) rights,
+    step 0 "RMCObject:name" (celestial 4 (celestial_named (text "x"))) (refusal "1" "twRPersonaIx is invalid"),
+    step 1 "RMCObject:name" (celestial 99 (celestial_named (text "x"))) (refusal "3" "twRMCObjectIx is unknown"),
+    step 1 "RMCObject:name" (celestial 0 (celestial_named (text "x"))) (refusal "2" "twRMCObjectIx is invalid"),
+    step 1 "RMCObject:name" (celestial 4 (celestial_named (text (String.ofList (List.replicate 49 'n'))))) noCall,
+    -- An empty name is a name.
+    step 1 "RMCObject:name" (celestial 6 (celestial_named (text ""))) ok [changeEvent "NAME" 71 6 0 r#""wsName":"""#],
+    -- celestial.md 4.5, intended: no event, and the counter stays.
+    step 1 "RMCObject:owner" (celestial 4 (owned (integer 7))) ok,
+    step 1 "RMCObject:owner" (celestial 4 (owned .null)) (refusal "21" "Owner_twRPersonaIx is NULL"),
+    step 1 "RMCObject:owner" (celestial 4 (owned (integer 0))) (refusal "21" "Owner_twRPersonaIx is invalid"),
+    step 2 "RMCObject:owner" (celestial 4 (owned (integer 7))) rights,
+    -- celestial.md 4.6: the counter was 2, so the owner change did not move it.
+    step 1 "RMCObject:resource"
+      (celestial 4 (resourced (integer 7) (text "~abc:0123456789") (text "/objects/earth.glb"))) ok
+      [changeEvent "RESOURCE" 71 4 2
+        r#""Resource":{"qwResource":7,"sName":"https://abc-cdn.rp1.com/sector/0/123/456/0123456789.json","sReference":"/objects/earth.glb"}"#],
+    step 1 "RMCObject:resource" (celestial 8 (resourced (integer 0) (text "") (text "/fabric/new.msf.json"))) ok
+      [changeEvent "RESOURCE" 71 8 0 r#""sAttachment":"/fabric/new.msf.json""#],
+    step 1 "RMCObject:resource" (celestial 4 (resourced .null .null .null))
+      (failures [("21", "Resource_qwResource is NULL"), ("21", "Resource_sName is NULL"),
+                 ("21", "Resource_sReference is NULL")]),
+    step 2 "RMCObject:resource" (celestial 4 (resourced (integer 0) (text "") (text ""))) rights,
+    -- celestial.md 4.7.
+    step 1 "RMCObject:bound" (celestial 4 (boundNames.zip [integer 6378137, integer 6378137, number "6356752.3"])) ok
+      [changeEvent "BOUND" 71 4 3 r#""dd3Bound":[6378137,6378137,6356752.3]"#],
+    step 1 "RMCObject:bound" (celestial 4 (boundNames.zip [integer (-1), .null, integer 0]))
+      (failures [("21", "Bound_dX is invalid"), ("21", "Bound_dY is NULL or NaN")]),
+    step 2 "RMCObject:bound" (celestial 4 (boundNames.zip (integers [1, 1, 1]))) rights,
+    -- celestial.md 4.8: the mass, the gravity and the colour, then the whole placement.
+    step 1 "RMCObject:properties"
+      (celestial 4 (with_properties [number "5.9722e24", number "9.80665", integer 16711680, number "0.5", number "0.25"]))
+      ok
+      [changeEvent "PROPERTIES" 71 4 4
+        r#""fMass":5.9722e+24,"fGravity":9.80665,"rgbColor":"FF0000","dv3Precession":[0,0,0],"fBrightness":0.5,"fReflectivity":0.25"#],
+    -- A star's temperature is sent as a whole number: the single nearest 5772.4 is 5772.39990234375.
+    step 1 "RMCObject:properties"
+      (celestial 2 (with_properties [number "1.989e30", integer 274, number "5772.4", integer 1, integer (-1)])) ok
+      [changeEvent "PROPERTIES" 71 2 0
+        r#""fMass":1.989e+30,"fGravity":274,"fTemperature":5772,"dv3Precession":[0,0,0],"fBrightness":1"#],
+    -- An object in orbit keeps its axis: the brightness and the reflectivity sent are dropped.
+    step 1 "RMCObject:properties"
+      (celestial 3 (with_properties [integer 1, integer 2, integer 255, number "0.9", number "0.9"])) ok
+      [changeEvent "PROPERTIES" 71 3 6 (r#""fMass":1,"fGravity":2,"rgbColor":"0000FF","# ++ earth_system_orbit)],
+    -- root.md 3.3: singles. A third is sent with eight digits; 16777217 is the single 16777216; the single
+    -- nearest 0.123456789 is sent with eight digits.
+    step 1 "RMCObject:properties"
+      (celestial 6 (with_properties
+        [number "0.1", number "0.3333333333333333", integer 16777215, integer 16777217, number "0.123456789"])) ok
+      [changeEvent "PROPERTIES" 71 6 1
+        r#""fMass":0.1,"fGravity":0.33333334,"rgbColor":"FFFFFF","dv3Precession":[0,0,0],"fBrightness":16777216,"fReflectivity":0.12345679"#],
+    step 1 "RMCObject:properties"
+      (celestial 4 (with_properties [integer (-1), .null, integer (-1), .null, .null]))
+      (failures [("21", "Properties_fMass is invalid"), ("21", "Properties_fGravity is NULL or NaN"),
+                 ("21", "Properties_fColor is invalid"), ("21", "Properties_fBrightness is NULL or NaN"),
+                 ("21", "Properties_fReflectivity is NULL or NaN")]),
+    step 2 "RMCObject:properties" (celestial 4 (with_properties (integers [0, 0, 0, 0, 0]))) rights,
+    step 1 "RMCObject:properties"
+      (celestial 4 (with_properties [number "1e39", integer 0, integer 0, integer 0, integer 0])) noCall,
+    step 1 "RMCObject:properties" (celestial 4 (with_properties (integers [0, 0, 3000000000, 0, 0]))) noCall,
+    -- celestial.md 4.14: any four numbers.
+    step 1 "RMCObject:rotation"
+      (celestial 4 (turned [integer 0, integer 0, number "0.7071067811865476", number "0.7071067811865476"])) ok
+      [changeEvent "ROTATION" 71 4 5 r#""dq4Rotation":[0,0,0.7071067811865476,0.7071067811865476]"#],
+    step 1 "RMCObject:rotation" (celestial 4 (turned (integers [1, 2, 3, 4]))) ok
+      [changeEvent "ROTATION" 71 4 6 r#""dq4Rotation":[1,2,3,4]"#],
+    step 1 "RMCObject:rotation" (celestial 4 (turned [integer 0, integer 0, integer 0, .null]))
+      (refusal "21" "Transform_Rotation_dW is NULL or NaN"),
+    step 2 "RMCObject:rotation" (celestial 4 (turned (integers [0, 0, 0, 1]))) rights,
+    -- celestial.md 4.15: any three numbers.
+    step 1 "RMCObject:scale" (celestial 4 (scaled [integer 2, number "-0.5", integer 0])) ok
+      [changeEvent "SCALE" 71 4 7 r#""dd3Scale":[2,-0.5,0]"#],
+    step 1 "RMCObject:scale" (celestial 4 (scaled [.null, integer 1, .null]))
+      (failures [("21", "Transform_Scale_dX is NULL or NaN"), ("21", "Transform_Scale_dZ is NULL or NaN")]),
+    step 2 "RMCObject:scale" (celestial 4 (scaled (integers [1, 1, 1]))) rights,
+    -- celestial.md 4.9: object 1 is no body, so it has a position. Its counter was 2.
+    step 1 "RMCObject:position" (celestial 1 (positioned [number "1.5", integer (-2), number "1e21"])) ok
+      [changeEvent "POSITION" 71 1 2 r#""dp3Position":[1.5,-2,1e+21]"#],
+    step 1 "RMCObject:position" (celestial 7 (positioned nowhere)) ring_only,
+    step 1 "RMCObject:position" (celestial 4 (positioned [.null, integer 0, integer 0]))
+      (failures [("21", "A body's placement is set by set_RMCObject_Precession"),
+                 ("21", "Transform_Position_dX is NULL or NaN")]),
+    step 1 "RMCObject:position" (celestial 1 (positioned [integer 0, .null, integer 0]))
+      (refusal "21" "Transform_Position_dY is NULL or NaN"),
+    step 2 "RMCObject:position" (celestial 1 (positioned nowhere)) rights,
+    -- celestial.md 4.10: a negative period turns the other way, and the origin may be as large as its size.
+    step 1 "RMCObject:spin" (celestial 1 (spinning (integer (-86400)) (integer 86400) (integers [1, 2, 3]))) ok
+      [changeEvent "SPIN" 71 1 3 r#""Spin":{"dttxPeriod":-86400,"dttxOrigin":86400},"dp3Position":[1,2,3]"#],
+    step 1 "RMCObject:spin" (celestial 7 (spinning (integer 1) (integer 0) nowhere)) ring_only,
+    step 1 "RMCObject:spin" (celestial 2 (spinning (integer 1) (integer 0) nowhere)) precession_only,
+    step 1 "RMCObject:spin" (celestial 1 (spinning .null .null [.null, integer 0, integer 0]))
+      (failures [("21", "Spin_dttxPeriod is NULL"), ("21", "Spin_dttxOrigin is NULL"),
+                 ("21", "Transform_Position_dX is NULL or NaN")]),
+    step 1 "RMCObject:spin" (celestial 1 (spinning (integer 0) (integer 5) nowhere))
+      (failures [("21", "Spin_dttxPeriod is invalid"), ("21", "Spin_dttxOrigin is invalid")]),
+    step 1 "RMCObject:spin" (celestial 1 (spinning (integer 10) (integer 11) nowhere))
+      (refusal "21" "Spin_dttxOrigin is invalid"),
+    step 1 "RMCObject:spin" (celestial 1 (spinning (integer 10) (integer (-1)) nowhere))
+      (refusal "21" "Spin_dttxOrigin is invalid"),
+    step 2 "RMCObject:spin" (celestial 1 (spinning (integer 1) (integer 0) nowhere)) rights,
+    -- celestial.md 4.11, 2.3: the axis is kept as two singles and sent as the doubles they widen to; the third
+    -- number is the root of 1 less their squares.
+    step 1 "RMCObject:orbit"
+      (celestial 1 (orbiting (integer 1000) (integer 500) (integer 2) (number "1.5")
+        [number "0.001", integer 0, number "-0.001"] [number "0.1", number "0.2"])) ok
+      [changeEvent "ORBIT" 71 1 4
+        r#""Orbit":{"dttxPeriod":1000,"dttxOrigin":500,"dA":2,"dB":1.5,"d3Precession":[0.001,0,-0.001],"dv3Axis":[0.10000000149011612,0.20000000298023224,0.974679433716483]}"#],
+    step 0 "RMCObject:update" (celestial 1 [])
+      (sets [[objectRow (celestial_object 70 1 1 5 32
+               (system_fields r#""Orbit":{"dttxPeriod":1000,"dttxOrigin":500,"dA":2,"dB":1.5,"d3Precession":[0.001,0,-0.001],"dv3Axis":[0.10000000149011612,0.20000000298023224,0.974679433716483]}"#) 2)],
+             [objectRow (celestial_object 71 1 2 1 16 sun_fields 0),
+              objectRow (celestial_object 71 1 3 7 16
+                (earth_system_fields r#""fMass":1,"fGravity":2,"rgbColor":"0000FF""#) 6)]]),
+    -- celestial.md 4.10: the axis is no brightness, so both go to 0 when the orbit goes, and 0 is sent.
+    step 1 "RMCObject:spin" (celestial 1 (spinning (integer 64) (integer 0) nowhere)) ok
+      [changeEvent "SPIN" 71 1 5
+        r#""Spin":{"dttxPeriod":64,"dttxOrigin":0},"dp3Position":[0,0,0],"fBrightness":0,"fReflectivity":0"#],
+    step 1 "RMCObject:orbit"
+      (celestial 1 (orbiting (integer (-1000)) (integer 0) (integer 3) (integer 3) nowhere (integers [1, 0]))) ok
+      [changeEvent "ORBIT" 71 1 6
+        r#""Orbit":{"dttxPeriod":-1000,"dttxOrigin":0,"dA":3,"dB":3,"d3Precession":[0,0,0],"dv3Axis":[1,0,0]}"#],
+    -- The axis is tested as the two doubles sent: 0.36 and 0.64 add to 1 exactly in doubles. As singles their
+    -- squares pass 1, so the third number is the root of 0.
+    step 1 "RMCObject:orbit"
+      (celestial 1 (orbiting (integer 7) (integer 7) (integer 3) (integer 3) nowhere [number "0.6", number "0.8"])) ok
+      [changeEvent "ORBIT" 71 1 7
+        r#""Orbit":{"dttxPeriod":7,"dttxOrigin":7,"dA":3,"dB":3,"d3Precession":[0,0,0],"dv3Axis":[0.6000000238418579,0.800000011920929,0]}"#],
+    step 1 "RMCObject:position" (celestial 1 (positioned (integers [4, 5, 6]))) ok
+      [changeEvent "POSITION" 71 1 8 r#""dp3Position":[4,5,6],"fBrightness":0,"fReflectivity":0"#],
+    step 1 "RMCObject:orbit"
+      (celestial 7 (orbiting (integer 1) (integer 0) (integer 1) (integer 1) nowhere [integer 2, integer 2])) ring_only,
+    step 1 "RMCObject:orbit"
+      (celestial 4 (orbiting (integer 1) (integer 0) (integer 1) (integer 1) nowhere (integers [0, 0]))) precession_only,
+    step 1 "RMCObject:orbit"
+      (celestial 1 (orbiting .null .null .null .null [integer 0, .null, integer 0] [.null, integer 0]))
+      (failures [("21", "Orbit_dttxPeriod is NULL"), ("21", "Orbit_dttxOrigin is NULL"),
+                 ("21", "Orbit_dA is NULL or NaN"), ("21", "Orbit_dB is NULL or NaN"),
+                 ("21", "Orbit_Precession_dY is NULL or NaN"), ("21", "Orbit_Axis_dX is NULL or NaN")]),
+    step 1 "RMCObject:orbit"
+      (celestial 1 (orbiting (integer 0) (integer 1) (integer 0) (integer (-1)) nowhere (integers [0, 0])))
+      (failures [("21", "Orbit_dttxPeriod is invalid"), ("21", "Orbit_dttxOrigin is invalid"),
+                 ("21", "Orbit_dA is invalid"), ("21", "Orbit_dB is invalid")]),
+    step 1 "RMCObject:orbit"
+      (celestial 1 (orbiting (integer 1) (integer 0) (integer 1) (integer 1) nowhere [number "0.8", number "0.7"]))
+      (refusal "21" "Orbit_Axis is invalid"),
+    step 2 "RMCObject:orbit"
+      (celestial 1 (orbiting (integer 1) (integer 0) (integer 1) (integer 1) nowhere (integers [0, 0]))) rights,
+    -- celestial.md 4.12: a body's three numbers are its precession. Object 4's counter was 8.
+    step 1 "RMCObject:precession" (celestial 4 (precessing [integer 0, integer 0, number "0.00001"])) ok
+      [changeEvent "PRECESSION" 71 4 8 r#""dv3Precession":[0,0,0.00001],"fBrightness":0.5,"fReflectivity":0.25"#],
+    step 1 "RMCObject:precession" (celestial 7 (precessing nowhere)) ring_only,
+    step 1 "RMCObject:precession" (celestial 1 (precessing nowhere)) (refusal "21" "The object isn't a body"),
+    step 1 "RMCObject:precession" (celestial 4 (precessing [integer 0, integer 0, .null]))
+      (refusal "21" "Precession_dZ is NULL or NaN"),
+    step 2 "RMCObject:precession" (celestial 4 (precessing nowhere)) rights,
+    -- celestial.md 4.13.
+    step 1 "RMCObject:ring" (celestial 7 (ringed (integer 80000000) (integer 150000000))) ok
+      [changeEvent "RING" 71 7 0 r#""Ring":{"dInner":80000000,"dOuter":150000000},"fReflectivity":0.5"#],
+    step 1 "RMCObject:ring" (celestial 4 (ringed (integer 1) (integer 2))) (refusal "21" "The object isn't a ring"),
+    step 1 "RMCObject:ring" (celestial 7 (ringed .null .null))
+      (failures [("21", "Ring_dInner is NULL or NaN"), ("21", "Ring_dOuter is NULL or NaN")]),
+    step 1 "RMCObject:ring" (celestial 7 (ringed (integer 0) (integer 5))) (refusal "21" "Ring_dInner is invalid"),
+    step 1 "RMCObject:ring" (celestial 7 (ringed (integer 5) (integer 5))) (refusal "21" "Ring_dOuter is invalid"),
+    step 2 "RMCObject:ring" (celestial 7 (ringed (integer 1) (integer 2))) rights,
+    -- celestial.md 4.17: a type is never changed, whatever is sent.
+    step 1 "RMCObject:type" (celestial 4 (retyped 12 0 0)) (refusal "21" "A celestial object's type can't be changed"),
+    step 2 "RMCObject:type" (celestial 4 (retyped 12 0 0)) rights,
+    step 1 "RMCObject:type" (celestial 99 (retyped 12 0 0)) (refusal "3" "twRMCObjectIx is unknown"),
+    step 1 "RMCObject:type" (celestial 4 (retyped 256 0 0)) noCall,
+    step 0 "RMCObject:update" (celestial 4 [])
+      (sets [[objectRow (celestial_object 71 3 4 9 32 terra_fields 1)],
+             [objectRow (celestial_object 71 4 5 0 16 ground_fields 0)]]),
+    -- celestial.md 4.16, root.md 5.5: a terrestrial object under a surface. The event carries the transform
+    -- sent; the coordinates are read by nothing when the kind is 0.
+    step 1 "RMCObject:rmtobject_open" (celestial 5 land_request) (opened_as "twRMTObjectIx" 1)
+      [terrestrial_open_event 5 1 0 land_fields],
+    step 1 "RMCObject:rmtobject_open" (celestial 5 parcel_request) (opened_as "twRMTObjectIx" 2)
+      [terrestrial_open_event 5 2 1 (parcel_fields parcel_sent)],
+    -- Cartesian coordinates: the transform sent is in the event and nowhere else.
+    step 1 "RMCObject:rmtobject_open" (celestial 5 offset_request) (opened_as "twRMTObjectIx" 3)
+      [terrestrial_open_event 5 3 2 (offset_fields offset_sent)],
+    step 1 "RMCObject:rmtobject_open" (celestial 5 tilted_request) (opened_as "twRMTObjectIx" 4)
+      [terrestrial_open_event 5 4 3 (tilted_fields tilted_sent)],
+    -- celestial.md 4.2: a surface lists its terrestrial children. root.md 5.5: each keeps the transform read
+    -- back from its matrix: a negative scale comes back positive, and a scale that is not even bends the rotation.
+    step 0 "RMCObject:update" (celestial 5 [])
+      (sets [[objectRow (celestial_object 71 4 5 4 32 ground_fields 4)],
+             [objectRow (terrestrial_object 5 1 0 16 land_fields 0),
+              objectRow (terrestrial_object 5 2 0 16 (parcel_fields parcel_kept) 0),
+              objectRow (terrestrial_object 5 3 0 16 (offset_fields offset_kept) 0),
+              objectRow (terrestrial_object 5 4 0 16 (tilted_fields tilted_kept) 0)]]),
+    -- A surface as a child: its count is of terrestrial children too.
+    step 0 "RMCObject:update" (celestial 4 [])
+      (sets [[objectRow (celestial_object 71 3 4 9 32 terra_fields 1)],
+             [objectRow (celestial_object 71 4 5 4 16 ground_fields 4)]]),
+    step 1 "RMCObject:rmtobject_open" (celestial 4 land_request)
+      (refusal "21" "Parent's Type_bType must be equal to SURFACE when its parent's class is RMCOBJECT"),
+    -- root.md 5.2: name, type, owner, resource, bound, properties, then the coordinate kind's own validator.
+    step 1 "RMCObject:rmtobject_open"
+      (celestial 5 (replaced land_request
+        [("Name_wsRMTObjectId", .null), ("Type_bType", .null), ("Type_bSubtype", .null), ("Type_bFiction", integer 2),
+         ("Owner_twRPersonaIx", integer 0), ("Resource_sReference", .null), ("Bound_dX", integer (-1)),
+         ("Properties_bLockToGround", .null), ("Properties_bYouth", integer 2), ("Properties_bAdult", .null),
+         ("Properties_bAvatar", integer 2), ("Transform_Position_dX", .null)]))
+      (failures [("21", "Name_wsRMTObjectId is NULL"), ("21", "Type_bType is NULL"), ("21", "Type_bSubtype is NULL"),
+                 ("21", "Type_bFiction is invalid"), ("21", "Owner_twRPersonaIx is invalid"),
+                 ("21", "Resource_sReference is NULL"), ("21", "Bound_dX is invalid"),
+                 ("21", "Properties_bLockToGround is NULL"), ("21", "Properties_bYouth is invalid"),
+                 ("21", "Properties_bAdult is NULL"), ("21", "Properties_bAvatar is invalid"),
+                 ("21", "Transform_Position_dX is NULL or NaN")]),
+    step 1 "RMCObject:rmtobject_open" (celestial 5 (at_coordinates (integer 1) [.null, integer 0, .null]))
+      (failures [("21", "dX is NULL or NaN"), ("21", "dZ is NULL or NaN")]),
+    step 1 "RMCObject:rmtobject_open" (celestial 5 (at_coordinates (integer 2) [integer 181, .null, integer 0]))
+      (failures [("21", "dTheta is invalid"), ("21", "dY is NULL or NaN"), ("21", "dRadius is invalid")]),
+    step 1 "RMCObject:rmtobject_open" (celestial 5 (at_coordinates (integer 2) [.null, integer 0, .null]))
+      (failures [("21", "dTheta is NULL or NaN"), ("21", "dRadius is NULL or NaN")]),
+    step 1 "RMCObject:rmtobject_open" (celestial 5 (at_coordinates (integer 3) [integer (-181), number "180.5", .null]))
+      (failures [("21", "dLatitude is invalid"), ("21", "dLongitude is invalid"), ("21", "dRadius is NULL or NaN")]),
+    step 1 "RMCObject:rmtobject_open" (celestial 5 (at_coordinates (integer 3) [.null, .null, integer 0]))
+      (failures [("21", "dLatitude is NULL or NaN"), ("21", "dLongitude is NULL or NaN"),
+                 ("21", "dRadius is invalid")]),
+    step 1 "RMCObject:rmtobject_open" (celestial 5 (at_coordinates (integer 4) nowhere)) (refusal "99" "bCoord is invalid"),
+    step 1 "RMCObject:rmtobject_open" (celestial 5 (at_coordinates .null nowhere)) (refusal "99" "bCoord is invalid"),
+    -- With coordinates nothing checks the transform, and the row cannot hold one that is NULL.
+    step 1 "RMCObject:rmtobject_open"
+      (celestial 5 (replaced (at_coordinates (integer 1) nowhere) [("Transform_Scale_dX", .null)])) noCall,
+    step 2 "RMCObject:rmtobject_open" (celestial 5 land_request) rights,
+    step 1 "RMCObject:rmtobject_open" (celestial 99 land_request) (refusal "3" "twRMCObjectIx is unknown"),
+    -- physical.md 6.9: a physical object goes under a terrestrial object that is a parcel, and no other.
+    step 1 "RMPObject:parent" (physical 8 (parent 72 1))
+      (refusal "21" "Parent's Type_bType must be equal to PARCEL when its parent's class is RMTOBJECT"),
+    step 1 "RMPObject:parent" (physical 8 (parent 72 99)) (refusal "99" "twObjectIx is invalid"),
+    step 1 "RMPObject:parent" (physical 8 (parent 72 2)) ok [closeEvent 70 1 8 11, openEvent 72 2 8 0 numbersEdited],
+    step 0 "RMCObject:update" (celestial 5 [])
+      (sets [[objectRow (celestial_object 71 4 5 4 32 ground_fields 4)],
+             [objectRow (terrestrial_object 5 1 0 16 land_fields 0),
+              objectRow (terrestrial_object 5 2 1 16 (parcel_fields parcel_kept) 1),
+              objectRow (terrestrial_object 5 3 0 16 (offset_fields offset_kept) 0),
+              objectRow (terrestrial_object 5 4 0 16 (tilted_fields tilted_kept) 0)]]),
+    -- celestial.md 4.16: a terrestrial object that holds a physical object is not empty.
+    step 1 "RMCObject:rmtobject_close" (celestial 5 (close_terrestrial 2 0)) (refusal "6" "twRMTObjectIx_Close is not empty"),
+    step 1 "RMCObject:rmtobject_close" (celestial 5 (close_terrestrial 0 1)) (refusal "5" "twRMTObjectIx_Close is invalid"),
+    step 1 "RMCObject:rmtobject_close" (celestial 5 (close_terrestrial 99 1)) (refusal "-1" "Failed to delete RMTObject"),
+    step 2 "RMCObject:rmtobject_close" (celestial 5 (close_terrestrial 2 1)) rights,
+    -- The physical object under it goes with it, with no event of its own.
+    step 1 "RMCObject:rmtobject_close" (celestial 5 (close_terrestrial 2 1)) ok [terrestrial_close_event 5 2 4],
+    step 0 "RMPObject:update" (physical 8 []) (refusal "3" "PObject does not exist"),
+    -- celestial.md 8 item 6: a close through an object that is no surface and not the parent; the event is on
+    -- the object named, whose counter was 9.
+    step 1 "RMCObject:rmtobject_close" (celestial 4 (close_terrestrial 3 0)) ok [terrestrial_close_event 4 3 9],
+    step 0 "RMCObject:update" (celestial 5 [])
+      (sets [[objectRow (celestial_object 71 4 5 5 32 ground_fields 2)],
+             [objectRow (terrestrial_object 5 1 0 16 land_fields 0),
+              objectRow (terrestrial_object 5 4 0 16 (tilted_fields tilted_kept) 0)]]),
+    -- celestial.md 4.16: a celestial object that holds a terrestrial object is not empty.
+    step 1 "RMCObject:rmcobject_close" (celestial 4 (close_celestial 5 0)) (refusal "6" "twRMCObjectIx_Close is not empty"),
+    step 1 "RMRoot:rmcobject_close" (root (close_celestial 5 0)) (refusal "6" "twRMCObjectIx_Close is not empty"),
+    step 1 "RMCObject:rmcobject_close" (celestial 4 (close_celestial 0 1)) (refusal "5" "twRMCObjectIx_Close is invalid"),
+    step 1 "RMCObject:rmcobject_close" (celestial 4 (close_celestial 99 1)) (refusal "-1" "Failed to delete RMCObject"),
+    step 2 "RMCObject:rmcobject_close" (celestial 4 (close_celestial 5 1)) rights,
+    step 1 "RMRoot:rmcobject_close" (root (close_celestial 0 1)) (refusal "5" "twRMCObjectIx_Close is invalid"),
+    step 1 "RMRoot:rmcobject_close" (root (close_celestial 99 1)) (refusal "-1" "Failed to delete RMCObject"),
+    step 2 "RMRoot:rmcobject_close" (root (close_celestial 1 1)) rights,
+    step 0 "RMRoot:rmcobject_close" (root (close_celestial 1 1)) (refusal "1" "twRPersonaIx is invalid"),
+    step 1 "RMCObject:rmcobject_close" (celestial 3 (close_celestial 3 0)) (refusal "6" "twRMCObjectIx_Close is not empty"),
+    -- celestial.md 4.16: an object can close itself. Its counter was 0.
+    step 1 "RMCObject:rmcobject_close" (celestial 10 (close_celestial 10 0)) ok [celestial_close_event 71 10 10 0],
+    step 0 "RMCObject:update" (celestial 10 []) (refusal "3" "CObject does not exist"),
+    -- A close through an object that is not the parent: the event is on the object named, whose counter was 1.
+    step 1 "RMCObject:rmcobject_close" (celestial 2 (close_celestial 7 0)) ok [celestial_close_event 71 2 7 1],
+    -- The surface goes with the terrestrial objects under it. Object 4's counter was 10.
+    step 1 "RMCObject:rmcobject_close" (celestial 4 (close_celestial 5 1)) ok [celestial_close_event 71 4 5 10],
+    step 0 "RMCObject:update" (celestial 5 []) (refusal "3" "CObject does not exist"),
+    step 0 "subscribe" (subscription (integer 72) 1) (refusal "3" "TObject does not exist"),
+    step 0 "RMCObject:update" (celestial 4 []) (sets [[objectRow (celestial_object 71 3 4 11 32 terra_fields 0)], []]),
+    -- root.md 6.5: the root's counter was 12 after the physical object left it.
+    step 1 "RMRoot:rmcobject_close" (root (close_celestial 1 0)) (refusal "6" "twRMCObjectIx_Close is not empty"),
+    step 1 "RMRoot:rmcobject_close" (root (close_celestial 1 1)) ok [celestial_close_event 70 1 1 12],
+    step 0 "RMCObject:update" (celestial 4 []) (refusal "3" "CObject does not exist"),
+    step 0 "RMRoot:update" (root [])
+      (sets [[objectRow (rootObject 13 "World")], [objectRow (celestial_object 70 1 11 1 16 sirius_system_fields 1)],
+             [], []]),
+    -- An index is not given out twice. Under a root a body needs no parent's leave, and a string is kept as sent.
+    step 1 "RMRoot:rmcobject_open" (root vega_request) (opened_as "twRMCObjectIx" 13)
+      [celestial_open_event 70 1 13 13 vega_fields],
+    -- root.md 6.5: a close through the root of an object that is not its child.
+    step 1 "RMRoot:rmcobject_close" (root (close_celestial 12 0)) ok [celestial_close_event 70 1 12 14],
+    step 0 "RMRoot:update" (root [])
+      (sets [[objectRow (rootObject 15 "World")],
+             [objectRow (celestial_object 70 1 11 1 16 sirius_system_fields 0),
+              objectRow (celestial_object 70 1 13 0 16 vega_fields 0)],
+             [], []]) ]
+
+def script : List Step := physical_script ++ celestial_script
+
+/-- The log's operation numbers after the script, worked by hand: `root.md` 2.3, `physical.md` 1.1,
+`celestial.md` 1.4. -/
+def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16, 16, 12, 12, 14, 12, 14]
+def physicalOperations : List Nat :=
+  [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 17, 8, 8, 8, 5, 8, 8, 18]
+def celestial_operations : List Nat :=
+  [11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 1, 1, 3, 4, 4, 7, 8, 8, 8, 8, 21, 21, 22, 17, 19, 18, 19, 18, 18, 17, 23,
+   20, 13, 13, 13, 13, 14, 14, 12, 12, 12]
 
 /-! ## Planted controls: the model with one defect each. The script must catch every one. -/
 
@@ -381,7 +1123,34 @@ def planted : List (String × Variant) :=
    ("apostrophes doubled in a stored string, as the stock service does", { doublesApostrophes := true }),
    ("a re-parent that opens before it closes", { reparentOpensBeforeClosing := true }),
    ("a close that leaves the descendants", { deletesDescendants := false }),
-   ("validators that stop at the first error", { accumulatesErrors := false })]
+   ("validators that stop at the first error", { accumulatesErrors := false }),
+   ("a ring's radii sent as they are stored", { celestial_text := { ring_radii_as_stored := true } }),
+   ("a star that sends a colour", { celestial_text := { star_sends_color := true } }),
+   ("a negative brightness sent", { celestial_text := { negative_brightness_sent := true } }),
+   ("a body that sends a position", { celestial_text := { body_sends_position := true } }),
+   ("a surface that lists celestial children", { surface_lists_terrestrial_children := false }),
+   ("a search of the whole map, as the stock text does", { search_descendants_only := false }),
+   ("a search that takes a transport", { search_type_ceiling := 19 }),
+   ("a celestial info that answers -1", { celestial_info_result := -1 }),
+   ("a negative celestial bound accepted", { refuses_negative_bound := false }),
+   ("an empty celestial name refused", { refuses_empty_name := true }),
+   ("an attachment point's resource event sent as a Resource", { resource_event_follows_subtype := false }),
+   ("properties kept as doubles", { properties_rounded_to_single := false }),
+   ("properties that overwrite an orbit's axis", { properties_keep_orbit_axis := false }),
+   ("an orbit's axis left as the brightness when the orbit goes", { leaving_orbit_resets_axis := false }),
+   ("an orbit's axis kept as doubles", { orbit_axis_stored_single := false }),
+   ("a precession accepted on what is no body", { precession_requires_body := false }),
+   ("a rotation that must have a length of one", { rotation_requires_unit_length := true }),
+   ("a negative scale refused", { refuses_negative_scale := true }),
+   ("a celestial type change carried out", { celestial_type_refused := false }),
+   ("a new celestial object's placement not checked", { checks_placement_on_open := false }),
+   ("a new celestial object's type not held to its parent's", { checks_parent_type_on_open := false }),
+   ("a close that does not count terrestrial children", { close_counts_terrestrial_children := false }),
+   ("a terrestrial object under what is no surface", { terrestrial_requires_surface := false }),
+   ("a terrestrial transform kept as sent", { terrestrial_transform_rewritten := false }),
+   ("two cells of a matrix exchanged, as the stock text does", { terrestrial_matrix_exchanges_cells := true }),
+   ("a terrestrial close event in mixed case, as the root's stock text has it",
+     { terrestrial_close_event_type := "RMTOBJECT_Close" })]
 
 /-! ## Numbers
 
@@ -441,7 +1210,19 @@ def numberChecks (defect : NumberDefect) : List (String × String × String) :=
    ("5, 5.0 and 5e0 are one safe integer",
      truth (equal (read "5.0") (read "5") && equal (read "5e0") (read "5") && ((read "5.0").map Double.isSafeInteger == some true)), "true"),
    ("2^53 is a safe integer", truth ((read "9007199254740992").map Double.isSafeInteger == some true), "false"),
-   ("0.5 is a safe integer", truth ((read "0.5").map Double.isSafeInteger == some true), "false")]
+   ("0.5 is a safe integer", truth ((read "0.5").map Double.isSafeInteger == some true), "false")] ++
+  -- root.md 3.3: a single as the stock database writes it, read as JavaScript reads that text.
+  [("0.1", "0.1"), ("9.81", "9.81"), ("0.3333333333333333", "0.33333334"), ("16777215", "16777215"),
+   ("5.972e24", "5.972e+24"), ("-2.5", "-2.5"), ("0.3", "0.3"), ("16777217", "16777216"),
+   ("0.123456789", "0.12345679"), ("1e39", "refused"), ("0", "0")].map (fun (literal, expected) =>
+    (s!"the single nearest {literal}, as sent",
+      shown defect (((read literal).bind Double.to_single).map Double.single_sent), expected)) ++
+  [("the single nearest 0.1, widened", shown defect ((read "0.1").bind Double.to_single), "0.10000000149011612"),
+   ("the single nearest 5772.4, widened", shown defect ((read "5772.4").bind Double.to_single), "5772.39990234375"),
+   ("the largest single", shown defect ((read "3.4028235e38").bind Double.to_single), "3.4028234663852886e+38"),
+   ("the smallest single", shown defect ((read "1e-45").bind Double.to_single), "1.401298464324817e-45"),
+   ("2.5, 3.5 and -2.5 to the even whole number",
+     toString ((["2.5", "3.5", "-2.5"].filterMap read).map Double.rounded_half_even), "[2, 4, -2]")]
 
 /-- The number handling with one defect each. Some check above must catch every one. -/
 def plantedNumbers : List (String × NumberDefect) :=
@@ -476,10 +1257,16 @@ def handlerActions : List String :=
   baseActions ++ rootActions.map ("RMRoot:" ++ ·) ++ celestialActions.map ("RMCObject:" ++ ·) ++
   terrestrialActions.map ("RMTObject:" ++ ·) ++ physicalActions.map ("RMPObject:" ++ ·)
 
-/-- The actions of this slice: every physical action, and the root's that touch the same objects. -/
+/-- The actions of the celestial slice: every celestial action, and the root's that open and close a celestial
+object. -/
+def celestial_slice : List String :=
+  ["rmcobject_close", "rmcobject_open"].map ("RMRoot:" ++ ·) ++ celestialActions.map ("RMCObject:" ++ ·)
+
+/-- The actions modelled: every physical action and the root's that touch the same objects, then the celestial
+slice. -/
 def slice : List String :=
   baseActions ++ ["update", "name", "owner", "rmpobject_close", "rmpobject_open"].map ("RMRoot:" ++ ·) ++
-  physicalActions.map ("RMPObject:" ++ ·)
+  physicalActions.map ("RMPObject:" ++ ·) ++ celestial_slice
 
 def exhaustivenessFaults : List String :=
   let listed := actions.map (·.1)
@@ -529,6 +1316,28 @@ def replay (variant : Variant) : List String × Map × List String := Id.run do
       map := outcome.map
   return (faults, map, lines)
 
+/-- The actions at whose own steps a variant gives another answer than the one worked by hand, each step run on
+the map the model itself leaves before it: a defect is laid to an action only where it shows at that action,
+and not where a map already wrong makes a later step differ. -/
+def caught_at (variant : Variant) : List String := Id.run do
+  let mut map := seed
+  let mut actions : List String := []
+  for entry in script do
+    let differs :=
+      match run variant map entry.persona entry.action entry.data with
+      | none => true
+      | some outcome => outcome.acknowledgement != entry.acknowledgement || pushedBy outcome != entry.pushed
+    if differs && !actions.contains entry.action then actions := actions ++ [entry.action]
+    match run stock map entry.persona entry.action entry.data with
+    | some outcome => map := outcome.map
+    | none => pure ()
+  return actions
+
+/-- Each action of the celestial slice with the planted controls caught at its own steps. -/
+def celestial_controls : List (String × List String) :=
+  let caught := planted.map fun (name, variant) => (name, caught_at variant)
+  celestial_slice.map fun action => (action, (caught.filter fun (_, actions) => actions.contains action).map (·.1))
+
 def goldHeader : String :=
   "# Generated by spatial_fabric_procedures from fdbserver/spatial_fabric/lean. Do not edit: change the model and\n" ++
   "# print again. One step a line, run in order on a map that starts as the stock seed (root 1 named Root, owner 1,\n" ++
@@ -545,7 +1354,8 @@ def main (arguments : List String) : IO UInt32 := do
   for fault in faults do
     IO.eprintln s!"FAIL    {fault}"
     failed := true
-  if finalMap.rootLog.map (·.operation) != rootOperations || finalMap.physicalLog.map (·.operation) != physicalOperations then
+  if finalMap.rootLog.map (·.operation) != rootOperations || finalMap.physicalLog.map (·.operation) != physicalOperations ||
+      finalMap.celestial_log.map (·.operation) != celestial_operations then
     IO.eprintln "FAIL    the log's operations are not the ones worked by hand"
     failed := true
   for (name, variant) in planted do
@@ -563,6 +1373,10 @@ def main (arguments : List String) : IO UInt32 := do
   for fault in exhaustivenessFaults do
     IO.eprintln s!"FAIL    {fault}"
     failed := true
+  for (action, controls) in celestial_controls do
+    if controls.isEmpty then
+      IO.eprintln s!"FAIL    {action}: no planted control is caught at a step of its own"
+      failed := true
   if failed then
     IO.eprintln "SPATIAL_FABRIC_PROCEDURES_FAIL"
     return 1
@@ -571,5 +1385,11 @@ def main (arguments : List String) : IO UInt32 := do
   let modelled := (actions.filter (·.2)).length
   IO.println s!"spatial_fabric_procedures: {(numberChecks {}).length} number checks hold, {plantedNumbers.length} planted number controls caught"
   IO.println s!"spatial_fabric_procedures: {script.length} hand-worked steps hold, {planted.length} planted controls caught, {lines.length} gold steps printed, {modelled} of {actions.length} stock actions modelled"
+  IO.println s!"spatial_fabric_procedures: {celestial_controls.length} celestial actions each have a planted control caught at a step of their own"
+  if arguments.contains "controls" then
+    for (action, controls) in celestial_controls do
+      IO.println s!"  {action}: {controls.length}: {"; ".intercalate controls}"
+    for (name, count) in slice.map fun action => (action, (script.filter (·.action == action)).length) do
+      IO.println s!"  steps of {name}: {count}"
   IO.println "SPATIAL_FABRIC_PROCEDURES_PASS"
   return 0
