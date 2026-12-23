@@ -684,9 +684,10 @@ inline bool login_answer(MapHub* hub, const std::string& argument, bool has_argu
 }
 
 // The read that `subscribe` runs: the `update` of the class the request names, with the request's `twObjectIx`
-// as its index. The class may be the number or its text. False when it names none of the four classes. A map
-// that stands alone holds no celestial and no terrestrial object, and their reads are the guest's own; over an
-// upstream origin they are the upstream's.
+// as its index. The class may be the number or its text. False when it names none of the four classes. On a
+// map that stands alone the reads of a celestial and a terrestrial object go to the guest under names of the
+// host's own, the second because no stock read of a terrestrial object is served. Over an upstream origin they
+// go by their stock names, and the overlay's rule sends each to whichever holds its object.
 inline bool subscribe_read(const std::string& data, bool has_upstream, std::string& action, std::string& read_data) {
 	struct ClassRead {
 		const char* object_class;
