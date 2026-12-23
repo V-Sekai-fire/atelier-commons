@@ -429,9 +429,8 @@ bytes. A double is its 64 bits, and a single is the 64 bits of the double it wid
   search is cut short on a deep tree and never ends on such a loop. A search finds what's under an object the
   same way.
 - The guest asks the rules who may write, whether a new celestial object ranks above its celestial parent, and
-  whether a terrestrial parent is a parcel. It decides by itself that a surface is type 20: the rules' own
-  bridge from a celestial object to a terrestrial one still names type 17, the surface of an older stock
-  database.
+  whether a terrestrial parent is a parcel. It decides by itself that a terrestrial object sits only on a
+  surface, type 20, which is the number the rules' own bridge names too.
 
 `("msf", "done", …)` is written in the same transaction as the action it records. A commit whose outcome is
 unknown is retried, and the retry finds the row and returns its answer instead of running the action twice.
