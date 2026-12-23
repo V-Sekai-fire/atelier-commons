@@ -18,24 +18,23 @@
  * limitations under the License.
 -/
 import MapObjects
+import MapTrigonometry
 
 /-!
-# The stock procedures, the physical and the celestial slice
+# The stock procedures
 
 Each Socket.IO action as a function from the map, the session's persona and the request's members to the new
-map, the acknowledgement and the events. Written from `design/stock/physical.md`, `celestial.md`, `root.md`,
-`search.md` and `service.md`; nothing else is a source of behaviour.
+map, the acknowledgement and the events. Written from `design/stock/physical.md`, `celestial.md`,
+`terrestrial.md`, `matrix.md`, `root.md`, `search.md` and `service.md`; nothing else is a source of behaviour.
 
-Modelled: the eleven `RMPObject:*` actions, the twenty `RMCObject:*` actions, `RMRoot:update`, `:name`,
-`:owner`, `:rmpobject_open`, `:rmpobject_close`, `:rmcobject_open`, `:rmcobject_close`, and `subscribe` and
-`unsubscribe` as far as the database is concerned.
+Modelled: all 58 stock actions. The nine `RMRoot:*`, the twenty `RMCObject:*`, the fourteen `RMTObject:*` and the
+eleven `RMPObject:*` actions; `subscribe` and `unsubscribe` as far as the database is concerned; `login` and
+`logout` as far as they change who the session is.
 
-A terrestrial object is in the map only as `RMCObject:rmtobject_open` makes one under a surface. No
-`RMTObject:*` action is modelled, and `RMRoot:rmtobject_open` is not, so no terrestrial object has a
-terrestrial parent or a root for a parent. Two things the model does not answer, and says so by giving no
-outcome: `RMCObject:rmtobject_open` with cylindrical or geographic coordinates once it is validated, because
-its matrix needs a sine and a cosine, which `MapNumbers` does not have; and `subscribe` to a terrestrial object
-that is there.
+One thing the model does not work out, and says so by giving no outcome. A terrestrial object placed by
+cylindrical or geographic coordinates needs a sine and a cosine, and a search from a place needs an arcsine. Each
+is the host's own operation (`MapTrigonometry`), which the model holds at the arguments of a table and nowhere
+else: an action that needs one at another argument is not answered.
 
 An action is one transaction: an answer other than success leaves the map as it was.
 
@@ -61,6 +60,23 @@ An action is one transaction: an answer other than success leaves the map as it 
 | 3 | A close through an object that is not the parent, or of the object the action names itself, succeeds | `celestial.md` 4.16, 8 item 6 |
 | 3 | A colour that is exactly a half rounds to the even whole number, as the stock engine does | `celestial.md` 2.2, 8 item 2 |
 | 4 | A celestial type from 0 to 20: not enforced | `celestial.md` 9.3 item 11 |
+| 1 | `RMTObject:owner` succeeds as the other three owner changes do | `terrestrial.md` 10.5, 14 item 5 |
+| 1 | `RMTObject:rmpobject_close` refuses a physical object that holds another unless all is to be deleted, and one that is not there is `Failed to delete RMPObject` | `terrestrial.md` 10.10, 14 items 6 and 10 |
+| 1 | A close through a root queues `RMTOBJECT_CLOSE`, in upper case | `root.md` 6.7, 9 B3 |
+| 1 | `RMTObject:search` searches a known object, answers 0 or -2, and its factor is a signed power of four | `terrestrial.md` 12, 14 items 1 to 3; `search.md` 5 S1 to S3, S8 |
+| 1 | A search from a place measures the distance along the sphere and reports it; with no place every distance is the radius | `terrestrial.md` 14 item 4; `search.md` 5 S6 |
+| 1 | `login` takes the key as a string alone, not whatever JavaScript's `==` turns into it | `service.md` 6 |
+| 2 | `RMTObject:search` finds only what is under the object, and not the object itself | `terrestrial.md` D.1 item 4a; `search.md` 10.1 S4 |
+| 2 | `RMTObject:search` finds parcels and no sector, where the stock text of the other dialect finds sectors too | `terrestrial.md` D.1 items 4b and 4c; `search.md` 10.2 D2 |
+| 3 | The latitude and a cylinder's angle are held to -180 to 180 | `terrestrial.md` 6.9, 6.10, D.2 |
+| 3 | Three coordinates of any kind are a place in the top terrestrial object's frame, whatever the parent | `matrix.md` 9 item 2, D.3 items 2 and 3 |
+| 3 | The rotation is read from a matrix with its scale still in it | `matrix.md` 9 item 1, D.1 |
+| 3 | An event carries the transform sent, and the row keeps the one read back from its matrix | `terrestrial.md` 7.8, 7.9, D.2 |
+| 3 | What is under an object does not move when the object is given a new transform | `matrix.md` 6.3, 9 item 6 |
+| 3 | A terrestrial close through an object that is not the parent, or of the object the action names itself, succeeds | `terrestrial.md` 10.8, 14 second list item 4 |
+| 3 | A search's rows are numbered from 0, as the one stock text that can run numbers them | `search.md` 5 S9 |
+| 3 | A search puts first an object whose matrix has no origin to measure to: its distance is the database's NULL | `terrestrial.md` 2.9 |
+| 4 | A parcel holding only physical objects, an attachment point holding nothing, a terrestrial type from 0 to 11, finite coordinates: not enforced | `terrestrial.md` D.3 items 10 to 13 |
 
 Rule 2 was not applied where the vendor's pages disagree among themselves and the stock files settle on the
 code: the `twEventIz` an event carries is the counter before the increment (`physical.md` 11.2 D3), event names
@@ -110,16 +126,39 @@ structure Variant where
   terrestrial_transform_rewritten : Bool := true
   terrestrial_matrix_exchanges_cells : Bool := false
   terrestrial_close_event_type : String := "RMTOBJECT_CLOSE"
+  trigonometry : Trigonometry := host_trigonometry
+  terrestrial_under_root_needs_surface : Bool := false
+  terrestrial_type_held_to_parent : Bool := true
+  terrestrial_composes_with_parent : Bool := true
+  coordinates_in_parent_frame : Bool := false
+  transform_relative_to_parent : Bool := true
+  transform_event_carries_kept : Bool := false
+  parcel_lists_physical_children : Bool := true
+  terrestrial_properties_checked : Bool := true
+  subtype_attachment_fixed : Bool := true
+  physical_requires_parcel : Bool := true
+  physical_close_counts_physical_children : Bool := true
+  physical_close_failure_message : String := "Failed to delete RMPObject"
+  terrestrial_info_result : Int := -2
+  terrestrial_search_takes_sectors : Bool := false
+  terrestrial_search_takes_parcels : Bool := true
+  search_order_base : Nat := 0
+  search_distance_exchanged : Bool := false
+  login_sends_token : Bool := true
+  failed_login_ends_session : Bool := false
+  logout_ends_session : Bool := true
 
 def stock : Variant := {}
 
-/-- What an action gives back. `recover` is the payload `subscribe` pushes before it acknowledges. -/
+/-- What an action gives back. `recover` is the payload `subscribe` pushes before it acknowledges. `persona` is
+the persona the session has after a `login` or a `logout` that sets it; no other action does. -/
 structure Outcome where
   map : Map
   result : Int
   acknowledgement : String
   events : List String
   recover : Option String := none
+  persona : Option Int := none
 
 /-! ## From the request to the procedure's parameters -/
 
@@ -238,6 +277,8 @@ def Map.logged (map : Map) (objectClass operation : Nat) (persona index : Int) :
   if objectClass == classRoot then { map with rootLog := map.rootLog ++ [{ operation, persona, index }] }
   else if objectClass == classCelestial then
     { map with celestial_log := map.celestial_log ++ [{ operation, persona, index }] }
+  else if objectClass == classTerrestrial then
+    { map with terrestrial_log := map.terrestrial_log ++ [{ operation, persona, index }] }
   else { map with physicalLog := map.physicalLog ++ [{ operation, persona, index }] }
 
 /-- `call_<Class>_Event`: the counter an event carries is the one read before the increment. `none` when the
@@ -261,6 +302,7 @@ def writerFailure (variant : Variant) (map : Map) (persona index : Int) (objectC
   let found :=
     if objectClass == classRoot then (map.root? index).isSome
     else if objectClass == classCelestial then (map.celestial? index).isSome
+    else if objectClass == classTerrestrial then (map.terrestrial? index).isSome
     else (map.physical? index).isSome
   if persona ≤ 0 then some (1, "twRPersonaIx is invalid")
   else if index ≤ 0 then some (2, parameter ++ " is invalid")
@@ -291,9 +333,14 @@ def flagFailures (parameter : String) (flag : Option Int) : List Failure :=
   | none => [(21, parameter ++ " is NULL")]
   | some value => if value != 0 && value != 1 then [(21, parameter ++ " is invalid")] else []
 
-/-- `storedSubtype` is the object's own subtype, and `none` for an object being opened. The rule that a
-terrestrial parent be a parcel is left out: this slice's map has no terrestrial object to be a parent. -/
-def typeFailures (storedSubtype : Option Nat) (values : List (String × Value)) : List Failure :=
+/-- The one terrestrial type under which a physical object may be put. -/
+def terrestrial_type_parcel : Nat := 11
+
+/-- `storedSubtype` is the object's own subtype, and `none` for an object being opened. `parent` is the object's
+parent, or the one it is opened under: a terrestrial parent must be a parcel, and one that is not there is held
+to nothing. -/
+def typeFailures (variant : Variant) (map : Map) (parent : Nat × Nat) (storedSubtype : Option Nat)
+    (values : List (String × Value)) : List Failure :=
   failing (integerOf values "Type_bType").isNone 21 "Type_bType is NULL" ++
   (match integerOf values "Type_bSubtype", storedSubtype with
    | none, _ => failing true 21 "Type_bSubtype is NULL"
@@ -301,7 +348,12 @@ def typeFailures (storedSubtype : Option Nat) (values : List (String × Value)) 
      failing ((subtype == 255) != (stored == subtypeAttachment)) 21 "Type_bSubtype can't change to or from 255"
    | some _, none => []) ++
   flagFailures "Type_bFiction" (integerOf values "Type_bFiction") ++
-  flagFailures "Type_bMovable" (integerOf values "Type_bMovable")
+  flagFailures "Type_bMovable" (integerOf values "Type_bMovable") ++
+  (match if parent.1 == classTerrestrial then map.terrestrial? parent.2 else none with
+   | some above =>
+     failing (variant.physical_requires_parcel && above.type != terrestrial_type_parcel) 21
+       "Parent's Type_bType must be equal to PARCEL when its parent's class is RMTOBJECT"
+   | none => [])
 
 def resourceFailures (values : List (String × Value)) : List Failure :=
   failing (integerOf values "Resource_qwResource").isNone 21 "Resource_qwResource is NULL" ++
@@ -394,15 +446,6 @@ def physicalUpdate (variant : Variant) (map : Map) (persona : Int) (data : List 
            (map.physicalChildren classPhysical object.index).map fun child =>
              .object (physicalText map child variant.childFlags)] []
 
-/-- The read of a class this slice holds no object of: the checks, then "does not exist". -/
-def absentUpdate (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
-    (parameter noun : String) : Outcome :=
-  match call variant data [(parameter, .bigInteger)] with
-  | none => notRun map
-  | some values =>
-    let failures := readFailures persona ((integerOf values parameter).getD 0) noun
-    refused variant map (if failures.isEmpty then [(3, noun ++ " does not exist")] else failures)
-
 /-! ## Attribute setters -/
 
 /-- The six `set_RMPObject_<Attribute>` procedures but for the owner: validate the object, validate the values,
@@ -439,7 +482,8 @@ def physicalName (variant : Variant) (map : Map) (persona : Int) (data : List (S
 
 def physicalType (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
   physicalSetter variant map persona data typeSignature 2
-    (fun object values => typeFailures (some object.subtype) values)
+    (fun object values =>
+      typeFailures variant map (object.parentClass, object.parentIndex) (some object.subtype) values)
     (fun values object =>
       { object with type := natural values "Type_bType", subtype := natural values "Type_bSubtype",
                     fiction := natural values "Type_bFiction", movable := natural values "Type_bMovable" })
@@ -537,8 +581,9 @@ def rootOwner (variant : Variant) (map : Map) (persona : Int) (data : List (Stri
 
 /-! ## Open and close -/
 
-/-- `set_RMRoot_RMPObject_Open` and `set_RMPObject_RMPObject_Open`: all six validators run and their errors
-accumulate; then the parent's counter advances, the row is made, and one open event names the new child. -/
+/-- `set_RMRoot_RMPObject_Open`, `set_RMTObject_RMPObject_Open` and `set_RMPObject_RMPObject_Open`: all six
+validators run and their errors accumulate; then the parent's counter advances, the row is made, and one open
+event names the new child. A terrestrial parent must be a parcel. -/
 def physicalOpen (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
     (parentClass : Nat) (parameter : String) : Outcome :=
   match call variant data ((parameter, .bigInteger) :: physicalSignature) with
@@ -549,7 +594,8 @@ def physicalOpen (variant : Variant) (map : Map) (persona : Int) (data : List (S
     | some failure => refused variant map [failure]
     | none =>
       let failures :=
-        nameFailures "Name_wsRMPObjectId" (textOf values "Name_wsRMPObjectId") ++ typeFailures none values ++
+        nameFailures "Name_wsRMPObjectId" (textOf values "Name_wsRMPObjectId") ++
+        typeFailures variant map (parentClass, parent.toNat) none values ++
         ownerFailures (integerOf values "Owner_twRPersonaIx") ++ resourceFailures values ++
         transformFailures values ++ boundFailures values
       if !failures.isEmpty then refused variant map failures
@@ -585,9 +631,10 @@ def subtree (map : Map) : Nat → List Nat → List Nat
         (·.index)
     if more.isEmpty then members else subtree map fuel (members ++ more)
 
-/-- `set_RMRoot_RMPObject_Close` and `set_RMPObject_RMPObject_Close`. Nothing checks that the closed object is
-a child of the object the action names, and the stock behaviour is kept: any physical object closes, with its
-subtree, and the one event is on the object named. -/
+/-- `set_RMRoot_RMPObject_Close`, `set_RMTObject_RMPObject_Close` and `set_RMPObject_RMPObject_Close`. Nothing
+checks that the closed object is a child of the object the action names, and the stock behaviour is kept: any
+physical object closes, with its subtree, and the one event is on the object named. A terrestrial parent counts
+the physical children as the others do, where the stock text counts rows of another table and so refuses nothing. -/
 def physicalClose (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
     (parentClass : Nat) (parameter : String) : Outcome :=
   match call variant data [(parameter, .bigInteger), ("twRMPObjectIx_Close", .bigInteger), ("bDeleteAll", .tinyInteger)] with
@@ -601,6 +648,7 @@ def physicalClose (variant : Variant) (map : Map) (persona : Int) (data : List (
     | none =>
       if closed ≤ 0 then refused variant map [(5, "twRMPObjectIx_Close is invalid")]
       else if variant.refusesCloseOfNonEmpty && deleteAll == 0 &&
+          (parentClass != classTerrestrial || variant.physical_close_counts_physical_children) &&
           !(map.physicalChildren classPhysical closed.toNat).isEmpty then
         refused variant map [(6, "twRMPObjectIx_Close is not empty")]
       else
@@ -616,10 +664,10 @@ def physicalClose (variant : Variant) (map : Map) (persona : Int) (data : List (
                  childClass := classPhysical, childIndex := closed.toNat, flags := eventFlagsClose, counter,
                  object := [], child := [] }]
              else [])
-        | _, _ => refused variant map [(-1, "Failed to delete RMPObject")]
-
-/-- The one terrestrial type under which a physical object may be put. -/
-def terrestrial_type_parcel : Nat := 11
+        | _, _ =>
+          refused variant map
+            [(-1, if parentClass == classTerrestrial then variant.physical_close_failure_message
+                  else "Failed to delete RMPObject")]
 
 /-- `set_RMPObject_Parent`: a close on the old parent, the move, an open on the new parent, in that order.
 Nothing checks for a cycle, and the stock behaviour is kept: an object may be moved under itself or under its
@@ -1274,17 +1322,23 @@ def celestial_close (variant : Variant) (map : Map) (persona : Int) (data : List
              else [])
         | _, _ => refused variant map [(-1, "Failed to delete RMCObject")]
 
-/-! ## Terrestrial objects under a celestial object -/
+/-! ## Terrestrial objects: matrices
+
+Every object keeps the matrix that takes its own frame to the frame of the top terrestrial object, and the
+inverse of it. Each cell is worked in doubles in the order the stock text writes it, one rounding an operation.
+`none` is a step that is not finite: the database then refuses the call. -/
 
 def terrestrial_properties_names : List String :=
   ["Properties_bLockToGround", "Properties_bYouth", "Properties_bAdult", "Properties_bAvatar"]
 
-/-- The 29 values of a new terrestrial object, in the order the open action sends them. -/
+def coordinate_signature : List (String × Kind) :=
+  [("bCoord", .tinyInteger), ("dA", .double), ("dB", .double), ("dC", .double)]
+
+/-- The 29 values of a new terrestrial object, in the order every open action sends them. -/
 def terrestrial_signature : List (String × Kind) :=
   [("Name_wsRMTObjectId", .text 48)] ++ celestial_type_signature ++ [("Owner_twRPersonaIx", .bigInteger)] ++
   resourceSignature ++ transformSignature ++ boundSignature ++
-  terrestrial_properties_names.map (fun name => (name, Kind.tinyInteger)) ++
-  [("bCoord", .tinyInteger), ("dA", .double), ("dB", .double), ("dC", .double)]
+  terrestrial_properties_names.map (fun name => (name, Kind.tinyInteger)) ++ coordinate_signature
 
 def coordinate_null : Int := 0
 def coordinate_cartesian : Int := 1
@@ -1322,9 +1376,34 @@ def coordinate_failures (values : List (String × Value)) : List Failure :=
     degrees_failures "dLatitude" first ++ degrees_failures "dLongitude" second ++ radius_failures third
   else [(99, "bCoord is invalid")]
 
-/-- The matrix of an object with no coordinates: its translation, then its rotation, then its scale. Each cell
-is worked in doubles in the order the stock text writes it. `none` when a step is not finite. -/
-def matrix_of_transform (position : Triple) (rotation : Quadruple) (scale : Triple) : Option (List Double) := do
+def matrix_cell (cells : List Double) (row column : Nat) : Double := cells.getD (4 * row + column) Double.zero
+
+def identity_matrix : List Double :=
+  (List.range 16).map fun place => if place / 4 == place % 4 then Double.ofInt 1 else Double.zero
+
+/-- The product of two matrices. Each cell is four products added from the left. -/
+def matrix_product (left right : List Double) : Option (List Double) :=
+  (List.range 16).mapM fun place => do
+    let row := place / 4
+    let column := place % 4
+    let first ← (matrix_cell left row 0).multiply (matrix_cell right 0 column)
+    let second ← (matrix_cell left row 1).multiply (matrix_cell right 1 column)
+    let third ← (matrix_cell left row 2).multiply (matrix_cell right 2 column)
+    let fourth ← (matrix_cell left row 3).multiply (matrix_cell right 3 column)
+    (← (← first.add second).add third).add fourth
+
+def translation_matrix (position : Triple) : List Double :=
+  let one := Double.ofInt 1
+  let zero := Double.zero
+  [one, zero, zero, position.x, zero, one, zero, position.y, zero, zero, one, position.z, zero, zero, zero, one]
+
+def scale_matrix (scale : Triple) : List Double :=
+  let one := Double.ofInt 1
+  let zero := Double.zero
+  [scale.x, zero, zero, zero, zero, scale.y, zero, zero, zero, zero, scale.z, zero, zero, zero, zero, one]
+
+/-- The matrix of four numbers taken as a rotation. They are used as given, whatever their length. -/
+def rotation_matrix (rotation : Quadruple) : Option (List Double) := do
   let one := Double.ofInt 1
   let zero := Double.zero
   let twice (left right : Double) : Option Double := ((Double.ofInt 2).multiply left).bind (·.multiply right)
@@ -1343,22 +1422,99 @@ def matrix_of_transform (position : Triple) (rotation : Quadruple) (scale : Trip
   let turn_20 ← less (twice x z) (twice y w)
   let turn_21 ← more (twice y z) (twice x w)
   let turn_22 ← less (less (some one) (twice x x)) (twice y y)
-  pure [← turn_00.multiply scale.x, ← turn_01.multiply scale.y, ← turn_02.multiply scale.z, position.x,
-        ← turn_10.multiply scale.x, ← turn_11.multiply scale.y, ← turn_12.multiply scale.z, position.y,
-        ← turn_20.multiply scale.x, ← turn_21.multiply scale.y, ← turn_22.multiply scale.z, position.z,
+  pure [turn_00, turn_01, turn_02, zero, turn_10, turn_11, turn_12, zero, turn_20, turn_21, turn_22, zero,
         zero, zero, zero, one]
 
-/-- The matrix of an object at three Cartesian coordinates: a translation and nothing else. -/
-def matrix_of_cartesian (first second third : Double) : List Double :=
+/-- `call_RMTMatrix_Nul`: the matrix of an object with no coordinates is its parent's, then its translation, its
+rotation and its scale, in that order. `above` is the identity when the parent is no terrestrial object. -/
+def matrix_of_transform (above : List Double) (position : Triple) (rotation : Quadruple) (scale : Triple) :
+    Option (List Double) := do
+  let moved ← matrix_product above (translation_matrix position)
+  let turned ← matrix_product moved (← rotation_matrix rotation)
+  matrix_product turned (scale_matrix scale)
+
+/-- The side of the axis or of the centre an object faces, and its distance from it: a negative radius faces
+inward. -/
+def facing (radius : Double) : Double × Double :=
+  if radius.isNegative then ((Double.ofInt 1).negate, radius.negate) else (Double.ofInt 1, radius)
+
+/-- `call_RMTMatrix_Cyl`: on a cylinder about the Z axis, at an angle whose cosine and sine these are. The
+object's own X runs along the angle, its Y along the axis, its Z away from the axis. -/
+def matrix_of_cylindrical (cosine sine height radius : Double) : Option (List Double) := do
   let one := Double.ofInt 1
   let zero := Double.zero
-  [one, zero, zero, first, zero, one, zero, second, zero, zero, one, third, zero, zero, zero, one]
+  let (outward, distance) := facing radius
+  pure [← outward.multiply sine.negate, zero, ← outward.multiply cosine, ← distance.multiply cosine,
+        ← outward.multiply cosine, zero, ← outward.multiply sine, ← distance.multiply sine,
+        zero, one, zero, height,
+        zero, zero, zero, one]
 
-/-- `call_RMTMatrix_Relative` for a parent that is no terrestrial object: the transform read back from the
-object's own matrix. The rotation is taken with the scale still in the matrix and the scale is the length of
-each column, so the transform stored is not in general the one sent: a negative scale comes back positive.
-`none` when a division is by zero, a root is of a negative number, or a step is not finite; the database then
-refuses the call. -/
+/-- `call_RMTMatrix_Geo`: on a sphere whose north pole is on the Z axis. The object's own X runs east, its Y
+north, its Z up. -/
+def matrix_of_geographic (cosine_latitude sine_latitude cosine_longitude sine_longitude radius : Double) :
+    Option (List Double) := do
+  let one := Double.ofInt 1
+  let zero := Double.zero
+  let (outward, distance) := facing radius
+  let up ← outward.multiply cosine_latitude
+  let out ← distance.multiply cosine_latitude
+  pure [← outward.multiply sine_longitude.negate, ← sine_latitude.negate.multiply cosine_longitude,
+        ← up.multiply cosine_longitude, ← out.multiply cosine_longitude,
+        ← outward.multiply cosine_longitude, ← sine_latitude.negate.multiply sine_longitude,
+        ← up.multiply sine_longitude, ← out.multiply sine_longitude,
+        zero, cosine_latitude, ← outward.multiply sine_latitude, ← distance.multiply sine_latitude,
+        zero, zero, zero, one]
+
+/-- `call_RMTMatrix_Inverse`: the inverse by cofactors, each cell multiplied by one over the determinant. A
+matrix whose determinant is zero is given the identity for an inverse. -/
+def matrix_inverse (cells : List Double) : Option (List Double) := do
+  let entry (row column : Nat) : Double := matrix_cell cells row column
+  let minor (first second third fourth : Double) : Option Double := do
+    (← first.multiply second).subtract (← third.multiply fourth)
+  let s0 ← minor (entry 0 0) (entry 1 1) (entry 1 0) (entry 0 1)
+  let s1 ← minor (entry 0 0) (entry 1 2) (entry 1 0) (entry 0 2)
+  let s2 ← minor (entry 0 0) (entry 1 3) (entry 1 0) (entry 0 3)
+  let s3 ← minor (entry 0 1) (entry 1 2) (entry 1 1) (entry 0 2)
+  let s4 ← minor (entry 0 1) (entry 1 3) (entry 1 1) (entry 0 3)
+  let s5 ← minor (entry 0 2) (entry 1 3) (entry 1 2) (entry 0 3)
+  let c5 ← minor (entry 2 2) (entry 3 3) (entry 3 2) (entry 2 3)
+  let c4 ← minor (entry 2 1) (entry 3 3) (entry 3 1) (entry 2 3)
+  let c3 ← minor (entry 2 1) (entry 3 2) (entry 3 1) (entry 2 2)
+  let c2 ← minor (entry 2 0) (entry 3 3) (entry 3 0) (entry 2 3)
+  let c1 ← minor (entry 2 0) (entry 3 2) (entry 3 0) (entry 2 2)
+  let c0 ← minor (entry 2 0) (entry 3 1) (entry 3 0) (entry 2 1)
+  let first_three ← (← (← s0.multiply c5).subtract (← s1.multiply c4)).add (← s2.multiply c3)
+  let determinant ← (← (← first_three.add (← s3.multiply c2)).subtract (← s4.multiply c1)).add (← s5.multiply c0)
+  if determinant.is_zero then pure identity_matrix
+  else
+    let reciprocal ← (Double.ofInt 1).divide determinant
+    -- One cell: the first product less the second, plus the third, and all of it negated where the cofactor is.
+    let cofactor (negated : Bool) (first : Double) (first_minor : Double) (second : Double) (second_minor : Double)
+        (third : Double) (third_minor : Double) : Option Double := do
+      let sum ← (← (← first.multiply first_minor).subtract (← second.multiply second_minor)).add
+        (← third.multiply third_minor)
+      (if negated then sum.negate else sum).multiply reciprocal
+    pure [← cofactor false (entry 1 1) c5 (entry 1 2) c4 (entry 1 3) c3,
+          ← cofactor true (entry 0 1) c5 (entry 0 2) c4 (entry 0 3) c3,
+          ← cofactor false (entry 3 1) s5 (entry 3 2) s4 (entry 3 3) s3,
+          ← cofactor true (entry 2 1) s5 (entry 2 2) s4 (entry 2 3) s3,
+          ← cofactor true (entry 1 0) c5 (entry 1 2) c2 (entry 1 3) c1,
+          ← cofactor false (entry 0 0) c5 (entry 0 2) c2 (entry 0 3) c1,
+          ← cofactor true (entry 3 0) s5 (entry 3 2) s2 (entry 3 3) s1,
+          ← cofactor false (entry 2 0) s5 (entry 2 2) s2 (entry 2 3) s1,
+          ← cofactor false (entry 1 0) c4 (entry 1 1) c2 (entry 1 3) c0,
+          ← cofactor true (entry 0 0) c4 (entry 0 1) c2 (entry 0 3) c0,
+          ← cofactor false (entry 3 0) s4 (entry 3 1) s2 (entry 3 3) s0,
+          ← cofactor true (entry 2 0) s4 (entry 2 1) s2 (entry 2 3) s0,
+          ← cofactor true (entry 1 0) c3 (entry 1 1) c1 (entry 1 2) c0,
+          ← cofactor false (entry 0 0) c3 (entry 0 1) c1 (entry 0 2) c0,
+          ← cofactor true (entry 3 0) s3 (entry 3 1) s1 (entry 3 2) s0,
+          ← cofactor false (entry 2 0) s3 (entry 2 1) s1 (entry 2 2) s0]
+
+/-- `call_RMTMatrix_Relative`, from its matrix on: the transform read back from a matrix. The rotation is taken
+with the scale still in the matrix and the scale is the length of each column, so the transform stored is not in
+general the one sent: a negative scale comes back positive. `none` when a division is by zero, a root is of a
+negative number, or a step is not finite; the database then refuses the call. -/
 def transform_of_matrix (cells : List Double) : Option (Triple × Quadruple × Triple) := do
   let cell (row column : Nat) : Double := cells.getD (4 * row + column) Double.zero
   let one := Double.ofInt 1
@@ -1403,88 +1559,181 @@ def transform_of_matrix (cells : List Double) : Option (Triple × Quadruple × T
       z := ← (← squares cell_02 cell_12 cell_22).squareRoot }
   pure ({ x := cell 0 3, y := cell 1 3, z := cell 2 3 }, rotation, scale)
 
-/-- The stock text as written reads two cells of the matrix into each other's place. The model does not; a
-planted control does. -/
+/-- The stock text as written reads two cells of the matrix into each other's place where the parent is no
+terrestrial object. The model does not; a planted control does. -/
 def with_cells_exchanged (cells : List Double) : List Double :=
   (List.range cells.length).map fun place =>
     cells.getD (if place == 10 then 11 else if place == 11 then 10 else place) Double.zero
 
-/-- `set_RMCObject_RMTObject_Open`: the parent must be a surface. All validators run and their errors accumulate.
-The open event carries the transform as sent; the row then keeps the transform read back from its matrix.
-With coordinates the ten transform values are checked by nothing, and one that is NULL is refused by the
-database. `none` for cylindrical and geographic coordinates that are valid: their matrix is not modelled. -/
-def terrestrial_open (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Option Outcome :=
-  match call variant data (("twRMCObjectIx", .bigInteger) :: terrestrial_signature) with
+/-- What a placement leaves in an object's rows: its matrix, the inverse, and the transform read back. -/
+structure Placement where
+  matrix : List Double
+  inverse : List Double
+  position : Triple
+  rotation : Quadruple
+  scale : Triple
+
+/-- The matrix the coordinate kind builds, its inverse, and `call_RMTMatrix_Relative`: the transform read back
+from the matrix, which under a terrestrial parent is first multiplied by that parent's inverse. Only a transform
+with no coordinates is composed with the parent's matrix; three coordinates of any kind are measured in the frame
+of the top terrestrial object, whatever the parent. A parent that is gone leaves nothing to multiply by, and the
+database refuses.
+
+The outer `none` is a sine or a cosine the model does not hold. The inner `none` is a call the database
+refuses. -/
+def placement (variant : Variant) (map : Map) (parent_class parent_index : Nat) (values : List (String × Value)) :
+    Option (Option Placement) :=
+  let kind := (integerOf values "bCoord").getD 0
+  let under_terrestrial := parent_class == classTerrestrial && parent_index != 0
+  let above : Option Terrestrial := if under_terrestrial then map.terrestrial? parent_index else none
+  let frame : List Double := (above.map (·.matrix)).getD identity_matrix
+  let first := real values "dA"
+  let second := real values "dB"
+  let third := real values "dC"
+  let built : Option (Option (List Double)) :=
+    if kind == coordinate_null then
+      some (matrix_of_transform (if variant.terrestrial_composes_with_parent then frame else identity_matrix)
+        (tripleOf values "Transform_Position_d") (rotationOf values) (tripleOf values "Transform_Scale_d"))
+    else if kind == coordinate_cartesian then some (some (translation_matrix { x := first, y := second, z := third }))
+    else if kind == coordinate_cylindrical then
+      (cosine_and_sine variant.trigonometry first).map fun (cosine, sine) =>
+        matrix_of_cylindrical cosine sine second third
+    else do
+      let (cosine_latitude, sine_latitude) ← cosine_and_sine variant.trigonometry first
+      let (cosine_longitude, sine_longitude) ← cosine_and_sine variant.trigonometry second
+      pure (matrix_of_geographic cosine_latitude sine_latitude cosine_longitude sine_longitude third)
+  built.map fun cells => do
+    let own ← cells
+    let matrix ←
+      if variant.coordinates_in_parent_frame && kind != coordinate_null then matrix_product frame own else pure own
+    let inverse ← matrix_inverse matrix
+    let relative ←
+      if under_terrestrial && variant.transform_relative_to_parent then do
+        matrix_product (← above).inverse matrix
+      else pure (if variant.terrestrial_matrix_exchanges_cells then with_cells_exchanged matrix else matrix)
+    let (position, rotation, scale) ← transform_of_matrix relative
+    pure { matrix, inverse, position, rotation, scale }
+
+/-! ## Terrestrial objects: validators -/
+
+def surface_message : String := "Parent's Type_bType must be equal to SURFACE when its parent's class is RMCOBJECT"
+
+/-- The rule that ties a terrestrial object's type to its parent's: a celestial parent must be a surface, a
+terrestrial parent must not rank below the object, and a root asks nothing. A parent that is not there, and a
+value that is NULL, break no rule. -/
+def terrestrial_parent_failures (variant : Variant) (map : Map) (parent_class parent_index : Nat)
+    (type subtype : Option Int) : List Failure :=
+  if parent_class == classCelestial then
+    match map.celestial? parent_index with
+    | some above =>
+      failing (variant.terrestrial_requires_surface && above.type != celestial_type_surface) 21 surface_message
+    | none => []
+  else if parent_class == classTerrestrial then
+    match map.terrestrial? parent_index with
+    | some above =>
+      if !variant.terrestrial_type_held_to_parent then []
+      else if holds type fun value => value < (above.type : Int) then
+        [(21, "Type_bType must be greater than or equal to its parent's Type_bType")]
+      else if type == some (above.type : Int) && holds subtype fun value => value ≤ (above.subtype : Int) then
+        [(21, "Type_bSubtype must be greater than its parent's Type_bType")]
+      else []
+    | none => []
+  else failing variant.terrestrial_under_root_needs_surface 21 surface_message
+
+/-- `call_RMTObject_Validate_Type`. `stored_subtype` is the object's own subtype, and `none` for an object being
+opened. -/
+def terrestrial_type_failures (variant : Variant) (map : Map) (parent : Nat × Nat) (stored_subtype : Option Nat)
+    (values : List (String × Value)) : List Failure :=
+  let type := integerOf values "Type_bType"
+  let subtype := integerOf values "Type_bSubtype"
+  failing type.isNone 21 "Type_bType is NULL" ++
+  (match subtype, stored_subtype with
+   | none, _ => [(21, "Type_bSubtype is NULL")]
+   | some sent, some stored =>
+     failing (variant.subtype_attachment_fixed && (sent == 255) != (stored == subtypeAttachment)) 21
+       "Type_bSubtype can't change to or from 255"
+   | some _, none => []) ++
+  flagFailures "Type_bFiction" (integerOf values "Type_bFiction") ++
+  terrestrial_parent_failures variant map parent.1 parent.2 type subtype
+
+def terrestrial_properties_failures (variant : Variant) (values : List (String × Value)) : List Failure :=
+  terrestrial_properties_names.flatMap fun name =>
+    if variant.terrestrial_properties_checked then flagFailures name (integerOf values name)
+    else failing (integerOf values name).isNone 21 (name ++ " is NULL")
+
+/-! ## Terrestrial objects: open and close -/
+
+/-- `set_RMRoot_RMTObject_Open`, `set_RMCObject_RMTObject_Open` and `set_RMTObject_RMTObject_Open`. All validators
+run and their errors accumulate. The open event carries the transform as sent; the row then keeps the transform
+read back from its matrix. With coordinates the ten transform values are checked by nothing, and one that is
+NULL is refused by the database. `none` where the model does not hold a sine or a cosine the matrix needs. -/
+def terrestrial_open (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
+    (parent_class : Nat) (parameter : String) : Option Outcome :=
+  match call variant data ((parameter, .bigInteger) :: terrestrial_signature) with
   | none => some (notRun map)
   | some values =>
-    let parent := (integerOf values "twRMCObjectIx").getD 0
-    match writerFailure variant map persona parent classCelestial "twRMCObjectIx", map.celestial? parent with
-    | some failure, _ => some (refused variant map [failure])
-    | none, none => some (refused variant map [(3, "twRMCObjectIx" ++ variant.unknownSuffix)])
-    | none, some above =>
+    let parent := (integerOf values parameter).getD 0
+    match writerFailure variant map persona parent parent_class parameter with
+    | some failure => some (refused variant map [failure])
+    | none =>
       let failures :=
         nameFailures "Name_wsRMTObjectId" (textOf values "Name_wsRMTObjectId") ++
-        failing (integerOf values "Type_bType").isNone 21 "Type_bType is NULL" ++
-        failing (integerOf values "Type_bSubtype").isNone 21 "Type_bSubtype is NULL" ++
-        flagFailures "Type_bFiction" (integerOf values "Type_bFiction") ++
-        failing (variant.terrestrial_requires_surface && above.type != celestial_type_surface) 21
-          "Parent's Type_bType must be equal to SURFACE when its parent's class is RMCOBJECT" ++
+        terrestrial_type_failures variant map (parent_class, parent.toNat) none values ++
         ownerFailures (integerOf values "Owner_twRPersonaIx") ++ resourceFailures values ++ boundFailures values ++
-        terrestrial_properties_names.flatMap (fun name => flagFailures name (integerOf values name)) ++
-        coordinate_failures values
+        terrestrial_properties_failures variant values ++ coordinate_failures values
       let kind := (integerOf values "bCoord").getD 0
       if !failures.isEmpty then some (refused variant map failures)
       else if !(missing_failures transformNames values).isEmpty then some (notRun map)
-      else if kind == coordinate_cylindrical || kind == coordinate_geographic then none
       else
-        let position := tripleOf values "Transform_Position_d"
-        let scale := tripleOf values "Transform_Scale_d"
-        let cells : Option (List Double) :=
-          if kind == coordinate_null then matrix_of_transform position (rotationOf values) scale
-          else some (matrix_of_cartesian (real values "dA") (real values "dB") (real values "dC"))
-        let read (matrix : List Double) : Option (Triple × Quadruple × Triple) :=
-          transform_of_matrix (if variant.terrestrial_matrix_exchanges_cells then with_cells_exchanged matrix else matrix)
-        match cells, cells.bind read, advance variant map classCelestial above.index with
-        | some matrix, some (kept_position, kept_rotation, kept_scale), some (counter, advanced) =>
-          let sent : Terrestrial :=
-            { parent_class := classCelestial, parent_index := above.index, index := advanced.next_terrestrial_index,
-              event_counter := 0, flags := flagsFull, name := (textOf values "Name_wsRMTObjectId").getD "",
-              type := natural values "Type_bType", subtype := natural values "Type_bSubtype",
-              fiction := natural values "Type_bFiction", owner := (integerOf values "Owner_twRPersonaIx").getD 0,
-              resource := (integerOf values "Resource_qwResource").getD 0,
-              resource_name := (textOf values "Resource_sName").getD "",
-              resource_reference := (textOf values "Resource_sReference").getD "", position,
-              rotation := rotationOf values, scale, bound := tripleOf values "Bound_d",
-              lock_to_ground := natural values "Properties_bLockToGround", youth := natural values "Properties_bYouth",
-              adult := natural values "Properties_bAdult", avatar := natural values "Properties_bAvatar",
-              coordinate := kind.toNat,
-              coordinate_a := if kind == coordinate_null then Double.zero else real values "dA",
-              coordinate_b := if kind == coordinate_null then Double.zero else real values "dB",
-              coordinate_c := if kind == coordinate_null then Double.zero else real values "dC", matrix }
-          let kept : Terrestrial :=
-            if variant.terrestrial_transform_rewritten then
-              { sent with position := kept_position, rotation := kept_rotation, scale := kept_scale }
-            else sent
-          let inserted :=
-            { advanced with terrestrials := advanced.terrestrials ++ [kept],
-                            next_terrestrial_index := advanced.next_terrestrial_index + 1 }
-          some (answered (inserted.logged classCelestial 13 persona parent)
-            [[.columns [("twRMTObjectIx", .ofNat sent.index)]]]
-            [{ type := "RMTOBJECT_OPEN", selfClass := classCelestial, selfIndex := above.index,
-               childClass := classTerrestrial, childIndex := sent.index, flags := variant.openFlags, counter,
-               object := [], child := terrestrial_members sent }])
-        | _, _, _ => some (notRun map)
+        match placement variant map parent_class parent.toNat values with
+        | none => none
+        | some none => some (notRun map)
+        | some (some placed) =>
+          match advance variant map parent_class parent.toNat with
+          | none => some (refused variant map [(-1, "Failed to insert RMTObject")])
+          | some (counter, advanced) =>
+            let sent : Terrestrial :=
+              { parent_class, parent_index := parent.toNat, index := advanced.next_terrestrial_index,
+                event_counter := 0, flags := flagsFull, name := (textOf values "Name_wsRMTObjectId").getD "",
+                type := natural values "Type_bType", subtype := natural values "Type_bSubtype",
+                fiction := natural values "Type_bFiction", owner := (integerOf values "Owner_twRPersonaIx").getD 0,
+                resource := (integerOf values "Resource_qwResource").getD 0,
+                resource_name := (textOf values "Resource_sName").getD "",
+                resource_reference := (textOf values "Resource_sReference").getD "",
+                position := tripleOf values "Transform_Position_d", rotation := rotationOf values,
+                scale := tripleOf values "Transform_Scale_d", bound := tripleOf values "Bound_d",
+                lock_to_ground := natural values "Properties_bLockToGround", youth := natural values "Properties_bYouth",
+                adult := natural values "Properties_bAdult", avatar := natural values "Properties_bAvatar",
+                coordinate := kind.toNat,
+                coordinate_a := if kind == coordinate_null then Double.zero else real values "dA",
+                coordinate_b := if kind == coordinate_null then Double.zero else real values "dB",
+                coordinate_c := if kind == coordinate_null then Double.zero else real values "dC",
+                matrix := placed.matrix, inverse := placed.inverse }
+            let kept : Terrestrial :=
+              if variant.terrestrial_transform_rewritten then
+                { sent with position := placed.position, rotation := placed.rotation, scale := placed.scale }
+              else sent
+            let inserted :=
+              { advanced with terrestrials := advanced.terrestrials ++ [kept],
+                              next_terrestrial_index := advanced.next_terrestrial_index + 1 }
+            some (answered (inserted.logged parent_class (if parent_class == classTerrestrial then 14 else 13) persona parent)
+              [[.columns [("twRMTObjectIx", .ofNat sent.index)]]]
+              [{ type := "RMTOBJECT_OPEN", selfClass := parent_class, selfIndex := parent.toNat,
+                 childClass := classTerrestrial, childIndex := sent.index, flags := variant.openFlags, counter,
+                 object := [], child := terrestrial_members sent }])
 
-/-- `set_RMCObject_RMTObject_Close`. As with every close, nothing checks that the closed object is a child of
-the object the action names, or that the object named is a surface. -/
-def terrestrial_close (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  match call variant data [("twRMCObjectIx", .bigInteger), ("twRMTObjectIx_Close", .bigInteger), ("bDeleteAll", .tinyInteger)] with
+/-- `set_RMRoot_RMTObject_Close`, `set_RMCObject_RMTObject_Close` and `set_RMTObject_RMTObject_Close`. As with
+every close, nothing checks that the closed object is a child of the object the action names, or that it is not
+that object itself. The terrestrial objects under it go with it, and every physical object under any of them. -/
+def terrestrial_close (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
+    (parent_class : Nat) (parameter : String) : Outcome :=
+  match call variant data [(parameter, .bigInteger), ("twRMTObjectIx_Close", .bigInteger), ("bDeleteAll", .tinyInteger)] with
   | none => notRun map
   | some values =>
-    let parent := (integerOf values "twRMCObjectIx").getD 0
+    let parent := (integerOf values parameter).getD 0
     let closed := (integerOf values "twRMTObjectIx_Close").getD 0
     let delete_all := (integerOf values "bDeleteAll").getD 0
-    match writerFailure variant map persona parent classCelestial "twRMCObjectIx" with
+    match writerFailure variant map persona parent parent_class parameter with
     | some failure => refused variant map [failure]
     | none =>
       let held := (map.terrestrial_children classTerrestrial closed.toNat).length +
@@ -1493,15 +1742,352 @@ def terrestrial_close (variant : Variant) (map : Map) (persona : Int) (data : Li
       else if variant.refusesCloseOfNonEmpty && delete_all == 0 && held > 0 then
         refused variant map [(6, "twRMTObjectIx_Close is not empty")]
       else
-        match advance variant map classCelestial parent.toNat, map.terrestrial? closed with
+        match advance variant map parent_class parent.toNat, map.terrestrial? closed with
         | some (counter, advanced), some _ =>
-          answered ((without_terrestrials variant advanced [closed.toNat]).logged classCelestial 14 persona parent) []
+          answered ((without_terrestrials variant advanced [closed.toNat]).logged parent_class
+              (if parent_class == classTerrestrial then 15 else 14) persona parent) []
             (if variant.queuesCloseEvent then
-              [{ type := variant.terrestrial_close_event_type, selfClass := classCelestial, selfIndex := parent.toNat,
+              [{ type := variant.terrestrial_close_event_type, selfClass := parent_class, selfIndex := parent.toNat,
                  childClass := classTerrestrial, childIndex := closed.toNat, flags := eventFlagsClose, counter,
                  object := [], child := [] }]
              else [])
         | _, _ => refused variant map [(-1, "Failed to delete RMTObject")]
+
+/-! ## Terrestrial objects: reads -/
+
+/-- `RMTObject:update`: the object, then its children in rising index order. A parcel lists its physical
+children and nothing else does; any other object lists its terrestrial children. -/
+def terrestrial_update (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
+  match call variant data [("twRMTObjectIx", .bigInteger)] with
+  | none => notRun map
+  | some values =>
+    let index := (integerOf values "twRMTObjectIx").getD 0
+    let failures := readFailures persona index "TObject"
+    if !failures.isEmpty then refused variant map failures
+    else
+      match map.terrestrial? index with
+      | none => refused variant map [(3, "TObject does not exist")]
+      | some object =>
+        answered map
+          [[.object (terrestrial_text map object flagsFull)],
+           if object.type == terrestrial_type_parcel && variant.parcel_lists_physical_children then
+             (map.physicalChildren classTerrestrial object.index).map fun child =>
+               .object (physicalText map child variant.childFlags)
+           else
+             (map.terrestrial_children classTerrestrial object.index).map fun child =>
+               .object (terrestrial_text map child variant.childFlags)] []
+
+/-- `RMTObject:info` reads a file the stock settings do not name, and never the database. -/
+def terrestrial_info (variant : Variant) (map : Map) : Outcome :=
+  { map, result := variant.terrestrial_info_result,
+    acknowledgement := (Json.object [("nResult", .ofInt variant.terrestrial_info_result)]).render, events := [] }
+
+/-- The terrestrial objects above an object, nearest first. -/
+def terrestrial_ancestors (map : Map) : Nat → Terrestrial → List Terrestrial
+  | 0, _ => []
+  | fuel + 1, object =>
+    if object.parent_class == classTerrestrial then
+      match map.terrestrial? object.parent_index with
+      | some above => above :: terrestrial_ancestors map fuel above
+      | none => []
+    else []
+
+/-- What a step of a search's arithmetic gives. -/
+inductive Measured where
+  | distance (value : Double)
+  /-- The database's NULL: a division by zero, or an arcsine of more than one. -/
+  | nothing
+  /-- A step that is not finite: the database refuses the whole call. -/
+  | refused
+  /-- An arcsine the model does not hold. -/
+  | unknown
+
+def terrestrial_type_community : Nat := 9
+def terrestrial_type_sector : Nat := 10
+
+/-- The radius every search measures on, whatever the object searched. -/
+def search_radius : Double := Double.ofInt 6371000
+
+def sum_of_squares (first second third : Double) : Option Double := do
+  (← (← first.multiply first).add (← second.multiply second)).add (← third.multiply third)
+
+/-- `ArcLength`: the length along a sphere from a point on it to the place where the line from the centre
+through a second point meets it: twice the radius times the arcsine of half the chord over the radius. -/
+def arc_length (trigonometry : Trigonometry) (radius : Double) (start finish : Triple) : Measured :=
+  match (sum_of_squares finish.x finish.y finish.z).bind Double.squareRoot with
+  | none => .refused
+  | some length =>
+    if length.is_zero then .nothing
+    else
+      let half_chord : Option (Double × Double) := do
+        let normal ← radius.divide length
+        let across ← (← finish.x.multiply normal).subtract start.x
+        let along ← (← finish.y.multiply normal).subtract start.y
+        let up ← (← finish.z.multiply normal).subtract start.z
+        let twice ← (Double.ofInt 2).multiply radius
+        pure (twice, ← (← (← sum_of_squares across along up).squareRoot).divide twice)
+      match half_chord with
+      | none => .refused
+      | some (twice, ratio) =>
+        if ratio.compare (Double.ofInt 1) == .gt then .nothing
+        else
+          match trigonometry.arcsine ratio with
+          | none => .unknown
+          | some angle =>
+            match twice.multiply angle with
+            | some value => .distance value
+            | none => .refused
+
+/-- The ten columns a search row and an ancestor row share. The flags are the stored ones. -/
+def terrestrial_search_columns (object : Terrestrial) : List (String × Json) :=
+  [("ObjectHead_wClass_Parent", .ofNat object.parent_class), ("ObjectHead_twParentIx", .ofNat object.parent_index),
+   ("ObjectHead_wClass_Object", .ofNat classTerrestrial), ("ObjectHead_twObjectIx", .ofNat object.index),
+   ("ObjectHead_wFlags", .ofNat object.flags), ("ObjectHead_twEventIz", .ofNat object.event_counter),
+   ("Name_wsRMTObjectId", .string object.name), ("Type_bType", .ofNat object.type),
+   ("Type_bSubtype", .ofNat object.subtype), ("Type_bFiction", .ofNat object.fiction)]
+
+def terrestrial_ancestor_rows (order number : Nat) : List Terrestrial → List Row
+  | [] => []
+  | above :: rest =>
+    .columns (terrestrial_search_columns above ++ [("nOrder", .ofNat order), ("nAncestor", .ofNat number)]) ::
+      terrestrial_ancestor_rows order (number + 1) rest
+
+/-- One object a search found, with what it is put in order by. `key` is `none` for the database's NULL, which
+it puts first. -/
+structure Found where
+  object : Terrestrial
+  factor : Double
+  distance : Option Double
+  key : Option Double
+
+/-- `RMTObject:search`, as it was meant: the terrestrial objects under the object named whose name starts with
+the text and whose type is above the object's and at most a community's, or a parcel's; the first ten by their
+factor times their distance and then by name; and then the terrestrial objects above each of them. No persona
+and no right is needed.
+
+The distance is along a sphere of the one radius, from the three coordinates put on it to the origin of the
+object's matrix put on it. With no coordinates, three zeros, or one that is NULL, there is nowhere to measure
+from, and every object is given the radius itself for a distance. An object whose matrix has no origin to put on
+the sphere has no distance: its distance is NULL and it comes first.
+
+Names are put in order as in the celestial search. `none` where the model does not hold an arcsine a distance
+needs. -/
+def terrestrial_search (variant : Variant) (map : Map) (data : List (String × Json)) : Option Outcome :=
+  match call variant data (("twRMTObjectIx", .bigInteger) :: doubles ["dX", "dY", "dZ"] ++ [("sText", .text 48)]) with
+  | none => some (notRun map)
+  | some values =>
+    let given : Option Triple := do
+      pure { x := ← realOf values "dX", y := ← realOf values "dY", z := ← realOf values "dZ" }
+    -- The height is worked before anything is looked at, so a square that is not finite refuses every call.
+    let height : Option (Option Double) :=
+      match given with
+      | none => some none
+      | some point => ((sum_of_squares point.x point.y point.z).bind Double.squareRoot).map some
+    match height, (integerOf values "twRMTObjectIx").bind map.terrestrial? with
+    | none, _ => some (notRun map)
+    | some _, none => some (refused variant map [(1, "twRMTObjectIx is invalid")])
+    | some reach, some top =>
+      let text := without_end_spaces ((textOf values "sText").getD "")
+      if text.isEmpty then some (answered map [[], []] [])
+      else
+        let pattern := text.toList ++ ['%']
+        let fuel := map.terrestrials.length
+        let candidates := map.terrestrials.filter fun object =>
+          like_matches pattern object.name.toList &&
+          ((top.type < object.type && object.type ≤ terrestrial_type_community) ||
+            (variant.terrestrial_search_takes_sectors && object.type == terrestrial_type_sector &&
+              !like_matches "Sector (%".toList object.name.toList) ||
+            (variant.terrestrial_search_takes_parcels && object.type == terrestrial_type_parcel)) &&
+          (!variant.search_descendants_only ||
+            (terrestrial_ancestors map fuel object).any fun above => above.index == top.index)
+        -- The place measured from: the coordinates put on the sphere, when they reach anywhere.
+        let start : Option (Option Triple) :=
+          match given, reach with
+          | some point, some length =>
+            if length.is_positive && !variant.search_distance_exchanged then
+              (do
+                let normal ← search_radius.divide length
+                pure { x := ← point.x.multiply normal, y := ← point.y.multiply normal, z := ← point.z.multiply normal
+                       : Triple }).map some
+            else some none
+          | _, _ => some none
+        match start with
+        | none => some (notRun map)
+        | some origin =>
+          let measured : List (Terrestrial × Measured) := candidates.map fun object =>
+            (object,
+              match origin with
+              | none => .distance search_radius
+              | some point =>
+                arc_length variant.trigonometry search_radius point
+                  { x := matrix_cell object.matrix 0 3, y := matrix_cell object.matrix 1 3,
+                    z := matrix_cell object.matrix 2 3 })
+          if measured.any fun (_, result) => match result with | .unknown => true | _ => false then none
+          else
+            let rows : Option (List Found) := measured.mapM fun (object, result) => do
+              let factor ← Double.round (twoToThe (2 * ((object.type : Int) - 7)))
+              match result with
+              | .distance value => pure { object, factor, distance := some value, key := some (← factor.multiply value) }
+              | .nothing => pure { object, factor, distance := none, key := none }
+              | _ => none
+            match rows with
+            | none => some (notRun map)
+            | some every =>
+              let folded (found : Found) : String := String.ofList (found.object.name.toList.map Char.toLower)
+              let before (left right : Found) : Bool :=
+                match left.key, right.key with
+                | none, none => folded left ≤ folded right
+                | none, some _ => true
+                | some _, none => false
+                | some first, some second =>
+                  first.compare second == .lt || (first.compare second == .eq && folded left ≤ folded right)
+              let kept := (every.mergeSort before).take 10
+              let numbered := (List.range kept.length).zip kept
+              some (answered map
+                [numbered.map fun (place, found) =>
+                   .columns (terrestrial_search_columns found.object ++
+                     [("nOrder", .ofNat (place + variant.search_order_base)), ("dFactor", .number found.factor),
+                      ("dDistance", match found.distance with | some value => .number value | none => .null)]),
+                 numbered.flatMap fun (place, found) =>
+                   terrestrial_ancestor_rows (place + variant.search_order_base) 1
+                     (terrestrial_ancestors map fuel found.object)] [])
+
+/-! ## Terrestrial objects: attribute setters -/
+
+/-- The five `set_RMTObject_<Attribute>` procedures but for the owner and the transform: validate the object,
+validate the values, advance the counter, change the row, log, queue one event built from the arguments. -/
+def terrestrial_setter (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
+    (signature : List (String × Kind)) (operation : Nat)
+    (failures_of : Terrestrial → List (String × Value) → List Failure)
+    (change : List (String × Value) → Terrestrial → Terrestrial)
+    (event_of : Terrestrial → List (String × Value) → String × List (String × Json)) : Outcome :=
+  match call variant data (("twRMTObjectIx", .bigInteger) :: signature) with
+  | none => notRun map
+  | some values =>
+    let index := (integerOf values "twRMTObjectIx").getD 0
+    match writerFailure variant map persona index classTerrestrial "twRMTObjectIx", map.terrestrial? index with
+    | some failure, _ => refused variant map [failure]
+    | none, none => refused variant map [(3, "twRMTObjectIx" ++ variant.unknownSuffix)]
+    | none, some object =>
+      let failures := failures_of object values
+      if !failures.isEmpty then refused variant map failures
+      else
+        match advance variant map classTerrestrial object.index with
+        | none => refused variant map [(-1, "Failed to update RMTObject")]
+        | some (counter, advanced) =>
+          let (type, members) := event_of object values
+          answered ((advanced.change_terrestrial object.index (change values)).logged classTerrestrial operation persona
+              index) []
+            [{ type, selfClass := classTerrestrial, selfIndex := object.index, childClass := 0, childIndex := 0,
+               flags := eventFlagsChange, counter, object := members, child := [] }]
+
+def terrestrial_name (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
+  terrestrial_setter variant map persona data [("Name_wsRMTObjectId", .text 48)] 1
+    (fun _ values => nameFailures "Name_wsRMTObjectId" (textOf values "Name_wsRMTObjectId"))
+    (fun values object => { object with name := (textOf values "Name_wsRMTObjectId").getD "" })
+    (fun _ values => ("NAME", [("wsName", .string ((textOf values "Name_wsRMTObjectId").getD ""))]))
+
+/-- The new type is held to the object's own parent. What is under the object is not looked at. -/
+def terrestrial_type (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
+  terrestrial_setter variant map persona data celestial_type_signature 2
+    (fun object values =>
+      terrestrial_type_failures variant map (object.parent_class, object.parent_index) (some object.subtype) values)
+    (fun values object =>
+      { object with type := natural values "Type_bType", subtype := natural values "Type_bSubtype",
+                    fiction := natural values "Type_bFiction" })
+    (fun _ values =>
+      ("TYPE", celestial_type_members (natural values "Type_bType") (natural values "Type_bSubtype")
+        (natural values "Type_bFiction")))
+
+/-- The event's form follows the subtype the object has: an attachment point sends `sAttachment`. -/
+def terrestrial_resource (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
+  terrestrial_setter variant map persona data resourceSignature 4
+    (fun _ values => resourceFailures values)
+    (fun values object =>
+      { object with resource := (integerOf values "Resource_qwResource").getD 0,
+                    resource_name := (textOf values "Resource_sName").getD "",
+                    resource_reference := (textOf values "Resource_sReference").getD "" })
+    (fun object values =>
+      ("RESOURCE", resourceMembers (if variant.resource_event_follows_subtype then object.subtype else 0)
+        ((integerOf values "Resource_qwResource").getD 0) ((textOf values "Resource_sName").getD "")
+        ((textOf values "Resource_sReference").getD "")))
+
+def terrestrial_bound (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
+  terrestrial_setter variant map persona data boundSignature 8
+    (fun _ values =>
+      if variant.refuses_negative_bound then boundFailures values else missing_failures boundNames values)
+    (fun values object => { object with bound := tripleOf values "Bound_d" })
+    (fun _ values => ("BOUND", [("dd3Bound", tripleJson (tripleOf values "Bound_d"))]))
+
+def terrestrial_properties (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
+  terrestrial_setter variant map persona data (terrestrial_properties_names.map fun name => (name, Kind.tinyInteger)) 9
+    (fun _ values => terrestrial_properties_failures variant values)
+    (fun values object =>
+      { object with lock_to_ground := natural values "Properties_bLockToGround",
+                    youth := natural values "Properties_bYouth", adult := natural values "Properties_bAdult",
+                    avatar := natural values "Properties_bAvatar" })
+    (fun _ values =>
+      ("PROPERTIES",
+        [("bLockToGround", .ofNat (natural values "Properties_bLockToGround")),
+         ("bYouth", .ofNat (natural values "Properties_bYouth")), ("bAdult", .ofNat (natural values "Properties_bAdult")),
+         ("bAvatar", .ofNat (natural values "Properties_bAvatar"))]))
+
+def terrestrial_owner (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
+  match call variant data [("twRMTObjectIx", .bigInteger), ("Owner_twRPersonaIx", .bigInteger)] with
+  | none => notRun map
+  | some values =>
+    let index := (integerOf values "twRMTObjectIx").getD 0
+    match writerFailure variant map persona index classTerrestrial "twRMTObjectIx" with
+    | some failure => refused variant map [failure]
+    | none =>
+      let failures := ownerFailures (integerOf values "Owner_twRPersonaIx")
+      if !failures.isEmpty then refused variant map failures
+      else
+        let owner := (integerOf values "Owner_twRPersonaIx").getD 0
+        ownerChange variant map persona index classTerrestrial owner
+          (map.change_terrestrial index.toNat fun object => { object with owner })
+
+/-- `set_RMTObject_Transform`: the coordinate kind's validator, then the counter, the event with the transform as
+sent, the object's matrix built anew for its own parent, and the row left with the transform read back from it.
+What is under the object keeps its matrix and its transform: nothing moves with it. With coordinates the ten
+transform values are checked by nothing, and one that is NULL is refused by the database. `none` where the model
+does not hold a sine or a cosine the matrix needs. -/
+def terrestrial_transform (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) :
+    Option Outcome :=
+  match call variant data (("twRMTObjectIx", .bigInteger) :: transformSignature ++ coordinate_signature) with
+  | none => some (notRun map)
+  | some values =>
+    let index := (integerOf values "twRMTObjectIx").getD 0
+    match writerFailure variant map persona index classTerrestrial "twRMTObjectIx", map.terrestrial? index with
+    | some failure, _ => some (refused variant map [failure])
+    | none, none => some (refused variant map [(3, "twRMTObjectIx" ++ variant.unknownSuffix)])
+    | none, some object =>
+      let failures := coordinate_failures values
+      let kind := (integerOf values "bCoord").getD 0
+      if !failures.isEmpty then some (refused variant map failures)
+      else if !(missing_failures transformNames values).isEmpty then some (notRun map)
+      else
+        match placement variant map object.parent_class object.parent_index values with
+        | none => none
+        | some none => some (notRun map)
+        | some (some placed) =>
+          match advance variant map classTerrestrial object.index with
+          | none => some (refused variant map [(-1, "Failed to update RMTObject")])
+          | some (counter, advanced) =>
+            let sent := (tripleOf values "Transform_Position_d", rotationOf values, tripleOf values "Transform_Scale_d")
+            let read := (placed.position, placed.rotation, placed.scale)
+            let (position, rotation, scale) := if variant.terrestrial_transform_rewritten then read else sent
+            let (shown_position, shown_rotation, shown_scale) := if variant.transform_event_carries_kept then read else sent
+            let changed := advanced.change_terrestrial object.index fun row =>
+              { row with position, rotation, scale, coordinate := kind.toNat,
+                         coordinate_a := if kind == coordinate_null then Double.zero else real values "dA",
+                         coordinate_b := if kind == coordinate_null then Double.zero else real values "dB",
+                         coordinate_c := if kind == coordinate_null then Double.zero else real values "dC",
+                         matrix := placed.matrix, inverse := placed.inverse }
+            some (answered (changed.logged classTerrestrial 5 persona index) []
+              [{ type := "TRANSFORM", selfClass := classTerrestrial, selfIndex := object.index, childClass := 0,
+                 childIndex := 0, flags := eventFlagsChange, counter,
+                 object := transformMembers shown_position shown_rotation shown_scale, child := [] }])
 
 /-! ## The service's own actions -/
 
@@ -1514,9 +2100,8 @@ def unanswerable (map : Map) : Outcome :=
 
 /-- `subscribe` runs the class's `update` with `twObjectIx` as its index. On success the result sets go out as
 `recover` and the acknowledgement is empty; on failure the acknowledgement is the procedure's. The class may be
-the number or its text. Which objects a session is subscribed to is the session's, not the map's. `none` for a
-terrestrial object that is there: its read is not modelled. -/
-def subscribe (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Option Outcome :=
+the number or its text. Which objects a session is subscribed to is the session's, not the map's. -/
+def subscribe (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
   let key :=
     match lastMember data "wClass_Object" with
     | some (.number value) => value.toJavaScript
@@ -1529,24 +2114,42 @@ def subscribe (variant : Variant) (map : Map) (persona : Int) (data : List (Stri
   let read : Option Outcome :=
     if key == "70" then some (rootUpdate variant map persona (renamed "twRMRootIx"))
     else if key == "71" then some (celestial_update variant map persona (renamed "twRMCObjectIx"))
-    else if key == "72" then some (absentUpdate variant map persona (renamed "twRMTObjectIx") "twRMTObjectIx" "TObject")
+    else if key == "72" then some (terrestrial_update variant map persona (renamed "twRMTObjectIx"))
     else if key == "73" then some (physicalUpdate variant map persona (renamed "twRMPObjectIx"))
     else none
-  let terrestrial_there : Bool :=
-    match (call variant (renamed "twRMTObjectIx") [("twRMTObjectIx", .bigInteger)]).bind (integerOf · "twRMTObjectIx") with
-    | some index => persona ≥ 0 && (map.terrestrial? index).isSome
-    | none => false
-  if key == "72" && terrestrial_there then none
-  else
-    match read with
-    | none => some (unanswerable map)
-    | some outcome =>
-      if outcome.result == 0 then
-        some { outcome with acknowledgement := acknowledgementText 0 [], recover := some outcome.acknowledgement }
-      else some outcome
+  match read with
+  | none => unanswerable map
+  | some outcome =>
+    if outcome.result == 0 then
+      { outcome with acknowledgement := acknowledgementText 0 [], recover := some outcome.acknowledgement }
+    else outcome
 
 /-- `unsubscribe` ends the subscription, which the session holds, and reads nothing. -/
 def unsubscribe (map : Map) : Outcome := answered map [] []
+
+/-- The key the stock settings name as `MVSF.key`. It is a deployment's own; this is the one the script uses. -/
+def service_key : String := "gate-key"
+
+/-- `login`: a session that sends the key is persona 1 from then on, and is sent the key back. Anything else is
+answered -1 and leaves the session as it was. The stock text compares with JavaScript's `==`, which also takes
+for the key a value that only turns into it, as an array of the one string does; the model takes the string
+alone. -/
+def login (variant : Variant) (map : Map) (data : List (String × Json)) : Outcome :=
+  let is_key : Bool :=
+    match lastMember data "acToken64U_RP1" with
+    | some (.string token) => token == service_key
+    | _ => false
+  if is_key then
+    { map, result := 0,
+      acknowledgement := (Json.object ([("nResult", .ofInt 0)] ++
+        (if variant.login_sends_token then [("sSessionToken", .string service_key)] else []))).render,
+      events := [], persona := some 1 }
+  else { unanswerable map with persona := if variant.failed_login_ends_session then some 0 else none }
+
+/-- `logout`: the session is nobody again, whatever it was. -/
+def logout (variant : Variant) (map : Map) : Outcome :=
+  { map, result := 0, acknowledgement := (Json.object [("nResult", .ofInt 0)]).render, events := [],
+    persona := if variant.logout_ends_session then some 0 else none }
 
 /-! ## Every stock action -/
 
@@ -1555,36 +2158,41 @@ def actions : List (String × Bool) :=
   [("subscribe", true), ("unsubscribe", true),
    ("RMRoot:update", true), ("RMRoot:name", true), ("RMRoot:owner", true), ("RMRoot:rmcobject_close", true),
    ("RMRoot:rmcobject_open", true), ("RMRoot:rmpobject_close", true), ("RMRoot:rmpobject_open", true),
-   ("RMRoot:rmtobject_close", false), ("RMRoot:rmtobject_open", false),
+   ("RMRoot:rmtobject_close", true), ("RMRoot:rmtobject_open", true),
    ("RMCObject:update", true), ("RMCObject:search", true), ("RMCObject:info", true), ("RMCObject:bound", true),
    ("RMCObject:name", true), ("RMCObject:orbit", true), ("RMCObject:owner", true),
    ("RMCObject:properties", true), ("RMCObject:resource", true), ("RMCObject:rmcobject_close", true),
    ("RMCObject:rmcobject_open", true), ("RMCObject:rmtobject_close", true), ("RMCObject:rmtobject_open", true),
    ("RMCObject:position", true), ("RMCObject:precession", true), ("RMCObject:ring", true),
    ("RMCObject:rotation", true), ("RMCObject:scale", true), ("RMCObject:spin", true), ("RMCObject:type", true),
-   ("RMTObject:update", false), ("RMTObject:search", false), ("RMTObject:info", false), ("RMTObject:bound", false),
-   ("RMTObject:name", false), ("RMTObject:owner", false), ("RMTObject:properties", false),
-   ("RMTObject:resource", false), ("RMTObject:rmpobject_close", false), ("RMTObject:rmpobject_open", false),
-   ("RMTObject:rmtobject_close", false), ("RMTObject:rmtobject_open", false), ("RMTObject:transform", false),
-   ("RMTObject:type", false),
+   ("RMTObject:update", true), ("RMTObject:search", true), ("RMTObject:info", true), ("RMTObject:bound", true),
+   ("RMTObject:name", true), ("RMTObject:owner", true), ("RMTObject:properties", true),
+   ("RMTObject:resource", true), ("RMTObject:rmpobject_close", true), ("RMTObject:rmpobject_open", true),
+   ("RMTObject:rmtobject_close", true), ("RMTObject:rmtobject_open", true), ("RMTObject:transform", true),
+   ("RMTObject:type", true),
    ("RMPObject:update", true), ("RMPObject:info", true), ("RMPObject:bound", true), ("RMPObject:name", true),
    ("RMPObject:owner", true), ("RMPObject:resource", true), ("RMPObject:rmpobject_close", true),
    ("RMPObject:rmpobject_open", true), ("RMPObject:parent", true), ("RMPObject:transform", true),
    ("RMPObject:type", true),
-   ("login", false), ("logout", false)]
+   ("login", true), ("logout", true)]
 
-/-- One action. `none` is a stock action this model does not run yet, or one of the two cases of a modelled action
-it does not answer. A name that is no stock action is answered as the service answers an unknown event. -/
+/-- One action. `none` is an action the model does not answer: one that places a terrestrial object by an angle,
+or measures a search's distance, at an argument where the model holds no sine, cosine or arcsine. A name that is
+no stock action is answered as the service answers an unknown event. -/
 def run (variant : Variant) (map : Map) (persona : Int) (action : String) (data : List (String × Json)) :
     Option Outcome :=
   match action with
-  | "subscribe" => subscribe variant map persona data
+  | "subscribe" => some (subscribe variant map persona data)
   | "unsubscribe" => some (unsubscribe map)
+  | "login" => some (login variant map data)
+  | "logout" => some (logout variant map)
   | "RMRoot:update" => some (rootUpdate variant map persona data)
   | "RMRoot:name" => some (rootName variant map persona data)
   | "RMRoot:owner" => some (rootOwner variant map persona data)
   | "RMRoot:rmcobject_open" => some (celestial_open variant map persona data classRoot "twRMRootIx")
   | "RMRoot:rmcobject_close" => some (celestial_close variant map persona data classRoot "twRMRootIx")
+  | "RMRoot:rmtobject_open" => terrestrial_open variant map persona data classRoot "twRMRootIx"
+  | "RMRoot:rmtobject_close" => some (terrestrial_close variant map persona data classRoot "twRMRootIx")
   | "RMCObject:update" => some (celestial_update variant map persona data)
   | "RMCObject:search" => some (celestial_search variant map data)
   | "RMCObject:info" => some (celestial_info variant map)
@@ -1596,8 +2204,8 @@ def run (variant : Variant) (map : Map) (persona : Int) (action : String) (data 
   | "RMCObject:resource" => some (celestial_resource variant map persona data)
   | "RMCObject:rmcobject_close" => some (celestial_close variant map persona data classCelestial "twRMCObjectIx")
   | "RMCObject:rmcobject_open" => some (celestial_open variant map persona data classCelestial "twRMCObjectIx")
-  | "RMCObject:rmtobject_close" => some (terrestrial_close variant map persona data)
-  | "RMCObject:rmtobject_open" => terrestrial_open variant map persona data
+  | "RMCObject:rmtobject_close" => some (terrestrial_close variant map persona data classCelestial "twRMCObjectIx")
+  | "RMCObject:rmtobject_open" => terrestrial_open variant map persona data classCelestial "twRMCObjectIx"
   | "RMCObject:position" => some (celestial_position variant map persona data)
   | "RMCObject:precession" => some (celestial_precession variant map persona data)
   | "RMCObject:ring" => some (celestial_ring variant map persona data)
@@ -1605,6 +2213,20 @@ def run (variant : Variant) (map : Map) (persona : Int) (action : String) (data 
   | "RMCObject:scale" => some (celestial_scale variant map persona data)
   | "RMCObject:spin" => some (celestial_spin variant map persona data)
   | "RMCObject:type" => some (celestial_type variant map persona data)
+  | "RMTObject:update" => some (terrestrial_update variant map persona data)
+  | "RMTObject:search" => terrestrial_search variant map data
+  | "RMTObject:info" => some (terrestrial_info variant map)
+  | "RMTObject:bound" => some (terrestrial_bound variant map persona data)
+  | "RMTObject:name" => some (terrestrial_name variant map persona data)
+  | "RMTObject:owner" => some (terrestrial_owner variant map persona data)
+  | "RMTObject:properties" => some (terrestrial_properties variant map persona data)
+  | "RMTObject:resource" => some (terrestrial_resource variant map persona data)
+  | "RMTObject:rmpobject_close" => some (physicalClose variant map persona data classTerrestrial "twRMTObjectIx")
+  | "RMTObject:rmpobject_open" => some (physicalOpen variant map persona data classTerrestrial "twRMTObjectIx")
+  | "RMTObject:rmtobject_close" => some (terrestrial_close variant map persona data classTerrestrial "twRMTObjectIx")
+  | "RMTObject:rmtobject_open" => terrestrial_open variant map persona data classTerrestrial "twRMTObjectIx"
+  | "RMTObject:transform" => terrestrial_transform variant map persona data
+  | "RMTObject:type" => some (terrestrial_type variant map persona data)
   | "RMRoot:rmpobject_open" => some (physicalOpen variant map persona data classRoot "twRMRootIx")
   | "RMRoot:rmpobject_close" => some (physicalClose variant map persona data classRoot "twRMRootIx")
   | "RMPObject:update" => some (physicalUpdate variant map persona data)
@@ -1618,6 +2240,6 @@ def run (variant : Variant) (map : Map) (persona : Int) (action : String) (data 
   | "RMPObject:parent" => some (physicalParent variant map persona data)
   | "RMPObject:transform" => some (physicalTransform variant map persona data)
   | "RMPObject:type" => some (physicalType variant map persona data)
-  | _ => if actions.any (·.1 == action) then none else some (unanswerable map)
+  | _ => some (unanswerable map)
 
 end SpatialFabric.Map
