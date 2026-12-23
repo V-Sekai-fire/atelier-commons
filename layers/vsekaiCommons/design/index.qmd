@@ -1,0 +1,34 @@
+# About this contract {.unnumbered}
+
+These documents are the core contract of the V-Sekai layers: the fixed layer under everything built in one
+shared world, and the byte formats that carry it. They are for developers who build on the core, who write a
+guest, a client or a codec, or who change the authority.
+
+Read the documents in this order:
+
+1. [The V-Sekai Commons core](CORE.qmd) gives the plan on one sheet and then the contract: the world,
+   visibility, the tick, the guest interface, the committed action, migration, and the gate.
+2. [ABI and wire](PROTOCOL.qmd) gives the four closed contracts at the level of bytes and numbers.
+
+`core.json` holds the numbers that the contract fixes, in the form that the gate, the client, and
+the authority read.
+
+## How to read a number {.unnumbered}
+
+A number, a code listing, or the result of a formula on these pages is not typed into the page. The render
+takes it from the file that owns it, so a page shows what the code holds.
+
+- A value in the text names its file, its symbol, and its line. On the website, the value is a link to the file
+  and the link shows the place. In the EPUB and the PDF, a footnote gives the place.
+- A code listing is quoted from its file. The line under the listing gives the path and the lines.
+- A formula shows its result. The line under it gives the source of each input. Where the code holds the same
+  result, the render compares the two and fails if they differ.
+- A block marked "Illustrative" is an example that no file holds. The mark gives the reason.
+
+Where a sentence of the contract and the code disagree, the page keeps the sentence, shows what the code holds,
+and states the disagreement in a warning.
+
+## The rules these documents follow {.unnumbered}
+
+The documentation style guide in `layers/documentation/guide` states the rules for these pages: the page
+types, the language, how code and equations are taken from source, the figures, and the three output formats.

@@ -63,7 +63,7 @@ kernels, re-proving the invariant it directly uses and adding the per-pair AOI f
 ## The result, in actor one-way-comms
 
 The cost unit is one **actor one-way message** — a single asynchronous send between actors (Hewitt, Bishop &
-Steiger 1973), realized on the wire as one fixed 100-byte entity packet (CORE.md, PROTOCOL.md). An actor is a
+Steiger 1973), realized on the wire as one fixed 100-byte entity packet (CORE.qmd, PROTOCOL.qmd). An actor is a
 FoundationDB **Flow coroutine** (the project's "flow coroutine"), not a thread or process (a tidepool process is
 one thread, `tickpool/tick_pool.hpp`, and port-pinning forbids sharing a session); its within-tick compute is a
 data-parallel dispatch (Zve64x vector lanes, or a GPU subgroup), the two targets `MicroCKernel` emits from one

@@ -1,0 +1,50 @@
+title: Documentation standard
+author: V-Sekai
+version: 1.0.0
+quarto-required: ">=1.9.17"
+contributes:
+  shortcodes:
+    - lua/source.lua
+  filters:
+    - lua/source_check.lua
+  formats:
+    common:
+      number-sections: true
+      highlight-style: none
+      lang: en
+    html:
+      theme:
+        - default
+        - theme/docs.scss
+      css:
+        - vendor/design/dist/css/tokens.css
+        - vendor/design/dist/css/icons.css
+        - vendor/design/dist/css/paper-and-ink.css
+        - theme/docs.css
+      include-in-header:
+        - theme/scheme.html
+      include-after-body:
+        - theme/scheme-switch.html
+      code-overflow: wrap
+      code-copy: false
+      toc: true
+      toc-depth: 3
+      anchor-sections: true
+      link-external-icon: false
+      embed-resources: false
+      minimal: false
+    epub:
+      css:
+        - theme/epub.css
+      toc: true
+      toc-depth: 2
+      epub-title-page: true
+    typst:
+      template-partials:
+        - typst/typst-template.typ
+        - typst/typst-show.typ
+        - typst/page.typ
+      font-paths:
+        - vendor/design/fonts
+      section-numbering: "1.1"
+      keep-typ: true

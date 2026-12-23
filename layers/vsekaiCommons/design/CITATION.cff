@@ -46,7 +46,7 @@ references:
     url: "https://sluglibrary.com/"
   - type: conference-paper
     title: "1500 Archers on a 28.8: Network Programming in Age of Empires and Beyond"
-    abstract: "Deterministic lockstep with a turn delay, the model the tick's t+1 rule follows (CORE.md, The tick)."
+    abstract: "Deterministic lockstep with a turn delay, the model the tick's t+1 rule follows (CORE.qmd, The tick)."
     authors:
       - family-names: Terrano
         given-names: Mark
@@ -57,7 +57,7 @@ references:
       name: "Game Developers Conference"
   - type: conference-paper
     title: "WalkTheDog: Cross-Morphology Motion Alignment via Phase Manifolds"
-    abstract: "The cyclic phase the loop of loop x keyframes x basis follows (PROTOCOL.md, Geometry codes)."
+    abstract: "The cyclic phase the loop of loop x keyframes x basis follows (PROTOCOL.qmd, Geometry codes)."
     authors:
       - family-names: Li
         given-names: Peizhuo
@@ -73,7 +73,7 @@ references:
     repository-code: "https://github.com/PeizhuoLi/walk-the-dog/"
   - type: conference-paper
     title: "Finite Scalar Quantization: VQ-VAE Made Simple"
-    abstract: "The fixed amplitude grid of a phase channel (PROTOCOL.md, Geometry codes)."
+    abstract: "The fixed amplitude grid of a phase channel (PROTOCOL.qmd, Geometry codes)."
     authors:
       - family-names: Mentzer
         given-names: Fabian
@@ -115,14 +115,14 @@ notes: |-
   as in the sibling tidepool-fire's docs; the product, the tick model, the
   geometric IR and the burn-down that were documents of their own until
   2026-12-21 are folded into them, and their full text is in the git history:
-  - CORE.md     - the plan on one sheet, then the core contract: the one shared
+  - CORE.qmd     - the plan on one sheet, then the core contract: the one shared
                   world, the vis-check, the tick, the six verbs, the ECALL ABI,
                   SCULPT, the migration path, the gate, the rules.
-  - PROTOCOL.md - the four closed contracts: the GuestRV ECALL ABI, the entity
+  - PROTOCOL.qmd - the four closed contracts: the GuestRV ECALL ABI, the entity
                   packet, the content face, and the geometry codes (CSG/SDF/Slug
                   + loop x keyframes x basis, the glTF extension
                   VSEKAI_geometry_csg_sdf).
-  - core.json   - the numbers CORE.md fixes, that the gate / CUA / netphys check.
+  - core.json   - the numbers CORE.qmd fixes, that the gate / CUA / netphys check.
   - CITATION.cff - this file.
   The accelerator design is beside its code: guests/microcKernel/ACCELERATOR.md.
 

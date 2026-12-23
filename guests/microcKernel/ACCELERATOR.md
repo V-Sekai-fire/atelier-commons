@@ -3,7 +3,7 @@
 **Status:** Draft · **Contributors:** K. S. Ernest (iFire) Lee; V-Sekai
 
 Only RISC-V runs. Every program the system stores, ships and executes is an `rv64imac` ELF on the GuestRV ECALL
-ABI ([CORE.md](../../layers/vsekaiCommons/design/CORE.md)), and what changes is where GuestRV runs: on the CPU, as today, and on the RTX 4090 and
+ABI ([CORE.qmd](../../layers/vsekaiCommons/design/CORE.qmd)), and what changes is where GuestRV runs: on the CPU, as today, and on the RTX 4090 and
 RTX 3090. To use a GPU, the RISC-V machine gains a small SIMT extension, a lane index and a workgroup barrier,
 so one ELF describes a whole workgroup of lanes. GuestRV is written once in Lean MicroC and printed twice, to C
 for the CPU and to Slang, then SPIR-V, for the GPU. On the GPU a workgroup's harts run as the lanes of a warp;
@@ -51,7 +51,7 @@ sits in the opcode space RISC-V reserves for custom extensions, so the base ISA 
 | `bar`             | A workgroup barrier.                                                                         |
 | The shared window | A workgroup-scoped address range, up to 48 KiB, for `shared` arrays.                         |
 
-The extension and `DISPATCH` (below) are additions to the machine CORE.md names, so CORE.md and PROTOCOL.md
+The extension and `DISPATCH` (below) are additions to the machine CORE.qmd names, so CORE.qmd and PROTOCOL.qmd
 gain an append-only entry for them when the first kernel ELF runs on GuestRV.
 
 ## GuestRV, written once, on the CPU and the GPU
@@ -137,7 +137,7 @@ routing rule follows from that cost.
 | Work                                                                                                      | Device | Why                                                                                                            |
 | --------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------- |
 | The tick's guest step inside the 15.6 ms budget: one hart, an ECALL every few hundred instructions        | CPU    | Every ECALL would cost a GPU round trip.                                                                       |
-| Anything whose result is needed this tick                                                                 | CPU    | Unless it is on the t+1 schedule ([CORE.md → The tick](../../layers/vsekaiCommons/design/CORE.md#the-tick)), which hides GPU latency as it hides the commit. |
+| Anything whose result is needed this tick                                                                 | CPU    | Unless it is on the t+1 schedule ([CORE.qmd → The tick](../../layers/vsekaiCommons/design/CORE.qmd)), which hides GPU latency as it hides the commit. |
 | Kernel ELFs: ONNX and StableHLO lowered to MicroC, tensor maths, wide physics                             | GPU    | Wide and long, with almost no ECALLs.                                                                          |
 | Batches of independent jobs: many islands, re-step validation, replay and audit of history, resume checks | GPU    | The round trip is paid once per batch.                                                                         |
 
@@ -335,7 +335,7 @@ The work lands in levels, each done when its gates are green.
 - Level 2 is the limb reduction and `mul_mat` as kernel ELFs across both cards at once, and the Lean proof that
   the CPU's phase-by-phase schedule preserves meaning for race-free kernels.
 - Level 3 is Flow jobs and routing, `DISPATCH`, the recruited role and its keyspace, and the BUGGIFY routing
-  gate. CORE.md and PROTOCOL.md gain the SIMT extension and `DISPATCH`.
+  gate. CORE.qmd and PROTOCOL.qmd gain the SIMT extension and `DISPATCH`.
 - Level 4 is the front-ends: an ONNX-to-StableHLO converter in the flake, StableHLO 1.22.0 lowered to MicroC
   kernels, onnxruntime as the reference; then f32 and three-f32 f64, and later a set of roles across hosts,
   which needs recruitment of role sets the fork does not have yet.
@@ -376,7 +376,7 @@ The design is not a measured result.
 - The ONNX-to-StableHLO converter is jaxonnxruntime, pinned in the flake (`nix run .#onnx-to-stablehlo`), with
   its self-test as a flake check. Its operator coverage is jaxonnxruntime's, so a model with an operator it
   lacks stops at conversion; each such operator is a handler to add.
-- The CORE.md amendment adds the SIMT extension and `DISPATCH` to the machine. It is the operator's call.
+- The CORE.qmd amendment adds the SIMT extension and `DISPATCH` to the machine. It is the operator's call.
 - The three-limb window, the f32 subnormal fallback and the three-f32 rounding all need sweeps against
   SoftFloat before they are trusted.
 - MicroC has no division operator and no floating point. General division and f32 are additions to the language

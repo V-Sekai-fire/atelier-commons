@@ -1,0 +1,13 @@
+{
+  "json": "layers/vsekaiCommons/design/core.json",
+  "wire": "fdbserver/netphys/NetphysWire.h",
+  "wirecpp": "fdbserver/netphys/NetphysWire.cpp",
+  "core": "fdbserver/netphys/NetphysCore.h",
+  "silent": "fdbserver/netphys/NetphysSilent.h",
+  "snapshot": "fdbserver/netphys/NetphysSnapshot.h",
+  "rotation": "fdbserver/netphys/netphys_rotation_codes.h",
+  "motion": "fdbserver/netphys/netphys_motion_sample.h",
+  "vischeck": "fdbserver/netphys/NetphysVisCheck.h",
+  "flowrv": "fdbserver/workloads/FlowRVStore.cpp",
+  "mainloop": "fdbserver/workloads/guests/godot_mainloop_guest.c"
+}
