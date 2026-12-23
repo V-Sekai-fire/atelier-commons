@@ -127,8 +127,8 @@ The stock database decides these in stored procedures. Here they're rows.
   a terrestrial only if that terrestrial is a Parcel (type 11).
 - Listing: reading an object returns its children of one class. A surface lists terrestrials, a parcel lists
   physicals, and any other object lists its own class. A root lists all three.
-- Subtree: everything under an object. A close doesn't ask this rule: it walks the child rows, which also
-  ends on an object a move made its own ancestor.
+- Subtree: everything under an object. A close doesn't ask this rule: it walks the child rows. A physical
+  object that a move made its own ancestor is not closed at all, as in the stock database.
 
 Each type rule carries the stock error message as a constant, so several broken rules come back as several
 answers.
