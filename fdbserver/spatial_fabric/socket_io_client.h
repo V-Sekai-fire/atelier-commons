@@ -276,20 +276,21 @@ public:
 
 	void on_refresh(std::string_view event_json) {
 		rapidjson::Document event;
-		event.Parse(event_json.data(), event_json.size());
+		event.Parse<JAVASCRIPT_PARSE>(event_json.data(), event_json.size());
 		if (event.HasParseError() || !event.IsObject() || !event.HasMember("pControl") ||
 		    !event["pControl"].IsObject() || !event.HasMember("sType") || !event["sType"].IsString()) {
 			needs_read = true;
 			return;
 		}
 		const rapidjson::Value& control = event["pControl"];
-		if (!control.HasMember("wClass_Object") || !control.HasMember("twObjectIx") ||
-		    !control.HasMember("twEventIz") || !control.HasMember("twChildIx")) {
+		if (!is_pair(control, "Self") || !is_pair(control, "Child") || !control.HasMember("twEventIz") ||
+		    !control["twEventIz"].IsUint64()) {
 			needs_read = true;
 			return;
 		}
-		uint64_t object_class = control["wClass_Object"].GetUint64();
-		uint64_t index = control["twObjectIx"].GetUint64();
+		uint64_t object_class = control["Self"]["wClass"].GetUint64();
+		uint64_t index = control["Self"]["twObjectIx"].GetUint64();
+		uint64_t child_index = control["Child"]["twObjectIx"].GetUint64();
 		uint64_t numbered = control["twEventIz"].GetUint64();
 		std::string type(event["sType"].GetString(), event["sType"].GetStringLength());
 		if (object_class == 70 && index == root_index) {
@@ -304,7 +305,9 @@ public:
 			if (type == "RMPOBJECT_OPEN") {
 				FollowedObject child;
 				child.name = name_in(event, "pChild");
-				children[control["twChildIx"].GetUint64()] = child;
+				children[child_index] = child;
+			} else if (type == "RMPOBJECT_CLOSE") {
+				children.erase(child_index);
 			}
 			return;
 		}
@@ -328,7 +331,7 @@ public:
 	// Takes the answer to RMRoot:update. A read older than what has been followed since is not taken.
 	void apply_root(std::string_view result_json) {
 		rapidjson::Document result;
-		result.Parse(result_json.data(), result_json.size());
+		result.Parse<JAVASCRIPT_PARSE>(result_json.data(), result_json.size());
 		if (result.HasParseError() || !result.IsObject() || !result.HasMember("nResult") ||
 		    result["nResult"].GetInt() != 0 || !result["aResultSet"].IsArray() || result["aResultSet"].Size() != 4 ||
 		    result["aResultSet"][0].Size() != 1) {
@@ -338,7 +341,7 @@ public:
 		if (!parse_object(result["aResultSet"][0][0], root)) {
 			return;
 		}
-		uint64_t read_events = root["pObjectHead"]["twEventIz"].GetUint64();
+		uint64_t read_events = root["ObjectHead"]["twEventIz"].GetUint64();
 		if (read_events < root_events) {
 			needs_read = true;
 			return;
@@ -351,10 +354,12 @@ public:
 				return;
 			}
 			FollowedObject child;
-			child.name = std::string(object["pName"]["wsRMPObjectId"].GetString(),
-			                         object["pName"]["wsRMPObjectId"].GetStringLength());
-			child.events = object["pObjectHead"]["twEventIz"].GetUint64();
-			uint64_t index = object["pObjectHead"]["twObjectIx"].GetUint64();
+			if (!object.HasMember("wsName") || !object["wsName"].IsString()) {
+				return;
+			}
+			child.name = std::string(object["wsName"].GetString(), object["wsName"].GetStringLength());
+			child.events = object["ObjectHead"]["twEventIz"].GetUint64();
+			uint64_t index = object["ObjectHead"]["Self"]["twObjectIx"].GetUint64();
 			// An object followed past this read keeps what it was followed to.
 			bool followed_past = children.contains(index) && children.at(index).events > child.events;
 			read_children[index] = followed_past ? children.at(index) : child;
@@ -381,23 +386,28 @@ public:
 
 private:
 	static std::string name_in(const rapidjson::Value& event, const char* member) {
-		if (event.HasMember(member) && event[member].IsObject() && event[member].HasMember("pName") &&
-		    event[member]["pName"].IsObject() && event[member]["pName"].HasMember("wsRMPObjectId") &&
-		    event[member]["pName"]["wsRMPObjectId"].IsString()) {
-			return std::string(event[member]["pName"]["wsRMPObjectId"].GetString(),
-			                   event[member]["pName"]["wsRMPObjectId"].GetStringLength());
+		if (event.HasMember(member) && event[member].IsObject() && event[member].HasMember("wsName") &&
+		    event[member]["wsName"].IsString()) {
+			return std::string(event[member]["wsName"].GetString(), event[member]["wsName"].GetStringLength());
 		}
 		return std::string();
+	}
+
+	// An object's class and index, as `Self`, `Child` and `Parent` hold them.
+	static bool is_pair(const rapidjson::Value& holder, const char* member) {
+		return holder.IsObject() && holder.HasMember(member) && holder[member].IsObject() &&
+		       holder[member].HasMember("wClass") && holder[member]["wClass"].IsUint64() &&
+		       holder[member].HasMember("twObjectIx") && holder[member]["twObjectIx"].IsUint64();
 	}
 
 	static bool parse_object(const rapidjson::Value& row, rapidjson::Document& object) {
 		if (!row.IsObject() || !row.HasMember("Object") || !row["Object"].IsString()) {
 			return false;
 		}
-		object.Parse(row["Object"].GetString(), row["Object"].GetStringLength());
-		return !object.HasParseError() && object.IsObject() && object.HasMember("pObjectHead") &&
-		       object["pObjectHead"].IsObject() && object["pObjectHead"].HasMember("twEventIz") &&
-		       object["pObjectHead"].HasMember("twObjectIx");
+		object.Parse<JAVASCRIPT_PARSE>(row["Object"].GetString(), row["Object"].GetStringLength());
+		return !object.HasParseError() && object.IsObject() && object.HasMember("ObjectHead") &&
+		       is_pair(object["ObjectHead"], "Self") && object["ObjectHead"].HasMember("twEventIz") &&
+		       object["ObjectHead"]["twEventIz"].IsUint64();
 	}
 };
 

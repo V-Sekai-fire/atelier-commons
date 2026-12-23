@@ -35,6 +35,7 @@
 #define FDBSERVER_SPATIAL_FABRIC_SIGNED_FABRIC_H
 
 #include "fdbserver/spatial_fabric/byte_text.h"
+#include "fdbserver/spatial_fabric/canonical_json.h"
 
 #include "rapidjson/document.h"
 
@@ -160,7 +161,7 @@ inline bool parse_signed_fabric(std::string_view input,
 	}
 	if (input[first] == '{' || input[first] == '[') {
 		rapidjson::Document document;
-		document.Parse(input.data() + start, input.size() - start);
+		document.Parse<JAVASCRIPT_PARSE>(input.data() + start, input.size() - start);
 		if (document.HasParseError()) {
 			error = "unsigned file is not JSON";
 			return false;
@@ -190,7 +191,7 @@ inline bool parse_signed_fabric(std::string_view input,
 		return false;
 	}
 	rapidjson::Document header;
-	header.Parse(header_text.data(), header_text.size());
+	header.Parse<JAVASCRIPT_PARSE>(header_text.data(), header_text.size());
 	if (header.HasParseError() || !header.IsObject() || !header.HasMember("alg") || !header["alg"].IsString()) {
 		error = "header is not a JSON object naming an algorithm";
 		return false;
@@ -218,7 +219,7 @@ inline bool parse_signed_fabric(std::string_view input,
 		return false;
 	}
 	rapidjson::Document payload;
-	payload.Parse(payload_text.data(), payload_text.size());
+	payload.Parse<JAVASCRIPT_PARSE>(payload_text.data(), payload_text.size());
 	if (payload.HasParseError() || !payload.IsObject() || !payload.HasMember("data") || !payload["data"].IsString()) {
 		error = "payload has no data string";
 		return false;

@@ -50,6 +50,10 @@
 namespace spatial_fabric {
 
 // Number::toString of ECMAScript, for a finite number.
+// A number is read as JavaScript reads it, correctly rounded, and the text must be valid UTF-8: without the
+// second flag the library reads a long number quickly and can be one unit in the last place off.
+constexpr unsigned JAVASCRIPT_PARSE = rapidjson::kParseValidateEncodingFlag | rapidjson::kParseFullPrecisionFlag;
+
 inline std::string format_js_number(double value) {
 	if (value == 0) {
 		return "0";
@@ -218,7 +222,7 @@ inline bool append_canonical_json(std::string& out, const rapidjson::Value& valu
 // Reads `text` as JSON and writes it back as JavaScript would. False when it is not JSON.
 inline bool canonical_json(std::string_view text, std::string& out) {
 	rapidjson::Document document;
-	document.Parse<rapidjson::kParseValidateEncodingFlag>(text.data(), text.size());
+	document.Parse<JAVASCRIPT_PARSE>(text.data(), text.size());
 	out.clear();
 	return !document.HasParseError() && append_canonical_json(out, document);
 }
