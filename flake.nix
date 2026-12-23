@@ -465,6 +465,7 @@
       hidamaPaths = [
         ./contrib/blake3
         ./contrib/fz
+        ./contrib/grisu2
         ./fdbserver/netphys
         ./fdbserver/workloads/guests
         ./fdbserver/workloads/flowrvstore_guest.h
