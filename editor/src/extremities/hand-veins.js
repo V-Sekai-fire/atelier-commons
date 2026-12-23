@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-import {veinPath} from './foot-veins.js'
+import {glslArray,veinTable} from './foot-veins.js'
 
 // The dorsal chart runs from the wrist (0) to the MCP row (75).
 // Across the hand, the index and little knuckles are at −30 and +30.
@@ -22,20 +22,15 @@ export const handVeinRoutes=[
 
 // Share the continuous, pixel-filtered tube profile in footVeinGLSL.
 // A fourth-power soft maximum keeps one crest at shared junctions.
-function routeGLSL({points,weight}){
-  return `  {
-${veinPath(points,'width','0.')}
-    path*=${weight};
-    path*=path;
-    field+=path.xy*path.xy;
-  }`
-}
+// The weight index selects the central or the lateral layout strength.
 
 // Settings are independent pigment, relief, width and layout fractions.
 // Vary the whole chart so a layout change cannot detach a tributary.
 // Small side-specific bends keep the two hands related without mirroring
 // vessels exactly. Both color and relief follow the same rest coordinates.
 export const handVeinGLSL=`
+${veinTable(handVeinRoutes,'handVein')}
+${glslArray('vec2','handVeinWeight',handVeinRoutes.map(r=>r.weight==='central'?['1.','0.']:['0.','1.']))}
 void handVessels(inout SkinSample s,vec2 uv,float side,float pixel,float mask,vec4 settings){
   if(mask<=0.||settings.x+settings.y<=0.||pixel>=5.)return;
   mask*=smoothstep(-46.,-23.,uv.y)*(1.-smoothstep(55.,75.,uv.y))*(1.-smoothstep(2.,5.,pixel));
@@ -52,7 +47,15 @@ void handVessels(inout SkinSample s,vec2 uv,float side,float pixel,float mask,ve
   float central=.61+.39*smoothstep(-.48,-.07,layoutMix);
   float lateral=.48+.92*(1.-smoothstep(-.5,.01,layoutMix))+.27*smoothstep(.19,.5,layoutMix);
   vec2 field=vec2(0.);
-${handVeinRoutes.map(routeGLSL).join('\n')}
+  for(int route=0;route<${handVeinRoutes.length};route++){
+    ivec3 range=handVeinRange[route];
+    vec4 path=vec4(0.);
+    for(int i=range.x;i<range.y;i++)
+      footSpan(path,uv,pixel,width,0.,handVeinBasis[i],handVeinCurve[i],handVeinShape[i],handVeinRates[i]);
+    path*=dot(handVeinWeight[route],vec2(central,lateral));
+    path*=path;
+    field+=path.xy*path.xy;
+  }
   field=sqrt(sqrt(field));
   // Buried segments retain a diffuse color after the skin above them
   // flattens. Attenuate reflected light, never add blue to the albedo.
