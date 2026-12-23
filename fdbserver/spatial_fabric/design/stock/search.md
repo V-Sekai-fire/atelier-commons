@@ -379,6 +379,7 @@ Intended: `4.0 ^ (type - 7)` with a signed exponent, as SQL Server computes it.
 **S9. MySQL: `nOrder` starts at 1.**
 Literal: `AUTO_INCREMENT` starts at 1; SQL Server `IDENTITY (0, 1)` starts at 0. Visible in the T result sets.
 Intended: cannot be determined from the sources which base a client expects; the SQL Server text is the only one that can run, so 0.
+Measured (`measured.md`): the MySQL text does number from 1, and the stock service passes the rows on unread. The SQL Server text writes `IDENTITY (0, 1)` where the default would have been 1, so 0 was chosen there on purpose and the port lost it; the model keeps 0.
 
 **S10. SQL Server REST path.**
 Literal: the REST form does not send `@twRPersonaIx`, which has no default, so `POST /rmcobject/search` and `/rmtobject/search` fail on SQL Server too (inferred: parameter not supplied) with `{"nResult":-1,"aResultSet":[]}`. Only the Socket.IO actions work, and only on SQL Server.
