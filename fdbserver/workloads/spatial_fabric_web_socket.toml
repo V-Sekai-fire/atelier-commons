@@ -1,0 +1,7 @@
+# spatial_fabric_web_socket -- a client's session over the WebSocket carrier to the map guest, on this cluster's storage. Its planted runs are the _control files beside it.
+[[test]]
+testTitle = 'spatial_fabric_web_socket'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'web_socket'
+    guestElf = 'map_guest.elf'

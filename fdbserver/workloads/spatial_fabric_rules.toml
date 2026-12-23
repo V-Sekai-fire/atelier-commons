@@ -1,0 +1,8 @@
+# spatial_fabric_rules -- the map's rules, run by the relational engine over this cluster's storage, against answers worked by hand from the stock procedures and against a stock deployment's own scene.
+[[test]]
+testTitle = 'spatial_fabric_rules'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'rules'
+    guestElf = 'map_guest.elf'
+    stockFabric = 'artemis.msf.json'

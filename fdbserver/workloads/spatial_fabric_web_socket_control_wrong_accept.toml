@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_web_socket: the server answers the upgrade with another key's accept value. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_web_socket_control_wrong_accept'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'web_socket'
+    plant = 'wrong_accept'
+    guestElf = 'map_guest.elf'

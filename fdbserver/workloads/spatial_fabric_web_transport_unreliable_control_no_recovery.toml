@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_web_transport_unreliable: no_recovery. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_web_transport_unreliable_control_no_recovery'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'web_transport_unreliable'
+    plant = 'no_recovery'
+    guestElf = 'map_guest.elf'

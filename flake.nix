@@ -135,10 +135,19 @@
       netphysNotes = pkgs.lib.fileset.fileFilter (
         file: file.hasExt "md" || file.hasExt "sh" || file.hasExt "tsv"
       ) ./fdbserver/netphys;
+      # The spatial fabric tests, their corpus and notes: only .#spatial_fabric_tools reads them.
+      spatialFabricTests = pkgs.lib.fileset.unions [
+        ./fdbserver/spatial_fabric/tools
+        ./fdbserver/spatial_fabric/corpus
+        ./fdbserver/spatial_fabric/guest
+        ./fdbserver/spatial_fabric/lean
+        ./fdbserver/spatial_fabric/gdscript
+        (pkgs.lib.fileset.fileFilter (file: file.hasExt "md" || file.hasExt "yaml") ./fdbserver/spatial_fabric)
+      ];
       netphysdSource = mkFdbSource (pkgs.lib.fileset.toSource {
         root = ./.;
         fileset = pkgs.lib.fileset.difference fdbFileset (
-          pkgs.lib.fileset.unions [ ./fdbserver/netphys/tools netphysNotes ]
+          pkgs.lib.fileset.unions [ ./fdbserver/netphys/tools netphysNotes spatialFabricTests ]
         );
       });
       # What .#fdbserver compiles from: the same without the files that only netphysd compiles.
@@ -148,6 +157,7 @@
           pkgs.lib.fileset.unions [
             ./fdbserver/netphys/tools
             netphysNotes
+            spatialFabricTests
             ./fdbserver/netphys/netphysd_main.cpp
             ./fdbserver/netphys/netphys_wtclient.cpp
             ./fdbserver/netphys/NetphysInterest.h
@@ -366,6 +376,10 @@
         # taking Apple's untouched copies (and so their hashes), and only the full .#fdbserver carries it.
         ./fdbserver/core/include/fdbserver/core/IslandAuthorityInterface.h
         ./fdbserver/islandauthority
+        # The spatial fabric codecs and map rules, added from the carried fdbserver/CMakeLists.txt below.
+        ./fdbserver/spatial_fabric
+        ./fdbserver/workloads/spatial_fabric_gate.cpp
+        (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "spatial_fabric_" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/workloads/IslandAuthorityGate.cpp
         ./fdbserver/workloads/IslandAuthorityGate.toml
         ./fdbserver/workloads/IslandAuthorityGate-control.toml
@@ -566,6 +580,38 @@
         hash = "sha256-oYo+zfOx/h6B2wCokUokWrGW+FLzy7Jag6nnv+wdmuA=";
       };
 
+      # .#logic_language_tools — the logic language's own compiler and kernel (V-Sekai-fire/hidama-logic-language,
+      # relations/): gdrel_to_json reads a program in its GDScript surface, vkrc compiles it, vkr_native runs it on
+      # the microKanren kernel. gates/spatial_fabric_model.sh runs the map's rules on it, as the Lean model prints
+      # them, and compares its answers with the model's. The kernel's C++ is generated from Slang and includes
+      # Slang's C++ prelude, so the release the logic language's own checks pin is fetched for its headers.
+      logicLanguageSource = pkgs.fetchgit {
+        url = "https://github.com/V-Sekai-fire/hidama-logic-language.git";
+        rev = "e54717f71784169fad272a09ed5a27f752d31e90";
+        hash = "sha256-OY6nzzSju0GaRBprxcpTRTtbMfFXWQxQ+UWneC2b6Co=";
+      };
+      slangRelease = pkgs.fetchurl {
+        url = "https://github.com/shader-slang/slang/releases/download/v2026.21/slang-2026.21-linux-x86_64.tar.gz";
+        sha256 = "691f9341e5bec099eec97ee30a83bcbef541cee7fe3b4de68a821d42f9506c2f";
+      };
+      logicLanguageTools = pkgs.stdenv.mkDerivation {
+        pname = "logic-language-tools";
+        version = "e54717f";
+        src = logicLanguageSource;
+        dontConfigure = true;
+        buildPhase = ''
+          mkdir slang
+          tar -xzf ${slangRelease} -C slang
+          g++ -std=c++17 -O2 -fno-exceptions -fno-rtti -DGDREL_MAIN relations/compiler/gdrel.cpp -o gdrel_to_json
+          g++ -std=c++17 -O2 relations/compiler/vkrc.cpp -o vkrc
+          g++ -std=c++17 -O2 -w -fno-exceptions -fno-rtti -Islang/include -DVKR_NATIVE \
+            relations/runtime/vkr_runtime.cpp -o vkr_native
+        '';
+        installPhase = ''
+          install -Dm755 -t $out/bin gdrel_to_json vkrc vkr_native
+        '';
+      };
+
       # .#avbd-guest — the resident physics guest ELF (cube.elf, V-Sekai-fire/interactor-avbd-guest) that netphysd,
       # resident_proof and flowrv_differential drive, pinned to a release asset by its sha256.
       avbdGuestElf = pkgs.fetchurl {
@@ -671,6 +717,47 @@
           runHook preInstall
           mkdir -p "$out/bin"
           for tool in ${toString netphysToolTargets}; do cp "bin/$tool" "$out/bin/"; done
+          runHook postInstall
+        '';
+      });
+
+      # A stock deployment's fabric and the module it pins, as its operator serves them. They are test
+      # input only, fetched at these hashes and not carried in the tree; nothing fetches them at run time.
+      # If the operator replaces either file the hash stops matching and this output stops building, which
+      # is the notice to look at what changed.
+      stockArtemisFabric = pkgs.fetchurl {
+        url = "https://cdn.rp1.com/fabric/artemis.msf.json";
+        sha256 = "92b614afabf6e1cf79e6570f9f3f1a25609d3fa37099927733b4238011d9f5f0";
+      };
+      stockMapModule = pkgs.fetchurl {
+        url = "https://cdn.rp1.com/fabric/wasm/map.wasm";
+        sha256 = "a7b9b03a6bf7e88a3cd3dd65fff6dae263f7c8ad61864dbd6aedcadfbcf66718";
+      };
+      # .#spatial_fabric_tools — the spatial fabric codec test, the map guest's ELF, and the corpus
+      # and stock files the gates read. Built from the one tree, like .#netphys-tools; the spatial fabric gates
+      # take the ELF and the files from it, and run the map itself in .#fdbserver under the simulator.
+      spatialFabricToolTargets = [ "spatial_fabric_codec_test" ];
+      # The map guest's compile line (fdbserver/spatial_fabric/guest/map_guest.c names it too). The unwrapped
+      # clang and lld of LLVM 21, as the dev shell's guest toolchain is: only on PATH, so cmake still takes
+      # the gcc the tree builds with.
+      mapGuestCompile = "clang --target=riscv64 -march=rv64imac -mabi=lp64 -ffreestanding -fno-builtin -nostdlib -nostartfiles -static -fuse-ld=lld -O2 -Wall -Wextra -Werror";
+      spatialFabricToolsDrv = fdbTree.overrideAttrs (old: {
+        pname = "foundationdb-vsekai-spatial-fabric-tools";
+        nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.llvmPackages_21.clang-unwrapped pkgs.llvmPackages_21.lld ];
+        ninjaFlags = spatialFabricToolTargets;
+        installPhase = ''
+          runHook preInstall
+          mkdir -p "$out/bin" "$out/share/spatial_fabric"
+          for tool in ${toString spatialFabricToolTargets}; do
+            cp "$(find . -name "$tool" -type f -executable | head -1)" "$out/bin/"
+          done
+          cp -r "$src/fdbserver/spatial_fabric/corpus" "$out/share/spatial_fabric/corpus"
+          install -Dm644 ${stockArtemisFabric} "$out/share/spatial_fabric/stock/artemis.msf.json"
+          install -Dm644 ${stockMapModule} "$out/share/spatial_fabric/stock/map.wasm"
+          # The map guest, for the simulator gates to hand to the workload.
+          mkdir -p "$out/share/spatial_fabric/guest"
+          ${mapGuestCompile} "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest.elf"
           runHook postInstall
         '';
       });
@@ -1423,6 +1510,7 @@ EOF
         netphysd-flow-sim = netphysFlowSim;
         # Plan I layer outputs (sketch; see the derivations in the let block).
         godot-engine-source = godotEngineSource;
+        logic_language_tools = logicLanguageTools;
         avbd-guest = avbdGuestDrv;
         libnetphys = libnetphysDrv;
         netphysd = netphysdDrv;
@@ -1430,6 +1518,7 @@ EOF
         netphys-wtclient = netphysWtclientDrv;
         netphys-loadclient = netphysLoadclientDrv;
         netphys-tools = netphysToolsDrv;
+        spatial_fabric_tools = spatialFabricToolsDrv;
         netphys-gate = netphysGateDrv;
         jaxonnxruntime = jaxonnxruntime;
         onnx-to-stablehlo = onnxToStablehlo;

@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_one_order: no_watch. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_one_order_control_no_watch'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'one_order'
+    plant = 'no_watch'
+    guestElf = 'map_guest.elf'

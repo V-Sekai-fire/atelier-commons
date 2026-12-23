@@ -1,0 +1,9 @@
+# spatial_fabric_guest -- the map guest, run by the host on the interpreter against this cluster's storage,
+# judged by texts written out by hand from the stock stored procedures. A gate that can fail: see
+# spatial_fabric_guest_control.toml, which runs it with the rule that grants writing left out.
+[[test]]
+testTitle = 'spatial_fabric_guest'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'guest'
+    guestElf = 'map_guest.elf'

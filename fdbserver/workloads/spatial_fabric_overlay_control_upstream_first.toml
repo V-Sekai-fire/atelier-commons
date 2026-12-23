@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_overlay: upstream_first. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_overlay_control_upstream_first'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'overlay'
+    plant = 'upstream_first'
+    guestElf = 'map_guest.elf'

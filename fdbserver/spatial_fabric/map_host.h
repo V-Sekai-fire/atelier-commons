@@ -1,0 +1,627 @@
+/*
+ * map_host.h
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// The host of the map guest: one action, one fresh machine, one transaction.
+//
+// The map's logic is not here. What an action means is in the guest (guest/map_guest.c), and what the map
+// allows is in the rules the guest asks (map_rules.h). The host does four things: turns the action's JSON
+// into a flat request the guest can read without a parser, runs the guest on the interpreter
+// (fdbserver/netphys/FlowRV.h) under limits, serves its calls against the transaction, and hands back the
+// result text. There is one version of it, over a FoundationDB transaction: a role runs it against the
+// cluster and a gate runs it against the simulator's cluster, the same code on the same storage.
+//
+// The guest's calls (a7 names the call; arguments in a0..a4; the answer in a0):
+//
+//   1 get     (key, key length, out, capacity)        the value's full length, or -1 when absent
+//   2 set     (key, key length, value, value length)  0
+//   3 clear   (key, key length)                       0
+//   4 range   (begin, begin length, end, end length, limit)   rows found, or -1 when the limit was filled
+//   5 query   (pattern, pattern length)               answers found, or -1 when the search was incomplete
+//   6 next    (out, capacity)                         the next row's full length, or -1 when none is left
+//   8 format  (double bits, out, capacity)            the length of the number's stock text
+//   9 event   (text, text length)                     0; appends to the map's event log if the run is kept
+//  93 exit    (result length, keep)                   ends the run; the result is in the output buffer, and
+//                                                     the run's writes are kept only when keep is not zero
+//
+// A write is held here until the guest exits cleanly and is laid over every later read of the same run, so
+// the guest reads its own writes. On a fault, on an exhausted limit, or on a bad call, nothing the guest
+// wrote reaches the transaction and the action fails. The caller commits, and on a conflict runs the whole
+// action again on a new machine: a guest is never resumed across a retry.
+//
+// Every length the guest supplies is checked against a limit before it is used. The interpreter's own
+// bounds check adds an address to a length and can wrap.
+#ifndef FDBSERVER_SPATIAL_FABRIC_MAP_HOST_H
+#define FDBSERVER_SPATIAL_FABRIC_MAP_HOST_H
+
+#include "fdbserver/netphys/FlowRV.h"
+#include "fdbserver/netphys/INetphysTxn.h"
+#include "fdbserver/netphys/RelEngine.h"
+#include "fdbserver/spatial_fabric/object_json.h"
+#include "fdbclient/NativeAPI.h"
+#include "flow/flow.h"
+
+#include "rapidjson/document.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace spatial_fabric {
+
+constexpr uint8_t MAP_FIELD_NULL = 0;
+constexpr uint8_t MAP_FIELD_NUMBER = 1;
+constexpr uint8_t MAP_FIELD_STRING = 2;
+
+struct MapField {
+	std::string name;
+	uint8_t kind = MAP_FIELD_NULL;
+	double number = 0;
+	bool is_integer = false;
+	int64_t integer = 0;
+	std::string text;
+};
+
+struct MapRequest {
+	std::string action;
+	int64_t persona = 0; // 0 is nobody; the session sets it at login
+	std::vector<MapField> fields;
+};
+
+struct MapLimits {
+	uint64_t instructions = 50000000;
+	uint64_t calls = 200000;
+	uint64_t memory = uint64_t(32) * 1024 * 1024; // above the image: input, output and stack
+	uint64_t output = uint64_t(4) * 1024 * 1024;
+	uint64_t key = 10000;
+	uint64_t value = 90000;
+	int range_rows = 10000;
+	int query_fuel = 100000;
+};
+
+enum class MapFailure { none, bad_guest, fault, out_of_fuel, bad_call, bad_result };
+
+struct MapOutcome {
+	MapFailure failure = MapFailure::none;
+	std::string result; // the action's answer, JSON text
+	uint64_t instructions = 0;
+	uint64_t calls = 0;
+	std::vector<std::pair<std::string, std::optional<std::string>>> writes; // what was applied, in key order
+	std::vector<std::string> events; // what was appended to the event log, in the order the guest made them
+};
+
+// What the stock service answers when an action cannot be run at all.
+inline const char* MAP_FAILED_RESULT = "{\"nResult\":-1,\"aResultSet\":[]}";
+
+// The action's data, a flat JSON object, as fields. A member that is neither a finite number, a string nor
+// null makes the request unusable, which the stock service answers as a failure to compose its call.
+inline bool map_request_from_json(std::string_view action,
+                                  std::string_view object_json,
+                                  int64_t persona,
+                                  MapRequest& request) {
+	request = MapRequest();
+	request.action = std::string(action);
+	request.persona = persona;
+	rapidjson::Document document;
+	document.Parse(object_json.data(), object_json.size());
+	if (document.HasParseError() || !document.IsObject()) {
+		return false;
+	}
+	for (rapidjson::Value::ConstMemberIterator member = document.MemberBegin(); member != document.MemberEnd();
+	     ++member) {
+		MapField field;
+		field.name = std::string(member->name.GetString(), member->name.GetStringLength());
+		if (member->value.IsNull()) {
+			field.kind = MAP_FIELD_NULL;
+		} else if (member->value.IsString()) {
+			field.kind = MAP_FIELD_STRING;
+			field.text = std::string(member->value.GetString(), member->value.GetStringLength());
+		} else if (member->value.IsNumber()) {
+			field.kind = MAP_FIELD_NUMBER;
+			field.number = member->value.GetDouble();
+			if (!std::isfinite(field.number)) {
+				return false;
+			}
+			if (member->value.IsInt64()) {
+				field.is_integer = true;
+				field.integer = member->value.GetInt64();
+			}
+		} else {
+			return false;
+		}
+		request.fields.push_back(std::move(field));
+	}
+	return true;
+}
+
+inline void append_u16(std::string& out, uint16_t value) {
+	out += static_cast<char>(value & 0xFF);
+	out += static_cast<char>(value >> 8);
+}
+
+inline void append_u32(std::string& out, uint32_t value) {
+	for (int shift = 0; shift < 32; shift += 8) {
+		out += static_cast<char>((value >> shift) & 0xFF);
+	}
+}
+
+inline void append_u64(std::string& out, uint64_t value) {
+	for (int shift = 0; shift < 64; shift += 8) {
+		out += static_cast<char>((value >> shift) & 0xFF);
+	}
+}
+
+// The request as the guest reads it, little-endian:
+//   u32 "MSFQ"; i64 persona; u16 action length, action; u16 field count; then per field
+//   u16 name length, name; u8 kind; a number adds f64 bits, u8 is-integer, i64 integer;
+//   a string adds u32 length, bytes.
+inline std::string encode_map_request(const MapRequest& request) {
+	std::string out = "MSFQ";
+	append_u64(out, static_cast<uint64_t>(request.persona));
+	append_u16(out, static_cast<uint16_t>(request.action.size()));
+	out += request.action;
+	append_u16(out, static_cast<uint16_t>(request.fields.size()));
+	for (const MapField& field : request.fields) {
+		append_u16(out, static_cast<uint16_t>(field.name.size()));
+		out += field.name;
+		out += static_cast<char>(field.kind);
+		if (field.kind == MAP_FIELD_NUMBER) {
+			uint64_t bits = 0;
+			std::memcpy(&bits, &field.number, sizeof(bits));
+			append_u64(out, bits);
+			out += static_cast<char>(field.is_integer ? 1 : 0);
+			append_u64(out, static_cast<uint64_t>(field.integer));
+		} else if (field.kind == MAP_FIELD_STRING) {
+			append_u32(out, static_cast<uint32_t>(field.text.size()));
+			out += field.text;
+		}
+	}
+	return out;
+}
+
+// The interpreter wants a driver for the clock and entropy of its Linux shim. The map guest is given
+// neither: it makes none of those calls, and a guest that could read a clock would not replay.
+// The transaction the host runs over: FoundationDB's, in the shape the relational engine reads by, with
+// every key under `prefix`. The prefix is how two maps live in one cluster; the guest and the rules never
+// see it. `transaction` must outlive every call made through this.
+// The event log is every change to the map in the order the cluster committed them: a key is this prefix and
+// then the commit's ten-byte versionstamp and the event's two-byte number within its commit. The head is set
+// with every append, for the processes that serve the map to watch. Neither is read or written by an action,
+// so two actions never conflict over the log.
+inline std::string map_event_log_prefix() {
+	return netphys::releng::encodeTuple({ "msf", "event" });
+}
+
+inline std::string map_event_head_key() {
+	return netphys::releng::encodeTuple({ "msf", "event_head" });
+}
+
+struct MapTransaction {
+	Transaction* transaction = nullptr;
+	std::string prefix;
+
+	template <class T>
+	using Result = Future<T>;
+	using Error = ::Error;
+	static int code(::Error const& error) { return error.code(); }
+
+	Key full_key(netphys::ByteView key) const {
+		std::string joined = prefix;
+		joined.append(key);
+		return Key(StringRef(reinterpret_cast<const uint8_t*>(joined.data()), joined.size()));
+	}
+
+	Future<std::optional<netphys::ByteString>> get(netphys::ByteView key) {
+		Key full = full_key(key);
+		Optional<Value> value = co_await transaction->get(full);
+		if (value.present()) {
+			co_return std::optional<netphys::ByteString>(
+			    netphys::ByteString(reinterpret_cast<const char*>(value.get().begin()), value.get().size()));
+		}
+		co_return std::optional<netphys::ByteString>();
+	}
+
+	Future<netphys::RangeResult> getRange(netphys::ByteView begin, netphys::ByteView end, int limit) {
+		Key full_begin = full_key(begin);
+		Key full_end = full_key(end);
+		size_t skip = prefix.size();
+		::RangeResult rows = co_await transaction->getRange(KeyRangeRef(full_begin, full_end), limit);
+		netphys::RangeResult out;
+		out.reserve(rows.size());
+		for (KeyValueRef const& row : rows) {
+			out.push_back(netphys::KeyValue{
+			    netphys::ByteString(reinterpret_cast<const char*>(row.key.begin()) + skip, row.key.size() - skip),
+			    netphys::ByteString(reinterpret_cast<const char*>(row.value.begin()), row.value.size()) });
+		}
+		co_return out;
+	}
+
+	void set(netphys::ByteView key, netphys::ByteView value) {
+		transaction->set(full_key(key), Value(StringRef(reinterpret_cast<const uint8_t*>(value.data()), value.size())));
+	}
+	void clear(netphys::ByteView key) { transaction->clear(full_key(key)); }
+
+	// Appends to the event log at this transaction's place in the commit order.
+	void append_event(netphys::ByteView text, uint16_t number) {
+		std::string key = prefix + map_event_log_prefix();
+		uint32_t stamp_offset = static_cast<uint32_t>(key.size());
+		key.append(10, '\0');
+		key.push_back(static_cast<char>(number >> 8));
+		key.push_back(static_cast<char>(number & 0xFF));
+		for (int byte = 0; byte < 4; byte++) {
+			key.push_back(static_cast<char>((stamp_offset >> (8 * byte)) & 0xFF));
+		}
+		transaction->atomicOp(Key(StringRef(reinterpret_cast<const uint8_t*>(key.data()), key.size())),
+		                      Value(StringRef(reinterpret_cast<const uint8_t*>(text.data()), text.size())),
+		                      MutationRef::SetVersionstampedKey);
+	}
+
+	void mark_event_head() {
+		// Ten bytes the commit fills in, and the four-byte offset of them.
+		const std::string stamp(14, '\0');
+		transaction->atomicOp(full_key(map_event_head_key()),
+		                      Value(StringRef(reinterpret_cast<const uint8_t*>(stamp.data()), stamp.size())),
+		                      MutationRef::SetVersionstampedValue);
+	}
+
+	Future<netphys::Unit> commit() {
+		co_await transaction->commit();
+		co_return netphys::Unit{};
+	}
+
+	Future<netphys::Unit> onError(int error_code) {
+		co_await transaction->onError(::Error::fromCode(error_code));
+		co_return netphys::Unit{};
+	}
+
+	void reset() { transaction->reset(); }
+};
+
+struct MapNoDriver final : netphys::IIoDriver {
+	uint64_t now_us() override { return 0; }
+	void entropy_feed(const uint8_t*, size_t) override {}
+	void random_fill(uint8_t* buffer, size_t count) override { std::memset(buffer, 0, count); }
+	size_t udp_poll(uint32_t*, uint16_t*, uint8_t*, size_t) override { return 0; }
+	void udp_send(uint32_t, uint16_t, const uint8_t*, size_t) override {}
+};
+
+struct MapRun {
+	netphys::FlowRV machine;
+	std::map<std::string, std::optional<std::string>> pending; // nullopt is a clear
+	std::vector<std::string> events;
+	std::vector<std::string> cursor;
+	size_t cursor_next = 0;
+	uint64_t arena_end = 0;
+
+	// Copies `length` guest bytes at `address` out, refusing a length over `limit` before touching memory.
+	bool copy_in(uint64_t address, uint64_t length, uint64_t limit, std::string& out) {
+		if (length > limit || address < machine.memBase || address > arena_end || length > arena_end - address) {
+			return false;
+		}
+		out.resize(length);
+		return length == 0 || machine.readGuest(address, out.data(), length);
+	}
+
+	// Copies as much of `bytes` as fits in the guest's `capacity` bytes at `address`.
+	bool copy_out(uint64_t address, uint64_t capacity, std::string_view bytes) {
+		uint64_t count = bytes.size() < capacity ? bytes.size() : capacity;
+		if (address < machine.memBase || address > arena_end || count > arena_end - address) {
+			return false;
+		}
+		return count == 0 || machine.writeGuest(address, bytes.data(), count);
+	}
+};
+
+inline void append_row_column(std::string& row, std::string_view column) {
+	append_u32(row, static_cast<uint32_t>(column.size()));
+	row.append(column);
+}
+
+// A query pattern as the guest writes it: u8 predicate length, predicate, u8 argument count, then per
+// argument u8 bound, and when bound u16 length and bytes.
+inline bool decode_query_pattern(std::string_view bytes,
+                                 std::string& predicate,
+                                 std::vector<std::optional<std::string>>& pattern) {
+	size_t offset = 0;
+	if (bytes.size() < 2) {
+		return false;
+	}
+	size_t predicate_length = static_cast<uint8_t>(bytes[offset++]);
+	if (bytes.size() - offset < predicate_length + 1) {
+		return false;
+	}
+	predicate = std::string(bytes.substr(offset, predicate_length));
+	offset += predicate_length;
+	size_t count = static_cast<uint8_t>(bytes[offset++]);
+	for (size_t index = 0; index < count; index++) {
+		if (offset >= bytes.size()) {
+			return false;
+		}
+		bool bound = bytes[offset++] != 0;
+		if (!bound) {
+			pattern.emplace_back();
+			continue;
+		}
+		if (bytes.size() - offset < 2) {
+			return false;
+		}
+		size_t length =
+		    static_cast<uint8_t>(bytes[offset]) | (static_cast<size_t>(static_cast<uint8_t>(bytes[offset + 1])) << 8);
+		offset += 2;
+		if (bytes.size() - offset < length) {
+			return false;
+		}
+		pattern.emplace_back(std::string(bytes.substr(offset, length)));
+		offset += length;
+	}
+	return offset == bytes.size();
+}
+
+// Serves one call. Returns false when the call is malformed, which ends the run.
+inline Future<bool> serve_map_call(MapTransaction& transaction,
+                                   MapRun& run,
+                                   const MapLimits& limits,
+                                   bool& exited,
+                                   uint64_t& result_length,
+                                   bool& keep_writes) {
+	netphys::FlowRV& machine = run.machine;
+	uint64_t call = static_cast<uint64_t>(machine.x[17]);
+	uint64_t a0 = static_cast<uint64_t>(machine.x[10]);
+	uint64_t a1 = static_cast<uint64_t>(machine.x[11]);
+	uint64_t a2 = static_cast<uint64_t>(machine.x[12]);
+	uint64_t a3 = static_cast<uint64_t>(machine.x[13]);
+	uint64_t a4 = static_cast<uint64_t>(machine.x[14]);
+	int64_t answer = 0;
+	std::string key;
+	std::string value;
+	switch (call) {
+	case 1: {
+		if (!run.copy_in(a0, a1, limits.key, key)) {
+			co_return false;
+		}
+		std::optional<std::string> found;
+		std::map<std::string, std::optional<std::string>>::const_iterator own = run.pending.find(key);
+		if (own != run.pending.end()) {
+			found = own->second;
+		} else {
+			found = co_await transaction.get(key);
+		}
+		if (!found.has_value()) {
+			answer = -1;
+		} else {
+			if (!run.copy_out(a2, a3, found.value())) {
+				co_return false;
+			}
+			answer = static_cast<int64_t>(found.value().size());
+		}
+		break;
+	}
+	case 2:
+		if (!run.copy_in(a0, a1, limits.key, key) || !run.copy_in(a2, a3, limits.value, value)) {
+			co_return false;
+		}
+		run.pending[key] = value;
+		break;
+	case 3:
+		if (!run.copy_in(a0, a1, limits.key, key)) {
+			co_return false;
+		}
+		run.pending[key] = std::nullopt;
+		break;
+	case 4: {
+		std::string end;
+		if (!run.copy_in(a0, a1, limits.key, key) || !run.copy_in(a2, a3, limits.key, end) || a4 == 0 ||
+		    a4 > static_cast<uint64_t>(limits.range_rows)) {
+			co_return false;
+		}
+		int limit = static_cast<int>(a4);
+		netphys::RangeResult stored = co_await transaction.getRange(key, end, limit);
+		bool filled = static_cast<int>(stored.size()) >= limit;
+		// The run's own writes laid over what is stored, in key order.
+		std::map<std::string, std::string> merged;
+		for (const netphys::KeyValue& row : stored) {
+			merged[row.key] = row.value;
+		}
+		for (const std::pair<const std::string, std::optional<std::string>>& write : run.pending) {
+			if (write.first < key || write.first >= end) {
+				continue;
+			}
+			if (write.second.has_value()) {
+				merged[write.first] = write.second.value();
+			} else {
+				merged.erase(write.first);
+			}
+		}
+		run.cursor.clear();
+		run.cursor_next = 0;
+		for (const std::pair<const std::string, std::string>& row : merged) {
+			std::string encoded;
+			append_row_column(encoded, row.first);
+			append_row_column(encoded, row.second);
+			run.cursor.push_back(std::move(encoded));
+		}
+		answer = filled ? -1 : static_cast<int64_t>(run.cursor.size());
+		break;
+	}
+	case 5: {
+		std::string predicate;
+		std::vector<std::optional<std::string>> pattern;
+		if (!run.copy_in(a0, a1, limits.key, key) || !decode_query_pattern(key, predicate, pattern)) {
+			co_return false;
+		}
+		std::vector<std::vector<std::string>> solutions;
+		bool complete = false;
+		co_await netphys::RelEngine<MapTransaction>::queryComplete(
+		    transaction, predicate, pattern, solutions, complete, limits.query_fuel);
+		run.cursor.clear();
+		run.cursor_next = 0;
+		for (const std::vector<std::string>& solution : solutions) {
+			std::string encoded;
+			for (const std::string& column : solution) {
+				append_row_column(encoded, column);
+			}
+			run.cursor.push_back(std::move(encoded));
+		}
+		// An incomplete search is not a short answer. The guest gets -1 and must fail the action.
+		answer = complete ? static_cast<int64_t>(run.cursor.size()) : -1;
+		break;
+	}
+	case 6:
+		if (run.cursor_next >= run.cursor.size()) {
+			answer = -1;
+		} else {
+			const std::string& row = run.cursor[run.cursor_next++];
+			if (!run.copy_out(a0, a1, row)) {
+				co_return false;
+			}
+			answer = static_cast<int64_t>(row.size());
+		}
+		break;
+	case 8: {
+		double number = 0;
+		std::memcpy(&number, &a0, sizeof(number));
+		if (!std::isfinite(number)) {
+			co_return false;
+		}
+		std::string text = format_double(number);
+		if (!run.copy_out(a1, a2, text)) {
+			co_return false;
+		}
+		answer = static_cast<int64_t>(text.size());
+		break;
+	}
+	case 9:
+		if (!run.copy_in(a0, a1, limits.value, value) || run.events.size() >= 0xFFFF) {
+			co_return false;
+		}
+		run.events.push_back(std::move(value));
+		break;
+	case 93:
+		exited = true;
+		result_length = a0;
+		keep_writes = a1 != 0;
+		break;
+	default:
+		co_return false;
+	}
+	machine.x[10] = answer;
+	machine.pc += 4;
+	co_return true;
+}
+
+// Runs `request` on a fresh machine loaded with `guest`. On success the guest's writes have been applied
+// to `transaction`, which the caller commits. On any failure nothing has been applied and the result is
+// the stock failure answer. The queries the guest makes read facts through `transaction` and do not see
+// the run's own uncommitted fact writes; the guest passes proposed values as bound arguments instead.
+inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
+                                         const std::vector<uint8_t>& guest,
+                                         MapRequest request,
+                                         MapLimits limits) {
+	MapOutcome outcome;
+	outcome.result = MAP_FAILED_RESULT;
+	MapRun run;
+	MapNoDriver driver;
+	run.machine.STACK_BYTES = limits.memory;
+	if (!run.machine.loadElf(guest)) {
+		outcome.failure = MapFailure::bad_guest;
+		co_return outcome;
+	}
+	run.machine.begin(driver);
+	run.arena_end = run.machine.memBase + run.machine.mem.size();
+	std::string input = encode_map_request(request);
+	uint64_t input_address = run.machine.brkBase;
+	uint64_t output_address = (input_address + input.size() + 0xFFF) & ~uint64_t(0xFFF);
+	// The stack sits at the top of the arena and grows down; half the room above the image is left to it.
+	if (input.size() + limits.output + 0x2000 > limits.memory / 2 ||
+	    !run.copy_out(input_address, input.size(), input)) {
+		outcome.failure = MapFailure::bad_guest;
+		co_return outcome;
+	}
+	run.machine.x[10] = static_cast<int64_t>(input_address);
+	run.machine.x[11] = static_cast<int64_t>(input.size());
+	run.machine.x[12] = static_cast<int64_t>(output_address);
+	run.machine.x[13] = static_cast<int64_t>(limits.output);
+
+	bool exited = false;
+	uint64_t result_length = 0;
+	bool keep_writes = false;
+	while (!exited) {
+		if (run.machine.instrs >= limits.instructions || outcome.calls >= limits.calls) {
+			outcome.failure = MapFailure::out_of_fuel;
+			break;
+		}
+		// A long stretch of guest arithmetic must not hold the event loop: other actors run between slices.
+		if ((run.machine.instrs & 0xFFFF) == 0xFFFF) {
+			co_await yield();
+		}
+		netphys::FlowRV::StepR step = run.machine.step();
+		if (step == netphys::FlowRV::HALT) {
+			outcome.failure = MapFailure::fault;
+			break;
+		}
+		if (step == netphys::FlowRV::ECALL) {
+			outcome.calls++;
+			bool served = co_await serve_map_call(transaction, run, limits, exited, result_length, keep_writes);
+			if (!served) {
+				outcome.failure = MapFailure::bad_call;
+				break;
+			}
+		}
+	}
+	outcome.instructions = run.machine.instrs;
+	if (outcome.failure != MapFailure::none) {
+		co_return outcome;
+	}
+	std::string result;
+	if (result_length == 0 || !run.copy_in(output_address, result_length, limits.output, result)) {
+		outcome.failure = MapFailure::bad_result;
+		co_return outcome;
+	}
+	// An action that answered with errors wrote nothing that may stand: its writes go no further than here.
+	if (!keep_writes) {
+		run.pending.clear();
+		run.events.clear();
+	}
+	for (const std::pair<const std::string, std::optional<std::string>>& write : run.pending) {
+		if (write.second.has_value()) {
+			transaction.set(write.first, write.second.value());
+		} else {
+			transaction.clear(write.first);
+		}
+		outcome.writes.emplace_back(write.first, write.second);
+	}
+	for (size_t number = 0; number < run.events.size(); number++) {
+		transaction.append_event(run.events[number], static_cast<uint16_t>(number));
+	}
+	if (!run.events.empty()) {
+		transaction.mark_event_head();
+	}
+	outcome.events = std::move(run.events);
+	outcome.result = std::move(result);
+	co_return outcome;
+}
+
+} // namespace spatial_fabric
+
+#endif

@@ -128,6 +128,19 @@ while read FILE; do
     # clang-tidy TUs -- they are built by their own clang cross-compile, not this build.
     fdbserver/workloads/guests/* ) continue ;;
 
+    # The spatial fabric map guest: freestanding RISC-V C with raw ecall assembly, as the guests above.
+    fdbserver/spatial_fabric/guest/* ) continue ;;
+
+    # The spatial fabric headers that include Flow. This directory's one entry in the compile database is its
+    # codec test, which is built without Flow, so clang-tidy takes that command for them and cannot resolve
+    # their includes. They are compiled, with warnings as errors, as part of fdbserver's workloads. The
+    # directory's other headers include no Flow and are checked here.
+    fdbserver/spatial_fabric/state_machine.h | fdbserver/spatial_fabric/map_client.h ) continue ;;
+    fdbserver/spatial_fabric/map_host.h | fdbserver/spatial_fabric/map_dispatch.h ) continue ;;
+    fdbserver/spatial_fabric/map_connection.h | fdbserver/spatial_fabric/map_listener.h ) continue ;;
+    fdbserver/spatial_fabric/upstream_origin.h | fdbserver/spatial_fabric/datagram_carrier.h ) continue ;;
+    fdbserver/spatial_fabric/suites/* ) continue ;;
+
     # Built by their own CMake projects against the exported runtime (.#fdb-runtime) or fdbserver
     # (.#fdbserver-lib), or added to the build only by that export, so this build's compile
     # database has no entry for them.

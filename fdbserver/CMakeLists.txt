@@ -48,6 +48,8 @@ add_subdirectory(tester)
 add_subdirectory(tlog)
 add_subdirectory(worker)
 add_subdirectory(workloads)
+# After workloads: it gives the spatial fabric gate workload its include roots.
+add_subdirectory(spatial_fabric)
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/workloads)
 

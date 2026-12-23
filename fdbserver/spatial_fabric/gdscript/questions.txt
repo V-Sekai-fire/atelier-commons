@@ -1,0 +1,26 @@
+world	func solve(q0):\n\tmsf_type_violation(71, &"71:00000000000000000001", 71, 11, 0, q0)\n	Type_bType must be greater than or equal to its parent's Type_bType
+world	func solve(q0):\n\tmsf_type_violation(71, &"71:00000000000000000001", 71, 12, 0, q0)\n	Type_bSubtype must be greater than its parent's Type_bType
+world	func solve(q0):\n\tmsf_type_violation(71, &"71:00000000000000000001", 71, 12, 1, q0)\n	
+world	func solve(q0):\n\tmsf_type_violation(71, &"71:00000000000000000001", 71, 13, 0, q0)\n	
+world	func solve(q0):\n\tmsf_type_violation(70, &"70:00000000000000000001", 71, 1, 0, q0)\n	
+world	func solve(q0):\n\tmsf_type_violation(71, &"71:00000000000000000001", 72, 3, 0, q0)\n	Parent's Type_bType must be equal to SURFACE when its parent's class is RMCOBJECT
+world	func solve(q0):\n\tmsf_type_violation(71, &"71:00000000000000000002", 72, 3, 0, q0)\n	
+world	func solve(q0):\n\tmsf_type_violation(72, &"72:00000000000000000001", 72, 2, 0, q0)\n	Type_bType must be greater than or equal to its parent's Type_bType
+world	func solve(q0):\n\tmsf_type_violation(72, &"72:00000000000000000001", 72, 3, 0, q0)\n	Type_bSubtype must be greater than its parent's Type_bType
+world	func solve(q0):\n\tmsf_type_violation(72, &"72:00000000000000000001", 72, 4, 0, q0)\n	
+world	func solve(q0):\n\tmsf_type_violation(72, &"72:00000000000000000001", 73, 1, 0, q0)\n	Parent's Type_bType must be equal to PARCEL when its parent's class is RMTOBJECT
+world	func solve(q0):\n\tmsf_type_violation(72, &"72:00000000000000000002", 73, 1, 0, q0)\n	
+world	func solve(q0):\n\tmsf_type_violation(73, &"73:00000000000000000001", 73, 0, 0, q0)\n	
+world	func solve(q0):\n\tmsf_type_violation(71, &"71:00000000000000000099", 71, 1, 0, q0)\n	
+world	func solve(q0):\n\tmsf_may_write(1, q0)\n	yes
+world	func solve(q0):\n\tmsf_may_write(2, q0)\n	
+world	func solve(q0):\n\tmsf_lists(&"70:00000000000000000001", q0)\n	71;72;73
+world	func solve(q0):\n\tmsf_lists(&"71:00000000000000000001", q0)\n	71
+world	func solve(q0):\n\tmsf_lists(&"71:00000000000000000002", q0)\n	72
+world	func solve(q0):\n\tmsf_lists(&"72:00000000000000000001", q0)\n	72
+world	func solve(q0):\n\tmsf_lists(&"72:00000000000000000002", q0)\n	73
+world	func solve(q0):\n\tmsf_lists(&"73:00000000000000000001", q0)\n	73
+world	func solve(q0):\n\tmsf_may_contain(72, q0)\n	72;73
+world	func solve(q0):\n\tmsf_descendant(&"71:00000000000000000001", q0)\n	71:00000000000000000002;72:00000000000000000001;72:00000000000000000002;73:00000000000000000001;73:00000000000000000002
+world	func solve(q0):\n\tmsf_descendant(&"73:00000000000000000002", q0)\n	
+deep	func solve(q0):\n\tmsf_descendant(&"73:00000000000000000130", q0)\n	73:00000000000000000131;73:00000000000000000132;73:00000000000000000133;73:00000000000000000134;73:00000000000000000135;73:00000000000000000136;73:00000000000000000137;73:00000000000000000138;73:00000000000000000139;73:00000000000000000140

@@ -1,0 +1,7 @@
+# spatial_fabric_web_transport_unreliable -- the same session over real QUIC engines on the simulator's UDP sockets, with packets lost and datagram messages repeated and held back, at 0, 20 and 50 percent loss.
+[[test]]
+testTitle = 'spatial_fabric_web_transport_unreliable'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'web_transport_unreliable'
+    guestElf = 'map_guest.elf'
