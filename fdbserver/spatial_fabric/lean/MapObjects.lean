@@ -17,6 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
 -/
+import MapNumbers
 
 /-!
 # The stored map, and its texts
@@ -31,113 +32,12 @@ the stock functions' order.
 -/
 namespace SpatialFabric.Map
 
-/-! ## Numbers -/
-
-/-- A number as an exact decimal: plus or minus `coefficient` times ten to the `exponent`.
-
-The model does no binary floating point. A number prints exactly as JavaScript prints the double nearest to it
-on these conditions, which nothing here checks:
-
-- it has at most 15 significant digits, or it is an integer below 2^53; or
-- it has 16 or 17 significant digits and is written as the shortest decimal that reads back as its double
-  (`134.65382385253906`, `0.7071067811865476`);
-- its magnitude is one a double holds (below about 1.8e308, and not below about 5e-324).
-
-There is no negative zero: JavaScript prints it as `0`. -/
-structure Number where
-  negative : Bool
-  coefficient : Nat
-  exponent : Int
-  deriving Repr, BEq, Inhabited
-
-def stripTrailingZeros : Nat → Nat → Int → Nat × Int
-  | 0, coefficient, exponent => (coefficient, exponent)
-  | fuel + 1, coefficient, exponent =>
-    if coefficient != 0 && coefficient % 10 == 0 then stripTrailingZeros fuel (coefficient / 10) (exponent + 1)
-    else (coefficient, exponent)
-
-/-- The one form of a value, so that equal numbers are equal structures. -/
-def Number.make (negative : Bool) (coefficient : Nat) (exponent : Int) : Number :=
-  if coefficient == 0 then { negative := false, coefficient := 0, exponent := 0 }
-  else
-    let (stripped, raised) := stripTrailingZeros (toString coefficient).length coefficient exponent
-    { negative, coefficient := stripped, exponent := raised }
-
-def Number.ofInt (value : Int) : Number := Number.make (value < 0) value.natAbs 0
-
-/-- `coefficient` times ten to the `exponent`: `ofDecimal 25 (-1)` is 2.5. -/
-def Number.ofDecimal (coefficient : Int) (exponent : Int) : Number :=
-  Number.make (coefficient < 0) coefficient.natAbs exponent
-
-def Number.isNegative (number : Number) : Bool := number.negative && number.coefficient != 0
-
-/-- The nearest integer, a half going away from zero, as MySQL assigns a number to an integer parameter. -/
-def Number.rounded (number : Number) : Int :=
-  let magnitude : Nat :=
-    if number.exponent ≥ 0 then number.coefficient * 10 ^ number.exponent.toNat
-    else
-      let scale := 10 ^ (-number.exponent).toNat
-      (2 * number.coefficient + scale) / (2 * scale)
-  if number.negative then -(magnitude : Int) else magnitude
-
-def zeros (count : Int) : String := String.ofList (List.replicate count.toNat '0')
-
-/-- ECMAScript's `Number::toString`: `150`, `0.5`, `1e+21`, `1e-7`. -/
-def Number.text (number : Number) : String :=
-  if number.coefficient == 0 then "0"
-  else
-    let digits := (toString number.coefficient).toList
-    let count : Int := digits.length
-    let point : Int := count + number.exponent
-    let sign := if number.negative then "-" else ""
-    if count ≤ point ∧ point ≤ 21 then sign ++ String.ofList digits ++ zeros (point - count)
-    else if 0 < point ∧ point ≤ 21 then
-      sign ++ String.ofList (digits.take point.toNat) ++ "." ++ String.ofList (digits.drop point.toNat)
-    else if -6 < point ∧ point ≤ 0 then sign ++ "0." ++ zeros (-point) ++ String.ofList digits
-    else
-      let power := point - 1
-      let fraction := digits.drop 1
-      sign ++ String.ofList (digits.take 1) ++ (if fraction.isEmpty then "" else "." ++ String.ofList fraction) ++
-        (if power < 0 then "e-" else "e+") ++ toString power.natAbs
-
-def digitsValue (characters : List Char) : Option Nat :=
-  if characters.isEmpty || !characters.all Char.isDigit then none
-  else some (characters.foldl (fun value character => value * 10 + (character.toNat - '0'.toNat)) 0)
-
-/-- A number from text, as the database reads a string given for a numeric parameter. The stock sources do not
-give MySQL's grammar; this one is a sign, digits, a fraction and an exponent of at most three digits, with
-nothing before or after. -/
-def Number.parse (text : String) : Option Number :=
-  let characters := text.toList
-  let (negative, unsigned) : Bool × List Char :=
-    match characters with
-    | '-' :: rest => (true, rest)
-    | '+' :: rest => (false, rest)
-    | _ => (false, characters)
-  let isExponentMark (character : Char) : Bool := character == 'e' || character == 'E'
-  let mantissa := unsigned.takeWhile (!isExponentMark ·)
-  let afterMantissa := unsigned.dropWhile (!isExponentMark ·)
-  let whole := mantissa.takeWhile (· != '.')
-  let afterWhole := mantissa.dropWhile (· != '.')
-  let fraction := afterWhole.drop 1
-  let exponent : Option Int :=
-    match afterMantissa with
-    | [] => some 0
-    | _ :: '-' :: digits => if digits.length > 3 then none else (digitsValue digits).map fun value => -(value : Int)
-    | _ :: '+' :: digits => if digits.length > 3 then none else (digitsValue digits).map fun value => (value : Int)
-    | _ :: digits => if digits.length > 3 then none else (digitsValue digits).map fun value => (value : Int)
-  match digitsValue whole, (if afterWhole.isEmpty then some 0 else digitsValue fraction), exponent with
-  | some wholeValue, some fractionValue, some power =>
-    let places := if afterWhole.isEmpty then 0 else fraction.length
-    some (Number.make negative (wholeValue * 10 ^ places + fractionValue) (power - places))
-  | _, _, _ => none
-
 /-! ## JSON -/
 
 inductive Json where
   | null
   | boolean (value : Bool)
-  | number (value : Number)
+  | number (value : Double)
   | string (value : String)
   | array (items : List Json)
   | object (members : List (String × Json))
@@ -189,7 +89,7 @@ mutual
   def Json.render : Json → String
     | .null => "null"
     | .boolean value => if value then "true" else "false"
-    | .number value => value.text
+    | .number value => value.toJavaScript
     | .string value => quote value
     | .array items => "[" ++ ",".intercalate (renderItems items) ++ "]"
     | .object members =>
@@ -203,8 +103,8 @@ mutual
     | (name, value) :: rest => (name, value.render) :: renderMembers rest
 end
 
-def Json.ofNat (value : Nat) : Json := .number (Number.ofInt value)
-def Json.ofInt (value : Int) : Json := .number (Number.ofInt value)
+def Json.ofNat (value : Nat) : Json := .number (Double.ofInt value)
+def Json.ofInt (value : Int) : Json := .number (Double.ofInt value)
 
 /-! ## The rows -/
 
@@ -221,16 +121,16 @@ def eventFlagsChange : Nat := 16
 def subtypeAttachment : Nat := 255
 
 structure Triple where
-  x : Number
-  y : Number
-  z : Number
+  x : Double
+  y : Double
+  z : Double
   deriving Repr, BEq, Inhabited
 
 structure Quadruple where
-  x : Number
-  y : Number
-  z : Number
-  w : Number
+  x : Double
+  y : Double
+  z : Double
+  w : Double
   deriving Repr, BEq, Inhabited
 
 /-- A row of `RMRoot`. -/
