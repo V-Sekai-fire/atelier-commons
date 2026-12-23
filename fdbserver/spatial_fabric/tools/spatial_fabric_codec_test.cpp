@@ -36,6 +36,7 @@
 #include "fdbserver/spatial_fabric/engine_io.h"
 #include "fdbserver/spatial_fabric/fabric_document.h"
 #include "fdbserver/spatial_fabric/http_request.h"
+#include "fdbserver/spatial_fabric/map_trigonometry.h"
 #include "fdbserver/spatial_fabric/object_json.h"
 #include "fdbserver/spatial_fabric/session.h"
 #include "fdbserver/spatial_fabric/signed_fabric.h"
@@ -47,6 +48,7 @@
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -998,6 +1000,109 @@ void test_stock_fabric(const std::string& stock) {
 	        document.modules.size() == 1 && !module_matches_pin(document.modules[0].hash, altered));
 }
 
+// A row of the Lean model's table (lean/MapTrigonometry.lean): an argument and the result there, each written
+// as the shortest decimal that reads back as its double.
+struct TrigonometryRow {
+	const char* argument;
+	const char* result;
+};
+
+using TrigonometryFunction = bool (*)(double, double&);
+
+// Whether the function gives exactly the claimed double at the argument.
+bool trigonometry_row_holds(TrigonometryFunction function, const char* argument, const char* claimed) {
+	double result = 0;
+	return function(std::strtod(argument, nullptr), result) &&
+	       double_bits_of(result) == double_bits_of(std::strtod(claimed, nullptr));
+}
+
+// How many doubles apart two doubles of one sign are.
+uint64_t doubles_apart(double left, double right) {
+	uint64_t left_bits = double_bits_of(left);
+	uint64_t right_bits = double_bits_of(right);
+	return left_bits > right_bits ? left_bits - right_bits : right_bits - left_bits;
+}
+
+void test_map_trigonometry() {
+	// The thirteen rows the model holds, proved there from a series in exact arithmetic: the radians of 0, 30, 60,
+	// 90 and 180 degrees, and the three chords the script measures.
+	const TrigonometryRow sines[] = { { "0", "0" },
+		                              { "0.5235987755982988", "0.49999999999999994" },
+		                              { "1.0471975511965976", "0.8660254037844386" },
+		                              { "1.5707963267948966", "1" },
+		                              { "3.141592653589793", "1.2246467991473532e-16" } };
+	const TrigonometryRow cosines[] = { { "0", "1" },
+		                                { "0.5235987755982988", "0.8660254037844387" },
+		                                { "1.0471975511965976", "0.5000000000000001" },
+		                                { "1.5707963267948966", "6.123233995736766e-17" },
+		                                { "3.141592653589793", "-1" } };
+	const TrigonometryRow arcsines[] = { { "0", "0" },
+		                                 { "0.7071067811865475", "0.7853981633974482" },
+		                                 { "1", "1.5707963267948966" } };
+	for (const TrigonometryRow& row : sines) {
+		check((std::string("the model's sine of ") + row.argument).c_str(),
+		      trigonometry_row_holds(map_sine, row.argument, row.result));
+	}
+	for (const TrigonometryRow& row : cosines) {
+		check((std::string("the model's cosine of ") + row.argument).c_str(),
+		      trigonometry_row_holds(map_cosine, row.argument, row.result));
+	}
+	for (const TrigonometryRow& row : arcsines) {
+		check((std::string("the model's arcsine of ") + row.argument).c_str(),
+		      trigonometry_row_holds(map_arcsine, row.argument, row.result));
+	}
+	check("the radians of a degree are the double nearest pi over 180",
+	      double_bits_of(std::strtod("0.017453292519943295", nullptr)) == 0x3F91DF46A2529D39);
+	check("thirty degrees in radians is the model's argument",
+	      30.0 * double_of_bits(0x3F91DF46A2529D39) == std::strtod("0.5235987755982988", nullptr));
+
+	double result = 0;
+	check("a sine is odd", map_sine(-0.5235987755982988, result) && result == -0.49999999999999994);
+	check("a cosine is even", map_cosine(-1.0471975511965976, result) && result == 0.5000000000000001);
+	check("an arcsine is odd", map_arcsine(-0.7071067811865475, result) && result == -0.7853981633974482);
+	check("a small angle is its own sine", map_sine(0x1p-40, result) && result == 0x1p-40);
+	check("and its cosine is one", map_cosine(0x1p-40, result) && result == 1);
+	check("a sine at four, the last angle answered", map_sine(4, result) && doubles_apart(result, std::sin(4.0)) <= 1);
+
+	// Nothing here asks the platform's library, whose last digit is its own. It is asked now, as a second
+	// opinion: a sound library is never more than one double away.
+	uint64_t seed = 20261223;
+	bool sines_near = true;
+	bool cosines_near = true;
+	bool arcsines_near = true;
+	for (int sample = 0; sample < 2000; sample++) {
+		seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+		double angle = (static_cast<double>(seed >> 11) / 9007199254740992.0) * 8 - 4;
+		double sine = 0;
+		double cosine = 0;
+		sines_near = sines_near && map_sine(angle, sine) && doubles_apart(sine, std::sin(angle)) <= 1;
+		cosines_near = cosines_near && map_cosine(angle, cosine) && doubles_apart(cosine, std::cos(angle)) <= 1;
+	}
+	for (int sample = 0; sample < 200; sample++) {
+		seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+		double chord = (static_cast<double>(seed >> 11) / 9007199254740992.0) * 2 - 1;
+		double angle = 0;
+		arcsines_near = arcsines_near && map_arcsine(chord, angle) && doubles_apart(angle, std::asin(chord)) <= 1;
+	}
+	check("2000 sines are within one double of the platform library's", sines_near);
+	check("2000 cosines are within one double of the platform library's", cosines_near);
+	check("200 arcsines are within one double of the platform library's", arcsines_near);
+
+	// The model's own planted rows, each a digit off, and the arguments past which there is no answer.
+	control("the sine of a sixth of a turn a digit up", !trigonometry_row_holds(map_sine, "0.5235987755982988", "0.5"));
+	control("the cosine of a quarter turn taken as zero",
+	        !trigonometry_row_holds(map_cosine, "1.5707963267948966", "0"));
+	control("the cosine of a quarter turn a digit off",
+	        !trigonometry_row_holds(map_cosine, "1.5707963267948966", "6.123233995736767e-17"));
+	control("the sine of a half turn taken as zero", !trigonometry_row_holds(map_sine, "3.141592653589793", "0"));
+	control("the arcsine of a quarter turn's chord a digit up",
+	        !trigonometry_row_holds(map_arcsine, "0.7071067811865475", "0.7853981633974483"));
+	control("the arcsine of one a digit up", !trigonometry_row_holds(map_arcsine, "1", "1.5707963267948968"));
+	control("a sine past four", !map_sine(4.000000000000001, result));
+	control("a cosine past four the other way", !map_cosine(-4.000000000000001, result));
+	control("an arcsine past one", !map_arcsine(1.0000000000000002, result));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1015,6 +1120,7 @@ int main(int argc, char** argv) {
 	test_session();
 	test_canonical_json();
 	test_object_json();
+	test_map_trigonometry();
 	test_signed_fabric(corpus);
 	test_fabric_document(corpus);
 
