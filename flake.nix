@@ -450,6 +450,7 @@
       # the outputs built from hidamaFreeSource leave it out.
       hidamaPaths = [
         ./contrib/fz
+        ./contrib/grisu2
         ./fdbserver/netphys
         ./fdbserver/workloads/guests
         ./fdbserver/workloads/flowrvstore_guest.h

@@ -18,15 +18,9 @@
  * limitations under the License.
  */
 
-// How the stock map database writes a number into an object's JSON text. A client compares these texts
-// byte for byte, so the arithmetic below follows MSF_Map_Db's MySQL/Functions/Format_Double.sql and
-// Format_Float.sql step for step (MetaversalCorp/MSF_Map_Db at 2bbea1a0, Apache-2.0) rather than printing
-// the shortest text that reads back:
-//
-//   - the magnitude is scaled into [1, 10) by a power of ten found by counting, and the power is written
-//     as e+N or e-N; 0 and 1 are never scaled;
-//   - a scaled value with no fraction is written as an integer, any other with 16 digits after the point
-//     (8 for a FLOAT), rounded as MySQL's FORMAT rounds, which is as printf rounds.
+// How the map writes a number into an object's JSON text. The form is the stock map database's (its
+// Format_Double and Format_Digits, MetaversalCorp/MSF_Map_Db version-003 at 8fd13614, Apache-2.0). The
+// digits come from the library the Godot engine prints numbers with.
 #ifndef FDBSERVER_SPATIAL_FABRIC_OBJECT_JSON_H
 #define FDBSERVER_SPATIAL_FABRIC_OBJECT_JSON_H
 
@@ -34,67 +28,49 @@
 #include <cstdio>
 #include <string>
 
+#include <grisu2.h>
+
 namespace spatial_fabric {
 
-// `value` must be finite: the stock columns never hold anything else (the set procedures refuse NaN).
-inline std::string format_double(double value) {
-	double magnitude = std::fabs(value);
-	std::string sign = magnitude != value ? "-" : "";
-	std::string exponent_text;
-	if (magnitude != 0 && magnitude != 1) {
-		int exponent = 0;
-		if (magnitude < 1.0) {
-			while (magnitude < std::pow(10.0, -exponent) && exponent < 310) {
-				exponent++;
-			}
-			magnitude = magnitude * std::pow(10.0, exponent);
-			exponent_text = "e-" + std::to_string(exponent);
-		} else if (magnitude >= 10.0) {
-			while (magnitude >= std::pow(10.0, exponent + 1) && exponent < 310) {
-				exponent++;
-			}
-			magnitude = magnitude * std::pow(10.0, -exponent);
-			exponent_text = "e+" + std::to_string(exponent);
-		}
+// A number as the map writes it: a digit, the rest of the digits after a point, and a power of ten unless it is
+// zero. So 150 is `1.5e+2` and 0.5 is `5e-1`; only zero and magnitudes from 1 up to 10 have no exponent. Zero of
+// either sign is `0`.
+//
+// The digits are the ones the Godot engine prints (grisu2, contrib/grisu2): few enough to be short, and always
+// enough that the text reads back as the same number. They are not always the fewest that would do.
+//
+// `value` must be finite: the map never stores anything else.
+template <class Number>
+std::string format_number(Number value) {
+	if (value == 0) {
+		return "0";
 	}
-	char digits[64];
-	if (std::floor(magnitude) == std::ceil(magnitude)) {
-		std::snprintf(digits, sizeof(digits), "%.0f", magnitude);
-	} else {
-		std::snprintf(digits, sizeof(digits), "%.16f", magnitude);
+	char digits[40];
+	int length = 0;
+	int decimal_exponent = 0;
+	grisu2::grisu2_wrap(digits, length, decimal_exponent, value < 0 ? -value : value);
+	std::string text = value < 0 ? "-" : "";
+	text += digits[0];
+	if (length > 1) {
+		text += '.';
+		text.append(digits + 1, static_cast<size_t>(length - 1));
 	}
-	return sign + digits + exponent_text;
+	// The digits are an integer times ten to `decimal_exponent`: the first digit's own power is this.
+	int exponent = decimal_exponent + length - 1;
+	if (exponent != 0) {
+		text += exponent > 0 ? "e+" : "e-";
+		text += std::to_string(exponent > 0 ? exponent : -exponent);
+	}
+	return text;
 }
 
-// The same over a FLOAT column: the running value is narrowed to single precision after each step, as a
-// MySQL FLOAT variable is, while each comparison and product is carried out in double.
+inline std::string format_double(double value) {
+	return format_number<double>(value);
+}
+
+// A single-precision column: the digits are those that read back as the same single-precision number.
 inline std::string format_float(float value) {
-	float magnitude = std::fabs(value);
-	std::string sign = magnitude != value ? "-" : "";
-	std::string exponent_text;
-	if (magnitude != 0 && magnitude != 1) {
-		int exponent = 0;
-		if (magnitude < 1.0f) {
-			while (static_cast<double>(magnitude) < std::pow(10.0, -exponent) && exponent < 310) {
-				exponent++;
-			}
-			magnitude = static_cast<float>(static_cast<double>(magnitude) * std::pow(10.0, exponent));
-			exponent_text = "e-" + std::to_string(exponent);
-		} else if (magnitude >= 10.0f) {
-			while (static_cast<double>(magnitude) >= std::pow(10.0, exponent + 1) && exponent < 310) {
-				exponent++;
-			}
-			magnitude = static_cast<float>(static_cast<double>(magnitude) * std::pow(10.0, -exponent));
-			exponent_text = "e+" + std::to_string(exponent);
-		}
-	}
-	char digits[64];
-	if (std::floor(magnitude) == std::ceil(magnitude)) {
-		std::snprintf(digits, sizeof(digits), "%.0f", static_cast<double>(magnitude));
-	} else {
-		std::snprintf(digits, sizeof(digits), "%.8f", static_cast<double>(magnitude));
-	}
-	return sign + digits + exponent_text;
+	return format_number<float>(value);
 }
 
 inline std::string format_double_list(const double* values, size_t count) {

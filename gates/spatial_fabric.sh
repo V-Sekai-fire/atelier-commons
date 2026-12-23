@@ -36,6 +36,13 @@ if bash gates/scripts/spatial_fabric_contract.sh "$WORK/planted.yaml"; then
 fi
 STEP
 
+# The map prints numbers with the library the Godot engine prints them with. The copy in contrib/grisu2 must be
+# the one in the Godot source this flake pins, file for file.
+step "contrib/grisu2 is the copy in the pinned Godot source" <<'STEP'
+godot=$(nix build --no-link --print-out-paths '.#godot-engine-source')
+diff -r "$godot/thirdparty/grisu2" contrib/grisu2
+STEP
+
 step "Build the codec test (.#spatial_fabric_tools)" <<'STEP'
 nix build --print-build-logs '.#spatial_fabric_tools' -o result-spatial-fabric
 STEP
