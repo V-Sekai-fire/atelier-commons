@@ -39,3 +39,7 @@ lean_lib «StockFunctions» where
 lean_lib «StockRoot» where
 
 lean_lib «StockCelestial» where
+
+lean_lib «StockMatrix» where
+
+lean_lib «StockTerrestrial» where
