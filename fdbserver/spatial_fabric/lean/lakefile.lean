@@ -31,3 +31,7 @@ lean_exe «spatial_fabric_procedures» where
 
 -- The stock procedures transcribed from their SQL, the meaning of that SQL, and the comparison of the two models.
 lean_lib «StockSql» where
+
+lean_lib «StockTables» where
+
+lean_lib «StockFunctions» where
