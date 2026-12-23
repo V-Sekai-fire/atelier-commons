@@ -209,6 +209,45 @@ inline ByteString extensionOf(ByteView path) {
 // The recursion-nesting bound for a query. Generous versus any REBAC group-nesting depth, and the
 // terminating guard on a cyclic relation; fuel remains the secondary hard cap on total work.
 inline constexpr int DEFAULT_DEPTH = 32;
+inline constexpr int RULE_SCAN_LIMIT = 1000;
+inline constexpr int FACT_SCAN_LIMIT = 10000;
+
+// What a query may still spend, and whether it was cut short. Every bound here stops the search quietly and
+// leaves fewer answers than the rules and facts entail. `incomplete` records that it happened, so a caller
+// that reads "no answer" as "nothing is wrong" can tell a clean search from one that stopped early. It is
+// set when fuel runs out, when rules remain below the depth bound, when a scan fills its limit, when a rule
+// row does not decode, and when a goal is asked in a mode the engine cannot enumerate.
+struct Budget {
+	int fuelRemaining = 0;
+	bool incomplete = false;
+};
+
+// --- the comparison builtins -----------------------------------------------------------------------
+// `lt(A, B)` and `le(A, B)` order two unsigned decimal numerals by value, whatever their widths; `ne(A, B)`
+// holds when the two byte strings differ. All three test, none enumerates: both arguments must be bound by
+// the literals before them.
+inline bool isDecimal(ByteView text) {
+	if (text.empty())
+		return false;
+	for (char digit : text)
+		if (digit < '0' || digit > '9')
+			return false;
+	return true;
+}
+// Negative, zero or positive as `left` is below, equal to or above `right`. Both must be decimal.
+inline int compareDecimal(ByteView left, ByteView right) {
+	while (left.size() > 1 && left[0] == '0')
+		left.remove_prefix(1);
+	while (right.size() > 1 && right[0] == '0')
+		right.remove_prefix(1);
+	if (left.size() != right.size())
+		return left.size() < right.size() ? -1 : 1;
+	return left.compare(right);
+}
+inline bool isComparison(Literal const& literal) {
+	return literal.arguments.size() == 2 &&
+	       (literal.predicate == "lt" || literal.predicate == "le" || literal.predicate == "ne");
+}
 
 // Forward decl for the mutually-recursive coroutines (Rule/Bindings by value: coroutine-frame safety).
 template <class Txn>
@@ -217,7 +256,7 @@ typename Txn::template Result<Unit> continueBody(Txn& transaction,
                                                  int literalIndex,
                                                  Bindings bindings,
                                                  std::vector<std::vector<ByteString>>& solutions,
-                                                 int* fuelRemaining,
+                                                 Budget* budget,
                                                  int depth);
 
 // Evaluate one goal: expand matching rules (an IDB predicate) AND resolve stored facts (an EDB
@@ -228,20 +267,31 @@ typename Txn::template Result<Unit> evaluateGoal(Txn& transaction,
                                                  ByteView predicate,
                                                  std::vector<std::optional<ByteString>> const& argumentPattern,
                                                  std::vector<std::vector<ByteString>>& solutions,
-                                                 int* fuelRemaining,
+                                                 Budget* budget,
                                                  int depth) {
-	if (*fuelRemaining <= 0)
+	if (budget->fuelRemaining <= 0) {
+		budget->incomplete = true;
 		co_return Unit{};
-	--*fuelRemaining;
+	}
+	--budget->fuelRemaining;
 
 	// Expand rules whose head predicate is `predicate` (range over ("rule", predicate, *)).
-	if (depth > 0) {
-		ByteString rangeBegin = encodeTuple({ ByteView("rule"), predicate });
-		RangeResult rules = co_await transaction.getRange(rangeBegin, strinc(rangeBegin), 1000);
+	ByteString rangeBegin = encodeTuple({ ByteView("rule"), predicate });
+	if (depth <= 0) {
+		// Below the depth bound rules are not expanded. That only loses answers if there are rules to expand.
+		RangeResult unexpanded = co_await transaction.getRange(rangeBegin, strinc(rangeBegin), 1);
+		if (!unexpanded.empty())
+			budget->incomplete = true;
+	} else {
+		RangeResult rules = co_await transaction.getRange(rangeBegin, strinc(rangeBegin), RULE_SCAN_LIMIT);
+		if ((int)rules.size() >= RULE_SCAN_LIMIT)
+			budget->incomplete = true;
 		for (KeyValue const& ruleRow : rules) {
 			Rule rule;
-			if (!deserializeRule(ruleRow.value, rule))
+			if (!deserializeRule(ruleRow.value, rule)) {
+				budget->incomplete = true;
 				continue;
+			}
 			if (rule.head.arguments.size() != argumentPattern.size())
 				continue;
 			Bindings bindings(rule.variableCount);
@@ -261,7 +311,7 @@ typename Txn::template Result<Unit> evaluateGoal(Txn& transaction,
 				}
 			}
 			if (unified)
-				co_await continueBody(transaction, rule, 0, bindings, solutions, fuelRemaining, depth);
+				co_await continueBody(transaction, rule, 0, bindings, solutions, budget, depth);
 		}
 	}
 
@@ -276,14 +326,24 @@ typename Txn::template Result<Unit> evaluateGoal(Txn& transaction,
 				solutions.push_back({ argumentPattern[0].value(), argumentPattern[1].value() });
 		} else if (firstBound) {
 			ByteString prefix = encodeTuple({ ByteView("edb"), predicate, argumentPattern[0].value() });
-			RangeResult facts = co_await transaction.getRange(prefix, strinc(prefix), 10000);
+			RangeResult facts = co_await transaction.getRange(prefix, strinc(prefix), FACT_SCAN_LIMIT);
+			if ((int)facts.size() >= FACT_SCAN_LIMIT)
+				budget->incomplete = true;
 			for (KeyValue const& fact : facts)
 				solutions.push_back({ argumentPattern[0].value(), decodeTrailingElement(fact.key, prefix) });
 		} else if (secondBound) {
 			ByteString prefix = encodeTuple({ ByteView("edbr"), predicate, argumentPattern[1].value() });
-			RangeResult facts = co_await transaction.getRange(prefix, strinc(prefix), 10000);
+			RangeResult facts = co_await transaction.getRange(prefix, strinc(prefix), FACT_SCAN_LIMIT);
+			if ((int)facts.size() >= FACT_SCAN_LIMIT)
+				budget->incomplete = true;
 			for (KeyValue const& fact : facts)
 				solutions.push_back({ decodeTrailingElement(fact.key, prefix), argumentPattern[1].value() });
+		} else {
+			// Neither argument bound: the facts of a relation are not enumerated whole, so any there are lost.
+			ByteString prefix = encodeTuple({ ByteView("edb"), predicate });
+			RangeResult unlisted = co_await transaction.getRange(prefix, strinc(prefix), 1);
+			if (!unlisted.empty())
+				budget->incomplete = true;
 		}
 	}
 	co_return Unit{};
@@ -297,10 +357,12 @@ typename Txn::template Result<Unit> continueBody(Txn& transaction,
                                                  int literalIndex,
                                                  Bindings bindings,
                                                  std::vector<std::vector<ByteString>>& solutions,
-                                                 int* fuelRemaining,
+                                                 Budget* budget,
                                                  int depth) {
-	if (*fuelRemaining <= 0)
+	if (budget->fuelRemaining <= 0) {
+		budget->incomplete = true;
 		co_return Unit{};
+	}
 	if (literalIndex == (int)rule.body.size()) {
 		std::vector<ByteString> solution;
 		for (Term const& headArgument : rule.head.arguments) {
@@ -322,11 +384,34 @@ typename Txn::template Result<Unit> continueBody(Txn& transaction,
 		if (output.isVariable) {
 			std::optional<ByteString> saved = bindings[output.variableIndex];
 			bindings[output.variableIndex] = extension;
-			co_await continueBody(transaction, rule, literalIndex + 1, bindings, solutions, fuelRemaining, depth);
+			co_await continueBody(transaction, rule, literalIndex + 1, bindings, solutions, budget, depth);
 			bindings[output.variableIndex] = saved;
 		} else if (output.constant == extension) {
-			co_await continueBody(transaction, rule, literalIndex + 1, bindings, solutions, fuelRemaining, depth);
+			co_await continueBody(transaction, rule, literalIndex + 1, bindings, solutions, budget, depth);
 		}
+		co_return Unit{};
+	}
+
+	if (isComparison(literal)) {
+		std::optional<ByteString> left = resolveTerm(literal.arguments[0], bindings);
+		std::optional<ByteString> right = resolveTerm(literal.arguments[1], bindings);
+		bool ordering = literal.predicate != "ne";
+		// An unbound argument is a rule whose literals are in the wrong order, and a numeral that is not one
+		// is bad data. Neither can be answered "no" with a straight face.
+		if (!left.has_value() || !right.has_value() ||
+		    (ordering && (!isDecimal(left.value()) || !isDecimal(right.value())))) {
+			budget->incomplete = true;
+			co_return Unit{};
+		}
+		bool holds = false;
+		if (!ordering)
+			holds = left.value() != right.value();
+		else if (literal.predicate == "lt")
+			holds = compareDecimal(left.value(), right.value()) < 0;
+		else
+			holds = compareDecimal(left.value(), right.value()) <= 0;
+		if (holds)
+			co_await continueBody(transaction, rule, literalIndex + 1, bindings, solutions, budget, depth);
 		co_return Unit{};
 	}
 
@@ -336,7 +421,7 @@ typename Txn::template Result<Unit> continueBody(Txn& transaction,
 	for (Term const& argument : literal.arguments)
 		subPattern.push_back(resolveTerm(argument, bindings));
 	std::vector<std::vector<ByteString>> subSolutions;
-	co_await evaluateGoal(transaction, ByteView(literal.predicate), subPattern, subSolutions, fuelRemaining, depth - 1);
+	co_await evaluateGoal(transaction, ByteView(literal.predicate), subPattern, subSolutions, budget, depth - 1);
 	for (std::vector<ByteString> const& subSolution : subSolutions) {
 		if (subSolution.size() != literal.arguments.size())
 			continue;
@@ -355,7 +440,7 @@ typename Txn::template Result<Unit> continueBody(Txn& transaction,
 			}
 		}
 		if (unified)
-			co_await continueBody(transaction, rule, literalIndex + 1, extended, solutions, fuelRemaining, depth);
+			co_await continueBody(transaction, rule, literalIndex + 1, extended, solutions, budget, depth);
 	}
 	co_return Unit{};
 }
@@ -373,10 +458,26 @@ struct RelEngine {
 	                                                 std::vector<std::optional<ByteString>> const& argumentPattern,
 	                                                 std::vector<std::vector<ByteString>>& solutions,
 	                                                 int fuel = 10000) {
-		int fuelRemaining = fuel;
+		bool complete = false;
+		co_await queryComplete(transaction, predicate, argumentPattern, solutions, complete, fuel);
+		co_return Unit{};
+	}
+
+	// The same, and `complete` says whether the search ran to its end. When it is false the solutions are
+	// some of the answers and the absence of one means nothing: a caller that acts on absence (no violation
+	// found, no grant found) must treat an incomplete query as a failure, not as a no.
+	static typename Txn::template Result<Unit> queryComplete(
+	    Txn& transaction,
+	    ByteView predicate,
+	    std::vector<std::optional<ByteString>> const& argumentPattern,
+	    std::vector<std::vector<ByteString>>& solutions,
+	    bool& complete,
+	    int fuel = 10000) {
+		releng::Budget budget;
+		budget.fuelRemaining = fuel;
 		std::vector<std::vector<ByteString>> raw;
-		co_await releng::evaluateGoal(
-		    transaction, predicate, argumentPattern, raw, &fuelRemaining, releng::DEFAULT_DEPTH);
+		co_await releng::evaluateGoal(transaction, predicate, argumentPattern, raw, &budget, releng::DEFAULT_DEPTH);
+		complete = !budget.incomplete;
 		for (std::vector<ByteString> const& candidate : raw) {
 			bool seen = false;
 			for (std::vector<ByteString> const& kept : solutions) {
