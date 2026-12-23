@@ -43,8 +43,8 @@ These were decided on 2026-12-23.
 4. A rule the documents state and the code never checks isn't enforced. It's listed.
 5. `unsubscribe` ends the subscription and is acknowledged with `{"nResult":0,"aResultSet":[]}`.
 6. A string is stored as sent and written out by the rules of JavaScript's `JSON.stringify`.
-7. A number is written by the library the Godot engine uses, `grisu2`. Its text always reads back as the same
-   number, and in rare cases has one digit more than the stock database would print.
+7. Every JSON text is read and written as JavaScript does. A number's digits are the fewest that read back as
+   it: the Godot engine's `grisu2` prints them, and they are shortened when they are not the fewest.
 
 > Warning: Rule 2 can make an answer differ from what the stock service sends. The stock browser was written
 > against the service, so each such difference is tested with the browser before it's relied on.
