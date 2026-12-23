@@ -14,9 +14,13 @@ export function expandAttribute(src,ids){
   }
   return new T.BufferAttribute(out,count,src.normalized)
 }
+// MetaHuman bodies store welded points, which the texture seams expand here.
+// MHR bodies already store one row for each exported vertex.
+export const exportRows=({baseIndex,vertexCount})=>
+  vertexCount===baseIndex.length?Uint32Array.from(baseIndex,(_,i)=>i):baseIndex
 export function exportGeometry(figure){
   const {body:b,geometry:g}=figure
-  const out=new T.BufferGeometry(),map=b.baseIndex
+  const out=new T.BufferGeometry(),map=exportRows(b)
   out.setIndex(new T.BufferAttribute(b.indices.slice(),1))
   out.setAttribute('position',expandAttribute(g.attributes.position,map))
   out.setAttribute('normal',expandAttribute(figure.exportNormals(),map))
@@ -60,14 +64,13 @@ function materialMap(pixels,w,h,name,srgb=false){
   tex.generateMipmaps=true;tex.needsUpdate=true
   return tex
 }
-export function bakeOutfit(stage,geometry,resolution=2048,{tile=null}={}){
-  const {figure,renderer}=stage,{surface,body}=figure
-  const mode=stage.look.shade
+function bakeMesh(stage,geometry,tile){
+  const {figure}=stage,{surface,body}=figure
+  const mode=stage.look.shade,single=tile!==null
   const tiles=body.engine==='epic'?2:1
-  const single=tile!==null
-  const h=Math.min(resolution,Math.floor(renderer.capabilities.maxTextureSize/tiles)),w=single?h:h*tiles
   const uvMesh=geometry.clone()
-  for(const [key,attr] of Object.entries(surface.attributes))uvMesh.setAttribute(key,expandAttribute(attr,body.baseIndex))
+  const rows=exportRows(body)
+  for(const [key,attr] of Object.entries(surface.attributes))uvMesh.setAttribute(key,expandAttribute(attr,rows))
   const uniforms={...surface.uniforms,bakeOutput:{value:0},separateMaps:{value:single},bakeTile:{value:new T.Vector2(single?tiles:1,tile??0)},clayMode:{value:mode==='clay'?1:0}}
   const mat=new T.ShaderMaterial({
     uniforms,depthTest:false,depthWrite:false,side:T.DoubleSide,
@@ -116,16 +119,47 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null}={}){
         }
       }`
   })
-  const mesh=new T.Mesh(uvMesh,mat),camera=new T.Camera()
+  const mesh=new T.Mesh(uvMesh,mat)
   mesh.frustumCulled=false
+  return {mesh,uniforms,dispose(){uvMesh.dispose();mat.dispose()}}
+}
+const bakeTarget=(w,h)=>new T.WebGLRenderTarget(w,h,{depthBuffer:false,stencilBuffer:false})
+// Direct3D can take many seconds to build this program. Drawing before it is
+// ready blocks the page until the browser ends it, so callers wait here first.
+// Keep the returned program alive until bakeOutfit has drawn with it.
+export async function prepareBake(stage,geometry,{tile=null,limit=180000}={}){
+  const {renderer}=stage,{mesh,dispose}=bakeMesh(stage,geometry,tile),target=bakeTarget(1,1)
+  try{
+    const prev=renderer.getRenderTarget()
+    try{renderer.setRenderTarget(target);renderer.compile(mesh,new T.Camera())}
+    finally{renderer.setRenderTarget(prev)}
+    const programs=[...renderer.properties.get(mesh.material).programs.values()],end=performance.now()+limit
+    while(!programs.every(program=>program.isReady())){
+      if(renderer.getContext().isContextLost()||performance.now()>end)
+        throw Error('The graphics device could not prepare the material bake.')
+      await new Promise(resolve=>setTimeout(resolve,50))
+    }
+    const gl=renderer.getContext()
+    if(!programs.every(({program})=>gl.getProgramParameter(program,gl.LINK_STATUS)))
+      throw Error('The graphics device could not build the material bake.')
+    return dispose
+  }catch(error){dispose();throw error}
+  finally{target.dispose()}
+}
+export function bakeOutfit(stage,geometry,resolution=2048,{tile=null}={}){
+  const {figure,renderer}=stage,{surface,body}=figure
+  const tiles=body.engine==='epic'?2:1
+  const single=tile!==null
+  const h=Math.min(resolution,Math.floor(renderer.capabilities.maxTextureSize/tiles)),w=single?h:h*tiles
+  const {mesh,uniforms,dispose}=bakeMesh(stage,geometry,tile),camera=new T.Camera()
   const prev=renderer.getRenderTarget(),alpha=renderer.getClearAlpha(),color=renderer.getClearColor(new T.Color())
-  const target=new T.WebGLRenderTarget(w,h,{depthBuffer:false,stencilBuffer:false})
+  const target=bakeTarget(w,h)
   const maps=[]
   try{
     renderer.setRenderTarget(target)
     renderer.setClearColor(0,0)
     for(let k=0;k<(single?4:3);k++){
-      uniforms.bakeOutput.value=k;mat.uniformsNeedUpdate=true
+      uniforms.bakeOutput.value=k;mesh.material.uniformsNeedUpdate=true
       renderer.render(mesh,camera)
       const pixels=new Uint8Array(w*h*4)
       renderer.readRenderTargetPixels(target,0,0,w,h,pixels)
@@ -137,7 +171,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null}={}){
   }finally{
     renderer.setRenderTarget(prev)
     renderer.setClearColor(color,alpha)
-    uvMesh.dispose();mat.dispose();target.dispose()
+    dispose();target.dispose()
   }
   dilate(maps,w,h,Math.ceil(h/185))
   if(single)return {maps,w,h}

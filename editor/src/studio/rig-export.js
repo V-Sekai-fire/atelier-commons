@@ -6,7 +6,7 @@ import {neutralStockings,stockingBinder,visibleGarments,garmentReport,isFittedSt
 import {portableNailFilm} from '../extremities/finger-nail-film.js'
 import * as T from 'three'
 import {applySkin4} from '../math/mesh.js'
-import {exportGeometry,bakeOutfit} from './bake.js'
+import {exportGeometry,exportRows,bakeOutfit,prepareBake} from './bake.js'
 import {readyGarmentMaps} from '../clothing/shader.js'
 import {withTearPixels} from '../clothing/tear-render.js'
 import {epicExportNotice} from '../epic/export-terms.js'
@@ -35,10 +35,11 @@ export function skinSurface(g,b,m){
   let skinIndices,skinWeights
   if(m.skin)({skinIndices,skinWeights}=applySkin4({...m.skin,baseIndex:b.baseIndex}))
   else{
-    skinIndices=new Uint16Array(b.baseIndex.length*4);skinWeights=new Float32Array(skinIndices.length)
-    for(let i=0;i<b.baseIndex.length;i++)for(let j=0;j<4;j++){
-      skinIndices[i*4+j]=b.skinIndices[b.baseIndex[i]*4+j]
-      skinWeights[i*4+j]=b.skinWeights[b.baseIndex[i]*4+j]
+    const rows=exportRows(b)
+    skinIndices=new Uint16Array(rows.length*4);skinWeights=new Float32Array(skinIndices.length)
+    for(let i=0;i<rows.length;i++)for(let j=0;j<4;j++){
+      skinIndices[i*4+j]=b.skinIndices[rows[i]*4+j]
+      skinWeights[i*4+j]=b.skinWeights[rows[i]*4+j]
     }
   }
   for(let k=0;k<skinIndices.length;k+=4){
@@ -215,8 +216,9 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
     await rig.progress?.('Baking materials…')
   }
   await readyGarmentMaps(stage.figure.group)
-  const items=visibleGarments(state)
-  const {out,garments,dispose}=await withTearPixels(items,()=>prepare(stage,title,resolution,true,assembly,rig?.shapes,items))
+  const items=visibleGarments(state),warm=exportGeometry(stage.figure)
+  const release=await prepareBake(stage,warm).finally(()=>warm.dispose())
+  const {out,garments,dispose}=await withTearPixels(items,()=>prepare(stage,title,resolution,true,assembly,rig?.shapes,items)).finally(release)
   try{
     const animations=[]
     if(rig){

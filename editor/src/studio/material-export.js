@@ -3,7 +3,7 @@
 import {epicExportNotice} from '../epic/export-terms.js'
 import {zipSync,strToU8} from 'fflate'
 import {catalog,materialSlot} from './material-slots.js'
-import {exportGeometry,bakeOutfit} from './bake.js'
+import {exportGeometry,bakeOutfit,prepareBake} from './bake.js'
 
 const maps=[
   ['BaseColor',0,null,'sRGB'],['Normal',2,null,'linear'],['Roughness',1,1,'linear'],
@@ -52,7 +52,10 @@ export async function textureBundle(stage,size,{faceOnly=false,progress=()=>{}}=
       const region=tile?'Body':'Face',id=1001+tile
       progress('Baking '+region.toLowerCase()+' textures…')
       await new Promise(r=>requestAnimationFrame(r))
-      const {maps:images,w,h}=bakeOutfit(stage,geometry,size,{tile})
+      const release=await prepareBake(stage,geometry,{tile})
+      let baked
+      try{baked=bakeOutfit(stage,geometry,size,{tile})}finally{release()}
+      const {maps:images,w,h}=baked
       const item={region,id,width:w,height:h,maps:{}}
       descriptor.tiles.push(item)
       canvas.width=w;canvas.height=h
