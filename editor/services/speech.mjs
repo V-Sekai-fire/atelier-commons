@@ -16,7 +16,7 @@ const bakes=[
     command:performance=>lipsyncCommand('--pcm',performance).catch(()=>{throw Error('The voice model is not installed. Download it in Settings → Integrations → Packages.')})},
   {route:'/api/voice/separate',name:'Vocal separation',frame:8,limit:44100*8*600,
     command:()=>separateCommand().catch(()=>{throw Error('Vocal separation is not installed. The Companion setup installs it on a computer with an NVIDIA GPU.')})},
-  {route:'/api/godot/scene',name:'Godot scene',frame:4,limit:2**30,large:'This scene is over 1 GB. Choose a smaller texture size or a shorter recording.',
+  {route:'/api/godot/scene',name:'Godot scene',frame:4,limit:Infinity,
     failed:'The Godot scene could not be built. Check the Companion log.',
     command:()=>sceneCommand().catch(()=>{throw Error('Godot scene export is not installed. The Companion setup installs it on a Windows or Linux computer with a Vulkan GPU.')})}
 ]
