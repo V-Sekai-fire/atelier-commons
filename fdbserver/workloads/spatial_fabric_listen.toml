@@ -2,6 +2,8 @@
 # Not for the simulator.
 [[test]]
 testTitle = 'spatial_fabric_listen'
+# The tester ends a test after 1500 seconds on a real cluster unless told otherwise; this one serves for a day.
+timeout = 90000
 runSetup = true
 waitForQuiescenceBegin = false
 waitForQuiescenceEnd = false
