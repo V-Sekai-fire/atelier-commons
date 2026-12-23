@@ -25,8 +25,9 @@ A JSON number is an IEEE-754 binary64 value. The model holds one exactly, as a r
 in integer and rational arithmetic: reading a literal, printing, and arithmetic all round to nearest, ties to
 even, with no `Float` anywhere. A single (binary32) is held the same way.
 
-Trigonometric functions are not provided: their results are not rational, so they cannot be rounded correctly
-by exact arithmetic of this kind.
+A sine, a cosine and an arcsine are not worked out here: their results are not rational, so no finite run of
+this arithmetic gives one. `MapTrigonometry` holds them as an operation of the host, known at the arguments of a
+table.
 -/
 namespace SpatialFabric.Map
 
