@@ -35,8 +35,10 @@ It has three parts, all in this repository:
 
 - The codecs exist and pass their gate: HTTP/1.1, WebSocket frames, Engine.IO, Socket.IO, datagram fragments,
   the session, the stock number format, signed fabrics, and the fabric reader.
-- The guest covers five of the 51 stock actions: reading the root, opening a physical object under it,
-  reading that object, renaming it, and seeding the root.
+- The guest covers 16 of the 56 stock actions, in the shape of the stock map's `version-003`: the eleven of a
+  physical object, and the root's read, name, owner, and open and close of a physical object. The session
+  answers `subscribe` and `unsubscribe`. A Lean model of those 18 prints a script of steps, and the guest gives
+  the model's answer at every step.
 - The relational engine reports a search that was cut short, and compares numbers. The map's rights, type,
   listing, and subtree rules are rows.
 - No role is wired. A listening socket has never been opened: under the simulator the carriers run over
@@ -79,7 +81,7 @@ Take the steps in order. Each step stands on the one before it.
 
 A step is done when its gate passes and its control fails in the same run, not when it compiles. To run the
 gates and print the table, run `nix run .#gates -- spatial_fabric web_socket web_transport_unreliable reverse_proxy_overlay one_order
-spatial_fabric_model`. Step 10
+procedures spatial_fabric_model`. Step 10
 is the first contact with stock software, and until it happens every "matches the stock service" here means
 "matches our reading of its source".
 
@@ -125,15 +127,15 @@ The stock database decides these in stored procedures. Here they're rows.
   a terrestrial only if that terrestrial is a Parcel (type 11).
 - Listing: reading an object returns its children of one class. A surface lists terrestrials, a parcel lists
   physicals, and any other object lists its own class. A root lists all three.
-- Subtree: everything under an object, for a close that deletes it all.
+- Subtree: everything under an object. A close doesn't ask this rule: it walks the child rows, which also
+  ends on an object a move made its own ancestor.
 
 Each type rule carries the stock error message as a constant, so several broken rules come back as several
 answers.
 
 > Important: No answer from a search that was cut short isn't a "no". The engine reports whether a search
 > ran to its end. When it didn't—out of fuel, past the depth bound, a scan at its limit, a rule that doesn't
-> decode, a comparison with nothing to compare—the guest fails the action. A subtree deeper than about thirty
-> levels is past the depth bound, so its close is refused, not half done.
+> decode, a comparison with nothing to compare—the guest fails the action.
 
 A fabric file isn't held to these rules. Only the map is. A stock deployment's own scene puts comets of type
 14 under comet systems of type 135, which the type order refuses.
@@ -145,7 +147,8 @@ The guest is a freestanding `rv64imac` program. It runs once for each action and
 - It gets the action as a flat request, so it needs no JSON parser, and writes the answer as text.
 - It reads and writes rows through host calls, and sees its own writes.
 - It asks the rules through a host call. An incomplete search fails the action.
-- It computes no floating point. A number is carried as its 64 bits, and the host writes its text.
+- It computes no floating point. A number is carried as its 64 bits. The host writes its text and reads a
+  number out of text.
 - It ends by saying whether its writes may be kept. Only a clean success keeps them. An action that answers
   with errors has written nothing.
 
@@ -162,7 +165,7 @@ is the text a client receives as `refresh`. Events have one order: a counter tha
 raises, so writers go one after another, as the stock table's auto-increment makes them.
 
 Every connected session gets every event, in order. There are no per-object channels: the stock service has
-the rooms and sends nothing to them.
+the rooms and sends nothing to them. So `subscribe` only reads: it sends the object's state as `recover`.
 
 ## The wire, in one document
 
@@ -300,6 +303,8 @@ A gate that passes is a claim. A control that fails in the same run is what make
 | `web_socket`               | A client's session over WebSocket to the guest, on the simulator's cluster          |
 | `web_transport_unreliable` | The same session over real QUIC datagrams with loss, duplication, and reordering    |
 | `reverse_proxy_overlay`    | One map laid over another: two real hubs in one simulated cluster                   |
+| `one_order`                | Two hubs on one map: each client sees answers and events in one order               |
+| `procedures`               | The model's script of the stock procedures, replayed on the guest step by step      |
 
 A simulator gate runs each seed twice and requires a bit-identical `Unseed`.
 

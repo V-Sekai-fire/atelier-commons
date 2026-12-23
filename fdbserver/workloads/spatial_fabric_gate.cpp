@@ -27,6 +27,8 @@
  *   web_socket                a client's session over the WebSocket carrier to the guest
  *   web_transport_unreliable  the same over real QUIC engines, with datagrams lost, repeated and reordered
  *   overlay                   one map laid over another as its upstream origin
+ *   one_order                 two hubs on one map, and the one order their clients see
+ *   procedures                the Lean model's script of the stock procedures, replayed step by step
  *
  * A suite tallies checks, which must hold, and planted controls, which the code under test must refuse.
  * The run passes only if every check held and every control was caught. `plant` names a defect to run the
@@ -42,6 +44,7 @@
 #include "fdbserver/spatial_fabric/suites/guest_suite.h"
 #include "fdbserver/spatial_fabric/suites/order_suite.h"
 #include "fdbserver/spatial_fabric/suites/overlay_suite.h"
+#include "fdbserver/spatial_fabric/suites/procedures_suite.h"
 #include "fdbserver/spatial_fabric/suites/rules_suite.h"
 #include "fdbserver/tester/workloads.h"
 #include "flow/Trace.h"
@@ -60,6 +63,7 @@ struct SpatialFabricGateWorkload : TestWorkload {
 	std::string guest_path;
 	std::string stock_fabric_path;
 	std::string rules_gold_path;
+	std::string procedures_gold_path;
 	bool verified = false;
 
 	SpatialFabricGateWorkload(WorkloadContext const& context) : TestWorkload(context) {
@@ -68,6 +72,7 @@ struct SpatialFabricGateWorkload : TestWorkload {
 		guest_path = getOption(options, "guestElf"_sr, "map_guest.elf"_sr).toString();
 		stock_fabric_path = getOption(options, "stockFabric"_sr, "artemis.msf.json"_sr).toString();
 		rules_gold_path = getOption(options, "rulesGold"_sr, "rules_gold.txt"_sr).toString();
+		procedures_gold_path = getOption(options, "proceduresGold"_sr, "procedures_gold.txt"_sr).toString();
 	}
 
 	Future<Void> start(Database const& database) override { return clientId == 0 ? run(this, database) : Void(); }
@@ -112,6 +117,11 @@ struct SpatialFabricGateWorkload : TestWorkload {
 			co_await spatial_fabric::run_overlay_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "one_order") {
 			co_await spatial_fabric::run_order_suite(database, &guest, self->plant, &report);
+		} else if (self->suite == "procedures") {
+			std::string gold;
+			report.check("the model's script of the procedures is readable",
+			             read_file(self->procedures_gold_path, gold));
+			co_await spatial_fabric::run_procedures_suite(database, &guest, gold, self->plant, &report);
 		} else {
 			report.check("the suite is one this gate has", false);
 		}

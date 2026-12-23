@@ -197,7 +197,7 @@ inline Future<MapOutcome> act_on_map(Database database,
 				co_return outcome;
 			}
 			MapOutcome ran = co_await run_map_action(writer, *guest, request, limits);
-			if (!ran.writes.empty()) {
+			if (!ran.writes.empty() || !ran.events.empty()) {
 				writer.set(done_key, ran.result);
 				co_await writer.commit();
 			}
