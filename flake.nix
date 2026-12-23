@@ -142,7 +142,7 @@
         ./fdbserver/spatial_fabric/guest
         ./fdbserver/spatial_fabric/lean
         ./fdbserver/spatial_fabric/gdscript
-        (pkgs.lib.fileset.fileFilter (file: file.hasExt "md") ./fdbserver/spatial_fabric)
+        (pkgs.lib.fileset.fileFilter (file: file.hasExt "md" || file.hasExt "yaml") ./fdbserver/spatial_fabric)
       ];
       netphysdSource = mkFdbSource (pkgs.lib.fileset.toSource {
         root = ./.;

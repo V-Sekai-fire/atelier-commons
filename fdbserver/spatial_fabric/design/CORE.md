@@ -164,6 +164,18 @@ raises, so writers go one after another, as the stock table's auto-increment mak
 Every connected session gets every event, in order. There are no per-object channels: the stock service has
 the rooms and sends nothing to them.
 
+## The wire, in one document
+
+`design/asyncapi.yaml` is the map's wire as an AsyncAPI 3.1 document: the files over HTTP, the Socket.IO session
+over a WebSocket, the same session over WebTransport datagrams, every action a client may send, and what comes
+back. Write a client from it. `PROTOCOL.md` holds what a document of that kind can't: the guest's calls, the
+keys, and the reasons.
+
+The gate `spatial_fabric` holds the document to the code: the actions it names are the actions the code
+serves, both ways. Nothing yet checks its schemas against the answers the code gives.
+
+To validate it against the AsyncAPI specification: `npx /cli validate design/asyncapi.yaml`.
+
 ## The rules, written once
 
 The map's rules are written once, in the Lean model (`lean/MapRules.lean`). The model's evaluator gives them

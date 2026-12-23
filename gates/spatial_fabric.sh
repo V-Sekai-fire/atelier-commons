@@ -22,6 +22,20 @@ done
 [ "$found" = 0 ]
 STEP
 
+# design/asyncapi.yaml says what a client may send. It is held to the code both ways: an action the code serves
+# and the document leaves out fails, and so does one the document names and the code does not serve.
+step "The AsyncAPI document names the actions the code serves, and no others" <<'STEP'
+bash gates/scripts/spatial_fabric_contract.sh
+STEP
+
+step "Control: a document with one action left out is seen to differ" <<'STEP'
+sed '/event: RMPObject:name/d' fdbserver/spatial_fabric/design/asyncapi.yaml > "$WORK/planted.yaml"
+if bash gates/scripts/spatial_fabric_contract.sh "$WORK/planted.yaml"; then
+	echo "control: a document missing an action compared equal"
+	exit 1
+fi
+STEP
+
 step "Build the codec test (.#spatial_fabric_tools)" <<'STEP'
 nix build --print-build-logs '.#spatial_fabric_tools' -o result-spatial-fabric
 STEP

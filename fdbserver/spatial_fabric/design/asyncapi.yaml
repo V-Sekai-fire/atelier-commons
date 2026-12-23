@@ -1,0 +1,665 @@
+# This source file is part of the V-Sekai fork of FoundationDB.
+#
+# Copyright (c) 2026 K. S. Ernest (iFire) Lee
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+asyncapi: 3.1.0
+info:
+  title: Spatial fabric map
+  version: 0.1.0
+  description: >-
+    How a client talks to a map host. A map is a tree of objects kept in a FoundationDB cluster. A client reads
+    files from the host over HTTP. It reads and changes the map over a Socket.IO session. The session runs over
+    a WebSocket, or over unreliable WebTransport datagrams. Both carry the same packets.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  x-status: draft
+  x-open:
+    - Which shape an object's text takes. The host writes the nested shape today. One known client reads a flat shape.
+    - Whether the host serves subscribe. A known client sends it before it reads.
+    - Which of the remaining map actions come first. The host serves the four listed here.
+servers:
+  host:
+    host: '{name}:{port}'
+    protocol: http
+    description: >-
+      One port serves the files and the WebSocket carrier. With TLS the protocol is https, and the WebSocket is
+      secure.
+    variables:
+      name:
+        default: localhost
+      port:
+        default: '8480'
+  datagrams:
+    host: '{name}:{port}'
+    protocol: webtransport
+    description: Serves the datagram carrier over HTTP/3. The session is an extended CONNECT to the path /map.
+    variables:
+      name:
+        default: localhost
+      port:
+        default: '8481'
+channels:
+  file:
+    address: '/{path}'
+    description: A file of the map. The host holds it, or asks the origin the map is laid over.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      path:
+        description: The file's path. It may hold slashes.
+    messages:
+      found:
+        $ref: '#/components/messages/fileFound'
+      missing:
+        $ref: '#/components/messages/fileMissing'
+      wrongMethod:
+        $ref: '#/components/messages/fileWrongMethod'
+      originFailed:
+        $ref: '#/components/messages/fileOriginFailed'
+  sessionIn:
+    address: /socket.io/
+    title: Packets from the client
+    description: >-
+      Each WebSocket text frame is one Engine.IO packet. The upgrade must ask for EIO=4 and transport=websocket.
+      Long-polling is refused.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      connect:
+        $ref: '#/components/messages/connect'
+      disconnect:
+        $ref: '#/components/messages/disconnect'
+      pong:
+        $ref: '#/components/messages/pong'
+      probe:
+        $ref: '#/components/messages/probe'
+      login:
+        $ref: '#/components/messages/login'
+      logout:
+        $ref: '#/components/messages/logout'
+      rootUpdate:
+        $ref: '#/components/messages/rootUpdate'
+      rootOpenPhysical:
+        $ref: '#/components/messages/rootOpenPhysical'
+      physicalUpdate:
+        $ref: '#/components/messages/physicalUpdate'
+      physicalName:
+        $ref: '#/components/messages/physicalName'
+  sessionOut:
+    address: /socket.io/
+    title: Packets from the host
+    description: Each WebSocket text frame is one Engine.IO packet.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      open:
+        $ref: '#/components/messages/open'
+      ping:
+        $ref: '#/components/messages/ping'
+      probeAnswer:
+        $ref: '#/components/messages/probeAnswer'
+      connected:
+        $ref: '#/components/messages/connected'
+      refused:
+        $ref: '#/components/messages/refused'
+      answer:
+        $ref: '#/components/messages/answer'
+      refresh:
+        $ref: '#/components/messages/refresh'
+  datagramsIn:
+    address: /map
+    title: Datagrams from the client
+    description: >-
+      The packets of sessionIn, cut into datagrams. A packet lost on the way is not sent again by the carrier.
+      The client sends a request again under the same id until it is answered.
+    servers:
+      - $ref: '#/servers/datagrams'
+    messages:
+      fragment:
+        $ref: '#/components/messages/fragment'
+  datagramsOut:
+    address: /map
+    title: Datagrams from the host
+    description: >-
+      The packets of sessionOut, cut into datagrams. An answer sent again goes out under the message number it
+      first had.
+    servers:
+      - $ref: '#/servers/datagrams'
+    messages:
+      fragment:
+        $ref: '#/components/messages/fragment'
+operations:
+  getFile:
+    action: send
+    channel:
+      $ref: '#/channels/file'
+    summary: Ask for a file.
+    messages: []
+    reply:
+      channel:
+        $ref: '#/channels/file'
+      messages:
+        - $ref: '#/channels/file/messages/found'
+        - $ref: '#/channels/file/messages/missing'
+        - $ref: '#/channels/file/messages/wrongMethod'
+        - $ref: '#/channels/file/messages/originFailed'
+  openSession:
+    action: receive
+    channel:
+      $ref: '#/channels/sessionOut'
+    summary: Take the open packet. The host sends it as soon as the carrier is up.
+    messages:
+      - $ref: '#/channels/sessionOut/messages/open'
+  connectSession:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Connect to the namespace. No request is run before this.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/connect'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/connected'
+        - $ref: '#/channels/sessionOut/messages/refused'
+  answerPing:
+    action: receive
+    channel:
+      $ref: '#/channels/sessionOut'
+    summary: Take the host's ping. Answer with a pong before the ping timeout, or the session closes.
+    messages:
+      - $ref: '#/channels/sessionOut/messages/ping'
+    reply:
+      channel:
+        $ref: '#/channels/sessionIn'
+      messages:
+        - $ref: '#/channels/sessionIn/messages/pong'
+  probeCarrier:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Send a ping to test the carrier. The host answers with the same text.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/probe'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/probeAnswer'
+  endSession:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: End the session.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/disconnect'
+  logIn:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Log in with the host's key. A session that has not logged in can read and cannot change the map.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/login'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  logOut:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Log out.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/logout'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  readRoot:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Read a root and its children.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/rootUpdate'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  openPhysicalUnderRoot:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Make a physical object under a root. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/rootOpenPhysical'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  readPhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Read a physical object and its children.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalUpdate'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  namePhysical:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a physical object a new name. The session must be logged in.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/physicalName'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  hearOfChanges:
+    action: receive
+    channel:
+      $ref: '#/channels/sessionOut'
+    summary: Take an event. The host sends every change to the map to every connected session.
+    description: >-
+      Answers and events come in the order the cluster committed them. An answer comes after every event
+      committed before it. An action's own events come after its answer.
+    messages:
+      - $ref: '#/channels/sessionOut/messages/refresh'
+  sendDatagram:
+    action: send
+    channel:
+      $ref: '#/channels/datagramsIn'
+    summary: Send one piece of a packet.
+    messages:
+      - $ref: '#/channels/datagramsIn/messages/fragment'
+  takeDatagram:
+    action: receive
+    channel:
+      $ref: '#/channels/datagramsOut'
+    summary: Take one piece of a packet. A piece that arrives twice counts once.
+    messages:
+      - $ref: '#/channels/datagramsOut/messages/fragment'
+components:
+  messages:
+    fileFound:
+      summary: The file.
+      contentType: application/octet-stream
+      payload:
+        type: string
+        format: binary
+      bindings:
+        http:
+          statusCode: 200
+    fileMissing:
+      summary: Neither the host nor its origin has the file.
+      payload:
+        type: string
+        maxLength: 0
+      bindings:
+        http:
+          statusCode: 404
+    fileWrongMethod:
+      summary: The request was not a GET.
+      payload:
+        type: string
+        maxLength: 0
+      bindings:
+        http:
+          statusCode: 405
+    fileOriginFailed:
+      summary: The origin did not answer, or its answer was not a whole response.
+      payload:
+        type: string
+        maxLength: 0
+      bindings:
+        http:
+          statusCode: 502
+    open:
+      summary: The first packet of a session.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^0\{"sid":"[^"]+","upgrades":\[\],"pingInterval":[0-9]+,"pingTimeout":[0-9]+,"maxPayload":[0-9]+\}$'
+      examples:
+        - payload: '0{"sid":"engine-1","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}'
+    ping:
+      summary: The host's ping.
+      contentType: text/plain
+      payload:
+        type: string
+        const: '2'
+    pong:
+      summary: The client's answer to a ping.
+      contentType: text/plain
+      payload:
+        type: string
+        const: '3'
+    probe:
+      summary: A ping from the client, with text of its own.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^2.+$'
+      examples:
+        - payload: 2probe
+    probeAnswer:
+      summary: The same text back.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^3.+$'
+      examples:
+        - payload: 3probe
+    connect:
+      summary: Connect to the namespace.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^40'
+      examples:
+        - payload: '40'
+    connected:
+      summary: The namespace is connected. The id is the socket's.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^40\{"sid":"[^"]+"\}$'
+      examples:
+        - payload: '40{"sid":"socket-1"}'
+    refused:
+      summary: The namespace asked for is not the one the host serves.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^44'
+      examples:
+        - payload: '44/admin,{"message":"Invalid namespace"}'
+    disconnect:
+      summary: The client is leaving.
+      contentType: text/plain
+      payload:
+        type: string
+        const: '41'
+    login:
+      summary: Log in.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["login"[,\]]'
+      x-socket-io:
+        event: login
+        data:
+          $ref: '#/components/schemas/LoginData'
+      examples:
+        - payload: '421["login",{"acToken64U_RP1":"the key"}]'
+    logout:
+      summary: Log out.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["logout"[,\]]'
+      x-socket-io:
+        event: logout
+      examples:
+        - payload: '422["logout"]'
+    rootUpdate:
+      summary: Read a root.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMRoot:update"[,\]]'
+      x-socket-io:
+        event: RMRoot:update
+        data:
+          $ref: '#/components/schemas/RootUpdateData'
+      examples:
+        - payload: '423["RMRoot:update",{"twRMRootIx":1}]'
+    rootOpenPhysical:
+      summary: Make a physical object under a root.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMRoot:rmpobject_open"[,\]]'
+      x-socket-io:
+        event: RMRoot:rmpobject_open
+        data:
+          $ref: '#/components/schemas/OpenPhysicalData'
+      examples:
+        - payload: >-
+            424["RMRoot:rmpobject_open",{"twRMRootIx":1,"Name_wsRMPObjectId":"Stool","Type_bType":1,"Type_bSubtype":0,"Type_bFiction":0,"Type_bMovable":1,"Owner_twRPersonaIx":1,"Resource_qwResource":0,"Resource_sName":"","Resource_sReference":"/objects/stool.glb","Transform_Position_dX":0,"Transform_Position_dY":0.5,"Transform_Position_dZ":10,"Transform_Rotation_dX":0,"Transform_Rotation_dY":0,"Transform_Rotation_dZ":0,"Transform_Rotation_dW":1,"Transform_Scale_dX":1,"Transform_Scale_dY":1,"Transform_Scale_dZ":1,"Bound_dX":0.25,"Bound_dY":2.5,"Bound_dZ":5}]
+    physicalUpdate:
+      summary: Read a physical object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:update"[,\]]'
+      x-socket-io:
+        event: RMPObject:update
+        data:
+          $ref: '#/components/schemas/PhysicalUpdateData'
+      examples:
+        - payload: '425["RMPObject:update",{"twRMPObjectIx":1}]'
+    physicalName:
+      summary: Rename a physical object.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42[0-9]*\["RMPObject:name"[,\]]'
+      x-socket-io:
+        event: RMPObject:name
+        data:
+          $ref: '#/components/schemas/PhysicalNameData'
+      examples:
+        - payload: '426["RMPObject:name",{"twRMPObjectIx":1,"Name_wsRMPObjectId":"Seat"}]'
+    answer:
+      summary: The answer to the request that carried the same id.
+      description: >-
+        The text after the id is a list of one item, the result. A request with no id gets no answer.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^43[0-9]+\['
+      x-socket-io:
+        data:
+          $ref: '#/components/schemas/Result'
+      examples:
+        - payload: '423[{"nResult":0,"aResultSet":[]}]'
+    refresh:
+      summary: A change to the map.
+      contentType: text/plain
+      payload:
+        type: string
+        pattern: '^42\["refresh",'
+      x-socket-io:
+        event: refresh
+        data:
+          $ref: '#/components/schemas/Event'
+      examples:
+        - payload: >-
+            42["refresh",{ "sType": "NAME", "pControl": { "wClass_Object": 73, "twObjectIx": 1, "wClass_Child": 0, "twChildIx": 0, "wFlags": 16, "twEventIz": 0 }, "pObject": { "pName": { "wsRMPObjectId": "Seat" } }, "pChild": null }]
+    fragment:
+      summary: One piece of one packet.
+      contentType: application/octet-stream
+      payload:
+        type: string
+        format: binary
+      x-webtransport:
+        carrier: datagram
+        maximumBytes: 1200
+      x-wire:
+        byteOrder: big
+        fields:
+          - [messageNumber, u16]
+          - [fragmentIndex, u16]
+          - [fragmentCount, u16]
+          - [bytes, rest]
+  schemas:
+    LoginData:
+      type: object
+      required: [acToken64U_RP1]
+      properties:
+        acToken64U_RP1:
+          type: string
+          description: The host's key.
+    RootUpdateData:
+      type: object
+      required: [twRMRootIx]
+      properties:
+        twRMRootIx:
+          type: integer
+    PhysicalUpdateData:
+      type: object
+      required: [twRMPObjectIx]
+      properties:
+        twRMPObjectIx:
+          type: integer
+    PhysicalNameData:
+      type: object
+      required: [twRMPObjectIx, Name_wsRMPObjectId]
+      properties:
+        twRMPObjectIx:
+          type: integer
+        Name_wsRMPObjectId:
+          type: string
+          maxLength: 48
+    OpenPhysicalData:
+      type: object
+      description: Every member is needed. A number may not be sent as a string.
+      required:
+        - twRMRootIx
+        - Name_wsRMPObjectId
+        - Type_bType
+        - Type_bSubtype
+        - Type_bFiction
+        - Type_bMovable
+        - Owner_twRPersonaIx
+        - Resource_qwResource
+        - Resource_sName
+        - Resource_sReference
+        - Transform_Position_dX
+        - Transform_Position_dY
+        - Transform_Position_dZ
+        - Transform_Rotation_dX
+        - Transform_Rotation_dY
+        - Transform_Rotation_dZ
+        - Transform_Rotation_dW
+        - Transform_Scale_dX
+        - Transform_Scale_dY
+        - Transform_Scale_dZ
+        - Bound_dX
+        - Bound_dY
+        - Bound_dZ
+      properties:
+        twRMRootIx: { type: integer }
+        Name_wsRMPObjectId: { type: string, maxLength: 48 }
+        Type_bType: { type: integer }
+        Type_bSubtype: { type: integer }
+        Type_bFiction: { type: integer }
+        Type_bMovable: { type: integer }
+        Owner_twRPersonaIx: { type: integer }
+        Resource_qwResource: { type: integer }
+        Resource_sName: { type: string, maxLength: 48 }
+        Resource_sReference: { type: string, maxLength: 128 }
+        Transform_Position_dX: { type: number }
+        Transform_Position_dY: { type: number }
+        Transform_Position_dZ: { type: number }
+        Transform_Rotation_dX: { type: number }
+        Transform_Rotation_dY: { type: number }
+        Transform_Rotation_dZ: { type: number }
+        Transform_Rotation_dW: { type: number }
+        Transform_Scale_dX: { type: number }
+        Transform_Scale_dY: { type: number }
+        Transform_Scale_dZ: { type: number }
+        Bound_dX: { type: number }
+        Bound_dY: { type: number }
+        Bound_dZ: { type: number }
+    Result:
+      type: object
+      description: >-
+        nResult is 0 when the action was done, -1 when it could not be run at all, and -2 when it was refused.
+        A refusal lists its reasons in the first result set.
+      required: [nResult]
+      properties:
+        nResult:
+          type: integer
+          enum: [0, -1, -2]
+        aResultSet:
+          type: array
+          items:
+            type: array
+            items:
+              oneOf:
+                - $ref: '#/components/schemas/ObjectRow'
+                - $ref: '#/components/schemas/ErrorRow'
+                - $ref: '#/components/schemas/OpenedRow'
+        sSessionToken:
+          type: string
+          description: Only in the answer to a login that was taken.
+    ObjectRow:
+      type: object
+      required: [Object]
+      properties:
+        Object:
+          type: string
+          description: An object, as JSON text inside this string.
+    ErrorRow:
+      type: object
+      required: [dwError, sError]
+      properties:
+        dwError:
+          type: integer
+        sError:
+          type: string
+    OpenedRow:
+      type: object
+      required: [twRMPObjectIx]
+      properties:
+        twRMPObjectIx:
+          type: integer
+          description: The index the new object was given.
+    Event:
+      type: object
+      required: [sType, pControl]
+      properties:
+        sType:
+          type: string
+          enum: [NAME, RMPOBJECT_OPEN]
+        pControl:
+          type: object
+          required: [wClass_Object, twObjectIx, wClass_Child, twChildIx, wFlags, twEventIz]
+          properties:
+            wClass_Object: { type: integer }
+            twObjectIx: { type: integer }
+            wClass_Child: { type: integer }
+            twChildIx: { type: integer }
+            wFlags: { type: integer }
+            twEventIz:
+              type: integer
+              description: The object's count of events before this one.
+        pObject:
+          type: [object, 'null']
+        pChild:
+          type: [object, 'null']
