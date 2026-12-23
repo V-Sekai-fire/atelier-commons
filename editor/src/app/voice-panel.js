@@ -7,6 +7,7 @@ import {isVoiceFacs,readBakedFacs,readVoice,readVoiceFacs,voiceSlot,voiceRate,vo
 import {toMetaHumanRaw} from '../motion/metahuman-face.js'
 import {isolateVocals,separationControls} from './vocal-separation.js'
 import {performancePicker} from './performance-picker.js'
+import {originalFile,performerName,sourceOf,versionOf} from './voice-takes.js'
 import './voice.css'
 
 const accept='audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac,.webm'
@@ -30,7 +31,7 @@ function decodeTake(data,rawControls,item){
   return readVoice(data,rawControls,item)
 }
 
-async function bake(ctx,file,isolate,performance){
+async function bake(ctx,file,isolate,performance,source){
   if(!file.size||file.size>maxVoiceBytes)throw Error('Choose a nonempty audio file up to 64 MiB.')
   if(!await ensureCompanion('lipsync'))return
   const bytes=await file.arrayBuffer()
@@ -59,7 +60,7 @@ async function bake(ctx,file,isolate,performance){
   const data=new Uint8Array(record.length+bytes.byteLength)
   data.set(record);data.set(new Uint8Array(bytes),record.length)
   const mime=/^audio\/[a-z0-9.+_-]{1,64}$/i.test(file.type)?file.type:'audio/wav'
-  return saveAsset(data,file.name.trim()||'Voice',{duration:length,peaks,mime})
+  return saveAsset(data,file.name.trim()||'Voice',{duration:length,peaks,mime,performance,...source&&{source}})
 }
 
 export function voiceLibrary(ctx){
@@ -95,19 +96,33 @@ export function voiceLibrary(ctx){
     const items=Object.entries(ctx.s.attachments).filter(([slot])=>voiceSlot(slot)).reverse()
     if(!current())key=items[0]?.[0]
     const item=current()
+    function store(entry){
+      key='voice_'+entry.id
+      ctx.edit(s=>{s.attachments[key]=entry},'commit',{scene:false,panel:true})
+    }
+    // Hand the selected recording to another performer, at the same moment.
+    async function perform(id){
+      const {time}=api.state(),made=versionOf(items,item,id)
+      api.stop()
+      if(made){key=made;ctx.panel(true);return api.start(0,time||0)}
+      const entry=await ctx.task('Baking with '+performerName(id)+'…',async()=>
+        bake(ctx,originalFile(await load(),item),separation.isolate,id,sourceOf(item)))
+      if(!entry)return ctx.panel(true)
+      store(entry)
+      api.start(0,time||0)
+    }
     async function add(file){
       if(!file||ctx.loading||!area.isConnected)return
       api.stop()
       const entry=await ctx.task('Reading recording…',()=>bake(ctx,file,separation.isolate,performance.value))
       if(!entry)return
-      key='voice_'+entry.id
-      ctx.edit(s=>{s.attachments[key]=entry},'commit',{scene:false,panel:true})
+      store(entry)
       ctx.focus('head')
       api.start(0,0)
       ctx.notify('Preparing full animation. Save the project to keep this recording.')
     }
     const upload=button('Upload and bake voice',async()=>add(await readFile(accept)),'Upload','primary fill')
-    const intro=div('pad stack voice-import',titleRow('Voice'),performance.element(),upload,
+    const intro=div('pad stack voice-import',titleRow('Voice'),performance.element(item,perform),upload,
       info('Drop an audio file here or choose a recording. Bakes face, body, clothes and hair on this computer. Up to 10 minutes and 64 MiB.'),
       ...separation.elements().nodes)
     area.append(intro)
@@ -159,6 +174,7 @@ export function voiceLibrary(ctx){
         if(slot===key)return api.play()
         api.stop();key=slot;ctx.panel(true);api.start(1,0)
       },'Play','motion-item',take.name)
+      if(take.performance)pick.append(span('voice-performer',performerName(take.performance)))
       pick.append(span('motion-seconds',timecode(take.duration)))
       pressed(pick,slot===key)
       const remove=tool('Trash2','Remove '+take.name,()=>{

@@ -20,21 +20,29 @@ function face(id){
   return el
 }
 
-// One per panel owner, so the choice outlives a panel redraw.
+// One per panel owner, so the choice for the next upload outlives a panel redraw.
+// With a take, the swatches show who performs it and `pick` hands it to another.
 export function performancePicker(){
   let chosen=defaultPerformance
-  function element(){
+  function element(take,pick){
+    if(take?.performance)chosen=take.performance
     const hint=span('hint')
     const swatches=performances.map(({id,name,hint:about})=>{
       const el=h('button','performance-swatch',face(id),span('',name))
       el.type='button'
       el.title=about
-      el.onclick=()=>{chosen=id;apply()}
+      el.onclick=()=>{
+        if(take?.performance===id)return
+        chosen=id
+        if(take)pick(id)
+        else apply()
+      }
       return [id,el]
     })
     function apply(){
-      for(const [id,el] of swatches)pressed(el,id===chosen)
-      hint.textContent=performances.find(p=>p.id===chosen).hint
+      const shown=take?take.performance:chosen
+      for(const [id,el] of swatches)pressed(el,id===shown)
+      hint.textContent=performances.find(p=>p.id===shown)?.hint??'Baked by an earlier version. Choose a performer to move the whole face.'
     }
     apply()
     return div('performance-picker',h('h4','','Performer'),

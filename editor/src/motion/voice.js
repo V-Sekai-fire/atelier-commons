@@ -11,6 +11,8 @@ export function checkVoice(slot,item){
   if(slot!==(lipsyncSlot(slot)?'lipsync_':'voice_')+item.id||typeof item.name!=='string'||!item.name.trim()||item.name.length>144||
      !Number.isFinite(item.duration)||item.duration<.02||item.duration>maxVoiceSeconds||
      typeof item.mime!=='string'||!/^audio\/[a-z0-9.+_-]{1,64}$/i.test(item.mime)||
+     item.performance!==undefined&&!/^[a-z]{1,24}$/.test(item.performance)||
+     item.source!==undefined&&!/^[0-9a-f]{64}$/.test(item.source)||
      !Array.isArray(item.peaks)||item.peaks.length!==96||item.peaks.some(p=>!Number.isInteger(p)||p<0||p>100))
     throw Error('Invalid voice recording.')
 }
