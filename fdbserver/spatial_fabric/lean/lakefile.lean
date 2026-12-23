@@ -2,7 +2,7 @@ import Lake
 open Lake DSL
 
 -- The spatial fabric map, written once: the logic language and its meaning, the map's rules in it, and
--- (to come) the stock procedures. Printed to the rows the cluster holds and the C the guest and host build
+-- the stock procedures of the first slice. Printed to the rows the cluster holds and the C the guest and host build
 -- from. Same Trust-Lean pin and Lean toolchain as guests/microcKernel and the morton layer
 -- (V-Sekai-fire/trust-lean main at 39a6c26, Lean v4.34.1).
 package «spatial-fabric» where
@@ -15,5 +15,12 @@ lean_lib «LogicLanguage» where
 
 lean_lib «MapRules» where
 
+lean_lib «MapObjects» where
+
+lean_lib «MapProcedures» where
+
 lean_exe «spatial_fabric_emit» where
   root := `Emit
+
+lean_exe «spatial_fabric_procedures» where
+  root := `ProcedureEmit
