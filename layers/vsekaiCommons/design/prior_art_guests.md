@@ -194,8 +194,9 @@ planted zones, senders and viewers that must each be named.
 - **License.** The host reports MIT for the first. It does not recognise the second's; its files say
   Apache-2.0 or MIT at the user's choice.
 - **Evidence.** Not read.
-- **Where they meet this project.** [bots and players](bots_and_players.md) and [atelier](atelier.md). The
-  entity packet's class for a simulated persona is what such a planner would drive. Referenced only.
+- **Where they meet this project.** [bots and players](bots_and_players.md) and [atelier](atelier.md). Such a
+  planner could decide what a bot does; the bot is a participant like any other, with no packet class of its own.
+  Referenced only.
 - **Related.** [`V-Sekai-fire/interactor-plan-lottie`] (draws a plan as an animated diagram),
   [`V-Sekai-fire/interactor-swiss-family-saga`].
 

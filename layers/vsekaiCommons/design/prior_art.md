@@ -138,7 +138,7 @@ at it.
 | Joint limits, a composable inverse-kinematics primitive, face tracking through OpenXR | [`V-Sekai-fire/entities-godot`], branches under `archived/` | [avatars and props](avatars_and_props.md) |
 | Eye tracking sent as avatar parameters | [`V-Sekai-fire/frame-eye-osc`], [`V-Sekai-fire/Open-tobii`] | [avatars and props](avatars_and_props.md) |
 | Function block diagrams as programs | [`V-Sekai-archive/interactor-taskweft-function-block-diagram`] and its two companions | [logic](logic.md) |
-| Planners and personas | [`V-Sekai-fire/interactor-taskweft-persona`], [`V-Sekai/godot-goal-task-planner`], [`V-Sekai-archive/interactor-taskweft`] | [bots and players](bots_and_players.md), [entity packet](entity_packet.md) (the persona class) |
+| Planners and personas | [`V-Sekai-fire/interactor-taskweft-persona`], [`V-Sekai/godot-goal-task-planner`], [`V-Sekai-archive/interactor-taskweft`] | [bots and players](bots_and_players.md), [entity packet](entity_packet.md) |
 | Interactivity sample graphs, and a planner whose domains are such graphs | [`V-Sekai-archive/entities-khr-interactivity-samples`], [`V-Sekai-archive/mcp-aria-planner`] | [logic](logic.md) |
 | A compiler from the engine's script language to guests | [`V-Sekai-fire/entities-godot-sandbox-gdscript-compiler`] | [logic](logic.md), [guest calls](guest_calls.md) |
 | The common guest contract, and that there are two kinds of guest | [`V-Sekai-fire/contract-guest-common-guest`], [`V-Sekai-fire/contract-guest-runtime`] | [guest calls](guest_calls.md), [hashing](hashing.md) |
