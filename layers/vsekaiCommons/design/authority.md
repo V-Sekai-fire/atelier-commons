@@ -604,7 +604,9 @@ Every level, the misses, and the controls were run again on one build, the one t
 the clock, on December 24, 2026, on a development build and not through the gate runner: the move 1 level 8 of
 8, the same-role level 6 of 6, the game loop's level 4 of 4, each run with one `Unseed` on both runs; each of
 the five planted misses found in 8 of 8; and each of the 14 controls failing by the workload's verdict. The
-scores earlier on this page were taken on earlier builds, before a transaction could run out of time.
+scores earlier on this page were taken on earlier builds, before a transaction could run out of time. The
+suite was run once more on a later build: see
+[the next span waits for the bound](#the-next-span-waits-for-the-bound-after-a-slow-commit).
 
 ### The timeouts did nothing until they were measured
 
@@ -712,50 +714,110 @@ does: the bound says so.
   time scale suffers less than that suggests: see the table before.
 
 The table puts numbers on it. `d` is the mean span commit attempt in tick periods. The model of the role as
-built is 4 ticks for each commit, with the commit's share of the lane: it agrees with the measured time scale
-within 0.05, so the model is fit to carry the other two columns, which are computed and not measured.
+it then was is 4 ticks for each commit, with the commit's share of the lane: it agrees with the measured time
+scale within 0.05. The last column is computed and not measured. These runs were on the build before the rule
+of the next section.
 
-| Scenario | Seed | Over 250 ms | Mean attempt | `d` | Lane: span commits | Lane: actions | Time scale measured | Model as built | Actions out of the lane, `4/d` | And sent at the bound, `8/(d+8)` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `island_relay` | 1 | 68% | 607 ms | 19.4 | 87% | 12% | 0.17 | 0.18 | 0.21 | 0.29 |
-| `island_relay_loss` | 3 | 64% | 566 ms | 18.1 | 87% | 11% | 0.19 | 0.19 | 0.22 | 0.31 |
-| `island_relay_burst` | 4 | 82% | 942 ms | 30.1 | 98% | 10% | 0.13 | 0.13 | 0.13 | 0.21 |
-| `island_relay_slow_time` | 6 | 80% | 798 ms | 25.5 | 65% | 9% | 0.10 | 0.10 | 0.16 | 0.24 |
-| `island_relay_contend` | 12 | 82% | 773 ms | 24.7 | 67% | 33% | 0.13 | 0.11 | 0.16 | 0.24 |
-| `island_relay_two_zones` | 14 | 63% | 491 ms | 15.7 | 66% | 32% | 0.18 | 0.17 | 0.25 | 0.34 |
-| `island_relay_contend` | 16 | 76% | 633 ms | 20.3 | 71% | 27% | 0.16 | 0.14 | 0.20 | 0.28 |
-| `island_relay_build` | 21 | 47% | 405 ms | 13.0 | 90% | 9% | 0.23 | 0.28 | 0.31 | 0.38 |
-| `island_relay_build` | 22 | 61% | 432 ms | 13.8 | 88% | 10% | 0.26 | 0.25 | 0.29 | 0.37 |
+| Scenario | Seed | Over 250 ms | Mean attempt | `d` | Lane: span commits | Lane: actions | Time scale measured | Model, a span sent at once | Model, actions out of the lane, `4/d` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `island_relay` | 1 | 68% | 607 ms | 19.4 | 87% | 12% | 0.17 | 0.18 | 0.21 |
+| `island_relay_loss` | 3 | 64% | 566 ms | 18.1 | 87% | 11% | 0.19 | 0.19 | 0.22 |
+| `island_relay_burst` | 4 | 82% | 942 ms | 30.1 | 98% | 10% | 0.13 | 0.13 | 0.13 |
+| `island_relay_slow_time` | 6 | 80% | 798 ms | 25.5 | 65% | 9% | 0.10 | 0.10 | 0.16 |
+| `island_relay_contend` | 12 | 82% | 773 ms | 24.7 | 67% | 33% | 0.13 | 0.11 | 0.16 |
+| `island_relay_two_zones` | 14 | 63% | 491 ms | 15.7 | 66% | 32% | 0.18 | 0.17 | 0.25 |
+| `island_relay_contend` | 16 | 76% | 633 ms | 20.3 | 71% | 27% | 0.16 | 0.14 | 0.20 |
+| `island_relay_build` | 21 | 47% | 405 ms | 13.0 | 90% | 9% | 0.23 | 0.28 | 0.31 |
+| `island_relay_build` | 22 | 61% | 432 ms | 13.8 | 88% | 10% | 0.26 | 0.25 | 0.29 |
 
 The lane's shares are of the time the island was held as its heartbeat counts it, and in a run that changes
 holder they can add to a little over the whole.
 
 So, under these faults: with one span commit at a time, the most any role can reach is `8/(d+8)`, 0.21 to
 0.38 in the nine runs, because after a commit lands the tick needs 8 periods to use what the commit allowed
-and the next commit takes `d` more. The role reaches 0.10 to 0.26. Of the time an island stands still in
-those runs, a tenth to a fifth is the role's, and the rest is the database and the bound.
+and the next commit takes `d` more. The role reached 0.10 to 0.26. Of the time an island stood still in
+those runs, a tenth to a fifth was the role's, and the rest the database and the bound.
 
-**What is proposed, and not built.** None of it changes a number of the contract, and none lets the tick
-pass the bound.
+### The next span waits for the bound after a slow commit
 
-1. *Send the next span when the tick reaches the bound, when the last commit took longer than the window.*
-   The span then covers 8 ticks in place of 4. It helps only when `d` is over 8 periods, which is the case it
-   is for; with a fast database the span goes at once, as now. A shown tick waits up to a window longer for
-   its commit, which the window allows, and the lease is renewed up to 250 ms later, inside a margin of 750 ms.
-2. *Give actions and cube reads a lane of their own.* An action reads the lease and a span commit writes it,
+This is built. When the last span commit took longer than the durability window, from its first send to its
+landing, the next span is sent when the tick reaches the bound and not at once, so it covers the whole window.
+After a commit inside the window the span goes at once, as before: with a fast database nothing changes. No
+number of the contract changes, and the tick never passes the bound.
+
+It costs two things, both inside what the contract allows:
+
+- A shown tick waits up to one window longer for its commit.
+- The lease is renewed up to one window, 250 ms, later. The margin is 750 ms. A holder that would go quiet
+  within a window doesn't wait.
+
+Two checks run in every scenario, and one has a planted control:
+
+| Check | Planted control |
+| --- | --- |
+| No tick period passes with the tick at the bound and nothing in the island's lane. Counted by the machine apart from the rule's own test | The wait goes on after the tick has reached the bound: the run fails |
+| No tick is delivered on a lease with less than its margin left: the newest landed renewal under a delivered tick was sent at most the term less the margin before, 2250 ms, with 100 ms for a timer that fires late | None of its own. The oldest seen in the levels' runs is 2219 ms |
+
+A tenth situation, `island_relay_slow_window`, makes every span commit 300 ms late, so that the rule is always
+in force, and fails unless a span did wait. It passes on seed 11, where 37 spans waited. It was tried on
+seeds 1 and 10 to 14 and passes on five of the six. On seed 10 it fails, with the rule and with the rule
+switched off: there the database's own commit takes longer than 200 ms most of the time, each attempt pays
+the test's 300 ms again, a span needs two seconds or more to land, and the holder is quiet nearly all the
+time and answers every request with a conflict. That is the case this page already names, a database slower
+than the timeout, and not the rule's doing.
+
+**Measured.** The same seeds at 5 s, on one build, with the rule and with a test option that sends every span
+at once. The model for the rule alone is 8 ticks for each commit and the 8 periods the tick needs to reach the
+bound, `8/(d/c + 8)`, with `d` and the span commits' share of the lane `c` from the run that sends at once.
+
+| Scenario | Seed | At once: over 250 ms | attempts | ticks an attempt | time scale | Model for the rule | With the rule: over 250 ms | attempts | ticks an attempt | time scale |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `island_relay` | 1 | 76% | 110 | 3.7 | 0.17 | 0.26 | 76% | 67 | 5.4 | 0.20 |
+| `island_relay_loss` | 3 | 80% | 146 | 4.0 | 0.21 | 0.29 | 81% | 81 | 5.9 | 0.24 |
+| `island_relay_burst` | 4 | 93% | 134 | 4.0 | 0.13 | 0.20 | 91% | 72 | 5.6 | 0.15 |
+| `island_relay_slow_time` | 6 | 86% | 130 | 4.2 | 0.11 | 0.17 | 80% | 57 | 6.8 | 0.15 |
+| `island_relay_contend` | 12 | 88% | 127 | 4.9 | 0.14 | 0.18 | 87% | 78 | 6.5 | 0.17 |
+| `island_relay_two_zones` | 14 | 0% | 307 | 1.3 | 0.97 | none | 65% | 78 | 5.1 | 0.23 |
+| `island_relay_contend` | 16 | 82% | 114 | 4.5 | 0.14 | 0.20 | 83% | 85 | 6.6 | 0.20 |
+| `island_relay_build` | 21 | 1% | 605 | 1.2 | 0.74 | none | 0% | 508 | 1.2 | 0.62 |
+| `island_relay_build` | 22 | 10% | 289 | 2.3 | 0.65 | none | 9% | 272 | 2.3 | 0.59 |
+
+- Six rows met a slow database both ways: seeds 1, 3, 4, 6, 12, and 16. There the time scale rises from
+  0.11–0.21 to 0.15–0.24, by a seventh to two fifths, and the database is asked for a quarter to a half
+  fewer commits for more ticks.
+- The measured gain is from a third of the model's to all of it. An attempt covers 5.4 to 6.8 ticks and not 8: a span that
+  reaches the bound while an action holds the lane waits for it, the first span after a fast commit goes at
+  once, and a holder near its quiet time doesn't wait.
+- Three rows aren't a comparison. Seed 14 met a slow database with the rule and a fast one without, and
+  seeds 21 and 22, which were slow on the build before, met a fast one both ways on this build, where the
+  rule is hardly in force (2 and 11 spans waited). The draw moves a row more than the rule does.
+- At the contract's 200 ms, on the same build, the four seeds that are slow both ways run at 0.18, 0.20,
+  0.16, and 0.19 with the rule and at 0.12, 0.17, 0.10, and 0.13 with every span sent at once (seeds 1, 3, 4,
+  and 16).
+
+The whole suite was run on this build on December 24, 2026, on a development build and not through the gate
+runner, each level run twice to one `Unseed`: the move 1 level 8 of 8, and the two runs beside it (commits
+reported out of time, and the slow window) pass; the same-role level 6 of 6; the game loop's level 4 of 4;
+each of the five planted misses found in 8 of 8; and each of the 15 controls fails by the workload's verdict.
+The cube nobody holds was first found in 6 of 8 on this build: a release can be committed while the pose that
+was shown never is, and the next holder then has the cube with no pose. The participant now moves the cube
+and lets it go again each time the miss is looked for.
+
+### Recorded for the contract, and not built
+
+1. *Give actions and cube reads a lane of their own.* An action reads the lease and a span commit writes it,
    so an action that overlaps a landing commit is tried again; on a slow database a commit lands about twice a
    second or less, so that is rare. The machine's rule of one transaction in flight, and what it does after
    an action with no known outcome, are written for one lane and would have to be written again and proven
-   again.
-3. *Read the lease and the sequence at once.* A span commit is the lease read, then the sequence read, then
+   again. By the model above it is worth up to a half again on the runs where actions hold a third of the
+   lane, and nothing where they hold a tenth.
+2. *Read the lease and the sequence at once.* A span commit is the lease read, then the sequence read, then
    the commit. Asking for both rows together takes one round trip out of three. What it gains under these
    faults isn't measured: the counts don't say which part of an attempt was slow.
-
-Together the first two bring the nine runs from 0.10–0.26 to 0.21–0.38 by the model, 1.4 to 2.4 times the
-time scale. Nothing in the role's control brings a slow database to real time. For that, more than
-one span has to be in flight, which the sequence check forbids by construction: a span is written only on
-the sequence the one before it left. Letting the next span be prepared and sent while one is in flight needs
-span rows that can land out of order and a rule for the gap one leaves, and that is the contract's to decide.
+3. *More than one span in flight.* Nothing in the role's control brings a slow database to real time. For
+   that, more than one span has to be in flight, which the sequence check forbids by construction: a span is
+   written only on the sequence the one before it left. Letting the next span be prepared and sent while one
+   is in flight needs span rows that can land out of order and a rule for the gap one leaves.
 
 ### The retry limits, which aren't implemented
 
