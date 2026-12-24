@@ -8,7 +8,11 @@ verb has its own page, [build and party](build_and_party.md), and so does what `
 
 Everything a person does in the world is one of six verbs, and everything in the world is made from three
 kinds of part. The design minimizes primitives and maximizes use cases. A fixed core is also the only thing a
-gate can judge, because a gate tells correct from wrong only where correct is pinned. The closed set is short:
+gate can judge, because a gate tells correct from wrong only where correct is pinned, and runs compare only
+when every build does the same base amount of work. So the core fixes exactly the things that make this hard:
+one world that isn't split, a moving crowd, who sees whom, a fair committed action, and a deterministic
+re-step. It fixes nothing else. What you make is unbounded, and what you make it from is fixed. The closed set
+is short:
 
 - One computational intermediate representation (IR): RISC-V (`rv64imac`), reached through the GuestRV ECALL
   ABI. Behavior written in C, in Lean4 MicroC, or as a glTF `KHR_interactivity` graph lowers to it. There's no

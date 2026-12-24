@@ -16,6 +16,8 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
 | _n_   | ≤ 50 m · 4ⁿ | every 2 · 4ⁿ⁻¹ ticks | 64 / 4ⁿ          | bounded budget, coarsening outward       |
 | outer | to ±61 AU   | on-change            |                  | static scenery                           |
 
+- Halo 0 is the interactive bubble. Detail at the scale of a hair lives here. Each ring farther out reaches
+  farther at a lower rate and a coarser resolution, to the edge of the frame.
 - Halo 0 was 64 updates a second when the tick was 64. That isn't a whole number of ticks at 32, so halo 0 is
   now every tick, 32 a second. The outer halos keep their rates, each of which is a whole number of ticks.
 - Halo 0 is the vis-check. A player sees everyone within 50 meters at the full rate and nobody beyond 52
@@ -23,4 +25,20 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
   [overlays](overlays.md#the-rules).
 - The host's answer must equal the reference oracle exactly. The gate plants misses that the check must catch.
 - An outer halo costs its budget, not its radius. The entity count of a shell grows with the cube of its
-  radius, so the geometric IR aggregates each ring to a fixed representation count.
+  radius, so the geometric IR aggregates each ring to a fixed representation count. A distant crowd becomes a
+  handful of impostors, and a planet becomes one coarse body. See [the geometric IR](geometric_ir.md).
+- The outermost rings reach the scale of a solar system, with periods longer than any session, so they read as
+  static scenery.
+- The worst case is [the party](build_and_party.md#the-party): a crowd packed into one halo 0, the densest
+  this cost ever gets. The budget of each ring is sized for it, so distant onlookers see the party through the
+  outer halos at their aggregated budget, not as one packet each.
+
+## Why rings and not one radius
+
+A single cutoff forces a choice between seeing your neighbors in detail and seeing the world at all. The rings
+give both: full fidelity near, and reach at a bounded cost far. A falling rate alone can't pay for reach,
+because a shell's entity count grows with the cube of its radius. Aggregating each ring to a fixed count does,
+and that aggregation is the geometric IR evaluated again at the ring's resolution, not a new subsystem.
+
+The vis-check is the correctness property of a social world, and the whole of the promise that nothing is
+localized.

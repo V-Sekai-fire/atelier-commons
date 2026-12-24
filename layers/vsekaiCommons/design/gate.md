@@ -8,6 +8,33 @@ planted control.
 A change is done when it passes the gate, not when it compiles. Every change ships a planted control that must
 fail in the same run, which catches a gate that always passes.
 
+Two judges stand in for players and for correctness: a driver that plays the product, and the checks below.
+
+## The play-through
+
+> Partly built. A scripted play-through of the flat client runs against a live authority, with its controls.
+> No driver builds, sees, and saves a build, because no build command exists.
+
+- A computer-use driver really plays the product. It replays one change from end to end, which is to build it,
+  see it, and save it. It drives the client's flat mode, because a driver wears no headset.
+- The party's path is seeded and deterministic, so the driver can converge on the party and check that it
+  stands where the seed says. That crowd is the one that drives the migration measurement.
+- Every change ships with a planted control that does nothing and must not pass.
+
+## What the gate checks
+
+- The vis-check differential runs the host's area of interest against a reference oracle: 50 meters to enter,
+  52 to leave, peers on an under-layer included. It's modelled on an exhaustive check that every player sees
+  every player it must. Its planted misses must fail, so a checker that sees nothing is exposed. It also gates
+  the motion basis: extrapolation of looped keyframes ships only if the vis-check passes bit-exactly.
+- The determinism gate runs every simulator change twice for each seed, across seeds, with faults injected
+  (`-b on`). The run must not fork, must print a bit-identical `Unseed`, and must emit no `SevError`, and the
+  workload's own assertion must hold. This holds because every action of a guest goes through the simulator:
+  its clock, its seeded random numbers, its memory, and its reads from FoundationDB. The interpreter has one
+  hart and no cooperative scheduler, so it's deterministic to the bit.
+- The nix development shell is the build gate. The scripts under `gates/` run format, tidy, and the netphys
+  tools over the tree that isn't vendored.
+
 | Check       | Pass condition                                                                    |
 | ----------- | --------------------------------------------------------------------------------- |
 | Determinism | Two same-seed runs print a bit-identical `Unseed`, with no fork                   |
@@ -20,9 +47,39 @@ fail in the same run, which catches a gate that always passes.
 | Late        | The eight situations of "stays right when late" hold; each planted defect fails   |
 | Build       | The nix development shell builds; format, tidy, and netphys pass                  |
 
-The presence gate runs in levels: the relay in simulation, then the relay on a real network with loss and
-reordering, and then the client. A person in the headset is the last check. That finding is never averaged
-into a rate.
+## The presence gate
+
+> Decided, not yet built. The visibility check runs on a live netphysd for cubes. No player is on the tick, so
+> the levels below haven't run.
+
+Presence is judged by frontier learning. A level is a family of situations with fixed attributes, and its eight
+seeds are eight different situations, not repeats. Success is written before the run.
+
+- For the relay, the eight are: both peers inside 50 meters; walking in across 50 meters; walking out past 52
+  meters; moving back and forth inside the 2-meter band; crossing the edge of a Morton tile; a peer on another
+  layer; the party's crowd in one halo; and a jump to a friend.
+- Each level also runs its planted defects: no 2-meter band, distance counted for each layer, parts that never
+  expire, a forged player id that is accepted, and no speed limit. A level counts only when every defect is
+  found on 8 of 8.
+- The levels run in order: the relay in simulation, then the relay on a real network with loss and reordering,
+  and then the client in the headset. A person in the headset is the last check. That finding is its own lane
+  and is never averaged into a rate.
+- Each iteration is written down, and a change stays only when the frontier's success rises.
+
+## Running the gate
+
+Build `fdbserver` with cmake and ninja in the nix development shell. Build the guest ELF for `rv64imac`. Run
+the workload twice for each seed with `-b on`, across seeds. The planted control, which is a `-control.toml`
+file or `NO_RESUME`, must fail in the same run.
+
+The migration slice is accepted when node A reports 64, node B resumes and reaches 128, and the control
+reaches 64 and fails. See [The migration path](world.md#the-migration-path). This is the party in miniature: a
+crowd arrives at an island, takes it past its budget, and is handed to a fresh node, reduced to the one
+measurement that a desk can run.
+
+To run every gate of this repository, see [Follow-up](CORE.md#follow-up) in the plan.
+
+## Stays right when late
 
 The level "stays right when late" is eight faults of the tick, run in the simulator with fault injection on: a
 delayed commit, overload, a database stall, a kill in the middle of a span, two holders, an unknown commit
