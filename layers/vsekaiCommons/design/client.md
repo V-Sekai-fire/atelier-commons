@@ -67,8 +67,30 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
   cubes, which is temporary. A person in a real headset hasn't tried it.
 - When OpenXR can't start, the client stays flat and logs it. When the authority can't be reached, its banner
   says so.
-- Pointing is a plain cone pick. A pose-source layer lets every check run with no OpenXR.
-- There's no VRM on `main`, no shader of the look, no meshing pen, no `MOVE`, and no sign-in.
+- Pointing is a plain cone pick. A pose-source layer lets every check run with no OpenXR. The lasso exists
+  once, in the engine. Its port to script was removed and isn't to come back.
+- A VRM avatar loads on `main`. It's sized to the person, its head turns with tracking, its arms are solved by
+  a two-bone solver, and springs are added to its hair, ears, tail, and skirt at load. The wearer's own head is
+  hidden from the wearer's eyes. It's local: other participants still see three cubes. Capsule colliders aren't
+  built, and no gate runs these checks. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms),
+  [spring bones](innovations_client_and_editor.md#spring-bones-added-at-load), and [head hiding](innovations_client_and_editor.md#hiding-the-wearers-own-head).
+- Other participants are drawn through an interpolation buffer. The client doesn't dead-reckon: the predictor
+  that is ported and gated on the authority's side isn't in the client, and a port isn't on `main`. See
+  [Motion and actions](tick.md#motion-and-actions).
+- There's no shader of the look, no meshing pen, no `MOVE`, and no sign-in.
+- No gate of this repository runs a client check. See [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
 
 The tasks are in [the plan](CORE.md#the-plan): `client_flat`, `headset_bot`, `pointing`, `vrm_local`, and
 `engine_build`.
+
+## Prior art for the client
+
+None of this is in the tree. Each is in the inventory of prior art.
+
+- Order-independent transparency with its test scenes, shader templates, and a map of the toon shader's
+  parameters. See [rendering](prior_art_engine.md#rendering).
+- A driver for the web's graphics interface and web templates, for a client in a browser. The contract has no
+  web client at this stage. See [the engine line](prior_art_engine.md#the-engine-line).
+- A scaler of the XR rig by arm span. See [tracking and devices](prior_art_avatars.md#tracking-and-devices-one-line-each).
+- Branches of the client's own source repository, for an XR rig, a toon shader, and publishing to a store. See
+  [the hidama line](prior_art_servers.md#the-hidama-line).
