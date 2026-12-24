@@ -105,13 +105,15 @@ bool handshake(Session& a, Session& b, uint16_t serverPort) {
 	return false;
 }
 
-// Send `req` on session `s`, pump both sessions, return the first 5-byte reply's outcome (or -1).
+// Send `req` on session `s`, pump both sessions, return the first reply's outcome (or -1). A reply is 5 bytes, or 9
+// when it repeats the four-byte identity its request carried, which is then given in `outIdentity`.
 int sendAndAwaitReply(Session& s,
                       Session& other,
                       uint16_t serverPort,
                       const uint8_t* req,
                       int reqLen,
-                      uint32_t expectGid) {
+                      uint32_t expectGid,
+                      uint32_t* outIdentity = nullptr) {
 	fz_quic_send_datagram(s.quic, req, reqLen);
 	for (int round = 0; round < 4000; round++) {
 		uint64_t t = now_us();
@@ -121,8 +123,13 @@ int sendAndAwaitReply(Session& s,
 		size_t n = fz_quic_take_datagram(s.quic, dg, sizeof dg);
 		uint8_t outcome = 0;
 		uint32_t gid = 0;
-		if (n == (size_t)netphys::WIRE_REPLY_BYTES && netphys::decodeReply(dg, outcome, gid) && gid == expectGid)
+		bool identified = n == (size_t)netphys::WIRE_REPLY_BYTES + 4;
+		if ((n == (size_t)netphys::WIRE_REPLY_BYTES || identified) && netphys::decodeReply(dg, outcome, gid) &&
+		    gid == expectGid) {
+			if (identified && outIdentity != nullptr)
+				*outIdentity = ((uint32_t)dg[5] << 24) | ((uint32_t)dg[6] << 16) | ((uint32_t)dg[7] << 8) | dg[8];
 			return outcome;
+		}
 		struct timespec ns = { 0, 300000 };
 		nanosleep(&ns, nullptr);
 	}
@@ -130,7 +137,12 @@ int sendAndAwaitReply(Session& s,
 }
 
 // Pump for a while and report how many STATE (>=100-byte) datagrams a session received, with the last pose.
-int collectState(Session& s, Session& other, uint16_t serverPort, int rounds, int64_t lastPosUm[3]) {
+int collectState(Session& s,
+                 Session& other,
+                 uint16_t serverPort,
+                 int rounds,
+                 int64_t lastPosUm[3],
+                 uint64_t* lastStamp = nullptr) {
 	int count = 0;
 	for (int round = 0; round < rounds; round++) {
 		uint64_t t = now_us();
@@ -144,6 +156,8 @@ int collectState(Session& s, Session& other, uint16_t serverPort, int rounds, in
 			count++;
 			for (int i = 0; i < 3; i++)
 				lastPosUm[i] = pkt.posUm[i];
+			if (lastStamp != nullptr)
+				*lastStamp = pkt.hlc;
 		}
 		struct timespec ns = { 0, 300000 };
 		nanosleep(&ns, nullptr);
@@ -182,6 +196,74 @@ int main(int argc, char** argv) {
 	}
 
 	uint64_t t0 = now_us();
+	if (argc > 5 && std::string(argv[5]) == "island") {
+		// The island authority's edge, which asks a participant for no certificate and stamps a state with its
+		// tick: one session, one grab that carries an identity, and states pushed for the cube.
+		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME island [PLAYER] [GID]
+		// Exit 0: the grab was COMMITTED with its identity and a state came back with a tick. 3: it was DENIED.
+		uint32_t player = (uint32_t)(argc > 6 ? strtoul(argv[6], nullptr, 10) : 101);
+		uint32_t cube = (uint32_t)(argc > 7 ? strtoul(argv[7], nullptr, 10) : 1);
+		const uint32_t identity = 0x1d0a0b0c;
+		Session only;
+		only.name = "A";
+		only.fd = openSocket(only.localPort);
+		only.quic = fz_quic_new(0, cCert, cKey, root, t0);
+		if (!only.quic) {
+			std::fprintf(stderr, "wtclient: fz_quic_new failed\n");
+			return 1;
+		}
+		fz_quic_connect(only.quic, LOOPBACK, serverPort, serverName, t0);
+		if (!handshake(only, only, serverPort)) {
+			std::fprintf(stderr, "wtclient: handshake timed out (%d)\n", fz_quic_session(only.quic));
+			return 1;
+		}
+		std::printf("[island handshake] session UP on 127.0.0.1:%u, zone %u\n", serverPort, zone);
+		uint8_t identified[17];
+		buildRequest(identified, 0 /*GRAB*/, zone, cube, player);
+		identified[13] = (uint8_t)(identity >> 24);
+		identified[14] = (uint8_t)(identity >> 16);
+		identified[15] = (uint8_t)(identity >> 8);
+		identified[16] = (uint8_t)identity;
+		uint32_t repeated = 0;
+		int outcome = -1;
+		// A holder that is busy answers CONFLICT; the same request is sent again with the identity it had.
+		for (int asked = 0; asked < 20 && (outcome < 0 || outcome == 2); asked++)
+			outcome = sendAndAwaitReply(only, only, serverPort, identified, sizeof identified, cube, &repeated);
+		std::printf("[island GRAB cube %u as player %u, identity %u] -> %s, identity %u\n",
+		            cube,
+		            player,
+		            identity,
+		            outcome >= 0 ? OUT_NAME[outcome & 3] : "TIMEOUT",
+		            repeated);
+		if (outcome != 0)
+			return outcome == 1 ? 3 : 1;
+		if (repeated != identity) {
+			std::printf("[island] the answer did not repeat the request's identity\n");
+			return 1;
+		}
+		int states = 0;
+		int64_t last[3] = { 0, 0, 0 };
+		uint64_t stamp = 0;
+		for (int pushed = 0; pushed < 8 && states == 0; pushed++) {
+			netphys::EntityPacket push;
+			push.gid = cube;
+			push.posUm[0] = 420000 + pushed;
+			push.posUm[1] = 420000;
+			push.posUm[2] = 250000;
+			push.classOwner = ((uint32_t)4 << 24) | player;
+			uint8_t pk[netphys::ENTITY_PACKET_BYTES];
+			netphys::encodeEntityPacket(push, pk);
+			fz_quic_send_datagram(only.quic, pk, sizeof pk);
+			states += collectState(only, only, serverPort, 1500, last, &stamp);
+		}
+		std::printf("[island STATE cube %u] %d states came back, x %lld um, stamp %llu, tick %llu\n",
+		            cube,
+		            states,
+		            (long long)last[0],
+		            (unsigned long long)stamp,
+		            (unsigned long long)(stamp >> 16));
+		return states > 0 && (stamp >> 16) != 0 ? 0 : 1;
+	}
 	Session A, B;
 	A.name = "A";
 	B.name = "B";
