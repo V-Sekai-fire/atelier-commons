@@ -34,7 +34,10 @@
 
 namespace island_authority {
 
-// One recruited role holds one island.
+// One instance of the role holds one island: whichever of the zones below it finds free. An instance that finds
+// none stands by and keeps asking, so a zone whose holder is gone is taken when its lease has passed.
+constexpr uint32_t ISLAND_ZONE_COUNT = 2;
+// The zone a test of one island uses.
 constexpr uint32_t ISLAND_ZONE = 0;
 
 // The tick's numbers, as layers/vsekaiCommons/design/core.json gives them under `tick`.
@@ -87,6 +90,20 @@ inline const unsigned char* simulation_session_seed() {
 	return seed;
 }
 
+// An instance's endpoint row, in the shape the present program writes: host:udpPort:discoveryPort:certHash. The
+// role has no discovery port and no certificate hash to give yet, so the last two are 0 and empty.
+inline std::string endpoint_value(NetworkAddress const& p_edge) {
+	return p_edge.toString() + ":0:";
+}
+inline Optional<NetworkAddress> parse_endpoint(std::string const& p_value) {
+	size_t hash = p_value.rfind(':');
+	size_t discovery = hash == std::string::npos || hash == 0 ? std::string::npos : p_value.rfind(':', hash - 1);
+	if (discovery == std::string::npos) {
+		return Optional<NetworkAddress>();
+	}
+	return NetworkAddress::parseOptional(p_value.substr(0, discovery));
+}
+
 // The span a write-behind commit covered, beside the committed sequence it advanced.
 struct CommittedSpan {
 	uint64_t sequence = 0;
@@ -134,6 +151,9 @@ struct PlantedDefects {
 	bool holder_unchecked = false; // a push moves a cube whoever sent it
 	bool grant_check_skipped = false; // a grab commits without asking the rules whether the player may
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
+	uint64_t stalled_owner = 0; // the instance whose commits wait; 0 is every instance
+	bool standbys_wait = false; // no instance takes a zone, so that a test's own second holder can
+	bool relay_without_lease = false; // a holder that is fenced, or cannot commit, goes on delivering
 	double commit_delay_seconds = 0; // every write-behind commit waits this long first: a slow database
 	bool lease_read_removed = false; // a write-behind commit does not read the lease
 	bool sequence_check_removed = false; // a commit sent again is applied again
@@ -146,6 +166,7 @@ struct PlantedDefects {
 	bool miss_stale_after_newer = false; // the tick before is delivered after a tick
 	bool miss_unheld_cube = false; // a cube nobody holds is delivered
 	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0
+	bool miss_beyond_kept = false; // a viewer is handed every held cube, however far
 };
 inline PlantedDefects& planted_defects() {
 	static PlantedDefects defects;
@@ -161,12 +182,18 @@ struct CubeSeen {
 	bool operator==(CubeSeen const&) const = default;
 };
 struct TickPositions {
+	double at = 0; // the run loop's time when the tick was delivered
+	uint32_t zone = 0;
+	uint64_t owner = 0; // the instance that held the island
 	uint64_t epoch = 0;
 	uint64_t tick = 0;
 	std::vector<CubeSeen> cubes; // every cube the island has a pose for, by gid
 	std::vector<std::string> viewers; // every session that was up, by address
+	std::vector<uint32_t> viewer_players; // and the player each acts for, or 0
 };
 struct TickDelivery {
+	uint32_t zone = 0;
+	uint64_t owner = 0;
 	uint64_t epoch = 0;
 	uint64_t tick = 0;
 	std::string viewer;
