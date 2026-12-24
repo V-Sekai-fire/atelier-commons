@@ -101,8 +101,6 @@
           # The Atelier editor and its companion: a web application. Only the editor outputs below
           # read it, by path; no FoundationDB build step does.
           ./editor
-          # The BLAKE3 header and its known-answer check: only .#blake3_known_answers reads them, by path.
-          ./contrib/blake3
         ])
       );
       # Apple's tree at 8.0.1, the release this fork is based on and the base of every source below.
@@ -350,6 +348,7 @@
       # NetPhysServer uses. The cut moves it to the hidama-* repositories. Until then
       # the outputs built from hidamaFreeSource leave it out.
       hidamaPaths = [
+        ./contrib/blake3
         ./contrib/fz
         ./fdbserver/netphys
         ./fdbserver/workloads/guests
