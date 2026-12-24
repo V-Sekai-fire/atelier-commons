@@ -12,7 +12,7 @@ This document gives the plan on one sheet, and then the contract.
 
 ## The plan
 
-The plan fits on one sheet. Rewrite it when a step lands; don't add to it. It's current as of December 22, 2026.
+The plan fits on one sheet. Rewrite it when a step lands; don't add to it. It's current as of December 24, 2026.
 
 ### Background
 
@@ -35,15 +35,18 @@ It has three parts, all in this repository:
 
 - The codecs exist and pass their gate: HTTP/1.1, WebSocket frames, Engine.IO, Socket.IO, datagram fragments,
   the session, the stock number format, signed fabrics, and the fabric reader.
-- The guest covers 16 of the 56 stock actions, in the shape of the stock map's `version-003`: the eleven of a
-  physical object, and the root's read, name, owner, and open and close of a physical object. The session
-  answers `subscribe` and `unsubscribe`. A Lean model of those 18 prints a script of steps, and the guest gives
-  the model's answer at every step.
+- The guest covers the 56 stock actions, in the shape of the stock map's `version-003`, and the session answers
+  `login` and `logout` beside them. A Lean model of all 58 prints a script of steps, and the guest gives the
+  model's answer at every step.
+- The stock procedures are in the tree a second time, transcribed from their SQL into Lean, and the two models
+  are compared step by step (see [The stock procedures, written twice](#the-stock-procedures-written-twice)).
 - The relational engine reports a search that was cut short, and compares numbers. The map's rights, type,
   listing, and subtree rules are rows.
 - No role is wired. A listening socket has never been opened: under the simulator the carriers run over
   an in-process pipe and the simulator's UDP.
-- No expected answer came from a running stock server. Every one was written by reading the stock source.
+- The expected answers were written by reading the stock source. The model's script was then replayed once
+  through the stock procedures on a scratch MySQL server, outside the tree, and corrected where it was wrong
+  (`design/stock/measured.md`). No stock client has met this layer yet.
 
 ### Goal
 
@@ -82,8 +85,9 @@ Take the steps in order. Each step stands on the one before it.
 A step is done when its gate passes and its control fails in the same run, not when it compiles. To run the
 gates and print the table, run `nix run .#gates -- spatial_fabric web_socket web_transport_unreliable reverse_proxy_overlay one_order
 procedures spatial_fabric_model`. Step 10
-is the first contact with stock software, and until it happens every "matches the stock service" here means
-"matches our reading of its source".
+is the first contact with a stock client. Until it happens every "matches the stock service" here means
+"matches our reading of its source", and for the stored procedures also "matches what a stock database answered
+when the model's script was replayed through it once".
 
 ## Overview
 
@@ -204,6 +208,47 @@ When the answer is right there, make the same change in `lean/MapRules.lean` and
 > Note: The cluster doesn't run the GDScript. It runs the rule rows on the relational engine. The logic
 > language's kernel is a third reading of the same rules, and the gate holds all three to the same answers.
 
+## The stock procedures, written twice
+
+The model's procedures (`lean/MapProcedures.lean`) are the map as it's served. They were written from notes
+about the stock source, with the decisions of `design/stock/README.md` made. A second model says what the stock
+text itself does, with nothing decided:
+
+| File                              | Holds                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| `lean/StockSql.lean`              | As much of MySQL as the stock procedures use, given a meaning                  |
+| `lean/StockTables.lean`, `StockFunctions`, `StockRoot`, `StockCelestial`, `StockMatrix`, `StockTerrestrial`, `StockPhysical` | The stock tables, functions and procedures, statement by statement |
+| `lean/StockRepairs.lean`          | The same routines with each decided change made, and with each one left out    |
+| `lean/StockService.lean`          | As much of the stock service as turns a request into a call and a result into an answer |
+| `lean/StockCompare.lean`          | The comparison, `spatial_fabric_stock_compare`                                 |
+| `lean/StockProofs.lean`           | What holds for every input                                                     |
+
+The transcribed files aren't written by hand. `tools/stock_transcription.py` reads the stock SQL and writes them,
+and the gate reads the pinned SQL again (`.#stock_map_database_source`) and fails when the committed files
+differ. To change one, change the reader or the pin, and write them again.
+
+The comparison runs one script through both models. For every step it says `equal`, or `departure` with the
+decision that accounts for it, or `unexplained`. A decision is one entry of the table `departures`: it names
+the rules of `design/stock/README.md` it rests on and what it changes on the stock side. A step is laid to an
+entry by running the stock side with every decision made but that one.
+
+What this proves, and what it only tests:
+
+- Proved, for every request, every map and every database: both sides read a request's member the same way, and
+  `login`, `logout`, the three `info` actions and `unsubscribe` send the same and leave the session the same.
+  These are the actions the service answers itself.
+- Tested on scripts, not proved: every action that calls a stored procedure. The SQL evaluator is written to be
+  run, not to be reasoned about. The scripts are the gold script and scripts generated from a seed.
+- Assumed: where the SQL text doesn't settle what MySQL does, the behaviour is a named assumption in
+  `StockSql.lean`. `design/stock/measured.md` holds what a real server answered for the gold script.
+
+The gate requires that no gold step is unexplained and that every entry of `departures` is needed. An entry only
+a generated script can need is marked so, and the generated run must need it. On generated scripts some steps
+differ in ways no decision accounts for yet. Each such way is a recorded finding with the shortest script that
+shows it. They're open, and the gate's output names them and says where they're followed. A step is laid to a
+finding only when taking the finding's cause out of the request removes the difference; a step no finding
+accounts for fails the gate. For the counts, read the gate's output.
+
 ## State machines and queues
 
 Every stateful part is a state machine in the manner of Erlang's `gen_statem`: named states, events, and one
@@ -305,6 +350,7 @@ A gate that passes is a claim. A control that fails in the same run is what make
 | `reverse_proxy_overlay`    | One map laid over another: two real hubs in one simulated cluster                   |
 | `one_order`                | Two hubs on one map: each client sees answers and events in one order               |
 | `procedures`               | The model's script of the stock procedures, replayed on the guest step by step      |
+| `spatial_fabric_model`     | The Lean models: what they print is what's committed, and the stock transcription agrees with the model |
 
 A simulator gate runs each seed twice and requires a bit-identical `Unseed`.
 
@@ -320,8 +366,11 @@ A simulator gate runs each seed twice and requires a bit-identical `Unseed`.
 
 ## Design notes
 
-- The expected answers come from reading the stock stored procedures (`MetaversalCorp/MSF_Map_Db`, Apache-2.0),
-  not from running them. No MySQL is used anywhere, not even for reference.
+- The expected answers come from reading the stock stored procedures (`MetaversalCorp/MSF_Map_Db`, Apache-2.0).
+  They were checked once against a scratch MySQL server kept outside the tree (`design/stock/measured.md`).
+  Nothing in the tree, the flake or a gate runs a database server.
+- The stock SQL isn't copied into this repository. The Lean transcription of it carries the stock copyright
+  notice beside the fork's, and the gate fetches the SQL at a pinned commit to check the transcription.
 - A real stock fabric and the module it pins are fetched at fixed hashes as test input
   (`https://cdn.rp1.com/fabric/artemis.msf.json`). They carry no license notice, so they aren't copied into
   this repository. They settled that a module pin is lowercase hexadecimal.
