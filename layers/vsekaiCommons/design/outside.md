@@ -1,10 +1,10 @@
 # Outside
 
-> Decided, not yet built. An outbound HTTPS post under a grant exists today
-> (`fdbserver/netphys/NetphysMetricsPost.h`).
-
 This page covers how a script reaches outside the world. Read [logic](logic.md) first, and then
 [guest calls](guest_calls.md).
+
+> Decided, not yet built. An outbound HTTPS post under a grant exists today
+> (`fdbserver/netphys/NetphysMetricsPost.h`).
 
 ## What is decided
 

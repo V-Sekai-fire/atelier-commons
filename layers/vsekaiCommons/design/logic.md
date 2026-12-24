@@ -1,11 +1,11 @@
 # Logic
 
-> Decided. One script is held in three of the four forms and gated. The form that runs is not built for it yet.
-> Making a script in 3D is not built.
-
 This page covers the logic language in its four forms, the conversions between them, one script as the worked
 example, and how a script is made by hand in 3D. Read [verbs](verbs.md) first, and then
 [guest calls](guest_calls.md).
+
+> Decided. One script is held in three of the four forms and gated. The form that runs is not built for it yet.
+> Making a script in 3D is not built.
 
 ## One language, four forms
 

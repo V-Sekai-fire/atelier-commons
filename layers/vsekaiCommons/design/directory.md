@@ -1,9 +1,9 @@
 # Directory
 
-> Decided, not yet built.
-
 This page covers the map as the directory of worlds. Read [identity](identity.md) first. The map host's own
 design is in [`fdbserver/spatial_fabric/design/CORE.md`](../../../fdbserver/spatial_fabric/design/CORE.md).
+
+> Decided, not yet built.
 
 ## What is decided
 

@@ -1,10 +1,10 @@
 # Avatars and props
 
-> Decided, not yet built. Today the wire carries props and commands only.
-
 This page covers a participant's body and the things in the world. Read [entity packet](entity_packet.md)
 first, for the classes `avatar`, `tracked_part`, and `prop`, and then [content format](content_format.md), for
 the `avatar` kind.
+
+> Decided, not yet built. Today the wire carries props and commands only.
 
 ## What is decided
 

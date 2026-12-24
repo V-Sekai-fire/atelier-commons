@@ -1,10 +1,10 @@
 # Sustainability
 
-> Decided, not yet built. No Like, no feed, no release, and no payment exists.
-
 This page covers how the world pays for itself: what is free, what is paid for, and the ladder a creation
 climbs. Read [The game loop](CORE.md#the-game-loop) first, then [build and party](build_and_party.md). This is
 the product's reason, on top of the core. It isn't a wire rule, and the core imposes none of it.
+
+> Decided, not yet built. No Like, no feed, no release, and no payment exists.
 
 ## Positioning
 

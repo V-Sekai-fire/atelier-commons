@@ -1,9 +1,9 @@
 # Voice
 
-> Decided, not yet built.
-
 This page covers speech between participants and spatial audio. Read [presence](presence.md) first, for halo 0,
 and then [wire transport](transport.md).
+
+> Decided, not yet built.
 
 ## What is decided
 

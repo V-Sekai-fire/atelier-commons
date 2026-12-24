@@ -1,9 +1,9 @@
 # Bots and players
 
+This page covers the one interface that bots and players share. Read [wire transport](transport.md) first.
+
 > Decided, not yet built. Today's bot is a load client with a roster shortcut
 > (`fdbserver/netphys/tools/netphys_loadclient.cpp`). The first session uses it.
-
-This page covers the one interface that bots and players share. Read [wire transport](transport.md) first.
 
 There's one way into the world, and a bot uses exactly what a person's client uses. Nothing on the authority,
 the wire, or the front door knows which it's talking to, or can find out.

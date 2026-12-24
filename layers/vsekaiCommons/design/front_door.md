@@ -1,9 +1,9 @@
 # Front door
 
-> Decided, not yet built. The path `/cert-hash` exists today; see [wire transport](transport.md).
-
 This page covers the landing site, the portals, and the certificates. Read [wire transport](transport.md)
 first, and then [identity](identity.md).
+
+> Decided, not yet built. The path `/cert-hash` exists today; see [wire transport](transport.md).
 
 ## What is decided
 

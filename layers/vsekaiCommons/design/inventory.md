@@ -1,9 +1,9 @@
 # Inventory
 
-> Decided, not yet built.
-
 This page covers a person's inventory: their things and their logic. Read [identity](identity.md) first, and
 then [build and party](build_and_party.md), because pulling an entry out is a build.
+
+> Decided, not yet built.
 
 ## What it holds
 

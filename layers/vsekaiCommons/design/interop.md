@@ -1,10 +1,10 @@
 # Interop
 
-> Decided, not yet built. Today a build bakes to glTF 2.0; see [geometry codes](geometry_codes.md).
-
 This page covers what comes in and what goes out: glTF, VRChat content, and files. Read
 [content format](content_format.md) first, and then [inventory](inventory.md), where everything that comes in
 lands.
+
+> Decided, not yet built. Today a build bakes to glTF 2.0; see [geometry codes](geometry_codes.md).
 
 ## Who owns what
 

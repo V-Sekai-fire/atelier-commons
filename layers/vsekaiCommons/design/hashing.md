@@ -1,10 +1,10 @@
 # Hashing
 
-> Decided. The scan and the BLAKE3 check are built. Replacing the FNV that is left has started; the table
-> below is what remains.
-
 This page covers which digest the work uses, where it lives in the tree, which digests are fixed by another
 format, and the FNV hashing that is still in the tree. Read [gate](gate.md) first.
+
+> Decided. The scan and the BLAKE3 check are built. Replacing the FNV that is left has started; the table
+> below is what remains.
 
 ## The rule
 

@@ -1,9 +1,9 @@
 # Identity
 
-> Decided, not yet built.
-
 This page covers accounts, sign-in providers, and sessions. Read [bots and players](bots_and_players.md) first:
 there's one way of being someone, and a bot uses it too.
+
+> Decided, not yet built.
 
 ## What is decided
 
