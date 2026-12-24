@@ -683,6 +683,80 @@ How to read it:
   where a slow commit does answer. Under the role as built, a timeout a little under the lease's margin would
   cost less and guard the same case. That is a finding for the contract, not a change here.
 
+### How much of the standing still is the database, and how much the role
+
+Over all the levels' runs the island has no tick in about two tick periods of three, whatever the timeout.
+The same seeds were run again with two more counts: how long each span commit attempt took from its send to
+its result, and where the time of the island's one lane of transactions went. The counts read the clock and
+nothing else: each of the 19 runs at the contract's numbers gave the `Unseed` it gave in the level. The
+durations below are from the runs at 5 s, where an attempt isn't cut off and so shows how long the database
+takes.
+
+**The database.** Over all 19 runs, 20% of span commit attempts took longer than the 250 ms window, 15% longer
+than 500 ms, and 4% longer than a second. They aren't spread evenly. In ten runs the share over the window is
+0% to 4% and the island runs at 0.41 to 1.00 of real time. In the other nine the simulator drew a slow
+database: 47% to 82% of attempts took longer than the window, the mean attempt took 405 ms to 942 ms, and the
+island runs at 0.10 to 0.26. A span commit that takes longer than the window stops the tick, whatever the role
+does: the bound says so.
+
+**The role.** Three things are the role's own, and each can be counted in the same nine runs.
+
+- *A span covers the ticks up to the moment it is sent, and it is sent the moment the one before lands.* At
+  that moment the tick has stood at the old bound since before, so the new span covers few ticks. In a steady
+  state two commits in a row cover 8 ticks between them, 4 each. Measured: 3.3 to 4.8 ticks for each attempt,
+  where the bound would allow 8.
+- *A span commit takes turns with actions in one lane.* In the nine runs actions held the lane for 9% to 33%
+  of the time, and a span commit waited behind them.
+- *An attempt that is cut off starts again from its two reads.* In the runs that were slow at 200 ms an
+  attempt covers about one tick. Many of them did land and are found landed by the reads of the next attempt, so the
+  time scale suffers less than that suggests: see the table before.
+
+The table puts numbers on it. `d` is the mean span commit attempt in tick periods. The model of the role as
+built is 4 ticks for each commit, with the commit's share of the lane: it agrees with the measured time scale
+within 0.05, so the model is fit to carry the other two columns, which are computed and not measured.
+
+| Scenario | Seed | Over 250 ms | Mean attempt | `d` | Lane: span commits | Lane: actions | Time scale measured | Model as built | Actions out of the lane, `4/d` | And sent at the bound, `8/(d+8)` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `island_relay` | 1 | 68% | 607 ms | 19.4 | 87% | 12% | 0.17 | 0.18 | 0.21 | 0.29 |
+| `island_relay_loss` | 3 | 64% | 566 ms | 18.1 | 87% | 11% | 0.19 | 0.19 | 0.22 | 0.31 |
+| `island_relay_burst` | 4 | 82% | 942 ms | 30.1 | 98% | 10% | 0.13 | 0.13 | 0.13 | 0.21 |
+| `island_relay_slow_time` | 6 | 80% | 798 ms | 25.5 | 65% | 9% | 0.10 | 0.10 | 0.16 | 0.24 |
+| `island_relay_contend` | 12 | 82% | 773 ms | 24.7 | 67% | 33% | 0.13 | 0.11 | 0.16 | 0.24 |
+| `island_relay_two_zones` | 14 | 63% | 491 ms | 15.7 | 66% | 32% | 0.18 | 0.17 | 0.25 | 0.34 |
+| `island_relay_contend` | 16 | 76% | 633 ms | 20.3 | 71% | 27% | 0.16 | 0.14 | 0.20 | 0.28 |
+| `island_relay_build` | 21 | 47% | 405 ms | 13.0 | 90% | 9% | 0.23 | 0.28 | 0.31 | 0.38 |
+| `island_relay_build` | 22 | 61% | 432 ms | 13.8 | 88% | 10% | 0.26 | 0.25 | 0.29 | 0.37 |
+
+The lane's shares are of the time the island was held as its heartbeat counts it, and in a run that changes
+holder they can add to a little over the whole.
+
+So, under these faults: with one span commit at a time, the most any role can reach is `8/(d+8)`, 0.21 to
+0.38 in the nine runs, because after a commit lands the tick needs 8 periods to use what the commit allowed
+and the next commit takes `d` more. The role reaches 0.10 to 0.26. Of the time an island stands still in
+those runs, a tenth to a fifth is the role's, and the rest is the database and the bound.
+
+**What is proposed, and not built.** None of it changes a number of the contract, and none lets the tick
+pass the bound.
+
+1. *Send the next span when the tick reaches the bound, when the last commit took longer than the window.*
+   The span then covers 8 ticks in place of 4. It helps only when `d` is over 8 periods, which is the case it
+   is for; with a fast database the span goes at once, as now. A shown tick waits up to a window longer for
+   its commit, which the window allows, and the lease is renewed up to 250 ms later, inside a margin of 750 ms.
+2. *Give actions and cube reads a lane of their own.* An action reads the lease and a span commit writes it,
+   so an action that overlaps a landing commit is tried again; on a slow database a commit lands about twice a
+   second or less, so that is rare. The machine's rule of one transaction in flight, and what it does after
+   an action with no known outcome, are written for one lane and would have to be written again and proven
+   again.
+3. *Read the lease and the sequence at once.* A span commit is the lease read, then the sequence read, then
+   the commit. Asking for both rows together takes one round trip out of three. What it gains under these
+   faults isn't measured: the counts don't say which part of an attempt was slow.
+
+Together the first two bring the nine runs from 0.10–0.26 to 0.21–0.38 by the model, 1.4 to 2.4 times the
+time scale. Nothing in the role's control brings a slow database to real time. For that, more than
+one span has to be in flight, which the sequence check forbids by construction: a span is written only on
+the sequence the one before it left. Letting the next span be prepared and sent while one is in flight needs
+span rows that can land out of order and a rule for the gap one leaves, and that is the contract's to decide.
+
 ### The retry limits, which aren't implemented
 
 `core.json` gives a retry limit beside each timeout: 2 for a span commit, 2 for a lease renewal, 2 for an
