@@ -240,6 +240,19 @@
         fi
       '';
       sccacheStoreSocket = "/var/cache/sccache-nix/store.sock";
+      # The same store for the dev shell, when this user may open it. The key holds the wrapper's flags here too. Each
+      # set of flags has a server of its own, since a server keeps the settings it was started with.
+      compilerCacheOfShell = ''
+        if [ -w ${sccacheStoreSocket} ]; then
+          export SCCACHE_REDIS_ENDPOINT=redis+unix://localhost${sccacheStoreSocket}
+          export SCCACHE_REDIS_TTL=5184000 # 60 days
+          export SCCACHE_DIRECT=false
+          export SCCACHE_IGNORE_SERVER_IO_ERROR=1
+          export SCCACHE_C_CUSTOM_CACHE_BUSTER="$(env | grep -E '^NIX_(CFLAGS|CXX|HARDENING|CC_WRAPPER|ENFORCE)' \
+            | sed -E 's/-frandom-seed=[^ ]*//g' | LC_ALL=C sort | sha256sum | cut -c1-64)"
+          export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}.sock"
+        fi
+      '';
       # .#sccache-store: the store, run by one service on the machine. It speaks sccache's Redis protocol and keeps
       # its data on disk. At 80 GB it refuses new entries, which costs a build its hits and nothing else; an entry
       # goes 60 days after it was written (SCCACHE_REDIS_TTL above).
@@ -1571,6 +1584,7 @@ EOF
           # resource that cannot link into the Linux b2, failing the ninja loop below. fdbserver is a
           # pure gcc-16 build and needs neither, so clear them.
           unset WINDRES RC
+          ${compilerCacheOfShell}
           cat <<'LOOP'
           ── datasource-foundationdb nix dev shell ─────────────────────────────────────
           Incremental fdbserver loop (recompiles only changed TUs; ~seconds, not ~40 min):

@@ -114,6 +114,18 @@ nix run .#desk -- setup --check   # what is missing
 nix run .#desk -- setup           # put it there, and prove that two build users share it
 ```
 
+`nix develop` uses the same store when your own account may open it; without that, sccache keeps a cache of its own in
+your home folder. Allow it once:
+
+```bash
+setfacl=$(nix build nixpkgs#acl.bin --no-link --print-out-paths)/bin/setfacl
+sudo $setfacl -m u:$USER:x,d:u::rw,d:g::rw,d:u:$USER:rw,d:o::- /var/cache/sccache-nix   # the folder, kept over restarts
+sudo $setfacl -m u:$USER:rw /var/cache/sccache-nix/store.sock                           # the socket there now
+```
+
+Don't add yourself to the group `nixbld` for this: Nix builds as the members of that group. An account that may open
+the store can also put objects in it that later builds use, so allow only one that Nix trusts already.
+
 It keeps up to 80 GB on disk, each entry for 60 days. The end of a build's log shows the hits. Without the store a build
 runs uncached and says so. Boost isn't compiled through it: it's a package of its own, built once.
 
