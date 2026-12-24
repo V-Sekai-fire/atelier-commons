@@ -39,6 +39,15 @@ checkout for each, or delete `client/.godot` when changing.
 
 The engine in `.#godot-engine-source` is a different one, with no WebTransport; the client does not build on it.
 
+## From nothing, one command
+
+On a Windows desk with WSL, `client\desk\walking_skeleton.ps1` starts the whole of the simplest thing and checks it:
+the cluster, the authority, a seeded zone and a bot in WSL, then two scripted participants in the client, the
+first seeing the bot's cube move and carrying a cube, the second seeing both. It says what is there and what is
+missing before it starts anything (`-Check` only says), and opens the project once with the engine, which a tree
+that has never been opened needs before anything that names a class of the VRM add-on will load: by hand that is
+`godot --headless --path . --import`. `client/GALLS_LAW.md` is the test this came out of.
+
 ## The desk: an authority with a bot
 
 `desk/live_desk_start.sh` (Linux, or WSL on Windows) starts a one-process FoundationDB cluster, seeds zone 7777
