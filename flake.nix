@@ -964,6 +964,16 @@
         url = "https://cdn.rp1.com/fabric/wasm/map.wasm";
         sha256 = "a7b9b03a6bf7e88a3cd3dd65fff6dae263f7c8ad61864dbd6aedcadfbcf66718";
       };
+      # .#stock_map_database_source — the stock map database the Lean transcription was read from
+      # (fdbserver/spatial_fabric/lean/Stock*.lean), Apache-2.0, Copyright 2025 Metaversal Corporation, with its own
+      # LICENSE and NOTICE in MySQL/. Test input only, fetched at this commit and not carried in the tree:
+      # gates/spatial_fabric_model.sh reads its SQL again with fdbserver/spatial_fabric/tools/stock_transcription.py
+      # and compares what that writes with the committed files. Nothing installs or runs it as a database.
+      stockMapDatabaseSource = pkgs.fetchgit {
+        url = "https://github.com/MetaversalCorp/MSF_Map_Db.git";
+        rev = "8fd13614cf66a068da11f2593d7a855050b74df7";
+        hash = "sha256-Qg29LrJ3kY4vBlTcKrZEsouxcA1+hslQLh3WCWC8BwY=";
+      };
       # .#spatial_fabric_tools — the spatial fabric codec test, the map guest's ELF, and the corpus
       # and stock files the gates read. Built from the one tree, like .#netphys-tools; the spatial fabric gates
       # take the ELF and the files from it, and run the map itself in .#fdbserver under the simulator.
@@ -1782,6 +1792,7 @@ EOF
         netphys-loadclient = netphysLoadclientDrv;
         netphys-tools = netphysToolsDrv;
         spatial_fabric_tools = spatialFabricToolsDrv;
+        stock_map_database_source = stockMapDatabaseSource;
         netphys-gate = netphysGateDrv;
         jaxonnxruntime = jaxonnxruntime;
         onnx-to-stablehlo = onnxToStablehlo;
