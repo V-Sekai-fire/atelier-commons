@@ -199,6 +199,11 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
     velocity.fill(0);previous_velocity.fill(0);steady.fill(0)
     for(const {rows} of terms){rows.penalty.fill(0);rows.lambda.fill(0)}
   }
+  // Go on from here at the speeds in frame_velocity, as if it had always
+  // moved so: what a body does that is first seen while it is moving.
+  function carry(){
+    velocity.set(frame_velocity);previous_velocity.set(frame_velocity);steady.fill(0)
+  }
   // What every row did in the last step, for looking into a solve: its
   // error, multiplier, penalty and force, term by term.
   function readings(){
@@ -211,5 +216,5 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
   // Everything a later step depends on, besides what the host sets.
   const state=[place,velocity,previous_velocity,older,older_velocity,steady,last_dt,
     ...terms.flatMap(({rows})=>[rows.penalty,rows.lambda])]
-  return {body,step,reset,readings,state,colour,colours,colour_offsets,order}
+  return {body,step,reset,carry,readings,state,colour,colours,colour_offsets,order}
 }
