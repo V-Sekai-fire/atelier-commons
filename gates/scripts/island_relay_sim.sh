@@ -112,7 +112,7 @@ case " $parts " in *" pass "*)
 			echo "FAIL: $name seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|shown)' "$runs/$name-a/out.log" | cut -c1-240 || true
+		grep -E '^island_relay [a-z_]+: (vis|PASS|shown|measure)' "$runs/$name-a/out.log" | cut -c1-240 || true
 		if [ "$good" = 1 ] && [ "$name" != island_relay_timed_out ]; then
 			level=$((level + 1))
 		fi
@@ -143,7 +143,7 @@ judge_level() {
 			echo "FAIL: ${entry%%:*} seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party)' "$runs/$name-a/out.log" | cut -c1-260 || true
+		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party|measure)' "$runs/$name-a/out.log" | cut -c1-260 || true
 		level=$((level + good))
 		[ "$good" = 1 ] || fail=1
 	done
