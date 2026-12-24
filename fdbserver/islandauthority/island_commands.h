@@ -209,6 +209,43 @@ inline bool decode_party(const uint8_t* p_packet, size_t p_count, PartyAnnouncem
 	return true;
 }
 
+// A Like, as the client lays it out for now: 20 bytes, little-endian: zone u32 | gid u32 | the build's commit
+// counter u64 | the giver's player u32. The numbers are not reserved. A Like is given to a committed build, once by
+// each giver, and there is no command that takes one back or gives one against. The commit counter is the island
+// tick in the build's row; 0 names whatever build stands on the cube.
+constexpr uint32_t COMMAND_LIKE = 0x7f02;
+constexpr size_t LIKE_RUN_BYTES = 20;
+struct LikeCommand {
+	uint32_t zone = 0;
+	uint32_t gid = 0;
+	uint64_t commit_counter = 0;
+	uint32_t giver = 0;
+	bool operator==(LikeCommand const&) const = default;
+};
+inline void encode_like(LikeCommand const& p_like, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	put_u32(run, p_like.zone);
+	put_u32(run + 4, p_like.gid);
+	put_u64(run + 8, p_like.commit_counter);
+	put_u32(run + 16, p_like.giver);
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)LIKE_RUN_BYTES << 16) | COMMAND_LIKE);
+}
+inline bool decode_like(const uint8_t* p_packet, size_t p_count, LikeCommand& r_like) {
+	if (command_type(p_packet, p_count) != COMMAND_LIKE || get_u32(p_packet + 52) >> 16 != LIKE_RUN_BYTES) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	r_like.zone = get_u32(run);
+	r_like.gid = get_u32(run + 4);
+	r_like.commit_counter = get_u64(run + 8);
+	r_like.giver = get_u32(run + 16);
+	return true;
+}
+
 // The party's rows. The seed of its schedule: the tuple ("party_seed") -> u64, big-endian, which an operator
 // writes. Where an island's party is: the tuple ("party", zone) -> period u64 | x u64 | z u64 | the seed they are of
 // u64, big-endian, which the island's holder writes with the span in which the party moved.
@@ -245,6 +282,15 @@ inline std::string build_key(uint32_t p_zone, uint32_t p_gid) {
 inline std::string request_key(uint32_t p_zone, uint32_t p_player, uint32_t p_identity) {
 	return netphys::releng::encodeTuple(
 	    { "request", std::to_string(p_zone), ten_digits(p_player), ten_digits(p_identity) });
+}
+// A Like's row: the tuple ("like", zone, gid, giver) -> the party's period it was given in, u64 big-endian. That
+// the row is there is that the giver has given this build its Like. A build's count: the tuple ("likes", zone,
+// gid) -> u64 big-endian, written in the transaction that writes a Like's row, so it is the number of those rows.
+inline std::string like_key(uint32_t p_zone, uint32_t p_gid, uint32_t p_giver) {
+	return netphys::releng::encodeTuple({ "like", std::to_string(p_zone), ten_digits(p_gid), ten_digits(p_giver) });
+}
+inline std::string like_count_key(uint32_t p_zone, uint32_t p_gid) {
+	return netphys::releng::encodeTuple({ "likes", std::to_string(p_zone), ten_digits(p_gid) });
 }
 inline std::string work_key(std::array<uint8_t, CONTENT_ADDRESS_BYTES> const& p_content) {
 	static const char digits[] = "0123456789abcdef";
