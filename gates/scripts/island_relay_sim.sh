@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # island_relay_sim.sh [pass] [controls] [misses] -- the island authority's relay under the simulator, fault injection on.
 #
-# pass      Nine situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
+# pass      Ten situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
 #           the workload's PASS line and no Severity 40 event; a situation passes when both runs pass and end
 #           on one Unseed. The first eight are the level "a viewer is handed what the oracle says it sees".
 # roles     Several instances of the role at once: two zones each with its own holder, a holder that cannot commit
@@ -21,7 +21,7 @@ runs="$WORK/island_relay"
 mkdir -p "$runs"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
-more="island_relay_timed_out:9"
+more="island_relay_timed_out:9 island_relay_slow_window:11"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24"
@@ -112,10 +112,11 @@ case " $parts " in *" pass "*)
 			echo "FAIL: $name seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|shown|measure|lane)' "$runs/$name-a/out.log" | cut -c1-240 || true
-		if [ "$good" = 1 ] && [ "$name" != island_relay_timed_out ]; then
-			level=$((level + 1))
-		fi
+		grep -E '^island_relay [a-z_]+: (vis|PASS|shown|measure|lane|bound)' "$runs/$name-a/out.log" | cut -c1-240 || true
+		case " $more " in
+		*" $entry "*) ;;
+		*) [ "$good" = 1 ] && level=$((level + 1)) ;;
+		esac
 		[ "$good" = 1 ] || fail=1
 	done
 	echo "LEVEL a viewer is handed what the oracle says it sees: $level of 8 situations"
@@ -143,7 +144,7 @@ judge_level() {
 			echo "FAIL: ${entry%%:*} seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party|measure|lane)' "$runs/$name-a/out.log" | cut -c1-260 || true
+		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party|measure|lane|bound)' "$runs/$name-a/out.log" | cut -c1-260 || true
 		level=$((level + good))
 		[ "$good" = 1 ] || fail=1
 	done
@@ -161,6 +162,7 @@ reason_of() {
 	*relay_off) echo "B was not sent A's poses" ;;
 	*recruitment_off) echo "B was sent nothing by an instance that took the island after the restart" ;;
 	*unheld_position) echo "B was not sent A's poses" ;;
+	*span_held_past_bound) echo "kept back after the tick had reached" ;;
 	*holder_unchecked) echo "the visibility check|was relayed|does not own" ;;
 	*grant_check_skipped) echo "granted nothing|has a holder" ;;
 	*lease_read_removed) echo "late commit changed rows|after another had taken its island" ;;
