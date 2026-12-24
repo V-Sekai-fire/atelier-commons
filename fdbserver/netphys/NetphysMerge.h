@@ -23,6 +23,8 @@
 #define FDBSERVER_NETPHYS_NETPHYSMERGE_H
 #pragma once
 
+#include "contrib/blake3/blake3.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -163,19 +165,21 @@ inline std::map<uint32_t, std::vector<uint32_t>> contactComponents(std::vector<B
 // bit-identity across merge direction (merge_bit_identical) can be asserted by equality of digests.
 inline uint64_t canonicalDigest(std::vector<Body> p_bodies) {
 	std::sort(p_bodies.begin(), p_bodies.end(), [](Body const& a, Body const& b) { return a.gid < b.gid; });
-	uint64_t h = 1469598103934665603ull; // FNV-1a over the gid + quantized pose/vel bytes
-	auto mix = [&](uint64_t v) {
-		h ^= v;
-		h *= 1099511628211ull;
-	};
+	// BLAKE3 over each body's gid and quantized pose and velocity, every number as 8 little-endian bytes.
+	blake3::Ctx digest;
 	for (Body const& body : p_bodies) {
-		mix(body.gid);
+		uint64_t numbers[7] = { body.gid };
 		for (int a = 0; a < 3; a++) {
-			mix((uint64_t)(int64_t)(body.pos[a] * 1e6));
-			mix((uint64_t)(int64_t)(body.vel[a] * 1e6));
+			numbers[1 + 2 * a] = (uint64_t)(int64_t)(body.pos[a] * 1e6);
+			numbers[2 + 2 * a] = (uint64_t)(int64_t)(body.vel[a] * 1e6);
 		}
+		uint8_t bytes[sizeof numbers];
+		for (size_t index = 0; index < sizeof bytes; index++) {
+			bytes[index] = (uint8_t)(numbers[index / 8] >> (8 * (index % 8)));
+		}
+		digest.update(bytes, sizeof bytes);
 	}
-	return h;
+	return digest.digest_u64();
 }
 
 } // namespace merge
