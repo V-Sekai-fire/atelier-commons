@@ -1,0 +1,209 @@
+-- SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- source_present.lua
+--
+-- What the PDF and the EPUB need that the website does not: a listing wrapped to the measure, a caption
+-- kept with what it describes, and a callout in the standard's own form. Loaded by source_check.lua and
+-- run after the checks, so a listing is compared with its file before it is wrapped.
+
+local P = {}
+
+local function scriptDirectory()
+	local source = debug.getinfo(1, "S").source:gsub("^@", "")
+	return pandoc.path.directory(source)
+end
+
+local function readJson(relative)
+	local handle = assert(io.open(pandoc.path.join({ scriptDirectory(), "..", relative }), "rb"))
+	local data = quarto.json.decode(handle:read("a"))
+	handle:close()
+	return data
+end
+
+local settings = readJson("settings.json")
+local tokens = readJson("vendor/design/dist/tokens.paper-and-ink.flat.json")
+
+local function pixels(name)
+	return tonumber((tokens[name]:gsub("px", ""))) * settings["css-pixel-pt"]
+end
+
+-- The characters of code that fit one line of the text block: its width less the padding of the block,
+-- over the advance of one character of the code face at the code size.
+function P.measure()
+	local margin = pixels("drawing.frame.border") + pixels("space.page")
+	local inset = pixels("space.button-x")
+	local advance = settings["mono-advance-em"] * pixels("font.size.label")
+	return math.floor((settings["paper-width-pt"] - 2 * margin - 2 * inset) / advance)
+end
+
+local function cut(text, characters)
+	local offset = utf8.offset(text, characters + 1)
+	if not offset then
+		return text, ""
+	end
+	return text:sub(1, offset - 1), text:sub(offset)
+end
+
+-- One line of code as the lines that fit. A break comes after a space or a comma; a token longer than the
+-- line is cut at the measure. Each added line starts with the indent of the first, a hanging indent and
+-- the continuation mark, so it is not taken for a line of the file.
+function P.wrapLine(line, width)
+	line = line:gsub("\t", "    ")
+	if utf8.len(line) <= width then
+		return { line }
+	end
+	local indent = line:match("^ *")
+	local hang = indent .. string.rep(" ", settings["continuation-indent"]) .. settings["continuation-mark"] .. " "
+	local out = {}
+	local rest = line
+	local room = width
+	while utf8.len(rest) > room do
+		local head = cut(rest, room)
+		local at = nil
+		for position = #head, 1, -1 do
+			local character = head:sub(position, position)
+			if (character == " " or character == ",") and position > #indent + room * 0.4 then
+				at = position
+				break
+			end
+		end
+		local piece, tail
+		if at then
+			piece, tail = head:sub(1, at), rest:sub(at + 1)
+		else
+			piece, tail = cut(rest, room)
+		end
+		out[#out + 1] = (#out == 0) and piece or (hang .. piece)
+		rest = tail:gsub("^ +", "")
+		room = width - utf8.len(hang)
+	end
+	if rest ~= "" then
+		out[#out + 1] = hang .. rest
+	end
+	return out
+end
+
+function P.wrap(block)
+	local width = P.measure()
+	local out, lines, longest, wrapped = {}, 0, 0, 0
+	for line in (block.text .. "\n"):gmatch("([^\n]*)\n") do
+		lines = lines + 1
+		local length = utf8.len((line:gsub("\t", "    "))) or #line
+		longest = math.max(longest, length)
+		local pieces = P.wrapLine(line, width)
+		if #pieces > 1 then
+			wrapped = wrapped + 1
+		end
+		for _, piece in ipairs(pieces) do
+			out[#out + 1] = piece
+		end
+	end
+	io.stderr:write(string.format(
+		"CODE %s %s:%s-%s lines=%d longest=%d measure=%d wrapped=%d\n",
+		pandoc.path.filename(quarto.doc.input_file),
+		block.attributes["path"] or "illustrative",
+		block.attributes["first"] or "-",
+		block.attributes["last"] or "-",
+		lines, longest, width, wrapped
+	))
+	block.text = table.concat(out, "\n")
+	return block, #out
+end
+
+local function typst(text)
+	return pandoc.RawBlock("typst", text)
+end
+
+local CALLOUTS = { "note", "warning", "important", "tip", "caution" }
+local CALLOUT_WORDS = { note = "Note", warning = "Warning", important = "Important", tip = "Tip", caution = "Caution" }
+
+local function calloutKind(div)
+	for _, kind in ipairs(CALLOUTS) do
+		if div.classes:includes("callout-" .. kind) then
+			return kind
+		end
+	end
+	return nil
+end
+
+local function splice(out, blocks)
+	for _, block in ipairs(blocks) do
+		out[#out + 1] = block
+	end
+end
+
+local function pdfBlocks(blocks)
+	local out = {}
+	for _, block in ipairs(blocks) do
+		if block.t == "CodeBlock" then
+			out[#out + 1] = (P.wrap(block))
+		elseif block.t == "Div" and block.classes:includes("source-caption") then
+			out[#out + 1] = typst("#docs-source[")
+			splice(out, block.content)
+			out[#out + 1] = typst("]")
+		elseif block.t == "Div" and block.classes:includes("source-quoted") and #block.content == 2 and
+			block.content[2].t == "CodeBlock" then
+			local code, count = P.wrap(block.content[2])
+			local short = count <= settings["unbreakable-code-lines"]
+			out[#out + 1] = typst(short and "#block(breakable: false, width: 100%)[" or "#block(sticky: true, width: 100%)[")
+			splice(out, pdfBlocks({ block.content[1] }))
+			if short then
+				out[#out + 1] = code
+				out[#out + 1] = typst("]")
+			else
+				out[#out + 1] = typst("]")
+				out[#out + 1] = code
+			end
+		elseif block.t == "Div" and (block.classes:includes("source-table") or
+			block.classes:includes("source-computed") or block.classes:includes("illustrative")) then
+			out[#out + 1] = typst("#block(breakable: false, width: 100%)[")
+			splice(out, pdfBlocks(block.content))
+			out[#out + 1] = typst("]")
+		elseif block.t == "Div" and calloutKind(block) then
+			out[#out + 1] = typst('#docs-callout("' .. calloutKind(block) .. '")[')
+			splice(out, pdfBlocks(block.content))
+			out[#out + 1] = typst("]")
+		elseif block.t == "Div" then
+			block.content = pandoc.Blocks(pdfBlocks(block.content))
+			out[#out + 1] = block
+		elseif block.t == "BulletList" or block.t == "OrderedList" then
+			for index, item in ipairs(block.content) do
+				block.content[index] = pandoc.Blocks(pdfBlocks(item))
+			end
+			out[#out + 1] = block
+		else
+			out[#out + 1] = block
+		end
+	end
+	return out
+end
+
+local function epubBlocks(blocks)
+	local out = {}
+	for _, block in ipairs(blocks) do
+		if block.t == "Div" and calloutKind(block) then
+			local kind = calloutKind(block)
+			local content = pandoc.Blocks({ pandoc.Para({ pandoc.Strong({ pandoc.Str(CALLOUT_WORDS[kind]) }) }) })
+			content:extend(epubBlocks(block.content))
+			out[#out + 1] = pandoc.Div(content, pandoc.Attr("", { "docs-callout", "docs-callout-" .. kind }))
+		elseif block.t == "Div" then
+			block.content = pandoc.Blocks(epubBlocks(block.content))
+			out[#out + 1] = block
+		else
+			out[#out + 1] = block
+		end
+	end
+	return out
+end
+
+function P.present(doc)
+	if quarto.doc.is_format("typst") then
+		doc.blocks = pandoc.Blocks(pdfBlocks(doc.blocks))
+	elseif quarto.doc.is_format("epub") then
+		doc.blocks = pandoc.Blocks(epubBlocks(doc.blocks))
+	end
+	return doc
+end
+
+return P
