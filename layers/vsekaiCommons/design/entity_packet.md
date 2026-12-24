@@ -6,7 +6,9 @@ first. The layout of a command and the heartbeat are in [commands](commands.md).
 ## The entity packet
 
 The entity packet is the fixed application message. It's 100 bytes and all-integral, with no floating-point
-values, so Lean models it exactly. It has no version field.
+values, so Lean models it exactly and the codec is tested against golden packets without rebuilding an engine.
+It has no version field: this is a stage of development with no promise of compatibility. The numbers are the
+contract, and they're append-only.
 
 | Bytes | Field         | Type      | Meaning                                                       |
 | ----- | ------------- | --------- | ------------------------------------------------------------- |
@@ -27,7 +29,7 @@ The "tick" in the scales of `vel` and `accel` is the physics substep of 1/64 sec
 ### Classes
 
 The class is the top byte of `class_owner`. A byte that isn't listed isn't a class, and the receiver drops the
-packet.
+packet. The Lean proofs show that an unlisted byte decodes to nothing.
 
 | Byte | Class          | What it is                               | `sub_index`          |
 | ---- | -------------- | ---------------------------------------- | -------------------- |
@@ -54,7 +56,8 @@ a signed permutation named `Frame`.
 ### Heartbeat and prop payload
 
 - The payload of a prop holds only what changes each tick: `ang_vel` (3 × Int16 at byte 62, at 1024 codes per
-  radian per second) and `tick` (u64 at byte 68). On a STATE frame from the authority, `tick` is the island
+  radian per second) and `tick` (u64 at byte 68). A mesh and a scale don't change each tick, so they aren't in
+  the payload. On a STATE frame from the authority, `tick` is the island
   stamp. On a push from a client, it's the client's own tick: a client sends once a tick, 32 a second. The
   client of today counts 64 a second. A sender with no stamp writes 0,
   and the receiver orders its frames by arrival.
@@ -73,4 +76,7 @@ heartbeat, not with each datagram. See [Motion and actions](tick.md#motion-and-a
 
 `EntityPacket/Codec.lean` names each offset once. The file `packet_golden*.csv` holds 64 known packets, and the
 differentials in `VERIFY.md` keep the C codec, the Python codec, and the engine in agreement. The prediction
-kernel (`Predict.lean`, `PredictRot.lean`) dead-reckons in the decoder and doesn't change the wire.
+kernel dead-reckons in the decoder and doesn't change the wire: `Predict.lean` is a Makima interpolation over
+acknowledged snapshots of `vel`, and `PredictRot.lean` is a spherical Makima with CORDIC over `rot`. It lets
+the authority send fewer frames. The encoder, the decoder, and the emitters for C, Python, and JavaScript all
+read the one file of offsets.

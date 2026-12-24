@@ -14,7 +14,7 @@ are the number of bytes used. Anything larger goes to the chunk store, and the r
 - The island heartbeat is `command` type 1. The authority sends it to every session several times a second.
   Its run carries `zone` (u32), `owner` (u64, the node that holds the lease), `epoch` (u64, the fence token of
   the lease), `tick` (u64), and `durable_tick` (u64, the last committed tick). Its `class_owner` is
-  `0x80000000`, and its `sub_index` is `0x00240001`.
+  `0x80000000`, and its `sub_index` is `0x00240001`. Every other byte is zero.
 
 ## Commands to come
 

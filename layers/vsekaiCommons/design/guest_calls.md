@@ -25,14 +25,18 @@ operations.
 | Op   | Direction     | Name        | What it does                                                                  |
 | ---- | ------------- | ----------- | ----------------------------------------------------------------------------- |
 | `30` | Guest to host | `BYTE_SET`  | Stages tuple bytes at a key in the guest's working set.                       |
-| `32` | Guest to host | `COMMIT`    | Commits the staged bytes under the owner-key lease. A node without it can't.  |
-| `1`  | Guest to host | `REPORT`    | Reports a result to the host.                                                 |
+| `32` | Guest to host | `COMMIT`    | Commits the staged bytes under the owner-key lease. A node without it can't. This is how a build and a tick become durable. |
+| `1`  | Guest to host | `REPORT`    | Reports a result to the host. The migration test reports its count here.      |
 | `93` | Guest to host | `EXIT`      | Exits the guest.                                                              |
 | `31` | Host to guest | `BYTE_GET`  | Returns the tuple bytes at a key.                                             |
 | —    | Host to guest | range query | Returns a key-ordered range of tuple entries, which is the same on every node. |
 
 Keys are tuples, for example `("godot", "mainloop", <entity>, <field>)`. The `encodeTuple` function fixes the
 byte layout, so a fresh interpreter on another node decodes identical bytes.
+
+Behavior is the `logic` basis of the one factored primitive. Its keyframes carry a guest that this ABI runs. It
+isn't a type of content of its own: it rides the same primitive, the same commit (op 32), and the same content
+face as geometry. See [the geometric IR](geometric_ir.md).
 
 The host calls a `logic` guest each tick with the pair `[dt, t]`, where `t` is the time in seconds since the
 start and `dt` is one tick, 1/32. The physics guest isn't called this way: it's stepped twice a tick, at 1/64

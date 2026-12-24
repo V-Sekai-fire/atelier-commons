@@ -14,4 +14,8 @@ the fixed payload on top of it.
 - On the web, the wrapper uses WebTransport over HTTP/3 when `OS.has_feature("web")` is true. No client uses
   this path at this stage.
 - The certificate is pinned. The client fetches the hash of the server's certificate from `/cert-hash` and
-  pins it, rather than trusting a certificate authority chain.
+  pins it, rather than trusting a certificate authority chain. On the web path that's
+  `serverCertificateHashes`, and picoquic has its equivalent. So the front door needs no install, and the
+  authority is still authenticated.
+- The same QUIC runs underneath both paths, and the same packet stream runs above, so the wrapper branches only
+  on which backend opens the connection.

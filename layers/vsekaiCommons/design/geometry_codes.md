@@ -1,7 +1,7 @@
 # Geometry
 
 This page covers the codes of the geometric IR: the operations, the bases, and the loop. Read
-[verbs](verbs.md) first.
+[verbs](verbs.md) first. What the IR is, and why, is on [the geometric IR](geometric_ir.md).
 
 ## Geometry codes
 
