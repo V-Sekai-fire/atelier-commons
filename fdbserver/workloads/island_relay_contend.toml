@@ -1,0 +1,12 @@
+# island_relay_contend -- the holder of zone 0 cannot commit. It goes quiet before its lease can pass, an instance
+# that stood by takes the island, and the first holder's late commit is fenced. No tick is delivered by the first
+# holder after the second has the island.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayContend'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'contend'
+    zones = 2

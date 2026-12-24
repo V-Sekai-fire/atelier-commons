@@ -24,6 +24,7 @@
 
 #include "fdbclient/NativeAPI.h"
 #include "fdbserver/islandauthority/IslandAuthority.h"
+#include "fdbserver/islandauthority/island_interest.h"
 #include "fdbserver/islandauthority/island_machine.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/netphys/INetphysTxn.h"
@@ -31,6 +32,7 @@
 #include "fdbserver/netphys/NetphysFeed.h"
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/NetphysLease.h"
+#include "fdbserver/netphys/NetphysRoute.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/RelEngine.h"
 #include "fdbserver/spatial_fabric/state_machine.h"
@@ -47,6 +49,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -196,12 +199,22 @@ struct IslandShell {
 	AsyncTrigger feed_changed;
 	uint64_t heartbeat_sent_microseconds = 0;
 	Action last_tick; // the tick delivered before this one, for the planted stale delivery
+	std::map<uint64_t, std::vector<CubeSeen>> last_handed; // and what each session was handed in it
+	// What each session that was up was handed in the last tick: the cubes it keeps out to 52 m.
+	std::map<uint64_t, std::set<uint32_t>> seen_by_session;
 
 	// Last, so that the transactions in flight stop before what they post to is gone.
 	ActorCollection in_flight{ false };
 
 	Future<Void> perform(const Action& p_action, std::vector<Event>& r_next);
 };
+
+// Where this process's edge listens. The simulator marks an address public, and a participant that reads the
+// address from the directory gets it so.
+NetworkAddress edge_address() {
+	NetworkAddress local = g_network->getLocalAddress();
+	return NetworkAddress(local.ip, island_edge_port(local), true, false);
+}
 
 void bound_transaction(Transaction& r_transaction, int64_t p_milliseconds) {
 	r_transaction.setOption(FDBTransactionOptions::TIMEOUT, StringRef((const uint8_t*)&p_milliseconds, 8));
@@ -210,25 +223,43 @@ void bound_transaction(Transaction& r_transaction, int64_t p_milliseconds) {
 Future<Void> claim_island(IslandShell* p_shell) {
 	Transaction transaction(p_shell->database);
 	netphys::gate::FlowTxnAdapter adapter{ &transaction };
+	if (g_network->isSimulated()) {
+		// Where this instance's edge is, for the directory: written before it holds anything, so that every
+		// instance is listed, a standby too.
+		std::string endpoint = endpoint_value(edge_address());
+		co_await netphys::nodeEndpointPublish(adapter, p_shell->owner, netphys::ByteView(endpoint));
+	}
+	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
+	uint32_t first = (uint32_t)(p_shell->owner % ISLAND_ZONE_COUNT);
 	netphys::ClaimResult claim;
 	for (;;) {
-		try {
-			bound_transaction(transaction, RESTORE_TIMEOUT_MILLISECONDS);
-			claim = co_await netphys::leaseClaim(
-			    adapter, p_shell->zone, p_shell->owner, now_milliseconds(), LEASE_TERM_MILLISECONDS);
-			if (claim.claimed) {
+		for (uint32_t offset = 0; offset < ISLAND_ZONE_COUNT && !claim.claimed; offset++) {
+			if (planted_defects().standbys_wait) {
 				break;
 			}
-		} catch (Error& error) {
-			// A claim that ran out of time may have landed all the same. The next one takes the island again, at
-			// once or when that term has passed, under a new epoch.
-			if (error.code() != error_code_timed_out && error.code() != error_code_transaction_timed_out) {
-				throw;
+			uint32_t zone = (first + offset) % ISLAND_ZONE_COUNT;
+			try {
+				bound_transaction(transaction, RESTORE_TIMEOUT_MILLISECONDS);
+				claim = co_await netphys::leaseClaim(
+				    adapter, zone, p_shell->owner, now_milliseconds(), LEASE_TERM_MILLISECONDS);
+				if (claim.claimed) {
+					p_shell->zone = zone;
+				}
+			} catch (Error& error) {
+				// A claim that ran out of time may have landed all the same. A later one takes the island again,
+				// at once or when that term has passed, under a new epoch.
+				if (error.code() != error_code_timed_out && error.code() != error_code_transaction_timed_out) {
+					throw;
+				}
 			}
+			transaction.reset();
 		}
-		transaction.reset();
-		co_await delay(1.0);
+		if (claim.claimed) {
+			break;
+		}
+		co_await delay(0.5); // a standby: every zone has a holder whose lease has not passed
 	}
+	p_shell->lease_held->zone = p_shell->zone;
 	p_shell->lease_held->epoch = claim.epoch;
 	p_shell->lease_held->held = true;
 
@@ -284,6 +315,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	Event event;
 	event.kind = EventKind::claimed;
 	event.epoch = claim.epoch;
+	event.zone = p_shell->zone;
 	event.sequence = claim.tick;
 	event.committed_tick = span.last_tick;
 	event.restored = std::move(restored);
@@ -307,6 +339,7 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 	Event event;
 	event.kind = EventKind::applied;
 	event.session = p_action.session;
+	event.request = p_action.request;
 	event.gid = p_action.request.gid;
 	try {
 		event.outcome = co_await netphys::rebacApply(adapter,
@@ -445,7 +478,8 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	if (planted_defects().commit_delay_seconds > 0) {
 		co_await delay(planted_defects().commit_delay_seconds);
 	}
-	while (planted_defects().commits_stalled) {
+	while (planted_defects().commits_stalled &&
+	       (planted_defects().stalled_owner == 0 || planted_defects().stalled_owner == p_shell->owner)) {
 		co_await delay(0.05);
 	}
 	int outcome = co_await commit_span(p_shell, p_action);
@@ -472,32 +506,36 @@ CubeSeen seen_of(IslandMachine::CubeState const& p_cube) {
 	return seen;
 }
 
-// Hands one viewer the cubes of a tick it is to see: every cube somebody holds. Interest narrows this later.
+// Hands one viewer the cubes of a tick that it is to see, stamped with the tick and the last committed tick.
 void deliver_to(IslandShell* p_shell,
                 netphys::SpaceSession& r_session,
                 Action const& p_tick,
                 uint64_t p_stamp_tick,
-                bool p_unheld_too) {
+                std::vector<CubeSeen> const& p_handed) {
 	TickDelivery delivery;
+	delivery.zone = p_shell->zone;
+	delivery.owner = p_shell->owner;
 	delivery.epoch = p_tick.epoch;
 	delivery.tick = p_stamp_tick;
 	delivery.viewer = p_shell->edge->peer_names.address(r_session.ip, r_session.port).toString();
-	for (IslandMachine::CubeState const& cube : p_tick.cubes) {
-		if (cube.controller == 0 && !p_unheld_too) {
-			continue;
+	for (CubeSeen const& handed : p_handed) {
+		for (IslandMachine::CubeState const& cube : p_tick.cubes) {
+			if (cube.pose.gid != handed.gid) {
+				continue;
+			}
+			netphys::EntityPacket packet = cube.pose;
+			packet.hlc = stamp_of(p_stamp_tick, 0);
+			for (int index = 0; index < 8; index++) {
+				packet.payload[index] = (uint8_t)(p_tick.committed_tick >> (8 * index));
+			}
+			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+			netphys::encodeEntityPacket(packet, bytes);
+			r_session.outbox.putState(
+			    netphys::SessionOutbox::Entity{ packet.classOwner >> 24, packet.subIndex, packet.gid },
+			    bytes,
+			    sizeof bytes);
 		}
-		netphys::EntityPacket packet = cube.pose;
-		packet.hlc = stamp_of(p_stamp_tick, 0);
-		for (int index = 0; index < 8; index++) {
-			packet.payload[index] = (uint8_t)(p_tick.committed_tick >> (8 * index));
-		}
-		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
-		netphys::encodeEntityPacket(packet, bytes);
-		r_session.outbox.putState(
-		    netphys::SessionOutbox::Entity{ packet.classOwner >> 24, packet.subIndex, packet.gid },
-		    bytes,
-		    sizeof bytes);
-		delivery.cubes.push_back(seen_of(cube));
+		delivery.cubes.push_back(handed);
 	}
 	if (!delivery.cubes.empty()) {
 		fz_quic_datagram_ready(r_session.quic);
@@ -515,11 +553,18 @@ void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
 	// A planted miss shows in four ticks of every 32.
 	bool planted_now = p_tick.tick % 32 < 4;
 	TickPositions positions;
+	positions.at = now();
+	positions.zone = p_shell->zone;
+	positions.owner = p_shell->owner;
 	positions.epoch = p_tick.epoch;
 	positions.tick = p_tick.tick;
+	std::vector<CubeSeen> cubes;
 	for (IslandMachine::CubeState const& cube : p_tick.cubes) {
-		positions.cubes.push_back(seen_of(cube));
+		cubes.push_back(seen_of(cube));
 	}
+	positions.cubes = cubes;
+	std::map<uint64_t, uint32_t> players(p_tick.players.begin(), p_tick.players.end());
+	std::map<uint64_t, std::set<uint32_t>> seen_now;
 	int viewer = 0;
 	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
 	     entry != p_shell->feed->end();
@@ -527,23 +572,45 @@ void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
 		if (fz_quic_session(entry->second.quic) != FZ_WT_UP) {
 			continue;
 		}
+		uint64_t session = ((uint64_t)entry->second.ip << 16) | entry->second.port;
+		std::map<uint64_t, uint32_t>::iterator acts_for = players.find(session);
+		uint32_t player = acts_for == players.end() ? 0 : acts_for->second;
 		positions.viewers.push_back(p_shell->edge->peer_names.address(entry->second.ip, entry->second.port).toString());
+		positions.viewer_players.push_back(player);
+		// What the viewer was handed last tick decides what it keeps past 50 m. A session that was not up last
+		// tick was handed nothing.
+		std::set<uint32_t> seen = p_shell->seen_by_session[session];
+		std::vector<CubeSeen> handed;
+		if (defects.miss_beyond_kept && planted_now) {
+			std::set<uint32_t> everything;
+			handed = island_sees(std::nullopt, cubes, everything); // planted: distance is not asked
+			island_sees(viewer_stands(player, cubes), cubes, seen);
+		} else {
+			handed = island_sees(viewer_stands(player, cubes), cubes, seen);
+		}
+		seen_now[session] = seen;
 		viewer++;
 		if (defects.relay_off || (defects.miss_viewer_left_out && planted_now && viewer == 1)) {
 			continue;
 		}
-		deliver_to(p_shell,
-		           entry->second,
-		           p_tick,
-		           defects.miss_tick_zero && planted_now ? 0 : p_tick.tick,
-		           defects.miss_unheld_cube && planted_now);
+		if (defects.miss_unheld_cube && planted_now) {
+			for (CubeSeen const& cube : cubes) {
+				if (cube.controller == 0) {
+					handed.push_back(cube);
+				}
+			}
+		}
+		deliver_to(p_shell, entry->second, p_tick, defects.miss_tick_zero && planted_now ? 0 : p_tick.tick, handed);
 		if (defects.miss_tick_twice && planted_now) {
-			deliver_to(p_shell, entry->second, p_tick, p_tick.tick, false);
+			deliver_to(p_shell, entry->second, p_tick, p_tick.tick, handed);
 		}
 		if (defects.miss_stale_after_newer && planted_now && p_shell->last_tick.tick != 0) {
-			deliver_to(p_shell, entry->second, p_shell->last_tick, p_shell->last_tick.tick, false);
+			deliver_to(
+			    p_shell, entry->second, p_shell->last_tick, p_shell->last_tick.tick, p_shell->last_handed[session]);
 		}
+		p_shell->last_handed[session] = handed;
 	}
+	p_shell->seen_by_session = seen_now;
 	if (observations().recording) {
 		observations().positions.push_back(std::move(positions));
 	}
@@ -707,7 +774,7 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 	};
 
 	NetworkAddress local = g_network->getLocalAddress();
-	NetworkAddress address(local.ip, island_edge_port(local));
+	NetworkAddress address = edge_address();
 	EdgeCloser closer(p_shell);
 	p_shell->edge = makeReference<netphys_flow::UdpEdge>();
 	Reference<IUDPSocket> socket = co_await INetworkConnections::net()->createUDPSocket(local.isV6());

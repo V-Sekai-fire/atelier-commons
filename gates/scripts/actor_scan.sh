@@ -119,6 +119,7 @@ done < <(files)
 
 # A listed file that is gone, or is no longer scanned, is a line the list should lose.
 while IFS=$'\t' read -r allowed path; do
+	path="${path%$'\r'}"
 	case "$allowed" in '' | '#'*) continue ;; esac
 	if ! grep -qxF "$path" "$seen"; then
 		echo "gone: $path is on the list and was not scanned (take it off the list)"
