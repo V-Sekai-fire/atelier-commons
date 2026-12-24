@@ -1,0 +1,18 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 11: from a kilometre apart, in the third ring, both jump at one moment to places 40 m apart. Each is handed
+# to the other at once, and not at the ring's next reading.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryJump'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'
+    wants_across = 'sees'
+    zone_apart_metres = 1000.0
+    jump_viewer_to_metres = 2000.0
+    jump_peer_to_metres = 2040.0
+    linger_seconds = 10.0
+    seen_within_ticks = 3

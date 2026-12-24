@@ -1,0 +1,18 @@
+# island_relay_kill_each with the simulator's own kills.
+# The simulator's own kills are on in this run: machines are rebooted at moments the run does not choose.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayKillEachKills'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'kill_each'
+    attrition = true
+
+    [[test.workload]]
+    testName = 'Attrition'
+    machinesToKill = 3
+    machinesToLeave = 3
+    reboot = true
+    testDuration = 30.0

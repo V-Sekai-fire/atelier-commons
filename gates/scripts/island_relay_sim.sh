@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# island_relay_sim.sh [pass] [controls] [misses] -- the island authority's relay under the simulator, fault injection on.
+# island_relay_sim.sh [pass] [roles] [game] [boundary] [kills] [controls] [misses] [across] -- the island authority's relay under the simulator, fault injection on.
 #
-# pass      Thirteen situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
+# pass      Sixteen situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
 #           the workload's PASS line and no Severity 40 event; a situation passes when both runs pass and end
 #           on one Unseed. The first eight are the level "a viewer is handed what the oracle says it sees".
 # roles     Several instances of the role at once: two zones each with its own holder, a holder that cannot commit
@@ -10,22 +10,43 @@
 # game      The build: committed under its circle's owner, seen from a tick after its commit, kept by the next holder.
 # controls  Each planted control file runs once and must end in the workload's own FAIL line, with its reason.
 # misses    Each planted miss of the visibility check runs in each of the eight situations and must be found there.
+# boundary  Two islands whose participants stand near each other: twelve situations, each on a seed of its own, each run
+#           twice to one Unseed. What a viewer is handed of the other island equals the oracle's answer at the tick
+#           that state is of, and the state is no older than it may be.
+# across    Each planted miss across islands runs in each situation where it can show, and must be found there.
+# kills     The simulator's own kills are let in: the same-role scenarios and four boundary situations.
 #
 # $ROOT and $WORK are the gate's. $FDBSERVER names another server binary, for a run outside the gates, and $JOBS
 # how many simulations run at once (2).
 set -euo pipefail
-parts="${*:-pass roles game controls misses}"
+parts="${*:-pass roles game boundary kills controls misses across}"
 server="${FDBSERVER:-$ROOT/result-fdbserver/bin/fdbserver}"
 tests="$ROOT/fdbserver/workloads"
 runs="$WORK/island_relay"
 mkdir -p "$runs"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
-more="island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19"
+more="island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19 island_relay_boundary_contend_slow_database:36"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24 island_relay_overlay:25 island_relay_overlay:26"
 misses="viewer_left_out tick_twice stale_after_newer unheld_cube tick_zero"
+b=island_relay_boundary
+boundary="${b}_inside:31 ${b}_near:32 ${b}_peer_approaches:33 ${b}_peer_leaves:34 ${b}_viewer_crosses:35 ${b}_contend:40 ${b}_peer_killed:37 ${b}_viewer_killed:38 ${b}_feed_lost:39 ${b}_ring_two:47 ${b}_jump:48 ${b}_jump_lost:49"
+kills="island_relay_two_zones_kills:41 island_relay_contend_kills:42 island_relay_kill_each_kills:43 ${b}_near_kills:44 ${b}_peer_approaches_kills:45 ${b}_peer_killed_kills:46"
+# Each miss, and the situations where it can show: a peer that is never near can't be left out, one that is always
+# near can't be kept too long, and only one that goes out is ever in the band between 50 m and 52 m.
+near="near peer_approaches peer_leaves viewer_crosses contend peer_killed viewer_killed feed_lost"
+across_misses() {
+	case "$1" in
+	across_left_out | across_twice | across_two_ticks_late | across_own_tick | across_from_rows) echo "$near" ;;
+	across_beyond_kept) echo "peer_approaches peer_leaves viewer_crosses feed_lost" ;;
+	across_band_dropped) echo "peer_leaves" ;;
+	across_feed_late) echo "peer_approaches peer_leaves viewer_crosses feed_lost" ;;
+	across_arrival_order | across_held_on) echo "feed_lost" ;;
+	esac
+}
+every_across_miss="across_left_out across_beyond_kept across_band_dropped across_twice across_two_ticks_late across_own_tick across_from_rows across_feed_late across_arrival_order across_held_on"
 fail=0
 
 # One simulation in a directory of its own: <name> <test file> <seed>. Its exit status is kept in the directory.
@@ -45,27 +66,56 @@ list="$runs/list"
 case " $parts " in *" pass "*)
 	for entry in $situations $more; do
 		for run in a b; do
-			echo "${entry%%:*}-$run $tests/${entry%%:*}.toml ${entry##*:}" >> "$list"
+			echo "${entry%%:*}-$run '$tests/${entry%%:*}.toml' ${entry##*:}" >> "$list"
 		done
 	done ;;
 esac
 case " $parts " in *" game "*)
 	for entry in $game; do
 		for run in a b; do
-			echo "${entry%%:*}-${entry##*:}-$run $tests/${entry%%:*}.toml ${entry##*:}" >> "$list"
+			echo "${entry%%:*}-${entry##*:}-$run '$tests/${entry%%:*}.toml' ${entry##*:}" >> "$list"
 		done
 	done ;;
 esac
 case " $parts " in *" roles "*)
 	for entry in $same_role; do
 		for run in a b; do
-			echo "${entry%%:*}-${entry##*:}-$run $tests/${entry%%:*}.toml ${entry##*:}" >> "$list"
+			echo "${entry%%:*}-${entry##*:}-$run '$tests/${entry%%:*}.toml' ${entry##*:}" >> "$list"
+		done
+	done ;;
+esac
+case " $parts " in *" boundary "*)
+	for entry in $boundary; do
+		for run in a b; do
+			echo "${entry%%:*}-${entry##*:}-$run '$tests/${entry%%:*}.toml' ${entry##*:}" >> "$list"
+		done
+	done ;;
+esac
+case " $parts " in *" boundary "*)
+	echo "arrival_order-39 '$tests/${b}_feed_lost_control_arrival_order.toml' 39" >> "$list" ;;
+esac
+case " $parts " in *" kills "*)
+	for entry in $kills; do
+		for run in a b; do
+			echo "${entry%%:*}-${entry##*:}-$run '$tests/${entry%%:*}.toml' ${entry##*:}" >> "$list"
+		done
+	done ;;
+esac
+case " $parts " in *" across "*)
+	for miss in $every_across_miss; do
+		for situation in $(across_misses "$miss"); do
+			for entry in $boundary; do
+				[ "${entry%%:*}" = "${b}_$situation" ] || continue
+				planted="$runs/${entry%%:*}_miss_$miss.toml"
+				{ cat "$tests/${entry%%:*}.toml"; echo "    plant_miss = '$miss'"; } > "$planted"
+				echo "${entry%%:*}_miss_$miss '$planted' ${entry##*:}" >> "$list"
+			done
 		done
 	done ;;
 esac
 case " $parts " in *" controls "*)
 	for control in "$tests"/island_relay*_control_*.toml; do
-		echo "$(basename "$control" .toml) $control 1" >> "$list"
+		echo "$(basename "$control" .toml) '$control' 1" >> "$list"
 	done ;;
 esac
 case " $parts " in *" misses "*)
@@ -73,7 +123,7 @@ case " $parts " in *" misses "*)
 		for miss in $misses; do
 			planted="$runs/${entry%%:*}_miss_$miss.toml"
 			{ cat "$tests/${entry%%:*}.toml"; echo "    plant_miss = '$miss'"; } > "$planted"
-			echo "${entry%%:*}_miss_$miss $planted ${entry##*:}" >> "$list"
+			echo "${entry%%:*}_miss_$miss '$planted' ${entry##*:}" >> "$list"
 		done
 	done ;;
 esac
@@ -144,7 +194,7 @@ judge_level() {
 			echo "FAIL: ${entry%%:*} seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party|measure|lane|bound|likes|overlay|sessions)' "$runs/$name-a/out.log" | cut -c1-260 || true
+		grep -E '^island_relay [a-z_]+: (vis|across|feed|behind|ring|jump|waits|PASS|kill_each|party|measure|lane|bound|likes|overlay|sessions)' "$runs/$name-a/out.log" | cut -c1-330 || true
 		level=$((level + good))
 		[ "$good" = 1 ] || fail=1
 	done
@@ -152,6 +202,20 @@ judge_level() {
 }
 case " $parts " in *" roles "*)
 	judge_level "several instances of the role, each island judged by its own oracle" "$same_role" ;;
+esac
+case " $parts " in *" boundary "*)
+	judge_level "a viewer is handed what the world's oracle says it sees, across islands" "$boundary"
+	# The run's Unseed has what was delivered in it: messages applied in the order they arrive end it on another.
+	if ! failed_by arrival_order-39 "is not what the oracle says it sees" ||
+		cmp -s "$runs/arrival_order-39/unseed" "$runs/${b}_feed_lost-39-a/unseed"; then
+		echo "FAIL: messages applied in arrival order did not change what was delivered"
+		fail=1
+	else
+		echo "in arrival order: $(cat "$runs/arrival_order-39/unseed"), and in the fixed order $(cat "$runs/${b}_feed_lost-39-a/unseed")"
+	fi ;;
+esac
+case " $parts " in *" kills "*)
+	judge_level "the same with the simulator's own kills" "$kills" ;;
 esac
 case " $parts " in *" game "*)
 	judge_level "the game loop's authority half" "$game" ;;
@@ -172,6 +236,11 @@ reason_of() {
 	*release_without_pose) echo "no committed pose where it was shown" ;;
 	*replies_unidentified) echo "acknowledged before it was committed" ;;
 	*free_release_refused) echo "nobody holds was refused" ;;
+	*arrival_order) echo "what a viewer was handed of another island is not what the oracle says it sees" ;;
+	*jump_control_untold) echo "jumped near a viewer was not handed to it in time" ;;
+	*ring_two_control_*) echo "were not read at the pace of the ring it stands in" ;;
+	*deposed_accepted) echo "of an instance that had lost its island" ;;
+	*deposed_sends) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
 	*holder_unchecked) echo "the visibility check|was relayed|does not own" ;;
 	*grant_check_skipped) echo "granted nothing|has a holder" ;;
 	*lease_read_removed) echo "late commit changed rows|after another had taken its island" ;;
@@ -218,6 +287,25 @@ case " $parts " in *" misses "*)
 			fi
 		done
 		echo "MISS $miss: found in $caught of 8 situations"
+	done ;;
+esac
+case " $parts " in *" across "*)
+	for miss in $every_across_miss; do
+		caught=0
+		count=0
+		for situation in $(across_misses "$miss"); do
+			name="${b}_${situation}_miss_$miss"
+			count=$((count + 1))
+			if failed_by "$name" "the visibility check found the planted miss"; then
+				caught=$((caught + 1))
+			else
+				echo "FAIL: the planted miss $miss was not found in $situation (exit $(cat "$runs/$name/status"))"
+				grep -E '^island_relay ' "$runs/$name/out.log" | cut -c1-240 || true
+				tail -2 "$runs/$name/out.log" | cut -c1-240
+				fail=1
+			fi
+		done
+		echo "MISS $miss: found in $caught of the $count situations where it can show"
 	done ;;
 esac
 exit "$fail"

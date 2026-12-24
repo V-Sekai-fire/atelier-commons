@@ -1,0 +1,15 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 8: the viewer's island loses its holder while the peer stands 10 m away.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryViewerKilled'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'kill_one'
+    wants_across = 'sees'
+    zone_apart_metres = 10.0
+    kill_zone = 0
+    linger_seconds = 10.0

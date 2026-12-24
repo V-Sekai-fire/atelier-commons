@@ -35,6 +35,19 @@
 // only the same bytes sent again can be recognised as already landed. A commit that ran out of time, or whose
 // result is unknown, may still land: it is never taken as failed.
 //
+// A neighbouring island is known in two ways (presence.md, the concentric halos). Halo 1 is read from the rows it
+// commits, and only says who is near and whose the lease is. How often is the period of the ring its nearest cube
+// stands in, worked out at each tick from where this island's cubes are now. Halo 0 is live: a holder sends
+// what it shows for its tick t, when t is stepped, to the holder of every island that has a cube within halo 1 of one
+// of its own, one way and never again. What has come is applied when this island's timer next fires, in the order of
+// zone, epoch and tick and never of arrival, and is delivered then: that is the t+1 of the schedule. Nothing waits for
+// a message. The newest state is held when the next one is late, for NEIGHBOUR_HELD_TICKS, and is then dropped. A
+// state from an older lease than the rows name is not taken. A cube that jumps, or is newly shown, or whose island has
+// a new holder, is told to every neighbour at once, however far it is by the last reading: nothing that a speed does
+// not bound waits for a ring. The two islands' ticks are never compared: a state keeps the tick of the island it is of,
+// and a slow neighbour's cubes move at its pace. A holder whose tick waits sends the state it has again, so slow is
+// told from silent.
+//
 // The tick never passes the last committed tick by more than DURABILITY_WINDOW_TICKS. What the machine holds of
 // a cube is what its own transactions reported, and it is only read while the island is held: a fenced machine
 // stops, and its memory goes with it.
@@ -45,12 +58,16 @@
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/islandauthority/party_schedule.h"
 #include "fdbserver/netphys/NetphysLease.h"
+#include "fdbserver/netphys/NetphysVisCheck.h"
 #include "fdbserver/netphys/NetphysWire.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <optional>
+#include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -65,6 +82,34 @@ constexpr int ANSWER_UNKNOWN = 4;
 
 struct IslandMachine {
 	enum class State { claiming, held, stopped };
+
+	struct CubeState {
+		uint32_t controller = 0;
+		netphys::EntityPacket pose;
+		bool built = false;
+	};
+
+	// A neighbouring island as its committed rows have it: the cubes that are held or built, by gid, as they were
+	// delivered at `tick` under `epoch`. Tick 0 is an island that has committed none.
+	struct NeighbourReading {
+		uint32_t zone = 0;
+		uint64_t epoch = 0;
+		uint64_t tick = 0;
+		double started = 0; // when the reading began, for a check
+		uint64_t lease_owner = 0; // 0: nobody holds it, or the holder's feed is not known
+		uint64_t lease_epoch = 0;
+		std::vector<CubeState> cubes;
+	};
+	// A neighbouring island as its holder sent it: its cubes that are within halo 1 of this island's, by gid.
+	struct NeighbourLive {
+		uint32_t zone = 0;
+		uint64_t owner = 0;
+		uint64_t epoch = 0;
+		uint64_t tick = 0;
+		uint64_t committed_tick = 0;
+		uint64_t arrived_at = 0; // the count of timer ticks when it came
+		std::vector<CubeState> cubes;
+	};
 
 	enum class EventKind {
 		start,
@@ -87,6 +132,8 @@ struct IslandMachine {
 		swept,
 		loaded,
 		committed,
+		neighbours_read,
+		neighbour_shown,
 		halt
 	};
 	struct Event {
@@ -105,6 +152,11 @@ struct IslandMachine {
 		// claimed: the cubes the rows have a pose for, each with who controls it.
 		std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 		std::vector<uint32_t> restored_built; // claimed: which of them are builds
+		// claimed: the cubes the rows show, and the epoch they were shown under
+		std::vector<CubeState> restored_shown;
+		uint64_t shown_epoch = 0;
+		std::vector<NeighbourReading> neighbours; // neighbours_read, when its outcome is ANSWER_COMMITTED
+		NeighbourLive live; // neighbour_shown
 		// claimed: the party as the rows have it, and the seed of its schedule
 		uint64_t party_seed = 0;
 		uint64_t party_period = 0;
@@ -120,10 +172,11 @@ struct IslandMachine {
 		bool repeated = false; // applied: the request had committed before, and nothing was applied
 	};
 
-	struct CubeState {
-		uint32_t controller = 0;
-		netphys::EntityPacket pose;
-		bool built = false;
+	// A cube whose shown row changes with a span: what it is shown as, or that it is shown no longer.
+	struct ShownChange {
+		uint32_t gid = 0;
+		bool shown = false;
+		CubeState cube;
 	};
 
 	enum class ActionKind {
@@ -139,6 +192,8 @@ struct IslandMachine {
 		welcome,
 		redirect,
 		load,
+		read_neighbours,
+		send_shown,
 		commit,
 		reply,
 		deliver,
@@ -158,6 +213,14 @@ struct IslandMachine {
 		bool resend = false; // commit: these same rows were sent before and may have landed
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses; // commit: the newest pose of each cube that changed
+		std::vector<ShownChange> shown_changes; // commit
+		// deliver: each neighbour's newest reading, and its live state when there is one, by zone
+		std::vector<NeighbourReading> neighbours;
+		std::vector<NeighbourLive> live;
+		std::vector<std::pair<uint32_t, uint32_t>> rings; // read_neighbours: each zone to read, and its ring
+		// send_shown: whom to, the reading by which its cubes are near, and the state to send
+		NeighbourReading to;
+		NeighbourLive state;
 		// commit, when the party moved in the span: its period and point, to be written with the span. announce:
 		// the party now, and the tick of its next move.
 		bool party_moved = false;
@@ -210,6 +273,7 @@ struct IslandMachine {
 	struct Attempt {
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses;
+		std::vector<ShownChange> shown_changes;
 		bool sent = false;
 		bool party_moved = false;
 		uint64_t party_period = 0;
@@ -243,6 +307,19 @@ struct IslandMachine {
 	uint64_t spans_waited = 0;
 	uint64_t idle_at_bound = 0; // tick periods at the bound with nothing in the lane
 	std::map<uint32_t, Cube> cubes;
+	// The held cubes and builds as the last tick delivered them, and those that have changed since the last span was
+	// made. A span writes these and not the cubes as they are when it is made: a push that comes after a tick is
+	// the next tick's.
+	std::map<uint32_t, CubeState> shown;
+	std::set<uint32_t> shown_changed;
+	uint64_t shown_epoch = 0; // the epoch of the holder that delivered the tick `shown` is of
+	std::vector<NeighbourReading> neighbours;
+	bool reading_neighbours = false;
+	std::map<uint32_t, uint64_t> read_asked_at; // by zone: the count of timer ticks when it was last asked for
+	std::map<uint32_t, uint64_t> jumped_at; // by gid: the tick a shown cube jumped, or was first shown, at
+	std::vector<NeighbourLive> arrived; // since the timer last fired
+	std::map<uint32_t, NeighbourLive> live; // by zone
+	std::map<uint32_t, std::pair<uint64_t, uint64_t>> live_newest; // epoch and tick of the newest ever taken
 	std::deque<PendingAction> pending_actions;
 	std::deque<uint32_t> pending_loads;
 	// Cubes whose action ended unknown. The action's transaction read the lease, which every commit of a span
@@ -343,6 +420,15 @@ struct IslandMachine {
 			for (uint32_t gid : p_event.restored_built) {
 				cubes[gid].built = true;
 			}
+			shown.clear();
+			for (CubeState const& cube : p_event.restored_shown) {
+				shown[cube.pose.gid] = cube;
+			}
+			shown_changed.clear();
+			shown_epoch = p_event.shown_epoch;
+			arrived.clear();
+			jumped_at.clear();
+			read_neighbours(actions);
 			actions.push_back(plain(ActionKind::set_tick_timer));
 			party_seed = p_event.party_seed;
 			party_period = p_event.party_period;
@@ -367,16 +453,20 @@ struct IslandMachine {
 			ticks_since_commit_started++;
 			ticks_since_sweep++;
 			actions.push_back(plain(ActionKind::set_tick_timer));
+			take_arrived();
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
 			if (!at_bound() && !quiet()) {
 				tick++;
 				move_party();
+				show();
 				actions.push_back(deliver());
 			}
 			if (!quiet()) {
 				actions.push_back(beat());
 				actions.push_back(announce());
 			}
+			send_shown(actions);
+			read_neighbours(actions);
 			if (waits_for_bound()) {
 				span_waited_ticks++;
 			}
@@ -573,6 +663,26 @@ struct IslandMachine {
 				attempt->sent = true;
 			}
 			break;
+		case EventKind::neighbours_read:
+			reading_neighbours = false;
+			if (p_event.outcome == ANSWER_COMMITTED) {
+				for (NeighbourReading const& read : p_event.neighbours) {
+					std::vector<NeighbourReading>::iterator known =
+					    std::find_if(neighbours.begin(), neighbours.end(), [&read](NeighbourReading const& p_known) {
+						    return p_known.zone >= read.zone;
+					    });
+					if (known != neighbours.end() && known->zone == read.zone) {
+						*known = read;
+					} else {
+						neighbours.insert(known, read);
+					}
+				}
+			}
+			break;
+		case EventKind::neighbour_shown:
+			arrived.push_back(p_event.live);
+			arrived.back().arrived_at = timer_ticks;
+			break;
 		case EventKind::halt:
 			state = State::stopped;
 			break;
@@ -611,6 +721,185 @@ private:
 		if (!p_event.identified || (defects != nullptr && defects->conflict_unsettled)) {
 			r_actions.push_back(answer(p_event, ANSWER_CONFLICT));
 		}
+	}
+	// Every cube known of a neighbour: as its rows had it at the last reading, and as its holder last sent it.
+	std::vector<CubeState> known_of(NeighbourReading const& p_reading) const {
+		std::vector<CubeState> known = p_reading.cubes;
+		std::map<uint32_t, NeighbourLive>::const_iterator sent = live.find(p_reading.zone);
+		if (sent != live.end()) {
+			known.insert(known.end(), sent->second.cubes.begin(), sent->second.cubes.end());
+		}
+		return known;
+	}
+	uint32_t ring_of_neighbour(NeighbourReading const& p_reading) const {
+		uint32_t ring = RING_MOST;
+		for (CubeState const& theirs : known_of(p_reading)) {
+			for (std::pair<const uint32_t, CubeState> const& ours : shown) {
+				ring = std::min(ring, ring_of(micrometres_between(ours.second.pose.posUm, theirs.pose.posUm)));
+			}
+		}
+		return ring;
+	}
+	// Asks for the rows of each neighbour whose ring's period has passed, that was never read, or that has sent a
+	// state under a newer lease than its rows were read with.
+	void read_neighbours(std::vector<Action>& r_actions) {
+		if (reading_neighbours) {
+			return;
+		}
+		Action action = plain(ActionKind::read_neighbours);
+		for (uint32_t neighbour = 0; neighbour < ISLAND_ZONE_COUNT; neighbour++) {
+			if (neighbour == zone) {
+				continue;
+			}
+			uint32_t ring = 1;
+			bool due = true;
+			for (NeighbourReading const& reading : neighbours) {
+				if (reading.zone == neighbour) {
+					ring = defects != nullptr && defects->read_as_ring != 0 ? defects->read_as_ring
+					                                                        : ring_of_neighbour(reading);
+					std::map<uint32_t, NeighbourLive>::const_iterator sent = live.find(neighbour);
+					due = timer_ticks >= read_asked_at[neighbour] + ring_every_ticks(ring) ||
+					      (sent != live.end() && sent->second.epoch > reading.lease_epoch);
+				}
+			}
+			if (due) {
+				read_asked_at[neighbour] = timer_ticks;
+				action.rings.push_back({ neighbour, ring });
+			}
+		}
+		if (!action.rings.empty()) {
+			reading_neighbours = true;
+			r_actions.push_back(std::move(action));
+		}
+	}
+	bool deposed(NeighbourLive const& p_state) const {
+		for (NeighbourReading const& reading : neighbours) {
+			if (reading.zone == p_state.zone && p_state.epoch < reading.lease_epoch) {
+				return defects == nullptr || !defects->deposed_accepted;
+			}
+		}
+		return false;
+	}
+	// What came of the neighbours since the timer last fired, by zone, epoch and tick; then what has been silent for
+	// too long, or has lost its lease, goes.
+	void take_arrived() {
+		bool in_order = defects == nullptr || !defects->miss_across_arrival_order;
+		if (in_order) {
+			std::stable_sort(
+			    arrived.begin(), arrived.end(), [](NeighbourLive const& p_one, NeighbourLive const& p_other) {
+				    return std::tie(p_one.zone, p_one.epoch, p_one.tick) <
+				           std::tie(p_other.zone, p_other.epoch, p_other.tick);
+			    });
+		}
+		bool any_lease = defects != nullptr && defects->deposed_accepted;
+		for (NeighbourLive& state : arrived) {
+			std::pair<uint64_t, uint64_t>& newest = live_newest[state.zone];
+			std::pair<uint64_t, uint64_t> of_state{ state.epoch, state.tick };
+			if (deposed(state) || (in_order && !any_lease && of_state < newest)) {
+				continue;
+			}
+			std::map<uint32_t, NeighbourLive>::const_iterator known = live.find(state.zone);
+			if (any_lease && known != live.end() && known->second.epoch < state.epoch) {
+				continue; // planted: it stays with the holder it knows
+			}
+			newest = of_state;
+			live[state.zone] = std::move(state);
+		}
+		arrived.clear();
+		for (std::map<uint32_t, NeighbourLive>::iterator entry = live.begin(); entry != live.end();) {
+			bool silent = timer_ticks > entry->second.arrived_at + NEIGHBOUR_HELD_TICKS &&
+			              (defects == nullptr || !defects->miss_across_held_on);
+			entry = silent || deposed(entry->second) ? live.erase(entry) : std::next(entry);
+		}
+	}
+	// The state of the last tick, to the holder of each neighbouring island: the cubes within halo 1 of one of that
+	// island's, and those that jumped lately.
+	void send_shown(std::vector<Action>& r_actions) const {
+		if (quiet() || shown_epoch != epoch) {
+			return;
+		}
+		int64_t radius = defects != nullptr && defects->miss_across_feed_late ? netphys::vischeck::HALO0_ENTER_UM
+		                                                                      : HALO1_MICROMETRES;
+		for (NeighbourReading const& reading : neighbours) {
+			if (reading.lease_owner == 0 || reading.lease_owner == owner) {
+				continue;
+			}
+			NeighbourLive state;
+			std::vector<CubeState> known = known_of(reading);
+			for (std::pair<const uint32_t, CubeState> const& entry : shown) {
+				std::map<uint32_t, uint64_t>::const_iterator jumped = jumped_at.find(entry.first);
+				bool near = jumped != jumped_at.end() && tick < jumped->second + JUMP_TOLD_TICKS &&
+				            (defects == nullptr || !defects->jump_untold);
+				for (CubeState const& theirs : known) {
+					near = near || netphys::vischeck::withinUm(place_of(entry.second), place_of(theirs), radius);
+				}
+				if (near) {
+					state.cubes.push_back(entry.second);
+				}
+			}
+			if (state.cubes.empty()) {
+				continue;
+			}
+			state.zone = zone;
+			state.owner = owner;
+			state.epoch = epoch;
+			state.tick = tick;
+			state.committed_tick = committed_tick;
+			Action action = plain(ActionKind::send_shown);
+			action.to = reading;
+			std::map<uint32_t, NeighbourLive>::const_iterator sent = live.find(reading.zone);
+			if (sent != live.end()) {
+				action.live.push_back(sent->second);
+			}
+			action.state = std::move(state);
+			r_actions.push_back(std::move(action));
+		}
+	}
+	static netphys::vischeck::Point place_of(CubeState const& p_cube) {
+		return netphys::vischeck::Point{ p_cube.pose.posUm[0], p_cube.pose.posUm[1], p_cube.pose.posUm[2] };
+	}
+	CubeState state_of(Cube const& p_cube) const {
+		return CubeState{ p_cube.known ? p_cube.controller : 0, p_cube.pose, p_cube.built };
+	}
+	// By what a shown row holds.
+	static bool shown_alike(CubeState const& p_one, CubeState const& p_other) {
+		if (p_one.controller != p_other.controller || p_one.built != p_other.built) {
+			return false;
+		}
+		for (int axis = 0; axis < 3; axis++) {
+			if (p_one.pose.posUm[axis] != p_other.pose.posUm[axis] || p_one.pose.vel[axis] != p_other.pose.vel[axis] ||
+			    p_one.pose.rot[axis] != p_other.pose.rot[axis]) {
+				return false;
+			}
+		}
+		return true;
+	}
+	// What the tick that is about to be delivered shows, held against what the tick before showed.
+	void show() {
+		bool new_holder = shown_epoch != epoch;
+		shown_epoch = epoch;
+		std::map<uint32_t, CubeState> now_shown;
+		for (std::pair<const uint32_t, Cube> const& entry : cubes) {
+			CubeState cube = state_of(entry.second);
+			if (entry.second.posed && (cube.controller != 0 || cube.built)) {
+				std::map<uint32_t, CubeState>::const_iterator before = shown.find(entry.first);
+				if (before == shown.end() || !shown_alike(before->second, cube)) {
+					shown_changed.insert(entry.first);
+				}
+				if (new_holder || before == shown.end() ||
+				    micrometres_between(before->second.pose.posUm, cube.pose.posUm) >
+				        (double)WALKED_MOST_MICROMETRES_A_TICK) {
+					jumped_at[entry.first] = tick;
+				}
+				now_shown[entry.first] = cube;
+			}
+		}
+		for (std::pair<const uint32_t, CubeState> const& entry : shown) {
+			if (!now_shown.contains(entry.first)) {
+				shown_changed.insert(entry.first);
+			}
+		}
+		shown = std::move(now_shown);
 	}
 	// The party's point for the period the tick is in, by each jump it has not made yet.
 	void move_party() {
@@ -662,10 +951,12 @@ private:
 		}
 		for (std::pair<const uint32_t, Cube> const& entry : cubes) {
 			if (entry.second.posed) {
-				CubeState state{ entry.second.known ? entry.second.controller : 0, entry.second.pose };
-				state.built = entry.second.built;
-				action.cubes.push_back(state);
+				action.cubes.push_back(state_of(entry.second));
 			}
+		}
+		action.neighbours = neighbours;
+		for (std::pair<const uint32_t, NeighbourLive> const& entry : live) {
+			action.live.push_back(entry.second);
 		}
 		return action;
 	}
@@ -928,6 +1219,13 @@ private:
 				made.span.sequence = sequence + 1;
 				made.span.first_tick = committed_tick < tick ? committed_tick + 1 : tick;
 				made.span.last_tick = tick;
+				made.span.shown_epoch = shown_epoch;
+				for (uint32_t gid : shown_changed) {
+					std::map<uint32_t, CubeState>::const_iterator cube = shown.find(gid);
+					made.shown_changes.push_back(cube == shown.end() ? ShownChange{ gid, false, CubeState{} }
+					                                                 : ShownChange{ gid, true, cube->second });
+				}
+				shown_changed.clear();
 				for (std::pair<const uint32_t, Cube>& entry : cubes) {
 					if (entry.second.dirty) {
 						entry.second.dirty = false;
@@ -943,6 +1241,7 @@ private:
 			action.resend = attempt->sent;
 			action.span = attempt->span;
 			action.poses = attempt->poses;
+			action.shown_changes = attempt->shown_changes;
 			action.party_moved = attempt->party_moved;
 			action.party_period = attempt->party_period;
 			action.party_point = attempt->party_point;

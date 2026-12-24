@@ -70,14 +70,17 @@
 
 #include "NetphysFlowTxn.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -90,6 +93,7 @@ extern "C" void fz_set_fixed_time(int64_t when);
 namespace {
 
 using island_authority::CommittedSpan;
+using island_authority::CubeAcross;
 using island_authority::CubeSeen;
 using island_authority::ISLAND_ZONE_COUNT;
 using island_authority::observations;
@@ -104,6 +108,12 @@ constexpr double PUMP_SECONDS = 0.002;
 constexpr double CONNECT_SECONDS = 3.0;
 // A client that hears no heartbeat of its island for this long treats the authority as gone.
 constexpr double SILENCE_SECONDS = 3.0;
+// A neighbour's state is held for this long after it came. The holder counts ticks of its timer, which fire late and
+// never early, from the one before the state came.
+constexpr double HELD_SECONDS = island_authority::NEIGHBOUR_HELD_TICKS * island_authority::TICK_SECONDS;
+constexpr double HELD_SLACK_SECONDS = island_authority::TICK_SECONDS + 0.1;
+// An instance that has just taken an island has read its neighbours' rows after this long at most.
+constexpr double FIRST_READING_SECONDS = 5.0;
 // How long after an island has a new holder a state of the old one may still be on its way.
 constexpr double HANDOVER_SECONDS = 1.0;
 constexpr int64_t INTRUDER_POSITION = -777000000;
@@ -200,6 +210,15 @@ struct Accepted {
 	uint32_t gid = 0;
 };
 
+// One pose of a neighbouring island's cube that a participant accepted.
+struct AcceptedAcross {
+	std::string viewer;
+	uint32_t zone = 0;
+	uint32_t gid = 0;
+	uint64_t stamp = 0; // of the neighbour's tick
+	int64_t position = 0;
+};
+
 struct Participant {
 	// The script.
 	uint32_t player = 0;
@@ -214,10 +233,13 @@ struct Participant {
 	bool releases_first = true;
 	// Where it carries its cube, when it does not just count its pushes: from one place to another along x at
 	// a walking pace, once, or there and back for good.
+	int64_t zone_apart = ZONE_APART; // how far each zone's participants stand from the zone before
 	bool walks = false;
 	int64_t walks_from = 0;
 	int64_t walks_to = 0;
 	bool walks_back = false;
+	const bool* jump_when = nullptr; // from when this is true its cube is somewhere else, in one push
+	int64_t jumps_to = 0;
 	double walk_started = 0;
 	// The build it asks for, when it asks for one: a thing placed under a circle, crediting a creator name.
 	uint32_t build_gid = 0; // 0: it builds nothing
@@ -269,7 +291,11 @@ struct Participant {
 	uint64_t intrusions_seen = 0;
 	uint64_t past_the_window = 0;
 	uint64_t tick_zero = 0;
-	uint64_t other_zone_states = 0;
+	// Cubes of a neighbouring island. That island's epoch is not on this participant's wire, so it keeps the newest
+	// tick by zone and cube. When the island has a new holder its ticks go back by at most the durability window, and
+	// for that long the cube stands still here.
+	std::map<std::pair<uint32_t, uint32_t>, uint64_t> newest_stamp_across;
+	std::vector<AcceptedAcross> accepted_across;
 	uint64_t grabs_committed = 0; // answers COMMITTED to a participant that should get none
 	uint64_t refused = 0; // answers that were not COMMITTED
 	// The Like it is giving, one at a time, and the authority's answer once it is COMMITTED or DENIED.
@@ -390,6 +416,14 @@ struct VisVerdict {
 	uint64_t peer_left_out = 0; // a viewer was not handed a cube of its own island that it sees
 	uint64_t kept_beyond = 0; // a viewer was handed a held cube of its island that is past where it sees
 	uint64_t across = 0; // a viewer was not handed a cube of another island that it sees
+	uint64_t across_beyond = 0; // it was handed a held cube of another island that is past where it sees
+	uint64_t across_twice = 0; // it was handed a cube of another island more than once in a tick
+	uint64_t across_wrong = 0; // it was handed a cube the other island did not have so at the tick it is stamped with
+	uint64_t across_stale = 0; // the state it was handed of the other island is not the newest that had come
+	uint64_t across_unsent = 0; // a holder did not send the state of a tick to an island that is near, whole
+	uint64_t across_needless = 0; // a holder sent cubes to an island that has nothing near them
+	uint64_t across_deposed = 0; // a state was handed that is of an instance which had lost its island
+	uint64_t halo1_stale = 0; // the rows that say who is near were older than the durability window, or were never so
 	uint64_t skipped = 0; // an island's ticks have a gap
 	uint64_t unknown = 0; // a participant accepted a pose it was never handed
 	uint64_t tick_zero = 0; // a viewer was handed a state with no tick
@@ -404,7 +438,42 @@ struct VisVerdict {
 		return left_out + twice + stale + wrong + peer_left_out + kept_beyond + skipped + unknown + tick_zero +
 		       usurped + resumed_wrong;
 	}
-	uint64_t misses() const { return misses_within() + across; }
+	uint64_t misses_across() const {
+		return across + across_beyond + across_twice + across_wrong + across_stale + across_unsent + across_needless +
+		       across_deposed + halo1_stale + readings_overdue + readings_needless;
+	}
+	uint64_t misses() const { return misses_within() + misses_across(); }
+	// That a run was at a boundary at all: viewer-ticks in which a viewer sees another island's cube, in which one
+	// is kept past 50 m, and in which one comes in or goes out by distance. And how many messages the holders
+	// sent each other.
+	uint64_t across_seen = 0;
+	uint64_t across_in_band = 0;
+	uint64_t across_entered = 0;
+	uint64_t across_left = 0;
+	uint64_t messages = 0;
+	uint64_t cubes_sent = 0;
+	// For each delivered tick that has a neighbour's state: how many ticks that is behind the newest tick the
+	// neighbour had shown its own viewers. More than one is late, and is laid to the messages the test held back, to
+	// the simulated network, or to there being none: the neighbour has nothing near any more, or a new holder. And
+	// viewer-ticks in which another island's cube was near by its newest tick, and no state of that island was there:
+	// its holder silent, its message lost, or the exchange not open yet.
+	std::vector<uint64_t> behind;
+	uint64_t late_by_test = 0;
+	uint64_t late_by_network = 0;
+	uint64_t none_sent = 0;
+	uint64_t without_state = 0;
+	std::vector<double> without_state_at;
+	// Of the messages, those that a jump alone was the cause of. And by ring: for how long a neighbour's nearest cube
+	// stood in it, how often its rows were read then, and how often it came into it; and readings that came later than
+	// their ring's period or oftener than it.
+	uint64_t jump_messages = 0;
+	double ring_seconds[island_authority::RING_MOST + 1] = {};
+	uint64_t ring_readings[island_authority::RING_MOST + 1] = {};
+	uint64_t ring_entered[island_authority::RING_MOST + 1] = {};
+	uint64_t readings_overdue = 0;
+	uint64_t readings_needless = 0;
+	uint64_t rows_behind_most = 0;
+	double reading_age_most = 0;
 };
 
 // zone, epoch, tick
@@ -419,14 +488,20 @@ netphys::vischeck::Point point_of(CubeSeen const& p_cube) {
 	return netphys::vischeck::Point{ p_cube.position[0], p_cube.position[1], p_cube.position[2] };
 }
 
-// The oracle. The world is every island's cubes, each where its island had it at its newest tick. A viewer
-// stands at the cube with the lowest gid that its player controls, and sees every held cube of the world within
-// halo 0 of there by world-space distance (NetphysVisCheck.h: in at 50 m, kept to 52 m once seen), whichever
-// island holds it. A viewer whose player controls no cube stands nowhere and sees the held cubes of its own
-// island. `r_seen` is what the oracle said this viewer saw at its island's tick before, by zone and gid.
+// The oracle. The world is every island's cubes, each where its own island had it: the viewer's island at the tick
+// that is judged, and another island at the one of its ticks whose state was the newest to have come (check_visibility
+// says which, by the messages that came), with the cubes that were near by halo 1. Where each cube was at that tick is
+// the island's own record. So a distance is always from the viewer at the tick that is delivered to the cube at the
+// tick that is stamped on it, and the 50 m and 52 m lines are drawn on that pair. A viewer stands at the cube with the
+// lowest gid that its player controls, and sees every held cube of the world within halo 0 of there by world-space
+// distance (NetphysVisCheck.h: in at 50 m, kept to 52 m once seen), whichever island holds it. A viewer whose player
+// controls no cube stands nowhere and sees the held cubes of its own island. `r_seen` is what the oracle said this
+// viewer saw at its island's tick before, by zone and gid.
 struct OracleSees {
 	std::vector<CubeSeen> own; // of the viewer's island, by gid
-	uint64_t across = 0; // of other islands
+	std::vector<CubeAcross> across; // of other islands, by zone and gid
+	std::set<std::pair<uint32_t, uint32_t>> across_hidden; // held cubes of other islands that it does not see
+	uint64_t across_in_band = 0;
 	uint64_t hid = 0;
 	uint64_t kept_in_band = 0;
 };
@@ -457,24 +532,172 @@ OracleSees oracle_sees(TickPositions const& p_island,
 				netphys::vischeck::Peer peer{ cube.gid, point_of(cube), 0, before };
 				seen = netphys::vischeck::sees(*stands, peer, 0);
 				if (seen && !netphys::vischeck::withinUm(*stands, peer.point, netphys::vischeck::HALO0_ENTER_UM)) {
-					sees.kept_in_band++;
+					(own ? sees.kept_in_band : sees.across_in_band)++;
 				}
 			}
 			if (!seen) {
 				sees.hid += own ? 1 : 0;
+				if (!own) {
+					sees.across_hidden.insert({ island.first, cube.gid });
+				}
 				continue;
 			}
 			now_seen.insert({ island.first, cube.gid });
 			if (own) {
 				sees.own.push_back(cube);
 			} else {
-				sees.across++;
+				sees.across.push_back(CubeAcross{ island.first, island.second->tick, cube });
 			}
 		}
 	}
 	r_seen = now_seen;
 	return sees;
 }
+
+// What a viewer was handed of other islands, held against what the oracle says it sees of them.
+void judge_across(std::vector<CubeAcross> const& p_handed,
+                  OracleSees const& p_sees,
+                  std::map<uint32_t, const TickPositions*> const& p_world,
+                  VisVerdict& r_verdict) {
+	for (CubeAcross const& cube : p_sees.across) {
+		int64_t times = std::count(p_handed.begin(), p_handed.end(), cube);
+		if (times == 0) {
+			r_verdict.across++;
+		} else if (times > 1) {
+			r_verdict.across_twice++;
+		}
+	}
+	for (CubeAcross const& given : p_handed) {
+		if (std::find(p_sees.across.begin(), p_sees.across.end(), given) != p_sees.across.end()) {
+			continue;
+		}
+		bool held = false;
+		std::map<uint32_t, const TickPositions*>::const_iterator island = p_world.find(given.zone);
+		if (island != p_world.end() && island->second->tick == given.tick) {
+			for (CubeSeen const& cube : island->second->cubes) {
+				held = held || (cube == given.cube && (cube.controller != 0 || cube.built));
+			}
+		}
+		(held ? r_verdict.across_beyond : r_verdict.across_wrong)++;
+	}
+}
+
+std::vector<const TickPositions*>::const_iterator tick_after(std::vector<const TickPositions*> const& p_ticks,
+                                                             double p_at) {
+	return std::upper_bound(p_ticks.begin(), p_ticks.end(), p_at, [](double p_moment, const TickPositions* p_tick) {
+		return p_moment < p_tick->at;
+	});
+}
+
+// The newest tick an island had delivered at a moment, or 0.
+uint64_t newest_tick_at(std::vector<const TickPositions*> const& p_ticks, double p_at) {
+	std::vector<const TickPositions*>::const_iterator after = tick_after(p_ticks, p_at);
+	return after == p_ticks.begin() ? 0 : (*std::prev(after))->tick;
+}
+
+// An island's held cubes and builds that are to be sent to another island, by gid: those within halo 1 of what its
+// holder knew of the other's, and those that jumped lately.
+std::vector<uint32_t> gids_near(TickPositions const& p_island,
+                                TickPositions const& p_other,
+                                std::set<uint32_t> const& p_jumped) {
+	std::vector<uint32_t> near;
+	for (CubeSeen const& cube : p_island.cubes) {
+		bool is_near = p_jumped.contains(cube.gid);
+		for (CubeSeen const& other : p_other.cubes) {
+			is_near =
+			    is_near ||
+			    ((other.controller != 0 || other.built) &&
+			     netphys::vischeck::withinUm(point_of(cube), point_of(other), island_authority::HALO1_MICROMETRES));
+		}
+		if (is_near && (cube.controller != 0 || cube.built)) {
+			near.push_back(cube.gid);
+		}
+	}
+	return near;
+}
+
+// The cubes of an island that the holder of another knew of: all that its rows had at a reading, and those that a
+// live state had.
+TickPositions known_cubes(const TickPositions* p_read,
+                          const TickPositions* p_live,
+                          std::vector<uint32_t> const& p_live_gids) {
+	TickPositions known;
+	if (p_read != nullptr) {
+		known.cubes = p_read->cubes;
+	}
+	if (p_live != nullptr) {
+		for (CubeSeen const& cube : p_live->cubes) {
+			if (std::find(p_live_gids.begin(), p_live_gids.end(), cube.gid) != p_live_gids.end()) {
+				known.cubes.push_back(cube);
+			}
+		}
+	}
+	return known;
+}
+
+// The ring that the nearest pair of the two islands' shown cubes is apart by.
+uint32_t ring_between(TickPositions const& p_island, TickPositions const& p_known) {
+	uint32_t ring = island_authority::RING_MOST;
+	for (CubeSeen const& cube : p_island.cubes) {
+		for (CubeSeen const& other : p_known.cubes) {
+			if ((cube.controller != 0 || cube.built) && (other.controller != 0 || other.built)) {
+				ring = std::min(
+				    ring,
+				    island_authority::ring_of(island_authority::micrometres_between(cube.position, other.position)));
+			}
+		}
+	}
+	return ring;
+}
+
+// For each tick of an island, the cubes that jumped, or were first shown, in the last JUMP_TOLD_TICKS ticks under its
+// holder, by the island's own record. The ticks before `r_from` are too near the start of the record to say.
+std::map<TickOf, std::set<uint32_t>> jumped_lately(std::vector<const TickPositions*> const& p_ticks, TickOf& r_from) {
+	std::map<TickOf, std::set<uint32_t>> lately;
+	std::map<uint32_t, uint64_t> jumped_at;
+	const TickPositions* before = nullptr;
+	for (const TickPositions* tick : p_ticks) {
+		if (before != nullptr && before->epoch != tick->epoch) {
+			before = nullptr;
+			jumped_at.clear();
+		}
+		for (CubeSeen const& cube : tick->cubes) {
+			if (cube.controller == 0 && !cube.built) {
+				continue;
+			}
+			bool stood = false;
+			for (size_t index = 0; before != nullptr && index < before->cubes.size(); index++) {
+				CubeSeen const& was = before->cubes[index];
+				stood = stood || (was.gid == cube.gid && (was.controller != 0 || was.built) &&
+				                  island_authority::micrometres_between(was.position, cube.position) <=
+				                      (double)island_authority::WALKED_MOST_MICROMETRES_A_TICK);
+			}
+			if (!stood) {
+				jumped_at[cube.gid] = tick->tick;
+			}
+			if (tick->tick < jumped_at[cube.gid] + island_authority::JUMP_TOLD_TICKS) {
+				lately[{ tick->zone, tick->epoch, tick->tick }].insert(cube.gid);
+			}
+		}
+		before = tick;
+	}
+	if (!p_ticks.empty()) {
+		r_from = TickOf{ p_ticks.front()->zone,
+			             p_ticks.front()->epoch,
+			             p_ticks.front()->tick + island_authority::JUMP_TOLD_TICKS };
+	}
+	return lately;
+}
+
+// The newest state that has come of an island, whatever order they came in.
+struct Newest {
+	const island_authority::FeedArrival* state = nullptr;
+	void take(const island_authority::FeedArrival* p_arrival) {
+		if (state == nullptr || std::tie(p_arrival->epoch, p_arrival->tick) >= std::tie(state->epoch, state->tick)) {
+			state = p_arrival;
+		}
+	}
+};
 
 VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
                             std::vector<std::vector<Holder>> const& p_holders) {
@@ -498,7 +721,66 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 		}
 	}
 	std::map<uint32_t, TickOf> last;
-	std::map<uint32_t, const TickPositions*> world; // each island's newest tick, in the order the ticks were delivered
+	// Every tick an island delivered, to find the one a neighbour's state is of; and each island's ticks in the order
+	// they were delivered, to find the newest one when a reading began.
+	std::map<TickOf, const TickPositions*> delivered_at;
+	std::map<uint32_t, std::vector<const TickPositions*>> delivered_in;
+	for (TickPositions const& positions : observed.positions) {
+		delivered_at[{ positions.zone, positions.epoch, positions.tick }] = &positions;
+		delivered_in[positions.zone].push_back(&positions);
+	}
+	std::map<uint32_t, std::map<std::string, std::set<std::pair<uint32_t, uint32_t>>>> hidden_before;
+	// The messages between holders. Each is held against the sender's own record: it has the cubes that were within
+	// halo 1 of a cube of the island it goes to, by the reading that was made of it, and it has some.
+	std::map<uint32_t, std::map<TickOf, std::set<uint32_t>>> jumped;
+	std::map<uint32_t, TickOf> jumps_known_from;
+	for (std::pair<const uint32_t, std::vector<const TickPositions*>> const& island : delivered_in) {
+		jumped[island.first] = jumped_lately(island.second, jumps_known_from[island.first]);
+	}
+	std::map<std::tuple<uint32_t, uint64_t, uint64_t, uint32_t>, std::vector<uint32_t>> sent_first;
+	std::set<std::pair<uint32_t, uint64_t>> held_by_test;
+	for (island_authority::FeedMessage const& message : observed.messages) {
+		verdict.messages++;
+		verdict.cubes_sent += message.gids.size();
+		sent_first.try_emplace({ message.zone, message.epoch, message.tick, message.to_zone }, message.gids);
+		if (message.held_by_test) {
+			held_by_test.insert({ message.zone, message.tick });
+		}
+		std::map<TickOf, const TickPositions*>::const_iterator shown =
+		    delivered_at.find({ message.zone, message.epoch, message.tick });
+		std::map<TickOf, const TickPositions*>::const_iterator read =
+		    delivered_at.find({ message.to_zone, message.reading_epoch, message.reading_tick });
+		std::map<TickOf, const TickPositions*>::const_iterator live =
+		    delivered_at.find({ message.to_zone, message.live_epoch, message.live_tick });
+		TickOf of_message{ message.zone, message.epoch, message.tick };
+		if (shown == delivered_at.end() || of_message < jumps_known_from[message.zone]) {
+			continue; // from before the record began, or too near its start to say what had jumped
+		}
+		TickPositions known = known_cubes(read == delivered_at.end() ? nullptr : read->second,
+		                                  live == delivered_at.end() ? nullptr : live->second,
+		                                  message.live_gids);
+		std::vector<uint32_t> near = gids_near(*shown->second, known, jumped[message.zone][of_message]);
+		verdict.jump_messages += near != gids_near(*shown->second, known, {}) ? 1 : 0;
+		if (near.empty()) {
+			verdict.across_needless++;
+		} else if (message.gids != near) {
+			verdict.across_unsent++;
+		}
+	}
+	std::map<std::pair<uint64_t, uint32_t>, std::deque<const island_authority::FeedArrival*>> came_to;
+	for (island_authority::FeedArrival const& arrival : observed.arrivals) {
+		came_to[{ arrival.to_owner, arrival.zone }].push_back(&arrival);
+	}
+	std::map<std::pair<uint64_t, uint32_t>, std::pair<Newest, Newest>> newest_of;
+	// The readings of each neighbour by each instance, in the order they were asked for.
+	std::map<std::pair<uint64_t, uint32_t>, std::vector<const island_authority::RingReading*>> readings_of;
+	for (island_authority::RingReading const& reading : observed.readings) {
+		readings_of[{ reading.owner, reading.zone }].push_back(&reading);
+		verdict.ring_readings[std::min(reading.ring, island_authority::RING_MOST)]++;
+	}
+	std::map<std::pair<uint64_t, uint32_t>, size_t> reading_at;
+	std::map<std::pair<uint64_t, uint32_t>, std::pair<double, uint32_t>> ring_before; // when, and which
+	std::map<uint64_t, double> first_tick_of; // by instance
 	// What the oracle said each viewer of an island saw at that island's tick before, under the same holder. A
 	// viewer that was not up at that tick, and every viewer of a new holder, had seen nothing.
 	std::map<uint32_t, std::map<std::string, std::set<std::pair<uint32_t, uint32_t>>>> seen_before;
@@ -521,7 +803,167 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 			}
 		}
 		last[positions.zone] = at;
+		std::map<uint32_t, const TickPositions*> world;
 		world[positions.zone] = &positions;
+		std::map<uint32_t, TickPositions> near_of; // each neighbour's cubes that its message had, where it had them
+		std::set<uint32_t> stated;
+		for (island_authority::NeighbourStated const& neighbour : positions.neighbours) {
+			stated.insert(neighbour.zone);
+			std::vector<const TickPositions*> const& ticks = delivered_in[neighbour.zone];
+			// Halo 1: by the durability window an island's rows are at most that far behind what it has delivered at
+			// any moment, and the reading is of the rows at a moment after it began.
+			uint64_t newest_read = newest_tick_at(ticks, neighbour.read_started);
+			uint64_t rows_behind = newest_read > neighbour.tick ? newest_read - neighbour.tick : 0;
+			verdict.rows_behind_most = std::max(verdict.rows_behind_most, rows_behind);
+			verdict.reading_age_most = std::max(verdict.reading_age_most, positions.at - neighbour.read_started);
+			std::map<TickOf, const TickPositions*>::const_iterator read =
+			    delivered_at.find({ neighbour.zone, neighbour.epoch, neighbour.tick });
+			// The islands tick before the run begins to record. A state from then is one nobody can hold it against.
+			bool recorded = !ticks.empty() && std::tie(neighbour.epoch, neighbour.tick) >=
+			                                      std::tie(ticks.front()->epoch, ticks.front()->tick);
+			if (rows_behind > island_authority::DURABILITY_WINDOW_TICKS || (recorded && read == delivered_at.end())) {
+				verdict.halo1_stale++;
+			}
+			// Halo 0: the newest state that had come when this tick was delivered, by epoch and tick and not by when
+			// it came. A state that came in the very moment of the tick may be in it or not.
+			std::deque<const island_authority::FeedArrival*>& came = came_to[{ positions.owner, neighbour.zone }];
+			std::pair<Newest, Newest>& newest_came = newest_of[{ positions.owner, neighbour.zone }];
+			for (; !came.empty() && came.front()->at <= positions.at; came.pop_front()) {
+				if (came.front()->at < positions.at) {
+					newest_came.first.take(came.front());
+				}
+				newest_came.second.take(came.front());
+			}
+			const island_authority::FeedArrival* handed_from = nullptr;
+			for (Newest const& candidate : { newest_came.first, newest_came.second }) {
+				if (candidate.state != nullptr && neighbour.live && candidate.state->epoch == neighbour.live_epoch &&
+				    candidate.state->tick == neighbour.live_tick) {
+					handed_from = candidate.state;
+				}
+			}
+			const island_authority::FeedArrival* certain = newest_came.first.state;
+			// `first` is behind by what came in this moment, and catches up before the next tick.
+			newest_came.first = newest_came.second;
+			if (neighbour.live) {
+				if (handed_from == nullptr || positions.at - handed_from->at > HELD_SECONDS + HELD_SLACK_SECONDS) {
+					verdict.across_stale++;
+				}
+			} else if (certain != nullptr && certain->at > first_tick_of[positions.owner] &&
+			           positions.at - certain->at < HELD_SECONDS && certain->epoch >= neighbour.lease_epoch) {
+				verdict.across_stale++; // a state had come, was not too old, and was not handed
+			}
+			if (neighbour.live) {
+				uint64_t newest_shown = newest_tick_at(ticks, positions.at);
+				uint64_t behind = newest_shown > neighbour.live_tick ? newest_shown - neighbour.live_tick : 0;
+				verdict.behind.push_back(behind);
+				if (behind > 1) {
+					// Why the newest of those between that were sent isn't here. One that was here is a miss.
+					bool by_test = false;
+					bool by_network = false;
+					std::vector<const TickPositions*>::const_iterator between = tick_after(ticks, positions.at);
+					std::advance(between, between - ticks.begin() > 1 ? -2 : -1);
+					for (; (*between)->epoch == neighbour.live_epoch && (*between)->tick > neighbour.live_tick;
+					     --between) {
+						std::tuple<uint32_t, uint64_t, uint64_t, uint32_t> key{
+							neighbour.zone, (*between)->epoch, (*between)->tick, positions.zone
+						};
+						if (sent_first.contains(key)) {
+							bool held = held_by_test.contains({ neighbour.zone, (*between)->tick });
+							by_test = by_test || held;
+							by_network = by_network || !held;
+						}
+						if (between == ticks.begin()) {
+							break;
+						}
+					}
+					(by_test ? verdict.late_by_test : by_network ? verdict.late_by_network : verdict.none_sent)++;
+				}
+				if (neighbour.zone < p_holders.size()) {
+					for (Holder const& holder : p_holders[neighbour.zone]) {
+						if (holder.epoch > neighbour.live_epoch && positions.at > holder.since + HANDOVER_SECONDS) {
+							verdict.across_deposed++;
+							break;
+						}
+					}
+				}
+				std::map<TickOf, const TickPositions*>::const_iterator found =
+				    delivered_at.find({ neighbour.zone, neighbour.live_epoch, neighbour.live_tick });
+				if (found != delivered_at.end()) {
+					TickPositions& shown = near_of[neighbour.zone];
+					shown = *found->second;
+					if (handed_from != nullptr) {
+						std::erase_if(shown.cubes, [handed_from](CubeSeen const& p_cube) {
+							return std::find(handed_from->gids.begin(), handed_from->gids.end(), p_cube.gid) ==
+							       handed_from->gids.end();
+						});
+					}
+					world[neighbour.zone] = &shown;
+				} else {
+					verdict.across_stale++; // a state the island never delivered
+				}
+			} else if (!ticks.empty() && newest_tick_at(ticks, positions.at) != 0) {
+				// No state is there. Whether a viewer would have seen something of the island is counted, not judged.
+				std::vector<const TickPositions*>::const_iterator after = tick_after(ticks, positions.at);
+				TickPositions const& newest = **std::prev(after);
+				for (uint32_t player : positions.viewer_players) {
+					std::map<uint32_t, const TickPositions*> as_it_is{ { positions.zone, &positions },
+						                                               { neighbour.zone, &newest } };
+					std::set<std::pair<uint32_t, uint32_t>> nothing;
+					if (!oracle_sees(positions, as_it_is, player, nothing).across.empty()) {
+						verdict.without_state++;
+						verdict.without_state_at.push_back(positions.at);
+					}
+				}
+			}
+
+			// What the holder knew of the neighbour at this tick. By it, what this tick is to be sent to the
+			// neighbour's holder, and which ring the neighbour stands in.
+			TickPositions known =
+			    known_cubes(read == delivered_at.end() ? nullptr : read->second, nullptr, std::vector<uint32_t>());
+			if (near_of.contains(neighbour.zone)) {
+				known.cubes.insert(
+				    known.cubes.end(), near_of[neighbour.zone].cubes.begin(), near_of[neighbour.zone].cubes.end());
+			}
+			if (neighbour.lease_owner != 0 && neighbour.lease_owner != positions.owner &&
+			    !(at < jumps_known_from[positions.zone])) {
+				std::vector<uint32_t> near = gids_near(positions, known, jumped[positions.zone][at]);
+				std::map<std::tuple<uint32_t, uint64_t, uint64_t, uint32_t>, std::vector<uint32_t>>::const_iterator
+				    sent = sent_first.find({ positions.zone, positions.epoch, positions.tick, neighbour.zone });
+				if (!near.empty() && (sent == sent_first.end() || sent->second != near)) {
+					verdict.across_unsent++;
+				}
+			}
+			std::pair<uint64_t, uint32_t> pair{ positions.owner, neighbour.zone };
+			uint32_t ring = ring_between(positions, known);
+			std::map<std::pair<uint64_t, uint32_t>, std::pair<double, uint32_t>>::const_iterator was =
+			    ring_before.find(pair);
+			uint32_t slower = was == ring_before.end() ? ring : std::max(ring, was->second.second);
+			if (was != ring_before.end()) {
+				// An island at its bound takes no tick, and its timer goes on reading: what a neighbour did in that
+				// time is known at its end, so the time is the nearer ring's of the two.
+				verdict.ring_seconds[std::min(ring, was->second.second)] += positions.at - was->second.first;
+			}
+			verdict.ring_entered[ring] += was == ring_before.end() || was->second.second != ring ? 1 : 0;
+			ring_before[pair] = { positions.at, ring };
+			// The reading before this tick, when it had ended and another was asked for after: this tick came no later
+			// than its ring's period after it.
+			std::vector<const island_authority::RingReading*> const& readings = readings_of[pair];
+			size_t& next = reading_at[pair];
+			while (next < readings.size() && readings[next]->asked_at <= positions.at) {
+				next++;
+			}
+			if (next > 0 && next < readings.size() && readings[next - 1]->ended_at < positions.at) {
+				double most = (double)(island_authority::ring_every_ticks(slower) + 2) * island_authority::TICK_SECONDS;
+				verdict.readings_overdue +=
+				    positions.at - readings[next - 1]->asked_at > most + HELD_SLACK_SECONDS ? 1 : 0;
+			}
+		}
+		// An instance that says nothing of an island has not looked yet, which it may only at its first ticks.
+		first_tick_of.try_emplace(positions.owner, positions.at);
+		if (stated.size() + 1 != ISLAND_ZONE_COUNT &&
+		    positions.at - first_tick_of[positions.owner] > FIRST_READING_SECONDS) {
+			verdict.halo1_stale++;
+		}
 		// The island had another holder by the rows for longer than a state takes to arrive.
 		if (positions.zone < p_holders.size()) {
 			for (Holder const& holder : p_holders[positions.zone]) {
@@ -535,7 +977,9 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 		if (seen_under[positions.zone] != positions.owner) {
 			seen_under[positions.zone] = positions.owner;
 			seen_before[positions.zone].clear();
+			hidden_before[positions.zone].clear();
 		}
+		std::map<std::string, std::set<std::pair<uint32_t, uint32_t>>> hidden_now;
 		std::map<std::string, std::set<std::pair<uint32_t, uint32_t>>> seen_now;
 		for (size_t index = 0; index < positions.viewers.size(); index++) {
 			std::string const& viewer = positions.viewers[index];
@@ -545,7 +989,16 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 			std::set<std::pair<uint32_t, uint32_t>> seen = seen_before[positions.zone][viewer];
 			OracleSees sees = oracle_sees(positions, world, player, seen);
 			seen_now[viewer] = seen;
-			verdict.across += sees.across;
+			hidden_now[viewer] = sees.across_hidden;
+			verdict.across_seen += sees.across.empty() ? 0 : 1;
+			verdict.across_in_band += sees.across_in_band;
+			for (CubeAcross const& cube : sees.across) {
+				verdict.across_entered +=
+				    hidden_before[positions.zone][viewer].contains({ cube.zone, cube.cube.gid }) ? 1 : 0;
+			}
+			for (std::pair<uint32_t, uint32_t> const& cube : sees.across_hidden) {
+				verdict.across_left += seen_before[positions.zone][viewer].contains(cube) ? 1 : 0;
+			}
 			verdict.hid += sees.hid;
 			verdict.kept_in_band += sees.kept_in_band;
 			Handed::iterator found = handed.find({ at, viewer });
@@ -557,6 +1010,9 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 				verdict.twice++;
 			}
 			for (const TickDelivery* delivery : found->second) {
+				if (delivery->tick == positions.tick) {
+					judge_across(delivery->across, sees, world, verdict);
+				}
 				if (delivery->cubes == sees.own) {
 					continue;
 				}
@@ -596,6 +1052,22 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 			}
 		}
 		seen_before[positions.zone] = seen_now;
+		hidden_before[positions.zone] = hidden_now;
+	}
+	// And the time an instance went on reading after the last tick it took.
+	for (std::pair<const std::pair<uint64_t, uint32_t>, std::pair<double, uint32_t>> const& entry : ring_before) {
+		std::vector<const island_authority::RingReading*> const& readings = readings_of[entry.first];
+		if (!readings.empty() && readings.back()->asked_at > entry.second.first) {
+			verdict.ring_seconds[entry.second.second] += readings.back()->asked_at - entry.second.first;
+		}
+	}
+	for (uint32_t ring = 1; ring <= island_authority::RING_MOST; ring++) {
+		// Once a period, once more each time a neighbour comes into the ring, and what a new lease asks for.
+		double most = verdict.ring_seconds[ring] /
+		              ((double)island_authority::ring_every_ticks(ring) * island_authority::TICK_SECONDS);
+		if ((double)verdict.ring_readings[ring] > most + (double)verdict.ring_entered[ring] + 10.0) {
+			verdict.readings_needless++;
+		}
 	}
 	for (Handed::value_type const& entry : handed) {
 		if (!expected.contains(entry.first)) {
@@ -626,6 +1098,29 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 			}
 		}
 	}
+	// And a neighbour's cube that a participant accepted: by its own island, that island's tick and its place.
+	using AcrossKey = std::tuple<std::string, uint32_t, uint32_t, uint64_t, int64_t>;
+	std::set<AcrossKey> handed_across;
+	for (TickDelivery const& delivery : observed.deliveries) {
+		for (CubeAcross const& across : delivery.across) {
+			handed_across.insert(
+			    { delivery.viewer, across.zone, across.cube.gid, across.tick, across.cube.position[0] });
+		}
+		for (CubeSeen const& cube : delivery.cubes) {
+			handed_across.insert({ delivery.viewer, delivery.zone, cube.gid, delivery.tick, cube.position[0] });
+		}
+	}
+	for (Participant* participant : p_participants) {
+		for (AcceptedAcross const& state : participant->accepted_across) {
+			if (!handed_across.contains({ state.viewer,
+			                              state.zone,
+			                              state.gid,
+			                              island_authority::tick_of_stamp(state.stamp),
+			                              state.position })) {
+				verdict.unknown++;
+			}
+		}
+	}
 	return verdict;
 }
 
@@ -636,6 +1131,34 @@ struct IslandRelayWorkload : TestWorkload {
 
 	std::string scenario;
 	int zones;
+	// The boundary situations: how far apart the zones' participants stand, who walks and from where to where, how
+	// long the two-zones scenario watches, which zone's holder the kill-one scenario restarts, and whether the
+	// simulator's own kills are let in.
+	double zone_apart_metres;
+	std::string walker;
+	double walk_from_metres;
+	double walk_to_metres;
+	double linger_seconds;
+	int kill_zone;
+	bool attrition;
+	// What the viewer's crossing is to have shown for the run to say anything: "never", "sees", "enters" or
+	// "leaves" another island's cube. Empty asks for nothing.
+	std::string wants_across;
+	// Both movers jump at one moment, once the run has seen them where they start: each to its place, or nowhere when
+	// both are 0. How many ticks each may then go without the other; and whether the messages of the jump are lost.
+	double jump_viewer_to_metres;
+	double jump_peer_to_metres;
+	int seen_within_ticks;
+	bool jump_lost;
+	bool plant_jump_untold;
+	int plant_read_as_ring;
+	bool jump_now = false;
+	double jumped_at = 0;
+	double feed_dropped;
+	double feed_delayed;
+	bool feed_outages;
+	bool plant_deposed_accepted;
+	bool plant_arrival_order;
 	int states_wanted;
 	double phase_seconds;
 	bool late_joiner;
@@ -696,6 +1219,7 @@ struct IslandRelayWorkload : TestWorkload {
 	bool first_build_committed = false;
 
 	bool verified = false;
+	bool handed_of_deposed = false; // a viewer was handed a state of an instance that had lost its island
 	bool applied_twice_seen = false; // at some reading a zone's committed sequence was not its committed span's
 	netphys::SessionLeaves leaves;
 	// The directory's stand-in: for each zone, every holder the rows have named, the newest last.
@@ -704,6 +1228,25 @@ struct IslandRelayWorkload : TestWorkload {
 	IslandRelayWorkload(WorkloadContext const& p_context) : TestWorkload(p_context) {
 		scenario = getOption(options, "scenario"_sr, "relay"_sr).toString();
 		zones = getOption(options, "zones"_sr, 1);
+		zone_apart_metres = getOption(options, "zone_apart_metres"_sr, (double)ZONE_APART / 1e6);
+		walker = getOption(options, "walker"_sr, ""_sr).toString();
+		walk_from_metres = getOption(options, "walk_from_metres"_sr, 0.0);
+		walk_to_metres = getOption(options, "walk_to_metres"_sr, 0.0);
+		linger_seconds = getOption(options, "linger_seconds"_sr, 3.0);
+		kill_zone = getOption(options, "kill_zone"_sr, 0);
+		attrition = getOption(options, "attrition"_sr, false);
+		jump_viewer_to_metres = getOption(options, "jump_viewer_to_metres"_sr, 0.0);
+		jump_peer_to_metres = getOption(options, "jump_peer_to_metres"_sr, 0.0);
+		seen_within_ticks = getOption(options, "seen_within_ticks"_sr, 0);
+		jump_lost = getOption(options, "jump_lost"_sr, false);
+		plant_jump_untold = getOption(options, "plant_jump_untold"_sr, false);
+		plant_read_as_ring = getOption(options, "plant_read_as_ring"_sr, 0);
+		feed_dropped = getOption(options, "feed_dropped"_sr, 0.0);
+		feed_delayed = getOption(options, "feed_delayed"_sr, 0.0);
+		feed_outages = getOption(options, "feed_outages"_sr, false);
+		plant_arrival_order = getOption(options, "plant_arrival_order"_sr, false);
+		plant_deposed_accepted = getOption(options, "plant_deposed_accepted"_sr, false);
+		wants_across = getOption(options, "wants_across"_sr, ""_sr).toString();
 		states_wanted = getOption(options, "states_wanted"_sr, 64);
 		phase_seconds = getOption(options, "phase_seconds"_sr, 120.0);
 		late_joiner = getOption(options, "late_joiner"_sr, false);
@@ -757,7 +1300,11 @@ struct IslandRelayWorkload : TestWorkload {
 	void getMetrics(std::vector<PerfMetric>&) override {}
 
 	// The run restarts the holders' processes itself, at chosen moments.
-	void disableFailureInjectionWorkloads(std::set<std::string>& r_out) const override { r_out.insert("Attrition"); }
+	void disableFailureInjectionWorkloads(std::set<std::string>& r_out) const override {
+		if (!attrition) {
+			r_out.insert("Attrition");
+		}
+	}
 
 	// ---- a participant ----
 
@@ -1010,7 +1557,13 @@ struct IslandRelayWorkload : TestWorkload {
 				          // heartbeat
 			}
 			if (packet.subIndex != p_participant->asks_directory_for) {
-				p_participant->other_zone_states++;
+				// A neighbouring island's cube, which this participant sees across the boundary.
+				uint64_t& newest = p_participant->newest_stamp_across[{ packet.subIndex, packet.gid }];
+				if (packet.hlc > newest) {
+					newest = packet.hlc;
+					p_participant->accepted_across.push_back(AcceptedAcross{
+					    p_participant->viewer, packet.subIndex, packet.gid, packet.hlc, packet.posUm[0] });
+				}
 				continue;
 			}
 			if (packet.posUm[0] == INTRUDER_POSITION) {
@@ -1133,8 +1686,12 @@ struct IslandRelayWorkload : TestWorkload {
 	// Where it has its cube now, on the grid of POSITION_STEP: a count of its pushes, or the place its walk has
 	// reached.
 	static int64_t carried_to(Participant* p_participant, double p_at) {
+		if (p_participant->jump_when != nullptr && *p_participant->jump_when) {
+			return p_participant->jumps_to + (int64_t)(p_participant->pushed + 1) * POSITION_STEP;
+		}
 		if (!p_participant->walks) {
-			return (int64_t)p_participant->zone * ZONE_APART + (int64_t)(p_participant->pushed + 1) * POSITION_STEP;
+			return (int64_t)p_participant->zone * p_participant->zone_apart +
+			       (int64_t)(p_participant->pushed + 1) * POSITION_STEP;
 		}
 		if (p_participant->walk_started == 0) {
 			p_participant->walk_started = p_at;
@@ -1306,7 +1863,7 @@ struct IslandRelayWorkload : TestWorkload {
 			} else if (at >= p_participant->next_push &&
 			           send_pose(p_participant,
 			                     p_participant->released_cube,
-			                     (int64_t)p_participant->zone * ZONE_APART + 5000000 +
+			                     (int64_t)p_participant->zone * p_participant->zone_apart + 5000000 +
 			                         p_participant->released_cube_pushes * POSITION_STEP + p_participant->zone)) {
 				p_participant->released_cube_pushes++;
 				p_participant->next_push = at + island_authority::TICK_SECONDS;
@@ -2181,6 +2738,8 @@ struct IslandRelayWorkload : TestWorkload {
 		// A span applied twice breaks whatever the run was waiting for, and is the reason whatever else is seen.
 		if (applied_twice_seen) {
 			p_reason = "the committed sequence is not the committed span's: a span was applied twice";
+		} else if (handed_of_deposed) {
+			p_reason = "a viewer was handed a state of an instance that had lost its island";
 		} else if (oldest_renewal_milliseconds() > RENEWAL_AGE_MOST_MILLISECONDS) {
 			p_reason = "a tick was delivered on a lease with less than its margin left";
 		} else if (keeps_not_in_rows > 0) {
@@ -2375,7 +2934,18 @@ struct IslandRelayWorkload : TestWorkload {
 				        (p_self->plant_miss == "tick_twice" && planted.twice > 0) ||
 				        (p_self->plant_miss == "stale_after_newer" && planted.stale > 0) ||
 				        (p_self->plant_miss == "unheld_cube" && planted.wrong > 0) ||
-				        (p_self->plant_miss == "tick_zero" && planted.tick_zero > 0);
+				        (p_self->plant_miss == "tick_zero" && planted.tick_zero > 0) ||
+				        (p_self->plant_miss == "beyond_kept" && planted.kept_beyond > 0) ||
+				        (p_self->plant_miss == "across_left_out" && planted.across > 0) ||
+				        (p_self->plant_miss == "across_band_dropped" && planted.across > 0) ||
+				        (p_self->plant_miss == "across_beyond_kept" && planted.across_beyond > 0) ||
+				        (p_self->plant_miss == "across_twice" && planted.across_twice > 0) ||
+				        (p_self->plant_miss == "across_two_ticks_late" && planted.across_wrong > 0) ||
+				        (p_self->plant_miss == "across_from_rows" && planted.across_stale > 0) ||
+				        (p_self->plant_miss == "across_feed_late" && planted.across_unsent > 0) ||
+				        (p_self->plant_miss == "across_arrival_order" && planted.across_stale > 0) ||
+				        (p_self->plant_miss == "across_held_on" && planted.across_stale > 0) ||
+				        (p_self->plant_miss == "across_own_tick" && planted.across_wrong > 0);
 			}
 			if (p_self->plant_miss == "unheld_cube") {
 				// Why a miss was not found, when it was not: whether any tick had a cube nobody holds to hand out.
@@ -2401,6 +2971,16 @@ struct IslandRelayWorkload : TestWorkload {
 			for (Participant* participant : p_participants) {
 				seen_tick_zero += participant->tick_zero;
 			}
+			std::printf("island_relay %s: planted %s, across islands: %llu left out, %llu kept beyond, %llu twice, "
+			            "%llu wrong, %llu stale, %llu unsent\n",
+			            p_self->scenario.c_str(),
+			            p_self->plant_miss.c_str(),
+			            (unsigned long long)planted.across,
+			            (unsigned long long)planted.across_beyond,
+			            (unsigned long long)planted.across_twice,
+			            (unsigned long long)planted.across_wrong,
+			            (unsigned long long)planted.across_stale,
+			            (unsigned long long)planted.across_unsent);
 			std::printf("island_relay %s: planted %s: %llu left out, %llu twice, %llu stale, %llu wrong, %llu unknown, "
 			            "%llu with tick 0 (%llu seen by participants)\n",
 			            p_self->scenario.c_str(),
@@ -2530,7 +3110,18 @@ struct IslandRelayWorkload : TestWorkload {
 		} else if (p_self->scenario == "two_zones") {
 			// The participant that names zone 1 said HELLO to zone 0's holder. It was sent on to zone 1's, by the id
 			// in zone 1's lease and that instance's endpoint row, and is welcomed there.
-			co_await delay(3.0);
+			if (p_self->jump_viewer_to_metres != 0 || p_self->jump_peer_to_metres != 0) {
+				co_await delay(3.0);
+				p_self->jumped_at = now();
+				p_self->jump_now = true;
+				if (p_self->jump_lost) {
+					// Longer than a jump is told for.
+					planted_defects().feed_down = true;
+					co_await delay(2 * (double)island_authority::JUMP_TOLD_TICKS * island_authority::TICK_SECONDS);
+					planted_defects().feed_down = false;
+				}
+			}
+			co_await delay(p_self->linger_seconds);
 			Participant* sent_on = p_participants.back();
 			bool named = false;
 			for (Participant::Redirected const& redirected : sent_on->redirects) {
@@ -2564,6 +3155,14 @@ struct IslandRelayWorkload : TestWorkload {
 			if (!taken && !p_self->plant_relay_without_lease) {
 				co_return p_self->fail("no instance took the island of a holder that could not commit");
 			}
+		} else if (p_self->scenario == "kill_one") {
+			// One island's holder is restarted while the other island goes on: the viewer's or the peer's.
+			Participant* watcher = p_participants[2 * p_self->kill_zone + 1];
+			bool resumed = co_await restart_holder_and_wait(p_self, { (uint32_t)p_self->kill_zone }, { watcher });
+			if (!resumed) {
+				co_return false;
+			}
+			co_await delay(p_self->linger_seconds);
 		} else if (p_self->scenario == "kill_each") {
 			Participant* b_one = p_participants[3];
 			for (int turn = 0; turn < 3; turn++) {
@@ -2614,17 +3213,129 @@ struct IslandRelayWorkload : TestWorkload {
 		    (unsigned long long)verdict.tick_zero,
 		    (unsigned long long)verdict.usurped,
 		    (unsigned long long)verdict.resumed_wrong);
+		p_self->handed_of_deposed = verdict.across_deposed > 0;
+		if (p_self->handed_of_deposed) {
+			co_return p_self->fail("a viewer was handed a state of an instance that had lost its island");
+		}
 		if (verdict.usurped > 0) {
 			co_return p_self->fail(
 			    "the visibility check: an instance delivered ticks after another had taken its island");
 		}
-		if (verdict.misses_within() == 0 && verdict.across > 0) {
-			co_return p_self->fail("the visibility check, at an island's boundary only: a viewer was not handed a cube "
-			                       "of another island that it sees");
+		uint64_t accepted_across = 0;
+		for (Participant* participant : p_participants) {
+			accepted_across += participant->accepted_across.size();
+		}
+		std::printf(
+		    "island_relay %s: across: %llu left out, %llu kept beyond, %llu twice, %llu wrong, %llu stale, %llu "
+		    "unsent, %llu needless, %llu deposed, %llu of halo 1; %llu viewer-ticks saw another island's cube, "
+		    "%llu in the band, %llu came in, %llu went out; %llu accepted\n",
+		    p_self->scenario.c_str(),
+		    (unsigned long long)verdict.across,
+		    (unsigned long long)verdict.across_beyond,
+		    (unsigned long long)verdict.across_twice,
+		    (unsigned long long)verdict.across_wrong,
+		    (unsigned long long)verdict.across_stale,
+		    (unsigned long long)verdict.across_unsent,
+		    (unsigned long long)verdict.across_needless,
+		    (unsigned long long)verdict.across_deposed,
+		    (unsigned long long)verdict.halo1_stale,
+		    (unsigned long long)verdict.across_seen,
+		    (unsigned long long)verdict.across_in_band,
+		    (unsigned long long)verdict.across_entered,
+		    (unsigned long long)verdict.across_left,
+		    (unsigned long long)accepted_across);
+		std::sort(verdict.behind.begin(), verdict.behind.end());
+		std::printf(
+		    "island_relay %s: feed: %llu messages with %llu cubes; a neighbour's state was %llu ticks behind in "
+		    "the median and %llu at the worst, over %zu ticks; %llu late by the test's doing, %llu by the "
+		    "network's and %llu with none sent; %llu viewer-ticks with no state of a cube that was near; halo 1's rows "
+		    "at most %llu "
+		    "ticks behind, read at most %.0f ms before\n",
+		    p_self->scenario.c_str(),
+		    (unsigned long long)verdict.messages,
+		    (unsigned long long)verdict.cubes_sent,
+		    (unsigned long long)(verdict.behind.empty() ? 0 : verdict.behind[verdict.behind.size() / 2]),
+		    (unsigned long long)(verdict.behind.empty() ? 0 : verdict.behind.back()),
+		    verdict.behind.size(),
+		    (unsigned long long)verdict.late_by_test,
+		    (unsigned long long)verdict.late_by_network,
+		    (unsigned long long)verdict.none_sent,
+		    (unsigned long long)verdict.without_state,
+		    (unsigned long long)verdict.rows_behind_most,
+		    verdict.reading_age_most * 1000.0);
+		uint64_t behind_by[3] = { 0, 0, 0 }; // not at all, one tick, and more
+		for (uint64_t behind : verdict.behind) {
+			behind_by[std::min<uint64_t>(behind, 2)]++;
+		}
+		std::printf("island_relay %s: behind: %llu ticks had the neighbour's newest state, %llu the one before it and "
+		            "%llu an older one that was held\n",
+		            p_self->scenario.c_str(),
+		            (unsigned long long)behind_by[0],
+		            (unsigned long long)behind_by[1],
+		            (unsigned long long)behind_by[2]);
+		for (uint32_t ring = 1; ring <= island_authority::RING_MOST; ring++) {
+			if (verdict.ring_seconds[ring] >= 1.0) {
+				std::printf("island_relay %s: ring %u: %.0f s, %llu readings, %.2f a second of %.2f at most\n",
+				            p_self->scenario.c_str(),
+				            ring,
+				            verdict.ring_seconds[ring],
+				            (unsigned long long)verdict.ring_readings[ring],
+				            (double)verdict.ring_readings[ring] / verdict.ring_seconds[ring],
+				            (double)island_authority::TICK_HZ / (double)island_authority::ring_every_ticks(ring));
+			}
+		}
+		std::printf("island_relay %s: ring readings: %llu late for their ring, %llu rings read oftener than their "
+		            "period; %llu messages were sent for a jump alone\n",
+		            p_self->scenario.c_str(),
+		            (unsigned long long)verdict.readings_overdue,
+		            (unsigned long long)verdict.readings_needless,
+		            (unsigned long long)verdict.jump_messages);
+		if (p_self->jumped_at > 0) {
+			uint64_t unseen = 0;
+			for (double at : verdict.without_state_at) {
+				unseen += at > p_self->jumped_at ? 1 : 0;
+			}
+			std::printf(
+			    "island_relay %s: jump: the two viewers went %llu viewer-ticks without the other, of %d each at "
+			    "most\n",
+			    p_self->scenario.c_str(),
+			    (unsigned long long)unseen,
+			    p_self->seen_within_ticks);
+			if (unseen > 2 * (uint64_t)p_self->seen_within_ticks) {
+				co_return p_self->fail("a cube that jumped near a viewer was not handed to it in time");
+			}
+		}
+		if (verdict.misses() > 0 && verdict.misses() == verdict.readings_overdue + verdict.readings_needless) {
+			co_return p_self->fail("a neighbour's rows were not read at the pace of the ring it stands in");
+		}
+		// What was delivered is folded into the run's Unseed: as many numbers are drawn as its digest says, so a run
+		// that delivered anything else ends on another.
+		std::string delivered;
+		for (TickDelivery const& delivery : observations().deliveries) {
+			delivered += delivery.viewer + netphys::keys::valueU64(delivery.tick);
+			for (CubeAcross const& across : delivery.across) {
+				delivered += netphys::keys::valueU64(across.tick) + netphys::keys::valueU32(across.cube.gid) +
+				             netphys::keys::valueU64((uint64_t)across.cube.position[0]);
+			}
+		}
+		std::array<uint8_t, 32> digest = fabric::casync::sha512_256((const uint8_t*)delivered.data(), delivered.size());
+		for (int draws = digest[0] * 256 + digest[1]; draws > 0; draws--) {
+			deterministicRandom()->randomUInt32();
+		}
+		if (verdict.misses_within() == 0 && verdict.misses_across() > 0) {
+			co_return p_self->fail("the visibility check, at an island's boundary only: what a viewer was handed of "
+			                       "another island is not what the oracle says it sees");
 		}
 		if (verdict.misses() > 0) {
 			co_return p_self->fail(
 			    "the visibility check: what a viewer was handed is not what the oracle says it sees");
+		}
+		if ((p_self->wants_across == "never" &&
+		     (verdict.across_seen > 0 || verdict.messages > verdict.jump_messages)) ||
+		    (p_self->wants_across == "sees" && (verdict.across_seen == 0 || accepted_across == 0)) ||
+		    (p_self->wants_across == "enters" && (verdict.across_entered == 0 || accepted_across == 0)) ||
+		    (p_self->wants_across == "leaves" && (verdict.across_left == 0 || verdict.across_in_band == 0))) {
+			co_return p_self->fail("the run was not at the boundary it is about, so it says nothing of it");
 		}
 		if (verdict.viewer_ticks < 2 * (uint64_t)p_self->states_wanted) {
 			co_return p_self->fail("the visibility check judged too few ticks to mean anything");
@@ -2658,7 +3369,10 @@ struct IslandRelayWorkload : TestWorkload {
 				if (state.player != owner_of_cube) {
 					co_return p_self->fail("a participant accepted a pose that A does not own");
 				}
-				if (state.position < last) {
+				// A mover that walks back along x pushes the other way.
+				Participant* mover = p_participants[2 * zone];
+				bool backwards = mover->walks && mover->walks_to < mover->walks_from;
+				if (last != 0 && (backwards ? state.position > last : state.position < last)) {
 					co_return p_self->fail("a participant accepted A's poses out of the order A pushed them");
 				}
 				last = state.position;
@@ -2949,6 +3663,23 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.miss_stale_after_newer = p_self->plant_miss == "stale_after_newer";
 		defects.miss_unheld_cube = p_self->plant_miss == "unheld_cube";
 		defects.miss_tick_zero = p_self->plant_miss == "tick_zero";
+		defects.miss_beyond_kept = p_self->plant_miss == "beyond_kept";
+		defects.miss_across_left_out = p_self->plant_miss == "across_left_out";
+		defects.miss_across_beyond_kept = p_self->plant_miss == "across_beyond_kept";
+		defects.miss_across_band_dropped = p_self->plant_miss == "across_band_dropped";
+		defects.miss_across_twice = p_self->plant_miss == "across_twice";
+		defects.miss_across_two_ticks_late = p_self->plant_miss == "across_two_ticks_late";
+		defects.miss_across_from_rows = p_self->plant_miss == "across_from_rows";
+		defects.miss_across_feed_late = p_self->plant_miss == "across_feed_late";
+		defects.miss_across_arrival_order = p_self->plant_arrival_order || p_self->plant_miss == "across_arrival_order";
+		defects.miss_across_held_on = p_self->plant_miss == "across_held_on";
+		defects.deposed_accepted = p_self->plant_deposed_accepted;
+		defects.jump_untold = p_self->plant_jump_untold;
+		defects.read_as_ring = p_self->plant_read_as_ring;
+		defects.feed_dropped = p_self->feed_dropped;
+		defects.feed_delayed = p_self->feed_delayed;
+		defects.feed_outages = p_self->feed_outages;
+		defects.miss_across_own_tick = p_self->plant_miss == "across_own_tick";
 		observations() = island_authority::Observations{};
 		observations().recording = true;
 
@@ -2970,7 +3701,7 @@ struct IslandRelayWorkload : TestWorkload {
 		if (p_self->zones < 1 || p_self->zones > (int)ISLAND_ZONE_COUNT) {
 			p_self->zones = 1;
 		}
-		if (p_self->scenario == "two_zones" || p_self->scenario == "kill_each") {
+		if (p_self->scenario == "two_zones" || p_self->scenario == "kill_each" || p_self->scenario == "kill_one") {
 			p_self->zones = 2;
 		}
 		// In zone z, A is participant 2z and B is 2z + 1. A is granted the cubes of its zone. Nobody else is
@@ -2990,6 +3721,19 @@ struct IslandRelayWorkload : TestWorkload {
 				participant->intrudes = which == 1;
 				participant->identifies = which != 1;
 				participant->requests_paused = &p_self->requests_paused;
+				participant->zone_apart = (int64_t)std::llround(p_self->zone_apart_metres * 1e6);
+				if (which == 0 && (p_self->jump_viewer_to_metres != 0 || p_self->jump_peer_to_metres != 0)) {
+					participant->jump_when = &p_self->jump_now;
+					participant->jumps_to = (int64_t)std::llround(
+					    (zone == 0 ? p_self->jump_viewer_to_metres : p_self->jump_peer_to_metres) * 1e6);
+				}
+				// The viewer is zone 0's mover and the peer is zone 1's: one of them may walk.
+				if (which == 0 &&
+				    ((zone == 0 && p_self->walker == "viewer") || (zone == 1 && p_self->walker == "peer"))) {
+					participant->walks = true;
+					participant->walks_from = (int64_t)std::llround(p_self->walk_from_metres * 1e6);
+					participant->walks_to = (int64_t)std::llround(p_self->walk_to_metres * 1e6);
+				}
 				participant->conflict_pause =
 				    p_self->actions_to_land_late > 0 || p_self->actions_to_hold > 0 ? 2.0 : 0.0;
 				participant->impersonates = which == 1 ? (uint32_t)(1000 * zone + 101) : 0;
