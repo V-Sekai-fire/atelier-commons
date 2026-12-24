@@ -101,7 +101,7 @@ With nobody in the headset:
 `stand_in` runs the client on the OXRSys OpenXR runtime with XR Pilot as its headset
 (`V-Sekai-fire/interactor-xr-pilot`, Apache-2.0 OR MIT, its `oxrsys/` MPL-2.0), named to the client's process
 alone through `XR_RUNTIME_JSON`, so the active runtime is not touched. `tests/cube_sandbox/pilot_poses.gd` plays
-`desk/poses/head_turn_and_hands.csv` into the pilot (a slow head turn and two hands moving). A second, flat
+`desk/poses/head_turn_and_hands.poses` into the pilot (a slow head turn and two hands moving). A second, flat
 client must see the bot's cube and the three body cubes move, and the left eye is saved to
 `Desktop\artemis-test\stand_in-<time>\` as PNG frames, and as `left_eye.mp4` when `ffmpeg` is on the path. It
 prints `HEADSET_SESSION_PASS` or `HEADSET_SESSION_FAIL`. `flat` is its control: the same with OpenXR off, where
@@ -319,7 +319,7 @@ camera at the head. A flat participant on `desktop` has a body like anyone.
 
     GODOT=<the editor binary> GOLDEN=<the golden vectors> client/desk/client_checks.sh --live
 
-It runs the drawing oracle, the joint display check, the desktop source check (keys through the engine's input,
+It runs the drawing oracle, the joint display check, the avatar check, the pointing check, the desktop source check (keys through the engine's input,
 mouse moves through the source's own handler) and the upstream tests, and with `--live`, against the desk,
 the flat play-through, the visibility walk, and `tests/cube_sandbox/person_session.gd`. It fails if any check
 fails or any line of any log names OpenXR. `person_session.gd` is the session of a tracked person: the person on
@@ -364,3 +364,42 @@ panel with its vertical axis flipped maps 1 of 5 points. The lasso's own cases a
 unless the engine has `LassoDB`: 3 degrees off among five close targets picks the intended one; the current
 target is kept under a small wobble; a locked target stays. The live case is `point and grab` in
 `person_session.gd`.
+
+## The avatar
+
+A tracked person wears one VRM, loaded from a file when the client runs (`cube_sandbox/avatar.gd`):
+`--avatar=<path to a .vrm>`, or `--avatar=none`. Without the argument it is `avatars/Godette_vrm_v4.vrm`.
+
+- The loader is the VRM addon of `V-Sekai-fire/godot-vrm` at `dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2`, vendored
+  as `addons/vrm` and `addons/Godot-MToon-Shader` with their `LICENSE` files (MIT). The shader addon's path is
+  kept, because the materials the importer makes name it.
+- `avatars/Godette_vrm_v4.vrm` and `avatars/AliciaSolid_vrm-0.51.vrm` are the two samples of that repository
+  (`vrm_samples/`, same commit), byte for byte, with `avatars/LICENSE_SAMPLES.txt`, the notice that sits with them
+  there. Each sample's own terms are in that file beside it and govern it. The samples are for local use in the
+  client: nothing that is published or deployed from this tree includes `client/`.
+- The avatar is sized once to the person (its head at rest as high as theirs when first seen), stands under
+  their head, turned the way they face, and its head bone takes the head's whole turn. The addon steps the
+  model's spring bones (Godette has 8, the other sample 18). The joint display draws its skeleton, springs
+  included, as the skeleton's modifiers leave it.
+- **The arms stay in the model's rest pose.** Reaching for the tracked hands, and capsules on the head and hands
+  for the springs to collide with, are the next steps.
+- Hair transparency is looked at on `AliciaSolid_vrm-0.51.vrm`. Its alpha-blended ("mix") materials are
+  `Alicia_hair_trans`, `Alicia_hair_trans_zwrite`, `Alicia_face_mastuge` (the lashes) and `Alicia_other_zwrite`;
+  none of its materials is alpha-scissor, and the rest, `Alicia_hair` among them, are opaque. Godette has no
+  alpha-blended material (`Face`, `Body`, `Backpack` opaque; `GodotLogo` alpha-scissor).
+  `tests/cube_sandbox/avatar_capture.gd` saves the head and hair from the front and the side, and says whether
+  the engine has `rendering/oit/enabled`. The client turns that setting on when it loads an avatar, where the
+  engine has it; the engine the client runs on today has not, so this has not run, and it is not known whether
+  the engine takes the setting after it has started.
+
+**Other participants do not see the avatar.** It is local. What another participant sees of a person is still
+three held cubes. For others to see an avatar the wire needs, per player: which avatar, as the content address
+of its file, so a client can fetch it and know it has the same one; and the tracked parts as parts of a person
+(head, left hand, right hand: pose, whether tracked, and the tick), in place of three cubes that only happen to be
+held.
+
+`tests/cube_sandbox/avatar_test.gd`, with no server: the model loads and has `Head`, `LeftHand` and `RightHand`;
+the head bone is 0.0 mm from the person's head; the joint display draws the skeleton; a hair spring's tail swings
+in the head's frame when the person is shaken side to side (85 mm on Godette, 59 mm on the other sample) and
+0.0 mm when they stand. Its control: with the springs not stepped the shaken tail moves 0.0 mm, so the swing
+check fails. The checks run it on both samples.
