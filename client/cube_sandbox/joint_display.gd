@@ -22,6 +22,11 @@ const RING_OUT := 0.1
 const AXES_ALONG_BONE := 0.35
 const AXES_LEAST_METRES := 0.04
 const LOOSE_AXES_METRES := 0.12
+## A tripod's arm is never shorter than this fraction of its distance from the camera, so it reads across a room.
+const AXES_LEAST_OF_DISTANCE := 0.025
+## The twist arc's radius: this many times the bone's half width, and never less than the floor.
+const TWIST_RADIUS_WIDTHS := 3.0
+const TWIST_RADIUS_LEAST_METRES := 0.035
 ## Twist and swing are drawn only past this, so a skeleton at rest is bones and tripods.
 const QUIET_RADIANS := deg_to_rad(5.0)
 const ARC_STEP_RADIANS := deg_to_rad(7.5)
@@ -80,6 +85,7 @@ func _on_node_added(p_node: Node) -> void:
 
 func cycle_mode() -> void:
 	mode = ((mode + 1) % Mode.size()) as Mode
+	print("cube sandbox: joint display %s" % (Mode.keys()[mode] as String).to_lower())
 
 
 func set_loose_joints(p_joints: Array[Transform3D]) -> void:
@@ -158,8 +164,9 @@ static func joint_marks(p_joint: Transform3D, p_parent: Transform3D, p_rest: Tra
 	var out: Vector3 = (shape.marked as Vector3) - ((shape.root as Vector3) + axis * length * RING_ALONG)
 	if absf(turn.twist) > QUIET_RADIANS:
 		# From where the mark would be with the twist taken out, round the bone to where it is.
-		marks.twist_arc = arc((shape.root as Vector3) + axis * length * RING_ALONG, axis, out.rotated(axis, -turn.twist) * 1.6,
-				turn.twist)
+		var radius := maxf(out.length() * TWIST_RADIUS_WIDTHS, TWIST_RADIUS_LEAST_METRES)
+		marks.twist_arc = arc((shape.root as Vector3) + axis * length * RING_ALONG, axis,
+				out.normalized().rotated(axis, -turn.twist) * radius, turn.twist)
 	var rest_axis := (p_parent.basis.orthonormalized() * p_rest.basis.orthonormalized() * axis_local).normalized()
 	marks.rest_tip = (shape.root as Vector3) + rest_axis * length
 	if turn.swing > QUIET_RADIANS:
@@ -206,14 +213,26 @@ func _draw_bone(p_marks: Dictionary) -> void:
 	_line(ring[0], shape.tip, mark_color)
 	if mode != Mode.FULL:
 		return
-	_polyline(p_marks.twist_arc, mark_color)
 	if not (p_marks.twist_arc as PackedVector3Array).is_empty():
+		# A filled sector from the rest mark round to the mark, with a tick where rest is.
 		var arc_points: PackedVector3Array = p_marks.twist_arc
-		_line(shape.root + shape.axis * shape.length * RING_ALONG, arc_points[0], Color(mark_color, 0.5))
-		_line(shape.root + shape.axis * shape.length * RING_ALONG, arc_points[arc_points.size() - 1], mark_color)
+		var centre: Vector3 = shape.root + shape.axis * shape.length * RING_ALONG
+		for index in range(1, arc_points.size()):
+			_triangle(centre, arc_points[index - 1], arc_points[index], Color(mark_color, 0.45))
+		_polyline(arc_points, mark_color)
+		_line(centre, arc_points[arc_points.size() - 1], mark_color)
+		_line(centre, centre + (arc_points[0] - centre) * 1.25, bone_color)
 	if not (p_marks.swing_arc as PackedVector3Array).is_empty():
 		_line(shape.root, p_marks.rest_tip, Color(bone_color, 0.35))
 		_polyline(p_marks.swing_arc, Color(bone_color, 0.7))
+
+
+## An arm's length at p_origin: what was asked, or more when the camera is far.
+func _arm_length(p_origin: Vector3, p_wanted: float) -> float:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null:
+		return p_wanted
+	return maxf(p_wanted, camera.global_position.distance_to(p_origin) * AXES_LEAST_OF_DISTANCE)
 
 
 ## A tripod with its three different ends: a cone on X, a cube on Y, a ball on Z.
@@ -259,7 +278,8 @@ func _draw_skeleton(p_skeleton: Skeleton3D) -> void:
 			longest = maxf(longest, (joint * child_place).distance_to(joint.origin))
 			_draw_bone(joint_marks(joint, parent, p_skeleton.get_bone_rest(bone), child_place))
 		if mode >= Mode.BONES_AND_AXES:
-			_draw_tripod(joint.origin, tripod(joint, parent, maxf(longest * AXES_ALONG_BONE, AXES_LEAST_METRES)))
+			_draw_tripod(joint.origin, tripod(joint, parent,
+					_arm_length(joint.origin, maxf(longest * AXES_ALONG_BONE, AXES_LEAST_METRES))))
 
 
 ## Rebuilds the frame's geometry. Returns how many lines and triangles it drew.
@@ -279,7 +299,7 @@ func rebuild() -> int:
 			_draw_skeleton(skeleton)
 	# Loose joints have no bone to roll, so their axes are shown in every mode but off.
 	for joint in _loose_joints:
-		_draw_tripod(joint.origin, tripod(joint, joint, LOOSE_AXES_METRES))
+		_draw_tripod(joint.origin, tripod(joint, joint, _arm_length(joint.origin, LOOSE_AXES_METRES)))
 	if not _lines.is_empty():
 		_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 		for index in _lines.size():
