@@ -21,9 +21,9 @@ step -a "Style guide: pdf, web, epub, figures, names, same, links" <<'STEP'
 bash gates/scripts/documentation_checks.sh result-documentation-guide
 STEP
 
-# The contract's pages are plain Markdown from main, made a book as they are. Their findings are printed
-# and do not fail the gate until the pages adopt the standard; a page with no value from source is allowed.
-step -a -n "Contract pages as they are on main: the same checks, reported" <<'STEP'
+# The contract's pages are plain Markdown from main, made a book as they are. Every check counts: no orphan,
+# no widow and no lost margin in the PDF. A page with no value taken from source is allowed.
+step -a "Contract pages as they are on main: pdf, web, epub, names, same, links" <<'STEP'
 nix build --print-build-logs --max-jobs 4 '.#documentation_commons' -o result-documentation-commons
 DOCUMENTATION_VALUES=optional bash gates/scripts/documentation_checks.sh result-documentation-commons
 STEP
@@ -52,6 +52,11 @@ STEP
 
 step -a "The bundle the deploy adds to the editor's site: a dry check, and its planted controls" <<'STEP'
 nix build --print-build-logs --max-jobs 4 '.#documentation_site' -o result-documentation-site
+# The bundle holds the PDFs without the source Typst made them from. The names of a PDF are read in the
+# source beside the PDF of the same bytes in its own set.
+nix build --max-jobs 4 '.#documentation_guide' -o result-documentation-guide
+nix build --max-jobs 4 '.#documentation_commons' -o result-documentation-commons
+export DOCUMENTATION_SETS="$PWD/result-documentation-guide:$PWD/result-documentation-commons"
 . gates/scripts/documentation_browser.sh
 bash gates/scripts/documentation_bundle.sh result-documentation-site "$WORK"
 STEP
