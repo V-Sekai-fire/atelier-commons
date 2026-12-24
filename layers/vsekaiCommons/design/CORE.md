@@ -274,6 +274,7 @@ not yet built" holds decisions, not a description of what runs.
 - [social](social.md): seeing everyone nearby, nameplates, local talk, roles, the live feed, and the density map.
 - [tick](tick.md): the tick, what it guarantees when it's late, the FoundationDB limits, its stamps, and its
   capacity.
+- [lockstep](lockstep.md): why a durable store can carry a real-time world, and the risks of the tick model.
 - [build and party](build_and_party.md): SCULPT, the build loop, the party's schedule, and the Like.
 - [party](party.md): the party as an event, what it features, and two proposals.
 - [the geometric IR](geometric_ir.md): a shape as its operations, the factored primitive, and baking to glTF.
