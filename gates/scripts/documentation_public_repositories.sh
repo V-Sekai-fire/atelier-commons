@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# documentation_public_repositories.sh <directory> <date read>: writes documentation_public_repositories.txt,
-# beside this file, from the listings in <directory>. A listing is <organisation>.tsv, one repository to a
-# line, with the name in the first column and "public" in the second, as an anonymous request to the host
-# for the public repositories of the organisation gave them on <date read>. This script reads no network;
+# documentation_public_repositories.sh <date read>: writes documentation_public_repositories.txt, beside this
+# file, from the listings in documentation_listings/. A listing is <organisation>.tsv, one repository to a
+# line, with the name in the first column and "public" in the second, as documentation_listings.sh
+# read them from the host with no token on <date read>. This script reads no network;
 # the gate reads only the file it writes.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-directory="$1"
-read_on="$2"
+directory="$here/documentation_listings"
+read_on="$1"
 organisations="V-Sekai-fire V-Sekai V-Sekai-archive sinew-mocap chibifire-stages"
 {
 	echo "# The repositories that a published page may name, one <organisation>/<repository> to a line."

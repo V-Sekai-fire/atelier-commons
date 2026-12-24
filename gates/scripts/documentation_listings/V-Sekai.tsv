@@ -1,0 +1,240 @@
+.github	public			2026-02-17	None	
+3d-platform-test-for-godot4	public		fork	2021-09-19	MIT	
+3wb-IK	public		fork	2024-04-07	NOASSERTION	JavaScript
+actor	public			2025-01-25	MIT	GDScript
+ANIM_mmd_vrm_sample	public			2021-10-15	NOASSERTION	GDScript
+ANIM_test_assets	public			2024-03-15	CC0-1.0	
+app-ayon	public	archived	fork	2023-11-11	None	
+avatar_collider_vr_demo	public			2022-12-16	MIT	GDScript
+avatar_vr_demo	public			2025-03-05	MIT	GDScript
+awesome-v-sekai	public			2026-11-15	CC-BY-4.0	
+ayon-docker	public	archived	fork	2024-07-25	Apache-2.0	PowerShell
+blender-packaging	public			2026-06-21	None	Shell
+blender-rignet	public		fork	2024-09-23	GPL-3.0	Python
+blender-shader-motion	public			2024-10-18	MIT	C#
+blog	public			2021-08-19	None	
+canvas_extension	public		fork	2023-02-04	MIT	GDScript
+canvas_plane	public		fork	2026-01-16	MIT	GDScript
+casync-llvm-mingw	public			2026-08-28	None	Shell
+casync-v-sekai-game	public			2023-11-01	None	Shell
+cockroach	public		fork	2026-06-26	NOASSERTION	Go
+CSGDeformTest	public		fork	2024-11-13	MIT	GDScript
+datasource-cassie	public			2021-08-15	MIT	HTML
+date_and_time	public		fork	2021-12-23	MIT	
+determinism_test	public			2023-03-31	MIT	GDScript
+docker-groups	public		fork	2024-06-22	MIT	C++
+dokku-uro-deploy	public		fork	2025-04-26	None	
+elixir-libgodot	public	archived		2023-07-05	MIT	Elixir
+elixir-mvsqlite	public	archived		2024-05-23	MIT	C
+elixir_godot_parsers	public			2023-11-16	MIT	Elixir
+emote_theme	public			2025-01-25	MIT	GDScript
+entities-explorer-core	public			2026-11-13	MIT	GDScript
+entities-model-explorer	public			2026-11-21	MIT	GDScript
+entities-obstacle-course	public			2026-11-18	MIT	GDScript
+entity_manager	public		fork	2025-01-25	MIT	GDScript
+error_manager	public		fork	2020-08-19	MIT	
+extended_kinematic_body	public		fork	2025-01-25	MIT	GDScript
+fbx-udim-unpack	public		fork	2025-10-20	MIT	C++
+FBX2glTF	public	archived	fork	2024-04-28	NOASSERTION	
+ffmpeg-builds	public	archived	fork	2024-10-18	MIT	Shell
+flux-config	public			2025-03-17	MIT	
+gd_util	public		fork	2025-01-25	MIT	GDScript
+generative-engine	public			2023-08-15	MIT	Python
+glTF	public		fork	2023-10-17	NOASSERTION	
+gltf-transform	public		fork	2023-05-19	MIT	
+go-ycsb	public		fork	2024-02-18	Apache-2.0	Go
+godot	public		fork	2026-11-09	MIT	C++
+godot-3dc-sample	public			2022-02-02	MIT	
+godot-4-3d-third-person-controller	public		fork	2023-08-31	MIT	
+godot-active-ragdoll-physics-animations	public		fork	2025-08-18	MIT	GDScript
+godot-blender	public	archived		2023-03-08	MIT	GDScript
+godot-blue-zinc-pelican-character-generator	public			2023-11-01	NOASSERTION	GDScript
+godot-cmark	public			2024-11-06	MIT	C
+godot-console	public		fork	2021-07-13	MIT	
+godot-crappy-contraptions	public		fork	2024-05-28	MIT	GDScript
+godot-dem-bones	public		fork	2023-11-08	NOASSERTION	C++
+godot-demo-projects	public		fork	2026-01-30	MIT	GDScript
+godot-desync-otel	public			2024-11-05	MIT	C++
+godot-double-precision-test	public			2024-04-25	None	GDScript
+godot-goal-task-planner	public			2026-02-22	NOASSERTION	C++
+godot-hop-dance	public	archived		2021-11-24	MIT	GDScript
+godot-http-gltf2-binary	public			2025-03-24	MIT	GDScript
+godot-humanoid	public			2025-08-10	Apache-2.0	GDScript
+godot-humanoid-project	public			2025-08-10	Apache-2.0	GDScript
+godot-javascript	public	archived	fork	2023-04-23	MIT	
+godot-lasso	public			2025-11-19	MIT	C++
+godot-lbfgs	public			2025-01-17	MIT	C++
+godot-libfbx	public	archived	fork	2023-04-23	NOASSERTION	
+godot-libsql	public	archived		2023-06-18	MIT	C++
+godot-materialx	public		fork	2023-09-27	MIT	
+godot-miku-miku-dance-vrm-vsekai	public		fork	2025-09-21	MIT	GDScript
+godot-mini-video	public			2025-05-15	MIT	
+godot-motion-matching	public		fork	2026-03-15	MIT	C++
+godot-motion-matching-archive	public	archived		2024-10-26	None	C++
+godot-motion-player	public			2023-10-30	MIT	GDScript
+godot-msdf-project	public	archived		2023-03-08	NOASSERTION	
+godot-mtlx	public		fork	2024-04-25	MIT	C++
+Godot-MToon-Shader	public			2026-07-08	MIT	GDScript
+godot-mvsqlite	public	archived		2024-05-23	MIT	C++
+godot-network-synchronizer	public	archived	fork	2023-12-29	MIT	
+godot-opentelemetry-gd	public	archived		2024-06-09	Apache-2.0	GDScript
+godot-opentelemetry-native	public	archived		2024-06-09	MIT	
+godot-paint-mixer	public			2024-09-23	MIT	GDScript
+godot-ply	public		fork	2023-10-21	MIT	GDScript
+godot-pmx	public		fork	2026-01-27	MIT	C++
+godot-point-cloud-multistroke-recognizer	public			2024-01-21	MIT	GDScript
+godot-primitive-tools	public	archived		2026-01-14	MIT	GDScript
+godot-renik	public			2025-11-19	MIT	C++
+godot-robust-skin-weights-transfer	public		fork	2024-06-05	MIT	Python
+godot-schedule-play-demo	public		fork	2023-06-11	MIT	GDScript
+godot-seurat	public		fork	2022-10-10	MIT	GDScript
+godot-shader-motion	public		fork	2026-06-11	MIT	GDScript
+godot-skeleton-merge-tool	public			2024-02-08	MIT	GDScript
+godot-spatial-audio-project	public			2023-01-08	NOASSERTION	
+godot-speech	public	archived	fork	2026-05-13	MIT	C++
+godot-sqlite	public	archived	fork	2024-02-02	MIT	C++
+godot-steamaudio	public	archived	fork	2024-02-27	MIT	C++
+godot-steamaudio-sample-project	public		fork	2024-02-22	MIT	GDScript
+godot-subdiv	public		fork	2025-10-16	MIT	C++
+godot-svg-mesh	public	archived	fork	2025-01-23	MIT	C++
+godot-tests	public		fork	2024-01-04	MIT	GDScript
+godot-ufbx	public	archived		2023-11-22	MIT	C++
+godot-usd	public			2025-11-24	MIT	GDScript
+godot-verlet-rope	public		fork	2024-02-29	MIT	GDScript
+godot-vrm	public			2026-07-08	NOASSERTION	GDScript
+godot-vrm-test-bank	public			2025-02-08	CC0-1.0	
+godot-vsk-sqlite	public			2025-11-04	MIT	C++
+godot-wasm	public		fork	2023-05-10	MIT	C++
+godot4_openxr_demo	public	archived	fork	2022-06-04	MIT	
+GodotInEditorTranslationPlugin	public		fork	2022-03-17	MIT	
+godot_animation_provider	public		fork	2024-01-26	MIT	GDScript
+godot_hierarchical_task_network	public	archived	fork	2022-07-02	Apache-2.0	C++
+godot_http_pool	public			2023-11-03	MIT	C++
+godot_interactive_book	public		fork	2022-11-27	Unlicense	
+godot_json_scene_merge	public		fork	2023-07-31	MIT	GDScript
+godot_mmo_client	public	archived	fork	2023-11-20	MIT	GDScript
+godot_mmo_login_service	public	archived	fork	2023-11-20	MIT	Go
+godot_mmo_server	public	archived	fork	2023-11-20	Apache-2.0	Go
+godot_motion_matching	public			2024-02-01	MIT	C++
+godot_network_demo	public			2024-09-22	MIT	GDScript
+godot_openvr	public		fork	2025-04-30	MIT	C++
+godot_openvr_module	public		fork	2023-06-21	MIT	
+godot_openxr_vendors	public		fork	2025-04-25	MIT	C++
+godot_package_manager	public		fork	2023-08-02	Apache-2.0	GDScript
+godot_planar_reflection	public			2025-04-18	MIT	GDScript
+godot_psd	public	archived		2024-10-10	MIT	C++
+godot_scene_merge	public	archived	fork	2025-06-10	MIT	C++
+godot_texturerecturl	public		fork	2020-07-02	MIT	
+godot_texture_packer	public		fork	2023-06-18	MIT	C++
+godot_tracy	public		fork	2024-06-08	MIT	C++
+godot_uro	public		fork	2025-01-25	MIT	GDScript
+godot_vat3	public		fork	2026-01-08	MIT	GDShader
+godot_visual_script	public		fork	2024-03-24	MIT	C++
+godot_vk_video	public			2025-07-24	MIT	
+godot_xr_vignette	public			2025-01-25	Apache-2.0	GDScript
+groups_charts	public			2021-07-25	MIT	GDScript
+hlsl2glslfork	public		fork	2025-05-31	NOASSERTION	C++
+homebrew-world	public			2026-02-07	MIT	Ruby
+hydro	public		fork	2024-03-15	MIT	GDScript
+input_manager	public		fork	2025-01-25	MIT	GDScript
+interaction_system	public			2026-02-06	MIT	GDScript
+interactor-cassie	public			2026-05-23	MIT	C#
+interactor-enet	public		fork	2026-11-12	Apache-2.0	Elixir
+interactor-sketch	public			2026-05-23	MIT	C++
+iree-gd-asset-library	public			2024-02-22	MIT	
+iree.gd	public	archived		2024-08-12	MIT	C++
+javascript	public		fork	2024-05-01	MIT	C++
+javascript-archive	public	archived		2023-04-22	MIT	C++
+lime-mercury-squirrel-dockerfile	public	archived		2023-02-09	MIT	Dockerfile
+line_renderer	public			2025-01-25	MIT	GDScript
+manuals	public			2026-08-28	MIT	TeX
+many_bone_ik	public			2025-09-04	MIT	C++
+math_util	public			2025-01-25	MIT	GDScript
+mediapipe	public		fork	2023-07-17	Apache-2.0	C++
+mesh_combiner	public		fork	2021-08-04	MIT	
+motion_matching	public	archived	fork	2024-01-25	MIT	C++
+mtlx_json_converter	public			2024-03-12	MIT	Python
+multiplayer-fabric-casync-seed	public			2026-04-24	None	
+network_manager	public		fork	2025-01-25	MIT	GDScript
+nexus-protocol	public		fork	2023-08-17	NOASSERTION	
+omi-personality-transform-script	public		fork	2023-06-02	MIT	JavaScript
+openapi-generator	public		fork	2024-06-25	Apache-2.0	Java
+performance_monitor	public		fork	2023-02-05	MIT	GDScript
+preconditioner-for-cloth-and-deformable-body-simulation	public			2022-09-06	NOASSERTION	C++
+realtime_retarget	public		fork	2023-07-23	MIT	C++
+renik	public		fork	2026-10-17	NOASSERTION	GDScript
+rig-inversion	public		fork	2024-03-14	BSD-3-Clause	
+root-motion-extractor	public			2023-02-14	MIT	GDScript
+rust-desync-web	public		fork	2025-01-05	MIT	
+sar1_console_manager	public			2022-05-25	MIT	GDScript
+sar1_debug_manager	public			2023-02-04	MIT	GDScript
+sar1_graphics_manager	public		fork	2023-06-18	MIT	GDScript
+sar1_log_manager	public			2022-12-17	MIT	GDScript
+sar1_mocap_manager	public		fork	2025-01-25	MIT	GDScript
+sar1_screenshot_manager	public		fork	2025-01-25	MIT	GDScript
+sar1_vr_manager	public			2025-01-25	MIT	GDScript
+self-ignite-k3s-auto-start-gitops-image	public		fork	2022-01-14	MIT	Jsonnet
+seurat	public		fork	2022-05-12	Apache-2.0	C++
+shader-motion-navy-lead-ostrich	public			2024-10-23	MIT	JavaScript
+shader-motion-video-to-anims	public			2022-01-03	MIT	Python
+SingletonScriptsShortcut	public		fork	2021-08-30	CC0-1.0	
+static_baker	public		fork	2021-10-18	MIT	
+SteamVR_To_OSC	public		fork	2024-02-09	MIT	
+S_Concept_First_Station	public			2024-12-19	CC0-1.0	
+TEST_splerger	public		fork	2025-01-25	MIT	GDScript
+three-vrm-1-sandbox-mixamo	public			2022-01-12	MIT	JavaScript
+TOOL_cloth_dynamics	public			2026-11-03	MIT	C++
+TOOL_coacd	public		fork	2023-11-20	MIT	C++
+TOOL_geodesiac_path	public		fork	2025-10-20	MIT	C++
+TOOL_intrinsic_triangulations	public		fork	2025-12-19	MIT	C++
+TOOL_mesh_intrinsic-triangulations	public	archived	fork	2024-11-07	MIT	C++
+TOOL_python_open_mfx	public	archived	fork	2023-11-01	None	
+TOOL_quad_mesh_generator	public		fork	2024-10-02	GPL-3.0	C++
+transport-xr-grid	public			2026-02-11	MIT	GDScript
+unidot_importer	public			2026-10-14	MIT	GDScript
+unity-mesh-deform-direct-delta-mush	public		fork	2025-10-16	BSD-2-Clause	C#
+UniVRM	public		fork	2023-12-04	MIT	
+uro	public			2026-04-24	MIT	Elixir
+uro-desktop-app	public		fork	2022-01-23	None	
+v-sekai-central	public	archived		2023-04-09	Unlicense	PowerShell
+v-sekai-central-launcher	public			2024-07-06	MIT	GDScript
+V-Sekai-faceless	public	archived		2023-10-23	None	C++
+v-sekai-game	public			2026-07-21	MIT	GDScript
+v-sekai-media-01	public			2023-05-17	MIT	
+v-sekai-scoop-world	public			2026-02-07	MIT	
+V-Sekai.blender	public			2023-09-04	MIT	Python
+V-Sekai.blender-addon-fbx-bundle	public		fork	2024-07-11	None	Python
+V-Sekai.blender-game-tools	public			2026-06-21	MIT	Python
+V-Sekai.blue-tin-fox-models	public			2023-09-17	MIT	Python
+V-Sekai.flac	public		fork	2024-11-11	MIT	C++
+V-Sekai.godot-gui-in-vr	public		fork	2025-12-14	MIT	GDScript
+V-Sekai.llama_cpp	public	archived	fork	2023-10-20	MIT	
+V-Sekai.mediapipe-labeler	public			2025-08-01	MIT	Python
+V-Sekai.rig_net	public		fork	2023-11-19	GPL-3.0	Python
+V-Sekai.splerger	public			2023-09-07	MIT	GDScript
+V-Sekai.test-github-actions	public			2023-09-20	MIT	
+V-Sekai.virtual_joystick_godot	public			2023-08-06	MIT	GDScript
+vehicle-demo	public		fork	2024-11-25	MIT	GDScript
+Virtual_Desktop_Body_Tracking_Configurator	public		fork	2024-03-13	MIT	
+virtual_keyboard	public			2021-10-29	MIT	GDScript
+voxel_mesh	public		fork	2024-02-11	NOASSERTION	C++
+VRCFury	public		fork	2024-10-11	NOASSERTION	C#
+vrtist	public		fork	2024-06-21	NOASSERTION	C#
+vsk-merge	public			2026-02-06	MIT	Shell
+vsk-world-manifest	public			2026-08-28	MIT	Python
+vsk_avatar	public			2025-01-25	MIT	GDScript
+vsk_editor	public			2025-01-25	MIT	GDScript
+vsk_entities	public			2025-01-25	MIT	GDScript
+vsk_importer_exporter	public			2025-01-25	MIT	GDScript
+vsk_map	public			2025-01-25	MIT	GDScript
+vsk_ui_demo	public			2024-09-20	MIT	GDScript
+vsk_vrm_avatar_tool	public			2025-01-25	MIT	GDScript
+vsona-discord-bot	public			2022-02-16	MIT	Elixir
+wasgo	public	archived	fork	2024-12-16	MIT	C++
+waterways_demo	public		fork	2023-11-05	MIT	GDScript
+wgpu-experiments	public		fork	2023-05-15	Apache-2.0	Rust
+world-build	public	archived		2026-08-28	MIT	Just
+world-editor-archived	public	archived		2024-11-14	MIT	C++
+world-godot	public	archived		2026-08-28	MIT	C++
+world-grid	public	archived		2026-08-28	MIT	C++
+world-grid-tools	public			2026-08-28	MIT	Just
