@@ -6,7 +6,8 @@
 # list names PROTOCOL.md, the list of PROTOCOL.md after it. A page that neither names follows the page
 # that brings it; one that nothing brings is put at the end and named on standard error. Each page becomes
 # a .qmd of the same name with its links to other pages following; CORE.md becomes index.qmd, the first page
-# of the book. core.json is not published, so a link to it becomes its name.
+# of the book. core.json is not published, so a link to it becomes its name. A generated list page (a name with
+# _list_) is whole on the website and in the EPUB; in the PDF it is its title and one line that says where it is.
 set -euo pipefail
 
 entries() {
@@ -67,10 +68,27 @@ for page in $order; do
 	if [ "$page" = CORE.md ]; then name=index.qmd; fi
 	# A link to a file outside this directory cannot be followed from a published page: it becomes the
 	# words of the link and the path of the file.
-	sed -e 's/\[`core\.json`\](core\.json)/`core.json`/g' \
-		-e 's/\[\([^]]*\)\](\.\.\/\.\.\/\.\.\/\([^)]*\))/\1 (`\2` in the repository)/g' \
-		-e 's/](CORE\.md\([)#]\)/](index.qmd\1/g' \
-		-e 's/](\([A-Za-z0-9_]*\)\.md\([)#]\)/](\1.qmd\2/g' "$page" >"$name"
+	convert() {
+		sed -e 's/\[`core\.json`\](core\.json)/`core.json`/g' \
+			-e 's/\[\([^]]*\)\](\.\.\/\.\.\/\.\.\/\([^)]*\))/\1 (`\2` in the repository)/g' \
+			-e 's/](CORE\.md\([)#]\)/](index.qmd\1/g' \
+			-e 's/](\([A-Za-z0-9_]*\)\.md\([)#]\)/](\1.qmd\2/g' "$1"
+	}
+	case "$page" in
+	*_list_*.md)
+		# A generated list of many hundred rows is for the website and the EPUB. The PDF keeps the page's
+		# title and says where the list is.
+		{
+			convert "$page" | sed -n '1p'
+			printf '\n::: {.content-visible when-format="typst"}\n'
+			printf 'This list is not in the PDF. It is on the website of these documents, at `/commons/%s`, and in the EPUB.\n' "${name%.qmd}.html"
+			printf ':::\n\n::: {.content-visible unless-format="typst"}\n'
+			convert "$page" | sed '1d'
+			printf '\n:::\n'
+		} >"$name"
+		;;
+	*) convert "$page" >"$name" ;;
+	esac
 	chapters="$chapters    - $name"$'\n'
 done
 
