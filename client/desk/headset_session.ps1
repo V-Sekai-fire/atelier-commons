@@ -106,8 +106,9 @@ Start-Sleep -Seconds 8
 
 # The second participant: a flat client that must see the bot's cube and the person's three cubes move.
 $watch_seconds = [Math]::Max(10, $Seconds - 25)
-$observer = & $Engine --headless --path $client --script res://tests/cube_sandbox/play_through.gd -- @server `
-	--player=202 --grab=0 --watch=101:1,203:3 "--watch-seconds=$watch_seconds" 2>&1 | Select-String 'PLAY_THROUGH'
+# Through cmd, with the engine's standard error dropped there: a warning on it would otherwise stop this script.
+$observer_line = "`"$Engine`" --headless --path `"$client`" --script res://tests/cube_sandbox/play_through.gd -- $($server -join ' ') --player=202 --grab=0 --watch=101:1,203:3 --watch-seconds=$watch_seconds 2>nul"
+$observer = & $env:ComSpec /d /s /c "`"$observer_line`"" | Select-String 'PLAY_THROUGH'
 $observer_passed = "$observer" -match 'PLAY_THROUGH_PASS'
 "$observer" | Set-Content -Encoding utf8 "$run\observer.log"
 
