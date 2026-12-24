@@ -62,6 +62,8 @@ var calibrate_arms := true
 ## the head, then the upper arm, the forearm and the hand of the left arm and of the right.
 var colliders: Array[Resource] = []
 var _followed_usec := 0
+## Where each tracked hand really is, as of the last follow; null while it is not tracked.
+var _real_hands: Array = [null, null]
 var _head_rest := Vector3.ZERO
 var _size := 0.0
 var _head_turn := Basis.IDENTITY
@@ -279,6 +281,17 @@ func follow(p_parts: Array, p_floor_height := 0.0) -> void:
 			target.origin = calibration.carried_over(arm, target.origin, skeleton.global_transform * upper,
 					(upper.distance_to(lower) + lower.distance_to(hand)) * _size)
 		hand_targets[arm].global_transform = target
+		_real_hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
+
+
+## Where a thing held in a hand is drawn for the wearer. The avatar's hand is not where the person's is when their
+## arms are of other lengths (calibrate_arms), and a thing drawn at its true place would float beside the avatar's
+## hand. So it is drawn as far from the avatar's hand as it truly is from the person's. Only the drawing moves:
+## what is sent to the authority, and so what everyone else sees and where the thing is put down, is the true place.
+func in_avatar_hand(p_arm: int, p_place: Vector3) -> Vector3:
+	if model == null or not calibrate_arms or p_arm >= hand_targets.size() or _real_hands[p_arm] == null:
+		return p_place
+	return p_place + hand_targets[p_arm].global_position - (_real_hands[p_arm] as Vector3)
 
 
 ## The avatar's materials and how each is blended: "mix" materials are the ones order-independent transparency

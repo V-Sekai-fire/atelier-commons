@@ -480,7 +480,7 @@ func _release() -> void:
 		transport.send_datagram(held.push(player, _tick_now() + 1))
 	transport.send_datagram(CubeHold.request(CubeHold.OP_RELEASE, held.zone, held.gid, player))
 	_releasing[held.gid] = [held.zone, CubeHold.RELEASE_RETRIES, round_trip.resend_after(0), Time.get_ticks_usec(), 0]
-	_settling["%d:%d" % [held.zone, held.gid]] = [held.hand, Time.get_ticks_usec()]
+	_settling["%d:%d" % [held.zone, held.gid]] = [_held_drawn(), Time.get_ticks_usec()]
 	held = null
 	_held_by_hand = false
 	_paint_cubes()
@@ -499,7 +499,7 @@ func _receive_reply(p_reply: Dictionary) -> void:
 			held.committed = true
 			_paint_cubes()
 		else:
-			_settling["%d:%d" % [held.zone, held.gid]] = [held.hand, Time.get_ticks_usec()]
+			_settling["%d:%d" % [held.zone, held.gid]] = [_held_drawn(), Time.get_ticks_usec()]
 			held = null # the authority did not give us the cube: back to the feed
 			_held_by_hand = false
 	elif _releasing.has(p_reply.gid):
@@ -689,7 +689,7 @@ func _draw_cubes() -> void:
 		if held != null and held.gid == cube.gid and held.zone == cube.zone and not own_from_feed:
 			# What this person holds is where their hand is, at once: it does not wait for the authority, whose
 			# word comes back a round trip later.
-			position = held.hand
+			position = _held_drawn()
 		elif _settling.has(cube_key):
 			position = _settled(cube_key, position)
 		var part := body.part_holding(cube.zone, cube.gid)
@@ -718,6 +718,15 @@ func _show_loose_joints() -> void:
 			if holder != 0 and holder != player:
 				loose.append((_cubes[cube_key] as Node3D).global_transform)
 	joints.set_loose_joints(loose)
+
+
+## Where the held cube is drawn: at the hand, and for a person wearing an avatar at the avatar's hand, which is not
+## where their own is when their arms are of other lengths (avatar.gd in_avatar_hand). held.hand stays the true
+## place: it is what is pushed to the authority.
+func _held_drawn() -> Vector3:
+	if _held_by_hand and avatar != null:
+		return avatar.in_avatar_hand(POINTING_PART - 1, held.hand)
+	return held.hand
 
 
 ## A cube this person has just let go of is drawn from where the hand left it to where the authority says it is,
