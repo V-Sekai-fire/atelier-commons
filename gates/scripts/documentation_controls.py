@@ -186,6 +186,10 @@ fails_check("an EPUB whose stylesheet has lost the continuation mark", lambda tr
 fails_check("a repository that is not on the list of public ones",
             lambda tree, project: append(values(project), "A planted line names V-Sekai-fire/hidama-planted-thing here."),
             lambda output: ["names", str(output), NAMES], "is not on the list of public ones", ("html",))
+fails_check("a repository that is not public in a table cell of the PDF that breaks its name",
+            lambda tree, project: append(values(project), "| What | Where | Why |\n|---|---|---|\n| A planted row | `V-Sekai-fire/hidama-planted-thing-with-a-name-long-enough-to-break` | "
+                                         + "A cell with enough words in it to take two lines beside the name. " * 2 + "|"),
+            lambda output: ["names", str(output), NAMES], "is not on the list of public ones", ("pdf",))
 for name, words in (("the name of a private repository on a page", "contract-design-chibifire"),
                     ("the name of a machine reference on a page", "atelier-omb"),
                     ("an e-mail address on a page", "someone@example.invalid")):
