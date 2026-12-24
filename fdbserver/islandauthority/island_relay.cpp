@@ -553,6 +553,9 @@ Future<uint8_t> settle_request(IslandShell* p_shell, Action p_action) {
 
 Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 	double started = now();
+	if (p_action.identified && planted_defects().actions_to_hold > 0) {
+		co_await delay(1.0); // a test's injection: longer than a client waits before it sends the request again
+	}
 	Optional<Event> answered;
 	bool late = p_action.identified && planted_defects().actions_to_land_late > 0;
 	Promise<Void> about_to_commit;
@@ -589,13 +592,21 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 		event.request_identity = p_action.request_identity;
 		event.outcome = ANSWER_UNKNOWN;
 	}
-	if (event.outcome == ANSWER_UNKNOWN && p_action.identified) {
+	// A conflict is certain of this transaction and not of a copy of the request that waits in the queue, so it is
+	// settled like one that ended unknown.
+	bool unsettled = event.outcome == ANSWER_UNKNOWN || (event.outcome == ANSWER_CONFLICT && !event.repeated &&
+	                                                     !event.fenced && !planted_defects().conflict_unsettled);
+	if (unsettled && p_action.identified) {
+		event.outcome = ANSWER_UNKNOWN;
 		Optional<uint8_t> settled = co_await within(settle_request(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
 		if (settled.present() && settled.get() != 0) {
 			event.outcome = settled.get() == REQUEST_COMMITTED ? ANSWER_COMMITTED : ANSWER_CONFLICT;
 			event.repeated = true;
 			event.reload = settled.get() == REQUEST_COMMITTED;
 		}
+	}
+	if (p_action.identified && planted_defects().actions_to_hold > 0) {
+		planted_defects().actions_to_hold--;
 	}
 	if (late) {
 		let_commit.send(Void());

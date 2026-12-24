@@ -21,7 +21,7 @@ runs="$WORK/island_relay"
 mkdir -p "$runs"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
-more="island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17"
+more="island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24 island_relay_overlay:25 island_relay_overlay:26"
@@ -112,7 +112,7 @@ case " $parts " in *" pass "*)
 			echo "FAIL: $name seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|shown|measure|lane|bound|answers|stall|sessions)' "$runs/$name-a/out.log" | cut -c1-240 || true
+		grep -E '^island_relay [a-z_]+: (vis|PASS|shown|measure|lane|bound|answers|stall|sessions|waits)' "$runs/$name-a/out.log" | cut -c1-240 || true
 		case " $more " in
 		*" $entry "*) ;;
 		*) [ "$good" = 1 ] && level=$((level + 1)) ;;
@@ -164,6 +164,7 @@ reason_of() {
 	*unheld_position) echo "B was not sent A's poses" ;;
 	*span_held_past_bound) echo "kept back after the tick had reached" ;;
 	*refusal_not_written) echo "answered as not done landed afterwards" ;;
+	*conflict_unsettled) echo "answered as not done landed afterwards" ;;
 	*identity_not_scoped) echo "answered as committed that the rows do not have" ;;
 	*written_player_accepted) echo "not its session" ;;
 	*wrong_zone_served) echo "asked for another zone was welcomed and served" ;;
