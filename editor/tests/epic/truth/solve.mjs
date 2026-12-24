@@ -37,6 +37,30 @@ export function world(cages){
   const slack=free.map(i=>1.045*Math.hypot(...sub(rest[i],rest[anchor(i)])))
   const walls=free.flatMap((i,k)=>[0,1,2].map(kind=>({i,kind,impulse:0})))
   const planes=cages.map(()=>[[0,0,0,0],[0,0,0,0],[0,0,0,0]])
+  // Skin on the outside: springs along the edges of the faces that only one
+  // element has, from 39 kPa as worn (31% strain) to 344 kPa at 60%.
+  const seen=new Map()
+  for(const {ids} of elements)for(let k=0;k<4;k++){
+    const face=ids.filter((_,j)=>j!==k).sort((a,b)=>a-b),key=face.join()
+    if(seen.has(key))seen.delete(key)
+    else seen.set(key,face)
+  }
+  const skin=new Map()
+  for(const [a,b,c] of seen.values())if(![a,b,c].every(attached)){
+    const area=Math.hypot(...cross(sub(rest[b],rest[a]),sub(rest[c],rest[a])))/2
+    for(const [i,j] of [[a,b],[a,c],[b,c]])if(!attached(i)||!attached(j)){
+      const l=Math.hypot(...sub(rest[i],rest[j])),e=skin.get(i+' '+j)??{i,j,own:l/1.31,width:0}
+      e.width+=area/l
+      skin.set(i+' '+j,e)
+    }
+  }
+  const tension=(e,l)=>{const s=Math.max(0,l/e.own-1);return e.width*.0016*(15600*s+1538000*s**5/5)}
+  // Force at rest that holds the skin's own tension, turned with the body.
+  const held=new Float64Array(3*count),hold_now=new Float64Array(3*count)
+  for(const e of skin.values()){
+    const d=sub(rest[e.j],rest[e.i]),l=Math.hypot(...d),f=tension(e,l)/l
+    for(let k=0;k<3;k++){held[3*e.i+k]-=f*d[k];held[3*e.j+k]+=f*d[k]}
+  }
   // How far past the usual limits the sculpt itself reaches, per plane.
   const allowed=cages.map(()=>[.002,.002,Infinity])
   const F=new Float64Array(9),P=new Float64Array(9),C=new Float64Array(9)
@@ -80,6 +104,11 @@ export function world(cages){
       for(let k=0;k<9;k++)P[k]=e.mu*F[k]+(e.bulk*(J-1)-e.mu)*C[k]
       spread(e,P,-1,force)
     }
+    for(const e of skin.values()){
+      const a=3*e.i,b=3*e.j,d=[x[b]-x[a],x[b+1]-x[a+1],x[b+2]-x[a+2]],l=Math.hypot(...d),f=tension(e,l)/l
+      for(let k=0;k<3;k++){force[a+k]+=f*d[k];force[b+k]-=f*d[k]}
+    }
+    for(let k=0;k<3*count;k++)force[k]+=hold_now[k]
     for(let n=0;n<free.length;n++){
       const i=free[n],o=3*i,a=3*anchor(i),m=mass[i]
       let l=0
@@ -123,6 +152,7 @@ export function world(cages){
   const t3=new Vector3(),n3=new Vector3(),o3=new Vector3()
   function place(q,t){
     n3.set(0,9.81,0).applyQuaternion(q).toArray(lift)
+    for(let i=0;i<count;i++)n3.fromArray(held,3*i).applyQuaternion(q).toArray(hold_now,3*i)
     rest.forEach((p,i)=>t3.fromArray(p).applyQuaternion(q).add(t).toArray(goal,3*i))
     cages.forEach((c,n)=>{
       o3.copy(c.root).applyQuaternion(q).add(t)

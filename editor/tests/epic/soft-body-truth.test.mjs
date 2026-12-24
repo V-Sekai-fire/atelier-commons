@@ -23,11 +23,9 @@ const answer=s=>{
 }
 const run=(s,make=s.make)=>play(live,make,s.config,s.motion)
 const extreme=s=>s.name.includes('softest')||s.name.includes('violent')
-// Nothing in the model stops the softest chest from folding its cells here.
-const folds=s=>s.name==='chest-softest-bounce'
 
 test('soft tissue moves within a pixel of the converged motion in the torso view',t=>{
-  for(const s of [...scenes,...later].filter(s=>!folds(s))){
+  for(const s of [...scenes,...later]){
     const r=run(s),mm=difference(answer(s),r),stats=r.stats.flat()
     const volume=Math.max(...stats.map(v=>Math.abs(v.volumeRatio-1))),J=Math.min(...stats.map(v=>v.minJ))
     t.diagnostic(`${s.name}: ${mm.toFixed(3)} mm, ${(mm/threshold.torso_mm).toFixed(2)} pixels in the torso view, ${(mm/threshold.closest_mm).toFixed(0)} at the closest; volume ${volume.toExponential(1)}, smallest J ${J.toFixed(2)}`)
@@ -60,7 +58,10 @@ test('a large chest has one resting shape in a pose, whichever side it came from
   const {cages}=chest(settings.usual),x=new Vector3(1,0,0),z=new Vector3(0,0,1),still=new Vector3()
   const large=cages.map(c=>makeCage({...c,apex:c.root.clone().addScaledVector(c.normal,.109),
     tangent:new Vector3(c.normal.z*c.sign,0,-.39).normalize(),width:.09,height:.095,depth:.109,points:[]}))
+  // The softest setting too: only the skin keeps it from folding.
+  for(const mu of [550,92]){
   const ends=new Map()
+  large.forEach(c=>{c.mu=mu})
   for(const side of [1,-1])for(const [pose,angle] of [['front',1],['lean',.5],['back',-1],['upright',0]]){
     const upright=new Quaternion(),lying=new Quaternion().setFromAxisAngle(z,side*Math.PI/2)
     const end=new Quaternion().setFromAxisAngle(x,angle*Math.PI/2),q=new Quaternion(),system=tissue(large)
@@ -75,8 +76,9 @@ test('a large chest has one resting shape in a pose, whichever side it came from
       system.step(1/300,q,still)
     }
     const at=system.solver.body.position,other=ends.get(pose)
-    if(other)assert.ok(at.every((v,i)=>Math.abs(v-other[i])<1e-4),pose)
+    if(other)assert.ok(at.every((v,i)=>Math.abs(v-other[i])<1e-4),mu+' '+pose)
     ends.set(pose,at)
+  }
   }
 })
 

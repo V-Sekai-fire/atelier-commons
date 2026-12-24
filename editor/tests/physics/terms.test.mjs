@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {make_solver} from '../../src/physics/avbd.js'
 import {pull} from '../../src/physics/pull.js'
+import {stretch} from '../../src/physics/stretch.js'
 import {contact,plane,ellipsoid} from '../../src/physics/contact.js'
 
 const gravity=9.81,dt=1/120
@@ -25,6 +26,26 @@ test('a free vertex falls and a pulled one hangs at its spring length or its wel
   assert.ok(Math.abs(p[4]+.01*gravity/5)<1e-5)
   assert.ok(Math.hypot(p[6]-2,p[7],p[8])<1e-5)
   assert.ok(Math.abs(weld.rows.lambda[1]+.01*gravity)<1e-3*.01*gravity,'the weld carries the weight')
+})
+
+test('a spring that stiffens hangs where its own curve carries the weight, and goes slack',()=>{
+  // The same spring under 1, 4 and 16 times the weight: ever less gives.
+  const reach=[1,4,16].map(kilograms=>{
+    const solver=make_solver({position:[0,0,0,0,-1.1,0],mass:[1,kilograms],pinned:[1,0],terms:[
+      stretch({ends:[0,1],rest:1,stiffness:20,stiffening:20,lower:0})]})
+    solver.body.acceleration[4]=-9.81;solver.body.drag=4
+    for(let i=0;i<3000;i++)solver.step(1/300)
+    const strain=-solver.body.position[4]-1
+    assert.ok(Math.abs(20*strain*(1+20*strain**4)-9.81*kilograms)<1e-6*kilograms,kilograms+' kg at '+strain)
+    return strain
+  })
+  assert.ok(reach[2]/reach[0]<3)
+  // Shorter than its rest length it does nothing: the weight falls freely.
+  const solver=make_solver({position:[0,0,0,0,-.5,0],mass:[1,1],pinned:[1,0],terms:[
+    stretch({ends:[0,1],rest:1,stiffness:20,stiffening:20,lower:0})]})
+  solver.body.acceleration[4]=-9.81
+  for(let i=0;i<60;i++)solver.step(1/300)
+  assert.ok(Math.abs(solver.body.position[4]+.5+9.81*.02)<2e-3)
 })
 
 test('on a slope friction holds below its angle, and slides at the exact rate above it',t=>{
