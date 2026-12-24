@@ -395,8 +395,16 @@ A tracked person wears one VRM, loaded from a file when the client runs (`cube_s
   their head, turned the way they face, and its head bone takes the head's whole turn. The addon steps the
   model's spring bones (Godette has 8, the other sample 18). The joint display draws its skeleton, springs
   included, as the skeleton's modifiers leave it.
-- **The arms stay in the model's rest pose.** Reaching for the tracked hands, and capsules on the head and hands
-  for the springs to collide with, are the next steps.
+- Each arm reaches for its tracked hand through the engine's `TwoBoneIK3D`, from the upper arm to the hand, with
+  the elbow drawn down and back. The hands keep the model's rest turn; the tracked hand's turn is not applied yet.
+  Capsules on the head and hands for the springs to collide with are the next step.
+- Two things the solver needs, found the hard way. `TwoBoneIK3D` does nothing for a chain with no pole node, so
+  each arm has one. And after the importer has made the skeleton, the skeleton's record of where its bones are
+  is out of date (every bone as if it had no rest turn), so a bone posed later is placed from a wrong parent
+  and the shoulders collapse; `avatar.gd` sets every pose again once after loading, which makes the skeleton
+  work them out afresh.
+- What a skeleton's modifiers do (arms solved, springs swung) is in the bones only while the skeleton updates.
+  `cube_sandbox/skeleton_probe.gd`, a modifier that changes nothing and runs last, is how the checks read it.
 - Hair transparency is looked at on `AliciaSolid_vrm-0.51.vrm`. Its alpha-blended ("mix") materials are
   `Alicia_hair_trans`, `Alicia_hair_trans_zwrite`, `Alicia_face_mastuge` (the lashes) and `Alicia_other_zwrite`;
   none of its materials is alpha-scissor, and the rest, `Alicia_hair` among them, are opaque. Godette has no
@@ -417,3 +425,10 @@ the head bone is 0.0 mm from the person's head; the joint display draws the skel
 in the head's frame when the person is shaken side to side (85 mm on Godette, 59 mm on the other sample) and
 0.0 mm when they stand. Its control: with the springs not stepped the shaken tail moves 0.0 mm, so the swing
 check fails. The checks run it on both samples.
+
+`tests/cube_sandbox/avatar_arms_test.gd`, with no server, plays the person through all eight pose generators and
+judges every frame of each arm: a hand within the arm's reach has the hand bone on it (at most 0.0 mm off, on
+both samples); a hand out of reach has the arm straight (100.0% of its length) and pointing at it (0.00 degrees
+off), which a flipped arm would not. Most frames are out of reach: the generators' hands are placed for a
+person's arms, and both samples' arms are shorter for their height. Its control: with the left and right hands
+swapped, a hand in reach is 0.5 to 0.6 m from its own hand, and the check fails.
