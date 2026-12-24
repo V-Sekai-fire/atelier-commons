@@ -1,18 +1,64 @@
 # The V-Sekai Commons core (v1)
 
-Build anything in one shared world. You make it from this core, because the core is what the gate can judge.
+V-Sekai Commons is a place where people are present together in one shared, persistent world, in a headset or
+at a desk, each as themselves. Presence comes first: you arrive, you see the people near you, and they see you.
+Getting in and being seen must never be the hard part.
 
-The theme, the art, the avatars, and what people build are yours. A small layer underneath is fixed: one shared
-3D world, players who see each other, and one committed action that the authority decides. The set is closed.
-Anything that isn't listed is invalid, and numbers are append-only and never reused. For byte layouts, see
-[PROTOCOL.md](PROTOCOL.md). For the numbers, see [`core.json`](core.json).
+What you do there is build. You make something with your hands, and everyone near you sees it once it's
+committed. Building draws the party, the gathering point that moves through the world, to where people are
+making things. So making things is how people find each other.
 
-This document gives the plan on one sheet, and then one line for each page of the contract.
+What people gather around is also what keeps the world running. Publishing a build is free. A Like from another
+person measures what is wanted, and each bigger production, up to the party, is earned by the demand that the
+one before it proved. Nobody pays to come in. See
+[Popularity and sustainability](build_and_party.md#popularity-and-sustainability).
+
+The theme, the art, the avatars, and what people build are yours. A small core underneath is fixed, so that it
+can be checked: one shared 3D world, players who see each other, and one committed action that the authority
+decides. The set is closed. Anything that isn't listed is invalid, and numbers are append-only and never
+reused. For byte layouts, see [PROTOCOL.md](PROTOCOL.md). For the numbers, see [`core.json`](core.json).
+
+Read on in this order: the game loop, then the plan on one sheet, then one line for each page of the contract.
+
+## The game loop
+
+> Decided, not yet built. Today a person can grab a cube and move it, the move is committed, and the people
+> near it see it. No authority and no client has a build command, a party announcer, a Like, or an inventory.
+
+Two loops make the game. A person goes around the first one, and the party is what it produces. The authority
+runs the second one every tick.
+
+The build loop, for a person:
+
+1. Make. Place a piece with your hands. A piece is a term of the geometric IR. See
+   [geometry codes](geometry_codes.md).
+2. Commit. The authority commits the piece to the one world under its lease. A build is an action, so it's
+   acknowledged only after its commit. See [Motion and actions](tick.md#motion-and-actions).
+3. See. In the tick after the commit, the build reaches every viewer in halo 0. The outer halos show it at
+   their own rate. See [presence](presence.md).
+4. Keep and share. The build goes into your [inventory](inventory.md), and you can publish it as a content
+   artifact. Another person loads it and builds on it.
+5. Gather. Every 1920 ticks, which is 60 seconds, the party jumps toward a build that was committed since its
+   last jump, by at most `event.max_jump_m`. If nobody built, it jumps where its seed says. The authority
+   announces each jump as a command. People go to the party, see what was built there, and build.
+6. Like. A person gives a Like to a build or to the party. Likes are the measure of what is wanted, and what is
+   wanted earns the next, bigger production.
+
+The authority's loop, for each island, 32 times a second:
+
+1. Integrate the inputs that were accepted during the tick before.
+2. Step the physics guest, in two substeps of 1/64 second.
+3. Relay motion at once to the viewers in halo 0, without waiting for a commit.
+4. Write behind: commit the motion afterwards, and apply each action in its own transaction.
+
+The detail of the first loop is in [build and party](build_and_party.md). The second loop is [the tick](tick.md),
+and [What each authority does today](tick.md#what-each-authority-does-today) says how far the present program
+is from it. The first slice of the build loop is the task `build_and_party` of [the plan](#the-plan).
 
 ## The plan
 
 The plan fits on one sheet. Rewrite it when a task lands; don't add to it. It's current as of December 24, 2026,
-at about 04:30 UTC.
+at about 04:40 UTC.
 
 Funding for this work ends on December 25, 2026. What isn't reached by then stays in the table below with its
 gate and its control, so the table is the handover.
@@ -24,7 +70,7 @@ three parts:
 
 - The authority is netphysd on this FoundationDB fork. It holds the world and decides it.
 - The client is a native Godot export with a flat mode and an OpenXR mode. The Steam Frame is its first
-  headset. Its project will be `client/`, brought in from `V-Sekai-fire/hidama-cube-sandbox`.
+  headset. Its project is `client/`, brought in from `V-Sekai-fire/hidama-cube-sandbox`.
 - The web editor and its companion, in `editor/`, author characters today. Authoring in the client replaces
   them. There's no web client.
 
@@ -91,7 +137,8 @@ Four causes hold the gap open:
 - The server knows cubes, not people, so presence has nothing to relay.
 - Each tick waits on its own FoundationDB commit, so the commit's latency caps the rate, and a late tick is
   slow without saying so.
-- The client isn't in the tree and has no headset mode, so nothing a person in a headset does reaches the tick.
+- The client reaches the tick only as held cubes. Its head and hands are three of them, and a person in a
+  real headset hasn't tried it, so nothing that person does reaches the tick as a person.
 - The authority is a program of its own, not actors on a recruited role, so new work has no role to join.
 
 ### Countermeasures and plan
@@ -124,7 +171,7 @@ after. A cut task keeps its row.
 
 | Task | What it is | Gate | Planted control, which must fail | State |
 | --- | --- | --- | --- | --- |
-| Step 1 | Land the feed and visibility gates | The granted client sees its feed, and its GRAB commits | An ungranted player commits nothing | Landed |
+| Step 1 | Land the feed and visibility gates | The granted client sees its feed, and its GRAB commits | An ungranted player commits nothing | Landed: the gate passes on the present program. Its control doesn't test what it names, because the authority never reads the grants: it needs a free cube, and today the ungranted player can grab one. See the known defects under [Current condition](#current-condition) |
 | Step 2 | Give each session its own halo 0 | On a live netphysd, every bot sees exactly the players within 50 m | With interest off, every viewer sees too much | Landed |
 | `plan` | This sheet on `main` | Every task is a row with a gate, a control, and a state | A row with an empty cell is reported | Landed |
 | `split` | The two documents divided into one-subject pages | Every old line is in exactly one page, and every link resolves | A planted dangling link is reported | Landed |
@@ -154,7 +201,7 @@ after. A cut task keeps its row.
 | `documents_rewrite` | The pages in Quarto, with figures, checks, and a style guide | Every page renders as web, EPUB, and PDF, and the name scan is clean | A planted person's name is reported | Landed as tooling, a style guide, and a gate (`gates/documentation.sh`). The contract pages are built as a book as they are |
 | `body_on_tick` | The VRM body seen by the bot and by a second participant | Each peer's feed holds the avatar and its parts within the stated distance of the oracle | A planted miss | Not started; after `players_on_tick`, `vrm_local` |
 | `voice_heard` | A participant hears another, placed at the speaker's head | The frame is heard by the oracle's listeners within the stated delay | With interest off, a far listener hears | Not started; after `speech_actor`, `engine_build`, `players_on_tick` |
-| `build_and_party` | A build committed in its tick; the party follows the building | The build is in every halo-0 feed in its tick; the party's next point is where building happened | With the commit dropped, no feed shows the build | Not started; after `players_on_tick` |
+| `build_and_party` | A build committed in its tick; the party follows the building | The build is in every halo-0 feed in its tick; the party's next point is where building happened | With the commit dropped, no feed shows the build | Taken: thinnest slice in work: one build committed and seen, and the party following it. No build command and no party announcer is on `main` |
 | `second_person_flat` | A second person in the flat client | Each of two clients sees the other move | With the relay stopped, the client says so | Not started as a person. A scripted second client exists; after `players_on_tick` |
 | `directory` | Zones as map objects; the client reads the map and joins the zone it names | The client joins the zone the map names | A map object that names no zone is refused | Not started; after `accounts`, `map_merge` |
 | `front_door` | Landing page and documentation, user portal, staff portal; the certificate hash, rotated inside 14 days | The listener serves the hash of the certificate in use, which is under 14 days old | A certificate past 14 days fails the check | Not started beyond the documentation bundle; after `accounts`, `map_merge` |
@@ -188,13 +235,14 @@ the scripted stand-in, and what nobody could judge is written down as not judged
 When funding ends on December 25, 2026, four tasks are in work, each on a draft pull request: `map_merge`
 (#21), `accounts` (#40), `authority_on_role` (#43), and `vrm_local` (#44). `roles_together` goes with the
 third and must pass before it counts as landed. `tapered_capsule_collider` goes with the fourth.
+`build_and_party` is in work too, as its thinnest slice: one build committed and seen, and the party following
+it. It's [the game loop](#the-game-loop), so it's taken ahead of the tasks its row once waited for.
 
 These tasks aren't started and aren't expected before then: `players_on_tick`, `write_behind` as code,
-`body_on_tick`, `speech_actor`, `voice_heard`, `reverb_actor`, `build_and_party`, `inventory_store`,
-`inventory_in_hand`, `script_in_3d`, `world_import`, `outside_port`, `directory`, `front_door` beyond the
-documentation bundle, `sign_in_real`, `second_person_flat` as a person, `second_headset`, `vrchat_in`,
-`vrchat_out`, `presence_gate`, `character_publish`, and `character_wear`. Each keeps its row, with its gate and
-its control.
+`body_on_tick`, `speech_actor`, `voice_heard`, `reverb_actor`, `inventory_store`, `inventory_in_hand`,
+`script_in_3d`, `world_import`, `outside_port`, `directory`, `front_door` beyond the documentation bundle,
+`sign_in_real`, `second_person_flat` as a person, `second_headset`, `vrchat_in`, `vrchat_out`, `presence_gate`,
+`character_publish`, and `character_wear`. Each keeps its row, with its gate and its control.
 
 A session in a real headset needs only the headset awake. It hasn't been run.
 
@@ -208,7 +256,8 @@ not yet built" holds decisions, not a description of what runs.
 - [presence](presence.md): what every player sees, the halos, and the visibility check.
 - [tick](tick.md): the tick, what it guarantees when it's late, the FoundationDB limits, its stamps, and its
   capacity.
-- [build and party](build_and_party.md): SCULPT, the build loop, and the party that follows building.
+- [build and party](build_and_party.md): the build loop, SCULPT, the party that follows building, and how
+  popularity sustains the world.
 - [logic](logic.md): the logic language in its four forms, and scripts made in 3D.
 - [avatars and props](avatars_and_props.md): a participant's body, and the things in the world.
 - [inventory](inventory.md): a person's things and logic.
