@@ -63,6 +63,7 @@ public:
 		int status = 0; // respond: the answer to the file request last handed out
 		std::string reason;
 		std::string content_type;
+		std::vector<HttpHeader> headers; // respond: sent as they are, after the two every answer has
 	};
 	// write: bytes for the connection. packet: an Engine.IO packet that arrived. file: a request that is not
 	// the upgrade, to be answered with `respond`. upgraded: the session may begin. closed: said once.
@@ -98,6 +99,7 @@ public:
 			if (!event.content_type.empty()) {
 				headers.push_back(HttpHeader{ "Content-Type", event.content_type });
 			}
+			headers.insert(headers.end(), event.headers.begin(), event.headers.end());
 			actions.push_back(write(format_http_response(event.status, event.reason, headers, event.text)));
 			return actions;
 		}

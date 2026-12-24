@@ -41,6 +41,7 @@
 #ifndef FDBSERVER_SPATIAL_FABRIC_MAP_DISPATCH_H
 #define FDBSERVER_SPATIAL_FABRIC_MAP_DISPATCH_H
 
+#include "fdbserver/spatial_fabric/account_service.h"
 #include "fdbserver/spatial_fabric/map_host.h"
 #include "fdbserver/spatial_fabric/session.h"
 #include "fdbserver/spatial_fabric/state_machine.h"
@@ -221,6 +222,8 @@ struct MapHub {
 	UpstreamOrigin* upstream = nullptr; // null: this map stands alone
 	// Told of every file asked for and every action run, with how it was answered. May be unset.
 	Address<std::string> observe;
+	// Signing in over HTTP, and logging a session in with what that gave. Off unless switched on.
+	AccountService accounts;
 
 	EventFollower follower;
 	PromiseStream<EventFollower::Event> follower_mailbox;
@@ -309,6 +312,10 @@ struct MapHub {
 		co_return;
 	}
 };
+
+inline AccountContext account_context(MapHub* hub) {
+	return AccountContext{ hub->database, hub->prefix, hub->plant, &hub->accounts };
+}
 
 // A file of the map. The value under ("msf","file",path) is the content type, a line feed, then the bytes, or
 // the first of them: a file too long for one value goes on under ("msf","file_part",path,number), in order.
@@ -662,6 +669,19 @@ inline Future<RequestOutcome> run_map_request(MapSession* session,
 	}
 }
 
+// What a `login` offers: the text of its one field, or nothing.
+inline std::string login_token(const std::string& argument, bool has_argument) {
+	std::string data;
+	rapidjson::Document document;
+	if (has_argument && normalize_action_data(argument, data)) {
+		document.Parse<JAVASCRIPT_PARSE>(data.data(), data.size());
+	}
+	if (!document.IsObject() || !document.HasMember("acToken64U_RP1") || !document["acToken64U_RP1"].IsString()) {
+		return std::string();
+	}
+	return std::string(document["acToken64U_RP1"].GetString(), document["acToken64U_RP1"].GetStringLength());
+}
+
 // True, with the answer, when the key is this map's.
 inline bool login_answer(MapHub* hub, const std::string& argument, bool has_argument, std::string& answer) {
 	std::string data;
@@ -773,6 +793,18 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 		if (ours) {
 			done.sets_persona = true;
 			done.persona = 1;
+		} else if (hub->accounts.enabled) {
+			// Not the key: a token an account signed in for makes the session that account's persona.
+			std::string token = login_token(action.argument, action.has_argument);
+			int64_t persona = co_await persona_of_session_token(account_context(hub), token);
+			if (persona > 0) {
+				ours = true;
+				done.sets_persona = true;
+				done.persona = persona;
+				done.text = "{\"nResult\":0,\"sSessionToken\":";
+				append_json_string(done.text, token);
+				done.text += "}";
+			}
 		}
 		if (hub->upstream != nullptr) {
 			// Logged in here, there, or both: the answer is success if either took the key.
