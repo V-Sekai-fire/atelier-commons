@@ -69,6 +69,11 @@ COMMANDS = {
         "gate, scan and deploy the documents, check the live pages, or roll back",
         True,
     ),
+    "engine": (
+        "engine",
+        "build the client's engine from its pinned commits, ready for `release`",
+        True,
+    ),
     "live-desk": (
         "live_desk.live_desk",
         "start, stop or look at the live desk: a cluster, the authority and a bot",

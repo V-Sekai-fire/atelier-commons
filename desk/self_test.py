@@ -40,6 +40,7 @@ from unittest import mock
 import common
 import desk
 import documents
+import engine
 import error
 import fetch
 import flight
@@ -1515,6 +1516,28 @@ class LiveDeskTest(Scratch):
                 with self.assertRaises(Refused) as caught:
                     live_desk.script(name)
                 self.assertIs(caught.exception.error, member)
+
+
+class EngineTest(Scratch):
+    def program(self, name, machine=b"\x64\x86"):
+        (self.folder / name).write_bytes(
+            b"MZ".ljust(0x3C, b"\0")
+            + (0x40).to_bytes(4, "little")
+            + b"PE\0\0"
+            + machine
+        )
+
+    def test_programs(self):
+        self.program("a.exe")
+        self.assertIs(
+            engine.programs_are_whole(self.folder).error, Error.ERR_FILE_CORRUPT
+        )
+        self.program("a.console.exe")
+        self.assertIs(engine.programs_are_whole(self.folder).error, Error.OK)
+        self.program("a.exe", b"\x4c\x01")
+        self.assertIs(
+            engine.programs_are_whole(self.folder).error, Error.ERR_FILE_CORRUPT
+        )
 
 
 MUTATIONS = [

@@ -1874,6 +1874,7 @@ EOF
         godot-engine-source = godotEngineSource;
         client-engine-windows = clientEngineWindows;
         client-engine-custom-windows = customEngineWindows;
+        client-engine-custom-build = import ./desk/engine.nix { inherit pkgs; };
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         logic_language_diagrams = logicLanguageDiagrams;
