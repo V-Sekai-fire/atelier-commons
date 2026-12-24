@@ -87,6 +87,10 @@
   )
   set par(justify: false, leading: (number("font.leading.lede") - 0.7) * 1em, spacing: px("space.gap"))
   set heading(numbering: section-numbering)
+  // A heading below the third level has no number: a number of four parts reads as an address.
+  show heading.where(level: 4): set heading(numbering: none)
+  show heading.where(level: 5): set heading(numbering: none)
+  show heading.where(level: 6): set heading(numbering: none)
   show heading: set text(weight: int(number("font.weight.heading")), fill: colour("color.heading"))
   show heading: set block(above: px("space.gap") * 2, below: px("space.gap"))
   show heading.where(level: 1): it => {
