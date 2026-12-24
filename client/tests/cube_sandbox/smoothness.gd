@@ -43,11 +43,13 @@ func _initialize() -> void:
 
 
 ## The same packets drawn other ways, to compare like with like: [name, delay in seconds or -1 for the delay the
-## buffer follows, dead reckoning].
+## buffer follows, dead reckoning, the correction after it blended].
 const VARIANTS: Array = [
-	["3 ticks, dead reckoning on", 0.09375, true], ["3 ticks, dead reckoning off", 0.09375, false],
-	["followed delay, dead reckoning on", -1.0, true], ["followed delay, dead reckoning off", -1.0, false],
-	["125 ms, dead reckoning off (as it was)", 0.125, false],
+	["3 ticks, dead reckoning on, correction blended", 0.09375, true, true],
+	["3 ticks, dead reckoning on, correction at once", 0.09375, true, false],
+	["3 ticks, dead reckoning off", 0.09375, false, false],
+	["followed delay, dead reckoning on, correction blended", -1.0, true, true],
+	["125 ms, dead reckoning off (as it was)", 0.125, false, false],
 ]
 
 
@@ -61,11 +63,13 @@ static func _new_variants() -> Array:
 func _step_variants(p_entry: Dictionary, p_cube_key: String, p_now: int) -> void:
 	var feed: RefCounted = _scene.feed
 	var as_set: bool = feed.dead_reckoning
+	var blend_as_set: bool = feed.blend_corrections
 	var poses: Array = feed.history.get(p_cube_key, [])
 	for index in VARIANTS.size():
 		var delay: float = feed.buffer.delay_seconds if VARIANTS[index][1] < 0.0 else VARIANTS[index][1]
 		feed.dead_reckoning = VARIANTS[index][2]
-		var pose: Variant = feed.smoothed_pose(p_cube_key, p_now, delay)
+		feed.blend_corrections = VARIANTS[index][3]
+		var pose: Variant = feed.smoothed_pose(p_cube_key, p_now, delay, "variant %d " % index)
 		var variant: Dictionary = p_entry.variants[index]
 		if pose != null:
 			if variant.drawn != null:
@@ -75,6 +79,7 @@ func _step_variants(p_entry: Dictionary, p_cube_key: String, p_now: int) -> void
 		if not poses.is_empty() and poses[poses.size() - 1][0] < p_now - int(delay * 1e6):
 			variant.past += 1
 	feed.dead_reckoning = as_set
+	feed.blend_corrections = blend_as_set
 
 
 static func _percentile(p_values: Array, p_fraction: float) -> float:

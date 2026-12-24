@@ -104,6 +104,9 @@ static func _oracle(p_accepted: Array, p_at: int) -> Variant:
 ## or "stale".
 func _differences(p_seed: int, p_defect: String) -> int:
 	var feed: RefCounted = StaleFeed.new() if p_defect == "stale" else CubeFeed.new()
+	# The oracle is of the pose between and past packets; the blend of a correction has its own check
+	# (dead_reckoning_test.gd).
+	feed.blend_corrections = false
 	var speed := 6.0 if p_seed == 7 else 1.5
 	var packets := _schedule(p_seed)
 	var cube_key: String = CubeFeed.key(ZONE, GID)

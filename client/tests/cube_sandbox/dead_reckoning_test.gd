@@ -24,6 +24,8 @@ const CODE := 2000
 const TOLERANCE_MICROMETRES := 2.0
 const TICK_USEC := 15625
 const PACKETS := 12
+## A correction of 20 mm over BLEND_SECONDS is 1.7 mm a frame at 60 frames a second.
+const BLEND_STEP_MOST_MICROMETRES := 2000.0
 
 
 static func _datagram(p_index: int) -> PackedByteArray:
@@ -79,6 +81,39 @@ static func _worst(p_feed: RefCounted, p_heartbeats: bool, p_ticks: int) -> Arra
 	return [worst, gone]
 
 
+## After dead reckoning, a packet 40 mm short of the reckoned place: [the largest step between frames while the
+## correction lasts, how far the cube is from the true place when it is over], micrometres.
+static func _correction_steps(p_blend: bool) -> Array[float]:
+	var feed: RefCounted = CubeFeed.new()
+	feed.blend_corrections = p_blend
+	var newest := _fed(feed)
+	var cube_key: String = CubeFeed.key(ZONE, GID)
+	var each_tick := roundi(CODE * 500000.0 / 32767.0)
+	var frame := 16667
+	var now := newest
+	var last: float = (feed.smoothed_pose(cube_key, now, 0.0) as Transform3D).origin.x * 1e6
+	var largest := 0.0
+	var arrived := false
+	var true_x := 0.0
+	for index in 30:
+		now += frame
+		if not arrived and now >= newest + 6 * TICK_USEC:
+			arrived = true
+			# The cube stopped where it was 40 mm short of the reckoned place, and stays.
+			true_x = (PACKETS - 1 + 6) * each_tick - 40000
+			feed.receive_datagram(EntityPacket.encode({
+				gid = GID, position_micrometres = [int(true_x), 1000000, 0], velocity_codes = [0, 0, 0],
+				acceleration_codes = [0, 0, 0], hlc = PACKETS + 1, rotation_codes = [0, 0, 0],
+				class_owner = (EntityPacket.CLASS_PROP << 24) | PEER, sub_index = ZONE,
+			}), now)
+			feed.dead_reckoning = false # the cube is at rest from here: only the correction moves it
+		var drawn: float = (feed.smoothed_pose(cube_key, now, 0.0) as Transform3D).origin.x * 1e6
+		if arrived:
+			largest = maxf(largest, absf(drawn - last))
+		last = drawn
+	return [largest, last - true_x]
+
+
 func _initialize() -> void:
 	var problems := PackedStringArray()
 	var reckoned := _worst(CubeFeed.new(), true, 12)
@@ -118,6 +153,17 @@ func _initialize() -> void:
 		problems.append("with the heartbeat stating stopped time the cube is still %.0f um on" % stated)
 	if resumed <= before:
 		problems.append("a later tick did not start the cube again")
+	# A packet after six substeps of dead reckoning says the cube stopped 40 mm short of where they put it, which is
+	# about 20 mm behind where it was last drawn. Drawn every 60th of a second, the cube must not jump: no step
+	# larger than the offset's share of a frame; and BLEND_SECONDS on it must be at the true place. The control, the
+	# correction made at once, jumps the 20 mm.
+	var blended := _correction_steps(true)
+	var at_once := _correction_steps(false)
+	if blended[0] > BLEND_STEP_MOST_MICROMETRES or absf(blended[1]) > TOLERANCE_MICROMETRES:
+		problems.append("the blended correction stepped %.0f um and ended %.0f um from the true place" % [blended[0], blended[1]])
+	var at_once_caught: bool = at_once[0] > 15000.0
+	if not at_once_caught:
+		problems.append("the control: a correction made at once passes (%.0f um)" % at_once[0])
 	var held: RefCounted = CubeFeed.new()
 	held.dead_reckoning = false
 	var control := _worst(held, true, 12)
@@ -127,5 +173,7 @@ func _initialize() -> void:
 	print("DEAD_RECKONING 12 ticks past its newest sample the cube is at most %.0f um from the contract's place, having gone %.0f um; it stops at %d ticks (%.0f um); through a 400 ms gap %.0f um, under the earlier rule %.0f um (%s); stated stopped time: from %.0f um to %.0f um at once; holding the last pose is %.0f um off -> %s" % [
 			reckoned[0], reckoned[1], CubeFeed.DEAD_RECKONING_SUBSTEPS_MOST, capped[1], gap[1], earlier_gap[1], "caught" if earlier_caught else "NOT CAUGHT", before, stated, control[0],
 			"caught" if control_caught else "NOT CAUGHT"])
+	print("DEAD_RECKONING a correction after dead reckoning: blended, the largest step is %.0f um and it ends %.0f um from the true place; made at once, %.0f um (%s)" % [
+			blended[0], blended[1], at_once[0], "caught" if at_once_caught else "NOT CAUGHT"])
 	print("DEAD_RECKONING_PASS" if problems.is_empty() else "DEAD_RECKONING_FAIL %s" % "; ".join(problems))
 	quit(0 if problems.is_empty() else 1)

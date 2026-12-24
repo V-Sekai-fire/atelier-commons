@@ -14,6 +14,10 @@ const VELOCITY_SUBSTEP_HZ := EntityPacket.VELOCITY_SUBSTEP_HZ
 ## Dead reckoning covers the gap between samples, not a missing authority: no farther than this many substeps (a quarter of a
 ## second) past the newest.
 const DEAD_RECKONING_SUBSTEPS_MOST := 16
+## The correction after dead reckoning runs out over this long, and a correction larger than this is made at once.
+## Both provisional.
+const BLEND_SECONDS := 0.2
+const BLEND_MOST_METRES := 0.5
 
 ## "zone:gid" -> {zone, gid, position_micrometres, rotation_codes, owner, tick, hlc}
 var cubes := {}
@@ -39,6 +43,11 @@ var heartbeats_repeated := 0
 var silence_stops_seconds := -1.0
 ## Off, a body past its newest sample holds that pose: what the drawing was before dead reckoning.
 var dead_reckoning := true
+## Off, a body goes straight to the true place when a packet comes after dead reckoning: a control.
+var blend_corrections := true
+## view and cube key -> {reckoning, newest, drawn, offset, offset_usec}: what smoothed_pose last gave a caller, so that it
+## can join on. A caller that draws one cube more than one way names each way as a view.
+var _views := {}
 ## How far behind its newest packet a held cube is drawn, from the waits between its packets.
 var buffer := JitterBuffer.new()
 ## cube key -> [newest sample's arrival, whole lag, displacement at it, displacement a tick later], in metres.
@@ -130,20 +139,47 @@ func _is_stale(p_known: Dictionary, p_packet: Dictionary) -> bool:
 ## A held cube's pose p_delay_seconds before p_now_usec: between the two packets around that time, and the oldest
 ## kept before them. Past the newest packet it is dead-reckoned from that packet's velocity codes
 ## (_reckoned_metres), for a short while and only while the authority's time runs. null for a cube nobody holds.
-func smoothed_pose(p_cube_key: String, p_now_usec: int, p_delay_seconds: float) -> Variant:
+## p_view names the caller's drawing of this cube, for the blend below.
+func smoothed_pose(p_cube_key: String, p_now_usec: int, p_delay_seconds: float, p_view := "") -> Variant:
 	var poses: Array = history.get(p_cube_key, [])
 	if poses.is_empty():
+		_views.erase(p_view + p_cube_key)
 		return null
+	var pose := _pose_at(p_cube_key, poses, p_now_usec, p_delay_seconds)
+	if not blend_corrections:
+		return pose
+	# When a packet comes after a spell of dead reckoning the true place is not the reckoned one. The body is not
+	# thrown across the difference: it keeps the difference as an offset that runs out over BLEND_SECONDS.
+	var newest: int = poses[poses.size() - 1][0]
+	var reckoning := newest <= p_now_usec - int(p_delay_seconds * 1e6)
+	var view: Dictionary = _views.get(p_view + p_cube_key, {})
+	if view.is_empty():
+		view = { reckoning = reckoning, newest = newest, drawn = pose.origin, offset = Vector3.ZERO, offset_usec = 0 }
+		_views[p_view + p_cube_key] = view
+	if view.reckoning and newest != view.newest:
+		var offset: Vector3 = view.drawn - pose.origin
+		view.offset = offset if offset.length() <= BLEND_MOST_METRES else Vector3.ZERO
+		view.offset_usec = p_now_usec
+	var left := 1.0 - (p_now_usec - int(view.offset_usec)) / (BLEND_SECONDS * 1e6)
+	if left > 0.0:
+		pose.origin += (view.offset as Vector3) * left
+	view.reckoning = reckoning
+	view.newest = newest
+	view.drawn = pose.origin
+	return pose
+
+
+func _pose_at(p_cube_key: String, p_poses: Array, p_now_usec: int, p_delay_seconds: float) -> Transform3D:
 	var at := p_now_usec - int(p_delay_seconds * 1e6)
-	var after := poses.size() - 1
-	while after > 0 and poses[after - 1][0] > at:
+	var after := p_poses.size() - 1
+	while after > 0 and p_poses[after - 1][0] > at:
 		after -= 1
-	var to: Array = poses[after]
-	if to[0] <= at and after == poses.size() - 1:
-		return Transform3D(Basis(to[2] as Quaternion), (to[1] as Vector3) + _reckoned_metres(p_cube_key, poses, at, p_now_usec))
+	var to: Array = p_poses[after]
+	if to[0] <= at and after == p_poses.size() - 1:
+		return Transform3D(Basis(to[2] as Quaternion), (to[1] as Vector3) + _reckoned_metres(p_cube_key, p_poses, at, p_now_usec))
 	if after == 0 or to[0] <= at:
 		return Transform3D(Basis(to[2] as Quaternion), to[1])
-	var from: Array = poses[after - 1]
+	var from: Array = p_poses[after - 1]
 	var weight := clampf(float(at - from[0]) / float(to[0] - from[0]), 0.0, 1.0)
 	return Transform3D(Basis((from[2] as Quaternion).slerp(to[2], weight)), (from[1] as Vector3).lerp(to[1], weight))
 
@@ -182,5 +218,6 @@ func forget_ticks() -> void:
 		cube.tick = 0
 		cube.hlc = 0
 	history.clear()
+	_views.clear()
 	_heartbeat_tick.clear()
 	time_stopped.clear()
