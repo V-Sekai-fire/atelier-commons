@@ -21,6 +21,9 @@ values, so Lean models it exactly. It has no version field.
 | 62–97 | `payload`     | 36 bytes  | per-class payload                                             |
 | 98–99 | reserved      | 2 bytes   | senders write zero, receivers ignore                          |
 
+The "tick" in the scales of `vel` and `accel` is the physics substep of 1/64 second, not the island tick of
+1/32 second. Full scale is 32 m/s. See [The rate](tick.md#the-rate).
+
 ### Classes
 
 The class is the top byte of `class_owner`. A byte that isn't listed isn't a class, and the receiver drops the
@@ -52,7 +55,8 @@ a signed permutation named `Frame`.
 
 - The payload of a prop holds only what changes each tick: `ang_vel` (3 × Int16 at byte 62, at 1024 codes per
   radian per second) and `tick` (u64 at byte 68). On a STATE frame from the authority, `tick` is the island
-  stamp. On a push from a client, it's the client's own tick, at 64 a second. A sender with no stamp writes 0,
+  stamp. On a push from a client, it's the client's own tick: a client sends once a tick, 32 a second. The
+  client of today counts 64 a second. A sender with no stamp writes 0,
   and the receiver orders its frames by arrival.
 
 ### Fields to come

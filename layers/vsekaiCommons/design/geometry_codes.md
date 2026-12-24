@@ -53,7 +53,8 @@ instead of `children`:
 
 The loop is a cyclic phase, after WalkTheDog (Li, Starke, Ye, and Sorkine-Hornung, SIGGRAPH 2024). A
 `period_ticks` of 0 means no loop. Otherwise, the phase φ is `frac(tick / period_ticks + phase)`, where `tick`
-is the step count at 64 Hz, not the clock stamp. A channel reads as `A⁰ sin(2πφ) + A¹ cos(2πφ)`. Its amplitude
+is the island's tick count, at 32 a second, not the clock stamp. A period that was written against 64 steps a
+second halves. A channel reads as `A⁰ sin(2πφ) + A¹ cos(2πφ)`. Its amplitude
 is quantized on a fixed grid with Finite Scalar Quantization, so it's identical on every node. The fidelity of
 the decode is open (spike 5040).
 

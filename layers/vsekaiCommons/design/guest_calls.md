@@ -35,6 +35,7 @@ Keys are tuples, for example `("godot", "mainloop", <entity>, <field>)`. The `en
 byte layout, so a fresh interpreter on another node decodes identical bytes.
 
 The host calls a `logic` guest each tick with the pair `[dt, t]`, where `t` is the time in seconds since the
-start and `dt` is 1/64. Two items are open. The first is how the phase clock advances so that a looped entity
-keeps playing while it's quiet and a re-stepped guest agrees (spike 5048). The second is the resident tick
-hypercall, which isn't in the table yet.
+start and `dt` is one tick, 1/32. The physics guest isn't called this way: it's stepped twice a tick, at 1/64
+second a step. See [The rate](tick.md#the-rate). Two items are open. The first is how the phase clock advances
+so that a looped entity keeps playing while it's quiet and a re-stepped guest agrees (spike 5048). The second
+is the resident tick hypercall, which isn't in the table yet.

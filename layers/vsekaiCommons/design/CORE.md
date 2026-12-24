@@ -30,8 +30,10 @@ three parts:
 
 ### Current condition
 
-- An island in play ticks 28 to 38 times a second under load, and unevenly. The target is 64. The tick redesign
-  and the transaction timeouts are contract only: no authority behaves that way yet.
+- An island in play ticks 28 to 38 times a second under load, and unevenly. The contract's tick is 32 a
+  second, with physics in two substeps of 1/64 second; 64 isn't the target and nothing runs at 20. See
+  [The rate](tick.md#the-rate). The tick's rate, the tick redesign, and the transaction timeouts are contract
+  only: no authority behaves that way yet.
 - The wire carries props and commands only: the classes `CLASS_PROP` and `CLASS_COMMAND`, and the operations
   GRAB, TAKE, STATE, and RELEASE. No player is on the tick, so a participant is the cubes it holds.
 - Each session receives only the cubes in its player's halo 0. The feed gate and the visibility gate run on a
@@ -144,7 +146,7 @@ after. A cut task keeps its row.
 | `roles_together` | Several instances of the same role at once: two zones on different processes, two instances contending for one zone, each killed in turn | The visibility check equals the world's oracle across islands, and one seed gives one `Unseed` | A planted miss in each situation | Taken. Not built. Mandatory before `authority_on_role` counts as landed |
 | `bots_as_actors` | The load bots as participants on the public wire, as actors | Committed state and every feed are the same whether inputs come from a client or a script | A bot-only field, a bot-only route, and a branch on kind are each caught | Ready after `actor_audit` |
 | `players_on_tick` | `avatar`, `tracked_part`, and MOVE in the authority and the client | The vis-check equals the oracle, and one seed gives one `Unseed` | A position sent by a client; a planted miss | Not started on the present program, and the role relays held cubes only; after `interfaces`, `authority_on_role` |
-| `smoothness` | Other participants drawn through an interpolation buffer, on a tick that is even | The drawn positions are within the stated distance of the oracle's | With the buffer off, the check fails | Taken. Landed: the client side. The authority side goes with `authority_on_role`: the tick is uneven, at 28 to 38 a second under load, and held-cube packets carry tick 0 |
+| `smoothness` | Other participants drawn through an interpolation buffer of three ticks, on a tick that is even at 32 a second | The drawn positions are within the stated distance of the oracle's | With the buffer off, the check fails | Taken. Landed: the client side. The authority side goes with `authority_on_role`: the tick is uneven, at 28 to 38 a second under load, and held-cube packets carry tick 0. The client's buffer is 125 ms, tuned against that tick, and isn't counted in ticks yet |
 | `speech_actor` | The speech actor on a recruited role, hosting the voice guest and forwarding within halo 0 | A speaker's frames reach exactly the listeners the oracle names; a killed role is recruited again | With interest off, a far listener hears; with recruitment off, voice stays down | Not started; after `interfaces`, `study_guests` |
 | `four_forms` | One script in GuestRV, gdrel, glTF interactivity, and shrubbery | The script answers the same questions in each form | A swapped edge in the graph; a dropped rule in gdrel; a changed instruction in the guest | Taken. Landed: one script gated in three forms (gdrel, glTF interactivity, shrubbery). The GuestRV form is not built. See [logic](logic.md) |
 | `accounts` | Accounts, sessions, the device grant, and the VRoid Hub flow as machines in the map host, against a scripted provider | No valid token, no commit; a device code expires; two providers end on one account | A forged token; a stopped clock; a second account is made | Taken: draft pull request #40. Sessions, map login by session token, and the device grant, with three hubs tested together in the simulator. No sign-in through a real provider |

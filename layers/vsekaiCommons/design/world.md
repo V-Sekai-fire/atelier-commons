@@ -20,9 +20,10 @@ Read [CORE.md](CORE.md) first.
   again; it never trusts that cache again. A decision that depends on rows another writer can change is read
   inside the transaction that commits its effect, never from the cache. See
   [The lease under a stall](tick.md#the-lease-under-a-stall).
-- The target is 64 ticks a second, a budget of 15.6 ms. Today the FoundationDB commit dominates that budget,
-  because each tick waits on it. By design the commit is off the tick's path. The reference rate is 20 ticks a
-  second, and a physics island measures 30 to 40. See [The tick](tick.md#the-tick).
+- The tick is 32 a second, a period of 31.25 ms, and physics runs as two substeps of 1/64 second inside it.
+  Every other rate is stated in ticks. By design the commit is off the tick's path. The programs of today were
+  written for 64 ticks a second and wait on a commit in every tick, so an island in play measures 28 to 38 a
+  second, unevenly, under load. Nothing runs at 20. See [The rate](tick.md#the-rate).
 
 ## Strata and layers
 

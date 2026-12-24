@@ -1,8 +1,8 @@
 # Tick
 
-This page covers the tick: its model, what it guarantees when it runs late, the FoundationDB limits it keeps
-inside, its stamps on the wire, what it costs, and what each authority does today. Read [world](world.md)
-first.
+This page covers the tick: its model, its rate, what it guarantees when it runs late, the FoundationDB limits
+it keeps inside, its stamps on the wire, what it costs, and what each authority does today. Read
+[world](world.md) first.
 
 A late tick degrades the world in a stated order. It doesn't break it. A section marked "Decided, not yet
 built" holds a decision, and [What each authority does today](#what-each-authority-does-today) says what runs.
@@ -25,6 +25,119 @@ runs a fixed number of turns after it's issued, and a peer that can't keep up ma
 What changed from the lockstep model: only an action waits for a commit. Motion takes effect on the next tick
 without one, and its loss is bounded. So the turn delay of an action is one tick after its commit, not a fixed
 number of ticks after it was sent.
+
+## The rate
+
+The tick is 32 a second, a period of 31.25 ms. It's `world.tick_hz` in [`core.json`](core.json). It's the
+only rate the contract fixes: every other rate or count on these pages is stated in ticks or derived from it,
+and [What derives from the tick](#what-derives-from-the-tick) lists each one.
+
+- One island tick is one simulation step delivered to its viewers, and one unit of the tick counter.
+- Physics runs inside a tick as two substeps of 1/64 second. The physics guest keeps the step it was tuned and
+  verified at (`DT` is 0.015625 in the guest's specification), and none of its constants changes. A tick is two
+  guest steps. Nothing is sent between them, and an input is applied before the first.
+- Halo 0 is delivered every tick, 32 times a second. Each outer halo is delivered every so many ticks. See
+  [presence](presence.md#what-every-player-sees).
+- A client sends its inputs and its tracked poses once a tick, 32 times a second.
+- A client draws other participants through an interpolation buffer of `interpolation_buffer_ticks` (3 ticks,
+  which is 93.75 ms). A person's own head and hands are never delayed.
+- Commits aren't on the tick. An island sends at most `commits_per_second_max` (32) span commits a second, so
+  at most one for each tick. See [Write-behind commits](#write-behind-commits).
+- Voice isn't on the tick. A voice frame is 20 ms, so a speaker sends 50 a second, and each is relayed as it
+  arrives. See [voice](voice.md).
+- The packet's velocity and acceleration keep their unit, which is the physics substep of 1/64 second. Full
+  scale is still 500,000 µm in 1/64 second, which is 32 m/s, so the wire and its golden vectors don't change.
+  The constant's name, `V_MAX_UM_PER_TICK`, dates from when the substep was the tick. A client that advances a
+  velocity by one island tick advances it by two substeps.
+
+### Why 32
+
+- The present authority can hold it. An island in play measures 28 to 38 ticks a second under load, with every
+  tick waiting on its commit. A contract at 64 promised a rate that nothing achieves. On a desk, a guest step
+  was measured at 4 to 13 ms and a commit at 12 to 14 ms. Two substeps are then 8 to 26 ms, which is inside
+  the period of 31.25 ms once the commit is off the tick's path. The room at the slow end is small, so it's the
+  first thing to measure.
+- For a person in a headset, what matters in another person's motion is the interpolation delay, which is
+  about three send intervals: about 150 ms at 20 a second, about 94 ms at 32, and about 47 ms at 64. So 32
+  keeps the delay under a tenth of a second. Doubling a tick rate roughly doubles the processor load and the
+  bandwidth, so 32 does it at about half the sending cost of 64. The physics work in a second is the same at
+  both, because the substep is the same.
+- Established practice brackets it. Competitive shooters run at 64 to 128 ticks a second, and large-world games
+  at 20 to 30. A standard reference on snapshot interpolation finds that a delay of three send intervals works
+  best at 2 to 5 percent packet loss, because two packets in a row can be lost. It gives
+  150 ms at 30 packets a second and 85 ms at 60, which are longer than three intervals.
+- It divides 64 exactly. The physics step, the schedules, and every derived number convert without rounding.
+
+The buffer of three ticks is shorter than that reference's figures. It assumes an even tick and adds nothing
+for jitter, and it's a proposal to be calibrated against the arrival times that clients measure.
+
+### What 32 costs
+
+Two people who interact by hand, in a handshake or a catch, each see the other's hand about a tenth of a
+second late. That's acceptable for presence. It isn't acceptable for competitive play, and the contract doesn't
+claim it.
+
+### Raising the tick
+
+64 isn't the target. It's the rate of the physics substep, and it could be the tick later. Raising the tick
+changes one number, `world.tick_hz`, and the table below. The physics substep count falls to one, and nothing
+else in the guest changes. Measure these first:
+
+- Two things at the 99th percentile, with the party's crowd on one island: the step with its sends inside half
+  of the present period, and the commit latency well under the durability window.
+- The bandwidth of a client in a full halo 0 at twice the packets.
+- Whether people in two headsets can tell 47 ms from 94 ms when they interact by hand.
+
+### What derives from the tick
+
+Each number keeps its meaning in time. The second column is what the pages said when they were written against
+64 ticks a second.
+
+| Number                                              | At 64                      | At 32, as it stands                  | In time           |
+| --------------------------------------------------- | -------------------------- | ------------------------------------ | ----------------- |
+| `world.tick_hz`                                     | 64                         | 32                                   |                   |
+| `world.tick_budget_ms`, the period                  | 15.6                       | 31.25                                | 31.25 ms          |
+| `world.physics_substeps_per_tick`                   | 1                          | 2                                    | 1/64 second each  |
+| `tick.durability_window_ticks`                      | 16                         | 8                                    | 250 ms            |
+| `tick.catch_up_ticks`                               | 4                          | 2                                    | 62.5 ms           |
+| `tick.ladder.slow_time_at_lag_ticks`                | 4                          | 2                                    | 62.5 ms           |
+| `tick.ladder.load_average_ticks`                    | 64                         | 32                                   | 1 second          |
+| The divisor of the time scale                       | 64                         | 32                                   |                   |
+| `tick.commits_per_second_max`                       | 32, one for two ticks      | 32, one for each tick                | Unchanged         |
+| `vis`, halo 0                                       | 64 a second                | Every tick, 32 a second              | Halved            |
+| `vis`, halo 1                                       | 16 a second                | Every 2nd tick                       | Unchanged         |
+| `vis`, halo 2                                       | 4 a second                 | Every 8th tick                       | Unchanged         |
+| `event.every_ticks`                                 | 3840                       | 1920                                 | 60 seconds        |
+| A client's sends                                    | 64 a second                | Every tick, 32 a second              | Halved            |
+| `tick.interpolation_buffer_ticks`                   | Not stated                 | 3                                    | 93.75 ms          |
+| `dt` of a [`logic` guest](guest_calls.md#the-guestrv-ecall-abi) | 1/64                  | 1/32                                 | One tick          |
+| `period_ticks` of a [loop](geometry_codes.md#geometry-codes) | Steps at 64 a second    | Ticks at 32 a second                 | A period halves   |
+
+These don't change, because they aren't counted in ticks: every number in milliseconds, `time_scale_floor`
+(a ratio), `action_queue.count_max` (64 actions), and the 64 and 128 of the migration test (commits counted
+by a test guest).
+
+### No rate is 20
+
+Nothing in the contract runs at 20 ticks a second. Earlier pages named a "reference rate" or a "running rate"
+of 20. That number is the tick of the earlier reference game under `layers/vsekaiCommons/game/`, which keeps
+its own data file. No authority of this world ran at it, and it's retired here. The 20 ms of a voice frame
+is a length, not a tick.
+
+No program ticks at 32 yet either. The programs that hold an island were written for a period of 1/64 second,
+don't hold it, and measure 28 to 38 ticks a second, unevenly, under load. See
+[What each authority does today](#what-each-authority-does-today).
+
+### Sources
+
+- [Snapshot Interpolation](https://gafferongames.com/post/snapshot_interpolation), Gaffer On Games, 2014: the
+  delay of three send intervals, and its figures at 30 and 60 packets a second.
+- [Server Tick Rates for Popular Games Compared](https://diamondlobby.com/server-tick-rates/), DiamondLobby:
+  the rates of competitive shooters and of large-world games.
+- [Game Server Tick Rate Explained: Precision vs Cost](https://edgegap.com/blog/game-server-tick-rate-explained-gameplay-precision-vs-infrastructure-cost),
+  Edgegap, 2026: more rates, and that doubling the rate roughly doubles the processor load and the bandwidth.
+- [Snapshot Interpolation](https://mirror-networking.gitbook.io/docs/manual/components/network-transform/snapshot-interpolation),
+  the Mirror Networking manual: a buffer counted in send intervals, as built in one networking library.
 
 ## Motion and actions
 
@@ -57,15 +170,16 @@ Motion is committed behind the simulation, not once for each tick.
   had read.
 - A slow commit makes the next span wider, not a queue longer. The cost of falling behind is bounded by the
   number of rows that changed, not by the number of ticks.
-- An island sends at most `commits_per_second_max` (32) span commits a second, whatever its tick rate. A silent
-  island sends one a second.
+- An island sends at most `commits_per_second_max` (32) span commits a second, whatever its tick rate. With
+  the tick at 32, that's at most one for each tick. The cap is a number of its own: it doesn't rise when the
+  tick does. A silent island sends one a second.
 
 ## The durability window
 
 > Decided, not yet built.
 
-The durability window is the most motion a failover can lose: `durability_window_ticks` (16 ticks, which is
-250 ms at 64 ticks a second). It's a deliberate trade of a little motion for a tick that doesn't wait.
+The durability window is the most motion a failover can lose: `durability_window_ticks` (8 ticks, which is
+250 ms at 32 ticks a second). It's a deliberate trade of a little motion for a tick that doesn't wait.
 
 - The uncommitted ticks, counted from the last tick known committed and including the span in flight, never
   exceed the window.
@@ -80,13 +194,13 @@ The durability window is the most motion a failover can lose: `durability_window
 
 An island counts how many ticks it's behind real time.
 
-- Behind by `catch_up_ticks` (4) or fewer: it runs the missing steps one after another and sends once, for the
-  last of them.
+- Behind by `catch_up_ticks` (2, which is 62.5 ms) or fewer: it runs the missing steps one after another and
+  sends once, for the last of them.
 - Behind by more: it doesn't run the missing steps at once. Its clock runs slower than real time. The island's
-  time scale is its ticks each second divided by 64, so 1 is real time and 0 is stopped.
+  time scale is its ticks each second divided by 32, so 1 is real time and 0 is stopped.
 - The heartbeat carries the island's tick and its time scale. A client predicts against the island's clock,
-  not its own. The packet's velocities are already in micrometers a tick, so a client advances them by island
-  ticks.
+  not its own. The packet's velocities are in micrometers for each physics substep, and a tick is two
+  substeps, so a client advances them by island ticks. See [The rate](#the-rate).
 - No tick is skipped, so physics and a script that counts ticks stay exact. An overloaded island feels slow,
   never wrong.
 
@@ -96,15 +210,15 @@ An island counts how many ticks it's behind real time.
 
 An island under load degrades in this order. Each rung has a number in `tick.ladder` of
 [`core.json`](core.json) and a gauge, and the heartbeat announces the rung in force. Load is the share of a
-tick period spent stepping and sending, averaged over the last 64 ticks. An island climbs back in the reverse
-order.
+tick period spent stepping and sending, averaged over the last `load_average_ticks` (32, one second). An island
+climbs back in the reverse order.
 
 | Rung | What the island does                               | When                                                              |
 | ---- | -------------------------------------------------- | ----------------------------------------------------------------- |
 | 1    | Coalesces commits into wider spans                 | A commit is still in flight when the next tick ends               |
 | 2    | Halves the send rate of the outer halos            | Load reaches `lower_outer_halos_at_load` (0.75)                   |
 | 3    | Lets a quiet body sleep longer before it's checked | Load reaches `stretch_quiet_sleep_at_load` (0.85)                 |
-| 4    | Slows time                                         | It's behind by more than `catch_up_ticks` (4)                     |
+| 4    | Slows time                                         | It's behind by more than `catch_up_ticks` (2)                     |
 | 5    | Refuses a new action with the answer "busy"        | The time scale reaches `time_scale_floor` (0.25)                  |
 | 6    | Stops accepting input                              | It's at the floor and still behind after `stop_input_after_ms` (2000) |
 
@@ -297,16 +411,15 @@ frames, and a looped keyframe costs only its changes.
 
 To calibrate, keep the step under one tick period, and keep the 99th-percentile commit latency well under the
 durability window, as you add islands and FoundationDB roles. Beyond the first, time slows. Beyond the second,
-time stops at the bound. A commit takes about 13 ms on a desk, and a tick period is 50 ms at 20 ticks a second
-and 15.6 ms at 64.
+time stops at the bound. A commit takes about 13 ms on a desk, and a tick period is 31.25 ms.
 
 The only measurement is one desk run of the migration gate at commit `7605721`. This document claims no player
 count, throughput, or cloud result, and no number for what the commit pipeline carries.
 
 ## Ticks
 
-- The world has one counter, which goes up by 1 every tick. The target is 64 Hz, a budget of 15.6 ms. The
-  running rate is 20 Hz, and a physics island measures 30 to 40. See [The tick](#the-tick).
+- The world has one counter, which goes up by 1 every tick. The tick is 32 a second, a period of 31.25 ms.
+  The programs of today measure 28 to 38 a second, unevenly, under load. See [The rate](#the-rate).
 - A span commits under the owner-key lease (op 32). The commit writes the changed state and moves the last
   committed tick to the span's last tick.
 - A silent island ticks cheaply. When nothing is held, pending, or forced, the island renews its lease with a
@@ -321,19 +434,20 @@ count, throughput, or cloud result, and no number for what the commit pipeline c
 
 ## What each authority does today
 
-Three programs hold an island today. None of them writes behind, and none announces a time scale.
+Three programs hold an island today. None of them writes behind, and none announces a time scale. Each was
+written for a period of 1/64 second with one physics step in it. None ticks at 32, and none runs at 20.
 
-- netphysd, the program that runs the world today. Its islands tick one after another. Each tick steps and
-  then waits on its own commit, and a tick's frames go out only after that commit. So nothing uncommitted is
-  ever shown, and the commit's latency caps the rate. A tick that starts late isn't followed by an extra step:
-  the next tick is due one period after the late one began, so the island runs slower than its target and says
-  nothing about it. Each commit reads the lease row's owner and epoch, moves the last committed tick forward by
-  exactly one, and renews the lease. That one-step move is also how an unknown result is settled, and after a
-  conflict or a timeout the same bytes are sent again. No program sets a transaction's timeout or retry limit
-  today, so a stalled commit is waited on with no stated bound. The lease's term is 3000 ms. A pass renews it every
-  third of the term, and its expiry is written in the row as a time of day in milliseconds from the wall clock.
-  An action such as a grab commits in its own transaction and is an input to the next tick. A silent island
-  commits once a second.
+- netphysd, the program that runs the world today. Its islands tick one after another. Each tick steps and then
+  waits on its own commit, and a tick's frames go out only after that commit. So nothing uncommitted is ever
+  shown, and the commit's latency caps the rate. A tick that starts late isn't followed by an extra step: the
+  next tick is due one period after the late one began, so the island runs slower than its period of 1/64
+  second asks and says nothing about it. Under load it measures 28 to 38 ticks a second, unevenly. Each commit
+  reads the lease row's owner and epoch, moves the last committed tick forward by exactly one, and renews the
+  lease. That one-step move is also how an unknown result is settled, and after a conflict or a timeout the
+  same bytes are sent again. No program sets a transaction's timeout or retry limit today, so a stalled commit
+  is waited on with no stated bound. The lease's term is 3000 ms. A pass renews it every third of the term, and
+  its expiry is written in the row as a time of day in milliseconds from the wall clock. An action such as a
+  grab commits in its own transaction and is an input to the next tick. A silent island commits once a second.
 - The simulation workload of the authority's owner loop. It keeps one tick's commit in flight while it steps
   the next tick, and waits for that commit before it sends another. That's an overlap of one tick with no
   coalescing, and it's the starting point for write-behind. It takes time from the run loop.

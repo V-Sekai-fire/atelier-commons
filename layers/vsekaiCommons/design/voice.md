@@ -8,6 +8,8 @@ and then [wire transport](transport.md).
 ## What is decided
 
 - A voice frame is an Opus frame, sent as an unreliable datagram. Voice is never sent in order on a stream.
+- Voice isn't on the tick. A frame is 20 ms of sound, so a speaker sends 50 frames a second, and each frame is
+  forwarded as it arrives. Only a source's position is read on the tick.
 - Both parts are actors on recruited roles. Neither is a feature of the client alone, and neither is a service
   beside the cluster.
 - The server owns each source's position and the traced reverb. The client does the last step, from that

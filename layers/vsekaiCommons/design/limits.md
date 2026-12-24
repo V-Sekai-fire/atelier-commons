@@ -14,8 +14,8 @@ This page covers the limits the design sets on itself, and the limits of what ru
   its source repository. Player-authored logic is pinned by the digest of the blob in its `build` or `motion`
   artifact.
 - No engine runs on the runtime host. The engine runs only as guest ELFs on GuestRV.
-- Motion can be lost on a failover, and nothing else can. The loss is bounded by the durability window, 16
-  ticks, which is 250 ms at 64 ticks a second. This is a deliberate trade: the tick doesn't wait on its commit,
+- Motion can be lost on a failover, and nothing else can. The loss is bounded by the durability window, 8
+  ticks, which is 250 ms at 32 ticks a second. This is a deliberate trade: the tick doesn't wait on its commit,
   and what a participant is told has happened is always committed. See
   [The durability window](tick.md#the-durability-window).
 - A late tick is slower, never wrong. No tick is skipped. An island that can't keep up runs its clock slower
@@ -31,8 +31,9 @@ This page covers the limits the design sets on itself, and the limits of what ru
 These are limits of the programs that run today, not of the design. See
 [What each authority does today](tick.md#what-each-authority-does-today).
 
-- Every tick waits on its own commit, so the commit's latency caps the rate. An island in play runs at 30 to
-  40 ticks a second against a target of 64.
+- Every tick waits on its own commit, so the commit's latency caps the rate. An island in play measures 28
+  to 38 ticks a second, unevenly, under load. The programs were written for 64 and don't hold it. The
+  contract's tick is 32, and no program ticks at it yet. See [The rate](tick.md#the-rate).
 - A tick that starts late isn't followed by an extra step, and the island doesn't announce that it's slow.
 - Nothing uncommitted is shown, so the durability window is zero today, at the cost of the rate.
 - During a database stall, an island stops: it sends no motion and holds no action.

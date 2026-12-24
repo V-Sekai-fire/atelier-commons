@@ -1,26 +1,31 @@
 {
   "_comment": "The numbers the pages of CORE.md fix. The BUGGIFY determinism gate, CUA and the vis-check / netphys tools check these; the client and the authority read the same values.",
   "world": {
-    "_comment": "One shared, single-shard 3D world, nothing localized (world.md -> The world). int64-micrometre positions hold uniform precision across a +/-61 AU frame. vis distances are metres; the checker converts.",
-    "tick_hz": 64,
-    "tick_budget_ms": 15.6,
+    "_comment": "One shared, single-shard 3D world, nothing localized (world.md -> The world). int64-micrometre positions hold uniform precision across a +/-61 AU frame. vis distances are metres; the checker converts. tick_hz is the one rate the contract fixes, and every number counted in ticks refers to it (tick.md -> The rate). tick_budget_ms is the period, 1000 / tick_hz. Physics runs inside a tick as physics_substeps_per_tick steps of 1 / physics_step_hz seconds, so the guest's step is unchanged. No program ticks at tick_hz yet: the programs of today were written for 64.",
+    "tick_hz": 32,
+    "tick_budget_ms": 31.25,
+    "physics_step_hz": 64,
+    "physics_substeps_per_tick": 2,
     "frame_units": "int64-micrometre",
     "frame_range_au": 61,
     "rotation": "SO3"
   },
   "tick": {
-    "_comment": "Proposals to be calibrated, not measured values (tick.md -> The durability window). Decided, not yet built: no program reads them yet. Motion is written behind in coalesced spans and can be lost on a failover within the durability window; actions are acknowledged after their commit. durability_window_ticks is durability_window_ms at world.tick_hz. An island behind by catch_up_ticks or fewer runs the missing steps; behind by more, it slows its clock, and time_scale_floor is the scale at which it refuses new actions. commit_split_bytes is half of what FoundationDB advises for one transaction. action_queue.age_max_ms must stay under lease.term_ms less lease.margin_ms.",
+    "_comment": "Proposals to be calibrated, not measured values (tick.md -> The durability window). Decided, not yet built: no program reads them yet. Motion is written behind in coalesced spans and can be lost on a failover within the durability window; actions are acknowledged after their commit. durability_window_ticks is durability_window_ms at world.tick_hz (8 at 32; it was 16 at 64). An island behind by catch_up_ticks or fewer (62.5 ms; 2 at 32, it was 4 at 64) runs the missing steps; behind by more, it slows its clock, and time_scale_floor is the scale at which it refuses new actions. commits_per_second_max doesn't depend on world.tick_hz; at 32 it is at most one span commit a tick. A client sends its inputs and tracked poses every client_send_every_ticks ticks and draws other participants interpolation_buffer_ticks ticks behind (93.75 ms); its own head and hands are never delayed. commit_split_bytes is half of what FoundationDB advises for one transaction. action_queue.age_max_ms must stay under lease.term_ms less lease.margin_ms.",
     "durability_window_ms": 250,
-    "durability_window_ticks": 16,
-    "catch_up_ticks": 4,
+    "durability_window_ticks": 8,
+    "catch_up_ticks": 2,
     "time_scale_floor": 0.25,
     "commits_per_second_max": 32,
     "commit_split_bytes": 500000,
+    "client_send_every_ticks": 1,
+    "interpolation_buffer_ticks": 3,
     "ladder": {
-      "_comment": "The rungs in order (tick.md -> The ladder). Load is the share of a tick period spent stepping and sending, averaged over 64 ticks.",
+      "_comment": "The rungs in order (tick.md -> The ladder). Load is the share of a tick period spent stepping and sending, averaged over load_average_ticks ticks, one second. slow_time_at_lag_ticks is catch_up_ticks.",
+      "load_average_ticks": 32,
       "lower_outer_halos_at_load": 0.75,
       "stretch_quiet_sleep_at_load": 0.85,
-      "slow_time_at_lag_ticks": 4,
+      "slow_time_at_lag_ticks": 2,
       "refuse_actions_at_time_scale": 0.25,
       "stop_input_after_ms": 2000
     },
@@ -48,20 +53,21 @@
     }
   },
   "vis": {
-    "_comment": "Concentric tile-halos (presence.md -> What every player sees). Halo 0 is the full-rate interactive bubble and the vis-check (halo0_m enter, halo0_keep_m leave). Each outer ring grows by radius_factor, updates at halo0_hz / rate_falloff^n, and aggregates to a bounded representation budget out to the frame edge. The per-ring budget bounds cost, not the rate. Distances in metres.",
+    "_comment": "Concentric tile-halos (presence.md -> What every player sees). Halo 0 is the full-rate interactive bubble and the vis-check (halo0_m enter, halo0_keep_m leave), sent every halo0_every_ticks ticks: every tick, world.tick_hz a second. Halo 1 is sent every halo1_every_ticks ticks, and each ring beyond it multiplies that interval by rate_falloff: 2, 8, 32 ticks, which is 16, 4, 1 a second. Each outer ring grows by radius_factor and aggregates to a bounded representation budget out to the frame edge. The per-ring budget bounds cost, not the rate. Distances in metres.",
     "halo0_m": 50,
     "halo0_keep_m": 52,
-    "halo0_hz": 64,
+    "halo0_every_ticks": 1,
+    "halo1_every_ticks": 2,
     "radius_factor": 4,
     "rate_falloff": 4,
     "ring_budget": "bounded per ring (impostors / coarse bodies)",
     "hysteresis": "keep-buffer at each ring boundary, as halo0_keep_m is to halo0_m"
   },
   "event": {
-    "_comment": "The party: the seeded, moving crowd-magnet (build_and_party.md -> The party). One at a time, in the reachable default stratum. A session-start seed drives splitmix64; every every_ticks ticks the point jumps max_jump_m, reflected margin_m off the region edge, radius radius_m. Deterministic, and announced as a class-128 command. It is the worst case the vis budget and the migration path must survive.",
+    "_comment": "The party: the seeded, moving crowd-magnet (build_and_party.md -> The party). One at a time, in the reachable default stratum. A session-start seed drives splitmix64; every every_ticks ticks (60 seconds: 1920 at world.tick_hz 32, it was 3840 at 64) the point jumps max_jump_m, reflected margin_m off the region edge, radius radius_m. Deterministic, and announced as a class-128 command. It is the worst case the vis budget and the migration path must survive.",
     "seed": "revealed at session start",
     "generator": "splitmix64",
-    "every_ticks": 3840,
+    "every_ticks": 1920,
     "radius_m": 50,
     "max_jump_m": 500,
     "margin_m": 100,
@@ -106,11 +112,11 @@
   "motion": {
     "_comment": "Motion is the temporal-basis case of loop x keyframes x basis (geometry_codes.md -> Geometry codes). The loop is a cyclic phase after WalkTheDog / DeepPhase: Psi(A, phi) = A0 sin(2 pi phi) + A1 cos(2 pi phi), amplitude A quantized with FSQ. The decoder (WalkTheDog deconvs, conv+ELU) is frozen to fixed-point integer, deterministic in-build (spike 5040); its trained weights and L are the open fidelity item. A keyframe commits only on a delta (O(delta)).",
     "primitive": "loop x keyframes x basis",
-    "loop": "cyclic phase phi in [0,1): period_ticks integer period, p start phase, phi = frac(tick / period_ticks + p); tick is the monotone step count, not the HLC; the logic basis reuses the on-tick [dt,t] pair (t in seconds) and recovers the tick number (spike 5041); amplitude A FSQ-quantized (walk-the-dog / deepphase)",
+    "loop": "cyclic phase phi in [0,1): period_ticks integer period, p start phase, phi = frac(tick / period_ticks + p); tick is the island's monotone tick count at world.tick_hz, not the HLC; the logic basis reuses the on-tick [dt,t] pair (t in seconds) and recovers the tick number (spike 5041); amplitude A FSQ-quantized (walk-the-dog / deepphase)",
     "commit": "delta-only"
   },
   "packet": {
-    "_comment": "Pointer, not a duplicate: the Lean repo is the golden source for the wire (entity_packet.md -> The entity packet). Fixed-size, all-integral, no floats; classes are a closed, append-only enumeration (unlisted byte -> drop).",
+    "_comment": "Pointer, not a duplicate: the Lean repo is the golden source for the wire (entity_packet.md -> The entity packet). Fixed-size, all-integral, no floats; classes are a closed, append-only enumeration (unlisted byte -> drop). v_max_um_per_tick keeps the source's name; its unit is the physics substep of 1 / world.physics_step_hz seconds, not the island tick, so full scale is 32 m/s.",
     "size": 100,
     "all_integer": true,
     "v_max_um_per_tick": 500000,
