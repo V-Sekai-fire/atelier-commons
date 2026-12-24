@@ -407,7 +407,7 @@ other number is taken. Its run is 76 bytes, little-endian:
 | 8–11 | `player` | u32 |
 | 12–15 | `circle` | u32 |
 | 16–19 | `creator`, the creator name it credits | u32 |
-| 20–51 | the content address of the work, a BLAKE3 digest | 32 bytes |
+| 20–51 | the content address of the work; which digest is being confirmed | 32 bytes |
 | 52–75 | position, micrometres | 3 × i64 |
 
 Its `class_owner` is `0x80000000` and its `sub_index` is `0x004c0002`. The answer is the wire's present reply:
@@ -427,6 +427,13 @@ the build's row, the work's row, and the pose, and commits.
 - One work, one circle. A work is its content address. A work already committed under one circle is refused
   under another. This one is a row the transaction reads and compares, not yet a question to the evaluator,
   because the present evaluator answers from facts and the comparison is "no fact with another circle".
+  **This is a divergence from the standing rule that permissions are asked of the rules.** It is a comparison
+  in the host, not a rule. The evaluator proves a goal from facts and rules and has no negation, so it can
+  prove that a work is under a circle and can't prove that it is under no other. Two ways would make it a
+  rule: negation as failure in the evaluator, with the search's completeness as a condition, which it
+  already reports; or a functional dependency on the `work` relation, one circle for each address, checked
+  by the store when a fact is written. The second is the better fit, because it is a property of the data
+  and not of one action. Neither exists.
 
 **The rows.**
 
@@ -451,14 +458,91 @@ The score on December 24, 2026, on a development build and not through the gate 
 with one `Unseed` on both runs, and each of the three controls fails by the workload's verdict. The move 1
 level stands at 8 of 8 and the same-role level at 6 of 6 on the same build.
 
+### The party
+
+The party is a point that jumps on a seeded schedule. No build moves it.
+
+**The schedule is a pure function,** in integers only, so that the authority and a client get the same point
+bit for bit. It is `fdbserver/islandauthority/party_schedule.h`, and its cases are
+[`party_vectors.json`](party_vectors.json): 34 of them, 12 reflected at the region's edge. A client implements
+to that file.
+
+- The party is at `(x, z)` on the ground plane, in micrometres. At period 0 it is at the origin.
+- The draw of period `p` is the `p`-th output of `splitmix64` from the seed, `p` from 1.
+- The low four bits of the draw choose one of sixteen directions, a sixteenth of a turn apart. Their cosines
+  and sines are written out in millionths, in the header and in the vectors file, so no implementation
+  computes them.
+- The jump is `max_jump × direction ÷ 1000000`, truncated toward zero, on each axis.
+- Each axis is then reflected into the reachable region less the margin, as a ball is by two walls.
+- `max_jump_m` is 500, `radius_m` is 50, and `margin_m` is 100, as `event` in [`core.json`](core.json) gives
+  them. `core.json` doesn't give the reachable region. The function takes its half side as an input, and the
+  role uses 1000 m, which is the world the Morton codes cover.
+
+**The period is the island's tick divided by the period's length.** So the party is a function of the seed
+and committed state. A holder that takes the island announces the period its tick is in, with at most the
+durability window lost, and two instances would announce the same party for one island.
+
+**The announcement, proposed and not reserved.** It is a `command` of type 3, sent to every session as the
+heartbeat is, at most once in a heartbeat's period; a newer one replaces one that hasn't left. Its `sub_index`
+is `0x002c0003`. Its run is 44 bytes, little-endian:
+
+| Bytes of the run | Field | Type |
+| --- | --- | --- |
+| 0–3 | `zone` | u32 |
+| 4–11 | `period` | u64 |
+| 12–19 | `x`, micrometres | i64 |
+| 20–27 | `z`, micrometres | i64 |
+| 28–35 | `radius`, micrometres | u64 |
+| 36–43 | `next_move_tick`, the island tick of the next jump | u64 |
+
+The announcement doesn't carry the seed. A client that is to compute the schedule itself needs the seed
+revealed, and no command reveals it yet.
+
+**The rows.** The seed is the tuple `("party_seed")`, a u64 that an operator writes; an instance reads it when
+it takes an island. An island's party is the tuple `("party", zone)`: period, `x`, `z`, and the seed they are of.
+The holder writes it with the span in which the party moved. A holder that finds the row under another seed
+keeps the period and takes the point from its own seed.
+
+**One party for each island, and the documents say one for the world.** `event` says there is one party at a
+time. The role keeps one for each island, because each island counts its own ticks, and two islands' ticks
+don't agree. With one seed every island follows the same schedule, each at its own tick. A party for the world
+needs a clock for the world, which nothing has yet.
+
+**The role's period is a minute of its own ticks:** 3840, because the role still ticks 64 times a second. The
+scenario shortens it to three seconds so that a run sees several jumps.
+
+**The gate** is the scenario `party` of `island_relay`, on two seeds, and a step that checks the vectors:
+
+| Gate | Planted control |
+| --- | --- |
+| The vectors file is what the schedule's code writes, and every case's point is what it computes | A schedule without the reflection; a schedule that takes every period as the first |
+| Every announcement a participant hears is the schedule's point for its period, with the schedule's radius, and its next move is at the tick the period ends. No period is announced at two points | The party jumps by another period's draw |
+| After the holder's process is restarted, the instance that takes the island announces the period the island's tick is in, and the party's row is the schedule's point for its period | A holder that takes the island counts the periods from zero |
+
+A session doesn't receive each announcement exactly once: the announcement is repeated like the heartbeat, on
+datagrams that can be lost, and a client keeps each period the first time it hears it. The check is that what
+a participant keeps is each period once, in order, at the schedule's point.
+
+The score on December 24, 2026, on a development build and not through the gate runner: the vectors step
+passes and both planted schedules fail it; the scenario passes **2 of 2 runs**, each with one `Unseed` on both
+runs; and both controls fail by the workload's verdict. The control that restarts the count is caught as one
+period announced with two next-move ticks. The game loop's level is 4 of 4 with the build's two runs, and the
+other levels stand at 8 of 8 and 6 of 6 on the same build.
+
 ### Not built
 
-- The party's announcer, on the seeded schedule; the Like; what the party features; entering an overlay. They
-  come in that order, each on the one path to the rules.
+- The Like; what the party features; entering an overlay. They come in that order, each on the one path to
+  the rules.
 - A build is one thing at a position. It carries no shape and no behaviour.
 
 ## Where the role stands against the tick's numbers, and against distance
 
+- **A velocity code is a displacement for each 1/64 s.** `netphys_motion_sample.h` says "per tick", and the tick
+  it means is the present program's: `TICK_HZ` is 64 in `NetphysCore.h`, the authority steps once a tick, and
+  the code is the position at one step less the position at the step before (`motionSample` in
+  `NetphysSnapshot.h`), at a full scale of 0.5 m. So it is a displacement for each physics step. Nothing in
+  the code knows a tick of 32 with two steps in it. With the tick at 32 and two steps of 1/64 s, a code
+  stays a displacement for each step unless the contract says otherwise.
 - **The role still runs the older numbers.** It ticks 64 times a second, bounds the uncommitted span at 16
   ticks, and gives a span's commit 500 ms. [`core.json`](core.json) now says 32 ticks a second, 8 ticks, and
   200 ms. The numbers are in one header, `fdbserver/islandauthority/island_relay.h`, and moving them is a step
