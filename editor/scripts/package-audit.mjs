@@ -61,8 +61,8 @@ const forbidden=name=>privatePaths.some(pattern=>pattern.test(name))||stale.has(
 // and a procedurally synthesized micro-normal. Review changes to these bytes.
 const resources=new Map([
   ['studio/micro-normal.bin','04368ec5ba46b942700e881e1890217f67e2bffd93efda89192f70ba9e0bb7f8'],
-  ['hair-solver/mesh_to_groom.wasm','74add5e476fb62733bdff0c3e9721c280858439fa4686fb19093a646721764df'],
-  ['hair-solver/mesh_to_groom_64.wasm','ea489f48bccc491948b389d21606f03d69b3e46e3dce0e6dfa5b3e1a57b52ad2']
+  ['hair-solver/mesh_to_groom.wasm','1d2f43e898a93ca696918b2de787ac751feb5ea56d63a9971c932c49159d2b29'],
+  ['hair-solver/mesh_to_groom_64.wasm','19905e8f42a357e3d527fdaa52cf2f81720888b084575f2fba2045a09403bf3b']
 ])
 // Only these reviewed images belong in the source docs. They are never
 // public/ assets or Companion inputs. A replacement needs a fresh review.

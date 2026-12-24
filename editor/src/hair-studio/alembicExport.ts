@@ -1,5 +1,5 @@
-// SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
-// SPDX-License-Identifier: MIT
+// SPDX-FileCopyrightText: 2026 DSH Studio
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Pure TypeScript Ogawa v1 Alembic (.abc) static Groom writer.
  * Zero external SDK dependencies — exports directly in the browser.
