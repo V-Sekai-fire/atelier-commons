@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# live_desk_start.sh -- an authority with a bot, on one Linux desk: a one-process FoundationDB cluster, a seeded
+# zone of 16 cubes, netphysd serving WebTransport, and one bot (netphys_loadclient --roster) that carries cube 1
+# to its place and keeps it moving. Each process is a systemd user unit named atelier-live-desk-*, so
+# live_desk_stop.sh stops exactly what this started and nothing else.
+#
+#   client/desk/live_desk_start.sh            start (a fresh cluster every time), return when the bot is up
+#   client/desk/live_desk_stop.sh             stop the units
+#
+# Binaries come from the flake (nix build .#fdbserver and so on, a long build when the store has none). Name
+# any of FDB_SERVER, FDB_CLI, SEED, NETPHYSD, LOADCLIENT, GUEST_ELF to use a path instead, in the environment
+# or in the file LIVE_DESK_ENVIRONMENT (default ~/.config/atelier-live-desk.env).
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repository="$(cd "$here/../.." && pwd)"
+environment_file="${LIVE_DESK_ENVIRONMENT:-$HOME/.config/atelier-live-desk.env}"
+if [ -f "$environment_file" ]; then
+	# shellcheck disable=SC1090
+	. "$environment_file"
+fi
+
+state="${LIVE_DESK_STATE:-$HOME/.local/state/atelier-live-desk}"
+fdb_port="${LIVE_DESK_FDB_PORT:-4595}"
+port="${LIVE_DESK_PORT:-7483}" # UDP: WebTransport. The certificate hash is on TCP port + 1.
+zone="${LIVE_DESK_ZONE:-7777}"
+# Who may grab: the bot is 101; 201 to 204 are for clients (client/README.md says which is which).
+players="${LIVE_DESK_PLAYERS:-101,201,202,203,204}"
+# The bot's place, "player x y z layer" in metres: in front of the client's opening camera.
+roster="${LIVE_DESK_ROSTER:-101 0.9 1.0 0.6 0}"
+bot_seconds="${LIVE_DESK_BOT_SECONDS:-3600}" # the bot runs this long, then starts again
+
+flake_output() {
+	nix build --extra-experimental-features 'nix-command flakes' --no-link --print-out-paths "$repository#$1"
+}
+FDB_SERVER="${FDB_SERVER:-$(flake_output fdbserver)/bin/fdbserver}"
+FDB_CLI="${FDB_CLI:-$(flake_output fdbcli)/bin/fdbcli}"
+SEED="${SEED:-$(flake_output seed)/bin/seed}"
+NETPHYSD="${NETPHYSD:-$(flake_output netphysd)/bin/netphysd}"
+LOADCLIENT="${LOADCLIENT:-$(flake_output netphys-loadclient)/bin/netphys_loadclient}"
+GUEST_ELF="${GUEST_ELF:-$(flake_output avbd-guest)/share/cube.elf}"
+for binary in "$FDB_SERVER" "$FDB_CLI" "$SEED" "$NETPHYSD" "$LOADCLIENT"; do
+	[ -x "$binary" ] || { echo "live desk: not executable: $binary" >&2; exit 2; }
+done
+[ -f "$GUEST_ELF" ] || { echo "live desk: no guest: $GUEST_ELF" >&2; exit 2; }
+
+units=(atelier-live-desk-fdb atelier-live-desk-netphysd atelier-live-desk-bot)
+for unit in "${units[@]}"; do
+	if systemctl --user is-active --quiet "$unit.service"; then
+		echo "live desk: $unit is running; run live_desk_stop.sh first" >&2
+		exit 1
+	fi
+	systemctl --user reset-failed "$unit.service" 2>/dev/null || true
+done
+
+rm -rf "$state"
+mkdir -p "$state/data" "$state/logs"
+mkdir -m 700 "$state/certs"
+cluster="$state/fdb.cluster"
+echo "live:desk@127.0.0.1:$fdb_port" > "$cluster"
+
+run_unit() { # name, then the command
+	local name="$1"
+	shift
+	systemd-run --user --quiet --collect --unit="$name" \
+		--property=StandardOutput="append:$state/$name.out" --property=StandardError="append:$state/$name.out" "$@"
+}
+
+run_unit atelier-live-desk-fdb \
+	"$FDB_SERVER" -p "127.0.0.1:$fdb_port" -C "$cluster" -d "$state/data" -L "$state/logs"
+timeout 90 "$FDB_CLI" -C "$cluster" --exec 'configure new single ssd' --timeout 60
+SEED_ZONES="$zone" SEED_PLAYERS="$players" "$SEED" "$cluster" "$GUEST_ELF"
+
+(umask 077 && head -c 32 /dev/urandom | base64 -w0 > "$state/certs/ca-seed.b64")
+run_unit atelier-live-desk-netphysd \
+	--setenv=NETPHYSD_CLUSTER_FILE="$cluster" \
+	--setenv=NETPHYSD_GUEST_SHA="$(sha256sum "$GUEST_ELF" | cut -d' ' -f1)" \
+	--setenv=NETPHYSD_ZONE="$zone" --setenv=NETPHYSD_MTLS=0 \
+	--setenv=NETPHYSD_CERT_DIR="$state/certs" --setenv=NETPHYSD_CA_SEED_FILE="$state/certs/ca-seed.b64" \
+	--setenv=NETPHYSD_PORT="$port" --setenv=NETPHYSD_HASH_PORT="$((port + 1))" \
+	"$NETPHYSD"
+for attempt in $(seq 60); do
+	grep -Fqs 'serving WebTransport' "$state/atelier-live-desk-netphysd.out" && break
+	if [ "$attempt" -eq 60 ] || ! systemctl --user is-active --quiet atelier-live-desk-netphysd.service; then
+		echo "live desk: netphysd is not serving" >&2
+		tail -20 "$state/atelier-live-desk-netphysd.out" >&2
+		exit 1
+	fi
+	sleep 0.5
+done
+
+printf '%s\n' "$roster" > "$state/roster"
+run_unit atelier-live-desk-bot --property=Restart=always --property=RestartSec=1 \
+	"$LOADCLIENT" run --cert-dir "$state/certs" --port "$port" --zone "$zone" --roster "$state/roster" \
+	--travel-speed 1 --hertz 30 --warmup 2 --seconds "$bot_seconds"
+sleep 3
+systemctl --user is-active --quiet atelier-live-desk-bot.service || {
+	echo "live desk: the bot is not running" >&2
+	tail -20 "$state/atelier-live-desk-bot.out" >&2
+	exit 1
+}
+
+cat > "$state/desk.txt" <<EOF
+session=https://127.0.0.1:$port/zone
+discovery=http://127.0.0.1:$((port + 1))/cert-hash
+zone=$zone
+players=$players
+bot=$roster
+EOF
+echo "live desk: up"
+cat "$state/desk.txt"
