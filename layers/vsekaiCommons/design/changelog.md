@@ -6,6 +6,9 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-24: the OCI registry and ORAS are left out, because object storage does the same job. Content, with its
+  editable source, is kept in object storage. Programs are archives on releases. This replaces the entry below on
+  two classes of format. See [storage](storage.md).
 - 2026-12-24: packet class 3, `persona`, is retired. It named participants that aren't players, so it told bots
   apart. Nothing sent it. See [classes](entity_packet.md#classes).
 - 2026-12-24: [the plan](CORE.md#the-plan) is triaged against the tree and the branches. The rows say what is on

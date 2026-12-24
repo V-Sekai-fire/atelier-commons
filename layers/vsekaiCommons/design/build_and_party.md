@@ -68,8 +68,8 @@ SCULPT → COMMIT to the one world → SEEN by everyone → SAVE AND SHARE
    is seen the same way: the state it commits rides the same vis-check. See
    [presence](presence.md#what-every-player-sees).
 4. Save and share. The build goes into the person's [inventory](inventory.md). A committed build is published
-   as [content](content_format.md), in two steps: its editable source is recorded in the registry, and the
-   baked result that others load is derived from it into delivery storage. A changed build sends only its
+   as [content](content_format.md): its editable source and the baked result that others load both go to
+   object storage. A changed build sends only its
    changed chunks, and another person loads it and builds on it. Saving is publishing, so there's no separate
    export.
 

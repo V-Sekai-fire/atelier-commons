@@ -38,8 +38,8 @@ cadence. See [sustainability](sustainability.md).
 - The vis-check, which is halo 0. See [presence](presence.md).
 - The tick and the authority. The clients draw, and the authority decides. See [tick](tick.md).
 - The content face. A character is an `avatar` artifact. Saving a character is publishing that artifact, so
-  there's no separate export. The companion's publishing step records it in the registry and derives the
-  delivery objects. The editor in the browser only fetches delivery objects. See
+  there's no separate export. The companion's publishing step writes its source and its baked objects to
+  object storage. The editor in the browser only reads them. See
   [content format](content_format.md) and [storage](storage.md).
 
 The presence primitives are drawn on first. The content face and the wire between the editor and its companion

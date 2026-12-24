@@ -30,7 +30,7 @@ This page covers notes that explain a choice and bind nothing. Read [verbs](verb
 - Guests are purpose-built now, and the whole engine comes later. The guests of the near term are `rv64imac`
   ELFs on the ECALL ABI, with no Linux userland. Running the whole engine binary as a guest, with its program
   arguments and its file system in the Tuple layer too, is a later generalization and isn't in scope. It would
-  wrap the engine as an OCI image for `riscv64` over a read-only file system of content-addressed blocks in
+  wrap the engine as a file system for `riscv64` over a read-only file system of content-addressed blocks in
   FoundationDB, behind a deterministic subset of Linux system calls.
 - Building, being seen by everyone, and saving and sharing need only the tick kernel, SCULPT, the vis-check, and
   the content primitive.

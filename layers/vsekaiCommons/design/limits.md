@@ -13,8 +13,7 @@ This page covers the limits the design sets on itself, and the limits of what ru
   [Where the authority runs](distance.md#where-the-authority-runs).
 - The system is deterministic by construction. Every FoundationDB read is key-ordered, and every container
   that's iterated is a `std::vector`. One iteration over an `unordered_map` breaks `Unseed` and fails the gate.
-- Engine packages and guest packages are intermediate artifacts, kept in a registry through ORAS. A client
-  never fetches from a registry. See [storage](storage.md).
+- Engines and guests are archives on releases, pinned by hash. See [storage](storage.md#releases).
 - Every guest is content-addressed and checked against its hash. A first-party guest is pinned by a release of
   its source repository. Player-authored logic is pinned by the digest of the blob in its `build` or `motion`
   artifact.

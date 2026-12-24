@@ -13,7 +13,7 @@ then [build and party](build_and_party.md), because pulling an entry out is a bu
 - One entry is a name, a kind, a small picture, an owner, and a
   [content address](content_format.md#the-content-address). The content is kept once,
   however many people hold it. The address doesn't change with where the content is kept. The entry also says
-  where it's fetched from: a client gets the delivery object by a plain GET. See [storage](storage.md).
+  where it's fetched from: a client gets it by a plain GET. See [storage](storage.md).
 
 ## Owner and attribution
 

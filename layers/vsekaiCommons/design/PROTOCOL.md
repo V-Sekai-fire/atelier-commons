@@ -13,8 +13,7 @@ number is append-only and is never reused or renumbered.
   size, and all-integral. Its source of truth is the Lean specification in
   `V-Sekai-fire/contract-entity-packet` (`EntityPacket/Codec.lean`, MIT license), which is golden-tested there.
   The C, Python, and JavaScript codecs are emitted from it.
-- The content face has two classes of format. Intermediate artifacts are kept in an OCI registry, through ORAS.
-  Delivery objects, casync chunks among them, are fetched by a plain HTTPS GET from object storage.
+- The content face is a plain HTTPS GET from object storage, casync chunks among the objects.
 - The geometry codes name the operation tree a build is made of. A content artifact carries the tree.
 
 The working state of the ABI is encoded with the FoundationDB Tuple layer (`FlowRVStore::encodeTuple`), under
@@ -29,8 +28,8 @@ scales of the packet's fields are in [entity packet](entity_packet.md).
 - [entity packet](entity_packet.md): the fixed 100-byte message, its classes, and its rotation.
 - [commands](commands.md): the layout of a command, and the heartbeat.
 - [guest calls](guest_calls.md): the calls between a guest and its host.
-- [content format](content_format.md): content, its two classes of format, and its kinds.
-- [storage](storage.md): the registry, delivery storage, and what the code does today.
+- [content format](content_format.md): content, where it's kept, and its kinds.
+- [storage](storage.md): object storage, releases, and what the code does today.
 - [geometry codes](geometry_codes.md): the operations, the bases, and the loop.
 - [tick](tick.md): the tick's stamps on the wire, with the rest of the tick.
 
