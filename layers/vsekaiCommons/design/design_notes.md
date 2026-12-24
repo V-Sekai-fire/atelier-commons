@@ -10,7 +10,8 @@ This page covers notes that explain a choice and bind nothing. Read [verbs](verb
 - Looped keyframes are casync in time. A quiet entity commits nothing per tick, because viewers extrapolate
   from its last keyframe. A loop ships only if its extrapolation satisfies the vis-check bit-exactly.
 - One content primitive composes everything. Assets, the engine image, geometry, and motion are all the same
-  content-addressed artifact, not separate stacks. See [content format](content_format.md).
+  content-addressed artifact, not separate stacks. It's kept in two classes of format, one to rebuild from and
+  one to deliver. See [content format](content_format.md).
 - Combat isn't a subsystem. It composes from the physics guest and the six verbs, like everything else, and
   it's an optional later mode.
 - Composition comes before subsystems. No feature adds a subsystem, and nothing is left open to extend. You can

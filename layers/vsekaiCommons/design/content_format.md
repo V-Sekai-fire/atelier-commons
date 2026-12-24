@@ -1,15 +1,65 @@
 # Content format
 
-This page covers the content face: what an artifact is and how a client fetches one. Read
-[PROTOCOL.md](PROTOCOL.md) first.
+This page covers content: what a piece of content is, the two classes of format it's kept in, the rule that
+connects them, and its kinds. Read [PROTOCOL.md](PROTOCOL.md) first. Where each class is kept, what the code
+does today, and what is open are on [storage](storage.md).
 
-## The content artifact format
+> Decided, not yet built. The decision, in its own words: "use container oras for intermediate format but use
+> s3 for delivery formats." No registry client and no delivery fetch is in the tree. See
+> [What the code does today](storage.md#what-the-code-does-today).
 
-The content artifact format is the "share" half of building and sharing, and the transport for geometry and
-assets. An artifact is an OCI object, pushed with ORAS, whose blobs are casync chunks hashed with SHA-512/256.
-The chunks are stored in `FdbChunkStore` and fetched over HTTP/3. One content face carries assets, the engine
-image, and motion loops alike. The set of kinds is closed and append-only. There's no range of kinds left for a
-caller to define, which is the deliberate inverse of a protocol that hands out an open range.
+## What content is
+
+Content is the "share" half of building and sharing, and the way geometry and assets travel. Every piece of
+content is named by its content address, which is a digest of its bytes. One address names the same bytes
+wherever they're kept.
+
+## Two classes of format
+
+| Class        | What it is                                                         | Where it's kept                      | How it's reached                        |
+| ------------ | ------------------------------------------------------------------ | ------------------------------------ | --------------------------------------- |
+| Intermediate | What tools and pipelines hand to each other, and what is kept to rebuild or derive from | An OCI registry, through ORAS | The registry protocol, by tools and pipelines only |
+| Delivery     | What a participant's client or browser downloads to run or to show | Object storage with the S3 interface | A plain HTTPS GET, by anyone's client   |
+
+Intermediate formats:
+
+- the inputs and outputs of a build;
+- engine packages and guest packages;
+- assets that are baked or converted but not yet final;
+- the editable source of a build, which is its operation tree and its script graph;
+- model artifacts and specification artifacts.
+
+An intermediate artifact is an OCI artifact in a container registry, pushed and pulled with ORAS and addressed
+by digest. It carries the referrers and the tags that the organisation's rule for packages already uses.
+
+Delivery formats:
+
+- the final bundles of an avatar, a world, a prop, and a script;
+- chunk stores and their indexes;
+- pictures;
+- web pages and documents.
+
+A delivery object is immutable and content-addressed. A client fetches it with a plain HTTPS GET, may ask for a
+range of it, and may cache it forever. No registry protocol is on a client's path.
+
+## The rule that connects them
+
+- A delivery object is produced from an intermediate artifact by a named step.
+- It carries the same content address as the bytes that the step recorded in the registry.
+- It can always be made again from the record, bit for bit.
+
+So delivery storage is a cache of derivations, and the registry is the record. Losing delivery storage loses
+nothing that can't be rebuilt. Losing the record loses the work.
+
+Saving is still publishing, and it's two steps. The first records the build in the registry as an intermediate
+artifact. The second derives the delivery objects from it and puts them in delivery storage. A person does one
+thing, and there's still no separate export.
+
+## Kinds
+
+The set of kinds is closed and append-only. There's no range of kinds left for a caller to define, which is the
+deliberate inverse of a protocol that hands out an open range. A kind names what a piece of content holds,
+whichever class it's kept in.
 
 | Kind     | What it holds                                                                              |
 | -------- | ------------------------------------------------------------------------------------------ |
@@ -19,12 +69,23 @@ caller to define, which is the deliberate inverse of a protocol that hands out a
 | `motion` | A `loop × keyframes × basis` term: animation and, by the same algebra, sampled geometry.   |
 
 - Behavior isn't a kind. It's a term with the `logic` basis inside a `build` or a `motion`. The guest is an
-  inline blob in that artifact, and the term holds the SHA-512/256 digest of the guest. No `guest` kind is
+  inline blob in that artifact, and the term holds the SHA-512/256 digest of the guest. casync fixes that digest
+  for its chunks and indexes. See [hashing](hashing.md). No `guest` kind is
   added, because the closed set forbids it, and casync deduplicates a guest that several builds share however
   it's packaged. Logic that a player wrote needs no release of a source repository.
-- To fetch an artifact, a client gets the manifest and then the blobs it's missing. A client never fetches a
-  chunk twice, and a changed build sends only its changed chunks again. The pure parts of casync—the chunker,
-  the index, and the hash—are in `contrib/fz/src/casync/casync_index.h`.
+- To fetch a piece of content, a client gets its index and then the chunks it's missing, each by a plain GET. A
+  client never fetches a chunk twice, and a changed build sends only its changed chunks again. The pure parts
+  of casync—the chunker, the index, and the hash—are in `contrib/fz/src/casync/casync_index.h`. The earlier text
+  had a client fetch a manifest and blobs as from a registry. A client no longer does.
 - Geometry and animation share one algebra, so a motion loop is casync in time, as chunking is casync in space.
 - A quiet entity ships no per-tick state. A keyframe is committed only when it changes, and a motion blob ships
   only when its extrapolation satisfies the vis-check bit-exactly.
+
+## Gates
+
+| Gate                                                                                         | Planted control, which must fail                 |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| The bytes of a delivery object hash to its key                                               | An object with one flipped byte is refused by the client |
+| Every delivery object has a recorded intermediate artifact and a step that makes it again bit for bit | An orphan object with no record fails    |
+| The client makes no registry request                                                         | A planted registry fetch is caught by the scan   |
+| A write to delivery storage without the grant is refused                                     | With the grant check removed, the write lands    |

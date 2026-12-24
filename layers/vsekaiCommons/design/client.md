@@ -18,6 +18,8 @@ This page covers the world client: what it is, how a person gets in, and the loo
   never the gate on access.
 - It's one codebase across flat and XR. Both share the authority and the wire, and what the client draws comes
   from them alone.
+- It fetches content as delivery objects, by a plain HTTPS GET, and checks each against its address. It never
+  speaks to a registry. See [storage](storage.md).
 - There's no web client at this stage. The earlier reference client for the web isn't the base. The web editor
   in `editor/` authors characters, is being replaced by authoring in this client, and never joins the world.
   See [atelier](atelier.md).

@@ -10,8 +10,9 @@ then [build and party](build_and_party.md), because pulling an entry out is a bu
 - Things: props, avatars, worlds, and files that the person brought in.
 - Logic: scripts, rule cards, and pieces of graphs to use again. A script is kept in the glTF interactivity
   form and converts to the other three forms of [logic](logic.md).
-- One entry is a name, a kind, a small picture, an owner, and a content address. The content is in the content
-  store once, however many people hold it.
+- One entry is a name, a kind, a small picture, an owner, and a content address. The content is kept once,
+  however many people hold it. The address doesn't change with where the content is kept. The entry also says
+  where it's fetched from: a client gets the delivery object by a plain GET. See [storage](storage.md).
 
 ## Owner and attribution
 

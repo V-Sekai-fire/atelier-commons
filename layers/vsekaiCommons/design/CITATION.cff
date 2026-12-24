@@ -20,8 +20,8 @@ authors:
     email: fire@users.noreply.github.com
   - name: V-Sekai
 license: Apache-2.0
-repository-code: "https://github.com/V-Sekai-fire/datasource-foundationdb-layers"
-url: "https://github.com/V-Sekai-fire/datasource-foundationdb-layers/tree/main/layers/vsekaiCommons/design"
+repository-code: "https://github.com/V-Sekai-fire/datasource-commons"
+url: "https://github.com/V-Sekai-fire/datasource-commons/tree/main/layers/vsekaiCommons/design"
 keywords:
   - metaverse
   - FoundationDB
@@ -131,7 +131,8 @@ notes: |-
   - PROTOCOL.md - the front page of the wire: the conventions that hold
                   everywhere, then one line for each wire page (transport.md,
                   entity_packet.md, commands.md, guest_calls.md,
-                  content_format.md, geometry_codes.md).
+                  content_format.md, storage.md,
+                  geometry_codes.md).
   - core.json   - the numbers the pages fix, that the gate / CUA / netphys check.
   - CITATION.cff - this file.
   The accelerator design is beside its code: guests/microcKernel/ACCELERATOR.md.

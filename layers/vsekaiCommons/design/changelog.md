@@ -6,6 +6,10 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-24: content has two classes of format. Intermediate formats are OCI artifacts in a registry, through
+  ORAS. Delivery formats are objects fetched by a plain GET from object storage with the S3 interface. A
+  delivery object can always be made again from the registry's record. See
+  [content format](content_format.md) and [storage](storage.md).
 - 2026-12-24: what the cut of 21 December dropped is restored, section by section, into one-subject pages:
   [moving](moving.md), [social](social.md), [client](client.md), [atelier](atelier.md),
   [the geometric IR](geometric_ir.md), [party](party.md), [sustainability](sustainability.md),

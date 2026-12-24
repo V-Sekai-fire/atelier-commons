@@ -20,7 +20,9 @@ is short:
 - One geometric IR: an operation algebra (CSG, SDF, and Slug) plus one factored primitive, `loop × keyframes ×
   basis`, over a closed basis set. A temporal basis is motion, a geometric basis is animated or sampled
   geometry, and the `logic` basis is behavior. See [Geometry codes](geometry_codes.md#geometry-codes).
-- One content primitive: OCI and casync content addressing, for assets, geometry, and motion alike.
+- One content primitive: content addressing, for assets, geometry, and motion alike. Intermediate artifacts are
+  OCI artifacts in a registry, and delivery objects are fetched by a plain GET. See
+  [content format](content_format.md).
 - Six verbs, and no seventh.
 
 | Verb      | What it does                                                                                          |

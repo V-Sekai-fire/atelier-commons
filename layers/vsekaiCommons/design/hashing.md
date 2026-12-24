@@ -33,6 +33,7 @@ same digest needs a BLAKE3 in Lean, which isn't in the tree either.
 | Digest      | Fixed by                                                                            |
 | ----------- | ----------------------------------------------------------------------------------- |
 | SHA-512/256 | casync: the chunk and index digests of every artifact. See [content format](content_format.md). |
+| SHA-256     | OCI: the digest of a manifest and of a blob in a registry. See [storage](storage.md).   |
 | SHA-256     | WebTransport: the hash of the certificate that a browser is given. See [front door](front_door.md). |
 | SHA-256     | Nix: the hashes of the flake's pinned inputs.                                       |
 | SHA-1       | Git: object names, and so the commits the flake pins.                               |
