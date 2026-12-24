@@ -48,6 +48,9 @@ export HOME="${HOME:-$tree}"
 # A project whose pages are plain Markdown makes its Quarto pages here, in the scratch tree.
 if [ -f prepare.sh ]; then bash prepare.sh; fi
 quarto render "$@" --output-dir "$output"
+# Quarto links the title of a book to its directory. A server that answers a path only with the file of
+# that name gives nothing for a directory, so the link names the first page.
+find "$output" -name '*.html' -exec sed -i 's#href="\./"#href="./index.html"#g' {} +
 if [ -d figures-generated ]; then
 	rm -rf "$output/figures-generated.checks"
 	cp -r figures-generated "$output/figures-generated.checks"
