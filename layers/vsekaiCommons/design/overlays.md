@@ -6,7 +6,7 @@
 
 This page covers the overlay: whose state a thing is, who answers for it, and what is beneath it. Read
 [world](world.md) first. The map host's side is in
-[its own design](../../../fdbserver/spatial_fabric/design/CORE.md#the-overlay).
+its own design, `fdbserver/spatial_fabric/design/CORE.md`, under "The overlay".
 
 ## What it's for
 
@@ -86,6 +86,9 @@ word and have nothing to do with this page.
 - An overlay keeps working when its base can't be reached. What it holds is answered as before. A request
   that would be passed down fails and says so. The overlay never answers for its base from an old copy.
 
+Entering is asked of the one rules question that every action uses. What is built of it is in
+[Who may do it](verbs.md#who-may-do-it).
+
 ## Identifiers
 
 | Where                 | How a clash is prevented                                                    | State    |
@@ -146,7 +149,7 @@ page. `PRD` and `CORE` at commit `7487182` are the earlier, fuller text of this 
 | Seeing several at once | Yes. A peer on any stratum is seen within halo 0 (`world.md` 37-38; `NetphysVisCheck.h` 30) | The upper map's client sees both maps. A client of the lower map sees the lower alone (`suites/overlay_suite.h` 173-229) |
 | What visibility does across it | Nothing. Distance is in world space and the layer never gates it (`core.json` `aoi_crosses_layers`; `NetphysVisCheck.h` 30-31) | Upstream pushes are relayed beside the map's own events, in order (`design/CORE.md` 323-324; `map_dispatch.h` 833-834) |
 | When the lower layer is unavailable | Not stated | A forwarded action fails, a forwarded file is a 502, and what the map holds keeps working (`design/CORE.md` 325-326; `design/PROTOCOL.md` 517-520) |
-| Who may create one | The product (`world.md` 30-31). No operation is stated | The operator, by setting an upstream. It's off otherwise (`design/CORE.md` 328-329) |
+| Who may create one | The product (`world.md` 30-31). No operation is stated | Whoever runs the map host, by setting an upstream. It's off otherwise (`design/CORE.md` 328-329) |
 | Who may enter | A player who holds it. Product content opens a locked one, and a role can (`world.md` 36; `PRD` 165-166) | Anyone who connects. A write needs the rules' leave (`design/CORE.md` 127) |
 | How deep the stack goes | Not stated | One upstream for each map. A chain isn't refused and isn't gated: the gate has two maps (`map_dispatch.h` 221; `suites/overlay_suite.h` 21-22) |
 | Where it's stored | "Durable tuple state" (`CORE` 91-92 at `7487182`). No row exists | Rows under the map's prefix: `("msf", "object", …)`, `("msf", "file", …)`, `("msf", "index_base")` (`design/PROTOCOL.md` 506-514) |
@@ -223,8 +226,8 @@ Each can be answered in a word.
 6. Is the depth of a stack bounded by a number in `core.json`? Proposed: yes. The number isn't chosen.
 7. In the world, is the overlay a part of the row's key, with the wire unchanged until players are on the tick?
    Proposed: yes.
-8. May a participant create an overlay, or only the product and the operator? Proposed: only the product and
-   the operator, for now.
+8. May a participant create an overlay, or only the product and whoever runs the map host? Proposed: only the product
+   and whoever runs the map host, for now.
 9. Is entering asked of the same rules engine in the authority and in the map host? Proposed: yes.
 10. Is an overlay listed in the map as an object of its own, with its zones under it? Proposed: yes. Its class
     and type aren't chosen.

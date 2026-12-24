@@ -31,6 +31,10 @@ The inventory is rows on the person's account in the map host, so it follows the
 sessions and survives a restart. An avatar from a provider and anything imported arrive as entries, so the
 inventory is the one place that "in" lands. See [interop](interop.md).
 
+A relational store over the database already has a tuple codec and a catalog whose later versions only
+append columns. Both are gated, and the scene rows are their only user. See
+[the store's tuple codec and catalog](innovations_authority.md#the-stores-tuple-codec-and-catalog).
+
 ## How it's used
 
 - In the headset, it opens from the wrist, beside the node palette.
@@ -47,6 +51,8 @@ Nothing needs a keyboard. Pointing is the same everywhere.
 The rules of the logic language decide who may take, copy, give, or delete an entry, as they decide every
 other permission. An entry carries the terms it came with: an avatar that may not be redistributed can be worn
 but not given or exported.
+
+The one rules question, what is built of it, and its gap are in [Who may do it](verbs.md#who-may-do-it).
 
 ## Order
 

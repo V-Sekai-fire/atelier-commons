@@ -94,6 +94,10 @@ next, bigger production, up to [the party](party.md). See [sustainability](susta
 | --------------------------------------------- | ---------------------------------------- |
 | The build is in every halo-0 feed in its tick | With the commit dropped, a feed shows it |
 
+Whether a person may place a build is asked of the one rules question. See
+[Who may do it](verbs.md#who-may-do-it). A zone's start state is already placed by an operation, PLACE, from a
+row, and it's gated. A build command can use it. See [scene placement rows](innovations_authority.md#scene-placement-rows).
+
 ## The Like
 
 > Decided, not yet built. No Like exists, and no command number is reserved for it.

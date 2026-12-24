@@ -47,6 +47,9 @@ like Japanese doujinshi culture."
 Where the names show: on a build ([build and party](build_and_party.md#who-made-a-build)), on an entry of the
 [inventory](inventory.md#owner-and-attribution), and on the ladder of [sustainability](sustainability.md).
 
+The two refusals in the gates above are to be answers of the one rules question. See
+[Who may do it](verbs.md#who-may-do-it).
+
 ## The machines
 
 | Machine                 | What it does                                                                |
@@ -57,6 +60,14 @@ Where the names show: on a build ([build and party](build_and_party.md#who-made-
 | Native-app flow         | The client opens a browser and receives a one-time code on a local port.    |
 
 A call to a provider goes out through the TLS client path the map host already has.
+
+The manner of these machines is already a header: `fdbserver/spatial_fabric/state_machine.h`. A machine has
+named states and one event handler that touches no clock and no socket, an actor with a mailbox runs it, and a
+timeout is an event. See [state machines with mailboxes](innovations_map_host.md#state-machines-with-mailboxes).
+
+How another role is to ask whether a session is valid is written on the accounts branch, and isn't on `main`:
+the role reads the session's rows in its own transaction, or asks with the digest of the token. The authority
+is to ask that way. See [accounts and the device grant](innovations_map_host.md#accounts-and-the-device-grant).
 
 ## The providers
 
@@ -73,6 +84,9 @@ A call to a provider goes out through the TLS client path the map host already h
 
 The specification to port from is `V-Sekai-fire/contract-zone-backend` (MIT license) and pull request 122 of
 `V-Sekai/uro`. Their source is read, not run.
+
+A security readiness document also exists as prior art. See
+[the hidama line](prior_art_servers.md#the-hidama-line).
 
 ## Order
 
