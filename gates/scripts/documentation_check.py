@@ -15,7 +15,9 @@
   same <output directory>                  every source place of the website is in the EPUB and the PDF
   anchors <directory of Markdown pages>    every link to a heading resolves as the book names the heading
                                            and as the hosting site does
-  links <site directory>                   every local link and picture resolves inside the site
+  links <site directory>                   every local link and picture resolves inside the site, and the text
+                                           links out only to a listed public repository, to a place that
+                                           documentation_links.tsv records, or to a listed third-party home
 
 Each check prints one line for each finding and exits 1 if there is any. pdftotext and pdftohtml (poppler)
 must be on PATH for pdf, names and same.
@@ -33,6 +35,8 @@ import zipfile
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from documentation_links import HOST, Links, allowed_addresses, shape
 
 TOLERANCE = 1.5  # points; pdftohtml gives whole points
 OVERLAP_WIDTH = 0.5  # points that two words may share sideways; a kerned pair shares less
@@ -568,6 +572,7 @@ def heading_identifiers(page):
         if not found:
             continue
         title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", found.group(1))
+        title = re.sub(r"\[(`[^`]*`)\](?:\[[^\]]*\])?", r"\1", title)
         plain = re.sub(r"[`*]", "", title).strip().lower()
         as_book = re.sub(r"^[^a-z]+", "", re.sub(r"\s+", "-", re.sub(r"[^\w\s.\-]", "", plain))) or "section"
         as_site = re.sub(r"[^\w _-]", "", title.strip().lower()).replace(" ", "-")
@@ -584,7 +589,9 @@ def check_anchors(directory):
     findings, count = [], 0
     for page in sorted(directory.glob("*.md")):
         text = re.sub(r"```.*?```", "", page.read_text(), flags=re.S)
-        for target, anchor in re.findall(r"\]\(([A-Za-z0-9_]+\.md)?#([^)\s]+)\)", text):
+        links = re.findall(r"\]\(([A-Za-z0-9_]+\.md)?#([^)\s]+)\)", text)
+        links += re.findall(r"^\[[^\]]+\]: ([A-Za-z0-9_]+\.md)?#(\S+)$", text, re.M)
+        for target, anchor in links:
             target = target or page.name
             if target not in identifiers:
                 continue
@@ -601,19 +608,57 @@ def check_anchors(directory):
 # ---- links -------------------------------------------------------------------------------------------
 
 
+def refused_address(address, public, allowed):
+    """Why the text of a page may not link to an address outside the site, or nothing."""
+    if address in allowed:
+        return ""
+    if not address.startswith(HOST):
+        return "an outside address"
+    wrong = shape(address, public)
+    if wrong:
+        return wrong
+    if len(address[len(HOST):].split("/")) > 2:
+        return "an address that documentation_links.tsv does not record"
+    return ""
+
+
 def check_links(site, mode="local"):
     """mode "served": the site is answered by a server that gives a file for a path and nothing for a
     directory, so a link to a directory is a link to nothing."""
     site = Path(site).resolve()
-    findings, count = [], 0
+    findings, count, outside = [], 0, 0
+    public, allowed = set(Links().public), allowed_addresses()
+    # The links of an EPUB, and those of a PDF, which are read in the source Typst made it from.
+    bound = []
+    for book in site.rglob("*.epub"):
+        with zipfile.ZipFile(book) as archive:
+            for name in archive.namelist():
+                if name.endswith((".xhtml", ".html")):
+                    page = archive.read(name).decode(errors="replace")
+                    bound += [(book.name, tag, html.unescape(address)) for tag, address in
+                              re.findall(r'<([a-z]+)\b[^>]*?\s(?:href|src)="((?:https?:)?//[^"]+)"', page)]
+    for document in site.rglob("*.pdf"):
+        bound += [(document.name, "a", address) for address in re.findall(r'#link\("(https?://[^"]+)"\)', pdf_source(document) or "")]
+    for where, tag, address in bound:
+        outside += 1
+        wrong = refused_address(address, public, allowed) if tag == "a" else "an outside address"
+        if wrong:
+            findings.append(f"{where}: {wrong}: {address[:90]}")
     for page in site.rglob("*.html"):
         body = page.read_text(errors="replace")
         identifiers = set(re.findall(r'\bid="([^"]+)"', body))
+        anchors = set(re.findall(r'<a\b[^>]*?\shref="([^"]+)"', body))
+        # Anything but the link of a text would be asked for when the page opens.
+        loaded = set(re.findall(r'<(?!a\b)[a-z]+\b[^>]*?\s(?:href|src)="([^"]+)"', body))
         for target in re.findall(r'(?:href|src)="([^"]+)"', body):
+            text_link = target in anchors and target not in loaded
             target = html.unescape(target)
             if re.match(r"^(?:[a-z]+:|//|#$)", target):
                 if re.match(r"^(?:https?:)?//", target):
-                    findings.append(f"{page.name}: an outside address: {target[:60]}")
+                    outside += 1
+                    wrong = refused_address(target, public, allowed) if text_link else "an outside address"
+                    if wrong:
+                        findings.append(f"{page.name}: {wrong}: {target[:90]}")
                 continue
             count += 1
             path, _, anchor = target.partition("#")
@@ -646,7 +691,7 @@ def check_links(site, mode="local"):
             address = address.rstrip(",;.")
             if not any(address.startswith(allowed) for allowed in SCRIPT_ADDRESSES):
                 findings.append(f"{script.name}: a script names an address outside the site: {address[:70]}")
-    print(f"links: {count} local links, {scripts} scripts, {len(SCRIPT_ADDRESSES)} allowed addresses in scripts")
+    print(f"links: {count} local links, {outside} links out, {scripts} scripts, {len(SCRIPT_ADDRESSES)} allowed addresses in scripts")
     fail(findings)
 
 

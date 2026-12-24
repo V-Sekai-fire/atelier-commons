@@ -41,6 +41,10 @@ fi
 echo "caught  a link that is right in the book only: $(grep 'hosting site' "$WORK/anchors.log" | head -1)"
 STEP
 
+step -a "Links of the inventory and the prior-art pages: as recorded, and the planted controls" <<'STEP'
+bash gates/scripts/documentation_links.sh "$WORK"
+STEP
+
 step -a "Planted controls: each fault in a copy of the sample set must be caught" <<'STEP'
 . gates/scripts/documentation_browser.sh
 ROOT_LICENSE="$(nix eval --raw '.#documentation_sample.rootLicence')"

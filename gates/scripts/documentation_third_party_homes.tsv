@@ -1,0 +1,8 @@
+# The public homes of third-party projects that a published page may link to: the name a page uses in a link, the
+# address, and the file of this tree that gives it. gates/documentation.sh reads this file. A line is added only
+# with such a file.
+picoquic	https://github.com/private-octopus/picoquic	contrib/fz/thirdparty/picoquic/CITATION.cff
+picotls	https://github.com/h2o/picotls	contrib/fz/thirdparty/picotls/CITATION.cff
+Mbed TLS	https://github.com/Mbed-TLS/mbedtls	contrib/fz/thirdparty/mbedtls/CITATION.cff
+BLAKE3	https://github.com/BLAKE3-team/BLAKE3	contrib/blake3/README.md
+FoundationDB	https://github.com/apple/foundationdb	flake.nix
