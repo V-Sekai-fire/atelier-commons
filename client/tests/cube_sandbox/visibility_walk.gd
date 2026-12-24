@@ -23,6 +23,17 @@ const ARRIVED_METRES := 0.4
 const STALL_METRES := 0.3
 const STEP_SECONDS_MOST := 240.0
 const FED_SILENCE_SECONDS := 0.75
+## A silence still open when a step's park is over is waited out for this long before the step is judged: if the
+## feed comes back with the peer where it was, it was the feed stalling and not the halo dropping the peer. Without
+## the wait, a stall that began in one step and ended in the next was read as a drop in the first and an enter in
+## the second.
+const STALL_WAIT_SECONDS := 4.0
+## A fed peer's packets are 0.03 to 0.1 s apart; this long without one is a silence under way.
+const QUIET_SECONDS := 0.25
+## --stall-step=N makes such a stall: the viewer hears nothing for this long, from this long before step N's park
+## ends. --stall-wait=0 is then the check as it was, which must fail on it.
+const MADE_STALL_SECONDS := 1.5
+const MADE_STALL_BEFORE_END_SECONDS := 0.4
 const TOLERANCE_METRES := 1.5
 const ENTER_METRES := 50.0
 const KEEP_METRES := 52.0
@@ -62,9 +73,23 @@ var _parked_seconds := 0.0
 var _problems := PackedStringArray()
 var _last_frame_ms := 0
 var _stalls := 0
+## In the running step: the longest the feed went without a new packet of the peer while it was being fed, whether
+## the last drop came while the peer was parked, and whether a silence open at the park's end was waited out.
+var _longest_silence := 0.0
+var _dropped_parked := false
+var _waited_out := false
+var _waits := 0
+var _stall_step := -1
+var _stall_wait := STALL_WAIT_SECONDS
+var _stall_until_ms := 0
 
 
 func _initialize() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--stall-step="):
+			_stall_step = argument.trim_prefix("--stall-step=").to_int()
+		elif argument.begins_with("--stall-wait="):
+			_stall_wait = argument.trim_prefix("--stall-wait=").to_float()
 	_viewer = _new_client(VIEWER)
 	_peer = _new_client(PEER)
 	# The viewer's body: the scene's own body cubes, with this script moving the person.
@@ -114,6 +139,8 @@ func _pose_peer() -> void:
 func _process(_delta: float) -> bool:
 	var now := Time.get_ticks_msec()
 	var frame_seconds := (now - _last_frame_ms) / 1000.0
+	if _stall_until_ms != 0 and now >= _stall_until_ms and _viewer.transport.deaf:
+		_viewer.transport.deaf = false
 	_last_frame_ms = now
 	_pose_viewer()
 	_pose_peer()
@@ -155,10 +182,19 @@ func _process(_delta: float) -> bool:
 						STEP_SECONDS_MOST, peer_at, _peer_distance, hand_at, _hand_reach]])
 		"park":
 			_watch_feed(now)
+			if _step == _stall_step and _stall_until_ms == 0 and _seconds_in_phase() >= STEPS[_step][3] - MADE_STALL_BEFORE_END_SECONDS:
+				_stall_until_ms = now + int(MADE_STALL_SECONDS * 1000.0)
+				_viewer.transport.deaf = true
 			_parked_seconds += frame_seconds
 			if _fed:
 				_fed_while_parked += frame_seconds
-			if _seconds_in_phase() >= STEPS[_step][3]:
+			# A silence under way when the park is over: the feed has dropped the parked peer, or was feeding it and has
+			# been quiet for longer than packets are ever apart.
+			var open_silence: bool = (not _fed and not _changes.is_empty() and not _changes[_changes.size() - 1][0] and _dropped_parked) \
+					or (_fed and _stall_wait > 0.0 and (now - _last_fed_ms) / 1000.0 > QUIET_SECONDS)
+			if _seconds_in_phase() >= STEPS[_step][3] and open_silence and _seconds_in_phase() < STEPS[_step][3] + _stall_wait:
+				_waited_out = true
+			elif _seconds_in_phase() >= STEPS[_step][3]:
 				_report_step()
 				if _step + 1 >= STEPS.size():
 					_peer.call("_release")
@@ -198,9 +234,13 @@ func _watch_feed(p_now: int) -> void:
 	if not cube.is_empty() and cube.hlc != _last_hlc:
 		_last_hlc = cube.hlc
 		_last_fed_ms = p_now
+	if _fed and not cube.is_empty():
+		_longest_silence = maxf(_longest_silence, (p_now - _last_fed_ms) / 1000.0)
 	var fed := (p_now - _last_fed_ms) / 1000.0 < FED_SILENCE_SECONDS
 	if fed != _fed:
 		_fed = fed
+		if not fed:
+			_dropped_parked = _phase == "park"
 		# Where the viewer was last fed the peer's cube, and its own left hand's.
 		_changes.append([fed, _fed_place(_peer_key), _fed_place("7777:15")])
 
@@ -211,6 +251,9 @@ func _next_step() -> void:
 	_from_reach = _hand_reach
 	_changes.clear()
 	_fed_while_parked = 0.0
+	_longest_silence = 0.0
+	_dropped_parked = false
+	_waited_out = false
 	_parked_seconds = 0.0
 	_enter("walk")
 
@@ -225,13 +268,18 @@ func _report_step() -> void:
 	var stalls := 0
 	var index := 0
 	while index + 1 < _changes.size():
-		if not _changes[index][0] and _changes[index + 1][0] and (_changes[index][1] as Vector3).distance_to(_changes[index + 1][1]) < STALL_METRES:
+		# ... or that begins with the peer well inside where the halo takes a peer in: the halo keeps a peer to
+		# KEEP_METRES, so it did not drop that one.
+		if not _changes[index][0] and _changes[index + 1][0] and ((_changes[index][1] as Vector3).distance_to(_changes[index + 1][1]) < STALL_METRES \
+				or (_stall_wait > 0.0 and (_changes[index][1] as Vector3).distance_to(HEAD) < ENTER_METRES - TOLERANCE_METRES)):
 			_changes.remove_at(index)
 			_changes.remove_at(index)
 			stalls += 1
 		else:
 			index += 1
 	_stalls += stalls
+	if _waited_out:
+		_waits += 1
 	var texts := PackedStringArray()
 	for change: Array in _changes:
 		texts.append("%s with the peer %.1f m from the head, %.1f m from the left hand" % [
@@ -242,8 +290,9 @@ func _report_step() -> void:
 	for part in _viewer.body.parts:
 		if part.hold.committed:
 			body_held += 1
-	print("VISIBILITY step %d (%s): %s; fed %.1f of %.1f s parked" % [_step, STEPS[_step][0],
-			"; ".join(texts) if not texts.is_empty() else "no change", _fed_while_parked, _parked_seconds])
+	print("VISIBILITY step %d (%s): %s; fed %.1f of %.1f s parked; longest silence while fed %.2f s, %d stalls%s" % [_step, STEPS[_step][0],
+			"; ".join(texts) if not texts.is_empty() else "no change", _fed_while_parked, _parked_seconds, _longest_silence, stalls,
+			", one of them open at the park's end and waited out" if _waited_out else ""])
 	print("VISIBILITY   at its end the peer is asked to be at %.1f m, the viewer was last fed it at %.1f m, the viewer holds %d body cubes; its left hand was last fed at %.1f m from its head, %.1f m from where the peer is asked to be" % [
 			_peer_distance, fed_metres, body_held, _fed_place("7777:15").distance_to(HEAD),
 			_fed_place("7777:15").distance_to(HEAD + Vector3(_peer_distance, 0.0, 0.0))])
@@ -257,14 +306,15 @@ func _report_step() -> void:
 			_expect(_changes.size() == 1 and _changes[0][0] and absf((_changes[0][1] as Vector3).distance_to(HEAD) - ENTER_METRES) <= TOLERANCE_METRES,
 					"the peer did not come in once, at %.0f m" % ENTER_METRES)
 		3:
-			_expect(_changes.is_empty() and _fed_while_parked >= _parked_seconds - 0.5, "a peer at 51 m that was seen before is not kept")
+			_expect(_changes.is_empty() and _fed_while_parked >= _parked_seconds - 0.5 - stalls * (FED_SILENCE_SECONDS + STALL_WAIT_SECONDS),
+					"a peer at 51 m that was seen before is not kept")
 		4:
 			_expect(_changes.size() == 1 and not _changes[0][0] and _fed_while_parked == 0.0, "the peer at 56 m is fed")
 
 
 func _finish(p_problems: PackedStringArray) -> bool:
 	if p_problems.is_empty():
-		print("VISIBILITY_PASS the feed dropped and regained the peer at the halo's distances; the feed stalled %d times for more than %.2f s" % [_stalls, FED_SILENCE_SECONDS])
+		print("VISIBILITY_PASS the feed dropped and regained the peer at the halo's distances; the feed stalled %d times for more than %.2f s, %d of them across the end of a step" % [_stalls, FED_SILENCE_SECONDS, _waits])
 	else:
 		print("VISIBILITY_FAIL %s" % "; ".join(p_problems))
 	quit(0 if p_problems.is_empty() else 1)

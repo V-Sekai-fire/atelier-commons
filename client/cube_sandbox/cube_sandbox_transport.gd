@@ -21,6 +21,8 @@ var jitter_seconds := 0.0
 var loss := 0.0
 ## This many of the next datagrams sent are lost, whatever else: for a check that loses one request.
 var lose_next_sent := 0
+## While set, what arrives is thrown away and what is sent still goes: a feed that stalls, for a check to make one.
+var deaf := false
 var _random := RandomNumberGenerator.new()
 ## Held datagrams as [release usec, bytes], each way.
 var _arriving: Array = []
@@ -102,6 +104,8 @@ func get_status() -> Status:
 
 func take_datagrams() -> Array[PackedByteArray]:
 	var taken := _take_from_peer()
+	if deaf:
+		return []
 	if not _impaired():
 		return taken
 	for bytes in taken:
