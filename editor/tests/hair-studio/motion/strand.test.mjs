@@ -5,6 +5,10 @@ import assert from 'node:assert/strict'
 import {make_solver} from '../../../src/physics/avbd.js'
 import {stretch} from '../../../src/physics/stretch.js'
 import {bend} from '../../../src/hair-studio/bend.js'
+import {pull} from '../../../src/physics/pull.js'
+import {contact,plane} from '../../../src/physics/contact.js'
+import {shakeForce} from '../../../src/hair-studio/dynamics.js'
+import {make_solver as make_runs,coupled_stretch} from './runs.mjs'
 import {reference} from './truth.mjs'
 
 const count=24,spacing=.1/(count-1)
@@ -74,3 +78,69 @@ test('a styled bend turns with the strand and is at rest in any direction',()=>{
   assert(Math.max(...term.rows.error.map(Math.abs))>.05)
 })
 test('equal input gives equal bits',()=>assert.deepEqual(settle_strand(bending),settle_strand(bending)))
+
+test('the force of a turned bend is the derivative of its energy',()=>{
+  const shape=[0,0,0,.01,.002,0,.018,.009,.003],place=[0,0,0,.009,.004,.002,.015,.014,-.001]
+  const at=position=>{
+    const term=bend({triples:[0,1,2],shape,stiffness:1}),body={position:Float64Array.from(position),gamma:1,alpha:1}
+    term.begin(body)
+    return {term,body,energy:term.rows.error.reduce((sum,e)=>sum+term.stiffness[0]*e*e/2,0)}
+  }
+  const {term,body}=at(place),h=1e-7
+  for(let i=0;i<9;i++){
+    const system=new Float64Array(9),more=place.slice(),less=place.slice()
+    more[i]+=h;less[i]-=h
+    term.primal(Math.floor(i/3),[Math.floor(i/3)],0,1,system,body)
+    assert(Math.abs((at(more).energy-at(less).energy)/(2*h)-system[6+i%3])<.01)
+  }
+})
+
+// A curled strand of 200 mm in the shake test.
+function curl(){
+  const shape=new Float64Array(3*count),step=.2/(count-1)
+  for(let j=1;j<count;j++){
+    const a=1.2*Math.sin(9*(j-1)/(count-1))
+    shape[3*j]=shape[3*j-3]+step*Math.sin(a);shape[3*j+1]=shape[3*j-2]-step*Math.cos(a)
+  }
+  return {shape,step,pull:Array.from({length:count},(_,j)=>(.02216+.002*(1-j/(count-1)))*14400)}
+}
+const load_at=(time,i)=>[shakeForce(time)*(.6+2*i/(count-1)),-5,0]
+const free=Array.from({length:count-2},(_,i)=>i+2)
+function shaken(make,options,{pulling=1,rate=1,frames=60,stiffness=1e9,floor=false}={}){
+  const {shape,step,pull:springs}=curl()
+  const solver=make({position:shape,mass:new Float64Array(count).fill(1),pinned:[1,1],quantum:0,...options,terms:[
+    pull({vertices:free,target:shape.subarray(6),stiffness:free.map(i=>pulling*springs[i])}),
+    coupled_stretch(stretch({ends:free.flatMap(i=>[i-1,i]),rest:step,stiffness})),
+    bend({triples,shape,stiffness:9.4e-4/step}),
+    ...(floor?[contact({vertices:free,surface:plane([0,1,0],-.15),friction:.4})]:[])]})
+  solver.body.drag=28.8
+  const path=[]
+  for(let n=1;n<=frames*2*rate;n++){
+    for(let i=0;i<count;i++)solver.body.acceleration.set(load_at(n/120/rate,i),3*i)
+    solver.step(1/120/rate)
+    if(n%(2*rate)===0)path.push(solver.body.position.slice())
+  }
+  return path
+}
+test('a run of one vertex gives the bits of the shared solver',()=>{
+  for(const stiffness of [Infinity,1e9]){
+    const options={iterations:5},how={stiffness,floor:true}
+    assert.deepEqual(shaken(make_runs,options,how),shaken(make_solver,options,how))
+  }
+})
+test('a strand moved as one run is within 0.5 mm of the reference, and a 20% wrong pull is not',()=>{
+  const {shape,step,pull:springs}=curl(),rate=8,truth=[]
+  const strand=reference({shape,pull:springs,bending:9.4e-4/step,drag:28.8,load:load_at,dt:1/120/rate})
+  for(let n=1;n<=120*rate;n++){
+    strand.step((n-1)/120/rate)
+    if(n%(2*rate)===0)truth.push(strand.position)
+  }
+  const worst=path=>{
+    let far=0
+    path.forEach((p,f)=>{for(let k=0;k<3*count;k+=3)far=Math.max(far,Math.hypot(p[k]-truth[f][k],p[k+1]-truth[f][k+1],p[k+2]-truth[f][k+2]))})
+    return far
+  }
+  const options={iterations:2,runs:[free]},right=worst(shaken(make_runs,options,{rate:4}))
+  assert(right<5e-4,'worst '+right)
+  assert(worst(shaken(make_runs,options,{rate:4,pulling:1.2}))>5e-4)
+})
