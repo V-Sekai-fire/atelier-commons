@@ -18,8 +18,9 @@ inspect() {
 		echo "the bundle's top level is not commons, documents, style-guide: $(ls "$site" | tr '\n' ' ')"
 		failed=1
 	fi
-	if grep -nE "style-guide|/commons|/documents" "$root/editor/deploy/web.mjs"; then
-		echo "the editor's server names a path of the documents"
+	# The editor's server answers a directory only under the paths it lists; the list is these three.
+	if ! grep -qF "const documents=['style-guide','commons','documents']" "$root/editor/deploy/web.mjs"; then
+		echo "the editor's server does not list the three paths of the documents"
 		failed=1
 	fi
 	# The server refuses a link and a name that starts with a dot.
