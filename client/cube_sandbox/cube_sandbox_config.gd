@@ -43,6 +43,10 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		# stands in for the headset (pose_track.gd).
 		body = parameters.get("body", DEFAULT_BODY),
 		poses = parameters.get("poses", ""),
+		# xr=1: the person is tracked by OpenXR (the engine must be run with --xr-mode on).
+		xr = parameters.get("xr", "0") == "1",
+		# joints=0..3: the joint display to start in (off, bones, bones and axes, full).
+		joints = int(parameters.get("joints", "0")),
 		# smooth=0 draws other players' held cubes at each packet as it comes, with no interpolation.
 		smooth = parameters.get("smooth", "1") != "0",
 	}

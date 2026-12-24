@@ -39,7 +39,7 @@ if (-not $KeepDesk) {
 $server = @("--gw=https://127.0.0.1:$Port/zone", "--disc=http://127.0.0.1:$($Port + 1)/cert-hash", "--zone=$Zone")
 
 if ($Mode -eq 'headset') {
-	& $Engine --xr-mode on --path $client -- @server --player=203
+	& $Engine --xr-mode on --path $client -- @server --player=203 --xr=1
 	exit $LASTEXITCODE
 }
 
@@ -69,6 +69,7 @@ if ($Mode -eq 'stand_in') {
 	$person = @('--headless')
 }
 $person += $play + $server + @('--player=203', '--grab=0', "--watch-seconds=$Seconds")
+if ($Mode -eq 'stand_in') { $person += '--xr=1' }
 $person_process = Start-Process -FilePath $Engine -ArgumentList $person -PassThru -WindowStyle Minimized `
 	-RedirectStandardOutput "$run\person.log" -RedirectStandardError "$run\person.err.log"
 $person_process.PriorityClass = 'High'

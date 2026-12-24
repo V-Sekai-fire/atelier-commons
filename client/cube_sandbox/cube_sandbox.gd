@@ -14,6 +14,7 @@ const Discovery := preload("cube_sandbox_discovery.gd")
 const Schemes := preload("cube_sandbox_schemes.gd")
 const BodyCubes := preload("body_cubes.gd")
 const XrRig := preload("xr_rig.gd")
+const JointDisplay := preload("joint_display.gd")
 
 const CUBE_SIZE_METRES := 0.18
 const RECONNECT_INTERVAL_SECONDS := 0.5
@@ -50,6 +51,8 @@ var _phase := Phase.IDLE
 var player := randi() & 0xffffff
 ## The person's head and hands as held cubes; no parts until a headset or a pose file tracks them.
 var body := BodyCubes.new()
+## Bones and joint axes (joint_display.gd): J steps through off, bones, bones and axes, full; K draws it in front.
+var joints: Node3D = JointDisplay.new()
 var _rig: XROrigin3D
 ## The cube the pointer holds, or null.
 var held: RefCounted
@@ -79,6 +82,7 @@ func _ready() -> void:
 	_hud.recenter_pressed.connect(recenter)
 	_hud.reset_pressed.connect(reset_positions)
 	_hud.scheme_chosen.connect(apply_scheme)
+	add_child(joints)
 	apply_scheme(scheme)
 	if not autostart:
 		return
@@ -86,6 +90,7 @@ func _ready() -> void:
 	if configuration.player != 0:
 		player = configuration.player
 	smoothing = configuration.smooth
+	joints.mode = clampi(int(configuration.get("joints", 0)), 0, JointDisplay.Mode.size() - 1)
 	transport = Transport.new()
 	if configuration.url.is_empty():
 		_show(Config.SERVER_MISSING_MESSAGE)
@@ -100,8 +105,8 @@ func _ready() -> void:
 ## Puts the person in the scene when a headset (the engine run with --xr-mode on) or a pose file tracks one.
 func _start_person() -> void:
 	var poses: String = configuration.get("poses", "")
-	# The engine registers the OpenXR interface only when it started OpenXR, which --xr-mode on asks of it.
-	var xr_asked := XRServer.find_interface("OpenXR") != null
+	# --xr=1 goes with the engine's own --xr-mode on, which a script cannot see.
+	var xr_asked: bool = configuration.get("xr", false)
 	if poses.is_empty() and not xr_asked:
 		return
 	_rig = XrRig.new()
@@ -115,6 +120,10 @@ func _start_person() -> void:
 	for gid_text in String(configuration.get("body", "")).split(",", false):
 		gids.append(int(gid_text))
 	body.setup(int(configuration.get("zone", Config.DEFAULT_ZONE)), gids)
+	# In a headset the left controller's upper button steps the joint display.
+	_rig.hands[0].button_pressed.connect(func(p_name: String) -> void:
+		if p_name == "by_button":
+			joints.cycle_mode())
 
 
 ## One push a tick for each tracked part of the body.
@@ -222,10 +231,17 @@ func _process(p_delta: float) -> void:
 					_open_session(PackedStringArray())
 	_retry_releases(p_delta)
 	_draw_cubes()
+	_show_loose_joints()
 	_update_interface(p_delta)
 
 
 func _unhandled_input(p_event: InputEvent) -> void:
+	var key := p_event as InputEventKey
+	if key != null and key.pressed and not key.echo:
+		if key.keycode == KEY_J:
+			joints.cycle_mode()
+		elif key.keycode == KEY_K:
+			joints.in_front = not joints.in_front
 	var button := p_event as InputEventMouseButton
 	if button != null and button.button_index == MOUSE_BUTTON_LEFT:
 		if button.pressed:
@@ -379,6 +395,21 @@ func _draw_cubes() -> void:
 		node.transform = Transform3D(EntityPacket.rotation_basis(cube.rotation_codes), position)
 
 
+## The joints that have no skeleton yet: this person's tracked head and hands, and every cube another player
+## holds, which today is all the wire says of another person's body.
+func _show_loose_joints() -> void:
+	var loose: Array[Transform3D] = []
+	if joints.mode != JointDisplay.Mode.OFF:
+		for part in body.parts:
+			if part.tracked:
+				loose.append(part.pose)
+		for cube_key: String in _cubes:
+			var holder := _holder_of(cube_key)
+			if holder != 0 and holder != player:
+				loose.append((_cubes[cube_key] as Node3D).global_transform)
+	joints.set_loose_joints(loose)
+
+
 func _new_cube(p_cube: Dictionary) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.name = "Cube_%d_%d" % [p_cube.zone, p_cube.gid]
@@ -401,6 +432,8 @@ func apply_scheme(p_scheme: String) -> void:
 	var ground: StandardMaterial3D = $Ground.get_surface_override_material(0)
 	ground.albedo_color = c.paper_2
 	_hud.set_scheme(scheme)
+	joints.bone_color = c.ink
+	joints.mark_color = c.good
 	_paint_cubes()
 
 
