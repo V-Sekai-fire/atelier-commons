@@ -49,6 +49,7 @@
 #include "fdbclient/NativeAPI.h"
 #include "fdbserver/core/Knobs.h"
 #include "fdbserver/core/ServerDBInfo.h"
+#include "fdbserver/islandauthority/island_commands.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/netphys/NetphysFeed.h"
 #include "fdbserver/netphys/NetphysKeys.h"
@@ -169,6 +170,15 @@ struct Participant {
 	int64_t walks_to = 0;
 	bool walks_back = false;
 	double walk_started = 0;
+	// The build it asks for, when it asks for one: a thing placed under a circle, crediting a creator name.
+	uint32_t build_gid = 0; // 0: it builds nothing
+	uint32_t build_circle = 0;
+	uint32_t build_creator = 0;
+	uint8_t build_content = 0; // every byte of the content address
+	int64_t build_position = 0;
+	const bool* build_after = nullptr; // it waits for this to be true
+	int build_answer = -1; // the authority's answer once it is COMMITTED or DENIED
+	double next_build = 0;
 	int pushes_a_tick = 1;
 	double loss = 0; // the share of datagrams that never reach it
 	double joins_at = 0;
@@ -306,7 +316,7 @@ OracleSees oracle_sees(TickPositions const& p_island,
 	for (std::pair<const uint32_t, const TickPositions*> const& island : p_world) {
 		bool own = island.first == p_island.zone;
 		for (CubeSeen const& cube : (own ? p_island : *island.second).cubes) {
-			if (cube.controller == 0) {
+			if (cube.controller == 0 && !cube.built) {
 				continue;
 			}
 			bool seen = own;
@@ -438,7 +448,7 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 						seen_cube = seen_cube || given == cube;
 					}
 					for (CubeSeen const& cube : positions.cubes) {
-						held = held || (given == cube && cube.controller != 0);
+						held = held || (given == cube && (cube.controller != 0 || cube.built));
 					}
 					if (!seen_cube && held) {
 						verdict.kept_beyond++;
@@ -510,6 +520,10 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_timeout_is_failure;
 	bool plant_grant_check_skipped;
 	bool plant_relay_without_lease;
+	bool plant_build_before_commit;
+	bool plant_circle_owner_unchecked;
+	bool plant_work_circle_unchecked;
+	bool first_build_committed = false;
 
 	bool verified = false;
 	bool applied_twice_seen = false; // at some reading a zone's committed sequence was not its committed span's
@@ -536,6 +550,9 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_timeout_is_failure = getOption(options, "plant_timeout_is_failure"_sr, false);
 		plant_grant_check_skipped = getOption(options, "plant_grant_check_skipped"_sr, false);
 		plant_relay_without_lease = getOption(options, "plant_relay_without_lease"_sr, false);
+		plant_build_before_commit = getOption(options, "plant_build_before_commit"_sr, false);
+		plant_circle_owner_unchecked = getOption(options, "plant_circle_owner_unchecked"_sr, false);
+		plant_work_circle_unchecked = getOption(options, "plant_work_circle_unchecked"_sr, false);
 		holders.resize(ISLAND_ZONE_COUNT);
 	}
 
@@ -614,7 +631,16 @@ struct IslandRelayWorkload : TestWorkload {
 			if (bytes.size() == (size_t)netphys::WIRE_REPLY_BYTES) {
 				uint8_t outcome = 0;
 				uint32_t gid = 0;
-				if (!netphys::decodeReply(bytes.data(), outcome, gid) || outcome != 0) {
+				if (!netphys::decodeReply(bytes.data(), outcome, gid)) {
+					continue;
+				}
+				if (p_participant->build_gid != 0 && gid == p_participant->build_gid) {
+					if (outcome <= 1 && p_participant->build_answer < 0) {
+						p_participant->build_answer = outcome;
+					}
+					continue;
+				}
+				if (outcome != 0) {
 					continue;
 				}
 				if (p_participant->intrudes || p_participant->only_asks) {
@@ -754,8 +780,35 @@ struct IslandRelayWorkload : TestWorkload {
 	}
 
 	// One datagram a turn: fz holds one outgoing datagram until its connection sends it.
+	static bool ask_to_build(Participant* p_participant) {
+		double at = now();
+		if (p_participant->build_gid == 0 || p_participant->build_answer >= 0 || at < p_participant->next_build ||
+		    (p_participant->build_after != nullptr && !*p_participant->build_after) ||
+		    (p_participant->moves_cubes && p_participant->step < 4)) {
+			return false;
+		}
+		island_authority::BuildCommand build;
+		build.zone = p_participant->zone;
+		build.gid = p_participant->build_gid;
+		build.player = p_participant->player;
+		build.circle = p_participant->build_circle;
+		build.creator = p_participant->build_creator;
+		build.content.fill(p_participant->build_content);
+		build.position[0] = p_participant->build_position;
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		island_authority::encode_build(build, bytes);
+		if (fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes) != 0) {
+			return false;
+		}
+		p_participant->next_build = at + 0.5;
+		return true;
+	}
+
 	static void follow_script(Participant* p_participant) {
 		double at = now();
+		if (ask_to_build(p_participant)) {
+			return;
+		}
 		if (p_participant->intrudes || p_participant->only_asks) {
 			if (send_request(p_participant, netphys::OP_GRAB, p_participant->intrudes ? FREE_CUBE : HELD_CUBE)) {
 				return;
@@ -973,6 +1026,123 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			co_await transaction.onError(failure);
 		}
+	}
+
+	// One fact of the rules, with its reverse index, as an operator's seeding writes it.
+	static Future<Void> grant_fact(Database p_database,
+	                               std::string p_predicate,
+	                               std::string p_first,
+	                               std::string p_second) {
+		Transaction transaction(p_database);
+		for (;;) {
+			Error failure;
+			try {
+				transaction.set(key_of(netphys::releng::encodeTuple({ "edb", p_predicate, p_first, p_second })), ""_sr);
+				transaction.set(key_of(netphys::releng::encodeTuple({ "edbr", p_predicate, p_second, p_first })),
+				                ""_sr);
+				co_await transaction.commit();
+				co_return;
+			} catch (Error& error) {
+				failure = error;
+			}
+			co_await transaction.onError(failure);
+		}
+	}
+
+	// The build scenario, after B is being sent A's poses. A's build under its own circle commits; B's under a
+	// circle it does not own and the third participant's of a work already under A's circle commit nothing. The
+	// committed build is in the island from a tick after its commit and in every tick after, another instance
+	// has it from the rows, and a build that was not acknowledged is in no tick.
+	static Future<bool> judge_build(IslandRelayWorkload* p_self,
+	                                Database p_database,
+	                                std::vector<Participant*> p_participants) {
+		Participant* a = p_participants[0];
+		Participant* b = p_participants[1];
+		Participant* other = p_participants.back();
+		double deadline = now() + p_self->phase_seconds;
+		while (a->build_answer < 0) {
+			if (now() > deadline) {
+				co_return p_self->fail("A's build was not answered");
+			}
+			co_await delay(0.1);
+		}
+		if (a->build_answer != 0) {
+			co_return p_self->fail("A's build under the circle it owns was refused");
+		}
+		p_self->first_build_committed = true;
+		while (b->build_answer < 0 || other->build_answer < 0) {
+			if (now() > deadline) {
+				co_return p_self->fail("a build was not answered");
+			}
+			co_await delay(0.1);
+		}
+		co_await delay(2.0);
+		bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
+		if (!resumed) {
+			co_return false;
+		}
+		co_await delay(2.0);
+
+		Optional<Value> row = co_await read_row(p_database, island_authority::build_key(0, a->build_gid));
+		std::optional<island_authority::BuildRow> committed;
+		if (row.present()) {
+			committed = island_authority::parse_build_row(row.get().toString());
+		}
+		if (!committed.has_value() || committed->build.circle != a->build_circle ||
+		    committed->build.creator != a->build_creator || committed->build.player != a->player ||
+		    committed->build.position[0] != a->build_position) {
+			co_return p_self->fail("the rows do not hold A's build as it was asked for");
+		}
+		Optional<Value> of_b = co_await read_row(p_database, island_authority::build_key(0, b->build_gid));
+		if (b->build_answer == 0 || of_b.present()) {
+			co_return p_self->fail("a build by a participant that does not own the circle was committed");
+		}
+		Optional<Value> of_other = co_await read_row(p_database, island_authority::build_key(0, other->build_gid));
+		if (other->build_answer == 0 || of_other.present()) {
+			co_return p_self->fail("a work that is under one circle was committed under another");
+		}
+		Optional<Value> work = co_await read_row(p_database, island_authority::work_key(committed->build.content));
+		if (!work.present() || netphys::keys::parseU64(work.get().toString()) != a->build_circle) {
+			co_return p_self->fail("the work's row does not name A's circle");
+		}
+
+		double committed_at = 0;
+		for (island_authority::BuildCommitted const& build : observations().builds) {
+			if (build.gid == a->build_gid && committed_at == 0) {
+				committed_at = build.at;
+			}
+		}
+		bool seen = false;
+		for (TickPositions const& positions : observations().positions) {
+			if (positions.zone != a->zone) {
+				continue;
+			}
+			bool has = false;
+			for (CubeSeen const& cube : positions.cubes) {
+				if (cube.gid == b->build_gid || cube.gid == other->build_gid) {
+					co_return p_self->fail("a build that was never acknowledged was in a tick");
+				}
+				if (cube.gid == a->build_gid) {
+					has = true;
+					if (!cube.built || cube.position[0] != a->build_position) {
+						co_return p_self->fail("the build was in a tick where it was not committed");
+					}
+				}
+			}
+			if (has && !seen) {
+				seen = true;
+				if (committed_at == 0 || positions.at <= committed_at) {
+					co_return p_self->fail("a build was in a tick before its commit");
+				}
+			}
+			if (seen && !has) {
+				co_return p_self->fail("a committed build was missing from a later tick");
+			}
+		}
+		if (!seen) {
+			co_return p_self->fail("the committed build was in no tick");
+		}
+		co_return true;
 	}
 
 	static int64_t position_of(std::string const& p_pose) {
@@ -1225,6 +1395,11 @@ struct IslandRelayWorkload : TestWorkload {
 				}
 				co_await delay(0.1);
 			}
+		} else if (p_self->scenario == "build") {
+			bool built = co_await judge_build(p_self, p_database, p_participants);
+			if (!built) {
+				co_return false;
+			}
 		} else if (p_self->scenario == "two_zones") {
 			// The participant that names zone 1 to zone 0's holder has been asking all along. Give it a while more.
 			co_await delay(3.0);
@@ -1409,6 +1584,9 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.timeout_is_failure = p_self->plant_timeout_is_failure;
 		defects.grant_check_skipped = p_self->plant_grant_check_skipped;
 		defects.commit_delay_seconds = p_self->commit_delay_seconds;
+		defects.build_shown_before_commit = p_self->plant_build_before_commit;
+		defects.circle_owner_unchecked = p_self->plant_circle_owner_unchecked;
+		defects.work_circle_unchecked = p_self->plant_work_circle_unchecked;
 		defects.miss_viewer_left_out = p_self->plant_miss == "viewer_left_out";
 		defects.miss_tick_twice = p_self->plant_miss == "tick_twice";
 		defects.miss_stale_after_newer = p_self->plant_miss == "stale_after_newer";
@@ -1469,6 +1647,32 @@ struct IslandRelayWorkload : TestWorkload {
 			participant->asks_directory_for = 0;
 			participant->only_asks = true;
 			co_await grant(p_database, participant->player, 1);
+		}
+		if (p_self->scenario == "build") {
+			// A owns circle 7 and builds under it. B owns no circle and asks to build under circle 7. A third
+			// participant owns circle 8 and, once A's build is committed, asks to build the same work under it.
+			participants[0]->build_gid = 10;
+			participants[0]->build_circle = 7;
+			participants[0]->build_creator = 71;
+			participants[0]->build_content = 0xc1;
+			participants[0]->build_position = 3000000;
+			co_await grant_fact(p_database, "circle_owner", std::to_string(participants[0]->player), "7");
+			participants[1]->build_gid = 11;
+			participants[1]->build_circle = 7;
+			participants[1]->build_creator = 72;
+			participants[1]->build_content = 0xc2;
+			participants[1]->build_position = 4000000;
+			owned.push_back(std::make_unique<Participant>());
+			Participant* other = owned.back().get();
+			participants.push_back(other);
+			other->player = 404;
+			other->build_gid = 12;
+			other->build_circle = 8;
+			other->build_creator = 81;
+			other->build_content = 0xc1;
+			other->build_position = 5000000;
+			other->build_after = &p_self->first_build_committed;
+			co_await grant_fact(p_database, "circle_owner", "404", "8");
 		}
 		if (p_self->late_joiner) {
 			owned.push_back(std::make_unique<Participant>());
