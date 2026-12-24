@@ -99,23 +99,24 @@ The role is written to the tick's rule that a late commit degrades and doesn't b
   somebody holds, at the position the island has for it at that tick. Nothing waits for a commit.
 - **Motion is written behind.** One transaction is in flight for the island at a time. While a commit is in
   flight, later ticks gather, and the next commit writes only the newest pose of each cube that changed, with
-  the first and last tick it covers and a sequence number. A commit starts at most every second tick.
+  the first and last tick it covers and a sequence number. A commit starts at most once a tick.
 - **Every commit is fenced.** The commit's transaction reads the island's lease and writes nothing if the owner
   or the epoch has changed. A role that is fenced throws its cache away and ends; the cluster controller
   recruits again, and the new role reads the rows.
 - **Every commit is safe to send again.** The transaction first reads the last committed sequence number. If
   the number is already one past the role's own, an earlier send landed, and nothing is written twice.
-- **Every transaction says how long it may take.** A span's commit gives up after 500 ms, which is inside the
-  lease's margin. An action gives up after 2 s, the age an action may reach in the queue. Taking an island and
-  reading a cube back may use 5 s.
+- **Every transaction says how long it may take.** A span's commit gives up after 200 ms, which is inside the
+  durability window and the lease's margin. An action gives up after 2 s, the age an action may reach in the
+  queue. Taking an island and reading a cube back may use 5 s.
 - **Running out of time is never read as failure.** A transaction that gave up may still land. A span that
   gave up is kept byte for byte and sent again with its sequence number, so a late landing is recognised and
   a changed holder is refused. An action that ended with nothing known is answered as a conflict, and the
   role forgets what it knew of that cube until two spans have committed after it. Each span writes the lease
   that the action read, so by then the action can't land any more, and the cube's row is read again.
-- **What can be lost is bounded.** The island's tick never runs more than the durability window, 16 ticks
+- **What can be lost is bounded.** The island's tick never runs more than the durability window, 8 ticks
   (250 ms), ahead of the last committed tick. At the bound the tick waits: no tick is skipped, and the
-  island's time runs slower than the clock until a commit lands.
+  island's time runs slower than the clock until a commit lands. A push that comes meanwhile still moves the
+  cube.
 - **A role that can't commit goes quiet before its lease can run out.** After the lease's term less its
   margin with no commit, it sends nothing that claims authority until a commit lands or it is fenced.
 - **Actions wait for their commit.** GRAB, TAKE, and RELEASE are answered only after their transaction
@@ -525,8 +526,8 @@ time. The role keeps one for each island, because each island counts its own tic
 don't agree. With one seed every island follows the same schedule, each at its own tick. A party for the world
 needs a clock for the world, which nothing has yet.
 
-**The role's period is a minute of its own ticks:** 3840, because the role still ticks 64 times a second. The
-scenario shortens it to three seconds so that a run sees several jumps.
+**The role's period is the contract's:** 1920 ticks, a minute. The scenario shortens it to three seconds so that a
+run sees several jumps.
 
 **The gate** is the scenario `party` of `island_relay`, on two seeds, and a step that checks the vectors:
 
@@ -544,7 +545,10 @@ The score on December 24, 2026, on a development build and not through the gate 
 function agrees with all 38 vectors and the three generator outputs, and both planted schedules fail; the
 scenario passes **2 of 2 runs**, each with one `Unseed` on both runs; and both controls fail by the workload's
 verdict. The game loop's level is 4 of 4 with the build's two runs, and the other levels stand at 8 of 8 and 6
-of 6 on the same build. The client's own test was repointed at the shared file and wasn't run here.
+of 6 on the same build. The client's own test, repointed at the shared file, passes on the client's engine
+build run headless: 38 vectors agree and its three controls are caught. The vectors are a test input only.
+No code that ships reads them, so an exported client, which can't read outside its project, doesn't need
+them.
 
 ### Not built
 
@@ -560,10 +564,24 @@ of 6 on the same build. The client's own test was repointed at the shared file a
   `NetphysSnapshot.h`), at a full scale of 0.5 m. So it is a displacement for each physics step. Nothing in
   the code knows a tick of 32 with two steps in it. With the tick at 32 and two steps of 1/64 s, a code
   stays a displacement for each step unless the contract says otherwise.
-- **The role still runs the older numbers.** It ticks 64 times a second, bounds the uncommitted span at 16
-  ticks, and gives a span's commit 500 ms. [`core.json`](core.json) now says 32 ticks a second, 8 ticks, and
-  200 ms. The numbers are in one header, `fdbserver/islandauthority/island_relay.h`, and moving them is a step
-  of its own, because every scenario's timing moves with them.
+- **The role runs the contract's numbers.** It ticks 32 times a second, bounds the uncommitted span at 8
+  ticks, starts at most one span commit a tick, gives a span's commit 200 ms, an action 2 s, and a restoring
+  read 5 s, goes quiet after the lease's 3 s term less its 750 ms margin, and moves the party every 1920
+  ticks. The numbers are in one header, `fdbserver/islandauthority/island_relay.h`, each marked with its
+  place in [`core.json`](core.json), and a step of the gate compares them: a header with another durability
+  window fails it. The retry limits that `core.json` gives beside the timeouts aren't implemented: a span
+  is sent again until it is known to have landed or the holder is fenced.
+- **What moved with the numbers.** Every scenario ran again. One stopped passing and showed a fault in the
+  role, not in a timing. With a span's commit given 200 ms, a database slowed by fault injection made most
+  commits run out of time, so the island spent most of its time at the durability bound, at about a fifth of
+  real time. The role dropped every push that arrived at the bound, so a holder could never move its cube
+  and the island went deaf. A push at the bound now moves the cube, and the tick that is delivered when a
+  commit lands has the newest pose: the bound is on ticks not committed, not on pushes. On the same slow
+  database the read of a cube that a new holder doesn't know yet waited behind a stream of requests for ever,
+  because an action went before a read in the island's one lane; a read now goes first. And a holder's lease
+  passes more often: three seconds with no commit landing inside 200 ms is common under fault injection, so
+  an island changes holder where it used to wait. The only test timing
+  that changed is the party's shortened period, 96 ticks in place of 192, which is still three seconds.
 - **The quiet rule counts from when a commit was sent.** A commit renews the lease from the moment it is
   built. A commit that ran out of time, was sent again, and was found to have landed renewed the lease at its
   first send. The role first counted its quiet time from the news of the commit, so in one seed it went on
