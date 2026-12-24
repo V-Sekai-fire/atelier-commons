@@ -99,6 +99,8 @@ main.content figcaption, .figure-caption { font-size: var(--font-size-label); co
 main.content { overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   main.content table { table-layout: fixed; }
+  /* The shares that a page gives its columns are for a wide page. Here they leave a column no room for a letter. */
+  main.content col { width: auto !important; }
 }
 
 /* A wrapped code line. Each line of the source is one block. The rows it wraps into hang under its first
