@@ -139,7 +139,7 @@ int main(int p_count, char** p_arguments) {
 		bool printing = scenario.at("name").text == print;
 		for (Value const& expected : scenario.at("periods").items) {
 			int64_t period = std::strtoll(expected.at("period").text.c_str(), nullptr, 10);
-			std::vector<std::string> selected = featuring::select(seed, period, builds, likes, featured, rules);
+			std::vector<std::string> selected = featuring::featured_in(seed, period, builds, likes, featured, rules);
 			std::vector<std::string> said;
 			for (Value const& key : expected.at("featured").items) {
 				said.push_back(key.text);

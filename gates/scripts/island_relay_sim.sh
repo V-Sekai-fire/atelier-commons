@@ -144,7 +144,7 @@ judge_level() {
 			echo "FAIL: ${entry%%:*} seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party|measure|lane|bound)' "$runs/$name-a/out.log" | cut -c1-260 || true
+		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party|measure|lane|bound|likes)' "$runs/$name-a/out.log" | cut -c1-260 || true
 		level=$((level + good))
 		[ "$good" = 1 ] || fail=1
 	done
@@ -174,6 +174,8 @@ reason_of() {
 	*timeout_is_failure) echo "applied twice" ;;
 	*relay_without_lease) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
 	*build_before_commit) echo "before its commit|never acknowledged" ;;
+	*like_counted_twice) echo "a Like was counted twice" ;;
+	*like_before_commit) echo "a Like was acknowledged before it was committed" ;;
 	*circle_owner_unchecked) echo "does not own the circle" ;;
 	*work_circle_unchecked) echo "under one circle was committed under another" ;;
 	*party_off_schedule) echo "where the seeded schedule does not put it" ;;
