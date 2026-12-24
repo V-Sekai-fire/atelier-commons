@@ -163,7 +163,7 @@ reason_of() {
 	*unheld_position) echo "B was not sent A's poses" ;;
 	*holder_unchecked) echo "the visibility check|was relayed|does not own" ;;
 	*grant_check_skipped) echo "granted nothing|has a holder" ;;
-	*lease_read_removed) echo "late commit changed rows" ;;
+	*lease_read_removed) echo "late commit changed rows|after another had taken its island" ;;
 	*sequence_check_removed) echo "applied twice" ;;
 	*timeout_is_failure) echo "applied twice" ;;
 	*relay_without_lease) echo "no longer held the island|after another had taken its island" ;;
