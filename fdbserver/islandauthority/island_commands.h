@@ -246,6 +246,40 @@ inline bool decode_like(const uint8_t* p_packet, size_t p_count, LikeCommand& r_
 	return true;
 }
 
+// Entering an overlay: the verb the design calls LAYER, which no wire has yet. A proposal, with numbers that are not
+// reserved: type 0x7f03, 12 bytes, little-endian: zone u32 | player u32 | overlay u32. Overlay 0 is the default
+// overlay, which is everywhere and which everyone holds.
+constexpr uint32_t COMMAND_ENTER = 0x7f03;
+constexpr size_t ENTER_RUN_BYTES = 12;
+constexpr uint32_t DEFAULT_OVERLAY = 0;
+struct EnterCommand {
+	uint32_t zone = 0;
+	uint32_t player = 0;
+	uint32_t overlay = 0;
+	bool operator==(EnterCommand const&) const = default;
+};
+inline void encode_enter(EnterCommand const& p_enter, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	put_u32(run, p_enter.zone);
+	put_u32(run + 4, p_enter.player);
+	put_u32(run + 8, p_enter.overlay);
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)ENTER_RUN_BYTES << 16) | COMMAND_ENTER);
+}
+inline bool decode_enter(const uint8_t* p_packet, size_t p_count, EnterCommand& r_enter) {
+	if (command_type(p_packet, p_count) != COMMAND_ENTER || get_u32(p_packet + 52) >> 16 != ENTER_RUN_BYTES) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	r_enter.zone = get_u32(run);
+	r_enter.player = get_u32(run + 4);
+	r_enter.overlay = get_u32(run + 8);
+	return true;
+}
+
 // The party's rows. The seed of its schedule: the tuple ("party_seed") -> u64, big-endian, which an operator
 // writes. Where an island's party is: the tuple ("party", zone) -> period u64 | x u64 | z u64 | the seed they are of
 // u64, big-endian, which the island's holder writes with the span in which the party moved.
@@ -291,6 +325,12 @@ inline std::string like_key(uint32_t p_zone, uint32_t p_gid, uint32_t p_giver) {
 }
 inline std::string like_count_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::releng::encodeTuple({ "likes", std::to_string(p_zone), ten_digits(p_gid) });
+}
+// Which overlay a participant is on: the tuple ("on", player) -> overlay u64 | the island tick it entered at u64,
+// big-endian. With no row a participant is on the default overlay. A participant is on one overlay at a time, so
+// the row is the participant's and not an island's.
+inline std::string membership_key(uint32_t p_player) {
+	return netphys::releng::encodeTuple({ "on", ten_digits(p_player) });
 }
 inline std::string work_key(std::array<uint8_t, CONTENT_ADDRESS_BYTES> const& p_content) {
 	static const char digits[] = "0123456789abcdef";

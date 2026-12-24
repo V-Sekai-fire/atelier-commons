@@ -272,6 +272,10 @@ struct Participant {
 	int like_answer = -1;
 	double like_answered_at = 0;
 	double next_like = 0;
+	// The overlay it is asking to enter, one asking at a time, and the answer once it is COMMITTED or DENIED.
+	std::optional<island_authority::EnterCommand> enter_asked;
+	int enter_answer = -1;
+	double next_enter = 0;
 	// A request carries an identity, the same when it is sent again, and an answer is taken only when it repeats
 	// the identity of the request this step sent. The intruder sends none, as a client of before does.
 	bool identifies = true;
@@ -626,6 +630,7 @@ struct IslandRelayWorkload : TestWorkload {
 	std::vector<ReleaseRow> release_rows;
 	bool plant_build_before_commit;
 	bool plant_like_counted_twice;
+	bool plant_overlay_grant_unchecked;
 	bool plant_like_before_commit;
 	bool plant_circle_owner_unchecked;
 	bool plant_work_circle_unchecked;
@@ -671,6 +676,7 @@ struct IslandRelayWorkload : TestWorkload {
 		stall_may_last = getOption(options, "stall_may_last"_sr, false);
 		plant_build_before_commit = getOption(options, "plant_build_before_commit"_sr, false);
 		plant_like_counted_twice = getOption(options, "plant_like_counted_twice"_sr, false);
+		plant_overlay_grant_unchecked = getOption(options, "plant_overlay_grant_unchecked"_sr, false);
 		plant_like_before_commit = getOption(options, "plant_like_before_commit"_sr, false);
 		plant_circle_owner_unchecked = getOption(options, "plant_circle_owner_unchecked"_sr, false);
 		plant_work_circle_unchecked = getOption(options, "plant_work_circle_unchecked"_sr, false);
@@ -760,6 +766,13 @@ struct IslandRelayWorkload : TestWorkload {
 				}
 				uint32_t identity =
 				    identified ? island_authority::identity_at(bytes.data() + netphys::WIRE_REPLY_BYTES) : 0;
+				// The answer to an entering names the overlay where an answer names a cube.
+				if (p_participant->enter_asked.has_value() && gid == p_participant->enter_asked->overlay) {
+					if (outcome <= 1 && p_participant->enter_answer < 0) {
+						p_participant->enter_answer = outcome;
+					}
+					continue;
+				}
 				// An answer names a cube and nothing else, so every answer for the cube of the Like it last gave is
 				// the Like's, an answer that comes late among them.
 				if (p_participant->like_asked.has_value() && gid == p_participant->like_asked->gid) {
@@ -968,6 +981,21 @@ struct IslandRelayWorkload : TestWorkload {
 		return (int64_t)std::llround(place / POSITION_STEP) * POSITION_STEP;
 	}
 
+	static bool ask_to_enter(Participant* p_participant) {
+		double at = now();
+		if (!p_participant->enter_asked.has_value() || p_participant->enter_answer >= 0 ||
+		    at < p_participant->next_enter) {
+			return false;
+		}
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		island_authority::encode_enter(p_participant->enter_asked.value(), bytes);
+		if (fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes) != 0) {
+			return false;
+		}
+		p_participant->next_enter = at + 0.5;
+		return true;
+	}
+
 	static bool ask_to_like(Participant* p_participant) {
 		double at = now();
 		if (!p_participant->like_asked.has_value() || p_participant->like_answer >= 0 ||
@@ -1014,6 +1042,9 @@ struct IslandRelayWorkload : TestWorkload {
 			return;
 		}
 		if (ask_to_like(p_participant)) {
+			return;
+		}
+		if (ask_to_enter(p_participant)) {
 			return;
 		}
 		if (p_participant->intrudes || p_participant->only_asks) {
@@ -1527,6 +1558,126 @@ struct IslandRelayWorkload : TestWorkload {
 		std::vector<std::string> featured = featuring::featured_in(PARTY_SEED, period, builds, likes, {});
 		if (featured != std::vector<std::string>{ key }) {
 			co_return p_self->fail("the rule does not feature the one committed build from the rows");
+		}
+		co_return true;
+	}
+
+	// A participant asks to enter an overlay and waits for the answer: 0 entered, 1 refused, -1 never answered.
+	static Future<int> ask_enter(IslandRelayWorkload* p_self, Participant* p_participant, uint32_t p_overlay) {
+		island_authority::EnterCommand enter;
+		enter.zone = p_participant->zone;
+		enter.player = p_participant->player;
+		enter.overlay = p_overlay;
+		p_participant->enter_answer = -1;
+		p_participant->next_enter = 0;
+		p_participant->enter_asked = enter;
+		double deadline = now() + p_self->phase_seconds;
+		while (p_participant->enter_answer < 0 && now() < deadline) {
+			co_await delay(0.02);
+		}
+		co_return p_participant->enter_answer;
+	}
+
+	static Future<Void> revoke_fact(Database p_database,
+	                                std::string p_predicate,
+	                                std::string p_first,
+	                                std::string p_second) {
+		Transaction transaction(p_database);
+		for (;;) {
+			Error failure;
+			try {
+				transaction.clear(key_of(netphys::releng::encodeTuple({ "edb", p_predicate, p_first, p_second })));
+				transaction.clear(key_of(netphys::releng::encodeTuple({ "edbr", p_predicate, p_second, p_first })));
+				co_await transaction.commit();
+				co_return;
+			} catch (Error& error) {
+				failure = error;
+			}
+			co_await transaction.onError(failure);
+		}
+	}
+
+	// Which overlay the rows say a participant is on, and the tick it entered at; the default overlay with no row.
+	static Future<std::pair<uint64_t, uint64_t>> membership_of(Database p_database, uint32_t p_player) {
+		Optional<Value> row = co_await read_row(p_database, island_authority::membership_key(p_player));
+		if (!row.present() || row.get().size() < 16) {
+			co_return std::pair<uint64_t, uint64_t>{ island_authority::DEFAULT_OVERLAY, 0 };
+		}
+		std::string bytes = row.get().toString();
+		co_return std::pair<uint64_t, uint64_t>{ netphys::keys::parseU64(bytes.substr(0, 8)),
+			                                     netphys::keys::parseU64(bytes.substr(8, 8)) };
+	}
+
+	// Entering an overlay. A holds overlay 70, which is exposed in zone 0, and overlay 90, which is exposed only
+	// in zone 1. B holds nothing.
+	static Future<bool> judge_overlay(IslandRelayWorkload* p_self,
+	                                  Database p_database,
+	                                  Participant* a,
+	                                  Participant* b) {
+		const uint32_t here = 70;
+		const uint32_t elsewhere = 90;
+		std::string player = std::to_string(a->player);
+		co_await grant_fact(p_database, "holds", player, std::to_string(here));
+		co_await grant_fact(p_database, "exposed", std::to_string(here), std::to_string(a->zone));
+		co_await grant_fact(p_database, "holds", player, std::to_string(elsewhere));
+		co_await grant_fact(p_database, "exposed", std::to_string(elsewhere), std::to_string(a->zone + 1));
+
+		int entered = co_await ask_enter(p_self, a, here);
+		if (entered != 0) {
+			co_return p_self->fail("an overlay that is held and exposed here was not entered");
+		}
+		std::pair<uint64_t, uint64_t> on = co_await membership_of(p_database, a->player);
+		if (on.first != here) {
+			co_return p_self->fail("an entering was acknowledged before it was committed");
+		}
+		int again = co_await ask_enter(p_self, a, here);
+		std::pair<uint64_t, uint64_t> still = co_await membership_of(p_database, a->player);
+		if (again != 0 || still != on) {
+			co_return p_self->fail("entering the overlay a participant is on was refused, or wrote something");
+		}
+		int stranger = co_await ask_enter(p_self, b, here);
+		std::pair<uint64_t, uint64_t> of_stranger = co_await membership_of(p_database, b->player);
+		if (stranger != 1 || of_stranger.first != island_authority::DEFAULT_OVERLAY) {
+			co_return p_self->fail("a participant entered an overlay it does not hold");
+		}
+		int not_here = co_await ask_enter(p_self, a, elsewhere);
+		std::pair<uint64_t, uint64_t> after = co_await membership_of(p_database, a->player);
+		if (not_here != 1 || after != on) {
+			co_return p_self->fail("a participant entered an overlay that is not exposed where it is");
+		}
+
+		// Membership is a row: the instance that takes the island finds A where it was.
+		bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
+		if (!resumed) {
+			co_return false;
+		}
+		std::pair<uint64_t, uint64_t> restored = co_await membership_of(p_database, a->player);
+		if (restored != on) {
+			co_return p_self->fail("a participant was not on its overlay after another instance took the island");
+		}
+		int home = co_await ask_enter(p_self, a, island_authority::DEFAULT_OVERLAY);
+		std::pair<uint64_t, uint64_t> at_home = co_await membership_of(p_database, a->player);
+		if (home != 0 || at_home.first != island_authority::DEFAULT_OVERLAY) {
+			co_return p_self->fail("the default overlay was not entered");
+		}
+
+		// With its grant row removed the same participant is refused the overlay it was on a moment ago. A late
+		// answer to an earlier asking for this overlay would be taken for this one's, so they are let pass first.
+		co_await revoke_fact(p_database, "holds", player, std::to_string(here));
+		co_await delay(3.0);
+		int revoked = co_await ask_enter(p_self, a, here);
+		std::pair<uint64_t, uint64_t> at_last = co_await membership_of(p_database, a->player);
+		std::printf("island_relay %s: overlay: entered %d, again %d, without a grant %d, not exposed here %d, the "
+		            "default %d, with the grant removed %d\n",
+		            p_self->scenario.c_str(),
+		            entered,
+		            again,
+		            stranger,
+		            not_here,
+		            home,
+		            revoked);
+		if (revoked != 1 || at_last.first != island_authority::DEFAULT_OVERLAY) {
+			co_return p_self->fail("with its grant row removed a participant entered the overlay");
 		}
 		co_return true;
 	}
@@ -2053,6 +2204,11 @@ struct IslandRelayWorkload : TestWorkload {
 			if (!partied) {
 				co_return false;
 			}
+		} else if (p_self->scenario == "overlay") {
+			bool entered = co_await judge_overlay(p_self, p_database, a, b);
+			if (!entered) {
+				co_return false;
+			}
 		} else if (p_self->scenario == "build") {
 			bool built = co_await judge_build(p_self, p_database, p_participants);
 			if (!built) {
@@ -2387,6 +2543,7 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.span_commit_timeout_milliseconds = p_self->span_commit_timeout_ms;
 		defects.build_shown_before_commit = p_self->plant_build_before_commit;
 		defects.like_duplicates_counted = p_self->plant_like_counted_twice;
+		defects.overlay_grant_unchecked = p_self->plant_overlay_grant_unchecked;
 		defects.like_acknowledged_before_commit = p_self->plant_like_before_commit;
 		defects.circle_owner_unchecked = p_self->plant_circle_owner_unchecked;
 		defects.work_circle_unchecked = p_self->plant_work_circle_unchecked;
