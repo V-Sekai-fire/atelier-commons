@@ -5,9 +5,14 @@ import assert from 'node:assert/strict'
 import {starter,starters} from '../../src/hair-studio/starter.js'
 import {fitDefaults,fittedGeometry} from '../../src/hair-studio/import.js'
 import {settings,validateGroom} from '../../src/hair-studio/curves.js'
+import {scalpRadius} from '../../src/portrait/scalp.js'
+import {seat} from '../../src/hair-studio/seat.js'
+import {madeHead} from './truth/head.mjs'
+
+const head=madeHead(),scalp=scalpRadius(head)
 
 for(const name of Object.keys(starters))test('the '+name+' shape is sound and lands on the head',()=>{
-  const data=starter(name),{positions,indices}=data
+  const data=starter(name,scalp,seat(head,head,starters[name].facial)),{positions,indices}=data
   // Every edge of a closed surface is walked once in each direction.
   const edges=new Set()
   for(let i=0;i<indices.length;i+=3)for(let k=0;k<3;k++){

@@ -5,7 +5,10 @@ import {browWarp} from './brows.js'
 // Bind brows orthographically to the forehead and hair radially to the
 // skull. The bindings refer back to the actual skin triangles, so they work
 // for expression edits and identity edits without freezing a second rig.
-export function projector({anchor:a,triangles},radial,snap=false){
+// A ray from the head center can also pass through the wall of the mouth and an
+// ear. Take the first skin it meets, which is the scalp, or with `outer` the last,
+// which is the cheek.
+export function projector({anchor:a,triangles},radial,snap=false,outer=false){
   const w=radial?180:104,h=radial?90:36
   const grid=Array.from({length:w*h},()=>[])
   const f=Math.min(a.length,24049*3)
@@ -53,7 +56,7 @@ export function projector({anchor:a,triangles},radial,snap=false){
         // Handle an occasional polar or clipping-boundary triangle by
         // choosing the nearest edge from the same projected cell.
         const penalty=Math.min(0,b,c,d)
-        const depth=d*coords[t.x+2]+b*coords[t.y+2]+c*coords[t.z+2]+penalty
+        const depth=(outer?-1:1)*(d*coords[t.x+2]+b*coords[t.y+2]+c*coords[t.z+2])+penalty
         if(depth<=best)continue
         best=depth
         ids[i]=t.x/3;ids[i+1]=t.y/3;ids[i+2]=t.z/3

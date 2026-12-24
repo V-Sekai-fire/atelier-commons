@@ -122,6 +122,7 @@ float guideStep;
 uint curveWord;
 bool spatialSpan;
 float accentWeight;
+int strandId;
 vec3 correction(int id){
   if(offsetMode==2)id=int(texelFetch(slotMap,ivec2(id%1024,id/1024),0).r)-1;
   if(id<0)return vec3(0.);
@@ -141,6 +142,7 @@ void sampleFiber(out vec3 p,out vec3 axis,out float station,out float arc,out fl
   spatialSpan=(encoded.r&0x40000000u)!=0u;
   curveWord=encoded.g;
   int first=packedSpan>>10,fiber=first/${N};
+  strandId=fiber;
   int q=(first%${N})*${fractions}+((packedSpan>>6)&15)+(gl_VertexID/2)*(packedSpan&63);
   int j=min(q/${fractions},${N-2});
   float t=float(q-j*${fractions})/float(${fractions});

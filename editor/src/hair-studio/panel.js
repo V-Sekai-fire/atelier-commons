@@ -121,7 +121,7 @@ export function hairPanel(ctx,colors){
     if(key){
       const {cleanBust}=await import('./cleanup.js')
       data=await cleanBust(file,key,abort.signal,generated,studio.scalpRadius)
-    }else data=file==='sample'?example():Object.hasOwn(starters,file)?starter(file):await readWig(file)
+    }else data=file==='sample'?example():Object.hasOwn(starters,file)?starter(file,studio.scalpRadius,studio.seat(starters[file].facial)):await readWig(file)
     if(!data||!alive())return
     const fit={...fitDefaults,...data.fit}
     if(data.up)fit.up=data.up
@@ -296,6 +296,7 @@ export function hairPanel(ctx,colors){
         const {positions,indices,flowMap}=studio.asset
         const curves=await solve(studio.source.geometry,s.fit,progress,signal,flowMap,flowMap?.coverage?studio.scalpRadius:null)
         if(!alive())return
+        if(draft.method==='mesh')studio.seat(s.fit.facial).settle(curves)
         stop.hidden=true
         bar.value=100
         msg.textContent='Preparing the preview…'
