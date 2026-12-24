@@ -49,7 +49,7 @@ if(process.env.HAIR_BROWSER==='1')for(const isolated of [false,true])test(
   }).listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(()=>server.close())
-  const browser=await chromium.launch({channel:'chrome',headless:true})
+  const browser=await chromium.launch({channel:process.env.HAIR_BROWSER_CHANNEL||'chrome',headless:true})
   t.after(()=>browser.close())
   const page=await browser.newPage()
   const errors=[]
