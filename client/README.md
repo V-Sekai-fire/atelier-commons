@@ -518,13 +518,18 @@ sometimes never committed.
 (`layers/vsekaiCommons/design/tick.md`, `entity_packet.md`); the client names it `VELOCITY_SUBSTEP_HZ` and the
 16-step limit of dead reckoning is 16 substeps, a quarter of a second. No message carries the unit.
 
-**The prediction is too slow in script for a full halo.** At the lags the client uses, 1 to 16 substeps, one
-prediction takes about 0.8 ms, nearly all of it the wide-integer division; 200 bodies, three axes, two
-predictions each would be about 950 ms a tick. Today it runs only for a body that has gone past its newest
-sample, which is a handful at once, but a burst of loss on a full halo would not fit a frame. Proposed, not
-built: first an exact 64-bit path for the common case, taken only when a bound on the operands shows it cannot
-overflow, with the wide path kept for the rest and the golden vectors run through both; and the native
-extension the distance page names if that is not enough.
+**What the prediction costs.** Through the wide numbers one prediction takes about 0.8 ms at the lags the client
+uses, which for 200 bodies, three axes and two predictions each would be about 950 ms a substep. So the kernel has
+a second path in the language's own 64 bits (`motion_predict.gd` `displacement_fast`), taken only when a bound
+shows it cannot overflow: a lag of at most 16 substeps and scaled accelerations of at most 2^29, which with no
+later sample means a velocity code that changes by at most 4096 over the lag from one sample to the next (256
+codes at 16 substeps, about 16 m/s^2). The head of the function derives the bound. Anything outside it goes through
+the wide numbers, which stay the oracle. `motion_predict_test.gd`: the 512 golden rows are exact through whichever
+path each takes and through the wide path alone (none of them is inside the bound: their codes jump by
+thousands); of 3000 seeded cases the 64-bit path answered 1702 and agreed with the wide path on every one; with
+the bound set far too loose it answered 2955 and was wrong on 556, which is the control. 200 bodies a substep,
+moving at a few metres a second, cost 5.7 ms, all on the 64-bit path: it fits, and it is paid only for bodies
+past their newest sample. No native extension is built.
 
 **What a person holds follows their hand at once.** The cube is drawn at the hand from the moment of the grab,
 see-through until the authority acknowledges it (pending), and solid after. When it is let go, or the authority
@@ -680,3 +685,22 @@ alike without, and the leader in 13% of periods. Each rule taken away is caught:
 nothing new; no sit-out, 248 early returns; no circle limit, 86 double slots; one scale for all, a tier waits 27
 periods; Likes ignored, 2 times against 1.19; the strict top of the list, the leader in every period and nothing
 new in 239.
+
+**The correction after dead reckoning is blended.** When a packet comes for a body that was being reckoned, the
+true place is not the reckoned one. The body keeps the difference as an offset that runs out over
+`BLEND_SECONDS` (0.2 s), and a difference over `BLEND_MOST_METRES` (0.5 m) is made at once; both provisional
+(`cube_feed.gd` `smoothed_pose`). `dead_reckoning_test.gd`: a correction of 20 mm is drawn in steps of at most
+1.6 mm and ends on the true place; made at once, the control, it is one step of 19.7 mm. Against the live desk on
+24 December 2026, 45 s a run, the delay at three ticks, the same packets drawn both ways:
+
+| Condition | Longest wait | Frames past the newest packet | Above 3 times the median: at once, blended | Largest step: at once, blended |
+| --- | --- | --- | --- | --- |
+| New York-Tokyo typical | 67 ms | 0 | 0, 0 | 4.2 mm, 4.2 mm |
+| New York-Tokyo bad | 83 ms | 0 | 2, 2 | 7.2 mm, 7.2 mm |
+| London-Sydney typical | 300 ms | 16 | 4, 1 | 25.2 mm, 11.8 mm |
+| London-Sydney bad | 200 ms | 9 | 47, 47 | 10.0 mm, 8.7 mm |
+
+The desk was quiet for these runs, so only two of them reckoned at all; where one did, the jumping frames went
+from 4 to 1 and the largest step from 25.2 mm to 11.8 mm. The blended drawing had 2 to 4 still frames that the
+other had not, cause not looked into. The 47 frames of the last row are the arrival-time jitter described above,
+which the blend does not touch.
