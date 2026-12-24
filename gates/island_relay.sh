@@ -10,6 +10,15 @@ if python3 gates/scripts/check_island_numbers.py --header "$WORK/planted.h"; the
 	echo "control: a header with another durability window compared equal"
 	exit 1
 fi
+# Nobody crosses a ring between two readings of it at the top speed. A speed or a falloff of the rate that breaks that
+# is seen.
+for planted in 's/"v_max_um_per_tick": 500000/"v_max_um_per_tick": 50000000/' 's/"rate_falloff": 4/"rate_falloff": 64/'; do
+	sed "$planted" layers/vsekaiCommons/design/core.json > "$WORK/planted.json"
+	if python3 gates/scripts/check_island_numbers.py --rings-only --contract "$WORK/planted.json"; then
+		echo "control: a ring that can be crossed unseen passed: $planted"
+		exit 1
+	fi
+done
 STEP
 
 # The party's schedule is a pure function that a client computes too. Its cases are one file that both read, written
@@ -42,12 +51,20 @@ step "Build the simulation server (.#fdbserver)" <<'STEP'
 nix build --print-build-logs '.#fdbserver' -o result-fdbserver
 STEP
 
-step -a "Nine situations: two runs a seed with one Unseed, and the level out of 8" <<'STEP'
+step -a "Sixteen situations: two runs a seed with one Unseed, and the level out of 8" <<'STEP'
 bash gates/scripts/island_relay_sim.sh pass
 STEP
 
 step -a "Several instances of the role: three scenarios on two seeds each, and the level out of 6" <<'STEP'
 bash gates/scripts/island_relay_sim.sh roles
+STEP
+
+step -a "At an island's boundary: twelve situations judged by the world's oracle, and the level out of 12" <<'STEP'
+bash gates/scripts/island_relay_sim.sh boundary
+STEP
+
+step -a "With the simulator's own kills: six runs, each twice to one Unseed" <<'STEP'
+bash gates/scripts/island_relay_sim.sh kills
 STEP
 
 step -a "The game loop: a build and its Likes, the party, and entering an overlay, each on two seeds" <<'STEP'
@@ -60,4 +77,8 @@ STEP
 
 step -a "Each planted miss of the visibility check is found in each of the 8 situations" <<'STEP'
 bash gates/scripts/island_relay_sim.sh misses
+STEP
+
+step -a "Each planted miss across islands is found in each situation where it can show" <<'STEP'
+bash gates/scripts/island_relay_sim.sh across
 STEP

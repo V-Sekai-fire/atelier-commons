@@ -26,6 +26,7 @@
 #ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_COMMANDS_H
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_COMMANDS_H
 
+#include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/RelEngine.h"
@@ -399,9 +400,27 @@ inline std::string builds_prefix(uint32_t p_zone) {
 inline std::string build_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::releng::encodeTuple({ "build", std::to_string(p_zone), ten_digits(p_gid) });
 }
+// A cube as its island showed it at the last tick of the committed span: the tuple ("shown", zone, gid) ->
+// controller u32 | 1 for a build | the cube's 36 bytes as in its pose row. A cube has the row while it is held or is
+// a build. The rows are written only with a span, in its transaction, so together with the span's row they are
+// exactly what the island delivered at that tick. The pose and controller rows are not: an action commits between
+// two spans and changes them.
+// Neighbouring islands read them for halo 1.
+constexpr size_t SHOWN_ROW_BYTES = 5 + POSE_BYTES;
+inline std::string shown_prefix(uint32_t p_zone) {
+	return netphys::releng::encodeTuple({ "shown", std::to_string(p_zone) });
+}
+inline std::string shown_key(uint32_t p_zone, uint32_t p_gid) {
+	return netphys::releng::encodeTuple({ "shown", std::to_string(p_zone), ten_digits(p_gid) });
+}
 inline std::string twenty_digits(uint64_t p_value) {
 	std::string text = std::to_string(p_value);
 	return std::string(20 - text.size(), '0') + text;
+}
+// Where an instance takes the states that the holders of neighbouring islands send it: the tuple ("island_feed", its
+// id) -> its IslandFeed, serialized with the protocol version. An instance writes it before it holds anything.
+inline std::string feed_key(uint64_t p_owner) {
+	return netphys::releng::encodeTuple({ "island_feed", twenty_digits(p_owner) });
 }
 // A session's row: the tuple ("session", token) -> player u64 | zone u64, big-endian.
 inline std::string session_key(uint64_t p_token) {

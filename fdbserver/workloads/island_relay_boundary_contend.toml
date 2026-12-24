@@ -1,0 +1,14 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 6: two instances contend for the viewer's island while the peer stands 10 m away.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryContend'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'contend'
+    wants_across = 'sees'
+    zones = 2
+    zone_apart_metres = 10.0
