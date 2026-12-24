@@ -372,6 +372,111 @@ What the runs taught:
 | --- | --- | --- | --- | --- |
 | `roles_together` | Several instances of the island authority at once: two zones each with its own holder on different processes, instances contending for one zone, each holder killed in turn; then the visibility check against the world's oracle across islands | The same-role level of `island_relay` passes on every run with one `Unseed`; for every viewer and tick, what the instances together hand a viewer equals `sees` over every island's positions, in 8 of 8 situations | A holder that goes on delivering without its lease; the lease read removed from the commit; a peer beyond 52 m kept; a peer inside 50 m left out; interest computed for each island alone | Taken. The same-role level is built; the world's oracle is computed and no scenario exercises a boundary yet |
 
+## The game loop's authority half
+
+This is on the role only, in the simulator. See [build and party](build_and_party.md) for what the loop is.
+
+### One path to the rules
+
+Every action that needs a permission asks the rules by one path, and the question is read in the transaction
+that commits the action. The grants are rows that another writer changes, so they are never read from memory
+or in a transaction of their own. An action that is refused commits nothing.
+
+| Action | What it asks | State |
+| --- | --- | --- |
+| GRAB, TAKE | `may_grab(player, cube)` and `member(player, zone)` | Built |
+| Build | `circle_owner(player, circle)` | Built |
+| Like | Not decided here | Not built |
+| Enter an overlay | Not decided here | Not built |
+
+The fence is on the same path: the transaction reads the island's lease before it asks, and commits nothing
+when the holder has changed.
+
+### The build
+
+A build in its thinnest form places one thing at a position. It is an action: it is decided and committed in
+one transaction, answered after the commit, and in the island from the tick after.
+
+**The command, proposed and not reserved.** A build is a `command` of type 2. The heartbeat is type 1, and no
+other number is taken. Its run is 76 bytes, little-endian:
+
+| Bytes of the run | Field | Type |
+| --- | --- | --- |
+| 0–3 | `zone` | u32 |
+| 4–7 | `gid`, the id the placed thing gets | u32 |
+| 8–11 | `player` | u32 |
+| 12–15 | `circle` | u32 |
+| 16–19 | `creator`, the creator name it credits | u32 |
+| 20–51 | the content address of the work, a BLAKE3 digest | 32 bytes |
+| 52–75 | position, micrometres | 3 × i64 |
+
+Its `class_owner` is `0x80000000` and its `sub_index` is `0x004c0002`. The answer is the wire's present reply:
+an outcome and the `gid`. The circle and the creator name are numbers that rows give meaning to. Neither is the
+session or the account that sends the command. The player is still whatever the client writes, as it is for a
+grab; see [who a session is](#open-point-who-a-session-is).
+
+**What the transaction does.** It reads the lease. It reads the row of the place: the same build already there
+is answered as committed, which is what makes an attempt that ran out of time safe to send again; anything
+else there, or a cube somebody controls, is refused. It reads the work's row. Then it asks the rules, writes
+the build's row, the work's row, and the pose, and commits.
+
+**The two circle rules.**
+
+- Only a circle's owner commits a build under it. The transaction asks `circle_owner(player, circle)`. A
+  build may credit any creator name.
+- One work, one circle. A work is its content address. A work already committed under one circle is refused
+  under another. This one is a row the transaction reads and compares, not yet a question to the evaluator,
+  because the present evaluator answers from facts and the comparison is "no fact with another circle".
+
+**The rows.**
+
+| Key | Value |
+| --- | --- |
+| The tuple `("build", zone, gid)` | The build's 76-byte run, then the island tick the holder was at, u64 |
+| The tuple `("work", content address in hex)` | The circle, u32 |
+| The cube's pose (tag 10) | Where it was placed |
+
+A build is seen like a held cube, though nobody holds it: a viewer is handed it when it is within the halo.
+An instance that takes the island reads its builds back from the rows.
+
+**The gate** is the scenario `build` of `island_relay`, on two seeds, each run twice to one `Unseed`:
+
+| Gate | Planted control |
+| --- | --- |
+| A's build under the circle it owns is committed and answered. It is in no tick before its commit and in every tick after, at the committed position, also under the instance that takes the island after a restart | The build is in the island from the event that asks for it |
+| B asks to build under a circle it doesn't own. Nothing is committed and the thing is in no tick | The owner check is removed: it commits |
+| A third participant asks to build the same work under its own circle. Nothing is committed | The work check is removed: it commits |
+
+The score on December 24, 2026, on a development build and not through the gate runner: **2 of 2 runs**, each
+with one `Unseed` on both runs, and each of the three controls fails by the workload's verdict. The move 1
+level stands at 8 of 8 and the same-role level at 6 of 6 on the same build.
+
+### Not built
+
+- The party's announcer, on the seeded schedule; the Like; what the party features; entering an overlay. They
+  come in that order, each on the one path to the rules.
+- A build is one thing at a position. It carries no shape and no behaviour.
+
+## Where the role stands against the tick's numbers, and against distance
+
+- **The role still runs the older numbers.** It ticks 64 times a second, bounds the uncommitted span at 16
+  ticks, and gives a span's commit 500 ms. [`core.json`](core.json) now says 32 ticks a second, 8 ticks, and
+  200 ms. The numbers are in one header, `fdbserver/islandauthority/island_relay.h`, and moving them is a step
+  of its own, because every scenario's timing moves with them.
+- **The quiet rule counts from when a commit was sent.** A commit renews the lease from the moment it is
+  built. A commit that ran out of time, was sent again, and was found to have landed renewed the lease at its
+  first send. The role first counted its quiet time from the news of the commit, so in one seed it went on
+  delivering for most of a second after another instance held the island. The check found it as a new holder
+  that started while the old one still delivered. The count now starts from the first send, and a quiet
+  holder's tick stands still, as it does at the bound.
+- **An authority can't leave its database.** See [distance](distance.md). A span's commit is about three round
+  trips to the database: the lease read, the sequence read, and the commit. What the role does today when the
+  database is far: each commit attempt runs out of its time and is sent again unchanged; the island's tick
+  reaches the durability bound and waits there; after the lease's term less its margin with no commit the
+  holder goes quiet; and when the lease passes, another instance may take the island and meets the same
+  distance. Nothing is lost and nothing is shown twice, and nothing moves either. No timeout is changed for
+  it.
+
 ## Open point: the lease's clock
 
 A lease's expiry is a time, and it is compared by whichever process wants the island next. So every process
