@@ -103,6 +103,20 @@ its `sim/` twin read those two from the environment when no `-D` flag names them
 | `nix develop .#tidy` | clang-tidy 21 over the compile database `tidy.yml` builds |
 | `nix develop .#morton-lean` | regenerate the committed Morton C from `layers/vsekaiCommons/morton/lean` |
 
+## The compiler cache of the hermetic build
+
+`nix build` compiles FoundationDB's tree through sccache when the machine shares `/var/cache/sccache-nix` with the
+build sandbox, so a change recompiles only what it touches. Set it up once, as root:
+
+```bash
+install -d -m 2770 -o root -g nixbld /var/cache/sccache-nix
+echo 'extra-sandbox-paths = /var/cache/sccache-nix?' >> /etc/nix/nix.custom.conf   # or nix.conf
+systemctl restart nix-daemon
+```
+
+Only the build users can write there. Each has its own directory of up to 10 GB, so the first build a user makes is
+cold. The end of a build's log shows the hits. Without the directory the build runs as it would, uncached.
+
 ## Dev shell vs. the gate — keep them separate
 
 | | Use | Command |
