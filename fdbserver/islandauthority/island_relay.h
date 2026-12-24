@@ -60,6 +60,8 @@ constexpr uint64_t LEASE_MARGIN_MILLISECONDS = 750; // [tick.lease.margin_ms]
 constexpr uint64_t QUIET_AFTER_TICKS = (LEASE_TERM_MILLISECONDS - LEASE_MARGIN_MILLISECONDS) * TICK_HZ / 1000;
 // Actions that wait for the island's one transaction. One more is refused as a conflict, which a client retries.
 constexpr size_t PENDING_ACTIONS_MOST = 64; // [tick.action_queue.count_max]
+// How often a holder with nothing else to do removes requests' rows that are past their age.
+constexpr uint64_t IDENTITY_SWEEP_TICKS = 320;
 // The party jumps every minute.
 constexpr uint64_t PARTY_EVERY_TICKS = 1920; // [event.every_ticks]
 
@@ -158,6 +160,11 @@ struct PlantedDefects {
 	bool relay_off = false; // no tick is delivered to anybody
 	bool holder_unchecked = false; // a push moves a cube whoever sent it
 	bool grant_check_skipped = false; // a grab commits without asking the rules whether the player may
+	bool wrong_zone_served = false; // a connection that asks for another zone is welcomed and served here
+	bool identity_not_scoped = false; // a request's row is under its player and not under its session
+	bool written_player_accepted = false; // a request is taken as the player it writes, not as its session's
+	bool refusal_not_written = false; // an action that ran out of time is answered busy with no row to stop it
+	int actions_to_land_late = 0; // not a defect: an action's commit is held until after it is settled
 	bool overlay_grant_unchecked = false; // an entering is committed without asking whether the overlay is held
 	bool like_duplicates_counted = false; // a giver's second Like of a build is counted
 	bool like_acknowledged_before_commit = false; // a giver is told its Like is given before it is committed
@@ -234,6 +241,11 @@ struct BuildCommitted {
 };
 struct Observations {
 	bool recording = false;
+	// Commits that a test held back until their action was settled: those that then wrote nothing, and those
+	// that landed.
+	uint64_t late_commits_refused = 0;
+	uint64_t commits_held = 0; // span commits that a test's stop of the database kept from starting
+	uint64_t late_commits_landed = 0;
 	// An answer as it was sent: to whom, to which request, and what identity it repeated.
 	struct Answer {
 		std::string viewer;

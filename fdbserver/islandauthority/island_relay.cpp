@@ -170,6 +170,9 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 	bool ungranted = false;
 	// Rows written with the action, in its transaction.
 	std::vector<std::pair<std::string, std::string>> rows;
+	// A test's injection: the commit says it is about to go, and waits to be let.
+	Promise<Void>* about_to_commit = nullptr;
+	Future<Void> let_commit;
 
 	Future<netphys::Unit> commit() {
 		Optional<Value> raw = co_await transaction->get(key_of(lease));
@@ -191,6 +194,12 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 		}
 		for (std::pair<std::string, std::string> const& row : rows) {
 			transaction->set(key_of(row.first), key_of(row.second));
+		}
+		if (about_to_commit != nullptr) {
+			Promise<Void>* said = about_to_commit;
+			about_to_commit = nullptr;
+			said->send(Void());
+			co_await let_commit;
 		}
 		co_await transaction->commit();
 		co_return netphys::Unit{};
@@ -224,6 +233,9 @@ struct IslandShell {
 
 	// Last, so that the transactions in flight stop before what they post to is gone.
 	ActorCollection in_flight{ false };
+	std::set<uint64_t> redirecting; // the connections whose redirect is being read
+	std::map<uint64_t, fz_quic*>
+	    connection_of; // which connection each address was, to tell a new one at an old address
 
 	Future<Void> perform(const Action& p_action, std::vector<Event>& r_next);
 };
@@ -404,9 +416,20 @@ Future<Void> claim_island(IslandShell* p_shell) {
 
 // An action's transaction. It answers COMMITTED, DENIED or CONFLICT when that is known. When it ends any other
 // way, out of time among them, it may still land, and the machine is told that nothing is known.
-Future<Event> answer_action(IslandShell* p_shell, Action p_action) {
+// The session a request's row is under. Planted: the player, as before sessions, so that a new session's first
+// identity is another session's.
+uint64_t identity_scope(Action const& p_action) {
+	return planted_defects().identity_not_scoped ? p_action.request.player : p_action.token;
+}
+
+Future<Event> answer_action(IslandShell* p_shell,
+                            Action p_action,
+                            Promise<Void>* p_about_to_commit = nullptr,
+                            Future<Void> p_let_commit = Void()) {
 	Transaction transaction(p_shell->database);
 	FencedTransaction adapter;
+	adapter.about_to_commit = p_about_to_commit;
+	adapter.let_commit = p_let_commit;
 	adapter.transaction = &transaction;
 	adapter.lease = lease_key(p_shell->zone);
 	adapter.owner = p_shell->owner;
@@ -429,25 +452,26 @@ Future<Event> answer_action(IslandShell* p_shell, Action p_action) {
 	event.identified = p_action.identified;
 	event.request_identity = p_action.request_identity;
 	if (p_action.identified) {
-		std::string request = request_key(p_shell->zone, p_action.request.player, p_action.request_identity);
-		bool committed_before = false;
+		std::string request = request_key(identity_scope(p_action), p_action.request_identity);
+		uint8_t before = 0;
 		for (;;) {
 			Error failure;
 			try {
 				Optional<Value> row = co_await transaction.get(key_of(request));
-				committed_before = row.present();
+				before = row.present() ? request_state(netphys::gate::toByteString(row.get()), now_milliseconds()) : 0;
 				break;
 			} catch (Error& error) {
 				failure = error;
 			}
 			co_await transaction.onError(failure);
 		}
-		if (committed_before) {
-			event.outcome = ANSWER_COMMITTED;
+		if (before != 0) {
+			// The same request, sent again: it committed, or it was refused when its commit ran out of time.
+			event.outcome = before == REQUEST_COMMITTED ? ANSWER_COMMITTED : ANSWER_CONFLICT;
 			event.repeated = true;
 			co_return event;
 		}
-		adapter.rows.push_back({ request, std::string(1, '\x01') });
+		adapter.rows.push_back({ request, request_value(REQUEST_COMMITTED, now_milliseconds()) });
 	}
 	try {
 		event.outcome = co_await netphys::rebacApply(adapter,
@@ -494,9 +518,62 @@ Future<Event> answer_action(IslandShell* p_shell, Action p_action) {
 	co_return event;
 }
 
+// What became of a request whose commit ran out of time or ended unknown. Its row is read: COMMITTED, and the
+// action landed; REFUSED, and it was settled before. With no row, REFUSED is written, and the commit that is still
+// on its way, which read the row as absent, conflicts with it and writes nothing. The answer is then certain:
+// committed, or not done. It returns the state the row has, or 0 when this transaction too ends unknown.
+Future<uint8_t> settle_request(IslandShell* p_shell, Action p_action) {
+	std::string request = request_key(identity_scope(p_action), p_action.request_identity);
+	Transaction transaction(p_shell->database);
+	for (;;) {
+		Error failure;
+		try {
+			Optional<Value> row = co_await transaction.get(key_of(request));
+			uint8_t state =
+			    row.present() ? request_state(netphys::gate::toByteString(row.get()), now_milliseconds()) : 0;
+			if (state != 0) {
+				co_return state;
+			}
+			if (planted_defects().refusal_not_written) {
+				co_return REQUEST_REFUSED; // planted: said, and not written
+			}
+			std::string refused = request_value(REQUEST_REFUSED, now_milliseconds());
+			transaction.set(key_of(request), key_of(refused));
+			co_await transaction.commit();
+			co_return REQUEST_REFUSED;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			failure = error;
+		}
+		co_await transaction.onError(failure);
+	}
+}
+
 Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 	double started = now();
-	Optional<Event> answered = co_await within(answer_action(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	Optional<Event> answered;
+	bool late = p_action.identified && planted_defects().actions_to_land_late > 0;
+	Promise<Void> about_to_commit;
+	Promise<Void> let_commit;
+	Future<Event> landing_late;
+	if (late) {
+		// A test's injection: the action's commit is held as if it were lost on its way, the action is settled as
+		// one that ran out of time, and only then is the commit let go.
+		planted_defects().actions_to_land_late--;
+		landing_late = answer_action(p_shell, p_action, &about_to_commit, let_commit.getFuture());
+		Optional<Void> reached = co_await within(about_to_commit.getFuture(), ACTION_TIMEOUT_MILLISECONDS);
+		if (!reached.present() || landing_late.isReady()) {
+			late = false;
+			let_commit.send(Void());
+			Event ended = co_await landing_late;
+			answered = ended;
+		}
+	} else {
+		Optional<Event> ended = co_await within(answer_action(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+		answered = ended;
+	}
 	if (observations().recording) {
 		observations().measured[p_shell->zone].action_seconds += now() - started;
 	}
@@ -512,7 +589,258 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 		event.request_identity = p_action.request_identity;
 		event.outcome = ANSWER_UNKNOWN;
 	}
+	if (event.outcome == ANSWER_UNKNOWN && p_action.identified) {
+		Optional<uint8_t> settled = co_await within(settle_request(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+		if (settled.present() && settled.get() != 0) {
+			event.outcome = settled.get() == REQUEST_COMMITTED ? ANSWER_COMMITTED : ANSWER_CONFLICT;
+			event.repeated = true;
+			event.reload = settled.get() == REQUEST_COMMITTED;
+		}
+	}
+	if (late) {
+		let_commit.send(Void());
+		Event ended = co_await landing_late;
+		TraceEvent("IslandAuthority_LateCommit", p_shell->id).detail("Gid", event.gid).detail("Outcome", ended.outcome);
+		if (observations().recording) {
+			if (ended.outcome == ANSWER_COMMITTED) {
+				observations().late_commits_landed++;
+			} else {
+				observations().late_commits_refused++;
+			}
+		}
+		if (ended.outcome == ANSWER_COMMITTED) {
+			event.reload = true; // it landed after all: only where the refusal was not written
+			event.repeated = true;
+		}
+	}
 	p_shell->mailbox.send(event);
+}
+
+// A session made or resumed, in one transaction. A HELLO with no token makes a session: a token is drawn and its
+// row written, with the player the HELLO wrote and this zone. A HELLO with a token finds the session's row: the
+// player is the row's, and a row of another zone, or none, is refused.
+Future<Event> greet_in_transaction(IslandShell* p_shell, Action p_action) {
+	SessionCommand asked = p_action.session_command;
+	Transaction transaction(p_shell->database);
+	FencedTransaction adapter;
+	adapter.transaction = &transaction;
+	adapter.lease = lease_key(p_shell->zone);
+	adapter.owner = p_shell->owner;
+	adapter.epoch = p_action.epoch;
+	Event event;
+	event.kind = EventKind::greeted;
+	event.session = p_action.session;
+	event.session_command = asked;
+	event.session_command.zone = p_shell->zone;
+	event.outcome = ANSWER_UNKNOWN;
+	uint64_t drawn = deterministicRandom()->randomUInt64() | 1;
+	for (;;) {
+		Error failure;
+		try {
+			if (asked.token != 0) {
+				Optional<Value> row = co_await transaction.get(key_of(session_key(asked.token)));
+				std::string bytes = row.present() ? netphys::gate::toByteString(row.get()) : std::string();
+				if (bytes.size() < 16 ||
+				    netphys::keys::parseU64(std::string_view(bytes).substr(8, 8)) != p_shell->zone) {
+					event.outcome = netphys::OUT_DENIED;
+					break;
+				}
+				event.session_command.player = (uint32_t)netphys::keys::parseU64(std::string_view(bytes).substr(0, 8));
+				event.outcome = ANSWER_COMMITTED;
+				break;
+			}
+			event.session_command.token = drawn;
+			std::string row = netphys::keys::valueU64(asked.player) + netphys::keys::valueU64(p_shell->zone);
+			transaction.set(key_of(session_key(drawn)), key_of(row));
+			co_await adapter.commit();
+			event.outcome = ANSWER_COMMITTED;
+			break;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			if (error.code() == error_code_not_committed) {
+				break;
+			}
+			if (error.code() == error_code_transaction_timed_out || error.code() == error_code_timed_out) {
+				break;
+			}
+			failure = error;
+		}
+		co_await adapter.onError(failure.code());
+	}
+	event.fenced = adapter.fenced;
+	co_return event;
+}
+
+Future<Void> commit_greet(IslandShell* p_shell, Action p_action) {
+	Optional<Event> answered = co_await within(greet_in_transaction(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	Event event;
+	if (answered.present()) {
+		event = answered.get();
+	} else {
+		event.kind = EventKind::greeted;
+		event.session = p_action.session;
+		event.outcome = ANSWER_UNKNOWN;
+	}
+	p_shell->mailbox.send(event);
+}
+
+// A session ended: its row and every row of its requests are removed in one transaction.
+Future<Event> part_in_transaction(IslandShell* p_shell, Action p_action) {
+	uint64_t token = p_action.session_command.token;
+	Transaction transaction(p_shell->database);
+	FencedTransaction adapter;
+	adapter.transaction = &transaction;
+	adapter.lease = lease_key(p_shell->zone);
+	adapter.owner = p_shell->owner;
+	adapter.epoch = p_action.epoch;
+	Event event;
+	event.kind = EventKind::parted;
+	event.session = p_action.session;
+	event.session_command = p_action.session_command;
+	event.outcome = ANSWER_UNKNOWN;
+	for (;;) {
+		Error failure;
+		try {
+			std::string requests = requests_prefix(token);
+			std::string requests_end = netphys::releng::strinc(requests);
+			transaction.clear(key_of(session_key(token)));
+			transaction.clear(KeyRangeRef(key_of(requests), key_of(requests_end)));
+			co_await adapter.commit();
+			event.outcome = ANSWER_COMMITTED;
+			break;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			if (error.code() == error_code_not_committed || error.code() == error_code_transaction_timed_out ||
+			    error.code() == error_code_timed_out) {
+				break;
+			}
+			failure = error;
+		}
+		co_await adapter.onError(failure.code());
+	}
+	event.fenced = adapter.fenced;
+	co_return event;
+}
+
+Future<Void> commit_part(IslandShell* p_shell, Action p_action) {
+	Optional<Event> answered = co_await within(part_in_transaction(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	Event event;
+	if (answered.present()) {
+		event = answered.get();
+	} else {
+		event.kind = EventKind::parted;
+		event.session = p_action.session;
+		event.outcome = ANSWER_UNKNOWN;
+	}
+	p_shell->mailbox.send(event);
+}
+
+// The requests' rows that are past their age are removed: a batch of the first rows, whichever session they are of.
+constexpr int SWEEP_ROWS_MOST = 500;
+Future<Event> sweep_in_transaction(IslandShell* p_shell, Action p_action) {
+	Transaction transaction(p_shell->database);
+	FencedTransaction adapter;
+	adapter.transaction = &transaction;
+	adapter.lease = lease_key(p_shell->zone);
+	adapter.owner = p_shell->owner;
+	adapter.epoch = p_action.epoch;
+	Event event;
+	event.kind = EventKind::swept;
+	event.outcome = ANSWER_UNKNOWN;
+	for (;;) {
+		Error failure;
+		try {
+			std::string requests = all_requests_prefix();
+			std::string requests_end = netphys::releng::strinc(requests);
+			RangeResult rows =
+			    co_await transaction.getRange(KeyRangeRef(key_of(requests), key_of(requests_end)), SWEEP_ROWS_MOST);
+			int removed = 0;
+			for (KeyValueRef const& row : rows) {
+				if (request_state(netphys::gate::toByteString(row.value), now_milliseconds()) == 0) {
+					transaction.clear(row.key);
+					removed++;
+				}
+			}
+			if (removed > 0) {
+				co_await adapter.commit();
+			}
+			event.outcome = ANSWER_COMMITTED;
+			break;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			if (error.code() == error_code_not_committed || error.code() == error_code_transaction_timed_out ||
+			    error.code() == error_code_timed_out) {
+				break;
+			}
+			failure = error;
+		}
+		co_await adapter.onError(failure.code());
+	}
+	event.fenced = adapter.fenced;
+	co_return event;
+}
+
+Future<Void> commit_sweep(IslandShell* p_shell, Action p_action) {
+	Optional<Event> answered = co_await within(sweep_in_transaction(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	Event event;
+	if (answered.present()) {
+		event = answered.get();
+	} else {
+		event.kind = EventKind::swept;
+		event.outcome = ANSWER_UNKNOWN;
+	}
+	p_shell->mailbox.send(event);
+}
+
+// A connection asked for a zone that this instance does not hold. It is told whose the zone is: the id in the
+// zone's lease, and that instance's endpoint row. The rows are read now, and not kept.
+Future<Void> redirect_session(IslandShell* p_shell, uint64_t p_session, uint32_t p_zone) {
+	Redirect redirect;
+	redirect.zone = p_zone;
+	Transaction transaction(p_shell->database);
+	netphys::gate::FlowTxnAdapter adapter{ &transaction };
+	for (;;) {
+		Error failure;
+		try {
+			Optional<Value> raw = co_await transaction.get(key_of(lease_key(p_zone)));
+			std::optional<netphys::keys::LeaseRecord> record;
+			if (raw.present()) {
+				record = netphys::keys::parseLease(netphys::gate::toByteString(raw.get()));
+			}
+			redirect.owner = record.has_value() ? record->owner : 0;
+			if (redirect.owner != 0) {
+				std::optional<netphys::ByteString> endpoint =
+				    co_await netphys::nodeEndpointRead(adapter, redirect.owner);
+				redirect.endpoint = endpoint.has_value() ? *endpoint : std::string();
+			}
+			break;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			failure = error;
+		}
+		co_await transaction.onError(failure);
+	}
+	p_shell->redirecting.erase(p_session);
+	if (p_shell->feed == nullptr) {
+		co_return;
+	}
+	uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+	encode_redirect(redirect, bytes);
+	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
+	     entry != p_shell->feed->end();
+	     ++entry) {
+		if ((((uint64_t)entry->second.ip << 16) | entry->second.port) == p_session) {
+			p_shell->feed->sendTo(entry->second, bytes, sizeof bytes, netphys_flow::nowUs());
+		}
+	}
 }
 
 // A build's transaction. In it: the lease is this holder's; the place is free; the work is under no other circle;
@@ -532,7 +860,7 @@ Future<Event> build_in_transaction(IslandShell* p_shell, Action p_action) {
 		adapter.questions.push_back(
 		    RulesQuestion{ "circle_owner", std::to_string(build.player), std::to_string(build.circle) });
 	}
-	std::string row = build_row(build, p_action.tick);
+	std::string row = build_row(build, p_action.tick, 0);
 	netphys::EntityPacket pose;
 	pose.gid = build.gid;
 	for (int axis = 0; axis < 3; axis++) {
@@ -553,6 +881,11 @@ Future<Event> build_in_transaction(IslandShell* p_shell, Action p_action) {
 				event.outcome = same ? ANSWER_COMMITTED : (int)netphys::OUT_DENIED;
 				break;
 			}
+			// A build belongs to the overlay its maker is on when it is committed.
+			Optional<Value> on = co_await transaction.get(key_of(membership_key(build.player)));
+			uint32_t overlay = on.present() ? (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(on.get()))
+			                                : DEFAULT_OVERLAY;
+			row = build_row(build, p_action.tick, overlay);
 			Optional<Value> held = co_await transaction.get(key_of(controller_key(p_shell->zone, build.gid)));
 			Optional<Value> work = co_await transaction.get(key_of(work_key(build.content)));
 			bool other_circle = work.present() && (uint32_t)netphys::keys::parseU64(
@@ -926,8 +1259,13 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	if (planted_defects().commit_delay_seconds > 0 && !planted_defects().commit_delay_within_timeout) {
 		co_await delay(planted_defects().commit_delay_seconds);
 	}
+	bool held = false;
 	while (planted_defects().commits_stalled &&
 	       (planted_defects().stalled_owner == 0 || planted_defects().stalled_owner == p_shell->owner)) {
+		if (!held && observations().recording) {
+			observations().commits_held++;
+		}
+		held = true;
 		co_await delay(0.05);
 	}
 	int64_t milliseconds = planted_defects().span_commit_timeout_milliseconds != 0
@@ -1047,7 +1385,10 @@ void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
 		}
 		uint64_t session = ((uint64_t)entry->second.ip << 16) | entry->second.port;
 		std::map<uint64_t, uint32_t>::iterator acts_for = players.find(session);
-		uint32_t player = acts_for == players.end() ? 0 : acts_for->second;
+		if (acts_for == players.end()) {
+			continue; // not welcomed: it is handed nothing
+		}
+		uint32_t player = acts_for->second;
 		positions.viewers.push_back(p_shell->edge->peer_names.address(entry->second.ip, entry->second.port).toString());
 		positions.viewer_players.push_back(player);
 		// What the viewer was handed last tick decides what it keeps past 50 m. A session that was not up last
@@ -1105,6 +1446,33 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 		break;
 	case ActionKind::enter:
 		in_flight.add(commit_enter(this, p_action));
+		break;
+	case ActionKind::greet:
+		in_flight.add(commit_greet(this, p_action));
+		break;
+	case ActionKind::part:
+		in_flight.add(commit_part(this, p_action));
+		break;
+	case ActionKind::sweep:
+		in_flight.add(commit_sweep(this, p_action));
+		break;
+	case ActionKind::redirect:
+		if (!redirecting.contains(p_action.session)) {
+			redirecting.insert(p_action.session);
+			in_flight.add(redirect_session(this, p_action.session, p_action.session_command.zone));
+		}
+		break;
+	case ActionKind::welcome:
+		if (feed != nullptr) {
+			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+			encode_session(COMMAND_WELCOME, p_action.session_command, bytes);
+			for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end();
+			     ++entry) {
+				if ((((uint64_t)entry->second.ip << 16) | entry->second.port) == p_action.session) {
+					feed->sendTo(entry->second, bytes, sizeof bytes, now_microseconds);
+				}
+			}
+		}
 		break;
 	case ActionKind::apply:
 		in_flight.add(apply_action(this, p_action));
@@ -1210,6 +1578,22 @@ void service_edge(IslandShell* p_shell) {
 		    .detail("CameUp", came_up)
 		    .detail("Sessions", feed->size());
 	}
+	// A session is its source address here, so a new connection at an address is told from the one before it by
+	// the connection itself: it has said no HELLO, and what the old one was welcomed as is not its.
+	std::map<uint64_t, fz_quic*> present;
+	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end(); ++entry) {
+		present[((uint64_t)entry->second.ip << 16) | entry->second.port] = entry->second.quic;
+	}
+	for (std::pair<const uint64_t, fz_quic*> const& known : p_shell->connection_of) {
+		std::map<uint64_t, fz_quic*>::const_iterator still = present.find(known.first);
+		if (still == present.end() || still->second != known.second) {
+			Event reset;
+			reset.kind = EventKind::session_reset;
+			reset.session = known.first;
+			p_shell->mailbox.send(reset);
+		}
+	}
+	p_shell->connection_of = present;
 	std::vector<netphys::SessionDatagram> datagrams = feed->takeDatagrams();
 	for (netphys::SessionDatagram const& datagram : datagrams) {
 		Event event;
@@ -1224,6 +1608,16 @@ void service_edge(IslandShell* p_shell) {
 				continue;
 			}
 			event.kind = EventKind::like;
+		} else if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_HELLO) {
+			if (!decode_session(datagram.bytes.data(), datagram.bytes.size(), COMMAND_HELLO, event.session_command)) {
+				continue;
+			}
+			event.kind = EventKind::hello;
+		} else if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_BYE) {
+			if (!decode_session(datagram.bytes.data(), datagram.bytes.size(), COMMAND_BYE, event.session_command)) {
+				continue;
+			}
+			event.kind = EventKind::bye;
 		} else if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_ENTER) {
 			if (!decode_enter(datagram.bytes.data(), datagram.bytes.size(), event.enter_command)) {
 				continue;

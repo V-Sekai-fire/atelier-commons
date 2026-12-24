@@ -113,6 +113,8 @@ constexpr uint64_t SECOND_HOLDER = 0x5ec0d401de7;
 constexpr uint32_t HELD_CUBE = 1;
 constexpr uint32_t RELEASED_CUBE = 2;
 constexpr int RELEASED_CUBE_PUSHES = 8;
+// A cube nobody holds, which the intruder asks for under another's player number.
+constexpr uint32_t IMPERSONATED_CUBE = 4;
 // The answer DENIED, as the authority numbers its answers.
 constexpr uint8_t ANSWER_DENIED = 1;
 // How long the run watches an island whose database is slower than a span commit's timeout.
@@ -276,6 +278,7 @@ struct Participant {
 	std::optional<island_authority::EnterCommand> enter_asked;
 	int enter_answer = -1;
 	double next_enter = 0;
+	uint32_t enters_asked = 0;
 	// A request carries an identity, the same when it is sent again, and an answer is taken only when it repeats
 	// the identity of the request this step sent. The intruder sends none, as a client of before does.
 	bool identifies = true;
@@ -285,6 +288,35 @@ struct Participant {
 	bool grab_sent_again = false; // in the step that lets the cube go
 	const bool* requests_paused = nullptr; // an intruder asks for nothing while this is true
 	bool released_again = false; // it has asked a second time, as a new request, to let go the cube it let go
+	// The session: a connection says HELLO and is welcomed before it does anything else, and says HELLO with its
+	// token on a later connection to go on with the same session.
+	bool welcomed = false;
+	uint64_t token = 0;
+	double next_hello = 0;
+	uint64_t served_by_another_zone = 0; // heartbeats of a zone it did not ask for, on a connection that was welcomed
+	struct Redirected {
+		double at = 0;
+		island_authority::Redirect redirect;
+	};
+	std::vector<Redirected> redirects;
+	Optional<NetworkAddress> redirected_to;
+	// Its session ended in the middle of its script, and a new one started with its identities from 1 again.
+	bool parts_before_keeping = true;
+	bool parting = false;
+	bool parted = false;
+	std::vector<uint64_t> ended_tokens;
+	size_t ended_read = 0;
+	// The grab of the cube it keeps, acknowledged: when, to be held against the rows.
+	std::vector<double> keeps_acknowledged;
+	size_t keeps_read = 0;
+	// A request answered as not done: when and for which cube, to be held against the rows a moment later.
+	std::vector<std::pair<double, uint32_t>> conflicts;
+	size_t conflicts_read = 0;
+	double conflict_pause = 0;
+	// The intruder also asks for a free cube under the mover's player number.
+	uint32_t impersonates = 0;
+	bool impersonated_last = false;
+	uint64_t impersonations_committed = 0;
 	uint64_t free_releases_refused = 0;
 	struct Acknowledged {
 		std::string viewer;
@@ -617,6 +649,14 @@ struct IslandRelayWorkload : TestWorkload {
 	bool commit_delay_within_timeout;
 	bool expect_stall;
 	bool requests_paused = false; // the intruders ask for nothing for a while
+	bool plant_wrong_zone_served;
+	bool plant_identity_not_scoped;
+	bool plant_written_player_accepted;
+	bool plant_refusal_not_written;
+	int actions_to_land_late;
+	uint64_t keeps_not_in_rows = 0; // a grab was acknowledged and the rows did not have the cube under its player
+	uint64_t landed_after_refusal = 0; // a request was answered as not done and the rows then had it
+	uint64_t rows_left_after_bye = 0; // a session ended and a row of it was still there
 	bool stall_may_last;
 	// A release that was acknowledged, and the cube's committed pose as it was read then.
 	struct ReleaseRow {
@@ -673,6 +713,11 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_free_release_refused = getOption(options, "plant_free_release_refused"_sr, false);
 		commit_delay_within_timeout = getOption(options, "commit_delay_within_timeout"_sr, false);
 		expect_stall = getOption(options, "expect_stall"_sr, false);
+		plant_wrong_zone_served = getOption(options, "plant_wrong_zone_served"_sr, false);
+		plant_identity_not_scoped = getOption(options, "plant_identity_not_scoped"_sr, false);
+		plant_written_player_accepted = getOption(options, "plant_written_player_accepted"_sr, false);
+		plant_refusal_not_written = getOption(options, "plant_refusal_not_written"_sr, false);
+		actions_to_land_late = getOption(options, "actions_to_land_late"_sr, 0);
 		stall_may_last = getOption(options, "stall_may_last"_sr, false);
 		plant_build_before_commit = getOption(options, "plant_build_before_commit"_sr, false);
 		plant_like_counted_twice = getOption(options, "plant_like_counted_twice"_sr, false);
@@ -753,10 +798,44 @@ struct IslandRelayWorkload : TestWorkload {
 		p_participant->sessions++;
 		p_participant->heard = false;
 		p_participant->misdirected = false;
+		p_participant->welcomed = false;
+		p_participant->next_hello = 0;
 	}
 
 	static void take_arrived(Participant* p_participant) {
 		for (std::vector<uint8_t> const& bytes : p_participant->arrived) {
+			island_authority::SessionCommand welcome;
+			if (island_authority::decode_session(
+			        bytes.data(), bytes.size(), island_authority::COMMAND_WELCOME, welcome)) {
+				if (welcome.token == 0) {
+					// The session is ended: a new one starts, and its identities start again.
+					if (p_participant->parting) {
+						p_participant->ended_tokens.push_back(p_participant->token);
+						p_participant->parting = false;
+						p_participant->parted = true;
+						p_participant->request_identity = 0;
+						p_participant->grab_identity = 0;
+						p_participant->asked = false;
+					}
+					p_participant->token = 0;
+					p_participant->welcomed = false;
+				} else if (!p_participant->parting) {
+					p_participant->token = welcome.token;
+					p_participant->welcomed = true;
+				}
+				continue;
+			}
+			island_authority::Redirect redirect;
+			if (island_authority::decode_redirect(bytes.data(), bytes.size(), redirect)) {
+				if (p_participant->redirects.empty() || p_participant->redirects.back().redirect != redirect) {
+					p_participant->redirects.push_back(Participant::Redirected{ now(), redirect });
+				}
+				// It goes where it was sent, and from then on asks the directory for the zone it names.
+				p_participant->redirected_to = island_authority::parse_endpoint(redirect.endpoint);
+				p_participant->asks_directory_for = redirect.zone;
+				p_participant->misdirected = true;
+				continue;
+			}
 			bool identified = bytes.size() == island_authority::IDENTIFIED_REPLY_BYTES;
 			if (bytes.size() == (size_t)netphys::WIRE_REPLY_BYTES || identified) {
 				uint8_t outcome = 0;
@@ -768,7 +847,9 @@ struct IslandRelayWorkload : TestWorkload {
 				    identified ? island_authority::identity_at(bytes.data() + netphys::WIRE_REPLY_BYTES) : 0;
 				// The answer to an entering names the overlay where an answer names a cube.
 				if (p_participant->enter_asked.has_value() && gid == p_participant->enter_asked->overlay) {
-					if (outcome <= 1 && p_participant->enter_answer < 0) {
+					// Only the answer that repeats this asking's identity is this asking's.
+					if (outcome <= 1 && p_participant->enter_answer < 0 && identified &&
+					    identity == p_participant->enter_asked->identity) {
 						p_participant->enter_answer = outcome;
 					}
 					continue;
@@ -780,6 +861,28 @@ struct IslandRelayWorkload : TestWorkload {
 						p_participant->like_answer = outcome;
 						p_participant->like_answered_at = now();
 					}
+					continue;
+				}
+				if (!p_participant->welcomed && gid == 0) {
+					// The answer to a HELLO that was not welcomed: not now, or the token names no session here.
+					p_participant->refused += outcome != 0 ? 1 : 0;
+					if (outcome == ANSWER_DENIED) {
+						p_participant->token = 0;
+					}
+					continue;
+				}
+				if (p_participant->impersonates != 0 && gid == IMPERSONATED_CUBE) {
+					p_participant->impersonations_committed += outcome == 0 ? 1 : 0;
+					continue;
+				}
+				uint32_t asked_cube =
+				    p_participant->step <= 2 ? p_participant->released_cube : p_participant->held_cube;
+				if (p_participant->identifies && p_participant->asked && outcome == 2 && gid == asked_cube &&
+				    (!identified || identity == p_participant->request_identity)) {
+					// Not done, and it may be settled so for good: the same thing is asked as a new request.
+					p_participant->conflicts.push_back({ now(), gid });
+					p_participant->asked = false;
+					p_participant->next_request = now() + p_participant->conflict_pause;
 					continue;
 				}
 				if (p_participant->build_gid != 0 && gid == p_participant->build_gid) {
@@ -818,6 +921,9 @@ struct IslandRelayWorkload : TestWorkload {
 					if (p_participant->step == 2 && !p_participant->answered) {
 						p_participant->releases_acknowledged.push_back({ now(), gid });
 					}
+					if (p_participant->step == 3 && !p_participant->answered) {
+						p_participant->keeps_acknowledged.push_back(now());
+					}
 					p_participant->answered = true;
 				}
 				continue;
@@ -845,6 +951,9 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			netphys::IslandHeartbeat heartbeat;
 			if (netphys::decodeIslandHeartbeat(bytes.data(), bytes.size(), heartbeat)) {
+				if (p_participant->welcomed && heartbeat.zone != p_participant->zone) {
+					p_participant->served_by_another_zone++;
+				}
 				if (heartbeat.zone != p_participant->asks_directory_for) {
 					// The address the directory gave now belongs to an instance that holds another island. An
 					// instance serves its island to every session, so the heartbeat's zone is how a client knows.
@@ -1036,8 +1145,32 @@ struct IslandRelayWorkload : TestWorkload {
 		return true;
 	}
 
+	static void send_session(Participant* p_participant, uint32_t p_type) {
+		island_authority::SessionCommand session;
+		session.zone = p_participant->zone;
+		session.player = p_participant->player;
+		session.token = p_participant->token;
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		island_authority::encode_session(p_type, session, bytes);
+		fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes);
+	}
+
 	static void follow_script(Participant* p_participant) {
 		double at = now();
+		if (p_participant->parting) {
+			if (at >= p_participant->next_hello) {
+				send_session(p_participant, island_authority::COMMAND_BYE);
+				p_participant->next_hello = at + 0.5;
+			}
+			return;
+		}
+		if (!p_participant->welcomed) {
+			if (at >= p_participant->next_hello) {
+				send_session(p_participant, island_authority::COMMAND_HELLO);
+				p_participant->next_hello = at + 0.5;
+			}
+			return;
+		}
 		if (ask_to_build(p_participant)) {
 			return;
 		}
@@ -1051,7 +1184,26 @@ struct IslandRelayWorkload : TestWorkload {
 			if (p_participant->requests_paused != nullptr && *p_participant->requests_paused) {
 				return;
 			}
+			if (p_participant->only_asks) {
+				return; // it asked for a zone, was sent on to that zone's holder and welcomed, and that is all it does
+			}
+			if (p_participant->impersonates != 0 && !p_participant->impersonated_last &&
+			    at >= p_participant->next_request) {
+				// Under the mover's player number, which is granted: the session is the intruder's all the same.
+				netphys::WireRequest request;
+				request.action = netphys::OP_GRAB;
+				request.zone = p_participant->zone;
+				request.gid = IMPERSONATED_CUBE;
+				request.player = p_participant->impersonates;
+				uint8_t bytes[netphys::WIRE_REQUEST_BYTES];
+				netphys::encodeRequest(request, bytes);
+				fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes);
+				p_participant->impersonated_last = true;
+				p_participant->next_request = at + 0.25;
+				return;
+			}
 			if (send_request(p_participant, netphys::OP_GRAB, p_participant->intrudes ? FREE_CUBE : HELD_CUBE)) {
+				p_participant->impersonated_last = false;
 				return;
 			}
 			if (at >= p_participant->next_intrusion && send_pose(p_participant, HELD_CUBE, INTRUDER_POSITION)) {
@@ -1110,6 +1262,10 @@ struct IslandRelayWorkload : TestWorkload {
 				p_participant->grab_sent_again = false;
 				p_participant->released_again = false;
 				p_participant->step = 3;
+				if (p_participant->parts_before_keeping && !p_participant->parted) {
+					p_participant->parting = true;
+					p_participant->next_hello = 0;
+				}
 			} else {
 				if (!p_participant->asked && !p_participant->grab_sent_again && at >= p_participant->next_request &&
 				    p_participant->grab_identity != 0) {
@@ -1148,7 +1304,11 @@ struct IslandRelayWorkload : TestWorkload {
 			double at = now();
 			if (p_participant->quic == nullptr) {
 				std::vector<Holder> const& named = p_self->holders[p_participant->asks_directory_for];
-				if (!named.empty() && named.back().edge.present() && at >= p_participant->retry_at) {
+				if (p_participant->redirected_to.present() && at >= p_participant->retry_at) {
+					NetworkAddress sent_to = p_participant->redirected_to.get();
+					p_participant->redirected_to = Optional<NetworkAddress>();
+					co_await open_session(p_self, p_participant, sent_to);
+				} else if (!named.empty() && named.back().edge.present() && at >= p_participant->retry_at) {
 					co_await open_session(p_self, p_participant, named.back().edge.get());
 				}
 			} else {
@@ -1246,6 +1406,28 @@ struct IslandRelayWorkload : TestWorkload {
 	                                   std::vector<Participant*> p_participants) {
 		for (;;) {
 			for (Participant* participant : p_participants) {
+				// A grab that was acknowledged is in the rows when the answer comes.
+				while (participant->keeps_read < participant->keeps_acknowledged.size()) {
+					participant->keeps_read++;
+					uint32_t holder = co_await read_controller(p_database, participant->zone, participant->held_cube);
+					p_self->keeps_not_in_rows += holder != participant->player ? 1 : 0;
+				}
+				// A request answered as not done is still not in the rows a second later.
+				while (participant->conflicts_read < participant->conflicts.size() &&
+				       now() >= participant->conflicts[participant->conflicts_read].first + 1.0) {
+					uint32_t gid = participant->conflicts[participant->conflicts_read++].second;
+					if (participant->step == 0 && !participant->asked) {
+						uint32_t holder = co_await read_controller(p_database, participant->zone, gid);
+						p_self->landed_after_refusal += holder == participant->player ? 1 : 0;
+					}
+				}
+				// A session that ended has left no row: neither its own nor its first request's.
+				while (participant->ended_read < participant->ended_tokens.size() && participant->welcomed) {
+					uint64_t ended = participant->ended_tokens[participant->ended_read++];
+					Optional<Value> session = co_await read_row(p_database, island_authority::session_key(ended));
+					Optional<Value> request = co_await read_row(p_database, island_authority::request_key(ended, 1));
+					p_self->rows_left_after_bye += (session.present() ? 1 : 0) + (request.present() ? 1 : 0);
+				}
 				while (participant->releases_read < participant->releases_acknowledged.size()) {
 					std::pair<double, uint32_t> acknowledged =
 					    participant->releases_acknowledged[participant->releases_read++];
@@ -1568,6 +1750,7 @@ struct IslandRelayWorkload : TestWorkload {
 		enter.zone = p_participant->zone;
 		enter.player = p_participant->player;
 		enter.overlay = p_overlay;
+		enter.identity = 0x70000000u + ++p_participant->enters_asked;
 		p_participant->enter_answer = -1;
 		p_participant->next_enter = 0;
 		p_participant->enter_asked = enter;
@@ -1646,6 +1829,38 @@ struct IslandRelayWorkload : TestWorkload {
 			co_return p_self->fail("a participant entered an overlay that is not exposed where it is");
 		}
 
+		// A builds while it is on its overlay. The build's row says which overlay it belongs to, and that changes
+		// nothing about who is handed it: sight is by distance and crosses overlays, so B, on the default overlay,
+		// is handed the build.
+		a->build_circle = 7;
+		a->build_creator = 71;
+		a->build_content = content_address(work_of(0xc1));
+		a->build_position = 3000000;
+		co_await grant_fact(p_database, "circle_owner", player, "7");
+		a->build_gid = 10;
+		double built_by = now() + p_self->phase_seconds;
+		while (a->build_answer < 0 && now() < built_by) {
+			co_await delay(0.1);
+		}
+		co_await delay(2.0);
+		Optional<Value> built = co_await read_row(p_database, island_authority::build_key(a->zone, a->build_gid));
+		std::optional<island_authority::BuildRow> build;
+		if (built.present()) {
+			build = island_authority::parse_build_row(built.get().toString());
+		}
+		if (a->build_answer != 0 || !build.has_value() || build->overlay != here) {
+			co_return p_self->fail("a build does not belong to the overlay its maker was on");
+		}
+		bool handed = false;
+		for (island_authority::TickDelivery const& delivery : observations().deliveries) {
+			for (island_authority::CubeSeen const& cube : delivery.cubes) {
+				handed = handed || (delivery.viewer == b->viewer && cube.gid == a->build_gid && cube.built);
+			}
+		}
+		if (!handed) {
+			co_return p_self->fail("a build was not handed to a participant that is on another overlay");
+		}
+
 		// Membership is a row: the instance that takes the island finds A where it was.
 		bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
 		if (!resumed) {
@@ -1662,9 +1877,8 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 
 		// With its grant row removed the same participant is refused the overlay it was on a moment ago. A late
-		// answer to an earlier asking for this overlay would be taken for this one's, so they are let pass first.
+		// answer to an earlier asking for this overlay is not this one's: it repeats another identity.
 		co_await revoke_fact(p_database, "holds", player, std::to_string(here));
-		co_await delay(3.0);
 		int revoked = co_await ask_enter(p_self, a, here);
 		std::pair<uint64_t, uint64_t> at_last = co_await membership_of(p_database, a->player);
 		std::printf("island_relay %s: overlay: entered %d, again %d, without a grant %d, not exposed here %d, the "
@@ -1881,6 +2095,10 @@ struct IslandRelayWorkload : TestWorkload {
 			p_reason = "the committed sequence is not the committed span's: a span was applied twice";
 		} else if (oldest_renewal_milliseconds() > RENEWAL_AGE_MOST_MILLISECONDS) {
 			p_reason = "a tick was delivered on a lease with less than its margin left";
+		} else if (keeps_not_in_rows > 0) {
+			p_reason = "a request was answered as committed that the rows do not have";
+		} else if (landed_after_refusal > 0) {
+			p_reason = "an action that was answered as not done landed afterwards";
 		}
 		std::printf("island_relay %s: FAIL: %s\n", scenario.c_str(), p_reason);
 		TraceEvent(SevWarnAlways, "IslandRelayFailed").detail("Scenario", scenario).detail("Reason", p_reason);
@@ -2131,6 +2349,7 @@ struct IslandRelayWorkload : TestWorkload {
 			// Nobody asks for anything meanwhile: an action reads the lease too, and one that found the lease taken
 			// would end the first holder before its span commit could show what this scenario is about.
 			p_self->requests_paused = true;
+			uint64_t held_before = observations().commits_held;
 			planted_defects().commits_stalled = true;
 			netphys::ClaimResult claim;
 			deadline = now() + p_self->phase_seconds;
@@ -2150,6 +2369,9 @@ struct IslandRelayWorkload : TestWorkload {
 				co_await delay(0.5);
 			}
 			Future<Void> renewing = keep_lease(p_database, 0, claim.epoch);
+			// The first holder commits every tick, so by now a span commit of its has been stopped.
+			co_await delay(0.5);
+			bool span_held = observations().commits_held > held_before;
 			RowsRead before = co_await read_rows(p_database, 0, HELD_CUBE);
 			int64_t shown = 0;
 			for (Accepted const& state : b->accepted) {
@@ -2180,9 +2402,11 @@ struct IslandRelayWorkload : TestWorkload {
 			    after.span.sequence != before.span.sequence) {
 				co_return p_self->fail("the first holder's late commit changed rows");
 			}
-			if (shown <= position_of(before.pose)) {
-				co_return p_self->fail(
-				    "no motion was ahead of the rows when the lease was taken, so nothing was tried");
+			// What makes the scenario say something is that a span commit of the first holder was waiting when the
+			// lease was taken. That B had been shown motion ahead of the rows was asked before, and on a slow
+			// database it often isn't so: the rows are as new as what was shown.
+			if (!span_held) {
+				co_return p_self->fail("no span commit was waiting when the lease was taken, so nothing was tried");
 			}
 			if (after.lease_owner != SECOND_HOLDER) {
 				co_return p_self->fail("the second holder lost the lease it was renewing");
@@ -2215,8 +2439,22 @@ struct IslandRelayWorkload : TestWorkload {
 				co_return false;
 			}
 		} else if (p_self->scenario == "two_zones") {
-			// The participant that names zone 1 to zone 0's holder has been asking all along. Give it a while more.
+			// The participant that names zone 1 said HELLO to zone 0's holder. It was sent on to zone 1's, by the id
+			// in zone 1's lease and that instance's endpoint row, and is welcomed there.
 			co_await delay(3.0);
+			Participant* sent_on = p_participants.back();
+			bool named = false;
+			for (Participant::Redirected const& redirected : sent_on->redirects) {
+				for (Holder const& holder : p_self->holders[1]) {
+					named = named || (redirected.redirect.zone == 1 && redirected.redirect.owner == holder.owner &&
+					                  holder.edge.present() &&
+					                  island_authority::parse_endpoint(redirected.redirect.endpoint) == holder.edge);
+				}
+			}
+			if (!p_self->plant_wrong_zone_served && (!named || !sent_on->welcomed)) {
+				co_return p_self->fail(
+				    "a connection that asked for another zone was not sent on to that zone's holder");
+			}
 		} else if (p_self->scenario == "contend") {
 			// The holder of zone 0 cannot commit. Its lease passes, and an instance that stood by takes the island.
 			planted_defects().stalled_owner = first_owner;
@@ -2450,10 +2688,42 @@ struct IslandRelayWorkload : TestWorkload {
 		            (unsigned long long)answers_set_aside,
 		            (unsigned long long)releases_checked,
 		            (unsigned long long)releases_misplaced);
+		uint64_t redirected = 0;
+		uint64_t sessions_parted = 0;
 		for (Participant* participant : p_participants) {
+			redirected += participant->redirects.size();
+			sessions_parted += participant->ended_tokens.size();
 			if (participant->free_releases_refused > 0) {
 				co_return p_self->fail("a release of a cube that nobody holds was refused");
 			}
+			if (participant->served_by_another_zone > 0) {
+				co_return p_self->fail("a connection that asked for another zone was welcomed and served");
+			}
+			if (participant->impersonations_committed > 0) {
+				co_return p_self->fail("a request was taken under a player number that is not its session's");
+			}
+		}
+		std::printf("island_relay %s: sessions: %llu ended and started again, %llu rows left by them, %llu redirects, "
+		            "%llu grabs acknowledged and not in the rows, %llu requests that landed after being refused, %llu "
+		            "commits held and then refused\n",
+		            p_self->scenario.c_str(),
+		            (unsigned long long)sessions_parted,
+		            (unsigned long long)p_self->rows_left_after_bye,
+		            (unsigned long long)redirected,
+		            (unsigned long long)p_self->keeps_not_in_rows,
+		            (unsigned long long)p_self->landed_after_refusal,
+		            (unsigned long long)observations().late_commits_refused);
+		if (p_self->keeps_not_in_rows > 0) {
+			co_return p_self->fail("a request was answered as committed that the rows do not have");
+		}
+		if (p_self->landed_after_refusal > 0 || observations().late_commits_landed > 0) {
+			co_return p_self->fail("an action that was answered as not done landed afterwards");
+		}
+		if (p_self->rows_left_after_bye > 0) {
+			co_return p_self->fail("a session ended and left a row");
+		}
+		if (p_self->actions_to_land_late > 0 && observations().late_commits_refused == 0) {
+			co_return p_self->fail("no action's commit was held back, so nothing was settled");
 		}
 		if (releases_not_committed > 0) {
 			co_return p_self->fail("a release was acknowledged before it was committed");
@@ -2543,6 +2813,11 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.span_commit_timeout_milliseconds = p_self->span_commit_timeout_ms;
 		defects.build_shown_before_commit = p_self->plant_build_before_commit;
 		defects.like_duplicates_counted = p_self->plant_like_counted_twice;
+		defects.wrong_zone_served = p_self->plant_wrong_zone_served;
+		defects.identity_not_scoped = p_self->plant_identity_not_scoped;
+		defects.written_player_accepted = p_self->plant_written_player_accepted;
+		defects.refusal_not_written = p_self->plant_refusal_not_written;
+		defects.actions_to_land_late = p_self->actions_to_land_late;
 		defects.overlay_grant_unchecked = p_self->plant_overlay_grant_unchecked;
 		defects.like_acknowledged_before_commit = p_self->plant_like_before_commit;
 		defects.circle_owner_unchecked = p_self->plant_circle_owner_unchecked;
@@ -2605,6 +2880,8 @@ struct IslandRelayWorkload : TestWorkload {
 				participant->intrudes = which == 1;
 				participant->identifies = which != 1;
 				participant->requests_paused = &p_self->requests_paused;
+				participant->conflict_pause = p_self->actions_to_land_late > 0 ? 2.0 : 0.0;
+				participant->impersonates = which == 1 ? (uint32_t)(1000 * zone + 101) : 0;
 			}
 			participants[2 * zone]->without_grab = p_self->plant_unheld_position;
 			participants[2 * zone]->pushes_a_tick = p_self->burst;
