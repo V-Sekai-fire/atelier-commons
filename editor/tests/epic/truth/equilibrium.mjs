@@ -45,8 +45,7 @@ export function equilibrium(cages,x,q,t){
     ...w.walls.map(({i,kind})=>()=>{
       const p=w.planes[Math.floor(i/27)][kind]
       return p[0]*w.x[3*i]+p[1]*w.x[3*i+1]+p[2]*w.x[3*i+2]-p[3]
-    }),
-    ...w.pairs.map(({a,b,r})=>()=>Math.hypot(w.x[3*a]-w.x[3*b],w.x[3*a+1]-w.x[3*b+1],w.x[3*a+2]-w.x[3*b+2])-r)
+    })
   ]
   limits.forEach((f,k)=>{if(k<cages.length||f()<1e-6)touched.push(f)})
   const at=k=>3*free[Math.floor(k/3)]+k%3,m=touched.length,lambda=new Float64Array(m),h=1e-6

@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as live from '../../src/epic/soft-body.js'
+import {makeCage} from '../../src/epic/soft-body.js'
 import {Quaternion,Vector3} from 'three'
 import {tissue,cage_vertices} from '../../src/epic/tissue.js'
 import {scenes,later,threshold,play,fps,chest,hips,settings} from './torso-scenes.mjs'
@@ -53,6 +54,30 @@ test('standing upright shows the sculpt itself, and every other pose rests where
       if(!angle)assert.ok(shift<1e-12,'the sculpt moved '+shift)
       assert.ok(1000*off<threshold.torso_mm/4,make.name+' '+pose+' '+off)
     }
+})
+
+test('a large chest has one resting shape in a pose, whichever side it came from',()=>{
+  const {cages}=chest(settings.usual),x=new Vector3(1,0,0),z=new Vector3(0,0,1),still=new Vector3()
+  const large=cages.map(c=>makeCage({...c,apex:c.root.clone().addScaledVector(c.normal,.109),
+    tangent:new Vector3(c.normal.z*c.sign,0,-.39).normalize(),width:.09,height:.095,depth:.109,points:[]}))
+  const ends=new Map()
+  for(const side of [1,-1])for(const [pose,angle] of [['front',1],['lean',.5],['back',-1],['upright',0]]){
+    const upright=new Quaternion(),lying=new Quaternion().setFromAxisAngle(z,side*Math.PI/2)
+    const end=new Quaternion().setFromAxisAngle(x,angle*Math.PI/2),q=new Quaternion(),system=tissue(large)
+    system.reset(upright,still)
+    // Over a second onto the side, a second there, and a second to the pose.
+    for(let i=1;i<=1500;i++){
+      const s=i/300,ease=k=>k*k*(3-2*k)
+      if(s<1)q.slerpQuaternions(upright,lying,ease(s))
+      else if(s<2)q.copy(lying)
+      else if(s<3)q.slerpQuaternions(lying,end,ease(s-2))
+      else q.copy(end)
+      system.step(1/300,q,still)
+    }
+    const at=system.solver.body.position,other=ends.get(pose)
+    if(other)assert.ok(at.every((v,i)=>Math.abs(v-other[i])<1e-4),pose)
+    ends.set(pose,at)
+  }
 })
 
 test('planted: a stiffness 20% off is seen',()=>{
