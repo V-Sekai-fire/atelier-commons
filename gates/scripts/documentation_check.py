@@ -394,7 +394,9 @@ def check_same(directory, values="required"):
 # ---- links -------------------------------------------------------------------------------------------
 
 
-def check_links(site):
+def check_links(site, mode="local"):
+    """mode "served": the site is answered by a server that gives a file for a path and nothing for a
+    directory, so a link to a directory is a link to nothing."""
     site = Path(site).resolve()
     findings, count = [], 0
     for page in site.rglob("*.html"):
@@ -413,6 +415,8 @@ def check_links(site):
                 findings.append(f"{page.name}: a link leaves the site: {target}")
             elif not resolved.exists():
                 findings.append(f"{page.name}: a link to nothing: {target}")
+            elif mode == "served" and resolved.is_dir():
+                findings.append(f"{page.name}: a link to a directory, which the server does not answer: {target}")
             elif anchor and resolved.suffix == ".html":
                 known = identifiers if resolved == page else set(re.findall(r'\bid="([^"]+)"', resolved.read_text(errors="replace")))
                 if anchor not in known:

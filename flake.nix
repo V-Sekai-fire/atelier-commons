@@ -778,6 +778,50 @@
         pname = "documentation-commons";
         project = "layers/vsekaiCommons/design";
       };
+      # .#documentation_site — what the one deploy adds to the web editor's site: the style guide under
+      # style-guide/, the contract under commons/, each with its EPUB and PDF beside it, and a landing page and
+      # the licence files under documents/. Real files only: the editor's server answers no link. The manifest
+      # lists every file with its hash, so gates/documentation.sh can tell a file that was added later.
+      documentationSite =
+        let
+          parts = pkgs.lib.fileset.toSource {
+            root = ./layers/documentation;
+            fileset = pkgs.lib.fileset.unions [
+              ./layers/documentation/LICENSE
+              ./layers/documentation/site
+              ./layers/documentation/standard/vendor
+            ];
+          };
+        in
+        pkgs.runCommand "documentation-site" { } ''
+          mkdir -p $out/style-guide $out/commons $out/documents/licences $out/documents/design
+          cp -rL --no-preserve=mode ${documentationGuide}/. $out/style-guide/
+          cp -rL --no-preserve=mode ${documentationCommons}/. $out/commons/
+          rm -rf $out/style-guide/figures-generated.checks $out/commons/figures-generated.checks
+          vendor=${parts}/standard/vendor
+          cp -r --no-preserve=mode $vendor/design/dist $vendor/design/fonts $out/documents/design/
+          rm -f $out/documents/design/dist/*.json $out/documents/design/fonts/*.txt
+          cp ${parts}/LICENSE $out/documents/licences/Apache-2.0.txt
+          cp ${upstreamFdbSource}/LICENSE $out/documents/licences/Apache-2.0-upstream.txt
+          cp $vendor/design/LICENSE $out/documents/licences/design-system-MIT.txt
+          cp $vendor/design/LICENSES/atelier-editor.txt $out/documents/licences/atelier-editor-MIT.txt
+          cp $vendor/design/LICENSES/NixieFX.txt $out/documents/licences/NixieFX-MIT.txt
+          cp $vendor/design/icons/LICENSE $out/documents/licences/icons-ISC.txt
+          cp $vendor/design/fonts/OFL-IBM-Plex.txt $vendor/design/fonts/OFL-JetBrains-Mono.txt $out/documents/licences/
+          cp $vendor/thorvg/LICENSE $out/documents/licences/thorvg-MIT.txt
+          {
+            echo '<!doctype html><html lang="en"><meta charset="utf-8"><title>Licences</title>'
+            echo '<link rel="stylesheet" href="../design/dist/css/tokens.css"><link rel="stylesheet" href="../design/dist/css/paper-and-ink.css">'
+            echo '<main class="workspace"><section class="panel" style="flex: 1"><div class="head"><h1>Licences</h1></div><div class="pad">'
+            for licence in $out/documents/licences/*.txt; do
+              echo "<p><a href=\"$(basename $licence)\">$(basename $licence)</a></p>"
+            done
+            echo '<p><a href="../index.html">Documents</a></p></div></section></main></html>'
+          } > $out/documents/licences/index.html
+          sed "s/@EDITION@/Edition of ${documentationEdition}/" ${parts}/site/index.html > $out/documents/index.html
+          (cd $out && find . -type f | sort | xargs sha256sum) > manifest.txt
+          mv manifest.txt $out/documents/manifest.txt
+        '';
       # What the steps of gates/documentation.sh run in: the renderer and the programs of the checks.
       documentationShell = pkgs.mkShell {
         packages = [ pkgs.quarto pkgs.poppler-utils pkgs.epubcheck pkgs.chromium pkgs.python3 thorvgTools ];
@@ -1608,7 +1652,7 @@ EOF
             #   GH_TOKEN=<a token that reads the library-v1 release> nix run .#atelier-deploy
             atelier-deploy = {
               type = "app";
-              meta.description = "Build the Atelier web editor and deploy it to anime-atelier.fly.dev";
+              meta.description = "Build the Atelier web editor and the documents and deploy them to anime-atelier.fly.dev";
               program = "${editorPkgs.writeShellApplication {
                 name = "atelier-deploy";
                 runtimeInputs = [ editorPkgs.nodejs_24 editorPkgs.git editorPkgs.flyctl ];
@@ -1636,6 +1680,20 @@ EOF
                   # Bake the content library (the library-v1 release) into the image, so the static
                   # deploy serves /library/<sha> from disk with no bucket signer.
                   node scripts/bake-library.mjs
+                  # The documents ship in this one deployment, beside the editor and under their own
+                  # paths (style-guide/, commons/, documents/), so no deploy can leave either half out.
+                  ${if editorPkgs.stdenv.hostPlatform.system == system then ''
+                    for path in style-guide commons documents; do
+                      if [ -e "output/web/$path" ]; then
+                        echo "not deploying: the editor's build already has $path" >&2
+                        exit 1
+                      fi
+                    done
+                    cp -rL --no-preserve=mode ${documentationSite}/. output/web/
+                  '' else ''
+                    echo "not deploying: the documents are built on ${system}; deploy from there" >&2
+                    exit 1
+                  ''}
                   flyctl deploy --remote-only "$@"
                 '';
               }}/bin/atelier-deploy";
@@ -1692,6 +1750,7 @@ EOF
         documentation_sample = documentationSample;
         documentation_guide = documentationGuide;
         documentation_commons = documentationCommons;
+        documentation_site = documentationSite;
         avbd-guest = avbdGuestDrv;
         libnetphys = libnetphysDrv;
         netphysd = netphysdDrv;

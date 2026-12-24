@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documents</title>
+<script>
+(function () {
+  try {
+    var scheme = localStorage.getItem('theme');
+    if (scheme) document.documentElement.setAttribute('data-theme', scheme);
+  } catch (error) {}
+})();
+</script>
+<link rel="stylesheet" href="design/dist/css/tokens.css">
+<link rel="stylesheet" href="design/dist/css/icons.css">
+<link rel="stylesheet" href="design/dist/css/paper-and-ink.css">
+</head>
+<body>
+<header class="topbar"><strong>Documents</strong></header>
+<main class="workspace">
+<section class="panel" style="flex: 1">
+<div class="pad">
+<div class="row">
+<article class="card">
+<h1>Documentation style guide</h1>
+<p class="lede">The rules that the documents follow, and the checks that hold them.</p>
+<p><a class="btn primary" href="../style-guide/index.html">Read</a>
+<a class="btn" href="../style-guide/Documentation-style-guide.epub">EPUB</a>
+<a class="btn" href="../style-guide/Documentation-style-guide.pdf">PDF</a></p>
+</article>
+<article class="card">
+<h1>V-Sekai Commons</h1>
+<p class="lede">The core contract of the V-Sekai layers: the world, the tick, the wire.</p>
+<p><a class="btn primary" href="../commons/index.html">Read</a>
+<a class="btn" href="../commons/V-Sekai-Commons.epub">EPUB</a>
+<a class="btn" href="../commons/V-Sekai-Commons.pdf">PDF</a></p>
+</article>
+</div>
+</div>
+<div class="foot" style="padding: 0 var(--space-card-x); min-height: var(--size-head)"><span class="edition">@EDITION@</span><a href="licences/index.html">Licences</a></div>
+</section>
+</main>
+</body>
+</html>

@@ -37,6 +37,12 @@ export ROOT_LICENSE SVG2PNG LOTTIE2GIF
 python3 gates/scripts/documentation_controls.py "$ROOT" layers/documentation/sample "$WORK/controls"
 STEP
 
+step -a "The bundle the deploy adds to the editor's site: a dry check, and its planted controls" <<'STEP'
+nix build --print-build-logs --max-jobs 4 '.#documentation_site' -o result-documentation-site
+. gates/scripts/documentation_browser.sh
+bash gates/scripts/documentation_bundle.sh result-documentation-site "$WORK"
+STEP
+
 GATE_SHELL=""
 
 step -a "A second build of the style guide gives the same bytes" <<'STEP'
