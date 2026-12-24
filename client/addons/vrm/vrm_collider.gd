@@ -162,7 +162,7 @@ class CapsuleCollider:
 
 	func collision(p_bone_position: Vector3, p_bone_radius: float, p_bone_length: float, p_out: Vector3, p_position_offset: Vector3 = Vector3.ZERO) -> Vector3:
 		var P: Vector3 = tail_position - position
-		var Q: Vector3 = p_bone_position - position - p_position_offset
+		var Q: Vector3 = p_out - position - p_position_offset
 		var dot = P.dot(Q)
 		if dot <= 0:
 			return super.collision(p_bone_position, p_bone_radius, p_bone_length, p_out, p_position_offset)
