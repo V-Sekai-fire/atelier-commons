@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
 import {Quaternion,Vector3} from 'three'
-import {tissue,cage_vertices} from './tissue.js'
+import {tissue,cage_vertices,cage_faces} from './tissue.js'
 
 const vec=()=>new Vector3()
-const N=8,L=N+1
+const N=8
 
 // The caller supplies a local frame and the material patch. Keep the
 // particles in body space until the driving joint moves.
-export function makeCage({apex,normal,tangent,width,height,depth,points,sign,...material},bindingCache){
+export function makeCage({apex,normal,tangent,width,height,depth,points,positions,sign,...material},bindingCache){
   const root=apex.clone().addScaledVector(normal,-depth)
   const rest=[]
   for(let k=0;k<3;k++){
@@ -21,40 +21,49 @@ export function makeCage({apex,normal,tangent,width,height,depth,points,sign,...
       rest.push(p)
     }
   }
-  const bindings=bindingCache?.get(points)??bindPatch(points,rest,root,tangent,normal,width,height,depth)
+  const bindings=bindingCache?.get(points)??bindPatch(points,rest,positions)
   bindingCache?.set(points,bindings)
   return {rest,root,normal,sign,bindings,depth,height,...material}
 }
 
-function bindPatch(points,rest,root,tangent,normal,width,height,depth){
-  // Interpolate material displacements instead of snapping the render mesh
-  // to a coarse proxy. The attached border fades to the original skin.
-  // Project each cage node once, using this sculpt's dimensions and axes.
-  const nodes=rest.slice(L).map(p=>{
-    const d=p.clone().sub(root)
-    return {u:d.dot(tangent)/width,h:d.y/height,z:d.dot(normal)/depth}
-  })
-  return points.map(({i,edge,u,h})=>{
-    const weights=new Array(nodes.length)
-    let sum=0
-    for(let j=0;j<nodes.length;j++){
-      const node=nodes[j],du=node.u-u,dv=node.h-h,dz=node.z-edge
-      const w=Math.exp(-3.5*(du*du+dv*dv+dz*dz))
-      weights[j]=w;sum+=w
-    }
-    for(let j=0;j<weights.length;j++)weights[j]/=sum
-    return {i,edge,weights}
-  })
+// Read the cage itself: every visible vertex moves as the nearest place on the
+// cage's outside does. The attached border fades to the original skin.
+function bindPatch(points,rest,positions){
+  const p=vec()
+  return points.map(({i,edge})=>({i,edge,...nearest(rest,p.fromArray(positions,i))}))
 }
 
-// Move the visible vertices p by the cage displacements delta.
+// The face nearest to p and the weights of its corners there.
+function nearest(rest,p){
+  const ab=vec(),ac=vec(),to=vec(),q=vec()
+  let least=Infinity,found
+  for(const corners of cage_faces){
+    const [a,b,c]=corners.map(i=>rest[i])
+    ab.subVectors(b,a);ac.subVectors(c,a)
+    const along=from=>{to.subVectors(p,from);return [ab.dot(to),ac.dot(to)]}
+    const [d1,d2]=along(a),[d3,d4]=along(b),[d5,d6]=along(c)
+    const va=d3*d6-d5*d4,vb=d5*d2-d1*d6,vc=d1*d4-d3*d2
+    let weights
+    if(d1<=0&&d2<=0)weights=[1,0,0]
+    else if(d3>=0&&d4<=d3)weights=[0,1,0]
+    else if(d6>=0&&d5<=d6)weights=[0,0,1]
+    else if(vc<=0&&d1>=0&&d3<=0){const s=d1/(d1-d3);weights=[1-s,s,0]}
+    else if(vb<=0&&d2>=0&&d6<=0){const s=d2/(d2-d6);weights=[1-s,0,s]}
+    else if(va<=0&&d4>=d3&&d5>=d6){const s=(d4-d3)/(d4-d3+d5-d6);weights=[0,1-s,s]}
+    else{const sum=va+vb+vc;weights=[va/sum,vb/sum,vc/sum]}
+    q.set(0,0,0)
+    corners.forEach((i,k)=>q.addScaledVector(rest[i],weights[k]))
+    const distance=q.distanceToSquared(p)
+    if(distance<least){least=distance;found={corners,weights}}
+  }
+  return found
+}
+
 export function transfer(c,p,delta){
   const d=vec()
   for(const pt of c.bindings){
     d.setScalar(0)
-    for(let j=0;j<pt.weights.length;j++){
-      d.addScaledVector(delta[L+j],pt.weights[j])
-    }
+    for(let k=0;k<3;k++)d.addScaledVector(delta[pt.corners[k]],pt.weights[k])
     d.multiplyScalar(pt.edge)
     const i=pt.i
     p[i]+=d.x;p[i+1]+=d.y;p[i+2]+=d.z

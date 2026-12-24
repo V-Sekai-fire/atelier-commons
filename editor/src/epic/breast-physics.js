@@ -16,7 +16,7 @@ function cage(surface,patch,settings,base,bindings){
   const height=clamp(.038+.37*span+.00029*(controls.size||0),.048,.1)
   const normal=new Vector3(.39*sign,0,.921).normalize()
   const tangent=new Vector3(normal.z*sign,0,-.39).normalize()
-  return makeCage({apex,normal,tangent,width,height,depth,points,sign,
+  return makeCage({apex,normal,tangent,width,height,depth,points,positions:surface,sign,
     mu:550*Math.pow(6,(cfg.firmness-50)/50),damping:4+.32*cfg.damping,
     support:cfg.support*.01},bindings)
 }
