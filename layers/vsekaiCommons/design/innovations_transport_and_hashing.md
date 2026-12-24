@@ -134,7 +134,7 @@ entry. Nothing was run for it.
 - **What it is:** A scan that fails on an FNV name or constant outside an allowlist that may only shrink.
 - **Where:** `gates/no_fnv.sh`, `gates/scripts/check_no_fnv.py`, `gates/no_fnv_allowlist.tsv`.
 - **State:** built and gated. Gate `no_fnv`; planted controls: nine planted uses are caught and six look-alikes pass.
-- **Evidence:** 87 lines in 26 files remain, as [hashing](hashing.md#the-fnv-that-is-left) records. Branch
+- **Evidence:** 82 lines in 24 files remain, as [hashing](hashing.md#the-fnv-that-is-left) records. Branch
   `no-fnv-and-four-forms` (commit `8f1abb2`, draft pull request 41) replaces two sites and isn't merged.
 - **Used by:** [hashing](hashing.md); the task `no_fnv`.
 - **Easy to forget because:** Not applicable.
