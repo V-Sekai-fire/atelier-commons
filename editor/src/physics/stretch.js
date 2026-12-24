@@ -43,7 +43,9 @@ export function stretch({ends,rest,stiffness=Infinity,side='both',ramp=10}){
       if(l<1e-12)continue
       const is_hard=stiffnesses[e]===Infinity,K=is_hard?penalty[e]:stiffnesses[e]
       const force=clamp(K*(l-lengths[e]-(is_hard?kept[e]:0))+(is_hard?lambda[e]:0))
-      if(!force&&!(pulls&&pushes))continue
+      // A slack spring does nothing; a slack hard limit still resists, or a
+      // stale multiplier would throw the vertex to and fro.
+      if(!force&&!is_hard&&!(pulls&&pushes))continue
       // Tension also resists a sideways turn. Under compression that part
       // of the Hessian is negative, so leave it out.
       const turn=Math.max(0,force/l)
