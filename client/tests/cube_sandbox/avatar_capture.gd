@@ -10,7 +10,7 @@ const Avatar := preload("res://cube_sandbox/avatar.gd")
 const Puppet := preload("puppet_pose_source.gd")
 const HEAD := Vector3(0.0, 1.6, 0.0)
 ## Where the camera stands for each picture, about the head. The person faces -Z.
-const VIEWS := { "front": Vector3(0.12, 0.02, -0.75), "side": Vector3(0.7, 0.05, 0.25) }
+const VIEWS := { "front": Vector3(0.12, 0.02, -0.75), "side": Vector3(0.7, 0.05, 0.25), "body": Vector3(0.9, -0.2, -1.5) }
 
 var _path := "res://avatars/AliciaSolid_vrm-0.51.vrm"
 var _out := "."
@@ -58,6 +58,9 @@ func _process(_delta: float) -> bool:
 				else "not in this engine"))
 		return false
 	_person.poses[0] = Transform3D(Basis.IDENTITY, HEAD)
+	# The hands held out in front, as a person holding two controllers.
+	_person.poses[1] = Transform3D(Basis.IDENTITY, HEAD + Vector3(-0.22, -0.38, -0.3))
+	_person.poses[2] = Transform3D(Basis.IDENTITY, HEAD + Vector3(0.22, -0.2, -0.38))
 	_person.sample(1.0 / 60.0, _frames)
 	_avatar.follow(_person.parts)
 	if _frames < 30:
