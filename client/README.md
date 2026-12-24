@@ -400,9 +400,8 @@ and licence, as its metadata carries them. Nothing published or deployed from th
 
 Mire's file has a humanoid skeleton of 118 bones and bone chains for the hair, ears, tail and skirt, but no
 spring bones. When the client loads it, in memory only, it puts a spring on each of the 18 chains
-(`cube_sandbox/avatar_recipe.gd`). It writes no changed copy: the addon's exporter writes VRM 1.0, and the addon
-does not read a VRM 1.0 file back outside the editor's importer on these engines, while it does read VRM 0.x, which
-Mire's file is. **Mire's hair is opaque by design**: every one of her ten materials is opaque, and 0.0% of the
+(`cube_sandbox/avatar_recipe.gd`). The springs are in the scene the file became and nowhere else: no changed
+copy of the file is written. Mire's file is VRM 0.x. **Mire's hair is opaque by design**: every one of her ten materials is opaque, and 0.0% of the
 hair texture's sampled texels are soft alpha, so the client leaves it opaque and this avatar does not exercise the
 transparency setting.
 
@@ -781,10 +780,24 @@ it, and nothing of the client's own goes into a VRM file. What is left:
   with them on the tail is 31 to 34 mm outside; with the narrow radius at both ends, the control, it is 50.0 mm
   inside again.
 
-**What the client does to a VRM, and what it does not.** It reads a VRM file through the add-on and writes none.
-Three things are added in memory when an avatar is loaded and are in no file: the springs given to Mire's chains
-(`avatar_recipe.gd`), the wearer's colliders below, and the split of the meshes that hides the wearer's own head
-(asked of the add-on's reader by its own options). Avatars of other participants are not sent or shown at all.
+**VRM is an input only.** A standard VRM file, 1.0 or 0.x, is taken in through the add-on's readers and becomes a
+Godot scene (`avatar.gd` `load_model`). The scene is the intermediate format: the springs given to Mire's chains,
+the wearer's colliders below, the layers that hide the wearer's own head and the arm calibration are all in the
+scene and only there. Nothing goes from a scene back to VRM, and no key outside the standard is read from a VRM
+file. The add-on's exporter is present as vendored and unused: nothing of the client's calls it, and the add-on's
+editor plugin, which would add an export menu, is not enabled in this project.
+
+`tests/cube_sandbox/avatar_vrm1_ingest.gd` holds the VRM 1.0 side of that, on Seed-san, the VRM consortium's own
+sample (`tools/fetch_seed_san_avatar.gd` fetches it by commit and hash into the avatar cache outside the tree;
+`tools/SEED_SAN_NOTICE.txt` has its terms: VRM Public License 1.0, VirtualCast, Inc., credit required). Counted
+against the file's own JSON, the scene has the model's name, a humanoid skeleton, its 9 spring bones and its 8
+colliders, 7 of them capsules, with the file's radii. The control is how the client read files before, with the
+VRM 0.x reader alone: none of it. Until now the client registered only that reader, which is why a VRM 1.0 file
+did not load outside the editor. Three things about a VRM 1.0 file are not right yet on these engines, all in the
+add-on's reader and left as they are: its 18 expressions get no animation (the reader asks the engine for the
+scene node of each skinned mesh while the scene is being made, gets none, and stops with a script error); its
+node constraints then meet a freed node; and worn as an avatar, Seed-san's head is not hidden from the wearer and
+the spring the avatar check watches does not swing. Mire, which is VRM 0.x, passes every avatar check as before.
 
 **The wearer's own colliders.** The avatar gives its springs a capsule on the head and on each upper arm, forearm
 and hand, of 0.0515, 0.033, 0.026 and 0.019 of the person's stature. They are the mean radii of those parts in

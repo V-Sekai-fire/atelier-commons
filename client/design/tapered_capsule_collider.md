@@ -1,23 +1,25 @@
 # Tapered capsule colliders on the wearer's body
 
 This page covers the colliders that keep an avatar's hair and cloth out of the wearer's own head and arms:
-what a VRM file carries, what the client adds when it runs, and what stays out of every file.
+what is taken in from a VRM file, and what the client adds to the scene the file becomes.
 
-> Built in the client. An earlier form of this page proposed an extension to VRM for a collider with two
-> radii. That is withdrawn: this project reads and writes standard VRM only, and adds nothing of its own to a
-> VRM file.
+> Built in the client. The rule: VRM is an input only. A standard VRM file, 1.0 or 0.x, is taken in and becomes
+> a Godot scene. The scene is the intermediate format, and everything the client adds or changes lives in it
+> and nowhere else. Nothing goes from a scene back to VRM, and no key outside the standard is read from a VRM
+> file. An earlier form of this page proposed an extension to VRM for a collider with two radii; it is
+> withdrawn.
 
-## What a file carries
+## What is taken in
 
 A VRM file's spring bone colliders are spheres and capsules, and a capsule has one radius. That is what the
-client reads and what it would write. Nothing the client makes at run time is put into a file.
+client reads. It writes no VRM file: the add-on's exporter is in the tree as it came and nothing calls it.
 
 The VRM consortium also publishes `VRMC_springBone_extended_collider`, version 1.0, in its specification
 repository. It was read for this page and is not adopted. It defines three shapes: a sphere and a capsule,
 each of which may be marked `inside` so that it holds a joint in and not out, and a plane with an `offset` and
 a `normal`. Its capsule has one `radius`. No shape in it is tapered.
 
-## What the client adds when it runs
+## What the client adds to the scene
 
 A body is not a capsule of one radius. An upper arm is wider at the shoulder than at the elbow, and a capsule
 of one radius either leaves a gap at the wide end, where hair passes through, or stands proud at the narrow
@@ -27,8 +29,8 @@ The shape is the convex hull of two spheres: every sphere whose centre is on the
 and whose radius is the straight-line blend of the two radii, and nothing else. It's the capsule shape of the
 glTF 2.1 draft, with a top and a bottom radius, used here as a shape only.
 
-These colliders are made when an avatar is loaded and are sized from the person's stature. They live in
-memory beside the model's own. The collider resource that carries the second radius doesn't store it, so
+These colliders are scene objects. They are made when an avatar is loaded, sized from the person's stature,
+and live in the scene beside the model's own. The collider resource that carries the second radius doesn't store it, so
 saving one gives a capsule of one radius. The VRM add-on isn't changed for this: the client's collider is the
 add-on's collider resource with one thing more, and the add-on asks any collider resource for its runtime
 collider.
@@ -87,19 +89,13 @@ segments, the first 5 mm narrower at its far end and the second 5 mm wider, on e
 of taper can be read from that, so none is guessed. The generator isn't brought in, and only these four
 numbers are used. The tapered shape is built and checked, and no default uses it yet.
 
-## If a tapered capsule ever has to travel in a file
+## If a scene ever has to travel
 
-Nothing here is built. These are the standard routes, and a tapered capsule would take one of them and not a
-VRM extension of this project's own.
-
-- The glTF 2.1 draft has a capsule shape with a radius at each end, at commit
-  `8f63bfc62dd12d242f7c77944191725e4086785f` of the glTF repository, file
-  `specification/2.1/schema/shape.capsule.schema.json`: `height`, `radiusBottom` and `radiusTop`. A file would
-  carry the shape through glTF's own shape and physics mechanisms, on a node, and not through VRM. It's a
-  draft, so this waits for it to be final.
-- The VRM consortium's `VRMC_springBone_extended_collider` is the standard place for spring bone collider
-  shapes beyond the base two. Today it has none that is tapered. If the consortium adds one, that is the route
-  for a spring bone collider.
+Nothing here is built. The Godot scene is the intermediate format, so a tapered collider would travel as part
+of a scene and not as VRM. If it had to be in a glTF file, the glTF 2.1 draft has a capsule shape with a radius
+at each end, at commit `8f63bfc62dd12d242f7c77944191725e4086785f` of the glTF repository, file
+`specification/2.1/schema/shape.capsule.schema.json`, and it would go through glTF's own shape mechanisms
+once that draft is final.
 
 ## An earlier mistake worth keeping
 
