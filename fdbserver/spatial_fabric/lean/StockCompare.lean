@@ -378,8 +378,11 @@ def departures : List Departure :=
      decided := "service.md 8 V2",
      left_out := some fun setup => switched setup fun service => { service with refuses_unknown_class := false } },
    { identifier := "login_key", rules := [1], reason := "login takes the key as a string alone", decided := "service.md 8 V6",
-     left_out := some fun setup => switched setup fun service => { service with key_as_string_only := false },
-     generated_only := true }]
+     left_out := some fun setup => switched setup fun service => { service with key_as_string_only := false } },
+   { identifier := "typed_arguments", rules := [8],
+     reason := "a value is of the type JSON gives it: a string is no number, a number no text, and nothing is converted",
+     decided := "README.md rule 8; service.md 3.2, 4.3; measured.md, Measured, and departed from by rule 8",
+     left_out := some fun setup => switched setup fun service => { service with converts_nothing := false } }]
 
 /-- The stock side as shipped, with any routines a planted control puts in place of the transcribed ones. -/
 def shipped (mistaken : List Routine) : Setup :=
@@ -397,7 +400,8 @@ def decided_but (table : List Departure) (mistaken : List Routine) (left : List 
     ordered.flatMap (fun name => (without.lookup name).getD []) ++ mistaken
   let full : Setup :=
     { service := { world := World.of { least_normal_double_cut_short := false } routines, escapes_strings := false,
-                   acknowledges_unsubscribe := true, refuses_unknown_class := true, key_as_string_only := true },
+                   acknowledges_unsubscribe := true, refuses_unknown_class := true, key_as_string_only := true,
+                   converts_nothing := true },
       seeded := false }
   (departures.filter fun entry => absent.contains entry.identifier).foldl
     (fun setup entry => (entry.left_out.getD id) setup) full
@@ -833,49 +837,11 @@ structure Finding where
 /-- Where the open findings are followed. The one place that names it. -/
 def open_findings_issue : String := "V-Sekai-fire/atelier-commons, issue not yet filed"
 
-def without_spaces (words : String) : String :=
-  String.ofList ((words.toList.dropWhile (· == ' ')).reverse.dropWhile (· == ' ')).reverse
-
-/-- A member that holds text, where a string is what is wanted. -/
-def takes_text (name : String) : Bool :=
-  name.startsWith "Name_" || name == "Resource_sName" || name == "Resource_sReference" || name == "sText" ||
-    name == "acToken64U_RP1"
-
 /-- A step with each member a change applies to changed, or nothing when it applies to none. -/
 def with_members (step : Step) (change : String → Json → Option Json) : Option Step :=
   if step.data.any fun (name, held) => (change name held).isSome then
     some { step with data := step.data.map fun (name, held) => (name, (change name held).getD held) }
   else none
-
-/-- A whole number some double is exactly: an odd number below 2^53 times a power of two. -/
-def held_by_a_double (magnitude : Nat) : Bool := Id.run do
-  let mut odd := magnitude
-  while odd != 0 && odd % 2 == 0 do
-    odd := odd / 2
-  pure (odd < 2 ^ 53)
-
-def spaces_cure (name : String) (held : Json) : Option Json :=
-  match held with
-  | .string words =>
-    let bare := without_spaces words
-    if takes_text name || bare == words then none
-    else
-      match parse_json bare with
-      | some (.number _) => some (.string bare)
-      | _ => none
-  | _ => none
-
-def digits_cure (name : String) (held : Json) : Option Json :=
-  match held with
-  | .string words =>
-    let (negative, digits) : Bool × List Char :=
-      match words.toList with
-      | '-' :: rest => (true, rest)
-      | rest => (false, rest)
-    if takes_text name || digits.isEmpty || !digits.all Char.isDigit then none
-    else if held_by_a_double (digits.foldl (fun sum digit => 10 * sum + (digit.toNat - '0'.toNat)) 0) then none
-    else some (.string ((if negative then "-" else "") ++ "9007199254740992"))
-  | _ => none
 
 /-- The length of a name's column. -/
 def name_length : Nat := 48
@@ -889,47 +855,14 @@ def length_cure (name : String) (held : Json) : Option Json :=
     else none
   | _ => none
 
-def number_name_cure (name : String) (held : Json) : Option Json :=
-  match held with
-  | .number number =>
-    if name.startsWith "Name_" || name == "Resource_sName" || name == "Resource_sReference" then
-      some (.string number.toJavaScript)
-    else none
-  | _ => none
-
-def class_cure (name : String) (held : Json) : Option Json :=
-  match name, held with
-  | "wClass_Object", .array [.number number] => some (.number number)
-  | _, _ => none
-
 def forty_seven : String := String.ofList (List.replicate 47 'n')
 
 def findings : List Finding :=
-  [{ identifier := "number_in_spaces",
-     what := "a string with spaces round a number, sent for a number: stock takes the number, the model answers -1",
-     script := [{ persona := 1, action := "RMRoot:name",
-                  data := [("twRMRootIx", .string " 1 "), ("Name_wsRMRootId", .string "Spaced")] }],
-     cured := fun step => with_members step spaces_cure },
-   { identifier := "whole_number_past_double",
-     what := "a string of digits no double holds exactly, sent for a whole number: stock takes it exactly, the model reads it through a double and answers -1",
-     script := [{ persona := 1, action := "RMRoot:name",
-                  data := [("twRMRootIx", .string "9223372036854775807"), ("Name_wsRMRootId", .string "Far")] }],
-     cured := fun step => with_members step digits_cure },
-   { identifier := "spaces_past_the_length",
+  [{ identifier := "spaces_past_the_length",
      what := "a name longer than its column only by spaces at its end: stock drops the spaces and stores it, the model answers -1",
      script := [{ persona := 1, action := "RMRoot:name",
                   data := [("twRMRootIx", .ofNat 1), ("Name_wsRMRootId", .string (forty_seven ++ "  "))] }],
      cured := fun step => with_members step length_cure },
-   { identifier := "number_for_a_name",
-     what := "a number sent where a name is wanted: stock stores it as MySQL writes a double (1e21), the model as JavaScript does (1e+21)",
-     script := [{ persona := 1, action := "RMRoot:name",
-                  data := [("twRMRootIx", .ofNat 1), ("Name_wsRMRootId", json_number "1e21")] }],
-     cured := fun step => with_members step number_name_cure },
-   { identifier := "class_in_an_array",
-     what := "a subscribe whose class is an array of the one number: JavaScript takes it for the class and stock answers, the model answers -1",
-     script := [{ persona := 0, action := "subscribe",
-                  data := [("wClass_Object", .array [.ofNat 70]), ("twObjectIx", .ofNat 1)] }],
-     cured := fun step => if step.action == "subscribe" then with_members step class_cure else none },
    { identifier := "terrestrial_index_used",
      what := "a terrestrial open refused for a rotation whose square is not finite has put its row in first: stock does not give the index back, the model does",
      script := [{ persona := 1, action := "RMRoot:rmtobject_open",
