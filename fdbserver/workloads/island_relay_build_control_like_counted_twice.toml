@@ -1,0 +1,10 @@
+# Planted control for island_relay_build: a giver's second Like of a build is counted. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBuildControlLikeCountedTwice'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'build'
+    plant_like_counted_twice = true
