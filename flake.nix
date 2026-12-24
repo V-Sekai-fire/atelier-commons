@@ -1116,8 +1116,23 @@
       # clang and lld of LLVM 21, as the dev shell's guest toolchain is: only on PATH, so cmake still takes
       # the gcc the tree builds with.
       mapGuestCompile = "clang --target=riscv64 -march=rv64imac -mabi=lp64 -ffreestanding -fno-builtin -nostdlib -nostartfiles -static -fuse-ld=lld -O2 -Wall -Wextra -Werror";
+      # What it compiles from: the tree without the Lean model, the GDScript printed from it, the notes and the reader
+      # of the stock SQL, none of which it reads. An edit to the model must not rebuild the codec test and the guest.
+      spatialFabricToolsSource = mkFdbSource (pkgs.lib.fileset.toSource {
+        root = ./.;
+        fileset = pkgs.lib.fileset.difference fdbFileset (
+          pkgs.lib.fileset.unions [
+            ./fdbserver/spatial_fabric/lean
+            ./fdbserver/spatial_fabric/gdscript
+            (pkgs.lib.fileset.fileFilter (
+              file: file.hasExt "md" || file.hasExt "yaml" || file.hasExt "py"
+            ) ./fdbserver/spatial_fabric)
+          ]
+        );
+      });
       spatialFabricToolsDrv = fdbTree.overrideAttrs (old: {
         pname = "foundationdb-vsekai-spatial-fabric-tools";
+        src = spatialFabricToolsSource;
         nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.llvmPackages_21.clang-unwrapped pkgs.llvmPackages_21.lld ];
         ninjaFlags = spatialFabricToolTargets;
         installPhase = ''
