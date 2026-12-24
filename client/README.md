@@ -24,9 +24,13 @@ or download them from that release's page. The scripts below expect them in
 - `godot.windows.template_release.double.x86_64.exe`: the export template. It has WebTransport but no OpenXR and
   no glTF, so an exported build is flat only.
 
-**The engine to use now** is a custom build: Godot 4.8-stable with the transport module, speech and the C++ lasso
-(`LassoDB`, `LassoPoint`), double precision, Vulkan. For now it is a file on the desk,
-`%USERPROFILE%\Desktop\artemis-test\engine\godot.windows.editor.double.x86_64.exe` (and `.console.exe`), with a
+**The engine to use now** is a custom build: Godot 4.8-stable with the transport module, speech, the C++ lasso
+(`LassoDB`, `LassoPoint`), order-independent transparency and tapered capsule shapes, double precision, Vulkan.
+For now it is a file on the desk, under `%USERPROFILE%\Desktop\artemis-test\engine\`:
+`transparency-capsules-2\godot.windows.editor.double.x86_64.exe` (and `.console.exe`); when that is absent,
+`transparency-capsules\`, then the first custom build in `engine\` itself (no transparency, no tapered shapes),
+then the release above. The project asks for Jolt Physics, because the tapered shapes taper only there; the
+client has no physics body yet, so nothing else changes with it. The first custom build has a
 `BUILD-INFO.txt` beside it that names the engine tree and the branches merged; a pinned source for it is to come.
 Every check of `client_checks.sh` passes on it as on the release, and on it the lasso's own cases run instead of
 being skipped. `headset_session.ps1` uses it when it is there and the release otherwise; `-Engine` names another.
@@ -382,8 +386,24 @@ wobble toward its neighbour; a locked target stays when the hand aims at another
 ## The avatar
 
 A tracked person can wear one VRM, loaded from a file when the client runs (`cube_sandbox/avatar.gd`):
-`--avatar=<path to a .vrm>`. **No sample avatar is in the tree**, so without the argument a person is the three
-cubes. Any `.vrm` is loaded from a path outside the tree.
+`--avatar=<path to a .vrm>`, or `--avatar=none`. **No avatar file is in the tree.** Without the argument the
+avatar is Mire, from a cache outside the tree, when it has been fetched, and none (the three cubes) when it has
+not:
+
+    godot --headless --path . --script res://tools/fetch_mire_avatar.gd
+
+That fetches `VRM_mire.vrm` (52 MB) from `chibifire-stages/character-mire` at
+`cc9e4fb76fc523aaa5d26a09facb485f4833c24f`, checks its sha256, and puts it, unchanged, in the user's data
+directory (`%APPDATA%\atelier-client\avatars\` on Windows). `tools/MIRE_NOTICE.txt` gives the model's own credit
+and licence, as its metadata carries them. Nothing published or deployed from this tree includes it.
+
+Mire's file has a humanoid skeleton of 118 bones and bone chains for the hair, ears, tail and skirt, but no
+spring bones. When the client loads it, in memory only, it puts a spring on each of the 18 chains
+(`cube_sandbox/avatar_recipe.gd`). It writes no changed copy: the addon's exporter writes VRM 1.0, and the addon
+does not read a VRM 1.0 file back outside the editor's importer on these engines, while it does read VRM 0.x, which
+Mire's file is. **Mire's hair is opaque by design**: every one of her ten materials is opaque, and 0.0% of the
+hair texture's sampled texels are soft alpha, so the client leaves it opaque and this avatar does not exercise the
+transparency setting.
 
 - The loader is the VRM addon of `V-Sekai-fire/godot-vrm` at `dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2`, vendored
   as `addons/vrm` and `addons/Godot-MToon-Shader` with their `LICENSE` files (MIT). The shader addon's path is
@@ -405,14 +425,9 @@ cubes. Any `.vrm` is loaded from a path outside the tree.
   an avatar's head and hair and says whether the engine has the setting.
 - Capsules on the tracked head and hands, for the springs to collide with, are not built yet.
 
-**The avatars meant for the client are Maro and Mire, and neither can be loaded yet.** They are
-`chibifire-stages/character-marocchino` (at `dcd38ff7f6f2ea10a584dca383a6b7c3fab27d36`) and
-`chibifire-stages/character-mille-mire-feuille` (at `ee77c5b1198b441bf261fe27e85dd2f86e1781ff`), each with its
-author's licence and credit files in that repository. Neither repository holds a `.vrm` or a glTF file: Maro is
-there as `.blend`, `.fbx` with separate textures, and USD; Mire as `.blend`, a Unity package, and USD. The
-engine's FBX reader loads `Marocchino.fbx` as a plain skeleton of 137 bones, with `Head`, `LeftHand` and
-`RightHand` and the hair's bone chains, but with no spring-bone or collider data and no textures in the file.
-Until one of them exists as a VRM, the avatar checks are skipped unless a path is given.
+Maro (`chibifire-stages/character-marocchino`) has no VRM: she is there as `.blend`, `.fbx` with separate textures,
+and USD, and is not used yet. The author's licence files for both characters are in
+`chibifire-stages/character-marocchino` and `chibifire-stages/character-mille-mire-feuille`.
 
 **Other participants do not see the avatar.** It is local. What another participant sees of a person is still
 three held cubes. For others to see an avatar the wire needs, per player: which avatar, as the content address
@@ -420,9 +435,13 @@ of its file, so a client can fetch it and know it has the same one; and the trac
 (head, left hand, right hand: pose, whether tracked, and the tick), in place of three cubes that only happen to be
 held.
 
-`tests/cube_sandbox/avatar_test.gd` and `tests/cube_sandbox/avatar_arms_test.gd` take `-- --avatar=<path>`;
-`client_checks.sh` passes them the path in `AVATAR`. With no path they print `AVATAR_SKIPPED` and pass. Given
-one, the first requires that the model loads with `Head`, `LeftHand` and `RightHand`, that the head bone is on
+`tests/cube_sandbox/avatar_test.gd` and `tests/cube_sandbox/avatar_arms_test.gd` run on Mire from the cache, or on
+`-- --avatar=<path>` (`client_checks.sh` passes the path in `AVATAR`). When Mire has not been fetched and no path
+is given they print `AVATAR_SKIPPED` and pass. Measured on Mire on 23 December 2026: the head bone is 0.0 mm from
+the person's head; an ear's tail swings 159 mm in the head's frame when the person is shaken and 0.0 mm when they
+stand, and 4.4 mm with the springs not stepped; a hand in reach has the hand bone 0.0 mm from it, an arm out of
+reach points 0.00 degrees off and is stretched to 100.0%, and with the hands swapped a hand is 587 mm off. A
+model with no spring bones is reported as such and fails the first check. The first requires that the model loads with `Head`, `LeftHand` and `RightHand`, that the head bone is on
 the person's head, that the joint display draws the skeleton, and that a spring's tail swings in the head's frame
 when the person is shaken and is still when they stand; its control is the springs not stepped, where the tail
 must not swing. The second plays the person through all eight pose generators and judges every frame of each

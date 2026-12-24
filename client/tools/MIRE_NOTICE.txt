@@ -1,0 +1,19 @@
+Mire (VRM_mire.vrm) is not in this tree. tools/fetch_mire_avatar.gd fetches it, unchanged, from
+https://github.com/chibifire-stages/character-mire at commit cc9e4fb76fc523aaa5d26a09facb485f4833c24f,
+path vsk_default/scenes/test/mire/VRM_mire.vrm (sha256
+f55383a06b98bdd5f9858fd5eaf562d0e393badfe50744c7be991e2b911dd485), into a directory outside the tree.
+
+The model's own VRM metadata, as the file carries it:
+
+    title: ミルフィーユ
+    author: Mohka Noir - Café Mohka
+    licenseName: Other
+    otherLicenseUrl: https://www.apache.org/licenses/LICENSE-2.0
+    allowedUserName: Everyone
+    commercialUssageName: AllowCorporation
+
+The author's licence files for this character are in
+https://github.com/chibifire-stages/character-mille-mire-feuille (LICENSE, CITATION.cff, readme/).
+
+The client changes nothing in the file. When it loads it, in memory only, it adds spring bones on the model's
+hair, ear, tail and skirt bone chains (cube_sandbox/avatar_recipe.gd).
