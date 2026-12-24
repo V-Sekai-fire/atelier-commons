@@ -51,6 +51,10 @@ These were decided on 2026-12-23.
 6. A string is stored as sent and written out by the rules of JavaScript's `JSON.stringify`.
 7. Every JSON text is read and written as JavaScript does. A number's digits are the fewest that read back as
    it: the Godot engine's `grisu2` prints them, and they are shortened when they are not the fewest.
+8. A request's value has the type JavaScript's `typeof` gives it once `JSON.parse` has read it, and nothing is
+   converted: a string sent where a number is wanted is refused, and so is a number sent where a string is
+   wanted. This is a decided departure. The stock database converts both (`"2.5"` is the whole number 3, and
+   1e21 is the name `1e21`), and the stock service takes the text `"70"` for the class 70.
 
 > Warning: Rule 2 can make an answer differ from what the stock service sends. The stock browser was written
 > against the service, so each such difference is tested with the browser before it's relied on.

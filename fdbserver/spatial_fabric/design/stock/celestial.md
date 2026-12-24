@@ -416,7 +416,7 @@ Orbit_Spin_dB IS NULL (or NaN)                                 -> ERR(21, 'Orbit
 With a NULL period the origin range test is false (no second error). With period 0 the origin must be 0.
 `ABS` of the most negative period, -9223372036854775808, is an SQL error, here and in the spin and orbit
 validators of §3.2.9 (measured: `measured.md`). It is reached only where the origin is not NULL, and only by a
-period sent as a string.
+period sent as a string. The model takes no string for a number (rule 8 of `README.md`), so it never reaches it.
 
 #### 3.2.6 `call_RMCObject_Validate_Bound.sql` (36-58)
 
