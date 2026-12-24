@@ -122,6 +122,11 @@ int main() {
 	ba.insert(ba.end(), pa.begin(), pa.end());
 	check("NetphysMerge canonicalDigest(A u B) == (B u A)",
 	      netphys::merge::canonicalDigest(ab) == netphys::merge::canonicalDigest(ba));
+	// The equality above must be able to fail: one body moved by one quantum of the digest is another digest.
+	std::vector<netphys::merge::Body> moved = ab;
+	moved[1].pos[0] += 1e-6;
+	check("NetphysMerge canonicalDigest differs when one body moves by a quantum",
+	      netphys::merge::canonicalDigest(moved) != netphys::merge::canonicalDigest(ab));
 
 	std::printf("RESULT: %s\n",
 	            g_fail == 0 ? "C++ merge MATCHES the Lean oracle; canonical merge order-independent"
