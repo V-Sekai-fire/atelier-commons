@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: coerced_string, a guest built with the defect. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_coerced_string'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'coerced_string'
+    guestElf = 'map_guest_coerced_string.elf'

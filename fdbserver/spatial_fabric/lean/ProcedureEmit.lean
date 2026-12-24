@@ -275,7 +275,8 @@ def physical_script : List Step :=
     step 0 "RMRoot:update" (root []) (rootRead 5 "World" []),
     -- service.md 3.2: the data goes out as recover, the acknowledgement is empty.
     step 0 "subscribe" (subscription (integer 70) 1) ok [rootRead 5 "World" []],
-    step 0 "subscribe" (subscription (text "70") 1) ok [rootRead 5 "World" []],
+    -- Rule 8: the class is a number, and its text is none.
+    step 0 "subscribe" (subscription (text "70") 1) r#"{"nResult":-1}"#,
     step 0 "subscribe" (subscription (integer 73) 99) (refusal "3" "PObject does not exist"),
     step 0 "subscribe" (subscription (integer 71) 1) (refusal "3" "CObject does not exist"),
     step 0 "subscribe" (subscription (integer 72) 1) (refusal "3" "TObject does not exist"),
@@ -337,8 +338,8 @@ def physical_script : List Step :=
     step 0 "RMPObject:update" (physical 6 [])
       (sets [[objectRow (physicalObject 73 5 6 1 32 innerFields 1)], [objectRow (physicalObject 73 6 5 1 16 outerFields 1)]]),
     step 0 "RMPObject:update" (physical 7 []) (sets [[objectRow (physicalObject 70 1 7 0 32 otherFields 0)], []]),
-    -- root.md 0.3: numeric text is a number, a fraction rounds, other text is refused.
-    step 0 "RMPObject:update" [("twRMPObjectIx", text "7")] (sets [[objectRow (physicalObject 70 1 7 0 32 otherFields 0)], []]),
+    -- root.md 0.3, rule 8: a fraction rounds; a text is no number, whether or not it writes one.
+    step 0 "RMPObject:update" [("twRMPObjectIx", text "7")] noCall,
     step 0 "RMPObject:update" [("twRMPObjectIx", number "6.5")] (sets [[objectRow (physicalObject 70 1 7 0 32 otherFields 0)], []]),
     step 0 "RMPObject:update" [("twRMPObjectIx", text "seven")] noCall,
     step 0 "subscribe" (subscription (integer 73) 7) ok [sets [[objectRow (physicalObject 70 1 7 0 32 otherFields 0)], []]],
@@ -1466,8 +1467,7 @@ def terrestrial_script : List Step :=
       [sets [[objectRow (terrestrial_object_under 72 7 8 2 32 (city_fields city_sent) 2)],
              [objectRow (terrestrial_object_under 72 8 18 0 16 (plot_fields 11 plot_kept) 0),
               objectRow (terrestrial_object_under 72 8 19 0 16 (gate_fields gate_kept "/fabric/gate.msf.json") 0)]]],
-    step 0 "subscribe" (subscription (text "72") 6) ok
-      [sets [[objectRow (terrestrial_object_under 70 1 6 0 32 (island_fields island_kept) 0)], []]],
+    step 0 "subscribe" (subscription (text "72") 6) r#"{"nResult":-1}"#,
     step 0 "subscribe" (subscription (integer 72) 99) (refusal "3" "TObject does not exist"),
     step 0 "RMTObject:update" (terrestrial 0 []) (refusal "2" "TObject is invalid"),
     step 0 "RMTObject:update" (terrestrial 99 []) (refusal "3" "TObject does not exist"),
@@ -1826,15 +1826,15 @@ def settled_script : List Step :=
       (sets [[navel_row (placed 0 "0.00390625" radius), shell_row (placed 1 "0.00390625" radius),
               side_row (placed 2 "0.00390625" radius), skin_row (placed 3 "0.00390625" radius)],
              [drum_row 7 (over 0 1), drum_row 7 (over 1 1), drum_row 7 (over 2 1), drum_row 7 (over 3 1)]]),
-    -- celestial.md 3.2, measured: the most negative period has no size. It is refused where there is an origin
-    -- to hold to it, and is a period like any other where there is none. Sent as a number it is refused before
-    -- anything is looked at.
+    -- celestial.md 3.2, measured: the most negative period has no size, and the stock database holds it only when
+    -- it is sent as a string. Under rule 8 a string is no number, so it reaches no procedure: as a string it is
+    -- refused for its type, and as a number before anything is looked at.
     step 1 "RMCObject:spin" (celestial 11 (spinning most_negative (integer 0) nowhere)) noCall,
-    step 1 "RMCObject:spin" (celestial 11 (spinning most_negative .null nowhere)) (refusal "21" "Spin_dttxOrigin is NULL"),
+    step 1 "RMCObject:spin" (celestial 11 (spinning most_negative .null nowhere)) noCall,
     step 1 "RMCObject:spin" (celestial 11 (spinning (integer (-9223372036854775808)) .null nowhere)) noCall,
     step 1 "RMCObject:orbit"
       (celestial 11 (orbiting most_negative (integer 0) (integer 1) (integer 1) nowhere (integers [0, 0]))) noCall,
-    -- An open refused before its row is made uses no index: the next is 16. The root's counter was 20.
+    -- An open that makes no call uses no index: the next is 16. The root's counter was 20.
     step 1 "RMRoot:rmcobject_open" (root (replaced last_request [("Orbit_Spin_dttxPeriod", most_negative)])) noCall,
     step 1 "RMRoot:rmcobject_open" (root last_request) (opened_as "twRMCObjectIx" 16)
       [celestial_open_event 70 1 16 20 last_fields],
@@ -1862,7 +1862,95 @@ def settled_script : List Step :=
                   r#""fMass":0,"fGravity":0,"rgbColor":"000004""#) 0)],
              [], []]) ]
 
-def script : List Step := physical_script ++ celestial_script ++ terrestrial_script ++ settled_script
+/-! ## The script after rule 8 of `design/stock/README.md`
+
+A member's type is the one JavaScript's `typeof` gives it. Most steps here send one member of the wrong type in a
+request that is otherwise good, and each is answered as a call that is never made. The others send a null or
+leave a member out, which is answered as it was before the rule. Nothing changes: the reads at the end show each
+object as the steps before left it.
+
+The objects are root 1, celestial object 16 `Last`, terrestrial object 20 `Drum` and physical object 5 `Outer`.
+The session of the `login` steps is nobody when they begin. -/
+
+/-- What is not a number, sent where a double is wanted: a text that writes a number, one with a space before
+it, the empty text, a boolean, an array and an object. -/
+def not_numbers : List Json :=
+  [text "2.5", text " 2", text "", .boolean true, .array [integer 2], .object [("value", integer 2)]]
+
+/-- What is not a string, sent where a text is wanted: a number, a boolean and an array. -/
+def not_strings : List Json := [integer 5, .boolean false, .array [text "Five"]]
+
+def unmade (persona : Int) (action : String) (requests : List (List (String × Json))) : List Step :=
+  requests.map fun data => step persona action data noCall
+
+def one_bound (value : Json) : List (String × Json) := boundNames.zip [value, integer 1, integer 1]
+
+def typed_script : List Step :=
+  -- The root: a whole number, a double, a text.
+  [step 1 "RMRoot:owner" (root (owned (text "2"))) noCall] ++
+  unmade 1 "RMRoot:rmpobject_open"
+    (not_numbers.map fun value => root (replaced (plainObject "Typed") [("Bound_dX", value)])) ++
+  unmade 1 "RMRoot:name" (not_strings.map fun value => root [("Name_wsRMRootId", value)]) ++
+  -- A null is still the procedure's to name, and a missing member still makes no call.
+  [step 1 "RMRoot:owner" (root (owned .null)) (refusal "21" "Owner_twRPersonaIx is NULL"),
+   step 1 "RMRoot:owner" (root []) noCall,
+   step 1 "RMRoot:name" (root [("Name_wsRMRootId", .null)]) (refusal "21" "Name_wsRMRootId is NULL"),
+   step 1 "RMRoot:name" (root []) noCall] ++
+  -- A celestial object.
+  [step 1 "RMCObject:owner" (celestial 16 (owned (text "2"))) noCall] ++
+  unmade 1 "RMCObject:bound" (not_numbers.map fun value => celestial 16 (one_bound value)) ++
+  unmade 1 "RMCObject:name" (not_strings.map fun value => celestial 16 (celestial_named value)) ++
+  [step 0 "RMCObject:search" (searching (integer 16) (integer 5)) noCall,
+   step 0 "RMCObject:update" [("twRMCObjectIx", text "16")] noCall] ++
+  -- A terrestrial object.
+  [step 1 "RMTObject:owner" (terrestrial 20 (owned (text "2"))) noCall] ++
+  unmade 1 "RMTObject:bound" (not_numbers.map fun value => terrestrial 20 (one_bound value)) ++
+  unmade 1 "RMTObject:name" (not_strings.map fun value => terrestrial 20 (terrestrial_named value)) ++
+  [step 0 "RMTObject:search" (searching_terrestrial (integer 20) nowhere (integer 5)) noCall,
+   step 0 "RMTObject:search" (searching_terrestrial (integer 20) [text "2", integer 0, integer 0] (text "s")) noCall,
+   step 0 "RMTObject:update" [("twRMTObjectIx", text "20")] noCall] ++
+  -- A physical object.
+  [step 1 "RMPObject:owner" (physical 5 (owned (text "2"))) noCall] ++
+  unmade 1 "RMPObject:bound" (not_numbers.map fun value => physical 5 (one_bound value)) ++
+  unmade 1 "RMPObject:name" (not_strings.map fun value => physical 5 (named value)) ++
+  [step 1 "RMPObject:resource" (physical 5 (resourced (text "7") (text "") (text ""))) noCall,
+   step 1 "RMPObject:resource" (physical 5 (resourced (integer 7) (integer 5) (text ""))) noCall,
+   step 1 "RMPObject:resource" (physical 5 (resourced (integer 7) (text "") (number "1e21"))) noCall] ++
+  -- The session's own actions. `subscribe` answers a class that is none of the four without a result set, and
+  -- an index that is no number as the read it runs does. `login` takes the key as a string alone.
+  ([text "73", text " 73", text "", .boolean true, .array [integer 73], .object [("value", integer 73)]].map
+    fun value => step 0 "subscribe" (subscription value 5) r#"{"nResult":-1}"#) ++
+  [step 0 "subscribe" [("wClass_Object", integer 73), ("twObjectIx", text "5")] noCall,
+   step 0 "subscribe" [("wClass_Object", integer 73), ("twObjectIx", .boolean true)] noCall,
+   step 0 "subscribe" [("wClass_Object", .null), ("twObjectIx", integer 5)] r#"{"nResult":-1}"#,
+   step 0 "subscribe" [("twObjectIx", integer 5)] r#"{"nResult":-1}"#,
+   step 0 "subscribe" [("wClass_Object", integer 73), ("twObjectIx", .null)] (refusal "2" "PObject is invalid")] ++
+  ([integer 5, .boolean true, .array [text "gate-key"]].map
+    fun value => session_step 0 "login" (token value) r#"{"nResult":-1}"# none) ++
+  -- Nothing was changed: each object as it was left. Object 5's counter was 2, object 20's 7, the root's 22.
+  [step 0 "RMPObject:update" (physical 5 [])
+     (sets [[objectRow (physicalObject 73 6 5 2 32 outerFields 1)], [objectRow (physicalObject 73 5 6 1 16 innerFields 1)]]),
+   step 0 "RMCObject:update" (celestial 16 [])
+     (sets [[objectRow (celestial_object 70 1 16 2 32
+               (celestial_fields 9 0 "Last" at_origin unturned system_bound plain_resource
+                 r#""fMass":0,"fGravity":0,"rgbColor":"000004""#) 0)], []]),
+   step 0 "RMTObject:update" (terrestrial 20 [])
+     (sets [[objectRow (terrestrial_object 15 20 7 32 (drum_fields 0 drum_turned_kept) 4)],
+            [objectRow (terrestrial_object_under 72 20 22 0 16 skin_fields 0),
+             objectRow (terrestrial_object_under 72 20 23 0 16 side_fields 0),
+             objectRow (terrestrial_object_under 72 20 24 0 16 shell_fields 0),
+             objectRow (terrestrial_object_under 72 20 25 0 16 navel_fields 0)]]),
+   step 0 "RMRoot:update" (root [])
+     (sets [[objectRow (rootObject 22 "World")],
+            [objectRow (celestial_object 70 1 11 2 16 sirius_system_fields 1),
+             objectRow (celestial_object 70 1 14 0 16 vega_fields 0),
+             objectRow (celestial_object 70 1 16 2 16
+               (celestial_fields 9 0 "Last" at_origin unturned system_bound plain_resource
+                 r#""fMass":0,"fGravity":0,"rgbColor":"000004""#) 0)],
+            [], []])]
+
+def script : List Step :=
+  physical_script ++ celestial_script ++ terrestrial_script ++ settled_script ++ typed_script
 
 /-- The log's operation numbers after the script, worked by hand: `root.md` 2.3, `physical.md` 1.1,
 `celestial.md` 1.4, `terrestrial.md` 0.1. -/
@@ -1960,7 +2048,9 @@ def planted : List (String × Variant) :=
    ("an open refused for its colour that uses no index", { failed_open_consumes_index := false }),
    ("a search that puts first an object with no origin, as a mode that is not the stock one does",
      { search_refuses_no_origin := false }),
-   ("the most negative period taken as any other", { refuses_most_negative_period := false }),
+   ("a string that writes a number taken for the number, as the stock database takes it",
+     { numeric_string_taken_as_number := true }),
+   ("a number taken for the text JavaScript writes it as, as the model once took it", { number_taken_as_text := true }),
    ("a transform that leaves the inverse matrix as it was", { transform_writes_inverse := false })]
 
 /-! ## Numbers
