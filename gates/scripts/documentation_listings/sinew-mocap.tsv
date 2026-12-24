@@ -1,0 +1,11 @@
+blender-extensions	public			2026-08-21	None	HTML
+driver	public			2026-11-11	None	C
+homebrew-sinew	public			2026-08-21	None	Ruby
+measure	public			2026-12-22	MIT	GDScript
+mount-drift	public			2026-10-25	None	Python
+osc-tester	public			2026-08-21	None	Lean
+packaging	public			2026-08-21	None	Shell
+scoop-bucket	public			2026-08-21	None	
+solve	public			2026-12-16	MIT	C
+viewer	public			2026-08-21	None	C++
+vr-bridge	public			2026-08-21	None	C++

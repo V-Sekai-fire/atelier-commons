@@ -1,0 +1,919 @@
+.github	public			2026-10-29	MIT	Shell
+.vscode	public			2026-10-10	MIT	
+3dgs-ply2gltf	public		fork	2026-10-10	MIT	C++
+ADDON_mesh_sync	public	archived	fork	2022-05-31	NOASSERTION	
+angle	public	archived	fork	2020-06-17	NOASSERTION	
+ANIM_floof_idle_01	public	archived		2024-05-22	MIT	GDScript
+app-ayon-backend	public		fork	2024-07-26	Apache-2.0	Go
+aria-character-core	public	archived		2025-10-11	None	Elixir
+aria-fbx	public	archived		2025-11-14	None	Elixir
+aria-forge-mcp	public	archived		2025-11-12	MIT	Elixir
+aria-usd	public	archived		2025-11-13	None	Elixir
+aria-usd-tscn	public	archived		2025-11-13	None	Elixir
+aria-usd-unity	public	archived		2025-11-13	None	Elixir
+aria-usd-vrm	public	archived		2025-11-13	None	Elixir
+autoremesher	public		fork	2022-02-04	GPL-3.0	
+awesome-v-sekai-fire	public			2026-10-24	CC-BY-4.0	Python
+Baballs	public		fork	2025-09-09	Apache-2.0	
+babble-docs	public		fork	2026-10-10	None	JavaScript
+babble-hardware	public		fork	2024-12-04	None	
+beads	public	archived	fork	2025-10-23	MIT	
+beam-bpy	public	archived		2025-10-31	None	Elixir
+beam-mcp	public	archived		2025-11-02	MIT	Elixir
+BFI_VRCFT_Module	public		fork	2025-05-31	NOASSERTION	
+biharmonic-3d-coordinates-siggraph-2024	public			2025-09-24	MIT	C++
+blender-1	public	archived	fork	2020-11-21	NOASSERTION	
+blender-pushdownall	public	archived	fork	2022-03-29	MIT	Python
+blender-skeletal-motion-animate	public	archived		2022-03-18	LGPL-3.0	Python
+BlenderQBO	public		fork	2025-04-12	MIT	Python
+BlenderSynth	public		fork	2023-09-04	MIT	Python
+blueprint-self-hosted	public		fork	2026-07-18	MIT	
+bpy-mcp	public	archived		2025-11-09	MIT	Elixir
+breeze	public		fork	2026-10-05	MIT	
+build-containers	public		fork	2026-07-30	None	
+bumblebee	public		fork	2026-10-05	Apache-2.0	Elixir
+casync	public	archived	fork	2026-09-11	LGPL-2.1	
+CCTV	public		fork	2026-10-05	None	
+charts	public	archived		2021-11-10	MIT	Smarty
+chibfire-avatar-preferences	public	archived		2025-01-01	MIT	Python
+cineform-sdk	public		fork	2026-10-23	Apache-2.0	C
+cloth-fit	public		fork	2026-10-21	MIT	C++
+CoACD	public		fork	2024-12-20	MIT	C++
+cockroach-crdb-quadlet	public	archived		2026-06-13	MIT	Shell
+cockroach-local	public	archived		2026-07-14	MIT	Elixir
+cog-anomaly-detection	public	archived		2024-06-19	None	Python
+cog-caption-image	public	archived		2024-06-19	None	Python
+cog-flux-dev	public	archived	fork	2026-10-05	Apache-2.0	
+cog-grounding-dino	public		fork	2023-10-26	Apache-2.0	
+cog-instruct-code-generation	public		fork	2023-07-04	None	
+cog-mpt-7b-storywriter-65k	public		fork	2023-07-07	Apache-2.0	Python
+cog-paligemma-3b-pt-224	public		fork	2024-05-14	None	
+cog-rf-detr	public	archived	fork	2025-04-13	Apache-2.0	Python
+cog-sam3-object	public	archived		2025-12-07	None	Python
+cog-samesh	public	archived		2025-04-14	MIT	Python
+cog-text-to-mesh	public	archived		2024-06-19	None	Python
+cog-vsk-flux	public		fork	2025-08-01	Apache-2.0	Python
+cog-vsk-trellis	public		fork	2025-03-29	MIT	Jupyter Notebook
+ComfyUI-TRELLIS2	public		fork	2025-12-26	MIT	Python
+ComfyUI-Trellis2-visualbruno	public		fork	2026-09-08	MIT	
+container2wasm	public	archived	fork	2026-09-14	Apache-2.0	C++
+ConTesse	public		fork	2025-04-18	Apache-2.0	
+contract-anny	public			2026-06-03	NOASSERTION	Jupyter Notebook
+contract-anny-kernels	public			2026-10-25	MIT	C++
+contract-anny-keypoint-anchors	public			2026-10-05	Apache-2.0	Python
+contract-auto-rewrite	public			2026-10-28	MIT	Python
+contract-billboard-labels	public			2026-10-24	MIT	HTML
+contract-bone-kernels	public			2026-10-10	MIT	C++
+contract-bootstrap	public	archived		2026-10-10	MIT	Python
+contract-bus	public			2026-10-05	Apache-2.0	C++
+contract-combat	public			2026-10-24	MIT	Lean
+contract-command	public			2026-10-24	MIT	C
+contract-connection-fsm	public			2026-10-10	MIT	Lean
+contract-hm08-partition	public			2026-10-24	Apache-2.0	Python
+contract-http3-queue	public			2026-10-10	MIT	Lean
+contract-interest-mgmt	public			2026-10-05	MIT	Lean
+contract-keychain	public	archived		2026-10-05	MIT	Elixir
+contract-lbfgsb	public			2026-10-29	MIT	C++
+contract-lean-deform-exact	public			2026-10-24	MIT	Lean
+contract-lean-hinge-exact	public			2026-10-10	MIT	Lean
+contract-lean-slang	public			2026-10-24	MIT	Lean
+contract-loot	public			2026-10-24	MIT	Lean
+contract-manifest-taskweft	public	archived		2026-10-20	MIT	Elixir
+contract-materialx-shaders-lean	public			2026-10-11	MIT	Lean
+contract-multiplayer-fabric-archive	public			2026-10-24	MIT	
+contract-multiplayer-fabric-skills	public			2026-10-10	MIT	TeX
+contract-orbit-views	public			2026-10-24	MIT	Python
+contract-pixel-stream	public	archived		2026-10-05	Apache-2.0	Lean
+contract-progression	public			2026-10-18	MIT	Lean
+contract-protocol	public			2026-10-05	MIT	Lean
+contract-quaternion-interpolation	public			2026-10-28	NOASSERTION	Lean
+contract-rotation-star	public			2026-10-25	MIT	Lean
+contract-sinew-align	public			2026-10-25	MIT	Lean
+contract-stablehlo-mlx	public			2026-10-25	MIT	Lean
+contract-swing-twist-kusudama	public			2026-10-25	MIT	Lean
+contract-taskweft-proposals	public			2026-07-15	MIT	
+contract-tensor-copy-cost-model	public	archived		2026-09-10	Apache-2.0	Lean
+contract-trellis2-mesh-vae-slang	public			2026-10-05	MIT	
+contract-triangulation	public			2026-10-10	MIT	Lean
+contract-tutorial-shapes-rhino3d-01	public			2023-07-15	CC0-1.0	
+contract-vsekai-materialx	public			2026-10-05	Apache-2.0	Lean
+contract-wt	public			2026-10-24	MIT	Python
+corpus-relation-ingest	public	archived		2026-07-12	Apache-2.0	Elixir
+crucible-rfd	public	archived		2026-07-25	MIT	C
+CSGTerrain	public		fork	2025-01-07	MIT	GDScript
+csg_manifold	public	archived		2022-08-04	MIT	C++
+cubvh	public		fork	2026-02-04	MIT	
+CuMesh	public		fork	2026-05-09	MIT	
+dag_amendment	public		fork	2026-02-24	NOASSERTION	
+datasource-anim-female-doll-retargeting	public			2026-10-10	MIT	GDShader
+datasource-anim-female-face	public			2026-10-05	MIT	GDShader
+datasource-anim-ik-samples	public			2026-10-05	MIT	GDShader
+datasource-anny-render-corpus	public			2026-10-24	Apache-2.0	Python
+datasource-anny-soma-corpus	public			2026-10-24	NOASSERTION	Python
+datasource-bonsai-serving	public			2026-10-24	MIT	Elixir
+datasource-coco-ood-eval	public			2026-10-24	Apache-2.0	Python
+datasource-concept-fire-girl	public			2026-10-05	MIT	
+datasource-dataset-architext-v1	public			2026-10-10	Apache-2.0	Roff
+datasource-dataset-unslop-good	public			2026-10-10	CC0-1.0	
+datasource-duckdb	public			2026-10-10	MIT	Shell
+datasource-easy-diffusion-traces	public			2026-10-10	MIT	
+datasource-flowref	public		fork	2026-08-18	MIT	
+datasource-flowref-decompiler	public		fork	2026-08-18	MIT	
+datasource-foundationdb	public	archived	fork	2026-08-20	Apache-2.0	C++
+datasource-gallery-fire-selfies-01	public			2026-10-05	NOASSERTION	CSS
+datasource-gallery-fire-selfies-02	public			2026-10-05	NOASSERTION	CSS
+datasource-gallery-fire-selfies-03	public			2026-10-05	NOASSERTION	CSS
+datasource-gallery-fire-selfies-04	public			2026-10-05	NOASSERTION	CSS
+datasource-gallery-fire-selfies-05	public			2026-10-05	NOASSERTION	CSS
+datasource-launcher-chunks	public			2026-10-10	MIT	
+datasource-llama-dataset-01	public			2026-10-10	MIT	Python
+datasource-llama-ggml	public	archived	fork	2026-08-13	MIT	
+datasource-mat-material-x-sample	public			2026-10-05	Apache-2.0	GLSL
+datasource-mesh-human-base-mesh-1-1	public			2024-08-21	CC0-1.0	
+datasource-meshgpt-dataset-02	public			2026-10-10	MIT	Jupyter Notebook
+datasource-queen	public			2026-10-24	MIT	C
+datasource-rf-detr-detection-data	public			2026-10-05	NOASSERTION	Python
+datasource-rf-detr-keypoint-data	public			2026-10-05	NOASSERTION	Python
+datasource-rf-detr-segmentation-data	public			2026-10-05	NOASSERTION	Python
+datasource-sk-faavrs-breadbread	public			2024-05-31	NOASSERTION	
+datasource-sk-fire-black-cat-girl	public			2026-10-05	NOASSERTION	
+datasource-sk-Latifa-V2	public			2026-10-05	NOASSERTION	GDShader
+datasource-sk-skeleton-merge-01	public			2026-10-10	MIT	GDScript
+datasource-sk-test-chan-01	public			2026-10-10	MIT	ShaderLab
+datasource-skel-liqu	public			2026-10-10	MIT	GDScript
+datasource-store	public	archived		2026-08-20	Apache-2.0	C
+datasource-versitygw-local	public			2026-10-05	MIT	Elixir
+deploy	public	archived		2026-07-15	None	Elixir
+desync	public		fork	2026-07-03	BSD-3-Clause	Go
+desync-v-sekai-fire	public		fork	2026-10-05	BSD-3-Clause	Go
+didactic-fiesta	public	archived		2025-12-30	MIT	
+dinov2	public		fork	2026-06-03	Apache-2.0	
+docker-gocd-agent-kaniko	public	archived	fork	2020-08-19	Apache-2.0	Shell
+docker-gocd-agent-rockylinux-8	public		fork	2021-10-26	Apache-2.0	
+docker-hymotion	public	archived		2026-02-17	MIT	
+dokku-objectstore-seaweedfs	public		fork	2022-08-13	MIT	
+dokku-seaweedfs	public	archived		2025-04-26	MIT	
+dot-beads	public	archived		2026-09-20	None	Shell
+dot-beads-dolt	public	archived		2026-09-22	None	
+dot-claude	public	archived		2026-08-19	MIT	Python
+dot-claude-v-sekai-fire	public			2026-10-05	MIT	Python
+dot-hermes	public			2026-10-24	MIT	Python
+dot-vscode	public			2026-10-05	MIT	
+dotnet-riscv	public	archived	fork	2025-11-17	None	
+drawable-textures-demo	public		fork	2026-10-05	MIT	
+duplicate_visual_script	public	archived	fork	2023-08-22	MIT	C++
+ecto-fdb-relational	public	archived		2026-08-07	Apache-2.0	Elixir
+ecto_foundationdb	public	archived	fork	2026-09-14	Apache-2.0	
+eflatbuffers	public		fork	2026-10-05	MIT	
+egit	public		fork	2026-10-10	Apache-2.0	C++
+EIRTeam.FFmpeg	public	archived	fork	2024-10-18	MIT	C++
+elixir-cold-recommendation	public			2026-07-13	None	Elixir
+elixir-sequential-recommendation	public	archived		2026-07-13	None	Elixir
+elixir-voxel-slat	public	archived		2026-07-13	Apache-2.0	Elixir
+entities-anny-creator	public			2026-10-24	Apache-2.0	GDScript
+entities-aria-godot	public			2026-10-10	MIT	Elixir
+entities-assembly	public			2026-10-24	MIT	Elixir
+entities-bullet-game-jam	public			2026-10-05	MIT	Ink
+entities-core-streaming-steam-deck	public			2026-10-05	MIT	
+entities-curvenet-godot	public			2026-10-05	MIT	C++
+entities-elixir-holographic-reduced-representation	public			2026-10-24	MIT	Elixir
+entities-enet-godot	public			2025-12-27	Apache-2.0	Erlang
+entities-env-cafe	public			2026-10-10	MIT	GDScript
+entities-fire-work	public			2026-10-05	NOASSERTION	CSS
+entities-fuschia-tin-giraffe	public			2023-10-31	GPL-2.0	C++
+entities-godot-3dgs	public			2026-10-14	MIT	GDScript
+entities-godot-bidirected-graph-min-deviation-flow	public			2026-10-05	MIT	C++
+entities-godot-bird-plane	public			2026-10-16	MIT	GDScript
+entities-godot-catlin-and-the-lucky-cat	public			2024-05-25	NOASSERTION	GDScript
+entities-godot-enet-sandbox	public			2026-10-05	MIT	Python
+entities-godot-farm-chickens	public			2024-09-23	MIT	GDScript
+entities-godot-gdscript-compiler-demo	public			2026-10-10	MIT	GDScript
+entities-godot-ipfs	public			2026-10-05	MIT	GDScript
+entities-godot-litert	public	archived		2025-12-22	NOASSERTION	C++
+entities-godot-mascot-mousse	public			2026-10-05	NOASSERTION	
+entities-godot-mujoco	public			2026-10-05	Apache-2.0	C++
+entities-godot-mujoco-demo	public			2026-10-10	MIT	GDScript
+entities-godot-onnx	public			2026-10-05	NOASSERTION	Rust
+entities-godot-paint-mixer	public			2026-10-05	MIT	GDScript
+entities-godot-patrol-client	public			2026-10-10	MIT	GDScript
+entities-godot-primitive-tools	public			2026-10-10	MIT	
+entities-godot-sandbox-module	public	archived		2026-09-21	BSD-3-Clause	C++
+entities-godot-sandbox-robust-weight-transfer	public			2026-10-05	MIT	C++
+entities-godot-springbone-test	public			2026-10-05	MIT	GDScript
+entities-godot-visual-anomaly-detection	public			2026-10-05	MIT	Python
+entities-godot-wmf-game-project	public			2026-10-05	MIT	
+entities-gyre	public	archived		2026-08-19	MIT	Python
+entities-humanoid-rom	public			2026-10-10	MIT	Lean
+entities-idtx-flow-project	public	archived		2026-10-10	MIT	GDScript
+entities-images	public			2026-10-05	MIT	Just
+entities-ink-bullet-train	public			2026-10-05	NOASSERTION	Ink
+entities-interaction-sim	public			2026-10-18	MIT	GDScript
+entities-khr-interactivity-samples	public			2026-10-10	Apache-2.0	
+entities-lean-combat	public			2026-10-10	MIT	Lean
+entities-lean-loot	public			2026-10-10	MIT	Lean
+entities-lean-progression	public			2026-10-10	MIT	Lean
+entities-lean-rebac	public			2026-10-10	MIT	Lean
+entities-lean-shared	public			2026-10-10	MIT	Lean
+entities-libgodot	public		fork	2026-10-05	MIT	
+entities-libgodot-cpp	public		fork	2026-10-05	MIT	
+entities-libriscv	public			2026-10-20	BSD-3-Clause	C++
+entities-libriscv-elf-recipes	public			2026-10-14	None	Elixir
+entities-multiplayer-fabric-cycle-tests	public			2026-10-10	MIT	GDScript
+entities-multiplayer-fabric-humanoid-project	public			2026-10-05	Apache-2.0	GDScript
+entities-multiplayer-fabric-interaction-system	public			2026-04-26	MIT	GDScript
+entities-multiplayer-fabric-interaction-system-project	public			2026-10-10	MIT	GDScript
+entities-multiplayer-fabric-rpg	public			2026-10-10	MIT	
+entities-multiplayer-fabric-xr-dev	public			2026-10-10	MIT	
+entities-opentelemetry-godot-project	public			2026-10-16	MIT	C++
+entities-order-independent-transparency	public			2026-10-24	Apache-2.0	GDScript
+entities-parsec	public			2026-10-05	MIT	C#
+entities-scene-morning-in-a-cafe	public			2026-10-05	NOASSERTION	GDShader
+entities-scene-room-1107	public			2026-10-05	NOASSERTION	GDShader
+entities-scene-Video-and-Gltf	public			2026-10-05	CC0-1.0	C#
+entities-sponza-godot-audio	public			2026-10-05	MIT	GDScript
+entities-starforged	public			2026-10-24	MIT	
+entities-tundra-and-vive-tracker-chest-mount	public			2026-10-05	NOASSERTION	
+entities-vsk-character-overview	public			2026-10-05	MIT	GDShader
+entities-vsk-database-roundtable	public			2026-10-24	MIT	
+entities-vsk-docker-python-notebook	public			2026-10-05	MIT	Jupyter Notebook
+entities-vsk-FONT-experiments	public			2026-10-05	MIT	
+entities-vsk-hut	public			2026-10-10	MIT	GDScript
+entities-vsk-idea-prompts	public			2026-10-05	CC0-1.0	
+entities-vsk-sleepy-fox-cafe	public			2026-10-05	NOASSERTION	
+entities-vsk-spark	public			2022-11-28	MIT	
+entities-vsk-tech-fair-01	public	archived		2026-09-15	MIT	GDScript
+entities-vsk-visual-novel-01	public			2026-10-05	MIT	Ink
+entities-world-magical-college-town	public			2024-11-05	MIT	
+entities-zone-baker	public			2026-10-20	MIT	GDScript
+entities-zone-client-godot	public	archived		2026-08-07	None	GDScript
+epsilon-workspace	public	archived		2023-04-22	None	C++
+essential-tuple-lake	public	archived		2026-07-13	Apache-2.0	Elixir
+executorch-examples	public		fork	2025-09-28	NOASSERTION	Java
+exhort	public		fork	2026-10-05	Apache-2.0	
+ex_dawn	public	archived		2025-11-03	None	Elixir
+fabric	public			2026-10-24	MIT	
+fabric-ardy	public		fork	2026-07-10	Apache-2.0	
+fabric-casync-central	public	archived		2026-06-24	None	
+fabric-container-verify	public	archived		2026-06-20	None	GDScript
+fabric-godot-packaging	public	archived		2026-06-24	MIT	Shell
+fabric-locomotion-generator	public		fork	2026-08-07	Apache-2.0	
+fabric-motion-diffusion	public		fork	2025-10-01	MIT	
+fabric-platform-central	public	archived		2026-06-25	MIT	Elixir
+fabric-scoop-central	public	archived		2026-06-30	None	
+fabric-wholebody-control	public		fork	2026-10-10	NOASSERTION	Python
+FBX2glTF-mirror	public	archived	fork	2023-06-19	NOASSERTION	C++
+FBXSDK-Darwin	public		fork	2021-06-07	None	
+FBXSDK-Linux	public		fork	2021-06-06	None	C++
+FBXSDK-Windows	public		fork	2021-06-07	None	
+ffmpeg-static	public	archived	fork	2020-10-03	ISC	Shell
+fire-s-extension-pack	public		fork	2026-10-18	MIT	
+fire.poly-green-coords	public		fork	2023-07-10	None	
+flac	public		fork	2026-10-05	GFDL-1.3	
+FlexGEMM	public		fork	2026-06-25	MIT	
+FONT_vsekai_main	public	archived		2022-04-21	MIT	GDScript
+frame-controller-sim	public			2026-10-24	MIT	C++
+frame-eye-osc	public			2026-10-24	NOASSERTION	Slang
+FTXUI	public		fork	2026-10-10	MIT	C++
+gaia	public		fork	2024-05-26	Apache-2.0	
+ganimator	public		fork	2023-05-20	NOASSERTION	
+gd-curl	public		fork	2025-12-27	MIT	C++
+gd3to4	public	archived		2021-08-24	MIT	Python
+gdextension-template	public	archived	fork	2024-06-30	Unlicense	C++
+gdextension-to-module	public		fork	2024-11-06	None	C++
+gdextension-vsekai	public	archived		2024-07-21	MIT	C++
+gemma4-abliteration	public	archived		2026-08-29	None	PowerShell
+ggml-org	public	archived	fork	2026-09-04	MIT	
+gha-runner-quadlet	public	archived		2026-06-13	MIT	Shell
+glTF	public		fork	2026-10-05	NOASSERTION	HTML
+glTF-archived	public	archived	fork	2025-11-03	NOASSERTION	HTML
+glTF-InteractivityGraph-AuthoringTool	public		fork	2024-06-20	Apache-2.0	
+gltf-toolkit	public		fork	2026-10-05	MIT	C++
+godex	public	archived	fork	2024-10-12	MIT	C++
+Godmode-GPT	public		fork	2023-04-28	MIT	
+godot-av1	public	archived	fork	2024-10-18	MIT	Python
+godot-bbl-usd	public	archived	fork	2024-01-23	Apache-2.0	C++
+godot-behavior-tree	public	archived	fork	2021-06-21	NOASSERTION	
+godot-benchmarks	public		fork	2026-09-16	MIT	
+godot-build-scripts	public		fork	2026-08-16	MIT	
+godot-bvh	public	archived		2021-11-11	MIT	GDScript
+godot-byte-code-parser	public	archived		2024-06-28	MIT	GDScript
+godot-cnode	public			2025-12-26	MIT	C++
+godot-cpp	public		fork	2026-04-23	MIT	C++
+godot-cpp-v-sekai-fire	public		fork	2026-10-05	MIT	
+godot-csfxr	public			2021-10-01	NOASSERTION	C
+godot-csg-manifold	public			2022-06-11	MIT	C++
+godot-debug-draw-3d	public		fork	2026-10-10	NOASSERTION	C++
+godot-demo-projects	public		fork	2026-10-10	MIT	GDScript
+godot-duckdb	public			2021-08-27	MIT	C++
+godot-duckdb-module	public		fork	2026-10-10	MIT	C++
+godot-executorch	public			2025-09-28	MIT	C++
+godot-flatbuffers	public	archived		2022-04-14	MIT	C++
+godot-gaussian-splatting	public	archived	fork	2025-03-24	MIT	
+godot-geometry-3	public		fork	2026-10-05	BSL-1.0	C++
+godot-gltf-module	public	archived	fork	2021-05-28	MIT	C++
+godot-gltf-sandbox	public	archived		2022-11-25	MIT	GDScript
+godot-goap	public		fork	2024-07-16	MIT	GDScript
+godot-htn-archived	public	archived		2021-07-23	MIT	C++
+godot-ik-tests	public	archived		2021-09-13	MIT	GDScript
+godot-imposter	public		fork	2024-09-21	MIT	GDScript
+godot-interactive-book	public		fork	2021-05-24	Unlicense	
+godot-jolt	public	archived	fork	2023-11-28	MIT	C++
+godot-jolt-sync	public	archived		2023-12-30	MIT	C++
+godot-json-module	public	archived	fork	2020-08-26	MIT	
+godot-jsondiffpatch	public		fork	2026-10-05	MIT	TypeScript
+godot-libopenmpt	public		fork	2026-10-05	MIT	C++
+godot-litert	public			2025-11-20	None	
+godot-llama	public	archived		2024-07-03	MIT	Metal
+godot-llama-cpp	public	archived	fork	2025-09-29	MIT	C++
+godot-loop-slice	public	archived		2026-06-30	None	GDScript
+godot-lottie-module	public		fork	2021-08-04	MIT	C++
+godot-luau-script	public		fork	2024-05-01	MIT	C++
+godot-matrix	public	archived		2021-11-07	MIT	C++
+godot-mesh_lod-module	public	archived	fork	2021-02-22	MIT	C++
+godot-minimal-theme	public		fork	2024-01-25	MIT	
+godot-mirror-2026-04-19	public	archived	fork	2026-04-18	MIT	
+godot-modules-groups	public	archived	fork	2023-04-22	None	C++
+godot-modules-vrm	public	archived		2020-12-22	None	
+godot-motion-matching-demo	public		fork	2026-10-05	None	
+godot-mtoon-old-dev-project	public	archived		2022-12-06	NOASSERTION	GLSL
+godot-mtsdf-project	public	archived		2020-10-10	MIT	
+godot-multiplayer-fps-tutorial	public		fork	2024-07-16	MIT	GDScript
+godot-mvsqlite	public	archived		2023-02-12	MIT	C++
+godot-network-rollback	public	archived		2023-01-22	MIT	GDScript
+godot-okhsl-picker	public		fork	2024-05-23	MIT	GDScript
+godot-open-telemetry	public			2025-09-29	MIT	C++
+godot-orchestrator	public	archived	fork	2026-01-15	Apache-2.0	C++
+godot-osc	public	archived		2022-02-21	MIT	C++
+godot-osc-archived	public	archived		2021-10-07	MIT	C++
+godot-pano-renderer	public		fork	2024-06-02	None	
+godot-python-extension	public		fork	2026-10-05	MIT	Python
+godot-qrcode	public		fork	2021-11-01	NOASSERTION	C++
+godot-riscv	public	archived		2024-07-06	MIT	C++
+godot-robust-skin-weights-transfer	public		fork	2024-06-05	MIT	
+godot-rwkv	public		fork	2024-06-05	None	C++
+godot-sandbox-programs	public		fork	2026-09-09	BSD-3-Clause	C
+godot-sandbox-web-compiler	public	archived		2024-09-13	MIT	
+godot-scene_merge-module	public	archived	fork	2021-08-26	MIT	C++
+godot-sentry-native	public	archived		2024-06-08	MIT	C++
+godot-ShaderToHuman	public		fork	2026-04-26	None	
+godot-shape-cast	public	archived		2022-01-03	MIT	GDScript
+godot-simple-explosion-vfx	public		fork	2026-10-05	MIT	
+godot-slicer	public		fork	2024-05-27	MIT	C++
+godot-slicer-example-project	public		fork	2026-10-05	MIT	GDScript
+godot-steam-audio	public		fork	2026-10-05	MIT	C++
+godot-style-guide	public	archived		2021-08-08	MIT	
+godot-summer-island	public		fork	2026-10-05	NOASSERTION	GDScript
+godot-tri	public	archived	fork	2021-11-05	BSL-1.0	Python
+godot-videodecoder	public	archived	fork	2021-09-01	MIT	C
+godot-vive-pro-eye-face	public			2023-02-11	NOASSERTION	C++
+godot-vrm-merge	public	archived		2024-05-27	MIT	
+godot-vrm-tailor	public		fork	2026-10-05	NOASSERTION	
+godot-vsekai-demo	public	archived		2022-07-30	MIT	Shell
+godot-webview	public	archived	fork	2022-07-30	MIT	C
+godot-whisper	public		fork	2025-11-19	MIT	
+godot-whisper-docs	public			2025-11-18	None	
+godot-zenoh	public	archived		2026-04-02	MIT	Rust
+godot4-ai-npc-example	public		fork	2023-08-19	MIT	
+godot_discord	public		fork	2020-07-10	None	
+godot_gozen	public	archived	fork	2026-10-05	LGPL-2.1	
+godot_openvr	public		fork	2026-10-10	MIT	C++
+godot_openxr	public			2021-10-25	MIT	C++
+godot_spatial_gardener	public		fork	2026-10-05	MIT	
+godot_summator	public			2023-11-03	MIT	C++
+godot_voip_experimental	public	archived	fork	2022-01-01	MIT	GDScript
+gpu-trace	public	archived	fork	2022-01-09	MIT	Python
+gpu-unlock-ada	public		fork	2026-10-27	GPL-2.0	C
+Granite	public		fork	2026-10-25	MIT	C++
+graphrag	public		fork	2024-07-02	MIT	
+grounded_sam_replicate	public		fork	2023-10-27	MIT	
+groups-engine-workspace	public	archived		2022-12-13	MIT	Batchfile
+groups-gocd-pipelines	public			2025-03-16	MIT	CUE
+groups_merge_script_archived	public	archived	fork	2022-04-13	MIT	Shell
+GRPO-Zero	public		fork	2025-04-13	Apache-2.0	
+GTPyhop	public		fork	2021-07-29	BSD-3-Clause-Clear	
+guildmasters-ledger	public	archived		2025-09-06	NOASSERTION	Elixir
+h2o-bench-tpcc	public	archived		2026-08-06	MIT	C
+hailo-model-zoo	public	archived	fork	2026-08-23	MIT	Python
+hermes-memory-ui	public			2026-10-27	MIT	Python
+HiDream-I1-nf4	public		fork	2025-04-09	MIT	
+hierarchical-reasoning-model	public		fork	2025-07-29	Apache-2.0	Python
+holo-part	public		fork	2025-04-11	MIT	
+homebrew-multiplayer-fabric	public	archived		2026-04-20	None	Ruby
+homebrew-tap	public			2026-10-26	None	Ruby
+hubs-blender-exporter	public	archived	fork	2021-07-10	MPL-2.0	
+humanizer	public		fork	2026-10-05	Unlicense	GDScript
+hymotion-animation-gen-mixamo-retargeting	public		fork	2026-10-05	MIT	Python
+hypercore-chat-guest	public			2026-10-12	None	
+iceoryx2	public		fork	2026-10-20	Apache-2.0	Rust
+idtx-flow	public	archived	fork	2026-10-05	Apache-2.0	C++
+infrastructure	public	archived		2026-01-18	None	PowerShell
+instructor_ex	public		fork	2025-06-07	None	
+interactor-addon-correct-bone-direction	public			2026-10-05	MIT	GDScript
+interactor-addon-force-bone-forward	public			2026-10-05	MIT	GDScript
+interactor-anny	public		fork	2026-10-05	NOASSERTION	Python
+interactor-aria-blocks	public			2026-10-10	MIT	Elixir
+interactor-aria-bmesh	public			2026-10-10	MIT	Elixir
+interactor-aria-carbs	public			2026-10-05	MIT	Elixir
+interactor-aria-core	public			2026-10-10	MIT	Elixir
+interactor-aria-fate	public			2026-10-10	MIT	Elixir
+interactor-aria-gltf	public			2026-10-10	MIT	Elixir
+interactor-aria-lbfgspp	public			2026-10-10	MIT	Elixir
+interactor-aria-math	public			2026-10-05	MIT	Elixir
+interactor-aria-patrol-client	public			2026-10-10	MIT	Elixir
+interactor-aria-patrol-solver	public			2026-10-05	MIT	Elixir
+interactor-aria-planner	public			2026-10-05	MIT	Elixir
+interactor-aria-qcp	public			2026-10-05	MIT	Elixir
+interactor-aria-simple-travel	public			2026-10-10	MIT	Elixir
+interactor-aria-storage	public			2026-10-10	MIT	Elixir
+interactor-aria-temporal-blocks	public			2026-10-10	MIT	Elixir
+interactor-aria-town	public			2026-10-10	MIT	Elixir
+interactor-authority	public			2026-10-10	Apache-2.0	C
+interactor-av1mkv	public			2026-10-24	MIT	C++
+interactor-blender-bone-to-mesh	public			2026-10-05	MIT	Python
+interactor-blender-meshoptimizer	public			2026-10-05	Apache-2.0	Python
+interactor-blender-multi-user	public			2025-02-01	GPL-3.0	Python
+interactor-character-concept-acclaim	public			2026-10-05	MIT	Python
+interactor-character-domain-c-abi	public			2026-10-29	MIT	Lean
+interactor-cineform	public			2026-10-24	Apache-2.0	C++
+interactor-cli	public			2026-10-05	MIT	Elixir
+interactor-crowd	public			2026-10-10	Apache-2.0	Python
+interactor-cua-driver	public		fork	2026-10-26	MIT	Rust
+interactor-cyclegan-style-transfer	public			2026-10-24	Apache-2.0	Python
+interactor-deskpin	public			2026-10-05	MIT	Elixir
+interactor-dress-designer-maskscore	public			2026-10-10	MIT	Python
+interactor-ecto-bench-tpcc	public			2026-10-05	Apache-2.0	Elixir
+interactor-editscore	public		fork	2026-10-05	Apache-2.0	Python
+interactor-editscore-lora-qwen3vl-4b	public			2026-10-24	MIT	Python
+interactor-elixir-enet	public			2026-10-10	Apache-2.0	Elixir
+interactor-elixir-entity-database	public			2026-10-05	MIT	Elixir
+interactor-elixir-forge	public			2026-10-05	MIT	Elixir
+interactor-elixir-libgodot	public	archived		2026-02-17	None	C++
+interactor-elixir-turboquant-llm	public			2026-10-10	MIT	C++
+interactor-executorch-tiling	public			2026-10-10	MIT	Python
+interactor-fire-architext-v2	public			2026-10-10	Apache-2.0	Elixir
+interactor-fire-smol-slimes	public			2026-10-05	Apache-2.0	Python
+interactor-flow	public			2026-10-19	Apache-2.0	C++
+interactor-flow-hello-world	public			2026-10-05	MIT	
+interactor-flow-project	public			2026-10-24	MIT	GDScript
+interactor-g1-sim-to-real	public			2026-10-24	Apache-2.0	Python
+interactor-gait-classification	public			2026-10-10	MIT	Python
+interactor-game-tag-starvote-ballots	public			2026-10-05	MIT	Python
+interactor-gyre	public	archived		2026-08-11	MIT	C
+interactor-hailo-ugen300	public			2026-10-10	MIT	Python
+interactor-janet	public			2026-10-10	MIT	
+interactor-kimodo-text-to-motion	public			2026-10-24	MIT	Python
+interactor-krea2-turbo-text-to-image	public	archived		2026-08-21	None	Python
+interactor-language-ggml	public		fork	2026-10-11	MIT	C++
+interactor-libeigen-eigen	public			2026-10-20	MPL-2.0	C++
+interactor-material-graph-maskscore	public			2026-10-10	MIT	Python
+interactor-material-sampler-maskscore	public			2026-10-10	MIT	Python
+interactor-mcp-guest	public			2026-10-14	None	
+interactor-mesh-transformer	public			2026-10-05	MIT	Python
+interactor-minicpm-vision	public			2026-10-10	MIT	Elixir
+interactor-ml-fire-juan-mosaic	public			2026-10-05	NOASSERTION	C++
+interactor-ml-image-generation	public			2026-10-05	NOASSERTION	
+interactor-motion	public			2026-10-10	MIT	
+interactor-motion-guest	public			2026-10-25	MIT	C++
+interactor-motion-matching-guest	public			2026-10-26	MIT	C++
+interactor-motion-retarget	public			2026-10-25	MIT	Lean
+interactor-mp-seeking-test	public			2026-10-05	MIT	GDScript
+interactor-mujoco-cloth-sim	public			2026-10-10	MIT	GDScript
+interactor-mujoco-mjx	public	archived	fork	2026-09-10	Apache-2.0	C++
+interactor-mujoco-riscv64	public			2026-10-10	MIT	C
+interactor-multimodal-semantic-ids	public			2026-10-24	MIT	Python
+interactor-multiplayer-fabric-elf-programs	public			2026-10-10	MIT	C++
+interactor-multiplayer-fabric-godot-maglev	public	archived		2026-05-07	MIT	C++
+interactor-multiplayer-fabric-llm	public			2026-10-10	MIT	Elixir
+interactor-multiplayer-fabric-meta	public			2026-10-19	MIT	Elixir
+interactor-multiplayer-fabric-zone-console	public	archived		2026-10-03	None	Elixir
+interactor-nx-ggml	public			2026-10-10	MIT	Elixir
+interactor-obj	public			2026-10-05	MIT	C++
+interactor-omnigen2	public		fork	2026-10-19	Apache-2.0	Jupyter Notebook
+interactor-oxrsys	public	archived	fork	2026-10-05	MPL-2.0	C++
+interactor-p3sam-mesh-segmentation	public			2026-10-24	MIT	Python
+interactor-panelspun	public			2026-10-25	Apache-2.0	C++
+interactor-parqview	public			2026-10-10	MIT	Elixir
+interactor-physics	public			2026-10-05	MIT	C
+interactor-pixal3d-image-mesh-painting	public	archived	fork	2026-10-05	None	Python
+interactor-pixal3d-image-to-textured-mesh	public			2026-10-24	MIT	Python
+interactor-popcorn-test	public			2026-10-10	MIT	Elixir
+interactor-pose-consensus	public			2026-10-10	MIT	Python
+interactor-python-notebooks	public			2026-10-05	MIT	Jupyter Notebook
+interactor-quickstart	public			2026-10-24	MIT	Elixir
+interactor-qwen-image-edit	public	archived		2026-08-21	None	Python
+interactor-ranktration	public			2026-10-10	MIT	Elixir
+interactor-rebac	public			2026-10-05	MIT	Elixir
+interactor-rectgtn-domain-c-abi	public			2026-10-29	MIT	C++
+interactor-residual-fsq-recommender	public			2026-10-18	MIT	Elixir
+interactor-retarget	public			2026-10-05	MIT	C++
+interactor-rf-detr-ggml	public			2026-10-24	MIT	Python
+interactor-rfdetr-seg-guest	public			2026-10-24	MIT	Elixir
+interactor-see-through-ggml	public			2026-10-24	MIT	C
+interactor-see-through-python	public			2026-10-24	MIT	Python
+interactor-seethrough-ggml	public	archived		2026-08-20	Apache-2.0	C++
+interactor-seethrough-layerdiff	public		fork	2026-08-05	Apache-2.0	
+interactor-seethrough-marigold-depth	public		fork	2026-08-05	Apache-2.0	
+interactor-seethrough-partseg	public		fork	2026-08-24	Apache-2.0	Python
+interactor-seethrough-pythonx	public	archived		2026-08-19	None	Jupyter Notebook
+interactor-seethrough-torch	public	archived	fork	2026-08-24	Apache-2.0	Python
+interactor-seethrough-vae	public		fork	2026-08-05	Apache-2.0	
+interactor-shader-gpt	public			2026-10-05	MIT	C#
+interactor-shader-motion-mirror	public			2026-10-05	MIT	C#
+interactor-shadergpt	public			2026-10-05	MIT	C#
+interactor-soma-x	public		fork	2026-10-05	Apache-2.0	Python
+interactor-space-starvector-8b-im2svg	public			2026-10-05	Apache-2.0	Python
+interactor-spatial-oracle	public			2026-10-05	MIT	Lean
+interactor-sqlar-cas	public			2026-10-10	Apache-2.0	Python
+interactor-stage	public			2026-10-05	MIT	C++
+interactor-stage-runtime	public			2026-10-10	Apache-2.0	Python
+interactor-study-data-vsk	public			2026-10-05	MIT	Python
+interactor-taskweft	public			2026-10-29	MIT	Elixir
+interactor-taskweft-crowd	public			2026-10-10	MIT	GDScript
+interactor-taskweft-fbd-static	public	archived		2026-09-21	None	Lean
+interactor-taskweft-function-block-diagram	public	archived		2026-10-27	MIT	Lean
+interactor-taskweft-function-block-diagram-teacher	public			2026-10-29	MIT	Python
+interactor-taskweft-godot-sandbox	public			2026-10-24	MIT	Elixir
+interactor-taskweft-mmog-agent	public			2026-10-18	MIT	Elixir
+interactor-taskweft-nmm-personas	public			2026-10-24	MIT	Elixir
+interactor-test-appium-windows-hello-world	public			2026-10-05	MIT	JavaScript
+interactor-test-ewbik	public			2026-10-05	MIT	GDScript
+interactor-test-fbx	public			2026-10-10	CC-BY-SA-4.0	
+interactor-test-fbx-arm-pulser	public			2026-10-10	CC0-1.0	
+interactor-test-fbx-github	public			2026-10-10	CC-BY-4.0	
+interactor-test-fbx-kenney	public			2026-10-10	CC0-1.0	
+interactor-test-fbx-mocap-market	public			2026-10-10	CC-BY-SA-4.0	
+interactor-test-fbx-opengameart	public			2026-10-10	CC0-1.0	
+interactor-test-fbx-polyhaven	public			2026-10-10	CC0-1.0	
+interactor-test-fbx-quaternius	public			2026-10-10	CC0-1.0	
+interactor-test-fbx-rug	public			2026-10-10	CC0-1.0	
+interactor-test-fbx-sketchfab-01	public			2026-10-10	CC-BY-4.0	
+interactor-test-fbx-sketchfab-03	public			2026-10-10	CC-BY-4.0	
+interactor-test-fbx-sketchfab-04	public			2026-10-10	CC-BY-4.0	
+interactor-test-fbx-thebasemesh	public			2026-10-10	CC0-1.0	
+interactor-test-godot-vrm-motion-checker	public			2026-10-10	MIT	GDScript
+interactor-test-javascript	public			2026-10-05	MIT	JavaScript
+interactor-test-many-bone-ik	public			2026-10-05	MIT	GDScript
+interactor-test-material-x	public			2026-10-05	MIT	GDScript
+interactor-test-range-of-motion	public			2026-10-10	MIT	
+interactor-test-scripting-01	public			2022-09-21	MIT	
+interactor-texture-painter-maskscore	public			2026-10-10	MIT	Python
+interactor-tla-game-networking-model	public			2026-10-05	MIT	TLA
+interactor-tool	public			2026-10-10	MIT	
+interactor-tool-game-start	public			2026-10-10	MIT	
+interactor-tool-godot-cage-deformer	public			2026-10-11	MIT	C++
+interactor-tool-godot-curvenet	public			2026-10-16	NOASSERTION	Makefile
+interactor-tool-godot-curvenet-archive	public			2026-10-10	MIT	C++
+interactor-tool-inspirator	public			2022-09-21	MIT	
+interactor-tool-lbfgsb-bench	public			2026-10-29	MIT	C++
+interactor-tool-logoscale	public			2023-10-05	NOASSERTION	
+interactor-tool-penpot-desktop	public	archived		2026-10-05	MIT	
+interactor-tool-photon-probe	public			2026-10-13	MIT	JavaScript
+interactor-tool-quadwild	public			2026-10-10	MIT	Python
+interactor-tool-rotten-tomatoes-01	public			2026-10-10	MIT	Python
+interactor-tool-walk-the-dog	public			2024-07-27	None	Python
+interactor-tosa-converter-for-tflite	public			2025-07-07	Apache-2.0	Python
+interactor-touch-companion	public			2026-10-11	Apache-2.0	C++
+interactor-trellis2-ex	public			2026-10-10	MIT	Elixir
+interactor-trellis2-image-mesh-painting	public			2026-10-24	MIT	Python
+interactor-trellis2-image-to-textured-mesh	public			2026-10-24	MIT	Python
+interactor-tropes-removal-model	public			2026-10-09	MIT	Python
+interactor-turboquant-godot	public	archived		2026-09-10	MIT	C++
+interactor-udon-flat	public			2026-10-05	MIT	C#
+interactor-ufbx-to-openusd	public			2026-10-24	Apache-2.0	Python
+interactor-unified-modal-embedder	public	archived		2026-09-10	MIT	
+interactor-usd-guest	public			2026-10-24	MIT	C++
+interactor-vertex	public	archived		2026-10-05	MIT	Elixir
+interactor-viewer	public			2026-10-05	MIT	C
+interactor-vllm-2x3090	public		fork	2026-09-16	Apache-2.0	Python
+interactor-voxhammer-image-mesh-editing	public			2026-10-24	MIT	Python
+interactor-voxhammer-text-mesh-editing	public			2026-10-24	MIT	Elixir
+interactor-VRM-Addon-for-Blender	public	archived		2025-09-15	MIT	Python
+interactor-vtracer-pixel	public			2026-01-31	Apache-2.0	Rust
+interactor-ward	public			2026-10-24	MIT	C
+interactor-weft	public			2026-10-24	MIT	Elixir
+ion	public		fork	2022-05-12	Apache-2.0	C++
+IOPaint_VSK	public		fork	2026-05-22	Apache-2.0	Python
+ipc-toolkit	public		fork	2026-10-10	MIT	C++
+IPyHOP-temporal	public	archived		2026-04-04	BSD-3-Clause	Python
+iree	public	archived	fork	2024-02-27	Apache-2.0	C++
+iree.gd	public		fork	2025-06-03	MIT	
+itch.io-Scrapy-Project	public		fork	2023-08-02	MIT	Python
+JFA_driven_motion_blur_addon	public		fork	2026-10-05	None	GDScript
+json	public	archived	fork	2026-10-05	MIT	C++
+jsonformer	public		fork	2023-07-19	MIT	Python
+jsonformer-sample	public			2023-07-19	MIT	Python
+kaitai_struct_formats	public	archived	fork	2022-08-28	None	Kaitai Struct
+kimodo-ggml	public	archived	fork	2026-10-05	Apache-2.0	C++
+lama-shader-slang	public	archived		2026-05-22	Apache-2.0	Jupyter Notebook
+lasso	public			2026-04-12	MIT	C++
+lean-predictive-bvh	public	archived		2026-06-22	MIT	Lean
+lean-predictive-bvh-research	public	archived		2026-05-20	MIT	Lean
+lean-truth-research-zk	public		fork	2026-10-05	MIT	Lean
+libgodot-example	public	archived	fork	2025-10-11	None	
+libgodot-project	public		fork	2026-01-03	None	C++
+libigl	public		fork	2026-09-21	GPL-3.0	
+libsatsuma	public		fork	2024-10-19	MIT	C++
+libwebm	public		fork	2026-04-23	BSD-3-Clause	
+light-house-sync	public	archived	fork	2026-10-05	MIT	C++
+limbo-ai	public		fork	2026-10-10	MIT	C++
+lingbot-map	public		fork	2026-08-21	Apache-2.0	
+linux-base-image	public	archived		2026-05-24	MIT	HCL
+liquid-feedback	public		fork	2024-12-20	MIT	
+LiteRT	public	archived	fork	2026-08-26	Apache-2.0	
+litert-torch	public	archived	fork	2026-08-26	Apache-2.0	
+llada-o-upstream	public		fork	2026-05-16	Apache-2.0	
+llama-ggml-npu-vision	public	archived	fork	2026-09-08	MIT	C++
+llm-htn-planner-critic	public	archived	fork	2024-05-16	Apache-2.0	Python
+logbook	public	archived		2026-08-25	Apache-2.0	Python
+loot-assets	public		fork	2024-02-22	None	
+manifold	public		fork	2024-12-04	Apache-2.0	C++
+MaterialX	public	archived	fork	2026-06-03	Apache-2.0	
+maya-ace	public		fork	2026-10-05	MIT	
+mcp	public	archived		2026-07-17	MIT	Elixir
+mcp-aria-planner	public	archived		2025-12-06	MIT	Elixir
+media-mtx	public		fork	2026-12-23	MIT	Go
+meshgpt-pytorch	public		fork	2024-06-08	MIT	Python
+metaversedev	public	archived	fork	2023-09-12	MIT	
+MfxExamples	public	archived	fork	2023-11-01	None	
+miniflac	public		fork	2025-02-16	0BSD	
+mitsuba3	public		fork	2026-10-05	NOASSERTION	C++
+mixer	public		fork	2026-02-16	GPL-3.0	Python
+ML_alchemy_worker	public		fork	2023-01-14	GPL-2.0	
+ML_avatar_wellness	public	archived		2022-09-19	MIT	GDScript
+MoGe	public		fork	2026-08-29	NOASSERTION	JavaScript
+MoRig	public		fork	2026-10-05	Apache-2.0	Python
+motion-bricks-ggml	public	archived	fork	2026-10-05	Apache-2.0	Makefile
+mount-drift	public		fork	2026-10-05	None	Python
+multiplayer-fabric	public	archived		2026-04-19	None	GDScript
+multiplayer-fabric-build	public	archived		2026-05-07	MIT	C++
+multiplayer-fabric-deploy	public	archived		2026-04-24	None	Elixir
+multiplayer-fabric-desync	public	archived		2026-04-21	BSD-3-Clause	Go
+multiplayer-fabric-fly	public	archived		2026-04-20	None	
+multiplayer-fabric-godot-2026-04-19	public	archived		2026-04-19	MIT	C++
+multiplayer-fabric-godot-archived	public			2026-06-13	MIT	C++
+multiplayer-fabric-manuals	public	archived		2026-08-25	MIT	Python
+multiplayer-fabric-monado	public	archived		2026-04-26	None	
+multiplayer-fabric-storage	public	archived		2026-04-20	None	Shell
+multiplayer-fabric-taskweft-planner	public	archived		2026-04-19	None	Python
+multiplayer-fabric-v-sekai-fire	public	archived		2026-05-07	None	
+multiplayer-fabric-xr	public	archived		2026-04-26	None	
+multiplayer-world	public		fork	2026-10-05	MIT	
+Multirun	public		fork	2021-08-30	MIT	
+mvsqlite	public	archived	fork	2024-02-16	Apache-2.0	Rust
+mvsqlite-2026-04-18	public	archived		2026-04-01	Apache-2.0	C
+mvsqlite-2026-07-22	public		fork	2026-07-22	Apache-2.0	C
+mvsqlite-tpcc-bench	public	archived		2026-07-22	Apache-2.0	Shell
+NAF	public		fork	2026-04-10	Apache-2.0	
+nif	public	archived	fork	2026-10-29	MIT	C++
+ninfer-all	public		fork	2026-10-29	Apache-2.0	C++
+ninfer-mlx	public			2026-10-28	None	Python
+nv-codec-headers	public		fork	2026-10-05	None	
+nvdiffrast	public		fork	2025-12-08	NOASSERTION	
+nvdiffrec	public		fork	2025-12-16	NOASSERTION	
+nx_shuttle	public		fork	2026-09-14	Apache-2.0	Elixir
+Objaverse-downloader	public		fork	2024-09-18	MIT	Jupyter Notebook
+oculus-networked-physics-sample	public		fork	2021-08-30	NOASSERTION	
+olive-steel-swallow	public	archived	fork	2021-07-16	Apache-2.0	C++
+omnigen2-sdcpp-port	public	archived		2026-09-03	None	
+OmniPart	public		fork	2025-11-06	MIT	
+onnxruntime-mlx	public	archived	fork	2026-08-23	MIT	
+openbao	public		fork	2026-08-31	MPL-2.0	
+openseeface-gd	public	archived	fork	2021-09-19	MIT	GDScript
+opentelemetry-godot	public	archived		2026-05-20	MIT	C++
+OpenUSD	public		fork	2026-10-05	NOASSERTION	
+openusd-fabric	public	archived		2026-06-04	MIT	Python
+openvdb	public		fork	2026-10-17	Apache-2.0	C++
+Optimized-Tris-to-Quads-Converter	public		fork	2026-10-05	Apache-2.0	Python
+orb-link	public	archived	fork	2026-01-09	MIT	
+osxcross	public	archived	fork	2024-05-26	GPL-2.0	C++
+paints-undo	public		fork	2024-07-17	Apache-2.0	Python
+parse_trans	public	archived	fork	2025-12-14	Apache-2.0	
+PartCrafter	public		fork	2026-10-05	MIT	Python
+pict	public		fork	2024-07-19	NOASSERTION	
+pillow-pyrowave	public			2026-10-25	MIT	Python
+pinokio-image-to-3d	public	archived		2025-12-21	MIT	JavaScript
+Pixal3D	public		fork	2026-10-05	MIT	
+pixal3d-cuda-wheels	public			2026-10-27	MIT	Shell
+pixal3d-ggml	public		fork	2026-10-05	MIT	C++
+plans	public	archived		2026-07-17	MIT	Elixir
+plausible	public		fork	2026-10-05	Apache-2.0	Lean
+plausible-1	public	archived	fork	2026-09-16	Apache-2.0	
+plausible-witness-dag	public		fork	2026-10-10	MIT	Lean
+polygonjs	public		fork	2026-10-05	MIT	TypeScript
+polysolve	public	archived	fork	2026-10-05	MIT	
+popcorn	public		fork	2026-10-10	Apache-2.0	Erlang
+postgresql-portable	public	archived	fork	2026-01-24	MIT	HTML
+project-babble	public		fork	2025-01-16	Apache-2.0	Python
+pyrowave	public		fork	2026-10-25	MIT	C++
+python-gltf-document	public			2025-09-15	None	Python
+qodot	public	archived	fork	2022-05-06	MIT	
+rapidcheck	public		fork	2026-10-05	BSD-2-Clause	
+ReboSlime	public		fork	2026-10-10	MIT	Python
+redroid	public	archived		2026-06-14	None	
+repository-idtxcore-unity-natives	public			2026-10-17	Apache-2.0	C++
+repository-riscv64-mujoco	public	archived		2026-09-21	None	C
+repository-side	public	archived		2026-08-22	None	
+repository-usd-core-wheels	public			2026-10-10	MIT	
+repository-witness-cpp	public			2026-10-05	MIT	C++
+request-for-discussion	public	archived		2026-09-05	MIT	Python
+restic-backup-quadlet	public	archived		2026-06-13	MIT	Shell
+rf-detr	public		fork	2026-10-05	Apache-2.0	Python
+rivet	public	archived	fork	2026-08-09	Apache-2.0	
+rtmps-hls-server	public		fork	2026-10-05	MIT	Shell
+runtime_godot_block_coding	public		fork	2024-07-25	MIT	
+sakuragaoka-station	public	archived	fork	2026-10-01	MIT	JavaScript
+samesh	public	archived	fork	2025-03-13	None	
+SAMPart3D	public		fork	2025-01-15	MIT	
+sample-webrtc-signaling	public	archived		2024-05-05	None	GDScript
+sam_2_remove_video_background	public		fork	2024-08-18	None	
+sandbox-gdextension-godot	public	archived		2026-05-28	None	
+sccache-cache-quadlet	public	archived		2026-06-13	MIT	Shell
+scenario-tpcc-bench	public	archived		2026-07-22	Apache-2.0	
+scoop-multiplayer-fabric	public	archived		2026-04-20	None	
+sd-ggml	public	archived	fork	2026-08-27	MIT	
+sd-libwebm	public		fork	2026-04-23	BSD-3-Clause	
+sd-libwebp	public		fork	2026-08-28	BSD-3-Clause	
+sdcpp-webui	public	archived	fork	2026-06-16	MIT	
+sddn	public	archived	fork	2026-06-03	None	Python
+see-through	public	archived	fork	2026-08-03	Apache-2.0	Python
+see-through-burrito	public	archived		2026-07-18	None	Elixir
+see-through-compositor-nerves	public	archived		2026-07-18	None	Elixir
+see-through-layer-compositor-cog	public	archived		2026-07-18	None	Elixir
+see-through-verify	public	archived		2026-08-02	Apache-2.0	C++
+service-ansible-image-to-mesh	public	archived		2025-12-21	MIT	Dockerfile
+service-ayon-setup	public			2026-10-10	MIT	
+service-behaviour	public			2026-10-05	MIT	
+service-burrito	public		fork	2026-10-05	MIT	C
+service-cineform	public			2026-10-24	Apache-2.0	Python
+service-cog-sam-part-3d	public			2026-10-05	MIT	Python
+service-cog-template	public			2026-10-05	MIT	Python
+service-cog-vsk-mesh-optimizer	public			2026-10-05	MIT	Python
+service-cog-yolo-nas-pose	public			2026-10-05	Apache-2.0	Python
+service-crossbuild-fedora	public			2026-10-10	MIT	Shell
+service-cua	public	archived		2026-10-06	None	
+service-docker-multiplayer-fabric	public	archived		2026-10-10	MIT	
+service-dokku-cockroachdb	public	archived		2026-10-10	MIT	Shell
+service-game-observability	public			2026-10-10	MIT	
+service-hex-ops	public			2026-10-05	MIT	
+service-language-model	public			2026-10-10	MIT	C++
+service-livebook	public	archived		2026-09-10	None	Python
+service-livebook-upstream-fork	public	archived	fork	2026-08-17	Apache-2.0	
+service-phoenix-uro-webrtc-signaling	public			2026-10-10	MIT	Elixir
+service-see-through	public			2026-10-05	MIT	Python
+service-sqlar-cas	public			2026-10-10	MIT	Elixir
+service-weft-warp-burrito	public			2026-10-24	MIT	C++
+service-weft-warp-loop	public	archived		2026-07-22	MIT	C++
+service-zone-guest-godot	public	archived		2026-09-14	None	C++
+service-zone-guest-gyre	public	archived		2026-08-07	None	JavaScript
+service-zone-guest-middleham	public	archived		2026-08-07	None	C++
+shader-motion	public	archived		2024-06-29	MIT	C#
+shader_motion	public	archived		2024-10-17	MIT	C#
+sketchfab-godot-plugin	public	archived	fork	2024-07-07	MIT	GDScript
+SK_fire_magical_girl	public		fork	2022-09-24	MIT	GDScript
+slat-semantic-ids	public	archived		2026-07-13	Apache-2.0	Python
+solve	public		fork	2026-10-05	None	C
+solverl	public		fork	2026-10-05	MIT	
+soma-retargeter	public		fork	2026-03-25	Apache-2.0	
+squeez	public	archived	fork	2026-10-17	Apache-2.0	Rust
+stable-diffusion-cpp-upstream	public	archived	fork	2026-08-30	MIT	
+stable-diffusion-ggml	public		fork	2026-10-10	MIT	C++
+stable-motion	public		fork	2025-09-21	MIT	
+stablehlo	public	archived	fork	2025-12-17	Apache-2.0	
+star-vector	public		fork	2025-03-28	Apache-2.0	Python
+steamdeck	public	archived		2026-06-14	None	
+Storages	public		fork	2026-10-05	MIT	
+svgcleaner	public	archived	fork	2024-09-03	GPL-2.0	Rust
+TEMPLATE_game_sdk	public	archived	fork	2022-10-25	MIT	GDScript
+terraform-provider-harvester	public	archived	fork	2026-05-06	Apache-2.0	
+TEST_fbx_hana	public	archived		2023-12-09	None	
+TEST_fbx_local	public	archived		2023-12-09	None	
+TEST_fbx_orca	public	archived		2023-12-09	None	
+TEST_sample_template	public	archived		2022-09-24	MIT	
+test_specular_aliasing	public		fork	2026-10-05	None	GDScript
+text-to-mesh-dagster	public	archived		2024-06-10	MIT	Python
+three-nanite	public		fork	2026-10-05	MIT	
+tla-transmutation	public		fork	2026-10-05	MIT	
+TOOL_agent_reinforcement_trainer	public		fork	2025-05-28	Apache-2.0	Python
+TOOL_avatar_creation_checklist	public	archived		2023-09-18	None	
+TOOL_blender_xatlas	public		fork	2026-10-10	None	C++
+tool_character_concepts	public		fork	2023-05-08	Apache-2.0	
+tool_clip_interrogator	public		fork	2023-06-27	MIT	
+TOOL_cloth_dynamics	public		fork	2026-10-16	MIT	C++
+TOOL_gltf2png	public	archived	fork	2025-02-28	GPL-3.0	
+TOOL_heroix	public		fork	2022-07-10	MIT	
+tool_instruct_blip_text_captioning	public	archived	fork	2023-05-19	BSD-3-Clause	
+tool_jsonformer	public	archived	fork	2026-10-05	MIT	
+TOOL_mesh_sync	public	archived	fork	2022-05-31	NOASSERTION	
+tool_music_source_separation	public		fork	2023-07-02	MIT	
+tool_remove_background	public		fork	2023-07-07	MIT	Python
+tool_scale_arbitrary_super_resolution	public		fork	2026-10-05	MIT	
+tool_stylized_talking_face	public		fork	2023-05-02	MIT	
+tool_tortoise_text_to_speech	public		fork	2023-07-07	Apache-2.0	Python
+TOOL_vsekai_model_viewer	public	archived		2022-05-04	MIT	GDScript
+torchsparse	public	archived	fork	2026-10-05	MIT	Cuda
+transport-artifacts-mmo-mcp	public			2026-10-05	MIT	Elixir
+transport-asset	public			2026-10-05	MIT	C
+transport-blender-mcp	public			2026-10-05	MIT	Python
+transport-bus-cli	public			2026-10-05	MIT	Python
+transport-central-launcher	public			2026-10-12	MIT	Elixir
+transport-cineform-tui	public			2026-10-24	Apache-2.0	C++
+transport-client	public			2026-10-05	MIT	GDScript
+transport-easy-diffusion-mcp	public			2026-10-10	MIT	Elixir
+transport-ecal-lean	public	archived		2026-10-20	MIT	C
+transport-elixir-libgodot-connector	public		fork	2026-10-05	MIT	C++
+transport-ex-mcp	public	archived	fork	2026-09-10	MIT	Elixir
+transport-fanout	public			2026-10-05	MIT	C++
+transport-gateway-c	public			2026-10-24	MIT	C
+transport-gateway-python	public			2026-10-24	MIT	Python
+transport-ingest-c	public			2026-10-24	MIT	C
+transport-ingest-python	public			2026-10-24	MIT	Python
+transport-mcp-autogluon	public			2026-10-10	MIT	Elixir
+transport-mcp-client	public			2026-10-05	MIT	Elixir
+transport-minizinc-mcp	public			2026-10-05	MIT	Elixir
+transport-multiplayer-fabric-zone-server	public	archived		2026-09-14	None	Elixir
+transport-oauth-mcp-bridge	public			2026-10-05	MIT	Elixir
+transport-obs-broadcast	public			2026-10-05	Apache-2.0	Python
+transport-oxrsys	public	archived	fork	2026-08-18	MPL-2.0	C++
+transport-pcg-mcp	public			2026-10-05	MIT	Elixir
+transport-picoquic	public	archived		2026-08-11	None	C
+transport-rf-detr-mcp	public			2026-10-10	MIT	Python
+transport-ring	public	archived		2026-10-20	MIT	C
+transport-runpod	public	archived		2026-08-18	MIT	C++
+transport-shepherd	public			2026-10-29	NOASSERTION	Elixir
+transport-sympy-mcp	public			2026-10-05	MIT	Elixir
+transport-tackler-inventory	public			2026-10-17	MIT	JavaScript
+transport-taskweft-agent-communication-protocol	public	archived		2026-09-29	MIT	Elixir
+transport-usbip-frame	public			2026-10-05	MIT	Python
+transport-usd-viewer	public		fork	2026-10-05	MIT	
+transport-xr-grid	public		fork	2026-10-10	MIT	GDScript
+trellis	public		fork	2025-01-08	None	JavaScript
+TRELLIS-2	public		fork	2026-10-05	MIT	Python
+trellis-slat-fsq	public	archived		2026-07-14	Apache-2.0	Python
+tropes-action	public	archived		2026-06-06	None	Python
+trust-lean	public		fork	2026-10-10	None	Lean
+turboquant	public	archived		2026-08-16	None	Python
+turboquant-project	public	archived		2026-08-16	MIT	GDScript
+tutorial-mesh-to-vrm	public			2021-05-17	MIT	
+typescript-to-gdscript	public	archived	fork	2024-04-21	MIT	
+T_cc0_cat_A	public		fork	2022-04-20	None	
+udon2godot	public		fork	2026-09-24	BSD-2-Clause	GDScript
+udp	public		fork	2024-04-17	BSD-3-Clause	
+unidot_importer	public		fork	2026-09-15	MIT	
+unity-import-shadermotion-export-bvh	public		fork	2025-01-11	None	ASP.NET
+usd-converter-for-vrchat	public	archived	fork	2026-05-23	MPL-2.0	
+USD-Fileformat-plugins	public	archived	fork	2024-08-27	None	C++
+usd-godot	public		fork	2025-04-23	MIT	
+usd2glb	public	archived	fork	2024-01-23	MIT	C
+utils3d	public		fork	2026-08-05	MIT	
+utils3d-moge	public		fork	2026-08-05	MIT	
+v-sekai-asset-library	public	archived		2020-11-27	MIT	Mathematica
+V-Sekai-fire-casync-archives	public	archived		2024-05-11	MIT	
+v-sekai-game	public		fork	2026-10-10	MIT	GDScript
+V-Sekai-github-backup	public	archived	fork	2022-01-30	MIT	Python
+V-Sekai-gitim	public	archived	fork	2021-09-01	MIT	Python
+v-sekai-openvr-sample	public	archived		2021-10-25	MIT	GDScript
+V-Sekai-planner	public	archived	fork	2021-08-31	GPL-2.0	HTML
+v-sekai-pr-template	public			2022-02-19	MIT	
+V-Sekai.aria-discord-bot	public		fork	2023-10-26	None	Python
+V-Sekai.aria-discord-bot-v-sekai-fire	public	archived	fork	2023-10-26	None	
+V-Sekai.generative-nu	public			2023-08-30	None	Python
+vast-market-snapshots	public	archived		2026-09-02	None	Python
+vast-market-snapshots-v-sekai-fire	public	archived	fork	2026-09-06	None	Python
+viser	public	archived	fork	2026-06-05	Apache-2.0	
+visual_script_embedded	public		fork	2018-09-12	MIT	
+vk_video_samples	public		fork	2026-10-10	Apache-2.0	C++
+voip-test-project	public	archived		2026-05-26	MIT	GDScript
+VoxHammer	public		fork	2026-09-09	MIT	Jupyter Notebook
+vrchat-orb-link	public	archived	fork	2026-01-10	MIT	C#
+VRMConverterForVRChat	public		fork	2026-10-10	MPL-2.0	C#
+vsekai_neurips_large_lm_challenge	public	archived		2023-08-25	MIT	
+vsk-session-item-recommendation-01	public	archived		2026-07-13	MIT	Python
+VSK_desktop_app	public		fork	2022-11-06	MIT	Elixir
+vsk_exporter_example_addon	public	archived		2021-04-19	MIT	GDScript
+VSK_godot_web_file_manager	public		fork	2021-09-24	MIT	
+VSK_map_template	public	archived		2022-07-09	MIT	GDScript
+vsk_sdk	public	archived		2022-10-08	MIT	GDScript
+vulkan-video-godot	public	archived		2026-05-28	None	
+walk-the-dog	public		fork	2024-07-19	None	
+Wan2-1	public	archived	fork	2026-03-05	Apache-2.0	
+wax	public		fork	2025-09-12	MIT	C
+web-workspace-fire	public	archived		2021-11-05	MIT	Shell
+webrtc-native	public	archived	fork	2022-08-06	MIT	
+webtransportd	public	archived		2026-04-18	BSD-2-Clause	C
+weftspun-3d-studio	public	archived	fork	2026-08-06	MIT	JavaScript
+weftspun-agreements	public	archived		2026-10-10	MIT	Shell
+weftspun-character-taxonomy	public			2026-10-24	MIT	Elixir
+weftspun-godot-adapter	public	archived		2026-07-20	MIT	C++
+weftspun-mesh-latents	public	archived		2026-08-22	None	
+weftspun-studio	public	archived		2026-10-02	None	Elixir
+weftspun-usd-viewer	public			2026-10-24	MIT	JavaScript
+workflow-maroon-steel-cat	public			2021-06-10	MIT	Jsonnet
+world-game-archived	public	archived		2024-11-14	MIT	GDScript
+world-godot	public		fork	2026-10-10	MIT	C++
+world-kit	public	archived		2024-11-20	MIT	Elixir
+xdp	public		fork	2024-04-05	BSD-3-Clause	
+xr-grid	public	archived	fork	2026-05-25	MIT	GDScript
+zone-backend-quadlet	public	archived		2026-06-13	MIT	Shell
+zone-baker-quadlet	public	archived		2026-06-13	MIT	Shell
+zone-client	public	archived		2026-08-07	MIT	
+zone-server-quadlet	public	archived		2026-06-13	MIT	Shell
