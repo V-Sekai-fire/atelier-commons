@@ -1,8 +1,7 @@
 # Build and party
 
 This page covers what a person does in the world: build something, have everyone nearby see it, share it, and
-meet everyone else at the party. It covers SCULPT, the build loop, the party, the Like, the live feed, and the
-density map. Read [The game loop](CORE.md#the-game-loop) first, then [verbs](verbs.md) and [the tick](tick.md).
+meet everyone else at the party. It covers SCULPT, the build loop, the party, and the Like. Read [The game loop](CORE.md#the-game-loop) first, then [verbs](verbs.md) and [the tick](tick.md).
 
 SCULPT and the party's schedule are the core's. The rest of this page is the product on top of the core, not a
 rule that the core imposes.
@@ -84,7 +83,8 @@ into islands: one island must hold a dense crowd and then hand it on. Without th
 abstraction. With it, the design has something to fail against.
 
 - There's one party at a time, and everyone can reach it. It's in the default overlay, which everyone holds, so a
-  person in a headset or at a desk can get there. See [overlays](overlays.md#the-directory-and-islands). The live feed points the way.
+  person in a headset or at a desk can get there. See [overlays](overlays.md#the-directory-and-islands). Going to a friend and the live feed
+  point the way. See [moving](moving.md#going-to-a-friend) and [social](social.md#the-live-feed).
 - It moves on a seeded schedule. A seed revealed at the start of the session drives `splitmix64`. Every
   `every_ticks` (1920 ticks, which is 60 seconds), the point jumps `max_jump_m` from the last, reflected into
   the reachable region, at radius `radius_m`. See `event` in [`core.json`](core.json). Because the schedule
@@ -154,17 +154,13 @@ is a function of the committed rows and the seed only, so a replay still agrees.
 tune where the crowd goes, which the seeded schedule was meant to prevent. Its gate would be that the party's
 next point is where building happened, with the control that the point is the seed's when building is ignored.
 
-## The Like, the live feed, and the density map
+## The Like
 
-> Decided, not yet built. None of the three exists, and no command number is reserved for any of them.
+> Decided, not yet built. No Like exists, and no command number is reserved for it.
 
-- The Like. A person gives a Like to a build, a space, or the party. It's give-only and positive-only: there's
-  never a dislike, it isn't currency, and it's never spent or traded. Likes accumulate as the product's state
-  over the content face, not as core state. Giving one rides a `command`, so it adds no primitive. Likes are
-  the demand signal: a creation climbs the ladder of [sustainability](sustainability.md) only as far as its
-  Likes carry it.
-- The live feed. One feed for the whole world carries builds committed, spaces opened, and party alerts. So
-  creation is a social event, and the crowd knows where the party is. It's a broadcast of the product over the
-  content face, not core state.
-- The density map. The authority sends the party's position with a coarse map of where players are, so the
-  client can show where the crowds are. The feed and the density map also show where the Likes are landing.
+A person gives a Like to a build, a space, or the party. It's give-only and positive-only: there's never a
+dislike, it isn't currency, and it's never spent or traded. Likes accumulate as the product's state over the
+content face, not as core state. Giving one rides a `command`, so it adds no primitive. Likes are the demand
+signal: a creation climbs the ladder of [sustainability](sustainability.md) only as far as its Likes carry it.
+The [live feed](social.md#the-live-feed) and the [density map](social.md#the-density-map) show where the Likes
+are landing.

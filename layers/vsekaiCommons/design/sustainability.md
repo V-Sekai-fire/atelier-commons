@@ -48,5 +48,5 @@ The ladder is climbed by works and by the circles that publish them. A curated r
 both names: the circle and the creator name. See
 [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
 
-The steps of the loop, the Like, the live feed, and the density map are on
-[build and party](build_and_party.md).
+The steps of the loop and the Like are on [build and party](build_and_party.md). The live feed and the density
+map are on [social](social.md).

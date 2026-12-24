@@ -271,10 +271,10 @@ not yet built" holds decisions, not a description of what runs.
   another.
 - [moving](moving.md): the authority's movement, overlays, going to a friend, and where a player starts.
 - [presence](presence.md): what every player sees, the halos, and the visibility check.
+- [social](social.md): seeing everyone nearby, nameplates, local talk, roles, the live feed, and the density map.
 - [tick](tick.md): the tick, what it guarantees when it's late, the FoundationDB limits, its stamps, and its
   capacity.
-- [build and party](build_and_party.md): SCULPT, the build loop, the party, the Like, the live feed, and the
-  density map.
+- [build and party](build_and_party.md): SCULPT, the build loop, the party, what it features, and the Like.
 - [sustainability](sustainability.md): what is free, what is paid for, and the ladder a creation climbs.
 - [logic](logic.md): the logic language in its four forms, and scripts made in 3D.
 - [avatars and props](avatars_and_props.md): a participant's body, and the things in the world.
