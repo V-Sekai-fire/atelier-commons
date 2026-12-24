@@ -18,8 +18,9 @@ const COMMIT_SECONDS := 5.0
 ## The carried cube goes round a circle of this radius, once every CARRY_PERIOD_SECONDS.
 const CARRY_RADIUS_METRES := 0.25
 const CARRY_PERIOD_SECONDS := 4.0
-## A watched cube must cover at least this in each second it is watched.
+## A watched cube must cover at least this in each second it is watched; a turn counts as TURN_METRES_PER_RADIAN.
 const MOVED_METRES_PER_SECOND := 0.02
+const TURN_METRES_PER_RADIAN := 0.2
 ## The carried cube, as the authority feeds it back, must be this near the hand at the end.
 const FOLLOW_METRES := 0.3
 
@@ -34,7 +35,7 @@ var _grab := true
 var _save_path := ""
 ## player -> how many of its cubes must move.
 var _wanted := {}
-## cube key -> {player, last: Vector3, seconds: {whole second -> metres covered in it}}
+## cube key -> {player, last: Vector3, last_turn: Quaternion, seconds: {whole second -> metres covered in it}}
 var _watched := {}
 var _carry_centre := Vector3.ZERO
 var _carried_key := ""
@@ -136,12 +137,15 @@ func _watch() -> void:
 	for cube_key: String in _scene.feed.cubes:
 		var cube: Dictionary = _scene.feed.cubes[cube_key]
 		var position := EntityPacket.position_metres(cube.position_micrometres)
+		var turn := EntityPacket.rotation_basis(cube.rotation_codes).get_rotation_quaternion()
 		var entry: Dictionary = _watched.get(cube_key, {})
 		if entry.is_empty() or entry.player != cube.owner:
-			entry = { player = cube.owner, last = position, seconds = {} }
+			entry = { player = cube.owner, last = position, last_turn = turn, seconds = {} }
 			_watched[cube_key] = entry
-		entry.seconds[second] = entry.seconds.get(second, 0.0) + position.distance_to(entry.last)
+		entry.seconds[second] = (entry.seconds.get(second, 0.0) + position.distance_to(entry.last)
+				+ (entry.last_turn as Quaternion).angle_to(turn) * TURN_METRES_PER_RADIAN)
 		entry.last = position
+		entry.last_turn = turn
 
 
 ## Whether a watched cube moved in every whole second of the watch.

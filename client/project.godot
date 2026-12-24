@@ -13,3 +13,11 @@ config/features=PackedStringArray("4.8", "Double Precision", "Forward Plus")
 [hidama]
 
 server_host=""
+
+[xr]
+
+; OpenXR starts only when the engine is run with --xr-mode on (a headset session); a flat run asks for none.
+; A failed start is a logged line and a flat run, never a dialog on the desk.
+openxr/enabled=false
+openxr/startup_alert=false
+shaders/enabled=true

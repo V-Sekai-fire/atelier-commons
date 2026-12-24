@@ -12,6 +12,8 @@ const CubeFeed := preload("cube_feed.gd")
 const CubeHold := preload("cube_hold.gd")
 const Discovery := preload("cube_sandbox_discovery.gd")
 const Schemes := preload("cube_sandbox_schemes.gd")
+const BodyCubes := preload("body_cubes.gd")
+const XrRig := preload("xr_rig.gd")
 
 const CUBE_SIZE_METRES := 0.18
 const RECONNECT_INTERVAL_SECONDS := 0.5
@@ -24,6 +26,8 @@ const FEED_SILENCE_SECONDS := 3.0
 const CAMERA_POSITION := Vector3(1.03, 3.01, 3.84)
 const CAMERA_TARGET := Vector3(0, 0.9, 0)
 const SUN_DIRECTION := Vector3(-0.5, -1.0, 0.4)
+## Where a person in a headset stands: back from the cubes, facing them.
+const PERSON_ORIGIN := Vector3(0.0, 0.0, 1.6)
 
 enum Phase { IDLE, DISCOVERING, CONNECTING, UP, WAITING }
 
@@ -39,6 +43,9 @@ var feed := CubeFeed.new()
 var _phase := Phase.IDLE
 ## This client's 24-bit player id, the owner of its pushes.
 var player := randi() & 0xffffff
+## The person's head and hands as held cubes; no parts until a headset or a pose file tracks them.
+var body := BodyCubes.new()
+var _rig: XROrigin3D
 ## The cube the pointer holds, or null.
 var held: RefCounted
 var _push_tick := -1
@@ -47,6 +54,7 @@ var _hand_at_last_push := Vector3.ZERO
 var _releasing := {}
 var _retry_seconds := 0.0
 var _feed_silent_seconds := 0.0
+var _frame_seconds := 0.0
 var _cubes := {}
 var _cube_mesh := BoxMesh.new()
 
@@ -79,7 +87,37 @@ func _ready() -> void:
 	if not transport.is_supported():
 		_show("This build has no WebTransport.")
 		return
+	_start_person()
 	_begin_attempt()
+
+
+## Puts the person in the scene when a headset (the engine run with --xr-mode on) or a pose file tracks one.
+func _start_person() -> void:
+	var poses: String = configuration.get("poses", "")
+	# The engine registers the OpenXR interface only when it started OpenXR, which --xr-mode on asks of it.
+	var xr_asked := XRServer.find_interface("OpenXR") != null
+	if poses.is_empty() and not xr_asked:
+		return
+	_rig = XrRig.new()
+	_rig.position = PERSON_ORIGIN
+	add_child(_rig)
+	if not (_rig.play_poses(poses) if not poses.is_empty() else _rig.start_openxr()):
+		_rig.queue_free()
+		_rig = null
+		return
+	var gids: Array = []
+	for gid_text in String(configuration.get("body", "")).split(",", false):
+		gids.append(int(gid_text))
+	body.setup(int(configuration.get("zone", Config.DEFAULT_ZONE)), gids)
+
+
+## One push a tick for each tracked part of the body.
+func _push_body(p_delta: float) -> void:
+	if _rig == null:
+		return
+	for index in body.parts.size():
+		body.set_pose(index, _rig.part_transform(index), _rig.is_tracked(index))
+	body.process(p_delta, transport, player, _tick_now())
 
 
 ## Starts on a given transport, skipping discovery.
@@ -162,6 +200,7 @@ func _wait_and_retry() -> void:
 
 
 func _process(p_delta: float) -> void:
+	_frame_seconds = p_delta
 	match _phase:
 		Phase.DISCOVERING:
 			_poll_discovery(p_delta)
@@ -288,6 +327,7 @@ func _poll_session() -> void:
 				_phase = Phase.UP
 				_attempt = 0
 				_was_up = true
+				body.forget_holds()
 				_feed_silent_seconds = 0.0
 				feed.forget_ticks()
 				_show("")
@@ -295,10 +335,13 @@ func _poll_session() -> void:
 			for datagram in transport.take_datagrams():
 				_feed_silent_seconds = 0.0
 				if datagram.size() == EntityPacket.REPLY_SIZE:
-					_receive_reply(CubeHold.reply(datagram))
+					var reply := CubeHold.reply(datagram)
+					if not body.receive_reply(reply):
+						_receive_reply(reply)
 				else:
 					feed.receive_datagram(datagram)
 			_push_held()
+			_push_body(_frame_seconds)
 			if _feed_silent_seconds > FEED_SILENCE_SECONDS:
 				_wait_and_retry()
 		Transport.Status.CONNECTING:
@@ -317,6 +360,11 @@ func _draw_cubes() -> void:
 		var position := EntityPacket.position_metres(cube.position_micrometres)
 		if held != null and held.gid == cube.gid and held.zone == cube.zone:
 			position = held.hand
+		var part := body.part_holding(cube.zone, cube.gid)
+		if part != null:
+			# This person's own body is drawn where it is tracked, not where the feed last said.
+			node.transform = part.pose
+			continue
 		node.transform = Transform3D(EntityPacket.rotation_basis(cube.rotation_codes), position)
 
 
@@ -381,6 +429,9 @@ func _zones_drawn() -> Array[int]:
 func _holder_of(p_cube_key: String) -> int:
 	if held != null and p_cube_key == "%d:%d" % [held.zone, held.gid]:
 		return player
+	for part in body.parts:
+		if part.hold.committed and p_cube_key == "%d:%d" % [part.hold.zone, part.hold.gid]:
+			return player
 	var owner: int = feed.cubes.get(p_cube_key, {}).get("owner", 0)
 	return 0 if owner == player else owner
 

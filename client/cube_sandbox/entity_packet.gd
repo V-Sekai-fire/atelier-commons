@@ -159,3 +159,20 @@ static func rotation_basis(p_codes: Array) -> Basis:
 	if swing_angle < 1e-9:
 		return twist
 	return Basis(swing / swing_angle, swing_angle) * twist
+
+
+## A Basis as the three swing-twist codes: the inverse of rotation_basis, to a code's rounding.
+static func rotation_codes(p_basis: Basis) -> Array[int]:
+	var rotation := p_basis.get_rotation_quaternion()
+	var twist_angle := 2.0 * atan2(rotation.y, rotation.w)
+	var swing := rotation * Quaternion(Vector3.UP, twist_angle).inverse()
+	if swing.w < 0.0:
+		swing = -swing
+	var codes: Array[int] = [0, 0, 0]
+	var axis := Vector3(swing.x, 0.0, swing.z)
+	if axis.length() > 1e-9:
+		axis = axis.normalized() * 2.0 * acos(clampf(swing.w, -1.0, 1.0))
+		codes[0] = clampi(roundi(axis.x * SWING_CODES_PER_RADIAN), -32767, 32767)
+		codes[1] = clampi(roundi(axis.z * SWING_CODES_PER_RADIAN), -32767, 32767)
+	codes[2] = wrapi(roundi(twist_angle * TWIST_CODES_PER_RADIAN), -32768, 32768)
+	return codes
