@@ -384,7 +384,13 @@ def check_names(directory, list_file):
         # A repository of a known organisation may be named only if it is on the list of public ones.
         for organisation, repository in sorted(set(re.findall(repository_pattern, text, re.I))):
             repository = repository.rstrip(".")
-            if f"{organisation}/{repository}".lower() not in public:
+            named = f"{organisation}/{repository}".lower()
+            # A PDF breaks a long name where a line of a table cell ends, and the rest is not the text that
+            # follows. There a name counts when a public name starts with it. The website and the EPUB of the
+            # same pages hold each name whole, and there it is on the list or it fails.
+            if where.endswith(".pdf") and any(entry.startswith(named) for entry in public):
+                continue
+            if named not in public:
                 findings.append(f"{where}: the repository '{organisation}/{repository}' is not on the list of public ones")
         for kind, pattern in GENERAL.items():
             for hit in sorted(set(re.findall(pattern, text))):
