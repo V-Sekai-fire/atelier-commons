@@ -121,41 +121,37 @@ a comfortable place to stand; controller grip poses of real controllers against 
 hand tracking without controllers (the hands are then untracked and have no cubes); grabbing a cube with a hand
 (the pointer hold is still the mouse's); comfort and presence, which no script judges.
 
-## XR Pilot, resident
+## XR Pilot: the stand-in's headset
 
 XR Pilot is a headset for the OXRSys OpenXR runtime. It does not attach to the registered runtime: an application
 loads OXRSys only when its own process has `XR_RUNTIME_JSON` set, OXRSys then announces a streaming server, and a
-running pilot connects to it as a headset. So the pilot can stay up, and a client started on OXRSys has a headset
-at once.
+running pilot connects to it as a headset.
+
+Scripted poses go to one `xr-pilot --agent` process of the installed XR Pilot. `headset_session.ps1 -Mode stand_in`
+starts it for the run and stops it after; nothing of it is left running, and nothing is registered at logon. The
+script that does it can also be used by hand:
 
     powershell -ExecutionPolicy Bypass -File client\desk\xr_pilot_resident.ps1 start
     powershell -ExecutionPolicy Bypass -File client\desk\xr_pilot_resident.ps1 status
     powershell -ExecutionPolicy Bypass -File client\desk\xr_pilot_resident.ps1 stop
 
-`start` runs a supervisor that keeps one `xr-pilot --agent` alive (it starts it again 2 s after it exits), moves
-its window off the screen without activating it and gives the focus back, and passes lines written to the named
-pipe `\\.\pipe\atelier-xr-pilot` to the pilot (`... | xr_pilot_resident.ps1 send`). The log
-(`resident.log`), the pilot's replies (`resident.replies.log`) and the process ids are in
-`%LOCALAPPDATA%\atelier-client\xr-pilot\`. `headset_session.ps1 -Mode stand_in` uses a resident pilot when there is one and leaves it running;
-otherwise it starts one for the run and stops it after.
+`start` runs a supervisor that keeps that one pilot alive (it starts it again 2 s after it exits), moves its window
+off the screen without activating it and gives the focus back, and passes lines written to the named pipe
+`\\.\pipe\atelier-xr-pilot` to the pilot (`... | xr_pilot_resident.ps1 send`). The log (`resident.log`), the
+pilot's replies (`resident.replies.log`) and the process ids are in `%LOCALAPPDATA%\atelier-client\xr-pilot\`.
+A session that finds a pilot already started this way uses it and leaves it running. `status` names any other
+XR Pilot on the desk, and `stop` stops only the one `start` started. `register` and `unregister` write and delete
+one file, `atelier-xr-pilot-resident.cmd`, in the user's Startup folder, which would run `start` at logon; it is
+not in use.
 
-Measured on 23 December 2026 with the pilot resident: the client had the pilot as its headset 2.4 s, 2.4 s and
-2.5 s after it started (three runs in a row; the session fails above 10 s).
-
-**At logon.** Nothing is registered. `xr_pilot_resident.ps1 register` writes one file,
-`atelier-xr-pilot-resident.cmd`, in the user's Startup folder
-(`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`), which runs `start` at logon;
-`xr_pilot_resident.ps1 unregister` deletes it. Neither needs administrator rights. Register from a checkout
-that stays where it is: the file names this script by its full path.
+Measured on 23 December 2026: with a pilot already up, the client had it as its headset 2.4 s, 2.4 s and 2.5 s
+after the client started; with the pilot started 3 s before the client, 4 s. The session fails above 10 s.
 
 **Limits.**
 - OXRSys listens for a headset on the desk's network addresses while a client runs on it, and the pilot finds it
   by a broadcast. This release (`v0.1.0-dev.6`) has no setting that keeps that to the loopback address.
-- The runtime sends its video to one headset. If a second XR Pilot is connected (the pilot window opened from an
-  installed XR Pilot's tray), that one may get the video: the scripted poses still reach the client, but the
-  resident pilot has no eye to save and the session says so and fails on the capture.
 - With a real headset: the pilot serves only processes given `XR_RUNTIME_JSON`. `headset_session.ps1` in its
-  default mode sets none, runs on the active runtime, and is not affected by a resident pilot.
+  default mode sets none, runs on the active runtime, and is not affected by a pilot.
 
 ## Who may grab
 
