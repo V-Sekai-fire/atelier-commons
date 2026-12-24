@@ -110,7 +110,7 @@ worse than the bad condition, and one packet in a hundred can meet it.
 ## What a person can tolerate
 
 | What                                             | Threshold                                                                                   | Kind of source                    | Source |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------- | --------------------------------- | ------ |
+| ------------------------------ | ---------------------------------------------------------------------- | -------------------------- | ------------ |
 | The head's own view                              | 20 ms or less from motion to light, and 1 to 20 ms as the target                             | Practitioners' talk and article   | [17], [18] |
 | Your own body                                    | Motor performance suffers above 75 ms. The sense that the body is yours declines above 125 ms and fails above 300 ms | Peer-reviewed measurement | [19] |
 | Your own action                                  | About 100 ms is the limit for a response that feels immediate                                | Practitioner's article            | [20]   |
