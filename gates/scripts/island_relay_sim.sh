@@ -17,13 +17,16 @@
 # kills     The simulator's own kills are let in: the same-role scenarios and four boundary situations.
 #
 # $ROOT and $WORK are the gate's. $FDBSERVER names another server binary, for a run outside the gates, and $JOBS
-# how many simulations run at once (2).
+# how many simulations run at once (2). A run that ended before with the same program, test file, seed and flags is
+# taken from the store and marked as reused: simulation_store.sh has the rules, and what $SIMULATION_STORE says.
 set -euo pipefail
 parts="${*:-pass roles game boundary kills controls misses across}"
 server="${FDBSERVER:-$ROOT/result-fdbserver/bin/fdbserver}"
 tests="$ROOT/fdbserver/workloads"
 runs="$WORK/island_relay"
 mkdir -p "$runs"
+. "$ROOT/gates/scripts/simulation_store.sh"
+store_open "$ROOT/gates/scripts/island_relay_sim.sh" "$ROOT/gates/scripts/simulation_store.sh"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
 more="island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19 island_relay_boundary_contend_slow_database:36"
@@ -56,6 +59,7 @@ run_one() {
 	(cd "$runs/$1" && timeout "${RUN_SECONDS:-3000}" "$server" -r simulation -f "$2" -s "$3" -b on > out.log 2>&1) || status=$?
 	echo "$status" > "$runs/$1/status"
 	grep -o 'Unseed[^0-9]*[0-9]*' "$runs/$1/out.log" | tail -1 > "$runs/$1/unseed" || true
+	{ cat "$runs/$1"/trace*.xml 2>/dev/null || true; } | { grep -c 'Severity="40"' || true; } > "$runs/$1/severity_40"
 	rm -rf "$runs/$1/simfdb"
 }
 export -f run_one
@@ -127,20 +131,24 @@ case " $parts " in *" misses "*)
 		done
 	done ;;
 esac
-xargs -P "${JOBS:-2}" -L 1 bash -c 'run_one "$0" "$1" "$2"' < "$list"
+store_plan "$list"
+if [ -s "$runs/to_run" ]; then
+	xargs -P "${JOBS:-2}" -L 1 bash -c 'run_one "$0" "$1" "$2"' < "$runs/to_run"
+fi
+store_close || fail=1
 
 # <name>: the workload's PASS line, the tester's count of one test passed and none failed, and no Severity 40.
 # The server exits 0 on a failed test too, so its status alone says nothing.
 passed() {
 	[ "$(cat "$runs/$1/status")" = 0 ] && grep -qE '^island_relay [a-z_]+: PASS' "$runs/$1/out.log" &&
 		grep -qF '1 tests passed; 0 tests failed.' "$runs/$1/out.log" &&
-		! grep -lq 'Severity="40"' "$runs/$1"/trace*.xml 2>/dev/null
+		[ "$(cat "$runs/$1/severity_40")" = 0 ]
 }
 # <name> <reason>: the workload's own FAIL line with that reason, the tester's count of one test failed, and no crash
 failed_by() {
 	grep -qE "^island_relay [a-z_]+: FAIL: .*$2" "$runs/$1/out.log" &&
 		grep -qF '0 tests passed; 1 tests failed.' "$runs/$1/out.log" &&
-		! grep -lq 'Severity="40"' "$runs/$1"/trace*.xml 2>/dev/null
+		[ "$(cat "$runs/$1/severity_40")" = 0 ]
 }
 
 case " $parts " in *" pass "*)
