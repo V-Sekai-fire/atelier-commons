@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends SceneTree
-## The tapered capsule collider (addons/vrm/vrm_tapered_capsule.gd and the collider that uses it), with no model:
-##   godot --headless --path . --script res://tests/cube_sandbox/vrm_tapered_capsule_test.gd
+## The tapered capsule (cube_sandbox/tapered_capsule.gd) and the collider the client makes of it
+## (cube_sandbox/tapered_collider.gd), with no model:
+##   godot --headless --path . --script res://tests/cube_sandbox/tapered_capsule_test.gd
 ## Each requirement with its planted control, which must fail:
 ##   nearest     the shape's nearest sphere gives the distance a slow search over 10,000 spheres along the axis
 ##               gives, to 0.01 mm, on seeded cases        control: the slope left out, which is an ordinary capsule
@@ -10,15 +11,12 @@ extends SceneTree
 ##                                                          control: the capsule's earlier distance-as-share formula
 ##   outside     a pushed point is never inside the shape, and a point outside does not move
 ##                                                          control: a push by the smaller radius
-##   round trip  a collider written as JSON and read again has the same radii and axis
-##                                                          control: the extension dropped on writing
-##   fallback    read without the extension it is a capsule of the larger radius
-##                                                          control: a fallback of the smaller radius
-##   height      a height that disagrees with offset and tail by more than 0.01 mm gives the ordinary capsule
-##                                                          control: the disagreement accepted
-## The seventh, a hair chain against a tapered collider on a model, is in avatar_test.gd.
+##   in no file  the tail radius is not a stored property of the collider resource: saved and loaded, the resource
+##               is a capsule of one radius                control: the add-on's own radius, which is stored
+## A spring's tail against a tapered collider on a model is in avatar_test.gd.
 
-const Tapered := preload("res://addons/vrm/vrm_tapered_capsule.gd")
+const Tapered := preload("res://cube_sandbox/tapered_capsule.gd")
+const TaperedCollider := preload("res://cube_sandbox/tapered_collider.gd")
 const Collider := preload("res://addons/vrm/vrm_collider.gd")
 const CASES := 2000
 const SLOW_SPHERES := 10000
@@ -99,11 +97,11 @@ func _initialize() -> void:
 		resource.is_capsule = true
 		resource.radius = 0.05
 		var ordinary: Collider.CapsuleCollider = Collider.CapsuleCollider.new(resource, -1, null)
-		var tapered_resource := Collider.new()
+		var tapered_resource := TaperedCollider.new()
 		tapered_resource.is_capsule = true
 		tapered_resource.radius = 0.05
 		tapered_resource.radius_tail = 0.05
-		var tapered: Collider.TaperedCapsuleCollider = Collider.TaperedCapsuleCollider.new(tapered_resource, -1, null)
+		var tapered: TaperedCollider.TaperedRuntime = TaperedCollider.TaperedRuntime.new(tapered_resource, -1, null)
 		for capsule: Collider.CapsuleCollider in [ordinary, tapered]:
 			capsule.position = Vector3.ZERO
 			capsule.tail_position = Vector3(0.0, 0.3, 0.0)
@@ -123,32 +121,20 @@ func _initialize() -> void:
 	_control(earlier_worst > 0.001, "equal: the earlier formula is %.1f mm from the ordinary capsule" % (earlier_worst * 1e3))
 	_report.append("equal radii %.5f mm from the ordinary capsule (its earlier formula: %.1f mm)" % [equal_worst * 1e3, earlier_worst * 1e3])
 
-	# Written and read again.
-	var offset := Vector3(0.01, -0.02, 0.03)
-	var tail_end := Vector3(0.02, 0.24, 0.01)
-	var written := Tapered.to_collider_shape(offset, tail_end, 0.066, 0.052)
-	var read := Tapered.radii_from_collider(JSON.parse_string(JSON.stringify(written)))
-	var capsule_json: Dictionary = written["shape"]["capsule"]
-	if read != [0.066, 0.052] or capsule_json["offset"] != [offset.x, offset.y, offset.z] or capsule_json["tail"] != [tail_end.x, tail_end.y, tail_end.z]:
-		_problems.append("round trip: read %s" % [read])
-	var dropped: Dictionary = written.duplicate(true)
-	dropped.erase("extensions")
-	_control(Tapered.radii_from_collider(dropped) != [0.066, 0.052], "round trip: the extension dropped on writing")
-	if not is_equal_approx(capsule_json["radius"], 0.066):
-		_problems.append("fallback: the ordinary capsule's radius is %.3f" % capsule_json["radius"])
-	_control(not is_equal_approx(capsule_json["radius"], 0.052), "fallback: the smaller radius")
-	if Tapered.to_collider_shape(offset, tail_end, 0.05, 0.05).has("extensions"):
-		_problems.append("a capsule of one radius is written with the extension")
-	var off: Dictionary = written.duplicate(true)
-	off["extensions"][Tapered.EXTENSION_NAME]["capsule"]["height"] += 0.0001
-	var near: Dictionary = written.duplicate(true)
-	near["extensions"][Tapered.EXTENSION_NAME]["capsule"]["height"] += 0.000001
-	print("(the warning that follows is the check's: a height 0.1 mm off)")
-	if not Tapered.radii_from_collider(off).is_empty() or Tapered.radii_from_collider(near) != [0.066, 0.052]:
-		_problems.append("height: 0.1 mm off gave %s, 0.001 mm off gave %s" % [Tapered.radii_from_collider(off), Tapered.radii_from_collider(near)])
-	_control(Tapered.radii_from_collider(written) == [0.066, 0.052] and Tapered.radii_from_collider(off) != [0.066, 0.052], "height: the disagreement accepted")
-	_report.append("written and read again the same; without the extension a capsule of the larger radius; a height 0.1 mm off refused, 0.001 mm off taken")
+	# The tail radius stays out of files: a collider saved as a resource and loaded again has one radius.
+	var kept := TaperedCollider.new()
+	kept.is_capsule = true
+	kept.radius = 0.066
+	kept.radius_tail = 0.052
+	var saved_path := "user://tapered_capsule_test.tres"
+	ResourceSaver.save(kept, saved_path)
+	var saved_text := FileAccess.get_file_as_string(saved_path)
+	var loaded: Resource = ResourceLoader.load(saved_path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	if saved_text.contains("radius_tail") or loaded == null or float(loaded.get("radius_tail")) >= 0.0:
+		_problems.append("in no file: the tail radius was saved with the collider")
+	_control(saved_text.contains("radius = 0.066"), "in no file: the stored radius is not in the saved resource either, so the look proves nothing")
+	_report.append("saved and loaded, the collider has one radius")
 
-	print("VRM_TAPERED_CAPSULE %s" % "; ".join(_report))
-	print("VRM_TAPERED_CAPSULE_PASS" if _problems.is_empty() else "VRM_TAPERED_CAPSULE_FAIL %s" % "; ".join(_problems))
+	print("TAPERED_CAPSULE %s" % "; ".join(_report))
+	print("TAPERED_CAPSULE_PASS" if _problems.is_empty() else "TAPERED_CAPSULE_FAIL %s" % "; ".join(_problems))
 	quit(0 if _problems.is_empty() else 1)

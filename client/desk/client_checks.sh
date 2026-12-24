@@ -41,7 +41,7 @@ run party_beacon party_beacon_test.gd
 run featuring featuring_test.gd ${VECTORS:+--vectors=$VECTORS}
 run arm_calibration arm_calibration_test.gd
 run vrm_capsule vrm_capsule_test.gd
-run vrm_tapered_capsule vrm_tapered_capsule_test.gd
+run tapered_capsule tapered_capsule_test.gd
 run joint_display joint_display_test.gd
 run desktop_source desktop_source_test.gd
 run pointing pointing_test.gd

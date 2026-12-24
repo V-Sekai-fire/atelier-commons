@@ -39,7 +39,7 @@ const COLLIDER_RADII := { head = 0.0515, upper_arm = 0.033, forearm = 0.026, han
 const HEAD_COLLIDER_FROM := 0.03
 const HEAD_COLLIDER_TO := 0.07
 const HAND_COLLIDER_LENGTH := 0.06
-const VRM_COLLIDER := "res://addons/vrm/vrm_collider.gd"
+const TaperedCollider := preload("tapered_collider.gd")
 const VRM_COLLIDER_GROUP := "res://addons/vrm/vrm_collider_group.gd"
 ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
 ## engine build has it; the client turns it on where it exists.
@@ -197,7 +197,7 @@ func _pose_skeleton() -> void:
 ## One capsule on a bone, from p_from to p_to in the skeleton's space at rest, of p_radius_metres.
 func _capsule_on(p_bone: String, p_from: Vector3, p_to: Vector3, p_radius_metres: float) -> Resource:
 	var into_bone := skeleton.get_bone_global_rest(skeleton.find_bone(p_bone)).affine_inverse()
-	var capsule: Resource = (load(VRM_COLLIDER) as GDScript).new()
+	var capsule: Resource = TaperedCollider.new()
 	capsule.resource_name = p_bone
 	capsule.set("bone", p_bone)
 	capsule.set("is_capsule", true)

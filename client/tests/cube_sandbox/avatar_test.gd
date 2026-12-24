@@ -18,7 +18,7 @@ const JointDisplay := preload("res://cube_sandbox/joint_display.gd")
 const HEAD := Vector3(0.0, 1.6, 0.0)
 const SWING_LEAST_METRES := 0.01
 const STILL_MOST_METRES := 0.002
-const Tapered := preload("res://addons/vrm/vrm_tapered_capsule.gd")
+const Tapered := preload("res://cube_sandbox/tapered_capsule.gd")
 ## For the collider check the left hand's collider is made tapered: this wide at the wrist and this wide at its far
 ## end, in metres; and the hand is moved until the collider's far end is this far from where the watched tail rests, so
 ## that the tail is inside the wide end and would be outside a capsule of the narrow radius.
