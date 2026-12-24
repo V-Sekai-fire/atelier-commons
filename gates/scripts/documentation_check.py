@@ -359,8 +359,11 @@ def output_texts(directory):
 
 def check_names(directory, list_file):
     names = [line.strip() for line in Path(list_file).read_text().splitlines() if line.strip() and not line.startswith("#")]
-    public = {line.split()[1].lower() for line in names if line.startswith("public ")}
-    names = [line for line in names if not line.startswith("public ")]
+    public_file = Path(list_file).with_name("documentation_public_repositories.txt")
+    public = {line.strip().lower() for line in public_file.read_text().splitlines() if line.strip() and not line.startswith("#")}
+    # The longest organisation first, so that one whose name starts another is not read for it.
+    organisations = sorted({entry.split("/")[0] for entry in public}, key=len, reverse=True)
+    repository_pattern = r"(?<![\w-])(" + "|".join(re.escape(name) for name in organisations) + r")/\u200b?([\w.-]+)"
     allowed = []
     findings = []
     texts = output_texts(directory)
@@ -372,15 +375,16 @@ def check_names(directory, list_file):
         for name in names:
             if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", text, re.I):
                 findings.append(f"{where}: the listed name '{name}'")
-        # A repository of the organisation may be named only if it is on a public line of the list.
-        for repository in sorted(set(re.findall(r"V-Sekai-fire/\u200b?([\w.-]+)", text))):
-            if repository.rstrip(".").lower() not in public:
-                findings.append(f"{where}: the repository '{repository}' is not on the list of public ones")
+        # A repository of a known organisation may be named only if it is on the list of public ones.
+        for organisation, repository in sorted(set(re.findall(repository_pattern, text, re.I))):
+            repository = repository.rstrip(".")
+            if f"{organisation}/{repository}".lower() not in public:
+                findings.append(f"{where}: the repository '{organisation}/{repository}' is not on the list of public ones")
         for kind, pattern in GENERAL.items():
             for hit in sorted(set(re.findall(pattern, text))):
                 findings.append(f"{where}: {kind}: {hit[:8]}...")
     for shipped in Path(directory).rglob("*"):
-        if shipped.name == Path(list_file).name:
+        if shipped.name in (Path(list_file).name, public_file.name):
             findings.append(f"the list file itself is in the output: {shipped}")
     print(f"names: {len(texts)} outputs, {len(names)} listed names, {len(GENERAL)} general patterns")
     fail(findings)
