@@ -25,6 +25,8 @@ const Tapered := preload("res://cube_sandbox/tapered_capsule.gd")
 const WRIST_RADIUS_METRES := 0.01
 const FAR_RADIUS_METRES := 0.09
 const FAR_END_FROM_TAIL := Vector3(0.04, 0.0, 0.0)
+## In the skeleton's own units, from the left shoulder at rest.
+const REACH_METRES := 0.5
 
 var _path := ""
 var _avatar: Node3D
@@ -37,6 +39,10 @@ var _phase := "settle"
 var _problems := PackedStringArray()
 var _no_springs := false
 var _tail_bone := -1
+## The tail the collider check holds a hand's collider over: of the springs' tails within the left hand's reach, the
+## one on the longest bone. A tail on a bone shorter than the collider is wide cannot be pushed out of it, since it
+## stays at its bone's length from a head that is inside too.
+var _reach_bone := -1
 var _tail_rest_in_head := Vector3.ZERO
 ## The most the tail moved in the head's frame: standing, shaken, and shaken with the springs not stepped.
 var _moved := { "still": 0.0, "shake": 0.0, "shake, springs off": 0.0 }
@@ -98,8 +104,8 @@ func _tail_from_left_hand() -> float:
 	var hand: Resource = _avatar.colliders[3]
 	var bone: Transform3D = _updated[_avatar.skeleton.find_bone("LeftHand")]
 	var sphere: Array = Tapered.nearest_sphere(bone * (hand.get("offset") as Vector3), bone * (hand.get("tail") as Vector3),
-			WRIST_RADIUS_METRES, FAR_RADIUS_METRES, _bone_place(_tail_bone))
-	return _bone_place(_tail_bone).distance_to(sphere[0]) - float(sphere[1])
+			WRIST_RADIUS_METRES, FAR_RADIUS_METRES, _bone_place(_reach_bone))
+	return _bone_place(_reach_bone).distance_to(sphere[0]) - float(sphere[1])
 
 
 func _next(p_phase: String) -> void:
@@ -146,7 +152,7 @@ func _process(_delta: float) -> bool:
 				_moved[_phase] = maxf(_moved[_phase], _tail_in_head().distance_to(_tail_rest_in_head))
 			if _phase_frame == 90:
 				if _phase == "calm":
-					_tail_rest_place = _bone_place(_tail_bone)
+					_tail_rest_place = _bone_place(_reach_bone)
 					_avatar.set_springs_enabled(false)
 				_next("shake" if _phase == "still" else "shake, springs off")
 		"shake", "shake, springs off":
@@ -199,8 +205,12 @@ func _judge_rig() -> void:
 		# Nothing to swing: said, and the run ends here.
 		_problems.append("the model has no spring bones")
 		_no_springs = true
-	# The tail watched: the last joint of the first spring. A spring names its joints root first; "" ends the list.
-	for spring: Resource in springs:
+	# The tail watched: the last joint of the first spring that has no centre, or of the first spring when all have
+	# one. A spring with a centre swings against that node and not against the world, so shaking the whole person,
+	# centre and all, rightly leaves it still. A spring names its joints root first; "" ends the list.
+	var watched: Array = springs.filter(func(spring: Resource) -> bool:
+		return String(spring.get("center_bone")).is_empty() and (spring.get("center_node") as NodePath).is_empty())
+	for spring: Resource in watched if not watched.is_empty() else springs:
 		var joints: PackedStringArray = spring.get("joint_nodes")
 		var last := ""
 		for joint in joints:
@@ -208,6 +218,19 @@ func _judge_rig() -> void:
 				last = joint
 		if _tail_bone < 0 and not last.is_empty() and last != joints[0]:
 			_tail_bone = skeleton.find_bone(last)
+	var shoulder := skeleton.get_bone_global_rest(skeleton.find_bone("LeftUpperArm")).origin
+	var longest := 0.0
+	for spring: Resource in springs:
+		var joints: PackedStringArray = spring.get("joint_nodes")
+		for index in range(1, joints.size()):
+			var bone := skeleton.find_bone(joints[index])
+			var before := skeleton.find_bone(joints[index - 1])
+			if bone < 0 or before < 0 or skeleton.get_bone_global_rest(bone).origin.distance_to(shoulder) > REACH_METRES:
+				continue
+			var length := skeleton.get_bone_global_rest(bone).origin.distance_to(skeleton.get_bone_global_rest(before).origin)
+			if length > longest:
+				longest = length
+				_reach_bone = bone
 	_expect(_tail_bone >= 0, "no spring has a tail to watch")
 	if _tail_bone >= 0:
 		_tail_rest_in_head = _tail_in_head()

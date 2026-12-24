@@ -86,12 +86,15 @@ var _head_seen := false
 ## use; none is how the client read files before, a control.
 static func load_model(p_path: String, p_head_hiding := HEAD_WHOLE, p_readers := VRM_1_EXTENSIONS) -> Node3D:
 	var document := GLTFDocument.new()
+	# The add-on's readers work on the meshes as the engine first makes them. Outside the editor the engine has a
+	# reader of its own that turns those into the meshes a scene is drawn from, and every reader after it finds the
+	# first kind gone. So each of these is put first, ahead of it: the last put first runs first, hence the order.
+	var readers: Array[GLTFDocumentExtension] = []
+	for index in range(p_readers.size() - 1, -1, -1):
+		readers.append((load(p_readers[index]) as GDScript).new())
+		document.register_gltf_document_extension(readers[readers.size() - 1], true)
 	var extension: GLTFDocumentExtension = (load(VRM_EXTENSION) as GDScript).new()
 	document.register_gltf_document_extension(extension, true)
-	var readers: Array[GLTFDocumentExtension] = []
-	for script in p_readers:
-		readers.append((load(script) as GDScript).new())
-		document.register_gltf_document_extension(readers[readers.size() - 1])
 	var state := GLTFState.new()
 	if p_head_hiding != HEAD_WHOLE:
 		state.set_additional_data(&"vrm/head_hiding_method", p_head_hiding)
