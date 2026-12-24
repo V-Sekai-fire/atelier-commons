@@ -41,7 +41,7 @@ export function hips({firmness,damping,support},positions=[],rings=5){
     const normal=new Vector3(.22*sign,0,-.975).normalize(),tangent=new Vector3(-normal.z*sign,0,.22).normalize()
     const apex=new Vector3(.08*sign,.92,-.11),width=.078,height=.095,depth=.066
     return makeCage({apex,normal,tangent,width,height,depth,sign,points:patch(positions,rings,apex,normal,tangent,width,height,depth),
-      lowerSupport:1550,limit:.023,
+      lowerSupport:1550,
       mu:1550*5**((firmness-50)/50),damping:8+.38*damping,support:support*.01})
   })
   return {cages,positions,joint:new Vector3(0,.98,0)}
