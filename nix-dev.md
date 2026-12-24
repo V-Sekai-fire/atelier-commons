@@ -107,15 +107,11 @@ its `sim/` twin read those two from the environment when no `-D` flag names them
 
 `nix build` compiles FoundationDB's tree through sccache when a store answers on `/var/cache/sccache-nix/store.sock`,
 so a change recompiles only what it touches. The store is one small service that every build user can reach. Set it
-up once:
+up once, or again when its program changes:
 
 ```bash
-nix build .#sccache-store --no-link --print-out-paths   # the path for the next line
-sudo ln -sfn <that path> /nix/var/nix/gcroots/sccache-store
-sudo useradd --system --no-create-home --gid nixbld sccache-store
-sudo cp packaging/sccache-store/sccache-store.service /etc/systemd/system/
-echo 'extra-sandbox-paths = /var/cache/sccache-nix?' | sudo tee -a /etc/nix/nix.custom.conf   # or nix.conf
-sudo systemctl daemon-reload && sudo systemctl enable --now sccache-store && sudo systemctl restart nix-daemon
+nix run .#desk -- setup --check   # what is missing
+nix run .#desk -- setup           # put it there, and prove that two build users share it
 ```
 
 It keeps up to 80 GB on disk, each entry for 60 days. The end of a build's log shows the hits. Without the store a build
