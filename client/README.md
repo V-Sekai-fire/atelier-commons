@@ -704,3 +704,18 @@ The desk was quiet for these runs, so only two of them reckoned at all; where on
 from 4 to 1 and the largest step from 25.2 mm to 11.8 mm. The blended drawing had 2 to 4 still frames that the
 other had not, cause not looked into. The 47 frames of the last row are the arrival-time jitter described above,
 which the blend does not touch.
+
+**The head, in pixels.** `tests/cube_sandbox/avatar_head_render.gd` needs a renderer, so it runs with a window
+kept off the screen and is not in `client_checks.sh`:
+
+    godot --path . --position 4000,3000 --resolution 640x640 --script res://tests/cube_sandbox/avatar_head_render.gd
+
+Every mesh is painted by where its surface is after skinning: magenta inside a ball of 9 cm around the head,
+green elsewhere. From the left eye and from the right, with the head level, down 35 degrees, down 70, up 40, and
+turned 55 degrees over a shoulder and down, no frame holds a magenta pixel (0 in all ten), and looking down the
+body fills 169,000 to 296,000 of 409,600 pixels. The controls show the head: with the camera's cull mask not set,
+and with the avatar loaded whole, 156,000 pixels each in their worst view. With the model's own materials and a
+sun behind, looking far down, the head's shadow darkens 50,773 pixels of what the wearer sees (it falls on their
+own chest) against the same frame with the shadow-only meshes taken away. Both eyes here are cameras of the
+check, 32 mm either side. A right-eye frame out of the stand-in headset was not captured: its video goes to the
+XR Pilot already running in the tray, and a second one is not started beside it.
