@@ -114,11 +114,23 @@ already known. So the party doesn't feature a strict top of the list:
 - The other slots are drawn by the seed with weight by recent Likes. A build with more recent Likes is more
   likely to be featured, and it's never certain.
 
+Featuring is also stratified by tier, to be equitable to people at different tiers. Comparing a first build
+with an established creator's on one scale only ever promotes the established one.
+
+- Each creator falls in a tier, read from the committed rows. Provisionally, a tier is a band of the Likes
+  that the creator has received so far, and there are 3 bands. What a tier is hasn't been settled.
+- The featured slots are shared across the tiers. Every tier that has eligible work is featured within a
+  bounded number of periods: 2.
+- No tier takes more than its share while another tier has work waiting. A share that a tier can't fill goes
+  to the tiers that can.
+- Within a tier, the seeded draw is weighted by recent Likes among that tier's creators only.
+
 | Gate                                                              | Planted control, which must fail                    |
 | ----------------------------------------------------------------- | --------------------------------------------------- |
 | One seed over the same rows features the same builds              | A draw that reads a clock or an unordered container |
 | Every period features at least one build never featured before    | With the reserved slot removed, a period has none   |
 | No owner holds two slots, and no build returns inside its sit-out | With either rule removed, the leader repeats        |
+| Every tier with eligible work is featured within its bound        | With one scale for all, the lowest tier waits       |
 
 ### A proposal: the party moves toward building
 

@@ -7,8 +7,8 @@ in the world, and being there with other people. Getting in and being seen must 
 You make something with your hands, and everyone near you sees it once it's committed. Saving it is publishing
 it, which costs nothing, and other people build on it. People give a Like to what they want more of. What is
 liked earns bigger productions, and at the top it's featured at the party: the one event, moving through the
-world, that everyone can reach and everyone converges on. New work gets a place there too, so that it can be
-seen and earn its Likes.
+world, that everyone can reach and everyone converges on. New work gets a place there too, and creators are compared
+with their peers, so that a first build can be seen and earn its Likes.
 
 Sustainability comes with popularity. You pay for the content that is released over time, not for the door, and
 production is spent only on what Likes have shown that people want. See [sustainability](sustainability.md).

@@ -39,7 +39,8 @@ recurring curated releases are the durable revenue. Origination stays free, so t
 
 The table and the paragraph above are the product's earlier design, in its words. Read alone, "the most-liked
 creations" and "only as far as the Likes carry it" promote whoever leads already. The leader can't always be
-the one promoted: new work needs to be seen before it can earn a Like. The rule proposed for the party is in
+the one promoted: new work needs to be seen before it can earn a Like, and people at different tiers are to be
+treated equitably, each compared with their peers. The rule proposed for the party is in
 [What the party features](build_and_party.md#what-the-party-features). No such rule is written yet for the
 curated release or for merchandise.
 
