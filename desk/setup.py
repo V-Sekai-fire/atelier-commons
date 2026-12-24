@@ -40,11 +40,21 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import store_proof
-from common import Parser, checkout, machine_program, nix, redact, run, token_from
+from common import (
+    Parser,
+    checkout,
+    machine_program,
+    nix,
+    output,
+    redact,
+    run,
+    token_from,
+)
 from error import Error, Refused
 from flight import Check, Result, fly, must_fly, passed
 from github import http_error
@@ -411,13 +421,26 @@ def store_user(machine: Machine) -> bool:
     )
 
 
-def store_unit(machine: Machine, wanted: str) -> bool:
-    return machine.read(UNIT) == wanted if wanted else bool(machine.read(UNIT))
+@dataclass
+class Store:
+    """The compiler store of the checkout: its service file, its program's place in /nix/store, and how to build it."""
+
+    unit: str
+    program: str
+    build: Callable[[], None]
 
 
-def store_program(machine: Machine) -> bool:
+def store_unit(machine: Machine, wanted: Store) -> bool:
+    return machine.read(UNIT) == wanted.unit
+
+
+def store_program(machine: Machine, wanted: Store) -> bool:
     link = machine.path(STORE_LINK)
-    return link.is_symlink() and Path(os.readlink(link)).exists()
+    return (
+        link.is_symlink()
+        and os.readlink(link) == wanted.program
+        and Path(wanted.program).exists()
+    )
 
 
 def store_runs(machine: Machine) -> bool:
@@ -427,13 +450,13 @@ def store_runs(machine: Machine) -> bool:
     )
 
 
-def items(machine: Machine, wanted_unit: str, trust: str | None) -> dict[str, bool]:
+def items(machine: Machine, wanted: Store, trust: str | None) -> dict[str, bool]:
     found = {
         "the binary cache and its key in nix's configuration": cache_item(machine),
         "the store's path in the build sandbox": sandbox_item(machine),
         "the store's user": store_user(machine),
-        "the store's program": store_program(machine),
-        "the store's service file": store_unit(machine, wanted_unit),
+        "the store's program": store_program(machine, wanted),
+        "the store's service file": store_unit(machine, wanted),
     }
     if machine.real:
         found["the store's service, enabled and running"] = store_runs(machine)
@@ -442,7 +465,7 @@ def items(machine: Machine, wanted_unit: str, trust: str | None) -> dict[str, bo
     return found
 
 
-def change(machine: Machine, wanted_unit: str, trust: str | None, build_store) -> bool:
+def change(machine: Machine, wanted: Store, trust: str | None) -> bool:
     """Put in place what is missing. True when nix's configuration changed."""
     added = ""
     if not cache_item(machine):
@@ -451,20 +474,14 @@ def change(machine: Machine, wanted_unit: str, trust: str | None, build_store) -
         added += SANDBOX_LINES
     if trust and not trust_item(machine, trust):
         added += TRUST_LINES % trust
-    if not wanted_unit:
-        print(
-            "  the compiler store is not in this checkout's flake yet, so it is left out: it comes with branch compiler-cache"
-        )
-        added = added.replace(SANDBOX_LINES, "")
     if added:
         name = settings_file(machine)
         machine.write(name, machine.read(name).rstrip("\n") + "\n" + added)
-    if wanted_unit:
-        set_up_store(machine, wanted_unit, build_store)
+    set_up_store(machine, wanted)
     return bool(added)
 
 
-def set_up_store(machine: Machine, wanted_unit: str, build_store) -> None:
+def set_up_store(machine: Machine, wanted: Store) -> None:
     again = False
     if not store_user(machine):
         if machine.real:
@@ -481,21 +498,35 @@ def set_up_store(machine: Machine, wanted_unit: str, build_store) -> None:
                 "/etc/passwd",
                 machine.read("/etc/passwd") + "sccache-store:x:997:30000::/:/bin/sh\n",
             )
-    program = build_store()
-    link = machine.path(STORE_LINK)
-    if not store_program(machine) or os.readlink(link) != program:
+    if not store_program(machine, wanted):
+        wanted.build()
+        link = machine.path(STORE_LINK)
         machine.as_root("mkdir", "-p", link.parent)
-        machine.as_root("ln", "-sfn", program, link)
+        machine.as_root("ln", "-sfn", wanted.program, link)
         print(f"  linked {link}")
         again = True
-    if not store_unit(machine, wanted_unit):
-        machine.write(UNIT, wanted_unit)
+    if not store_unit(machine, wanted):
+        machine.write(UNIT, wanted.unit)
         again = True
     if machine.real and (again or not store_runs(machine)):
         machine.as_root("systemctl", "daemon-reload")
         machine.as_root("systemctl", "enable", "sccache-store")
         machine.as_root("systemctl", "restart", "sccache-store")
         print("  started sccache-store")
+
+
+def store_of(source: Path) -> Store:
+    file = source / "packaging/sccache-store/sccache-store.service"
+    if not file.is_file():
+        raise Refused(Error.ERR_FILE_NOT_FOUND, f"this checkout has no {file.name}")
+    program = output(
+        nix("eval", "--raw", ".#sccache-store.outPath"), folder=source, timeout=600
+    )
+    return Store(
+        file.read_text(),
+        program,
+        lambda: run(nix("build", ".#sccache-store", "--no-link"), folder=source),
+    )
 
 
 def main(words: list[str]) -> Error:
@@ -513,24 +544,12 @@ def main(words: list[str]) -> Error:
     options = parser.parse_args(words)
     source = checkout()
     machine = Machine(options.root)
-    file = source / "packaging/sccache-store/sccache-store.service"
-    wanted_unit = file.read_text() if file.is_file() else ""
 
-    def build_store() -> str:
-        return run(
-            [*nix("build", ".#sccache-store", "--no-link", "--print-out-paths")],
-            folder=source,
-        ).stdout.strip()
-
-    def report() -> Error:
-        found = items(machine, wanted_unit, options.trust_user)
+    def report(wanted: Store) -> Error:
+        found = items(machine, wanted, options.trust_user)
         for name, there in found.items():
             print(
-                f"Item {name}... {'OK' if there else Error.ERR_UNCONFIGURED.name + ': it is not there; `desk setup` puts it there'}"
-            )
-        if not wanted_unit:
-            print(
-                "This checkout's flake has no .#sccache-store yet: it comes with branch compiler-cache. So the service file was\nonly looked for, and not compared."
+                f"Item {name}... {'OK' if there else Error.ERR_UNCONFIGURED.name + ': not as this checkout has it; `desk setup` puts it there'}"
             )
         return Error.OK if all(found.values()) else Error.ERR_UNCONFIGURED
 
@@ -543,25 +562,26 @@ def main(words: list[str]) -> Error:
             else Error.OK
         )
         print()
-        there = report()
+        there = report(store_of(source))
         print(
             "\n--check: nothing was changed. The postflight runs only after a change, because it restarts the store"
         )
         return there if first is Error.OK else first
     if machine.real:
         must_fly("preflight", preflight(machine, not options.without_tokens))
-    if all(items(machine, wanted_unit, options.trust_user).values()):
-        report()
+    wanted = store_of(source)
+    if all(items(machine, wanted, options.trust_user).values()):
+        report(wanted)
         print("\neverything is there; nothing was changed")
         return Error.OK
     builds, left = set(), set()
-    if change(machine, wanted_unit, options.trust_user, build_store) and machine.real:
+    if change(machine, wanted, options.trust_user) and machine.real:
         builds = store_proof.build_processes()
         machine.as_root("systemctl", "restart", "nix-daemon")
         left = store_proof.build_processes()
         print("  restarted nix-daemon")
     print()
-    there = report()
+    there = report(wanted)
     if not machine.real:
         return there
     checks = [
@@ -581,6 +601,5 @@ def main(words: list[str]) -> Error:
             lambda: store_proof.from_the_cache(source, KEY),
         ),
     ]
-    if wanted_unit:
-        checks += store_proof.sharing_checks()
+    checks += store_proof.sharing_checks()
     return fly("postflight", checks, attempts=3).error

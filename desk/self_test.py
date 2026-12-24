@@ -924,24 +924,39 @@ class SetupTest(Scratch):
         ):
             self.assertIs(github.http_error(problem), member)
 
-    def apply(self):
-        program = self.folder / "store-program"
-        program.mkdir(exist_ok=True)
-        return quiet(
-            setup.change, self.machine, "[Service]\n", "worker", lambda: str(program)
-        )[0]
+    def store(self, name="store-program", unit="[Service]\n"):
+        program = self.folder / name
+        return setup.Store(unit, str(program), lambda: program.mkdir(exist_ok=True))
+
+    def apply(self, store=None):
+        return quiet(setup.change, self.machine, store or self.store(), "worker")[0]
+
+    def test_a_newer_store_is_seen_and_linked(self):
+        self.apply()
+        newer = self.store("newer-program")
+        name = "the store's program"
+        self.assertFalse(setup.items(self.machine, newer, None)[name])
+        self.apply(newer)
+        self.assertTrue(setup.items(self.machine, newer, None)[name])
+        self.assertFalse(setup.items(self.machine, self.store(), None)[name])
+
+    def test_a_store_that_is_there_is_not_built(self):
+        self.apply()
+        store = self.store()
+        store.build = mock.Mock(side_effect=AssertionError("it was built again"))
+        self.assertFalse(self.apply(store))
 
     def test_puts_everything_in_place_once(self):
         before = self.machine.read("/etc/nix/nix.conf")
         self.assertFalse(
-            any(setup.items(self.machine, "[Service]\n", "worker").values())
+            any(setup.items(self.machine, self.store(), "worker").values())
         )
         self.assertTrue(self.apply())
         self.assertEqual(
             {
                 name
                 for name, there in setup.items(
-                    self.machine, "[Service]\n", "worker"
+                    self.machine, self.store(), "worker"
                 ).items()
                 if not there
             },
@@ -988,7 +1003,7 @@ class SetupTest(Scratch):
             found = {
                 item
                 for item, there in setup.items(
-                    self.machine, "[Service]\n", "worker"
+                    self.machine, self.store(), "worker"
                 ).items()
                 if not there
             }
