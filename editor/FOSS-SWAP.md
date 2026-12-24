@@ -53,6 +53,11 @@ cards). Retire SAFE-Hair:
   `LICENSES.md` / `public/licenses/index.html` rows
 - Keep the FOSS manual / AnyHair (Apache) strand hair throughout.
 
+**Status, 2026-12-24.** AnyHair 1.4.0 is now the default way to make hair: a new character opens on
+**Hair mesh** (`src/hair-studio/methods.js`). SAFE-Hair stays as an option under **Generate**, by the
+operator's decision, so the retirement list above is not scheduled. AnyHair starts from a mesh and does not
+replace the fit from a photo; that part still needs Perm or something like it.
+
 **Weights are the gating constraint.** Perm ships no checkpoints, and its only data (Hair20K) is
 USC-HairSalon-derived (non-commercial). Every public strand dataset/model surveyed is NC/research: DiffLocks
 (NC), SAFE-Hair (NC), HairStep (CC-BY-NC), TANGLED/MultiHair (CC-BY-NC-ND), GaussianHaircut (CC-BY-NC-SA),
