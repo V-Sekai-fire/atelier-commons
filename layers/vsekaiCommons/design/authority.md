@@ -237,7 +237,8 @@ Two things the first runs taught, both kept as rules of the test:
   The participant now moves the cube until its own feed shows it moved.
 - A reply names a cube and not the request it answers. A late reply to a first GRAB was taken as the answer to
   the RELEASE that followed, and the release was never sent. The participant now takes a reply only after the
-  step's own request has gone. The wire can't tell the two apart; a request identity in the reply would.
+  step's own request has gone. The wire couldn't tell the two apart; it now can: see
+  [an answer repeats its request's identity](#an-answer-repeats-its-requests-identity).
 
 This score was for one instance. [Several instances](#several-instances-of-the-role-judged-by-the-visibility-check)
 are judged below, and until the world's oracle passes at a boundary, move 1 isn't done.
@@ -556,6 +557,120 @@ them.
   the rules.
 - A build is one thing at a position. It carries no shape and no behaviour.
 
+## What a participant is told
+
+The client's work on the game loop found five things at this seam. Each is taken here as it stands on the
+role. Two more came out of the role's own runs: a cube let go with no committed place, and a release that the
+rules refuse though nobody holds the cube.
+
+### An answer repeats its request's identity
+
+An answer named a cube and not a request. The late answer to a release sent twice was taken for a refusal of
+the next grab of that cube, and in the role's own test the late answer to a grab was taken for the answer to
+the release after it.
+
+A request may now carry an identity of its sender's choosing: four bytes after the 13 bytes of the request as
+the wire has it, most significant byte first like the request's own numbers, 17 bytes in all. Its answer
+carries the same four bytes after the 5 bytes of the answer, 9 in all. A request sent again carries the
+identity it had. A request with no identity is answered in 5 bytes, as before, so a client of before is not
+disturbed. This is the starting proposal for the contract; the layout is in
+`fdbserver/islandauthority/island_commands.h`.
+
+An action that carried an identity leaves a row when it commits, written in its own transaction: zone, player,
+identity. The same request sent again finds the row and is answered as committed, and is not applied again.
+This is the rule of [the tick](tick.md), "an action carries its own request identity, and its transaction
+first reads whether that identity has committed", as far as the answer goes. The second half of that rule, a
+refusal written under the identity when a commit ran out of time, isn't built: an action whose outcome isn't
+known is still answered as a conflict, and the cube is read again.
+
+| Gate | Planted control |
+| --- | --- |
+| The participant sends its grab once more a tick before its release, as a request sent again that comes late. It takes an answer only if the answer repeats the identity of the request it is waiting on. Every answer it took is, in the role's record of what it sent, the answer to that request | An answer doesn't repeat the identity, and span commits are slow so the release waits its turn: the late answer to the grab is taken for the release's, and the release is acknowledged while the rows still have the cube held |
+| The intruder sends no identity, and is answered in 5 bytes | None |
+
+Open for the contract:
+
+- An identity has to be the sender's own for as long as its row lives. The row is keyed by the player number,
+  which is what the client writes today, and it is never removed. A client that starts again at 1 under the
+  same player number would be told its first request had committed. The identity belongs under the session,
+  when a session is more than an address, and the rows need a life.
+- A build's answer carries no identity yet. A build sent again finds its own row, which serves.
+
+### A cube that is let go has a committed place
+
+A defect of the role, found by the planted miss for a cube nobody holds. A release committed in its own
+transaction, and the pose the cube was shown at committed behind, in the next span. If the holder lost the
+island between the two, the next holder had a cube that nobody held and no pose for it, or an older one: the
+cube was not where every viewer had seen it let go, and a client that recorded the placement had recorded a
+place the authority didn't have.
+
+Of the two repairs, committing the pose with the release, or having the next holder put a cube with no
+committed pose at its last committed place, the first is built. The second can't put the cube where it was
+shown, only where it was last committed, which is what was wrong.
+
+- A release is committed with the pose its cube has, in one transaction. An acknowledged release means the
+  place is in the rows.
+- From the moment the release's transaction starts, a push for that cube is dropped: the release names the
+  place.
+- A span that was sent and isn't known to have landed could land after the release and write an older pose
+  over it. So a release waits for that span, and the span doesn't wait its turn behind the release. Under a
+  slow database a release is therefore acknowledged later, by up to one span commit.
+
+| Gate | Planted control |
+| --- | --- |
+| When a release is acknowledged, the cube's committed pose is read at once. It is there, and it is where the cube stands, let go, in the next tick the island has | The release commits without the pose, and span commits are slow: the committed pose is older than where the cube was let go, or isn't there |
+| When a release is acknowledged, the rows don't have the cube under the one who let it go | The control of the gate before this one |
+
+### A release of a cube that nobody holds
+
+The rules alone refuse a release by anyone who doesn't hold the cube. So a release sent as a new request for a
+cube that is already let go was refused, though what was asked for is so. The role now answers it as done,
+and writes nothing. A release is refused only when another holds the cube.
+
+That is the client's third finding as it will stand on the role. The hold has no term here yet: a hold
+doesn't lapse when its session goes away, which is move 4. When the hold has a term, it is to be a named
+value stated against the round trip, and a release that arrives after it is this case: the cube is let go, at
+the last pose that was pushed while it was held, and the answer says so. It isn't unsafe: nothing is written,
+and the place is the committed one. The one who let go must take the cube's place from the feed and not from
+its own last push, as it must for any cube it doesn't hold.
+
+| Gate | Planted control |
+| --- | --- |
+| After its release is acknowledged, the participant asks again, as a new request, to let the same cube go. It is answered that the cube is let go | The role answers as the rules alone do: the second release is refused |
+
+### The client's other findings
+
+- **Held-cube packets carry the tick.** They do on the role: a state is stamped with the island's tick and
+  with the last committed tick, every run asserts that no state has tick 0, and the planted miss that sends
+  tick 0 is found in 8 of 8 situations. See
+  [the two defects](#two-defects-of-the-present-program-that-the-role-doesnt-repeat).
+- **A repeated grab by the holder.** With the identity it had, it is the same request and is answered as
+  committed without being applied again. As a new request it is applied again: the rules write the same rows
+  and answer committed, and the hold goes on from where the cube is. Both are safe. The participant's script
+  does the first in every run.
+- **RESET ends a bot's hold, and the bot never grabs again.** The role has no reset: the wire it reads has
+  grab, take, state, and release, and the present program's reset is an opcode above that wire. Nothing on
+  the role ends a hold but a release. When a reset comes to the role it has to end holds in the rows, in a
+  transaction, and the ticks after it have to show each cube as let go, so that a client or a bot that held
+  one sees it and asks again. That a bot doesn't ask again is the client's to mend.
+
+### The score with these in
+
+The whole suite was run on one build with all of this section in it, on December 24, 2026, on a development
+build and not through the gate runner, each run of a level twice to one `Unseed`: the move 1 level 8 of 8,
+with the four runs beside it passing (commits reported out of time, the slow window, the slow window's stalled
+seed, and the database made slower than the timeout); the same-role level 6 of 6; the game loop's level 4 of
+4; each of the five planted misses found in 8 of 8; and each of the 19 controls failing by the workload's
+verdict and for its own reason.
+
+Two things changed in the test on the way, and neither is a change of the role:
+
+- In the two-holders scenario the intruder asks for nothing while the second holder takes the lease. An
+  action reads the lease too, and one that found the lease taken ended the first holder before its span
+  commit, which is what the scenario judges, was tried. The control that removes the lease read from the span
+  commit showed it: both holders wrote, and the run stopped on its own precondition first.
+- That scenario's verdict on the late commit is now given before its precondition is asked.
+
 ## Where the role stands against the tick's numbers, and against distance
 
 - **A velocity code is a displacement for each 1/64 s.** `netphys_motion_sample.h` says "per tick", and the tick
@@ -756,15 +871,28 @@ Two checks run in every scenario, and one has a planted control:
 | Check | Planted control |
 | --- | --- |
 | No tick period passes with the tick at the bound and nothing in the island's lane. Counted by the machine apart from the rule's own test | The wait goes on after the tick has reached the bound: the run fails |
-| No tick is delivered on a lease with less than its margin left: the newest landed renewal under a delivered tick was sent at most the term less the margin before, 2250 ms, with 100 ms for a timer that fires late | None of its own. The oldest seen in the levels' runs is 2219 ms |
+| No tick is delivered on a lease with less than its margin left: the newest landed renewal under a delivered tick was sent at most the term less the margin before, 2250 ms, with 100 ms for a timer that fires late. The oldest seen in the levels' runs is 2219 ms | The holder goes quiet a margin late and every commit takes over two seconds: a tick is delivered on a renewal older than that, and the run fails. The control of the contend scenario, a holder that delivers without its lease, now fails by this check too |
+| No tick is delivered further past the last committed tick than the window, by the island's own record of each tick and its committed tick | None of its own; it is checked in every run |
 
 A tenth situation, `island_relay_slow_window`, makes every span commit 300 ms late, so that the rule is always
 in force, and fails unless a span did wait. It passes on seed 11, where 37 spans waited. It was tried on
-seeds 1 and 10 to 14 and passes on five of the six. On seed 10 it fails, with the rule and with the rule
-switched off: there the database's own commit takes longer than 200 ms most of the time, each attempt pays
-the test's 300 ms again, a span needs two seconds or more to land, and the holder is quiet nearly all the
-time and answers every request with a conflict. That is the case this page already names, a database slower
-than the timeout, and not the rule's doing.
+seeds 1 and 10 to 14 and passes on five of the six.
+
+**The seed where it doesn't, kept as an expected outcome.** On seed 10 the simulator's own database is the
+slowest these runs have met. From about 100 s into the run a commit takes about a second and a half: with a
+span commit given 5 s, the island lands 125 commits in 185 s and runs at 0.11 of real time. The plain
+scenario with no delay added fails there too, at 200 ms, at 500 ms, and at 5 s: B isn't sent A's poses inside
+the time the test allows. At the contract's 200 ms almost no attempt gets as far as its commit, the holder is
+quiet nearly all the time, and it answers every request with a conflict. That is the honest worst case, a
+database slower than the timeout, and "B is sent A's poses" is the wrong thing to ask of it. Two situations
+ask the right thing, each run twice to one `Unseed` like the others:
+
+| Situation | What is asked |
+| --- | --- |
+| `island_relay_slow_window_stalled`, seed 10. The simulator's database, as it is | If B isn't sent A's poses in the time allowed, the run is judged as a stall: nothing was acknowledged that the rows don't have; no tick was delivered past the durability bound; no viewer was handed anything the oracle doesn't give it; and requests were refused. On this seed 650 requests are refused and no tick reaches a viewer. If on another build the seed's database is faster, the run is judged as a relay |
+| `island_relay_database_slower_than_timeout`, seed 11. A database made slower than the timeout, and then let go | For 30 s every span commit takes 300 ms, counted inside its 200 ms, so none lands. The same four things are asked, and that no span landed. Then the delay is taken away: B is sent A's poses, and the run goes on to the end like any other. So the island is shown to go on when the database does |
+
+On seed 10 the database doesn't recover inside the run, so the second situation is what shows the recovery.
 
 **Measured.** The same seeds at 5 s, on one build, with the rule and with a test option that sends every span
 at once. The model for the rule alone is 8 ticks for each commit and the 8 periods the tick needs to reach the
@@ -785,9 +913,9 @@ bound, `8/(d/c + 8)`, with `d` and the span commits' share of the lane `c` from 
 - Six rows met a slow database both ways: seeds 1, 3, 4, 6, 12, and 16. There the time scale rises from
   0.11–0.21 to 0.15–0.24, by a seventh to two fifths, and the database is asked for a quarter to a half
   fewer commits for more ticks.
-- The measured gain is from a third of the model's to all of it. An attempt covers 5.4 to 6.8 ticks and not 8: a span that
-  reaches the bound while an action holds the lane waits for it, the first span after a fast commit goes at
-  once, and a holder near its quiet time doesn't wait.
+- The measured gain is from a third of the model's to all of it. An attempt covers 5.4 to 6.8 ticks and not
+  8: a span that reaches the bound while an action holds the lane waits for it, the first span after a fast
+  commit goes at once, and a holder near its quiet time doesn't wait.
 - Three rows aren't a comparison. Seed 14 met a slow database with the rule and a fast one without, and
   seeds 21 and 22, which were slow on the build before, met a fast one both ways on this build, where the
   rule is hardly in force (2 and 11 spans waited). The draw moves a row more than the rule does.
@@ -800,8 +928,8 @@ runner, each level run twice to one `Unseed`: the move 1 level 8 of 8, and the t
 reported out of time, and the slow window) pass; the same-role level 6 of 6; the game loop's level 4 of 4;
 each of the five planted misses found in 8 of 8; and each of the 15 controls fails by the workload's verdict.
 The cube nobody holds was first found in 6 of 8 on this build: a release can be committed while the pose that
-was shown never is, and the next holder then has the cube with no pose. The participant now moves the cube
-and lets it go again each time the miss is looked for.
+was shown never is, and the next holder then has the cube with no pose. That was a defect of the role and
+not only of the test: see [a cube that is let go](#a-cube-that-is-let-go-has-a-committed-place).
 
 ### Recorded for the contract, and not built
 
