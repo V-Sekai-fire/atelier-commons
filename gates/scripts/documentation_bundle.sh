@@ -12,6 +12,7 @@ check=(python3 "$here/documentation_check.py")
 
 inspect() {
 	local site="$1" failed=0
+	export DOCUMENTATION_SITE_ROOT="$site"
 	# Only the three paths of the documents, and none that the editor's server names.
 	if [ "$(ls "$site" | tr '\n' ' ')" != "commons documents style-guide " ]; then
 		echo "the bundle's top level is not commons, documents, style-guide: $(ls "$site" | tr '\n' ' ')"
@@ -58,6 +59,12 @@ inspect() {
 	"${check[@]}" links "$site/style-guide" served || failed=1
 	"${check[@]}" links "$site/commons" served || failed=1
 	"${check[@]}" links "$site" served || failed=1
+	for page in documents/index.html style-guide/404.html commons/404.html documents/404.html; do
+		if [ ! -s "$site/$page" ]; then
+			echo "the bundle has no $page"
+			failed=1
+		fi
+	done
 	"${check[@]}" names "$site" "$here/documentation_names.txt" || failed=1
 	return $failed
 }

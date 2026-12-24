@@ -430,6 +430,13 @@ def check_links(site, mode="local"):
                 continue
             count += 1
             path, _, anchor = target.partition("#")
+            served_root = os.environ.get("DOCUMENTATION_SITE_ROOT")
+            if path.startswith("/") and served_root:
+                # A path from the root of the served site, as a 404 page must write its links.
+                resolved = (Path(served_root) / path.lstrip("/")).resolve()
+                if not resolved.is_file():
+                    findings.append(f"{page.name}: a link to nothing from the root of the site: {target}")
+                continue
             resolved = (page.parent / path).resolve() if path else page
             if site not in resolved.parents and resolved != site:
                 findings.append(f"{page.name}: a link leaves the site: {target}")

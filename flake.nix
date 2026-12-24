@@ -822,12 +822,22 @@
             echo '<p><a href="../index.html">Documents</a></p></div></section></main></html>'
           } > $out/documents/licences/index.html
           sed "s/@EDITION@/Edition of ${documentationEdition}/" ${parts}/site/index.html > $out/documents/index.html
+          # The page the server gives for a path under a set that names no file.
+          for set in style-guide commons documents; do
+            {
+              echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>No such page</title>'
+              echo '<link rel="stylesheet" href="/documents/design/dist/css/tokens.css"><link rel="stylesheet" href="/documents/design/dist/css/paper-and-ink.css">'
+              echo '<main class="workspace"><section class="panel" style="flex: 1"><div class="head"><h1>No such page</h1></div><div class="pad">'
+              echo "<p class=\"lede\">This address names no page of these documents.</p><p><a class=\"btn primary\" href=\"/$set/index.html\">The first page</a> <a class=\"btn\" href=\"/documents/index.html\">All documents</a></p>"
+              echo '</div></section></main></html>'
+            } > $out/$set/404.html
+          done
           (cd $out && find . -type f | sort | xargs sha256sum) > manifest.txt
           mv manifest.txt $out/documents/manifest.txt
         '';
       # What the steps of gates/documentation.sh run in: the renderer and the programs of the checks.
       documentationShell = pkgs.mkShell {
-        packages = [ pkgs.quarto pkgs.poppler-utils pkgs.epubcheck pkgs.chromium pkgs.python3 thorvgTools ];
+        packages = [ pkgs.quarto pkgs.poppler-utils pkgs.epubcheck pkgs.chromium pkgs.python3 pkgs.nodejs thorvgTools ];
       };
 
       # .#avbd-guest — the resident physics guest ELF (cube.elf, V-Sekai-fire/interactor-avbd-guest) that netphysd,

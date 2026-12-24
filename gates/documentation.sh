@@ -43,6 +43,10 @@ nix build --print-build-logs --max-jobs 4 '.#documentation_site' -o result-docum
 bash gates/scripts/documentation_bundle.sh result-documentation-site "$WORK"
 STEP
 
+step -a "The editor's server: its own paths answer as before, the documents' directories answer" <<'STEP'
+bash gates/scripts/documentation_server.sh result-documentation-site "$WORK"
+STEP
+
 GATE_SHELL=""
 
 step -a "A second build of the style guide gives the same bytes" <<'STEP'
