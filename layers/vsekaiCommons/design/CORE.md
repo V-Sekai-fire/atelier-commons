@@ -295,4 +295,5 @@ not yet built" holds decisions, not a description of what runs.
 - [hashing](hashing.md): BLAKE3, the digests other formats fix, and the FNV that is left.
 - [limits](limits.md): the limits the design sets on itself, and the limits of what runs today.
 - [notes on the design](design_notes.md): notes that explain a choice and bind nothing.
+- [changelog](changelog.md): what changed in these pages, and when.
 - [PROTOCOL.md](PROTOCOL.md): the front page of the wire, with its own pages.
