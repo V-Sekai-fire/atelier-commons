@@ -1,0 +1,187 @@
+/*
+ * island_relay.h
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// What the recruited island authority and a test of it agree on: the island's numbers, the rows it writes
+// behind, where its edge listens, and the defects a simulation may plant in it.
+#ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_RELAY_H
+#define FDBSERVER_ISLANDAUTHORITY_ISLAND_RELAY_H
+
+#include "fdbserver/netphys/NetphysKeys.h"
+#include "flow/network.h"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace island_authority {
+
+// One recruited role holds one island.
+constexpr uint32_t ISLAND_ZONE = 0;
+
+// The tick's numbers, as layers/vsekaiCommons/design/core.json gives them under `tick`.
+constexpr double TICK_SECONDS = 1.0 / 64.0;
+// The island's tick never runs further than this past the last committed tick, so this much motion is the most a
+// failover loses (durability_window_ticks, 250 ms).
+constexpr uint64_t DURABILITY_WINDOW_TICKS = 16;
+// A write-behind commit starts no sooner than this many ticks after the last one started (commits_per_second_max).
+constexpr uint64_t TICKS_BETWEEN_COMMITS = 2;
+// How soon a dead holder's island may be taken (lease.term_ms). A commit renews it.
+constexpr uint64_t LEASE_TERM_MILLISECONDS = 3000;
+// With no commit for the term less its margin (lease.margin_ms, 750 ms) the holder says nothing that claims
+// authority: a second holder may be near.
+constexpr uint64_t QUIET_AFTER_TICKS = 144;
+// Actions that wait for the island's one transaction (action_queue.count_max). One more is refused as a
+// conflict, which a client retries.
+constexpr size_t PENDING_ACTIONS_MOST = 64;
+
+// Every transaction of the island states how long it may take. A transaction that runs out of time may still
+// land, so running out is never read as a failure: see commit_span and apply_action.
+// A span's commit gives up before the lease's margin, so that a stalled one is abandoned before the lease can pass.
+constexpr int64_t SPAN_COMMIT_TIMEOUT_MILLISECONDS = 500;
+// An action waits no longer than it may wait in the queue (action_queue.age_max_ms).
+constexpr int64_t ACTION_TIMEOUT_MILLISECONDS = 2000;
+// Taking an island, and reading back a cube, may use all that a transaction can live.
+constexpr int64_t RESTORE_TIMEOUT_MILLISECONDS = 5000;
+
+// A relayed cube's stamp: the island tick, and its place among the cubes relayed in that tick.
+constexpr uint64_t stamp_of(uint64_t p_tick, uint64_t p_place) {
+	return (p_tick << 16) | (p_place < 0xffff ? p_place : 0xffff);
+}
+constexpr uint64_t tick_of_stamp(uint64_t p_stamp) {
+	return p_stamp >> 16;
+}
+
+// Until a node's endpoint is a row, the edge listens on the role's own address at a port made from its port, so
+// two roles on one machine never share one.
+inline uint16_t island_edge_port(NetworkAddress const& p_role) {
+	return (uint16_t)(20000 + p_role.port % 20000);
+}
+
+// The session certificates under the simulator come from this seed and this time. A constant can only ever be a
+// test's: the role opens no edge outside the simulator until its certificate comes from somewhere that is not.
+constexpr int64_t SIMULATION_SESSION_TIME = 1700000000;
+constexpr int64_t SIMULATION_SESSION_SECONDS = 86400;
+inline const unsigned char* simulation_session_seed() {
+	static const unsigned char seed[32] = { 'i', 's', 'l', 'a', 'n', 'd', '-', 'r', 'e', 'l', 'a',
+		                                    'y', '-', 's', 'i', 'm', 'u', 'l', 'a', 't', 'i', 'o',
+		                                    'n', '-', 's', 'e', 'e', 'd', '-', 'v', '1', 0 };
+	return seed;
+}
+
+// The span a write-behind commit covered, beside the committed sequence it advanced.
+struct CommittedSpan {
+	uint64_t sequence = 0;
+	uint64_t first_tick = 0;
+	uint64_t last_tick = 0;
+};
+
+inline std::string lease_key(uint32_t p_zone) {
+	return netphys::keys::authKey(netphys::keys::LEASE_TAG, p_zone, 0);
+}
+inline std::string sequence_key(uint32_t p_zone) {
+	return netphys::keys::authKey(netphys::keys::LEASE_STATE_TAG, p_zone, 0);
+}
+inline std::string span_key(uint32_t p_zone) {
+	return netphys::keys::authKey(netphys::keys::LEASE_STATE_TAG, p_zone, 1);
+}
+constexpr uint8_t POSE_TAG = 10;
+constexpr size_t POSE_BYTES = 36;
+inline std::string pose_key(uint32_t p_zone, uint32_t p_gid) {
+	return netphys::keys::authKey(POSE_TAG, p_zone, p_gid);
+}
+constexpr uint8_t CONTROLLER_TAG = 4;
+inline std::string controller_key(uint32_t p_zone, uint32_t p_gid) {
+	return netphys::keys::authKey(CONTROLLER_TAG, p_zone, p_gid);
+}
+
+inline std::string span_value(CommittedSpan const& p_span) {
+	return netphys::keys::valueU64(p_span.sequence) + netphys::keys::valueU64(p_span.first_tick) +
+	       netphys::keys::valueU64(p_span.last_tick);
+}
+inline std::optional<CommittedSpan> parse_span(std::string_view p_value) {
+	if (p_value.size() < 24) {
+		return std::nullopt;
+	}
+	return CommittedSpan{ netphys::keys::parseU64(p_value.substr(0, 8)),
+		                  netphys::keys::parseU64(p_value.substr(8, 8)),
+		                  netphys::keys::parseU64(p_value.substr(16, 8)) };
+}
+
+// Defects a simulation plants to prove that a gate can fail, and the slowness it plants to prove that a gate
+// gives the same verdict when the island is late. They are one process's memory, which under the simulator is
+// every simulated process's; nothing sets them elsewhere.
+struct PlantedDefects {
+	bool relay_off = false; // no tick is delivered to anybody
+	bool holder_unchecked = false; // a push moves a cube whoever sent it
+	bool grant_check_skipped = false; // a grab commits without asking the rules whether the player may
+	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
+	double commit_delay_seconds = 0; // every write-behind commit waits this long first: a slow database
+	bool lease_read_removed = false; // a write-behind commit does not read the lease
+	bool sequence_check_removed = false; // a commit sent again is applied again
+	int unknown_results_to_inject = 0; // this many commits land and are reported as of unknown result
+	int timeouts_to_inject = 0; // this many commits land and are reported as out of time
+	bool timeout_is_failure = false; // a commit that ran out of time is taken as not landed, and a new span is written
+	// Planted misses of the visibility check, each over a few ticks in every 32.
+	bool miss_viewer_left_out = false; // one viewer is delivered nothing
+	bool miss_tick_twice = false; // a tick is delivered a second time
+	bool miss_stale_after_newer = false; // the tick before is delivered after a tick
+	bool miss_unheld_cube = false; // a cube nobody holds is delivered
+	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0
+};
+inline PlantedDefects& planted_defects() {
+	static PlantedDefects defects;
+	return defects;
+}
+
+// What the visibility check reads, kept only under a simulation that asks for it: what the island had at each
+// tick it delivered, and what it handed each viewer. A viewer is named by the address its session comes from.
+struct CubeSeen {
+	uint32_t gid = 0;
+	uint32_t controller = 0; // 0: nobody holds the cube
+	int64_t position[3] = { 0, 0, 0 };
+	bool operator==(CubeSeen const&) const = default;
+};
+struct TickPositions {
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	std::vector<CubeSeen> cubes; // every cube the island has a pose for, by gid
+	std::vector<std::string> viewers; // every session that was up, by address
+};
+struct TickDelivery {
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	std::string viewer;
+	std::vector<CubeSeen> cubes;
+};
+struct Observations {
+	bool recording = false;
+	std::vector<TickPositions> positions;
+	std::vector<TickDelivery> deliveries;
+};
+inline Observations& observations() {
+	static Observations observed;
+	return observed;
+}
+
+} // namespace island_authority
+
+#endif

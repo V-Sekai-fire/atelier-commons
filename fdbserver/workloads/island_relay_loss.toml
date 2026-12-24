@@ -1,0 +1,11 @@
+# island_relay, another situation: a tenth of the datagrams that reach a participant are lost. What each viewer was
+# handed is judged all the same, and what a participant accepted must be something it was handed.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayLoss'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    loss = 0.1

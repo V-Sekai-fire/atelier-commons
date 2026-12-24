@@ -1,0 +1,11 @@
+# Planted control for island_relay: a grab commits without asking the rules, so B, who is granted nothing, grabs a
+# cube that nobody holds. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlGrantCheckSkipped'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_grant_check_skipped = true
