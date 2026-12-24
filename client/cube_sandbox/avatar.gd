@@ -7,7 +7,18 @@ extends Node3D
 ## Each arm reaches for its tracked hand through the engine's two-bone solver. It is local: other participants do
 ## not see it.
 
+## The add-on's readers: of VRM 0.x, and of VRM 1.0 in the order the add-on's own editor plugin registers them. The
+## client only reads VRM. The scene a file becomes is where everything the client adds lives (springs, the wearer's
+## colliders, the layers that hide the wearer's head), and no scene is written back to VRM.
 const VRM_EXTENSION := "res://addons/vrm/vrm_extension.gd"
+const VRM_1_EXTENSIONS: Array[String] = [
+	"res://addons/vrm/1.0/VRMC_vrm.gd", "res://addons/vrm/1.0/VRMC_node_constraint.gd", "res://addons/vrm/1.0/VRMC_springBone.gd",
+	"res://addons/vrm/1.0/VRMC_materials_hdr_emissiveMultiplier.gd", "res://addons/vrm/1.0/VRMC_materials_mtoon.gd",
+]
+## EditorSceneFormatImporter's flags, which the add-on's editor importer passes and a run outside the editor cannot
+## name: generate tangents, which meshes with blend shapes need, and named skin binds.
+const IMPORT_GENERATE_TANGENTS := 8
+const IMPORT_USE_NAMED_SKIN_BINDS := 16
 const AvatarCache := preload("avatar_cache.gd")
 const AvatarRecipe := preload("avatar_recipe.gd")
 const ArmCalibration := preload("arm_calibration.gd")
@@ -70,22 +81,28 @@ var _head_turn := Basis.IDENTITY
 var _head_seen := false
 
 
-## The scene of a .vrm or .glb file, or null. p_head_hiding is the addon's vrm_constants.HeadHidingSetting; without
-## it the addon makes the whole model, for a third person to look at.
-static func load_model(p_path: String, p_head_hiding := HEAD_WHOLE) -> Node3D:
+## The scene of a .vrm file, VRM 0.x or VRM 1.0, or null. p_head_hiding is the addon's vrm_constants.HeadHidingSetting;
+## without it the addon makes the whole model, for a third person to look at. p_readers: the readers of VRM 1.0 to
+## use; none is how the client read files before, a control.
+static func load_model(p_path: String, p_head_hiding := HEAD_WHOLE, p_readers := VRM_1_EXTENSIONS) -> Node3D:
 	var document := GLTFDocument.new()
 	var extension: GLTFDocumentExtension = (load(VRM_EXTENSION) as GDScript).new()
 	document.register_gltf_document_extension(extension, true)
+	var readers: Array[GLTFDocumentExtension] = []
+	for script in p_readers:
+		readers.append((load(script) as GDScript).new())
+		document.register_gltf_document_extension(readers[readers.size() - 1])
 	var state := GLTFState.new()
 	if p_head_hiding != HEAD_WHOLE:
 		state.set_additional_data(&"vrm/head_hiding_method", p_head_hiding)
 		state.set_additional_data(&"vrm/first_person_layers", FIRST_PERSON_LAYERS)
 		state.set_additional_data(&"vrm/third_person_layers", THIRD_PERSON_LAYERS)
-	# 8: generate tangents, which meshes with blend shapes need.
 	var scene: Node3D = null
-	if document.append_from_file(p_path, state, 8) == OK:
+	if document.append_from_file(p_path, state, IMPORT_GENERATE_TANGENTS | IMPORT_USE_NAMED_SKIN_BINDS) == OK:
 		scene = document.generate_scene(state) as Node3D
 	document.unregister_gltf_document_extension(extension)
+	for reader in readers:
+		document.unregister_gltf_document_extension(reader)
 	return scene
 
 

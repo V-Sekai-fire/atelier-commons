@@ -50,6 +50,7 @@ run avatar avatar_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 run held_in_hand held_in_hand_test.gd ${AVATAR:+--avatar=$AVATAR}
+run avatar_vrm1_ingest avatar_vrm1_ingest.gd
 [ -n "${GOLDEN:-}" ] && run upstream cube_sandbox_test.gd --golden="$GOLDEN"
 if [ "${1:-}" = "--live" ]; then
 	run play_through play_through.gd "${server[@]}" --player=201 --watch=101:1
