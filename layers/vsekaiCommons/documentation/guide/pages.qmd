@@ -37,7 +37,9 @@ A page is one of five types. Each type opens in its own way.
   a link to a place that does not exist.*
 - Link to another page by its file and its identifier. In the EPUB and the PDF, the render turns the link
   into a link inside the one document. *The checks `links` and `epub`.*
-- A page links to nothing outside the site, and loads nothing from outside. *The check `links`.*
+- A page loads nothing from outside the site. Its text links out only to a public repository on the gate's list, to a
+  file or folder of one at a full commit that the gate has on record, or to a listed home of a third-party project.
+  *The check `links`.*
 
 ## Callouts {#sec-pages-callouts}
 
