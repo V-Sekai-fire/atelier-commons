@@ -1,0 +1,29 @@
+# no_fnv allowlist: the files that still hash with FNV, and how many lines of each the scan counts.
+# It only shrinks. A site replaced by BLAKE3 lowers or removes its line in the same change; nothing is added.
+# count<TAB>file<TAB>what the hash is, and so what replacing it moves (layers/vsekaiCommons/design/hashing.md)
+2	editor/src/clothing/drape.js	editor: cache key in memory; outside the ban unless the operator extends it
+2	editor/src/dynamics/cache.js	editor: cache file signature; outside the ban unless the operator extends it
+1	editor/src/hair-studio/alembicExport.ts	editor: 16-byte content key in an exported file; outside the ban unless the operator extends it
+2	fdbserver/netphys/NetphysMerge.h	test only: canonicalDigest, compared in memory; the first to be replaced
+3	fdbserver/netphys/NetphysNodeId.h	identity: machine text to lease owner id; the id changes once at upgrade
+1	fdbserver/netphys/netphysd_main.cpp	identity: the comment at the call of NetphysNodeId.h
+3	fdbserver/netphys/tools/ghost_replay_proof.cpp	test only: compared in memory
+1	fdbserver/netphys/tools/physics_toss_test.py	test only: the cube digest's mix, printed
+2	fdbserver/netphys/tools/proximity_differential.cpp	pinned fingerprint PROXIMITY_VECTOR_HASH, mirrored by a page in another repository
+4	fdbserver/netphys/tools/scaling_differential.cpp	pinned fingerprint SCALING_FOLD, mirrored in VisCheck.lean
+3	fdbserver/netphys/tools/server_gauges_proof.cpp	pinned fingerprint of the 448-byte record
+3	fdbserver/netphys/tools/vischeck_differential.cpp	pinned fingerprint VISCHECK_VECTOR_HASH, mirrored in VisCheck.lean
+2	guests/avbd/guest/avbd_contacts_host.cpp	stored: the cube digest in every frame and world snapshot; mirrored in Engine.lean
+3	guests/avbd/guest/page_main.c	test only: a printed self-test value
+1	guests/avbd/lean/Cube/Engine.lean	stored: the Lean mirror of the cube digest
+4	guests/microcKernel/host/common.h	gold: the kernel's output hash, mirrored in MicroCKernel.lean
+6	guests/microcKernel/host/cpu_main.c	gold: caller of common.h
+3	guests/microcKernel/host/guestrv_cpu.c	gold: caller of common.h
+3	guests/microcKernel/host/guestrv_flowrv.cpp	gold: caller of common.h
+21	guests/microcKernel/host/tick_lanes_main.c	gold: caller of common.h
+2	guests/microcKernel/host/vk_run.c	gold: caller of common.h
+1	guests/microcKernel/lean/Emit.lean	gold: emitted by the Lean model
+3	guests/microcKernel/lean/GuestRVEmit.lean	gold: emitted by the Lean model
+3	guests/microcKernel/lean/MicroCKernel.lean	gold: the Lean definition the C mirrors
+1	guests/microcKernel/lean/TickLanesEmit.lean	gold: emitted by the Lean model
+7	guests/microcKernel/lean/VisCheck.lean	pinned fingerprints of the visibility vectors and the scaling fold
