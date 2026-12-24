@@ -401,8 +401,10 @@ ticks it covers. At a fixed density, the number of neighbors in the bubble is co
 in owned entities. It's also linear in cores when you add cores along with world. The outer halos add only
 their bounded per-ring budget.
 
-The cost stops being linear in three cases: when density rises, when the party pins one tile to one core, and
-when the slowest core holds back the rest. To keep it linear, use tiles that are big relative to the halo
+The cost stops being linear in four cases. Subdividing a fixed world grows the halo as a surface term, about
+`6r/L` for a halo radius `r` and a tile side `L`. Rising density makes the cost of each entity grow with
+`δr³`, for a density `δ`. The party pins one tile to one core. And the barrier between cores in each tick lets
+the slowest core hold back the rest. To keep it linear, use tiles that are big relative to the halo
 radius, bound the density of each tile, and keep the cost of each entity low.
 
 On the wire, an entity is a fixed 100-byte packet, so the send cost is 100 bytes multiplied by the visible
@@ -427,8 +429,10 @@ count, throughput, or cloud result, and no number for what the commit pipeline c
 - Each tick is stamped with a hybrid logical clock: an unsigned 64-bit value with 48 bits of milliseconds and
   16 bits of counter (`Hlc.lean`, `IslandClock.lean`). A node that starts to host an island reads the island's
   last committed stamp and applies `Hlc.recv` before its first stamp, so no host stamps at or below a committed
-  tick.
+  tick, whatever its wall clock says. That holds however it came to host the island: by a claim, a merge, the
+  promotion of a replica, a resume, or a restart from the seed.
 - A receiver keeps the newest tick for each `(zone, gid)` pair and drops a frame whose tick is strictly lower.
+  It forgets the ticks it kept when it reconnects, and when it accepts a lower epoch.
   The stamp is a clock, not a step count, so the difference between two stamps isn't a number of ticks. When
   time slows, the stamp keeps real time and the tick number keeps island time.
 

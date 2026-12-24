@@ -6,7 +6,8 @@ This page covers the limits the design sets on itself, and the limits of what ru
 ## Rules
 
 - The world is closed. An operation, class, verb, content kind, geometric operation, or basis that isn't listed
-  isn't valid. Numbering is append-only. There's no open extension range.
+  isn't valid: it's dropped, rejected, or decoded to nothing. Numbering is append-only. There's no open
+  extension range to fill, which is the inverse of a platform that hands you a range of codes to define.
 - Nothing is localized. There's no shard, instance, or per-player copy of the world. The vis-check enforces it.
 - The system is deterministic by construction. Every FoundationDB read is key-ordered, and every container
   that's iterated is a `std::vector`. One iteration over an `unordered_map` breaks `Unseed` and fails the gate.
@@ -39,3 +40,10 @@ These are limits of the programs that run today, not of the design. See
 - During a database stall, an island stops: it sends no motion and holds no action.
 - The lease's expiry is a time of day, written from the wall clock by one program and from the run loop by
   another, so the two must not contend for one zone.
+
+## Standing constraints
+
+- Commits, pushes, and attribution follow the `AGENTS.md` at the root of the repository.
+- Work lands in the tree of this repository, never inside a vendored engine.
+- A preflight check that fails under an agent's supervision stops for a person.
+- Nothing the work needs is kept only outside the repository and its pinned releases.
