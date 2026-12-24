@@ -1,0 +1,7 @@
+kernel	-	lit = false
+graph	-	lit (bool) = false. The log says: lit = false.
+graph	0	lit (bool) = true, /materials/0/pbrMetallicRoughness/baseColorFactor = (1, 0.8, 0.2, 1). The log says: lit = false; lit = true.
+graph	0,0	lit (bool) = false, /materials/0/pbrMetallicRoughness/baseColorFactor = (0.2, 0.2, 0.2, 1). The log says: lit = false; lit = true; lit = false.
+graph	0,0,0	lit (bool) = true, /materials/0/pbrMetallicRoughness/baseColorFactor = (1, 0.8, 0.2, 1). The log says: lit = false; lit = true; lit = false; lit = true.
+graph	1	lit (bool) = false. The log says: lit = false.
+graph	1,0	lit (bool) = true, /materials/0/pbrMetallicRoughness/baseColorFactor = (1, 0.8, 0.2, 1). The log says: lit = false; lit = true.
