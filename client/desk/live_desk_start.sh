@@ -27,8 +27,8 @@ port="${LIVE_DESK_PORT:-7483}" # UDP: WebTransport. The certificate hash is on T
 zone="${LIVE_DESK_ZONE:-7777}"
 # Who may grab: the bot is 101; 201 to 204 are for clients (client/README.md says which is which).
 players="${LIVE_DESK_PLAYERS:-101,201,202,203,204}"
-# The bot's place, "player x y z layer" in metres: in front of the client's opening camera.
-roster="${LIVE_DESK_ROSTER:-101 0.9 1.0 0.6 0}"
+# The bot's place, "player x y z layer" in metres: above the cubes, in front of a person in a headset.
+roster="${LIVE_DESK_ROSTER:-101 0.0 1.2 -0.2 0}"
 bot_seconds="${LIVE_DESK_BOT_SECONDS:-3600}" # the bot runs this long, then starts again
 
 flake_output() {

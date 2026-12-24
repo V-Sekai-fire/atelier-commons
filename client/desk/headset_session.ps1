@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: MIT
+# headset_session.ps1 -- the whole session from one command, on a Windows desk with WSL: the authority with its bot
+# (live_desk_start.sh, in WSL), then the client in OpenXR as player 203, whose head and hands are three held cubes.
+#
+#   client\desk\headset_session.ps1                    put the headset on first: the client runs on the active
+#                                                      OpenXR runtime until its window is closed
+#   client\desk\headset_session.ps1 -Mode stand_in     nobody wears anything: the client runs on the OXRSys runtime,
+#                                                      XR Pilot is its headset and plays a pose file, a second, flat
+#                                                      client must see the bot's cube and the three body cubes move,
+#                                                      and the left eye is saved to -Capture as PNG frames (and an
+#                                                      MP4 when ffmpeg is on the path)
+#   client\desk\headset_session.ps1 -Mode flat         the control of stand_in: the same with OpenXR off, where the
+#                                                      second client must see no body and the run must fail
+#
+# client/README.md says where the engine and XR Pilot come from. Nothing here changes the active OpenXR runtime:
+# the stand-in names its runtime to the client's process alone, through XR_RUNTIME_JSON.
+param(
+	[ValidateSet('headset', 'stand_in', 'flat')] [string]$Mode = 'headset',
+	[int]$Seconds = 40,
+	[string]$Engine = "$env:LOCALAPPDATA\atelier-client\engine\v0.0.0-20261208040009-1437b1cd6e5a\godot.windows.editor.double.x86_64.console.exe",
+	[string]$Pilot = "$env:LOCALAPPDATA\atelier-client\xr-pilot\extracted\LocalApp\Programs\XR Pilot\bin\xr-pilot.exe",
+	[string]$PilotRuntime = "$env:LOCALAPPDATA\atelier-client\xr-pilot\oxrsys-runtime.json",
+	[string]$Poses = 'res://desk/poses/head_turn_and_hands.csv',
+	[string]$Capture = "$env:USERPROFILE\Desktop\artemis-test",
+	[int]$Port = 7483,
+	[int]$Zone = 7777,
+	[switch]$KeepDesk
+)
+$ErrorActionPreference = 'Stop'
+$client = Split-Path -Parent $PSScriptRoot
+if (-not (Test-Path $Engine)) { Write-Error "no engine at $Engine (client/README.md says how to fetch it)" }
+
+if (-not $KeepDesk) {
+	$desk = (wsl -e wslpath -a ($PSScriptRoot -replace '\\', '/')).Trim()
+	wsl -e bash -lc "bash '$desk/live_desk_stop.sh' >/dev/null; bash '$desk/live_desk_start.sh'"
+	if ($LASTEXITCODE -ne 0) { Write-Error 'the live desk did not start' }
+}
+$server = @("--gw=https://127.0.0.1:$Port/zone", "--disc=http://127.0.0.1:$($Port + 1)/cert-hash", "--zone=$Zone")
+
+if ($Mode -eq 'headset') {
+	& $Engine --xr-mode on --path $client -- @server --player=203
+	exit $LASTEXITCODE
+}
+
+if ($Mode -eq 'stand_in') {
+	foreach ($needed in @($Pilot, $PilotRuntime)) {
+		if (-not (Test-Path $needed)) { Write-Error "the stand-in needs $needed (client/README.md)" }
+	}
+}
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$run = Join-Path $Capture "$Mode-$stamp"
+New-Item -ItemType Directory -Force $run | Out-Null
+$frames = ($run -replace '\\', '/')
+$play = @('--path', "`"$client`"", '--script', 'res://tests/cube_sandbox/play_through.gd', '--')
+
+# The person: player 203, in OpenXR on the stand-in's runtime, or flat for the control.
+$person = @()
+if ($Mode -eq 'stand_in') {
+	$env:XR_RUNTIME_JSON = $PilotRuntime
+	$person = @('--xr-mode', 'on')
+} else {
+	$person = @('--headless')
+}
+$person += $play + $server + @('--player=203', '--grab=0', "--watch-seconds=$Seconds")
+$person_process = Start-Process -FilePath $Engine -ArgumentList $person -PassThru -WindowStyle Minimized `
+	-RedirectStandardOutput "$run\person.log" -RedirectStandardError "$run\person.err.log"
+Remove-Item Env:XR_RUNTIME_JSON -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 5
+
+# Its headset: XR Pilot, fed the pose file.
+$pilot_process = $null
+if ($Mode -eq 'stand_in') {
+	$feed = "`"$Engine`" --headless --path `"$client`" --script res://tests/cube_sandbox/pilot_poses.gd -- --poses=$Poses --seconds=$($Seconds - 8) --frames=$frames 2>nul | `"$Pilot`" --agent > `"$run\pilot.log`" 2>&1"
+	$pilot_process = Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/s', '/c', "`"$feed`"") -PassThru -WindowStyle Hidden
+}
+Start-Sleep -Seconds 8
+
+# The second participant: a flat client that must see the bot's cube and the person's three cubes move.
+$watch_seconds = [Math]::Max(10, $Seconds - 25)
+$observer = & $Engine --headless --path $client --script res://tests/cube_sandbox/play_through.gd -- @server `
+	--player=202 --grab=0 --watch=101:1,203:3 "--watch-seconds=$watch_seconds" 2>&1 | Select-String 'PLAY_THROUGH'
+$observer_passed = "$observer" -match 'PLAY_THROUGH_PASS'
+"$observer" | Set-Content -Encoding utf8 "$run\observer.log"
+
+$person_process.WaitForExit(($Seconds + 30) * 1000) | Out-Null
+if (-not $person_process.HasExited) { Stop-Process -Id $person_process.Id -Force -Confirm:$false }
+if ($pilot_process -ne $null) {
+	$pilot_process.WaitForExit(15000) | Out-Null
+	Get-Process -Name 'xr-pilot' -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $person_process.StartTime } |
+		Stop-Process -Force -Confirm:$false
+}
+
+$eyes = @(Get-ChildItem $run -Filter 'eye_*.png' -ErrorAction SilentlyContinue)
+if ($eyes.Count -gt 1 -and (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+	& ffmpeg -loglevel error -y -framerate 2 -i "$run\eye_%03d.png" -vf 'scale=756:-2' -pix_fmt yuv420p "$run\left_eye.mp4"
+}
+Write-Output "second participant: $observer"
+Write-Output "capture: $run ($($eyes.Count) frames)"
+if ($Mode -eq 'stand_in') {
+	if ($observer_passed -and $eyes.Count -gt 1) { Write-Output 'HEADSET_SESSION_PASS'; exit 0 }
+	Write-Output 'HEADSET_SESSION_FAIL'; exit 1
+}
+# The control passes only when the second participant saw no body.
+if ($observer_passed) { Write-Output 'HEADSET_CONTROL_FAIL (a body was seen with OpenXR off)'; exit 1 }
+Write-Output 'HEADSET_CONTROL_PASS (with OpenXR off the second participant saw no body)'; exit 0

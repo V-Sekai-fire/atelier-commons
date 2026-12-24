@@ -92,8 +92,8 @@
           ./cmake/llvm-mingw.cmake
           # Docs, the freestanding guests and folded-in deploy config: no build step reads them, so
           # keeping them out of src holds every derivation hash (and its Cachix entry) steady against
-          # the base repo. The assembled engine is fetched at .#godot-engine-source, the cube-sandbox
-          # client is not carried at all, and the FDB-layer siblings under ./layers build apart from
+          # the base repo. The assembled engine is fetched at .#godot-engine-source, the cube sandbox
+          # client is ./client below, and the FDB-layer siblings under ./layers build apart from
           # the tree against .#fdb-runtime.
           ./guests
           ./layers
