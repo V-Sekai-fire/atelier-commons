@@ -31,6 +31,12 @@ another. Read [CORE.md](CORE.md) first. How a person moves through it is in [mov
   written for 64 ticks a second and wait on a commit in every tick, so an island in play measures 28 to 38 a
   second, unevenly, under load. Nothing runs at 20. See [The rate](tick.md#the-rate).
 
+- There are two Morton codes. One is three-dimensional and written by hand, for placing islands. The other is
+  two-dimensional and proved in Lean, for the reference game. Each stands for its own use, and neither is
+  proved to agree with the other.
+- There are two leases: a guest's guarded commit on a key, and the island lease. The island lease stands for
+  islands.
+
 ## The start state
 
 A zone's opening world is data, not code. It's `scene_place` rows, read at reset and applied as PLACE
@@ -40,6 +46,9 @@ deterministically. netphysd does this today (`fdbserver/netphys/NetphysScene.h`)
 What a player builds is committed to this one world and stays. There's no instance, copy, or shard for one
 player. A viewer pays only for what is near, so the world can be as large as it likes. See
 [presence](presence.md).
+
+A ready world to stand in exists as prior art. See
+[scenes and stages](prior_art_world.md#scenes-and-stages-one-line-each).
 
 ## Overlays
 
@@ -70,3 +79,6 @@ durability window, and clients are told the tick to discard motion after. See
 The acceptance test has three parts. Node A commits through its budget and reports 64. Node B, a fresh
 interpreter, resumes and reaches 128, which is twice the budget. The planted `NO_RESUME` control reaches 64 and
 fails, which shows that the resume is what carries the result. See `migration` in [`core.json`](core.json).
+
+The rows that a restored island reads can use the store that already has a gated tuple codec and catalog. See
+[the store's tuple codec and catalog](innovations_authority.md#the-stores-tuple-codec-and-catalog).

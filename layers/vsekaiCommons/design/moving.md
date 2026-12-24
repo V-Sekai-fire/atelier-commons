@@ -15,6 +15,9 @@ friend, and where a new player starts. Read [verbs](verbs.md) first, then [world
 - A position that a client sends is refused. That's the planted control of the task `players_on_tick` of
   [the plan](CORE.md#the-plan).
 
+Motion matching as a character controller exists as prior art, in a guest and as an engine module. See
+[every guest](prior_art_guests.md#every-guest-in-one-table).
+
 ## Overlays
 
 - `LAYER` moves you between the overlays that the world exposes where you are. The earlier text called them
