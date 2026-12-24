@@ -11,6 +11,8 @@
                                            ThorVG plays each Lottie
   names <output directory> <list file>     no person, internal name, address or secret in any output
   same <output directory>                  every source place of the website is in the EPUB and the PDF
+  anchors <directory of Markdown pages>    every link to a heading resolves as the book names the heading
+                                           and as the hosting site does
   links <site directory>                   every local link and picture resolves inside the site
 
 Each check prints one line for each finding and exits 1 if there is any. pdftotext and pdftohtml (poppler)
@@ -438,6 +440,52 @@ def check_same(directory, values="required"):
     fail(findings)
 
 
+# ---- anchors ----------------------------------------------------------------------------------------
+
+
+def heading_identifiers(page):
+    """The identifiers of the headings of a Markdown page, under the rule of the book (Pandoc) and under the
+    rule of the hosting site. A heading that starts with a digit or holds a full stop gets two different ones."""
+    book, site = set(), set()
+    counts = {"book": {}, "site": {}}
+    fenced = False
+    for line in Path(page).read_text().splitlines():
+        if line.startswith("```"):
+            fenced = not fenced
+        found = None if fenced else re.match(r"^#{1,6}\s+(.*?)\s*$", line)
+        if not found:
+            continue
+        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", found.group(1))
+        plain = re.sub(r"[`*]", "", title).strip().lower()
+        as_book = re.sub(r"^[^a-z]+", "", re.sub(r"\s+", "-", re.sub(r"[^\w\s.\-]", "", plain))) or "section"
+        as_site = re.sub(r"[^\w _-]", "", title.strip().lower()).replace(" ", "-")
+        for rule, identifier, known in (("book", as_book, book), ("site", as_site, site)):
+            seen = counts[rule].get(identifier, 0)
+            counts[rule][identifier] = seen + 1
+            known.add(identifier if seen == 0 else f"{identifier}-{seen}")
+    return book, site
+
+
+def check_anchors(directory):
+    directory = Path(directory)
+    identifiers = {page.name: heading_identifiers(page) for page in directory.glob("*.md")}
+    findings, count = [], 0
+    for page in sorted(directory.glob("*.md")):
+        text = re.sub(r"```.*?```", "", page.read_text(), flags=re.S)
+        for target, anchor in re.findall(r"\]\(([A-Za-z0-9_]+\.md)?#([^)\s]+)\)", text):
+            target = target or page.name
+            if target not in identifiers:
+                continue
+            count += 1
+            book, site = identifiers[target]
+            if anchor not in book:
+                findings.append(f"{page.name}: #{anchor} is no heading of {target} in the book")
+            if anchor not in site:
+                findings.append(f"{page.name}: #{anchor} is no heading of {target} on the hosting site")
+    print(f"anchors: {count} links to headings in {len(identifiers)} pages, each under two rules")
+    fail(findings)
+
+
 # ---- links -------------------------------------------------------------------------------------------
 
 
@@ -518,7 +566,7 @@ SCRIPT_ADDRESSES = {
 }
 
 CHECKS = {"pdf": check_pdf, "web": check_web, "epub": check_epub, "figures": check_figures, "names": check_names,
-          "same": check_same, "links": check_links}
+          "same": check_same, "links": check_links, "anchors": check_anchors}
 
 if __name__ == "__main__":
     if len(sys.argv) < 3 or sys.argv[1] not in CHECKS:
