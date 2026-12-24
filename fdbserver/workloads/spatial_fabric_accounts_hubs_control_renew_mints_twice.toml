@@ -1,0 +1,25 @@
+# Planted control of spatial_fabric_accounts_hubs: a token that was renewed renews again, so two renewals at one moment both mint. Must fail.
+# Redwood is left out: its page split compares keys through flow/Arena.h commonPrefixLength, which reads words
+# from unaligned bytes, and this tree's compiler makes aligned vector loads of that. Keys with a long shared
+# prefix, as a session's are, then end the storage server with a segmentation fault (seed 1 of
+# spatial_fabric_accounts_control_logout_keeps_session without this line). To be taken out when that is mended.
+[configuration]
+storageEngineExcludeTypes = ["ssd-redwood-1"]
+
+[[test]]
+testTitle = 'spatial_fabric_accounts_hubs_control_renew_mints_twice'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'accounts_hubs'
+    plant = 'renew_mints_twice'
+    guestElf = 'map_guest.elf'
+    # While the hubs work, the simulator clogs connections and stops and restarts the cluster's machines.
+    [[test.workload]]
+    testName = 'RandomClogging'
+    testDuration = 90.0
+    [[test.workload]]
+    testName = 'Attrition'
+    machinesToKill = 10
+    machinesToLeave = 3
+    reboot = true
+    testDuration = 90.0

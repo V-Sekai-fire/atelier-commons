@@ -29,6 +29,8 @@
  *   overlay                   one map laid over another as its upstream origin
  *   one_order                 two hubs on one map, and the one order their clients see
  *   procedures                the Lean model's script of the stock procedures, replayed step by step
+ *   accounts                  signing in over HTTP, the login with what that gave, and the device grant
+ *   accounts_hubs             the same accounts served by three hubs, each on a process of its own
  *
  * A suite tallies checks, which must hold, and planted controls, which the code under test must refuse.
  * The run passes only if every check held and every control was caught. `plant` names a defect to run the
@@ -39,6 +41,8 @@
  */
 
 #include "fdbclient/NativeAPI.h"
+#include "fdbserver/spatial_fabric/suites/accounts_hubs_suite.h"
+#include "fdbserver/spatial_fabric/suites/accounts_suite.h"
 #include "fdbserver/spatial_fabric/suites/carrier_suite.h"
 #include "fdbserver/spatial_fabric/suites/gate_support.h"
 #include "fdbserver/spatial_fabric/suites/guest_suite.h"
@@ -75,7 +79,16 @@ struct SpatialFabricGateWorkload : TestWorkload {
 		procedures_gold_path = getOption(options, "proceduresGold"_sr, "procedures_gold.txt"_sr).toString();
 	}
 
-	Future<Void> start(Database const& database) override { return clientId == 0 ? run(this, database) : Void(); }
+	Future<Void> start(Database const& database) override {
+		if (clientId == 0) {
+			return run(this, database);
+		}
+		// The second and third testers of `accounts_hubs` each run a hub; the first drives all three.
+		if (suite == "accounts_hubs" && clientId <= 2) {
+			return spatial_fabric::run_accounts_hub_process(database, clientId, plant);
+		}
+		return Void();
+	}
 	Future<bool> check(Database const&) override { return clientId != 0 || verified; }
 	void getMetrics(std::vector<PerfMetric>&) override {}
 
@@ -117,6 +130,10 @@ struct SpatialFabricGateWorkload : TestWorkload {
 			co_await spatial_fabric::run_overlay_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "one_order") {
 			co_await spatial_fabric::run_order_suite(database, &guest, self->plant, &report);
+		} else if (self->suite == "accounts_hubs") {
+			co_await spatial_fabric::run_accounts_hubs_suite(database, &guest, self->plant, self->clientCount, &report);
+		} else if (self->suite == "accounts") {
+			co_await spatial_fabric::run_accounts_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "procedures") {
 			std::string gold;
 			report.check("the model's script of the procedures is readable",
@@ -126,6 +143,13 @@ struct SpatialFabricGateWorkload : TestWorkload {
 			report.check("the suite is one this gate has", false);
 		}
 
+		if (self->suite == "accounts_hubs") {
+			// The other testers' hubs serve until this row is there.
+			co_await spatial_fabric::put_map_rows(
+			    database,
+			    spatial_fabric::ACCOUNTS_HUBS_PREFIX,
+			    { spatial_fabric::MapRow{ spatial_fabric::hub_process_done_key(), "over" } });
+		}
 		self->verified = report.passed();
 		std::printf("spatial_fabric_gate %s%s%s: %zu checks, %zu failed; %zu planted controls, %zu not caught\n",
 		            self->suite.c_str(),
