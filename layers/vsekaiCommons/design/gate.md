@@ -21,6 +21,10 @@ Two judges stand in for players and for correctness: a driver that plays the pro
   stands where the seed says. That crowd is the one that drives the migration measurement.
 - Every change ships with a planted control that does nothing and must not pass.
 
+A driver of OpenXR with no person exists as prior art, and so does a catalogue made by this inventory's method
+for licenses. See [interaction](prior_art_avatars.md#interaction) and
+[records, lists and guides](prior_art_world.md#records-lists-and-guides-one-line-each).
+
 ## What the gate checks
 
 - The vis-check differential runs the host's area of interest against a reference oracle: 50 meters to enter,
@@ -67,6 +71,11 @@ seeds are eight different situations, not repeats. Success is written before the
   and is never averaged into a rate.
 - Each iteration is written down, and a change stays only when the frontier's success rises.
 
+Three records of this method exist: the changelog at the root of this repository, the changelog of the
+kernel guest, and the frontier script and notes of the physics guest. See
+[frontier learning records](innovations_tooling.md#frontier-learning-records). The levels and seeds above aren't code yet: the
+nearest code is the visibility gate with four bots.
+
 ## Running the gate
 
 Build `fdbserver` with cmake and ninja in the nix development shell. Build the guest ELF for `rv64imac`. Run
@@ -79,6 +88,15 @@ crowd arrives at an island, takes it past its budget, and is handed to a fresh n
 measurement that a desk can run.
 
 To run every gate of this repository, see [Follow-up](CORE.md#follow-up) in the plan.
+
+The runner doesn't run everything that is built. In no gate today: the client's checks; the recruited role's
+simulation workload and its control; the map host's listener on a real port; the physics guest's own frontier
+checks; and the control of the migrating main-loop workload. So a row of the plan marked landed for the client
+rests on checks that are run by hand. See [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
+
+The documents' tooling exists once, in `layers/documentation/`. A rewrite of these pages as Quarto source on a
+branch is superseded. There are two scans for threads: a step of the map host's gate, and the actor scan on a
+branch, which is to stand for all server code.
 
 ## At distance
 
