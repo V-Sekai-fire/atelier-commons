@@ -55,8 +55,8 @@ const turn=(x,y,z)=>{
   return angle?new Quaternion().setFromAxisAngle(new Vector3(x,y,z).divideScalar(angle),angle):new Quaternion()
 }
 export const motions={
-  // A knock of 12 mm in two frames.
-  step:{seconds:1,at:t=>[new Vector3(0,Math.min(30*t,1)*.012,0),new Quaternion()]},
+  // A knock of 12 mm in two frames, after standing still.
+  step:{seconds:1.1,at:t=>[new Vector3(0,clamp(30*(t-.1),0,1)*.012,0),new Quaternion()]},
   // One stride a second, with the usual rise, sway and twist of the trunk.
   walk:{seconds:2.6,at(t){
     const a=ease(t,2),w=2*Math.PI*t
