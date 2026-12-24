@@ -1,0 +1,11 @@
+# Planted control for island_relay: a request is taken as the player it writes and not as its session's, so the
+# intruder grabs a cube under the mover's number. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlWrittenPlayerAccepted'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_written_player_accepted = true
