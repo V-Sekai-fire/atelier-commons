@@ -133,7 +133,8 @@ export function world(cages){
     })
   }
   const before=new Float64Array(3*count),old_goal=new Float64Array(3*count)
-  function step(h,q,t,drag){
+  // `fresh`: the body was not seen before, so its tissue moves with it.
+  function step(h,q,t,drag,fresh){
     old_goal.set(goal);before.set(x)
     forces()
     place(q,t)
@@ -141,6 +142,7 @@ export function world(cages){
     for(let i=0;i<count;i++)for(let k=3*i;k<3*i+3;k++){
       if(attached(i)){x[k]=goal[k];continue}
       const carried=(goal[k]-old_goal[k])/h
+      if(fresh)v[k]=carried
       v[k]=carried+(v[k]-carried)*keep+h*force[k]/mass[i]
       x[k]+=h*v[k]
     }
@@ -175,12 +177,12 @@ export function build(substeps,record){
     const w=world(cages),root=new Vector3().fromArray(rest.joints),lastQ=new Quaternion(),lastT=new Vector3()
     const q=new Quaternion(),t=new Vector3(),r=new Quaternion(),s=new Vector3()
     w.place(q,t)
-    let started=false
+    let started=false,moved=false
     function apply(frame){
       q.fromArray(frame.rotations)
       t.copy(root).applyQuaternion(q).negate().add(s.fromArray(frame.joints))
-      if(started)for(let j=1;j<=substeps;j++)
-        w.step(1/60/substeps,r.slerpQuaternions(lastQ,q,j/substeps),s.lerpVectors(lastT,t,j/substeps),cages[0].damping)
+      if(started)for(let j=1;j<=substeps;j++,moved=true)
+        w.step(1/60/substeps,r.slerpQuaternions(lastQ,q,j/substeps),s.lerpVectors(lastT,t,j/substeps),cages[0].damping,!moved)
       started=true
       lastQ.copy(q);lastT.copy(t)
       const all=cages.map((_,n)=>w.offsets(n))

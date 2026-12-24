@@ -126,6 +126,19 @@ test('a one-second stall, a leap across the room and reversed time leave it whol
   assert.ok(player.stats().every(v=>v.minJ>.7&&Math.abs(v.volumeRatio-1)<1e-3))
 })
 
+test('a body first seen while it moves does not jolt',()=>{
+  const {cages,positions,joint}=chest(settings.usual)
+  const player=live.cageMotion({jointNames:['joint']},{rotations:[0,0,0,1],joints:joint.toArray()},cages,'joint')
+  const cut=[0,2]
+  let far=0
+  for(const start of cut)for(let i=0;i<30;i++){
+    const z=3.2*i/fps,rigid=positions.map((v,k)=>k%3===2?v+z:v),frame={positions:rigid.slice(),joints:[joint.x,joint.y,joint.z+z],rotations:[0,0,0,1]}
+    player.apply(frame,start+i/fps)
+    frame.positions.forEach((v,k)=>{far=Math.max(far,Math.abs(v-rigid[k]))})
+  }
+  assert.ok(far<1e-6,'moved '+1000*far+' mm')
+})
+
 test('a seek equals a fresh start, and 30 and 60 frames a second agree',()=>{
   const start=()=>{
     const {cages,positions,joint}=scenes[0].make({firmness:50,damping:35,support:10})

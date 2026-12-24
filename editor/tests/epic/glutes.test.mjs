@@ -113,6 +113,7 @@ test('A pelvis step produces independent damped hip motion around the sculpt',()
   const m=calculate(b,s),player=softBodyMotion(b,m.rest)
   const positions=m.positions.slice(),joints=m.joints.slice()
   const offsets=[]
+  player.apply({positions,joints,rotations:m.rotations},-1/60)
   for(let i=0;i<=60;i++){
     positions.set(m.positions);joints[k+1]=m.joints[k+1]+(i ? .012 : 0)
     player.apply({positions,joints,rotations:m.rotations},i/60)

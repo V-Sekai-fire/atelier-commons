@@ -44,6 +44,8 @@ test('Soft tissue keeps the upright sculpt, and sags when tipped by its mass, fi
 function impulse(damping,hz=60){
   const m=calculate(b,setup({damping})),sim=breastMotion(b,m.rest)
   const positions=m.positions.slice(),joints=m.joints.slice(),result=[]
+  // Seen standing still first, so that the step is a knock.
+  sim.apply({positions:m.positions.slice(),joints,rotations:m.rotations},-1/hz)
   for(let i=0;i<=hz;i++){
     positions.set(m.positions)
     joints[3*spine+1]=m.joints[3*spine+1]+Math.min(i/hz*30,1)*.012
