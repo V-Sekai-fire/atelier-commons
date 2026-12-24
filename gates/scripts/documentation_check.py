@@ -365,7 +365,8 @@ def check_names(directory, list_file):
     findings = []
     texts = output_texts(directory)
     for where, text in texts.items():
-        text = text.replace("\u200b", "")
+        # A name that the PDF breaks over two lines after a separator is read as one name.
+        text = re.sub(r"([-/_.])[ \t]*\n[ \t]*", r"\1", text.replace("\u200b", ""))
         for allowance in allowed:
             text = text.replace(allowance, " ")
         for name in names:
