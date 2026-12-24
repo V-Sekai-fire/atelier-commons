@@ -412,6 +412,7 @@ private:
 		action.heartbeat.epoch = epoch;
 		action.heartbeat.tick = tick;
 		action.heartbeat.durableTick = committed_tick;
+		action.tick = timer_ticks; // for a measurement: the tick periods this holder has seen
 		return action;
 	}
 	Action deliver() const {

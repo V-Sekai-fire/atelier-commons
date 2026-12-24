@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <map>
 #include <string_view>
 #include <vector>
 
@@ -161,6 +162,7 @@ struct PlantedDefects {
 	bool circle_owner_unchecked = false; // a build commits under a circle whoever sends it
 	bool work_circle_unchecked = false; // a work already under one circle commits under another
 	uint64_t party_every_ticks = 0; // not a defect: a test's shorter period, so that a run sees several jumps
+	int64_t span_commit_timeout_milliseconds = 0; // not a defect: a comparison run's timeout in place of the contract's
 	bool party_off_schedule = false; // the party jumps by another period's draw
 	bool party_restarts = false; // a holder that takes the island counts the party's periods from zero
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
@@ -222,6 +224,14 @@ struct BuildCommitted {
 struct Observations {
 	bool recording = false;
 	std::vector<BuildCommitted> builds;
+	// What an island did while it was held, by zone: for the cost of the span commit's timeout.
+	struct Measured {
+		uint64_t commits_sent = 0; // attempts, a span sent again counted again
+		uint64_t commits_timed_out = 0;
+		uint64_t timer_ticks = 0; // tick periods that passed
+		uint64_t ticks_taken = 0; // of them, those in which the island's tick advanced
+	};
+	std::map<uint32_t, Measured> measured;
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
 };
