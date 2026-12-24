@@ -176,6 +176,16 @@ fails_check("a link to a page that does not exist",
 fails_check("an address outside the site",
             lambda tree, project: append(values(project), '```{=html}\n<img src="https://example.invalid/picture.png" alt="an outside picture">\n```'),
             lambda output: ["links", str(output)], "an outside address", ("html",))
+COMMIT = "0123456789012345678901234567890123456789"
+for name, address, words in (
+        ("a text link to a site that is not listed", "https://example.invalid/page", "an outside address"),
+        ("a text link to a repository that is not on the list of public ones", "https://github.com/V-Sekai-fire/hidama-planted-thing", "not on the list of public ones"),
+        ("a text link to a file by the name of a branch", "https://github.com/V-Sekai-fire/datasource-commons/blob/main/flake.nix", "must name a full commit"),
+        ("a text link to a file that nobody recorded", f"https://github.com/V-Sekai-fire/datasource-commons/blob/{COMMIT}/flake.nix", "does not record")):
+    for formats in (("html",), ("pdf",), ("epub",)):
+        if formats == ("html",) or "branch" in name:
+            fails_check(f"{name} ({formats[0]})", lambda tree, project, address=address: append(values(project), f"A planted line with [a link]({address})."),
+                        lambda output: ["links", str(output)], words, formats)
 fails_check("a wrapped code line on the website without its continuation mark",
             lambda tree, project: append(values(project), '```{=html}\n<style>main.content pre.docs-code .line::before { content: none; }</style>\n```'),
             lambda output: ["web", str(output)], "no continuation mark", ("html",))

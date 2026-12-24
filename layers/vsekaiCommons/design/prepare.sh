@@ -55,6 +55,36 @@ for page in *.md; do
 	esac
 done
 
+# A page keeps its addresses together at its end. The book is one text, where a name can stand for one address
+# only, so each link gets its address where it is written.
+here_links() {
+	awk '
+		/^\[[^]]+\]: / {
+			at = index($0, "]: ")
+			if (NR == FNR) address[tolower(substr($0, 2, at - 2))] = substr($0, at + 3)
+			next
+		}
+		NR == FNR { next }
+		/^```/ { fenced = !fenced }
+		fenced { print; next }
+		{
+			out = ""
+			rest = $0
+			while (match(rest, /\[[^][]+\](\[[^][]*\])?/)) {
+				found = substr(rest, RSTART, RLENGTH)
+				after = substr(rest, RSTART + RLENGTH, 1)
+				out = out substr(rest, 1, RSTART - 1)
+				rest = substr(rest, RSTART + RLENGTH)
+				words = substr(found, 2, index(found, "]") - 2)
+				name = substr(found, index(found, "]") + 1)
+				name = (name == "" || name == "[]") ? words : substr(name, 2, length(name) - 2)
+				if (after != "(" && tolower(name) in address) found = "[" words "](" address[tolower(name)] ")"
+				out = out found
+			}
+			print out rest
+		}' "$1" "$1"
+}
+
 chapters=""
 seen=" "
 for page in $order; do
@@ -66,13 +96,15 @@ for page in $order; do
 	fi
 	name="${page%.md}.qmd"
 	if [ "$page" = CORE.md ]; then name=index.qmd; fi
+	# The title gets an identifier, so that a link to the whole page works inside the EPUB and the PDF too.
 	# A link to a file outside this directory cannot be followed from a published page: it becomes the
 	# words of the link and the path of the file.
 	convert() {
-		sed -e 's/\[`core\.json`\](core\.json)/`core.json`/g' \
+		here_links "$1" | sed -e "1s/^# .*/& {#page-${name%.qmd}}/" \
+			-e 's/\[`core\.json`\](core\.json)/`core.json`/g' \
 			-e 's/\[\([^]]*\)\](\.\.\/\.\.\/\.\.\/\([^)]*\))/\1 (`\2` in the repository)/g' \
 			-e 's/](CORE\.md\([)#]\)/](index.qmd\1/g' \
-			-e 's/](\([A-Za-z0-9_]*\)\.md\([)#]\)/](\1.qmd\2/g' "$1"
+			-e 's/](\([A-Za-z0-9_]*\)\.md\([)#]\)/](\1.qmd\2/g'
 	}
 	case "$page" in
 	*_list_*.md)
