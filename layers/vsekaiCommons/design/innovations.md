@@ -165,7 +165,7 @@ Each line names two or more things that do one job, and which one stands.
 - A person's motion is smoothed in two ways that aren't joined: the client's interpolation buffer, and the authority's
   predictor over velocity codes. Both stand, and the client doesn't use the second.
 - The lasso exists once, in the engine. The script port was removed and must not come back.
-- The documents' tooling exists once, in `layers/documentation/`. The rewrite as Quarto source on a branch is
+- The documents' tooling exists once, in `layers/vsekaiCommons/documentation/`. The rewrite as Quarto source on a branch is
   superseded.
 - The slowing of a quiet world is done twice, at two levels: sleep inside the physics guest, and the silent island's
   slower tick in the authority. Both stand.

@@ -5,22 +5,25 @@ project:
   output-dir: _book
 
 book:
-  title: "Documentation standard: sample"
-  subtitle: "Three pages that use every part of the standard"
+  title: "Documentation style guide"
+  subtitle: "The rules that the documents of this repository follow, and the checks that hold them"
   chapters:
     - index.qmd
-    - values.qmd
+    - pages.qmd
+    - source.qmd
     - figures.qmd
-    - sources.qmd
+    - formats.qmd
+    - workflow.qmd
+    - licences.qmd
 
-# The shared documentation standard (layers/documentation/standard). The build copies it to
+# The shared documentation standard (layers/vsekaiCommons/documentation/standard). The build copies it to
 # _extensions/docs-standard; it is not kept here.
 filters:
   - docs-standard
 
 # Where this project is, from the repository root. The pages read their sources from that root, and only
 # the files that sources.json lists.
-source-project: layers/documentation/sample
+source-project: layers/vsekaiCommons/documentation/guide
 
 format:
   docs-standard-html: default

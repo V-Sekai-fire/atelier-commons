@@ -12,7 +12,7 @@ run() {
 	shift
 	"$@" || failed=1
 }
-run pdf "${check[@]}" pdf "$(ls "$set"/*.pdf)" "$here/../../layers/documentation/standard"
+run pdf "${check[@]}" pdf "$(ls "$set"/*.pdf)" "$here/../../layers/vsekaiCommons/documentation/standard"
 run web "${check[@]}" web "$set"
 run epub "${check[@]}" epub "$(ls "$set"/*.epub)" "$(command -v epubcheck)"
 if [ -d "$set/figures-generated.checks" ]; then

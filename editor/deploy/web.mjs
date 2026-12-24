@@ -16,7 +16,7 @@ const types={'.js':'text/javascript','.zip':'application/zip','.html':'text/html
   '.json':'application/json','.txt':'text/plain; charset=utf-8','.png':'image/png','.webp':'image/webp',
   '.jpg':'image/jpeg','.woff':'font/woff','.woff2':'font/woff2','.svg':'image/svg+xml',
   '.pdf':'application/pdf','.epub':'application/epub+zip','.ttf':'font/ttf'}
-// The documents ship beside the editor under these paths (layers/documentation in the repository). Under
+// The documents ship beside the editor under these paths (layers/vsekaiCommons/documentation in the repository). Under
 // them a directory answers with its index.html and a missing page with that set's own 404.html.
 const documents=['style-guide','commons','documents']
 

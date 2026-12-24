@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # prepare.sh: makes the Quarto book of this directory from its Markdown pages, as they are. The pages stay
-# Markdown in the repository; layers/documentation/standard/render.sh runs this in its scratch copy.
+# Markdown in the repository; layers/vsekaiCommons/documentation/standard/render.sh runs this in its scratch copy.
 #
 # The reading order is the order of the entry lists: the list under "## Pages" of CORE.md, and where that
 # list names PROTOCOL.md, the list of PROTOCOL.md after it. A page that neither names follows the page

@@ -12,7 +12,7 @@ licence from the file, or from the licence file that governs it, and shows it as
 The website, the EPUB and the PDF carry these files of other projects. Each came with the licence file named
 beside it.
 
-{{< assets layers/documentation/standard >}}
+{{< assets layers/vsekaiCommons/documentation/standard >}}
 
 ## Licence texts {#sec-licences-texts}
 

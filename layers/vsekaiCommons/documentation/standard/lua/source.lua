@@ -341,7 +341,7 @@ end
 
 -- Each asset the standard bundles that is not ours, with the licence file that came with it and the
 -- copyright lines of that file, read from the file.
---   {{< assets layers/documentation/standard >}}
+--   {{< assets layers/vsekaiCommons/documentation/standard >}}
 local function assets(args, kwargs, meta)
 	lib.meta = meta
 	local standard = text(args[1]) or lib.fail("assets needs the path of the standard")
