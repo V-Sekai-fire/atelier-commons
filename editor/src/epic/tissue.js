@@ -76,7 +76,7 @@ export function tissue(cages){
   const volumes=cages.map((_,c)=>total_volume({position,count,tetrahedra:own(c)}))
   const solver=make_solver({iterations:5,gamma:.9,quantum:1e-6,position,mass,pinned,terms:[elastic,support,tether,...contacts,...volumes]})
   const {body}=solver
-  const goal=Float64Array.from(position)
+  const goal=Float64Array.from(position),started=new Float64Array(1)
 
   // The sculpt is the shape of a body that stands under gravity, so the tissue
   // already carries that load: a stress that turns with the body and balances
@@ -120,10 +120,13 @@ export function tissue(cages){
   // body backwards even at constant speed. Both cages of a joint share it.
   function step(dt,q,t,settle=false){
     place(dt,q,t)
+    // How fast the body goes is known from its second pose on.
+    if(started[0]===0&&!settle){solver.carry();started[0]=1}
     body.drag=settle?36:cages[0].damping
     solver.step(dt)
   }
   function reset(q,t){
+    started[0]=0
     place(1,q,t)
     body.position.set(goal)
     solver.reset()
@@ -151,5 +154,5 @@ export function tissue(cages){
       return {mass:volume*density,volumeRatio:current/volume,minJ,elements:indices.length}
     })
   }
-  return {place,step,reset,offsets,stats,solver,state:solver.state}
+  return {place,step,reset,offsets,stats,solver,state:[...solver.state,started]}
 }
