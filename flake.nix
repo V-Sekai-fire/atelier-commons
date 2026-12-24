@@ -74,6 +74,7 @@
       fdbFileset = pkgs.lib.fileset.difference ./. (
         pkgs.lib.fileset.unions (map pkgs.lib.fileset.maybeMissing [
           ./gates
+          ./desk
           ./flake.nix
           ./flake.lock
           ./design
@@ -1576,6 +1577,22 @@ EOF
           ])
         ];
       } (builtins.readFile ./gates/run.py);
+
+      # nix run .#desk -- list: the procedures of a desk as commands (desk/README.md). PATH has only programs of this
+      # nixpkgs; the caller's is kept in DESK_CALLER_PATH for nix, sudo and the desk's own token programs.
+      deskProgram = pkgs.runCommandLocal "desk" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/desk" \
+          --run 'export DESK_CALLER_PATH="''${DESK_CALLER_PATH:-$PATH}"' \
+          --set PATH ${pkgs.lib.makeBinPath (with pkgs; [
+            bash bpftrace coreutils findutils git gnugrep gnused gnutar gzip prek procps sccache systemd valkey
+          ])} \
+          --set DESK_COMPILER ${pkgs.stdenv.cc}/bin \
+          --set DESK_HOOK_PATH ${pkgs.lib.makeBinPath (with pkgs; [ bash clangFormat19 coreutils git prek python311 uv ])} \
+          --set SSL_CERT_FILE ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt \
+          --set GIT_SSL_CAINFO ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt \
+          --set PYTHONDONTWRITEBYTECODE 1 \
+          --add-flags "-s ${./desk}/desk.py"
+      '';
       # The Atelier editor and its Companion (./editor): a dev shell, the static editor and the
       # Companion as one package, a NixOS module that runs both as services, and the Companion install
       # checks. They build on nixpkgs-editor, for every system the editor supports; the rest of this flake
@@ -1834,10 +1851,17 @@ EOF
         '';
       };
 
-      apps.${system}.gates = {
-        type = "app";
-        program = "${gatesProgram}/bin/gates";
-        meta.description = "Run this repository's gates and print a table of the results";
+      apps.${system} = {
+        gates = {
+          type = "app";
+          program = "${gatesProgram}/bin/gates";
+          meta.description = "Run this repository's gates and print a table of the results";
+        };
+        desk = {
+          type = "app";
+          program = "${deskProgram}/bin/desk";
+          meta.description = "Run a procedure of the desk: set a machine up, run gates side by side, land a branch";
+        };
       };
 
       devShells.${system} = {
