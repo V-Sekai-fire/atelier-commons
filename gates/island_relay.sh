@@ -50,7 +50,7 @@ step -a "Several instances of the role: three scenarios on two seeds each, and t
 bash gates/scripts/island_relay_sim.sh roles
 STEP
 
-step -a "The game loop: a build committed and then seen, on two seeds" <<'STEP'
+step -a "The game loop: a build and its Likes, the party, and entering an overlay, each on two seeds" <<'STEP'
 bash gates/scripts/island_relay_sim.sh game
 STEP
 
