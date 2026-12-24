@@ -13,6 +13,10 @@ changed.
 | `later.txt` | The same for the two scenes in `later` | `ebb2ffa5…` |
 | `before.txt` | The motion of the solver before AVBD, three scenes | `95804789…` |
 
+"Truth" and "converged" mean the exact answer of this model, not a real body.
+These files show whether the solver is right. They cannot show whether the
+model's shape, stiffness or supports are.
+
 The scenes, the motions and what a person can see are in
 `../torso-scenes.mjs`. The torso is made up; no character data is in it.
 
