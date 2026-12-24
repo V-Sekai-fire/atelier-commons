@@ -107,7 +107,7 @@ client must see the bot's cube and the three body cubes move, and the left eye i
 prints `HEADSET_SESSION_PASS` or `HEADSET_SESSION_FAIL`. `flat` is its control: the same with OpenXR off, where
 the second client must see no body.
 
-The stand-in needs XR Pilot unpacked, not installed: the release `v0.1.0-dev.6` MSI extracted with
+The stand-in needs the resident XR Pilot (below), unpacked, not installed: the release `v0.1.0-dev.6` MSI extracted with
 `msiexec /a <msi> /qn TARGETDIR=%LOCALAPPDATA%\atelier-client\xr-pilot\extracted`, and a manifest
 `%LOCALAPPDATA%\atelier-client\xr-pilot\oxrsys-runtime.json` that names `liboxrsys-runtime.dll` by its full path
 with forward slashes (the manifest in the MSI has a backslash the OpenXR loader refuses). While it runs, OXRSys
@@ -120,3 +120,82 @@ on the headset's own runtime (frame timing, reprojection, the mirror window); wh
 a comfortable place to stand; controller grip poses of real controllers against the `grip` pose the client reads;
 hand tracking without controllers (the hands are then untracked and have no cubes); grabbing a cube with a hand
 (the pointer hold is still the mouse's); comfort and presence, which no script judges.
+
+## XR Pilot, resident
+
+XR Pilot is a headset for the OXRSys OpenXR runtime. It does not attach to the registered runtime: an application
+loads OXRSys only when its own process has `XR_RUNTIME_JSON` set, OXRSys then announces a streaming server, and a
+running pilot connects to it as a headset. So the pilot can stay up, and a client started on OXRSys has a headset
+at once.
+
+    powershell -ExecutionPolicy Bypass -File client\desk\xr_pilot_resident.ps1 start
+    powershell -ExecutionPolicy Bypass -File client\desk\xr_pilot_resident.ps1 status
+    powershell -ExecutionPolicy Bypass -File client\desk\xr_pilot_resident.ps1 stop
+
+`start` runs a supervisor that keeps one `xr-pilot --agent` alive (it starts it again 2 s after it exits), moves
+its window off the screen without activating it and gives the focus back, and passes lines written to the named
+pipe `\\.\pipe\atelier-xr-pilot` to the pilot (`... | xr_pilot_resident.ps1 send`). The log
+(`resident.log`), the pilot's replies (`resident.replies.log`) and the process ids are in
+`%LOCALAPPDATA%\atelier-client\xr-pilot\`. `headset_session.ps1 -Mode stand_in` requires the resident pilot and
+never starts one; without it, it fails and says so.
+
+Measured on 23 December 2026 with the pilot resident: the client had the pilot as its headset 2.4 s, 2.4 s and
+2.5 s after it started (three runs in a row; the session fails above 10 s).
+
+**At logon.** Nothing is registered. `xr_pilot_resident.ps1 register` writes one file,
+`atelier-xr-pilot-resident.cmd`, in the user's Startup folder
+(`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`), which runs `start` at logon;
+`xr_pilot_resident.ps1 unregister` deletes it. Neither needs administrator rights. Register from a checkout
+that stays where it is: the file names this script by its full path.
+
+**Limits.**
+- OXRSys listens for a headset on the desk's network addresses while a client runs on it, and the pilot finds it
+  by a broadcast. This release (`v0.1.0-dev.6`) has no setting that keeps that to the loopback address.
+- The runtime sends its video to one headset. If a second XR Pilot is connected (the pilot window opened from an
+  installed XR Pilot's tray), that one may get the video: the scripted poses still reach the client, but the
+  resident pilot has no eye to save and the session says so and fails on the capture.
+- With a real headset: the pilot serves only processes given `XR_RUNTIME_JSON`. `headset_session.ps1` in its
+  default mode sets none, runs on the active runtime, and is not affected by a resident pilot.
+
+## Who may grab
+
+`netphysd` does not read the grants the seed writes. Its grab path (`rebacApply`, `NetphysCore.h`) reads three
+rows of the cube (who holds it, who controls it, its clock) and refuses a grab only when another player holds
+the cube; the seed's `may_grab` and `member` rows are read by the workload's relational evaluator, not by
+`netphysd`. So `--player=999`, a player the seed names nowhere, grabs and carries a cube on the live desk. The
+feed gate's "ungranted player" control is refused for another reason: the granted bot before it still holds the
+same cubes. Until the authority checks the grant, the `players` list of the desk decides nothing.
+
+## Smoothness
+
+Another player's held cubes are drawn 125 ms behind their newest packet, on the straight line between the two
+packets around that time, and at the newest pose when packets stop: never ahead of the authority
+(`cube_feed.gd` `smoothed_pose`). `--smooth=0` turns it off. Your own head, hands and carried cube are drawn
+where they are, with no delay. A held cube's packets carry no tick (the field is 0), so the buffer runs on
+arrival times, and on the packet's `hlc` (the authority's commits on the cube) to drop a reordered datagram.
+
+`tests/cube_sandbox/drawing_oracle_test.gd` (no server, no clock, so the same verdict under load) plays packets
+at scripted times and requires every drawn position to equal an oracle written apart from the feed, to 2 µm, in
+eight situations: even packets, uneven arrival, one packet in five lost, a burst of late packets, the peer stops
+sending, release and grab again, a late joiner, a fast peer. Result: 8 of 8. Its planted defects, each caught on
+8 of 8: no buffer, drawing ahead of the newest packet, a stale packet accepted.
+
+`tests/cube_sandbox/smoothness.gd` measures a live desk for 30 s at 60 frames a second. On 23 December 2026,
+with the desk's load average at 25 (builds running), the bot's cube seen by a flat client:
+
+| | Smoothing off (`--smooth=0`) | Smoothing on |
+| --- | --- | --- |
+| Authority | 33 ticks/s | 37 ticks/s |
+| Packet arrival, ms: median / 95th / 99th / longest | 33 / 83 / 100 / 167 | 33 / 83 / 100 / 183 |
+| Frames in which the drawn cube did not move | 880 of 1800 | 0 of 1800 |
+| Frames above 3 times the median step | 503 of 1800 | 7 of 1800 |
+| Drawn step, mm a frame: median / 99th / longest | 1.5 / 33.6 / 97.4 | 2.2 / 6.0 / 9.8 |
+
+The check asks for no frame above 3 times the median, so it still fails with smoothing on: the seven frames are
+where the authority left more than 125 ms between two packets. **The authority's part:** it ticked at 28 to 38 a
+second, not 64, and unevenly, and a held cube's packets carry no tick, so a client cannot place them in the
+authority's time. **The client's part**, done here: it drew each packet as it came, with no interpolation.
+Not measured: whether the cube set a session is sent matches the visibility oracle tick by tick. Everything on
+this desk is within a few metres, far inside the 50 m line, and a held cube's feed had no gap longer than 183 ms,
+so the stutter seen here is not cubes leaving and entering the feed; the per-tick comparison needs the tick in
+the packet and belongs with the authority's gates.
