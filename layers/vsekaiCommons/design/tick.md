@@ -134,14 +134,12 @@ don't hold it, and measure 28 to 38 ticks a second, unevenly, under load. See
 
 ### Sources
 
-- [Snapshot Interpolation](https://gafferongames.com/post/snapshot_interpolation), Gaffer On Games, 2014: the
+- "Snapshot Interpolation", Gaffer On Games (gafferongames.com), 2014: the
   delay of three send intervals, and its figures at 30 and 60 packets a second.
-- [Server Tick Rates for Popular Games Compared](https://diamondlobby.com/server-tick-rates/), DiamondLobby:
+- "Server Tick Rates for Popular Games Compared", DiamondLobby (diamondlobby.com):
   the rates of competitive shooters and of large-world games.
-- [Game Server Tick Rate Explained: Precision vs Cost](https://edgegap.com/blog/game-server-tick-rate-explained-gameplay-precision-vs-infrastructure-cost),
-  Edgegap, 2026: more rates, and that doubling the rate roughly doubles the processor load and the bandwidth.
-- [Snapshot Interpolation](https://mirror-networking.gitbook.io/docs/manual/components/network-transform/snapshot-interpolation),
-  the Mirror Networking manual: a buffer counted in send intervals, as built in one networking library.
+- "Game Server Tick Rate Explained: Precision vs Cost", Edgegap (edgegap.com), 2026: more rates, and that doubling the rate roughly doubles the processor load and the bandwidth.
+- "Snapshot Interpolation", the Mirror Networking manual (mirror-networking.gitbook.io): a buffer counted in send intervals, as built in one networking library.
 
 ## Motion and actions
 
