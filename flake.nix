@@ -145,7 +145,7 @@
         hash = "sha256-3Kifr9kslQ3XGiVOBZIm1KAGvQ3Tej9bUsv6Yz6pmtM=";
       };
 
-      # The overlay laid over that tree. It is this repository's files, including the 17 upstream files
+      # The overlay laid over that tree. It is this repository's files, including the 18 upstream files
       # the fork modifies, whose copies here take upstream's.
       overlaySource = pkgs.lib.fileset.toSource {
         root = ./.;
