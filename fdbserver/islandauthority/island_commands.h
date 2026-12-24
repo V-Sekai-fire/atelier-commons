@@ -40,6 +40,24 @@
 
 namespace island_authority {
 
+// A request may carry an identity of its sender's choosing, four bytes after the request as the wire has it, most
+// significant first like the request's own numbers. Its answer then carries the same four bytes after the answer.
+// A request sent again carries the identity it had, so a late answer to it is not taken for the answer to the
+// request after it. A request without an identity is answered as before.
+constexpr size_t IDENTIFIED_REQUEST_BYTES = netphys::WIRE_REQUEST_BYTES + 4;
+constexpr size_t IDENTIFIED_REPLY_BYTES = netphys::WIRE_REPLY_BYTES + 4;
+
+inline void put_identity(uint32_t p_identity, uint8_t* r_out) {
+	r_out[0] = (uint8_t)(p_identity >> 24);
+	r_out[1] = (uint8_t)(p_identity >> 16);
+	r_out[2] = (uint8_t)(p_identity >> 8);
+	r_out[3] = (uint8_t)p_identity;
+}
+
+inline uint32_t identity_at(const uint8_t* p_in) {
+	return ((uint32_t)p_in[0] << 24) | ((uint32_t)p_in[1] << 16) | ((uint32_t)p_in[2] << 8) | p_in[3];
+}
+
 constexpr size_t COMMAND_RUN_BYTES = 78;
 constexpr uint32_t COMMAND_BUILD = 2;
 constexpr size_t CONTENT_ADDRESS_BYTES = 32;
@@ -220,6 +238,13 @@ inline std::string builds_prefix(uint32_t p_zone) {
 }
 inline std::string build_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::releng::encodeTuple({ "build", std::to_string(p_zone), ten_digits(p_gid) });
+}
+// The row an action that carried an identity leaves when it commits, written in its transaction. The same request
+// sent again finds it and is answered as committed without being applied again: a release sent twice, whose first
+// answer was lost, isn't refused the second time for a cube its sender no longer holds.
+inline std::string request_key(uint32_t p_zone, uint32_t p_player, uint32_t p_identity) {
+	return netphys::releng::encodeTuple(
+	    { "request", std::to_string(p_zone), ten_digits(p_player), ten_digits(p_identity) });
 }
 inline std::string work_key(std::array<uint8_t, CONTENT_ADDRESS_BYTES> const& p_content) {
 	static const char digits[] = "0123456789abcdef";

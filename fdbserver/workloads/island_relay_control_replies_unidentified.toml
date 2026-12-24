@@ -1,0 +1,15 @@
+# Planted control for island_relay: an answer does not repeat its request's identity, so the late answer to a grab
+# sent again is taken for the answer to the release after it, which waits for a slow span commit: the release is
+# acknowledged while the rows still have the cube held. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlRepliesUnidentified'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 1.0
+    span_commit_timeout_ms = 5000
+    spans_sent_at_once = true
+    plant_replies_unidentified = true

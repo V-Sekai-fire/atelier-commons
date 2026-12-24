@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # island_relay_sim.sh [pass] [controls] [misses] -- the island authority's relay under the simulator, fault injection on.
 #
-# pass      Ten situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
+# pass      Twelve situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
 #           the workload's PASS line and no Severity 40 event; a situation passes when both runs pass and end
 #           on one Unseed. The first eight are the level "a viewer is handed what the oracle says it sees".
 # roles     Several instances of the role at once: two zones each with its own holder, a holder that cannot commit
@@ -21,7 +21,7 @@ runs="$WORK/island_relay"
 mkdir -p "$runs"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
-more="island_relay_timed_out:9 island_relay_slow_window:11"
+more="island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24"
@@ -112,7 +112,7 @@ case " $parts " in *" pass "*)
 			echo "FAIL: $name seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|shown|measure|lane|bound)' "$runs/$name-a/out.log" | cut -c1-240 || true
+		grep -E '^island_relay [a-z_]+: (vis|PASS|shown|measure|lane|bound|answers|stall)' "$runs/$name-a/out.log" | cut -c1-240 || true
 		case " $more " in
 		*" $entry "*) ;;
 		*) [ "$good" = 1 ] && level=$((level + 1)) ;;
@@ -163,12 +163,16 @@ reason_of() {
 	*recruitment_off) echo "B was sent nothing by an instance that took the island after the restart" ;;
 	*unheld_position) echo "B was not sent A's poses" ;;
 	*span_held_past_bound) echo "kept back after the tick had reached" ;;
+	*quiet_late) echo "less than its margin left" ;;
+	*release_without_pose) echo "no committed pose where it was shown" ;;
+	*replies_unidentified) echo "acknowledged before it was committed" ;;
+	*free_release_refused) echo "nobody holds was refused" ;;
 	*holder_unchecked) echo "the visibility check|was relayed|does not own" ;;
 	*grant_check_skipped) echo "granted nothing|has a holder" ;;
 	*lease_read_removed) echo "late commit changed rows|after another had taken its island" ;;
 	*sequence_check_removed) echo "applied twice" ;;
 	*timeout_is_failure) echo "applied twice" ;;
-	*relay_without_lease) echo "no longer held the island|after another had taken its island" ;;
+	*relay_without_lease) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
 	*build_before_commit) echo "before its commit|never acknowledged" ;;
 	*circle_owner_unchecked) echo "does not own the circle" ;;
 	*work_circle_unchecked) echo "under one circle was committed under another" ;;
