@@ -1,0 +1,431 @@
+/*
+ * island_machine.h
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// One island held by the recruited authority, as a state machine for run_state_machine
+// (fdbserver/spatial_fabric/state_machine.h). It reads no clock, touches no socket and awaits nothing.
+//
+// Motion and actions are kept apart. A push from the session that controls a cube is motion: it moves the cube
+// in the event that brings it, the tick that follows delivers the cube to every viewer whether or not anything
+// is committed, and the pose is written behind. A request is an action: it is answered only by the event that
+// says its transaction committed.
+//
+// Each tick that advances is delivered once, whole: every cube the island has a pose for, with who controls it,
+// stamped with the tick and with the last committed tick. The shell hands each viewer the cubes it is to see.
+//
+// At most one transaction of the island is in flight. A write-behind commit carries the newest pose of each cube
+// that changed since the last one and the ticks it covers, so a slow commit makes the next one cover more ticks,
+// never more rows than there are cubes. The attempt is kept unchanged until it is known to have landed, because
+// only the same bytes sent again can be recognised as already landed. A commit that ran out of time, or whose
+// result is unknown, may still land: it is never taken as failed.
+//
+// The tick never passes the last committed tick by more than DURABILITY_WINDOW_TICKS. What the machine holds of
+// a cube is what its own transactions reported, and it is only read while the island is held: a fenced machine
+// stops, and its memory goes with it.
+#ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_MACHINE_H
+#define FDBSERVER_ISLANDAUTHORITY_ISLAND_MACHINE_H
+
+#include "fdbserver/islandauthority/island_relay.h"
+#include "fdbserver/netphys/NetphysLease.h"
+#include "fdbserver/netphys/NetphysWire.h"
+
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace island_authority {
+
+// The outcomes of the authority's commit (NetphysCore.h Outcome), which this header does not include, and one
+// more that is never sent: the action's transaction ended with nothing known of whether it landed.
+constexpr int ANSWER_COMMITTED = 0;
+constexpr int ANSWER_CONFLICT = 2;
+constexpr int ANSWER_ERROR = 3;
+constexpr int ANSWER_UNKNOWN = 4;
+
+struct IslandMachine {
+	enum class State { claiming, held, stopped };
+
+	enum class EventKind { start, claimed, tick_due, request, push, applied, loaded, committed, halt };
+	struct Event {
+		EventKind kind = EventKind::tick_due;
+		uint64_t session = 0;
+		netphys::WireRequest request;
+		netphys::EntityPacket packet;
+		int outcome = 0; // applied: the authority's answer. committed: a netphys LEASE_ outcome.
+		bool fenced = false; // applied: the action's transaction found the lease gone
+		uint32_t gid = 0;
+		uint32_t controller = 0;
+		uint64_t epoch = 0;
+		uint64_t sequence = 0;
+		uint64_t committed_tick = 0;
+		// claimed: the cubes the rows have a pose for, each with who controls it.
+		std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
+	};
+
+	struct CubeState {
+		uint32_t controller = 0;
+		netphys::EntityPacket pose;
+	};
+
+	enum class ActionKind { claim, set_tick_timer, apply, load, commit, reply, deliver, beat, fenced };
+	struct Action {
+		ActionKind kind = ActionKind::beat;
+		uint64_t session = 0;
+		netphys::WireRequest request;
+		int outcome = 0;
+		uint32_t gid = 0;
+		netphys::IslandHeartbeat heartbeat;
+		uint64_t epoch = 0;
+		uint64_t sequence = 0; // commit: the committed sequence this attempt advances from
+		bool resend = false; // commit: these same rows were sent before and may have landed
+		CommittedSpan span;
+		std::vector<netphys::EntityPacket> poses; // commit: the newest pose of each cube that changed
+		uint64_t tick = 0; // deliver
+		uint64_t committed_tick = 0; // deliver
+		std::vector<CubeState> cubes; // deliver: every cube with a pose, by gid
+	};
+
+	struct Cube {
+		bool known = false; // the controller below is what a transaction of this holder reported
+		bool loading = false;
+		uint32_t controller = 0;
+		bool posed = false;
+		bool dirty = false;
+		netphys::EntityPacket pose;
+	};
+	struct PendingAction {
+		uint64_t session = 0;
+		netphys::WireRequest request;
+	};
+	struct Attempt {
+		CommittedSpan span;
+		std::vector<netphys::EntityPacket> poses;
+		bool sent = false;
+	};
+
+	uint32_t zone = ISLAND_ZONE;
+	uint64_t owner = 0;
+	const PlantedDefects* defects = nullptr;
+
+	State state = State::claiming;
+	uint64_t epoch = 0;
+	uint64_t sequence = 0;
+	uint64_t tick = 0;
+	uint64_t committed_tick = 0;
+	uint64_t ticks_since_commit = 0;
+	uint64_t ticks_since_commit_started = TICKS_BETWEEN_COMMITS;
+	bool in_flight = false;
+	bool committed_last = false; // the transaction before this one was a span's commit
+	std::optional<Attempt> attempt;
+	std::map<uint32_t, Cube> cubes;
+	std::deque<PendingAction> pending_actions;
+	std::deque<uint32_t> pending_loads;
+	// Cubes whose action ended unknown. The action's transaction read the lease, which every commit of a span
+	// writes: once a span commits, that transaction can no longer land, and the cube's row is read again.
+	std::vector<uint32_t> loads_after_commit;
+	std::vector<uint32_t> loads_after_next_commit;
+
+	uint64_t moved = 0;
+	uint64_t refused = 0;
+	uint64_t held_back = 0; // pushes that arrived with the tick at the durability bound, or while quiet
+
+	bool stopped() const { return state == State::stopped; }
+
+	static bool timer_request(const Action& p_action, int& r_timer, double& r_seconds) {
+		if (p_action.kind != ActionKind::set_tick_timer) {
+			return false;
+		}
+		r_timer = 0;
+		r_seconds = TICK_SECONDS;
+		return true;
+	}
+	static Event timeout_event(int) {
+		Event event;
+		event.kind = EventKind::tick_due;
+		return event;
+	}
+
+	bool quiet() const { return ticks_since_commit >= QUIET_AFTER_TICKS; }
+	bool at_bound() const { return tick >= committed_tick + DURABILITY_WINDOW_TICKS; }
+
+	std::vector<Action> handle_event(const Event& p_event) {
+		std::vector<Action> actions;
+		if (state == State::stopped) {
+			return actions;
+		}
+		switch (p_event.kind) {
+		case EventKind::start:
+			actions.push_back(plain(ActionKind::claim));
+			break;
+		case EventKind::claimed:
+			state = State::held;
+			epoch = p_event.epoch;
+			sequence = p_event.sequence;
+			tick = p_event.committed_tick;
+			committed_tick = p_event.committed_tick;
+			ticks_since_commit = 0;
+			cubes.clear();
+			for (std::pair<uint32_t, netphys::EntityPacket> const& restored : p_event.restored) {
+				Cube& cube = cubes[restored.second.gid];
+				cube.known = true;
+				cube.controller = restored.first;
+				cube.posed = true;
+				cube.pose = restored.second;
+			}
+			actions.push_back(plain(ActionKind::set_tick_timer));
+			actions.push_back(beat());
+			break;
+		case EventKind::tick_due:
+			if (state != State::held) {
+				break;
+			}
+			ticks_since_commit++;
+			ticks_since_commit_started++;
+			actions.push_back(plain(ActionKind::set_tick_timer));
+			if (!at_bound()) {
+				tick++;
+				if (!quiet()) {
+					actions.push_back(deliver());
+				}
+			}
+			if (!quiet()) {
+				actions.push_back(beat());
+			}
+			break;
+		case EventKind::request:
+			take_request(p_event, actions);
+			break;
+		case EventKind::push:
+			take_push(p_event);
+			break;
+		case EventKind::applied:
+			in_flight = false;
+			if (p_event.fenced) {
+				stop(actions);
+				break;
+			}
+			if (p_event.outcome == ANSWER_UNKNOWN) {
+				Cube& cube = cubes[p_event.gid];
+				cube.known = false;
+				cube.loading = true;
+				loads_after_commit.push_back(p_event.gid);
+				actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.gid));
+				break;
+			}
+			if (p_event.outcome == ANSWER_COMMITTED) {
+				Cube& cube = cubes[p_event.gid];
+				cube.known = true;
+				cube.controller = p_event.controller;
+			}
+			actions.push_back(reply(p_event.session, p_event.outcome, p_event.gid));
+			break;
+		case EventKind::loaded: {
+			in_flight = false;
+			Cube& cube = cubes[p_event.gid];
+			cube.known = true;
+			cube.loading = false;
+			cube.controller = p_event.controller;
+			break;
+		}
+		case EventKind::committed:
+			in_flight = false;
+			if (p_event.outcome == netphys::LEASE_FENCED) {
+				stop(actions);
+				break;
+			}
+			if (p_event.outcome == netphys::LEASE_COMMITTED) {
+				sequence = attempt->span.sequence;
+				committed_tick = attempt->span.last_tick;
+				attempt.reset();
+				ticks_since_commit = 0;
+				// Two commits, not one: the first to be reported may be an attempt that landed before the action began.
+				for (uint32_t gid : loads_after_next_commit) {
+					pending_loads.push_back(gid);
+				}
+				loads_after_next_commit = loads_after_commit;
+				loads_after_commit.clear();
+				actions.push_back(beat());
+			} else {
+				attempt->sent = true;
+			}
+			break;
+		case EventKind::halt:
+			state = State::stopped;
+			break;
+		}
+		start_next(actions);
+		return actions;
+	}
+
+private:
+	static Action plain(ActionKind p_kind) {
+		Action action;
+		action.kind = p_kind;
+		return action;
+	}
+	static Action reply(uint64_t p_session, int p_outcome, uint32_t p_gid) {
+		Action action;
+		action.kind = ActionKind::reply;
+		action.session = p_session;
+		action.outcome = p_outcome;
+		action.gid = p_gid;
+		return action;
+	}
+	Action beat() const {
+		Action action;
+		action.kind = ActionKind::beat;
+		action.heartbeat.zone = zone;
+		action.heartbeat.owner = owner;
+		action.heartbeat.epoch = epoch;
+		action.heartbeat.tick = tick;
+		action.heartbeat.durableTick = committed_tick;
+		return action;
+	}
+	Action deliver() const {
+		Action action;
+		action.kind = ActionKind::deliver;
+		action.epoch = epoch;
+		action.tick = tick;
+		action.committed_tick = committed_tick;
+		for (std::pair<const uint32_t, Cube> const& entry : cubes) {
+			if (entry.second.posed) {
+				action.cubes.push_back(
+				    CubeState{ entry.second.known ? entry.second.controller : 0, entry.second.pose });
+			}
+		}
+		return action;
+	}
+	void stop(std::vector<Action>& r_actions) {
+		state = State::stopped;
+		cubes.clear();
+		pending_actions.clear();
+		pending_loads.clear();
+		loads_after_commit.clear();
+		loads_after_next_commit.clear();
+		r_actions.push_back(plain(ActionKind::fenced));
+	}
+
+	void take_request(const Event& p_event, std::vector<Action>& r_actions) {
+		if (p_event.request.zone != zone) {
+			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.request.gid));
+			return;
+		}
+		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
+			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.request.gid));
+			return;
+		}
+		pending_actions.push_back(PendingAction{ p_event.session, p_event.request });
+	}
+
+	void take_push(const Event& p_event) {
+		const netphys::EntityPacket& pushed = p_event.packet;
+		// A client echoes the zone it was sent in sub_index, and one that was never sent it leaves 0.
+		if ((pushed.classOwner >> 24) != netphys::CLASS_PROP || (pushed.subIndex != zone && pushed.subIndex != 0)) {
+			return;
+		}
+		if (state != State::held || quiet() || at_bound()) {
+			held_back++;
+			return;
+		}
+		Cube& cube = cubes[pushed.gid];
+		if (!cube.known) {
+			if (!cube.loading) {
+				cube.loading = true;
+				pending_loads.push_back(pushed.gid);
+			}
+			return;
+		}
+		uint32_t player = pushed.classOwner & 0xffffff;
+		bool unchecked = defects != nullptr && defects->holder_unchecked;
+		if ((player == 0 || cube.controller != player) && !unchecked) {
+			refused++;
+			return;
+		}
+		cube.pose = pushed;
+		cube.pose.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | player;
+		cube.pose.subIndex = zone;
+		cube.posed = true;
+		cube.dirty = true;
+		moved++;
+	}
+
+	// The island's one transaction: the write-behind commit when it is due, then an action, then the read of a
+	// cube this holder does not know.
+	void start_next(std::vector<Action>& r_actions) {
+		if (state != State::held || in_flight) {
+			return;
+		}
+		// A commit and an action take turns, so that slow commits do not keep an action waiting for ever.
+		bool others_wait = !pending_actions.empty() || !pending_loads.empty();
+		if (ticks_since_commit_started >= TICKS_BETWEEN_COMMITS && !(committed_last && others_wait)) {
+			committed_last = true;
+			ticks_since_commit_started = 0;
+			if (!attempt.has_value()) {
+				Attempt made;
+				made.span.sequence = sequence + 1;
+				made.span.first_tick = committed_tick < tick ? committed_tick + 1 : tick;
+				made.span.last_tick = tick;
+				for (std::pair<const uint32_t, Cube>& entry : cubes) {
+					if (entry.second.dirty) {
+						entry.second.dirty = false;
+						made.poses.push_back(entry.second.pose);
+					}
+				}
+				attempt = std::move(made);
+			}
+			Action action;
+			action.kind = ActionKind::commit;
+			action.epoch = epoch;
+			action.sequence = sequence;
+			action.resend = attempt->sent;
+			action.span = attempt->span;
+			action.poses = attempt->poses;
+			in_flight = true;
+			r_actions.push_back(std::move(action));
+			return;
+		}
+		committed_last = false;
+		if (!pending_actions.empty()) {
+			Action action;
+			action.kind = ActionKind::apply;
+			action.session = pending_actions.front().session;
+			action.request = pending_actions.front().request;
+			action.epoch = epoch;
+			pending_actions.pop_front();
+			in_flight = true;
+			r_actions.push_back(std::move(action));
+			return;
+		}
+		if (!pending_loads.empty()) {
+			Action action;
+			action.kind = ActionKind::load;
+			action.gid = pending_loads.front();
+			pending_loads.pop_front();
+			in_flight = true;
+			r_actions.push_back(std::move(action));
+		}
+	}
+};
+
+} // namespace island_authority
+
+#endif

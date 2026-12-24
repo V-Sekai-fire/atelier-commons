@@ -1,0 +1,12 @@
+# island_relay -- participant A grabs a cube and pushes its pose to the recruited island authority, and every viewer
+# is handed each tick of it, judged by the visibility check. Then the role's process is restarted, the cluster
+# controller recruits the role again, and B is sent A's poses by the new one. Run with fault injection on; two runs of
+# one seed print one Unseed.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelay'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'

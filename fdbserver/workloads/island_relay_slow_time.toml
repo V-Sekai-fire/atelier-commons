@@ -1,0 +1,12 @@
+# island_relay, another situation: every write-behind commit is 400 ms late, past the durability window, so the
+# island's tick waits at the bound and its time runs slower than the clock. No tick is skipped, and the verdict is the
+# same.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelaySlowTime'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 0.4

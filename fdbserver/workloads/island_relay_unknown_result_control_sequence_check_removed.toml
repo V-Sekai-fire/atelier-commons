@@ -1,0 +1,11 @@
+# Planted control for island_relay_unknown_result: a commit sent again does not look at the committed sequence, so a
+# span is applied twice. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayUnknownResultControlSequenceCheckRemoved'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'unknown_result'
+    plant_sequence_check_removed = true

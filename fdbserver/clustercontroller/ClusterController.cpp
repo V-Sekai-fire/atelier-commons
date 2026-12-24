@@ -3373,6 +3373,10 @@ Future<Void> monitorIslandAuthority(ClusterControllerData* self) {
 				    .detail("IAID", self->db.serverInfo->get().islandAuthority.get().id());
 				self->db.clearIslandAuthority();
 			}
+		} else if (!SERVER_KNOBS->ISLAND_AUTHORITY_ENABLED) {
+			// The knob went off after this monitor started, which only a simulation's planted control does: a
+			// role that died is then not recruited again.
+			co_await delay(SERVER_KNOBS->ATTEMPT_RECRUITMENT_DELAY);
 		} else {
 			TraceEvent("CCMonitorIslandAuthorityStarting", self->id).log();
 			co_await startIslandAuthority(self);
