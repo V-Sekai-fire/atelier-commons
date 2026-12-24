@@ -8,7 +8,7 @@ first, for the two classes and the rule that connects them.
 
 ## The registry
 
-Intermediate artifacts are kept in an OCI registry that the operator controls. Tools and pipelines reach it
+Intermediate artifacts are kept in an OCI registry that the organisation controls. Tools and pipelines reach it
 with ORAS. A participant's client and a browser never do.
 
 ## Delivery storage
@@ -18,8 +18,8 @@ deployment's object storage: the storage that is provided with the platform the 
 are already deployed on.
 
 - The interface is the contract, not the provider. Anything that speaks it can take its place, including
-  storage that the operator hosts.
-- This is a hosted dependency that the operator chose, beside the standing rule that the work depends on no
+  storage that the organisation hosts itself.
+- This is a hosted dependency, chosen on purpose, beside the standing rule that the work depends on no
   third-party service. What keeps the rule's intent is the rule that connects the two classes: every delivery
   object can be made again from the registry's record. So delivery storage holds nothing that can't be rebuilt,
   and it can be replaced.
@@ -94,8 +94,8 @@ Each has a recommendation. None is decided.
 
 ## What it would take
 
-1. Create the bucket and its credentials. This is an action on the operator's account with the platform, to be
-   done by the operator or with them. The credentials go to the desk's secret store and never into the tree.
+1. Create the bucket and its credentials. This is an action on the organisation's account with the platform, to be
+   done by the account's owner or with them. The credentials go to a secret store and never into the tree.
    The command, which wasn't run and whose options should be checked against the tool's own help first:
 
    ```
@@ -106,5 +106,5 @@ Each has a recommendation. None is decided.
    of which artifact and which step made each object.
 3. Write the fetch in the client: a GET by key, a check of the bytes against the key, and a refusal when they
    differ.
-4. Build the four gates of [content format](content_format.md#gates), with the desk's directory behind them.
+4. Build the four gates of [content format](content_format.md#gates), with a local directory behind them.
 5. Move the editor's library and the engine and guest packages to the two stores, and close the defects above.

@@ -13,7 +13,7 @@ the contract. This page is the earlier note that the tick grew from.
 
 Most apparent limits in FoundationDB are either a knob or an axis of scaling. The lifetime of a transaction is
 a knob, `MAX_READ_TRANSACTION_LIFE_VERSIONS`. Write throughput is an axis of scaling: the cluster recruits more
-commit proxies, GRV proxies, resolvers, transaction logs, and storage servers. An operator sets the role counts
+commit proxies, GRV proxies, resolvers, transaction logs, and storage servers. Whoever runs the cluster sets the role counts
 for a hardware profile, and ratekeeper and data distribution adjust to load as it runs.
 
 One quantity is neither. A durable commit travels from the GRV proxy to a commit proxy, to the resolvers, to
