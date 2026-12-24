@@ -163,6 +163,9 @@ fails_check("a block of fixed width on the website",
 fails_check("a table of the website with a column too narrow for its word",
             lambda tree, project: append(values(project), '```{=html}\n<table style="table-layout: fixed"><tr><td style="width: 2%; overflow-wrap: normal">Motion</td><td>Poses and tracked parts</td></tr></table>\n```'),
             lambda output: ["web", str(output)], "text is wider than its td", ("html",))
+fails_check("a table of the website that breaks a short word",
+            lambda tree, project: append(values(project), '```{=html}\n<table style="table-layout: fixed"><tr><td style="width: 4%; overflow-wrap: anywhere">Motion</td><td>Poses and tracked parts</td></tr></table>\n```'),
+            lambda output: ["web", str(output)], "a short word is broken in its td: Motion", ("html",))
 fails_check("a script of the site that names an address outside it",
             lambda tree, project: None,
             lambda output: ["links", str(output)], "a script names an address", ("html",),

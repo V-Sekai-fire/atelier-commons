@@ -4,7 +4,8 @@
   pdf <file.pdf> <standard directory>      text inside the text block, code inside its box, no text on other
                                            text, no orphan, no widow, no heading left at a page bottom
   web <site directory>                     no sideways scroll, no box wider than its column and no text
-                                           wider than its cell or block at 320, 768 and 1280 pixels (needs
+                                           wider than its cell or block at 320, 768 and 1280 pixels, and no
+                                           short word of a cell broken at the last two (needs
                                            DOCUMENTATION_BROWSER)
   epub <file.epub> [epubcheck program]     a navigation document, a language, alternative text, a
                                            stylesheet that wraps and fixes no width; epubcheck if given
@@ -277,6 +278,19 @@ async function measure(page, width) {
     const text = range.getBoundingClientRect(), own = box.getBoundingClientRect();
     if (text.width > 0 && (text.right > own.right + 1 || (text.left < own.left - 1 && !box.matches('li'))))
       findings.push(page + ' at ' + width + ': text is wider than its ' + box.tagName.toLowerCase() + ' (' + Math.round(text.left) + '-' + Math.round(text.right) + ' in ' + Math.round(own.left) + '-' + Math.round(own.right) + '): ' + box.textContent.trim().slice(0, 40));
+  });
+  // A short word of a cell is on one line where the page has room for columns. Only a narrow cell can break one.
+  if (width >= 768) doc.querySelectorAll('main td, main th').forEach((box) => {
+    if (box.getBoundingClientRect().width > 160) return;
+    const walker = doc.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const word of node.data.matchAll(/[A-Za-z0-9()]{2,12}/g)) {
+      if (/[^\\s]/.test(node.data[word.index - 1] || ' ') || !/^[.,;:]?(\\s|$)/.test(node.data.slice(word.index + word[0].length))) continue;
+      const range = doc.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      if (range.getBoundingClientRect().height > parseFloat(frame.contentWindow.getComputedStyle(node.parentElement).fontSize) * 2)
+        findings.push(page + ' at ' + width + ': a short word is broken in its ' + box.tagName.toLowerCase() + ': ' + word[0]);
+    }
   });
   doc.querySelectorAll('main pre').forEach((box) => {
     const style = frame.contentWindow.getComputedStyle(box);
