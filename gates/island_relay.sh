@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# island_relay -- the recruited island authority relays a held cube, judged by the visibility check per viewer and per tick in eight situations, with fenced write-behind commits, and planted controls and misses (a cold build is long)
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+step "Build the simulation server (.#fdbserver)" <<'STEP'
+nix build --print-build-logs '.#fdbserver' -o result-fdbserver
+STEP
+
+step -a "Nine situations: two runs a seed with one Unseed, and the level out of 8" <<'STEP'
+bash gates/scripts/island_relay_sim.sh pass
+STEP
+
+step -a "Each planted control fails by the workload's verdict" <<'STEP'
+bash gates/scripts/island_relay_sim.sh controls
+STEP
+
+step -a "Each planted miss of the visibility check is found in each of the 8 situations" <<'STEP'
+bash gates/scripts/island_relay_sim.sh misses
+STEP

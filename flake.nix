@@ -389,6 +389,8 @@
         ./fdbserver/workloads/IslandAuthorityGate.cpp
         ./fdbserver/workloads/IslandAuthorityGate.toml
         ./fdbserver/workloads/IslandAuthorityGate-control.toml
+        ./fdbserver/workloads/island_relay.cpp
+        (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "island_relay" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/core/include/fdbserver/core/ServerDBInfo.h
         ./fdbserver/core/include/fdbserver/core/Knobs.h
         ./fdbserver/core/ServerKnobs.cpp
