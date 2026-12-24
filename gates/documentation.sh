@@ -34,7 +34,7 @@ ROOT_LICENSE="$(nix eval --raw '.#documentation_sample.rootLicence')"
 SVG2PNG="$(command -v tvg-svg2png)"
 LOTTIE2GIF="$(command -v tvg-lottie2gif)"
 export ROOT_LICENSE SVG2PNG LOTTIE2GIF
-python3 gates/scripts/documentation_controls.py "$ROOT" layers/documentation/sample "$WORK/controls"
+python3 gates/scripts/documentation_controls.py "$ROOT" layers/vsekaiCommons/documentation/sample "$WORK/controls"
 STEP
 
 step -a "The bundle the deploy adds to the editor's site: a dry check, and its planted controls" <<'STEP'

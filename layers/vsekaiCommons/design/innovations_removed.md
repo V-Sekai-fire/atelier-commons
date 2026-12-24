@@ -61,7 +61,7 @@ removed earlier can't be listed here. No workload, guest tree or whole layer of 
 - **What it is:** An earlier rewrite of the core and the protocol as Quarto source in the database project's
   documentation style, with numbers and listings read from source.
 - **Where:** branch `vsekai-commons-design-fdb-style`, commit `fd6685b` (draft pull request 45).
-- **State:** parked. Its tooling went on, extended, to `layers/documentation/`; its prose is kept as a record and
+- **State:** parked. Its tooling went on, extended, to `layers/vsekaiCommons/documentation/`; its prose is kept as a record and
   isn't merged.
 - **Evidence:** 42 files changed on the branch.
 - **Used by:** nothing.

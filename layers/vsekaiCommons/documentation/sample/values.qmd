@@ -13,7 +13,7 @@ follow. The paper of the PDF is {{< src settings:paper >}}.
 | Bytes | Field | Note |
 |----|----|----------|
 | {{< src wirecpp:OFFSET_GID >}}–{{< calc "wirecpp:OFFSET_POS - 1" >}} | `gid` | a short cell |
-| {{< src wirecpp:OFFSET_POS >}}–{{< calc "wirecpp:OFFSET_VEL - 1" >}} | `pos` | inline code with a long path that must break inside its cell: `layers/documentation/standard/vendor/design/dist/tokens.paper-and-ink.flat.json` |
+| {{< src wirecpp:OFFSET_POS >}}–{{< calc "wirecpp:OFFSET_VEL - 1" >}} | `pos` | inline code with a long path that must break inside its cell: `layers/vsekaiCommons/documentation/standard/vendor/design/dist/tokens.paper-and-ink.flat.json` |
 
 ## A quoted listing {#sec-values-a-quoted-listing}
 

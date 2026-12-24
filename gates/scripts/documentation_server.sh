@@ -7,7 +7,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 bundle="$(cd "$1" && pwd -P)"
 work="$2"
-changed="$(git -C "$root" log -1 --format=%H -- editor/deploy/web.mjs)"
+# The commit that gave the server the documents' paths, not its last change: a later change to a comment
+# would leave nothing to compare.
+changed="$(git -C "$root" log --reverse --format=%H -S"const documents=[" -- editor/deploy/web.mjs | head -1)"
 for side in before after; do
 	rm -rf "$work/server-$side"
 	mkdir -p "$work/server-$side/deploy" "$work/server-$side/output/web/assets" "$work/server-$side/output/web/companion"

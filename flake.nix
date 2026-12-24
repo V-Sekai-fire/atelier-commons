@@ -460,13 +460,14 @@
         pname = "tidepool-fire";
         version = "0.1.0";
         # One layer: the rows in FoundationDB (fdb/), the Morton key space (morton/) and the game on them
-        # (game/). The contract's documents (design/) are not a source of the build: no CMake file reads them,
-        # so a change to a page does not rebuild the game.
+        # (game/). The contract's documents (design/) and the documents' tooling (documentation/) are not a
+        # source of the build: no CMake file reads them, so a change to a page does not rebuild the game.
         src = pkgs.lib.fileset.toSource {
           root = ./.;
           fileset = pkgs.lib.fileset.difference ./layers/vsekaiCommons (pkgs.lib.fileset.unions [
             ./layers/vsekaiCommons/morton/lean
             ./layers/vsekaiCommons/design
+            ./layers/vsekaiCommons/documentation
           ]);
         };
         cmakeDir = "../layers/vsekaiCommons/game";
@@ -711,7 +712,7 @@
 
       # .#thorvg_tools — ThorVG 1.1.4, the reference renderer of the documents' figures, with the two programs
       # gates/documentation.sh runs: tvg-svg2png and tvg-lottie2gif. nixpkgs has no ThorVG. The website plays a
-      # stepped figure with the web canvas of the same release, kept under layers/documentation/standard/vendor.
+      # stepped figure with the web canvas of the same release, kept under layers/vsekaiCommons/documentation/standard/vendor.
       thorvgTools = pkgs.stdenv.mkDerivation {
         pname = "thorvg-tools";
         version = "1.1.4";
@@ -731,7 +732,7 @@
         ];
       };
 
-      # A document set as a website, an EPUB and a PDF, built by layers/documentation/standard/render.sh in the
+      # A document set as a website, an EPUB and a PDF, built by layers/vsekaiCommons/documentation/standard/render.sh in the
       # sandbox, so the render provably reads no network. The source is exactly the project, the standard, and
       # the files the project's sources.json lists: that list is what a page can read, and a change to one of
       # those files rebuilds the documents. The root licence is upstream's, as for every other source here.
@@ -749,7 +750,7 @@
           src = pkgs.lib.fileset.toSource {
             root = ./.;
             fileset = pkgs.lib.fileset.unions (
-              [ (./. + "/${project}") ./layers/documentation/standard ./layers/documentation/LICENSE ]
+              [ (./. + "/${project}") ./layers/vsekaiCommons/documentation/standard ./layers/vsekaiCommons/documentation/LICENSE ]
               ++ map (path: ./. + "/${path}") listed
               ++ extraFiles
             );
@@ -761,7 +762,7 @@
             # The date in the PDF and the EPUB is the commit's, and the EPUB's identifier is fixed, so a
             # second build gives the same bytes.
             export SOURCE_DATE_EPOCH=${toString (self.lastModified or 0)}
-            ROOT_LICENSE=${upstreamFdbSource}/LICENSE bash layers/documentation/standard/render.sh . ${project} $out \
+            ROOT_LICENSE=${upstreamFdbSource}/LICENSE bash layers/vsekaiCommons/documentation/standard/render.sh . ${project} $out \
               -M edition:"Edition of ${documentationEdition}" -M identifier:"${pname}-${documentationEdition}"
           '';
           dontInstall = true;
@@ -770,11 +771,11 @@
         };
       documentationSample = documentationSet {
         pname = "documentation-sample";
-        project = "layers/documentation/sample";
+        project = "layers/vsekaiCommons/documentation/sample";
       };
       documentationGuide = documentationSet {
         pname = "documentation-guide";
-        project = "layers/documentation/guide";
+        project = "layers/vsekaiCommons/documentation/guide";
       };
       # The contract's Markdown pages as they are on main, made a book by the directory's prepare.sh.
       documentationCommons = documentationSet {
@@ -788,11 +789,11 @@
       documentationSite =
         let
           parts = pkgs.lib.fileset.toSource {
-            root = ./layers/documentation;
+            root = ./layers/vsekaiCommons/documentation;
             fileset = pkgs.lib.fileset.unions [
-              ./layers/documentation/LICENSE
-              ./layers/documentation/site
-              ./layers/documentation/standard/vendor
+              ./layers/vsekaiCommons/documentation/LICENSE
+              ./layers/vsekaiCommons/documentation/site
+              ./layers/vsekaiCommons/documentation/standard/vendor
             ];
           };
         in

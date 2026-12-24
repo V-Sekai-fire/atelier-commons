@@ -94,7 +94,7 @@ simulation workload and its control; the map host's listener on a real port; the
 checks; and the control of the migrating main-loop workload. So a row of the plan marked landed for the client
 rests on checks that are run by hand. See [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
 
-The documents' tooling exists once, in `layers/documentation/`. A rewrite of these pages as Quarto source on a
+The documents' tooling exists once, in `layers/vsekaiCommons/documentation/`. A rewrite of these pages as Quarto source on a
 branch is superseded. There are two scans for threads: a step of the map host's gate, and the actor scan on a
 branch, which is to stand for all server code.
 

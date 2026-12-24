@@ -23,8 +23,8 @@ copy() {
 }
 if [ ! -d "$tree/$project" ]; then
 	copy "$project"
-	copy layers/documentation/standard
-	for licence in LICENSE layers/documentation/LICENSE; do
+	copy layers/vsekaiCommons/documentation/standard
+	for licence in LICENSE layers/vsekaiCommons/documentation/LICENSE; do
 		if [ -f "$root/$licence" ]; then copy "$licence"; fi
 	done
 	# This repository takes its root licence from the upstream tree; the caller names that file.
@@ -37,7 +37,7 @@ if [ ! -d "$tree/$project" ]; then
 	chmod -R u+w "$tree"
 	rm -rf "$tree/$project/_extensions" "$tree/$project/.quarto" "$tree/$project/_book"
 	mkdir -p "$tree/$project/_extensions"
-	cp -r "$tree/layers/documentation/standard" "$tree/$project/_extensions/docs-standard"
+	cp -r "$tree/layers/vsekaiCommons/documentation/standard" "$tree/$project/_extensions/docs-standard"
 fi
 if [ "${ASSEMBLE_ONLY:-0}" = 1 ]; then
 	echo "$tree"

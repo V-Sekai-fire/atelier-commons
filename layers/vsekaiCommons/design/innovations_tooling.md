@@ -96,8 +96,8 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 - **Where:** `gates/layers.sh`, `gates/scripts/check_layers_are_fdb.py`.
 - **State:** built and gated. Gate `layers`; planted control: a planted directory that doesn't touch the database must
   be named.
-- **Evidence:** `layers/documentation/` holds no file that matches the check's patterns, by a reading of the script.
-  The gate wasn't run for this page, so whether it fails there is unconfirmed.
+- **Evidence:** the gate named the documents' tooling while it was a directory of its own under `layers/`. The
+  tooling is now `layers/vsekaiCommons/documentation/`, inside the layer that uses it, and the gate passes.
 - **Used by:** [design notes](design_notes.md#the-layers-rule).
 - **Easy to forget because:** Not applicable.
 - **Related:** [the documentation standard](#the-documentation-standard).
@@ -192,7 +192,7 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 
 - **What it is:** A Quarto extension in which a page takes its numbers, listings, equations and figures from source
   files, with path, line and attribution, and builds as a website, an EPUB and a PDF.
-- **Where:** `layers/documentation/standard/` (`lua/`, `render.sh`, `theme/`, `typst/`, `settings.json`).
+- **Where:** `layers/vsekaiCommons/documentation/standard/` (`lua/`, `render.sh`, `theme/`, `typst/`, `settings.json`).
 - **State:** built and gated. Gate `documentation`.
 - **Evidence:** It supersedes an earlier attempt on branch `vsekai-commons-design-fdb-style` (commit `fd6685b`), which
   rewrote the two documents as Quarto source.
@@ -204,8 +204,8 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 
 - **What it is:** Figures drawn from a description as straight paths with stroke lettering, written both as SVG and as
   an animation file, and played in the page by a vendored vector renderer.
-- **Where:** `layers/documentation/standard/lua/figure.lua`, `figure_lib.lua` in the same directory,
-  `layers/documentation/standard/js/figure_player.js`, `layers/documentation/standard/vendor/thorvg/`.
+- **Where:** `layers/vsekaiCommons/documentation/standard/lua/figure.lua`, `figure_lib.lua` in the same directory,
+  `layers/vsekaiCommons/documentation/standard/js/figure_player.js`, `layers/vsekaiCommons/documentation/standard/vendor/thorvg/`.
 - **State:** built and gated. Gate `documentation`; planted controls: overlapping labels, an SVG outside the allowed
   subset, and a malformed animation file.
 - **Evidence:** Exploded views in isometric projection are listed as not solved.
@@ -242,7 +242,7 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 
 - **What it is:** A guide of seven pages on how to write a page, cite a source and draw a figure, and a sample set of
   documents in which the gate plants its faults.
-- **Where:** `layers/documentation/guide/`, `layers/documentation/sample/`.
+- **Where:** `layers/vsekaiCommons/documentation/guide/`, `layers/vsekaiCommons/documentation/sample/`.
 - **State:** built and gated. Gate `documentation`.
 - **Evidence:** Not applicable.
 - **Used by:** the tasks `documents_rewrite` and `publish_documents`.
@@ -265,7 +265,7 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 ### The documents' site bundle
 
 - **What it is:** The built documents packed with a front page for the site that the editor's deployment serves.
-- **Where:** `layers/documentation/site/index.html`, `gates/scripts/documentation_bundle.sh`,
+- **Where:** `layers/vsekaiCommons/documentation/site/index.html`, `gates/scripts/documentation_bundle.sh`,
   `gates/scripts/documentation_server.mjs`.
 - **State:** built and gated. Gate `documentation`; planted controls: five on the bundle, and the old server.
 - **Evidence:** It hasn't been deployed.

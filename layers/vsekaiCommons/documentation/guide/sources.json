@@ -1,0 +1,16 @@
+{
+  "settings": "layers/vsekaiCommons/documentation/standard/settings.json",
+  "light": "layers/vsekaiCommons/documentation/standard/vendor/design/dist/tokens.paper-and-ink.flat.json",
+  "dark": "layers/vsekaiCommons/documentation/standard/vendor/design/dist/tokens.observatory.flat.json",
+  "library": "layers/vsekaiCommons/documentation/standard/lua/source_lib.lua",
+  "present": "layers/vsekaiCommons/documentation/standard/lua/source_present.lua",
+  "figurelib": "layers/vsekaiCommons/documentation/standard/lua/figure_lib.lua",
+  "template": "layers/vsekaiCommons/documentation/standard/typst/typst-template.typ",
+  "stylesheet": "layers/vsekaiCommons/documentation/standard/theme/docs.css",
+  "bookstyle": "layers/vsekaiCommons/documentation/standard/theme/epub.css",
+  "player": "layers/vsekaiCommons/documentation/standard/js/figure_player.js",
+  "render": "layers/vsekaiCommons/documentation/standard/render.sh",
+  "samplelist": "layers/vsekaiCommons/documentation/sample/sources.json",
+  "wire": "fdbserver/netphys/NetphysWire.h",
+  "wirecpp": "fdbserver/netphys/NetphysWire.cpp"
+}

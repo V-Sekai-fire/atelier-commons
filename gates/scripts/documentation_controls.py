@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 ROOT, PROJECT, WORK = Path(sys.argv[1]).resolve(), sys.argv[2], Path(sys.argv[3]).resolve()
-STANDARD = ROOT / "layers/documentation/standard"
+STANDARD = ROOT / "layers/vsekaiCommons/documentation/standard"
 CHECK = [sys.executable, str(ROOT / "gates/scripts/documentation_check.py")]
 NAMES = str(ROOT / "gates/scripts/documentation_names.txt")
 FORMATS = {"html": "docs-standard-html", "pdf": "docs-standard-typst", "epub": "docs-standard-epub"}
@@ -115,7 +115,7 @@ stops_render("a source that sources.json does not list",
              lambda tree, project: append(values(project), '{{< quote unlisted from="anything" >}}'),
              "no source 'unlisted'")
 stops_render("a constant that disagrees with the value the source holds",
-             lambda tree, project: edit(tree / "layers/documentation/standard/vendor/design/dist/tokens.paper-and-ink.flat.json",
+             lambda tree, project: edit(tree / "layers/vsekaiCommons/documentation/standard/vendor/design/dist/tokens.paper-and-ink.flat.json",
                                         '"drawing.line.narrow": "1px"', '"drawing.line.narrow": "3px"'),
              "disagreement")
 

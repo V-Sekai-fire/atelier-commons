@@ -15,7 +15,7 @@ paths() {
 git -C "$root" worktree add --quiet --detach "$work/pages" HEAD
 git -C "$root" worktree add --quiet --detach "$work/header" HEAD
 trap 'git -C "$root" worktree remove --force "$work/pages"; git -C "$root" worktree remove --force "$work/header"' EXIT
-for page in layers/documentation/guide/index.qmd layers/documentation/standard/lua/source.lua layers/vsekaiCommons/design/CORE.md; do
+for page in layers/vsekaiCommons/documentation/guide/index.qmd layers/vsekaiCommons/documentation/standard/lua/source.lua layers/vsekaiCommons/design/CORE.md; do
 	echo "" >>"$work/pages/$page"
 done
 echo "// a planted change" >>"$work/header/fdbserver/netphys/NetphysWire.h"
