@@ -142,31 +142,35 @@ inline bool decode_build(const uint8_t* p_packet, size_t p_count, BuildCommand& 
 	return true;
 }
 
-// The party's announcement, which the authority sends to every session as it sends the heartbeat: where the
-// party is in this period, how wide it is, and the island tick at which it moves next. Proposed type 3.
+// The party's announcement, which the authority sends to every session as it sends the heartbeat: the seed of the
+// schedule, the period, where the party is in it, how wide it is, and how many island ticks until it moves. The
+// layout is the one the client reads (client/cube_sandbox/provisional_commands.gd), and so is the type, from the
+// top of the range, clear of the numbers the contract will assign. Proposed, not reserved.
 //
-// The run, little-endian, 44 bytes: zone u32 | period u64 | x i64 | z i64 (micrometres, on the ground plane) |
-// radius u64 (micrometres) | next_move_tick u64.
-constexpr uint32_t COMMAND_PARTY = 3;
+// The run, little-endian, 44 bytes: zone u32 | seed u64 | period u64 | x i64 | z i64 (micrometres, on the ground
+// plane) | radius u32 (millimetres) | ticks to the next move u32.
+constexpr uint32_t COMMAND_PARTY = 0x7f01;
 constexpr size_t PARTY_RUN_BYTES = 44;
 struct PartyAnnouncement {
 	uint32_t zone = 0;
+	uint64_t seed = 0;
 	uint64_t period = 0;
 	int64_t x = 0;
 	int64_t z = 0;
-	uint64_t radius = 0;
-	uint64_t next_move_tick = 0;
+	uint32_t radius_millimetres = 0;
+	uint32_t ticks_to_next_move = 0;
 	bool operator==(PartyAnnouncement const&) const = default;
 };
 inline void encode_party(PartyAnnouncement const& p_party, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
 	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
 	uint8_t run[COMMAND_RUN_BYTES] = {};
 	put_u32(run, p_party.zone);
-	put_u64(run + 4, p_party.period);
-	put_u64(run + 12, (uint64_t)p_party.x);
-	put_u64(run + 20, (uint64_t)p_party.z);
-	put_u64(run + 28, p_party.radius);
-	put_u64(run + 36, p_party.next_move_tick);
+	put_u64(run + 4, p_party.seed);
+	put_u64(run + 12, p_party.period);
+	put_u64(run + 20, (uint64_t)p_party.x);
+	put_u64(run + 28, (uint64_t)p_party.z);
+	put_u32(run + 36, p_party.radius_millimetres);
+	put_u32(run + 40, p_party.ticks_to_next_move);
 	run_into_packet(run, r_packet);
 	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
 	put_u32(r_packet + 52, ((uint32_t)PARTY_RUN_BYTES << 16) | COMMAND_PARTY);
@@ -178,11 +182,12 @@ inline bool decode_party(const uint8_t* p_packet, size_t p_count, PartyAnnouncem
 	uint8_t run[COMMAND_RUN_BYTES];
 	run_out_of_packet(p_packet, run);
 	r_party.zone = get_u32(run);
-	r_party.period = get_u64(run + 4);
-	r_party.x = (int64_t)get_u64(run + 12);
-	r_party.z = (int64_t)get_u64(run + 20);
-	r_party.radius = get_u64(run + 28);
-	r_party.next_move_tick = get_u64(run + 36);
+	r_party.seed = get_u64(run + 4);
+	r_party.period = get_u64(run + 12);
+	r_party.x = (int64_t)get_u64(run + 20);
+	r_party.z = (int64_t)get_u64(run + 28);
+	r_party.radius_millimetres = get_u32(run + 36);
+	r_party.ticks_to_next_move = get_u32(run + 40);
 	return true;
 }
 
