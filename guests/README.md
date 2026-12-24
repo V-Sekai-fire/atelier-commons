@@ -30,8 +30,8 @@ was vendored: 18,931 files against 14,438, the 4,497 extra being the `drivers/we
 The vendored copy predates part of its own recipe, so the pin — the tree the guests were actually
 built against — is what is recorded here, and the recipe stays in the engine repository's history.
 
-## The cube-sandbox client: fetched, not vendored
+## The cube sandbox client
 
-`client/` was a git-subrepo copy of `V-Sekai-fire/hidama-cube-sandbox` at
-`78147a4e188e19b3a85d68afccbdb51893c5d91f`. Nothing in this tree reads it; clone it where it is
-needed, at that commit.
+It is `client/` at the root of this tree, with its own `README.md`: vendored from
+`V-Sekai-fire/hidama-cube-sandbox` at `30719286df215f2f45e8722365afcc257b71f075`, and running on the engine
+build pinned at `.#client-engine-windows`, which is not the engine above.
