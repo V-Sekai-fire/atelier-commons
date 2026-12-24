@@ -30,8 +30,10 @@ const CARRY_SECONDS := 1.0
 const STILL_SECONDS := 0.5
 const CONFIRM_SECONDS := 6.0
 const REST_SECONDS := 1.5
-## Under the authority's hold lease of one second: past it the authority ends the hold itself and refuses the release.
-const UNHEARD_SECONDS := 0.6
+## Well under the authority's hold lease of one second, past which it ends the hold itself and refuses the release:
+## the release is asked again after one wait, then two more, then four, and with this the first asking after the
+## network returns comes before the second is up whatever the wait has grown to under a second.
+const UNHEARD_SECONDS := 0.3
 ## The second participant is fed a placed cube this near its recorded place. How near the record is to where the
 ## hand let go is printed and not judged: the authority brings a held cube to the hand at a limited speed, and on a
 ## loaded desk the cube is let go short of it.
