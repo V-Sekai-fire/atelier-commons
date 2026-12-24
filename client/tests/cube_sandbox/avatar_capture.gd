@@ -12,7 +12,7 @@ const HEAD := Vector3(0.0, 1.6, 0.0)
 ## Where the camera stands for each picture, about the head. The person faces -Z.
 const VIEWS := { "front": Vector3(0.12, 0.02, -0.75), "side": Vector3(0.7, 0.05, 0.25), "body": Vector3(0.9, -0.2, -1.5) }
 
-var _path := "res://avatars/AliciaSolid_vrm-0.51.vrm"
+var _path := ""
 var _out := "."
 var _avatar: Node3D
 var _person: Node3D
@@ -28,6 +28,7 @@ func _initialize() -> void:
 			_path = argument.trim_prefix("--avatar=")
 		elif argument.begins_with("--out="):
 			_out = argument.trim_prefix("--out=")
+	_skip_without_avatar()
 	DirAccess.make_dir_recursive_absolute(_out)
 	var environment := WorldEnvironment.new()
 	environment.environment = Environment.new()
@@ -45,6 +46,8 @@ func _initialize() -> void:
 
 
 func _process(_delta: float) -> bool:
+	if _skipped:
+		return true
 	_frames += 1
 	if _frames == 1:
 		_person = Puppet.new()
@@ -77,3 +80,14 @@ func _process(_delta: float) -> bool:
 	_camera.look_at_from_position(HEAD + (VIEWS[_shots[0]] as Vector3), HEAD + Vector3(0.0, 0.02, 0.0))
 	_wait = 8
 	return false
+
+
+## No avatar is in the tree, so without --avatar= there is nothing to check: said aloud, and not a failure.
+func _skip_without_avatar() -> void:
+	if _path.is_empty():
+		_skipped = true
+		print("AVATAR_SKIPPED no sample avatar is in the tree; give --avatar=<path to a .vrm> to run this")
+		quit(0)
+
+
+var _skipped := false

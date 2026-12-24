@@ -15,7 +15,7 @@ const HEAD := Vector3(0.0, 1.6, 0.0)
 const SWING_LEAST_METRES := 0.01
 const STILL_MOST_METRES := 0.002
 
-var _path := "res://avatars/Godette_vrm_v4.vrm"
+var _path := ""
 var _avatar: Node3D
 var _probe: SkeletonModifier3D
 var _person: Node3D
@@ -36,6 +36,7 @@ func _initialize() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--avatar="):
 			_path = argument.trim_prefix("--avatar=")
+	_skip_without_avatar()
 
 
 func _expect(p_condition: bool, p_what: String) -> void:
@@ -70,6 +71,8 @@ func _next(p_phase: String) -> void:
 
 
 func _process(_delta: float) -> bool:
+	if _skipped:
+		return true
 	_frames += 1
 	if _frames == 1:
 		_person = Puppet.new()
@@ -156,3 +159,14 @@ func _finish() -> bool:
 	print("AVATAR_PASS" if _problems.is_empty() else "AVATAR_FAIL %s" % "; ".join(_problems))
 	quit(0 if _problems.is_empty() else 1)
 	return true
+
+
+## No avatar is in the tree, so without --avatar= there is nothing to check: said aloud, and not a failure.
+func _skip_without_avatar() -> void:
+	if _path.is_empty():
+		_skipped = true
+		print("AVATAR_SKIPPED no sample avatar is in the tree; give --avatar=<path to a .vrm> to run this")
+		quit(0)
+
+
+var _skipped := false
