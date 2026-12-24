@@ -1,0 +1,42 @@
+<!-- SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# Documents
+
+This directory holds the documentation standard (`standard/`), the style guide (`guide/`), the sample set that
+the gate plants its controls in (`sample/`), and the landing page of the published documents (`site/`). The
+contract pages are in `layers/vsekaiCommons/design/`.
+
+## Build and check
+
+```bash
+nix build .#documentation_site      # the bundle: style-guide/, commons/, documents/
+nix run .#gates -- documentation    # every check, then every planted control
+```
+
+## Publish
+
+The documents ship in the one deployment of the web editor, under `/documents/`, `/style-guide/` and
+`/commons/` of anime-atelier.fly.dev. Nothing deploys on a push. Deploy from a clean checkout of a commit on
+which the gates `documentation` and `editor` pass:
+
+```bash
+GH_TOKEN=<a token that reads the library-v1 release> nix run .#atelier-deploy
+```
+
+## Releases
+
+| Date       | Commit    | Release | Image                                                                |
+| ---------- | --------- | ------- | -------------------------------------------------------------------- |
+| 2026-12-24 | `d16522e` | v41     | `registry.fly.io/anime-atelier:deployment-01MAK80HD3KHX57PHZ4P7MCE28` |
+| 2026-12-24 | `595ea02` | v40     | `registry.fly.io/anime-atelier:deployment-01MAK40WXSM598D47TCF88P2KC` |
+
+## Roll back
+
+To put release v40 back, run this from the repository root. It deploys the earlier image with the settings of
+`editor/fly.toml`, and it builds nothing:
+
+```bash
+(cd editor && FLY_API_TOKEN=$(bao-fly-token --app anime-atelier) nix run --inputs-from .. nixpkgs-editor#flyctl -- deploy --image registry.fly.io/anime-atelier:deployment-01MAK40WXSM598D47TCF88P2KC)
+```
+
+After a deploy, add its row to the table and change the image in the command to that of the release before it.
