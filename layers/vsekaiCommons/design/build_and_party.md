@@ -59,6 +59,14 @@ is seen from the tick after its commit. `sculpt.confirm` in [`core.json`](core.j
 Everything a person places is a build: geometry, an entry pulled from the [inventory](inventory.md), and the
 nodes and wires of a script. See [logic](logic.md).
 
+### Who made a build
+
+> Decided. Nothing is built.
+
+A build carries its circle and its creator name: the pen-name it's published under, and the name of the one who
+made it. That's what other people see on it, never an account or a sign-in. See
+[Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
+
 This loop is the free bottom of the content lifecycle: anyone publishes a build for nothing. Save and share
 hands other people an artifact that they can adapt and build on cheaply. The Like is how a creation earns the
 next, bigger production, up to the party. See [sustainability](sustainability.md).
@@ -124,6 +132,10 @@ with an established creator's on one scale only ever promotes the established on
 - No tier takes more than its share while another tier has work waiting. A share that a tier can't fill goes
   to the tiers that can.
 - Within a tier, the seeded draw is weighted by recent Likes among that tier's creators only.
+
+It's open whether "owner" and "creator" in these rules count the circle or the creator name. The suggestion is
+that the limit of one slot counts the circle, so that one group can't fill the slots under several names, and
+that the tier is the circle's.
 
 | Gate                                                              | Planted control, which must fail                    |
 | ----------------------------------------------------------------- | --------------------------------------------------- |

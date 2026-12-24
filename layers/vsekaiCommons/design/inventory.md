@@ -13,6 +13,15 @@ then [build and party](build_and_party.md), because pulling an entry out is a bu
 - One entry is a name, a kind, a small picture, an owner, and a content address. The content is in the content
   store once, however many people hold it.
 
+## Owner and attribution
+
+> Decided. Nothing is built.
+
+An entry has an owner and an attribution, and they aren't the same thing. The owner is the account that holds
+the entry. The attribution is the circle and the creator name that the work was published under, and it stays
+with the work when a copy is given to someone else. See
+[Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
+
 ## Where it lives
 
 The inventory is rows on the person's account in the map host, so it follows the person across worlds and

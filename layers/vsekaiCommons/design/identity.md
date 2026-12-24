@@ -14,6 +14,26 @@ there's one way of being someone, and a bot uses it too.
 - One account can hold several providers. The first two are GitHub and VRoid Hub.
 - An account can have no e-mail address. No placeholder address is made up for a provider that gives none.
 
+## Creators: the circle and the creator name
+
+> Decided. Nothing is built: no row holds a circle or a creator name.
+
+The decision, in its own words: "creators are defined by pen-name (creator circle) and by creator name. This is
+like Japanese doujinshi culture."
+
+- A work is published under a circle and credits a creator name. The circle is the pen-name that the work comes
+  out under. The creator name is the name of the one who made it.
+- What follows here is a reading of that sentence, to be confirmed. A circle may be one person or a group. A
+  person may publish under more than one circle. Neither name is the account or the sign-in identity, which
+  stays private. An account can hold several creator names and circles. What the world and other people see on
+  a build is the circle and the creator name, never the provider identity.
+- These are open: whether a person may have several circles; whether a circle may have several members, and who
+  may publish under it; whether a circle's name is unique across the world; and whether a name can be changed,
+  and what then happens to the attributions made under the old one.
+
+Where the names show: on a build ([build and party](build_and_party.md#who-made-a-build)), on an entry of the
+[inventory](inventory.md#owner-and-attribution), and on the ladder of [sustainability](sustainability.md).
+
 ## The machines
 
 | Machine                 | What it does                                                                |

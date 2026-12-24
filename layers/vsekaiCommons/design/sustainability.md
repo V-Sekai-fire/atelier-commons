@@ -44,5 +44,9 @@ treated equitably, each compared with their peers. The rule proposed for the par
 [What the party features](build_and_party.md#what-the-party-features). No such rule is written yet for the
 curated release or for merchandise.
 
+The ladder is climbed by works and by the circles that publish them. A curated release and merchandise credit
+both names: the circle and the creator name. See
+[Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
+
 The steps of the loop, the Like, the live feed, and the density map are on
 [build and party](build_and_party.md).
