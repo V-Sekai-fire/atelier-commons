@@ -18,12 +18,13 @@ param(
 	[ValidateSet('headset', 'stand_in', 'flat')] [string]$Mode = 'headset',
 	[int]$Seconds = 40,
 	[string]$Engine = "$env:LOCALAPPDATA\atelier-client\engine\v0.0.0-20261208040009-1437b1cd6e5a\godot.windows.editor.double.x86_64.console.exe",
-	[string]$Pilot = "$env:LOCALAPPDATA\atelier-client\xr-pilot\extracted\LocalApp\Programs\XR Pilot\bin\xr-pilot.exe",
 	[string]$PilotRuntime = "$env:LOCALAPPDATA\atelier-client\xr-pilot\oxrsys-runtime.json",
 	[string]$Poses = 'res://desk/poses/head_turn_and_hands.csv',
 	[string]$Capture = "$env:USERPROFILE\Desktop\artemis-test",
 	[int]$Port = 7483,
 	[int]$Zone = 7777,
+	# The client must have the resident pilot as its headset within this long of starting.
+	[int]$WarmSeconds = 10,
 	[switch]$KeepDesk
 )
 $ErrorActionPreference = 'Stop'
@@ -43,9 +44,10 @@ if ($Mode -eq 'headset') {
 }
 
 if ($Mode -eq 'stand_in') {
-	foreach ($needed in @($Pilot, $PilotRuntime)) {
-		if (-not (Test-Path $needed)) { Write-Error "the stand-in needs $needed (client/README.md)" }
-	}
+	if (-not (Test-Path $PilotRuntime)) { Write-Error "the stand-in needs $PilotRuntime (client/README.md)" }
+	# The headset is the resident XR Pilot; this never starts one.
+	& "$PSScriptRoot\xr_pilot_resident.ps1" status | Out-Null
+	if ($LASTEXITCODE -ne 0) { Write-Output "HEADSET_SESSION_FAIL (XR Pilot is not resident: client\desk\xr_pilot_resident.ps1 start)"; exit 1 }
 }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $run = Join-Path $Capture "$Mode-$stamp"
@@ -65,12 +67,25 @@ $person += $play + $server + @('--player=203', '--grab=0', "--watch-seconds=$Sec
 $person_process = Start-Process -FilePath $Engine -ArgumentList $person -PassThru -WindowStyle Minimized `
 	-RedirectStandardOutput "$run\person.log" -RedirectStandardError "$run\person.err.log"
 Remove-Item Env:XR_RUNTIME_JSON -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 5
 
-# Its headset: XR Pilot, fed the pose file.
+# How long the client takes to reach a session with the resident pilot connected as its headset.
+$warm_seconds = -1.0
+if ($Mode -eq 'stand_in') {
+	foreach ($attempt in 1..120) {
+		Start-Sleep -Milliseconds 250
+		if (Select-String -Quiet -Path "$run\person.log", "$run\person.err.log" -Pattern 'Client connected \(OXRSys XR Pilot\)') {
+			$warm_seconds = [Math]::Round(((Get-Date) - $person_process.StartTime).TotalSeconds, 1)
+			break
+		}
+	}
+} else {
+	Start-Sleep -Seconds 5
+}
+
+# Its headset: the resident XR Pilot, fed the pose file.
 $pilot_process = $null
 if ($Mode -eq 'stand_in') {
-	$feed = "`"$Engine`" --headless --path `"$client`" --script res://tests/cube_sandbox/pilot_poses.gd -- --poses=$Poses --seconds=$($Seconds - 8) --frames=$frames 2>nul | `"$Pilot`" --agent > `"$run\pilot.log`" 2>&1"
+	$feed = "`"$Engine`" --headless --path `"$client`" --script res://tests/cube_sandbox/pilot_poses.gd -- --poses=$Poses --seconds=$($Seconds - 8) --frames=$frames 2>nul | powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\xr_pilot_resident.ps1`" send"
 	$pilot_process = Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/s', '/c', "`"$feed`"") -PassThru -WindowStyle Hidden
 }
 Start-Sleep -Seconds 8
@@ -86,8 +101,6 @@ $person_process.WaitForExit(($Seconds + 30) * 1000) | Out-Null
 if (-not $person_process.HasExited) { Stop-Process -Id $person_process.Id -Force -Confirm:$false }
 if ($pilot_process -ne $null) {
 	$pilot_process.WaitForExit(15000) | Out-Null
-	Get-Process -Name 'xr-pilot' -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $person_process.StartTime } |
-		Stop-Process -Force -Confirm:$false
 }
 
 $eyes = @(Get-ChildItem $run -Filter 'eye_*.png' -ErrorAction SilentlyContinue)
@@ -96,8 +109,14 @@ if ($eyes.Count -gt 1 -and (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
 }
 Write-Output "second participant: $observer"
 Write-Output "capture: $run ($($eyes.Count) frames)"
+if ($Mode -eq 'stand_in') { Write-Output "warm start: the pilot was the client's headset $warm_seconds s after the client started" }
 if ($Mode -eq 'stand_in') {
-	if ($observer_passed -and $eyes.Count -gt 1) { Write-Output 'HEADSET_SESSION_PASS'; exit 0 }
+	if ($observer_passed -and $eyes.Count -gt 1 -and $warm_seconds -ge 0 -and $warm_seconds -le $WarmSeconds) { Write-Output 'HEADSET_SESSION_PASS'; exit 0 }
+	if ($observer_passed -and $eyes.Count -eq 0) {
+		# The runtime sends its video to one headset. A second XR Pilot with its window open (the installed tray's)
+		# connects too and may be the one that gets it; then this pilot has the poses but no eye to save.
+		Write-Output 'the poses reached the client, but the resident pilot got no video: is another XR Pilot window open?'
+	}
 	Write-Output 'HEADSET_SESSION_FAIL'; exit 1
 }
 # The control passes only when the second participant saw no body.
