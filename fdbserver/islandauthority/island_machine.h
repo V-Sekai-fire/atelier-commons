@@ -75,10 +75,16 @@ struct IslandMachine {
 		build,
 		like,
 		enter,
+		hello,
+		bye,
+		session_reset,
 		applied,
 		built,
 		liked,
 		entered,
+		greeted,
+		parted,
+		swept,
 		loaded,
 		committed,
 		halt
@@ -106,6 +112,8 @@ struct IslandMachine {
 		BuildCommand build_command; // build, built
 		LikeCommand like_command; // like, liked
 		EnterCommand enter_command; // enter, entered
+		SessionCommand session_command; // hello, bye, greeted, parted: the session asked for, or as it is
+		bool reload = false; // applied: what the rows have of the cube is to be read again
 		// request, applied: the identity the request carried, when it carried one
 		bool identified = false;
 		uint32_t request_identity = 0;
@@ -125,6 +133,11 @@ struct IslandMachine {
 		build,
 		like,
 		enter,
+		greet,
+		part,
+		sweep,
+		welcome,
+		redirect,
 		load,
 		commit,
 		reply,
@@ -157,6 +170,8 @@ struct IslandMachine {
 		BuildCommand build_command; // build
 		LikeCommand like_command; // like
 		EnterCommand enter_command; // enter
+		SessionCommand session_command; // greet, part, welcome, redirect
+		uint64_t token = 0; // apply: the session the request is of
 		bool identified = false; // apply, reply: the request carried an identity, which its answer repeats
 		uint32_t request_identity = 0;
 		uint8_t answers = 0; // reply: the action of the request it answers, for a check
@@ -188,6 +203,9 @@ struct IslandMachine {
 		LikeCommand like_command;
 		bool is_enter = false;
 		EnterCommand enter_command;
+		bool is_greet = false;
+		bool is_part = false;
+		SessionCommand session_command;
 	};
 	struct Attempt {
 		CommittedSpan span;
@@ -245,7 +263,14 @@ struct IslandMachine {
 	uint64_t refused = 0;
 	uint64_t held_back = 0; // pushes that arrived while the island was not held, or was quiet
 	// The player a session last acted for with success: a committed grab or take, or a push that moved a cube.
-	std::map<uint64_t, uint32_t> player_of_session;
+	// A connection that has said HELLO and been welcomed: the session it is of, and the session's player. A
+	// connection that has not is answered nothing but a welcome or a redirect.
+	struct Bound {
+		uint64_t token = 0;
+		uint32_t player = 0;
+	};
+	std::map<uint64_t, Bound> bound;
+	uint64_t ticks_since_sweep = 0;
 
 	bool stopped() const { return state == State::stopped; }
 
@@ -338,6 +363,7 @@ struct IslandMachine {
 			ticks_since_commit++;
 			timer_ticks++;
 			ticks_since_commit_started++;
+			ticks_since_sweep++;
 			actions.push_back(plain(ActionKind::set_tick_timer));
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
 			if (!at_bound() && !quiet()) {
@@ -366,6 +392,64 @@ struct IslandMachine {
 		case EventKind::enter:
 			take_enter(p_event, actions);
 			break;
+		case EventKind::hello:
+			take_hello(p_event, actions);
+			break;
+		case EventKind::bye:
+			// The token is the session: a connection that was not welcomed here may end it too, as a connection
+			// that came back while its BYE was unanswered does.
+			if (state == State::held && p_event.session_command.zone == zone && p_event.session_command.token != 0) {
+				PendingAction pending;
+				pending.session = p_event.session;
+				pending.is_part = true;
+				pending.session_command = p_event.session_command;
+				pending_actions.push_back(pending);
+			}
+			break;
+		case EventKind::session_reset:
+			bound.erase(p_event.session);
+			break;
+		case EventKind::greeted:
+			in_flight = false;
+			if (p_event.fenced && !lawless()) {
+				stop(actions);
+				break;
+			}
+			if (p_event.outcome == ANSWER_COMMITTED) {
+				bound[p_event.session] = Bound{ p_event.session_command.token, p_event.session_command.player };
+				Action action = plain(ActionKind::welcome);
+				action.session = p_event.session;
+				action.session_command = p_event.session_command;
+				actions.push_back(action);
+			} else if (p_event.outcome != ANSWER_UNKNOWN) {
+				// A token that names no session of this zone: the connection is told so and starts a new one.
+				actions.push_back(reply(p_event.session, p_event.outcome, 0));
+			}
+			break;
+		case EventKind::parted:
+			in_flight = false;
+			if (p_event.fenced && !lawless()) {
+				stop(actions);
+				break;
+			}
+			if (p_event.outcome == ANSWER_COMMITTED) {
+				for (std::map<uint64_t, Bound>::iterator entry = bound.begin(); entry != bound.end();) {
+					entry =
+					    entry->second.token == p_event.session_command.token ? bound.erase(entry) : std::next(entry);
+				}
+				Action action = plain(ActionKind::welcome);
+				action.session = p_event.session;
+				action.session_command = p_event.session_command;
+				action.session_command.token = 0; // the session is gone
+				actions.push_back(action);
+			}
+			break;
+		case EventKind::swept:
+			in_flight = false;
+			if (p_event.fenced && !lawless()) {
+				stop(actions);
+			}
+			break;
 		case EventKind::entered:
 			in_flight = false;
 			if (p_event.fenced && !lawless()) {
@@ -373,9 +457,8 @@ struct IslandMachine {
 				break;
 			}
 			// Asked again, an entering whose outcome is not known finds the row it wrote, or does not.
-			actions.push_back(reply(p_event.session,
-			                        p_event.outcome == ANSWER_UNKNOWN ? ANSWER_CONFLICT : p_event.outcome,
-			                        p_event.enter_command.overlay));
+			actions.push_back(
+			    enter_answer(p_event, p_event.outcome == ANSWER_UNKNOWN ? ANSWER_CONFLICT : p_event.outcome));
 			break;
 		case EventKind::liked:
 			in_flight = false;
@@ -424,7 +507,16 @@ struct IslandMachine {
 				break;
 			}
 			if (p_event.repeated) {
-				actions.push_back(answer(p_event, ANSWER_COMMITTED));
+				// Nothing was applied by this transaction: the request's row said what became of it.
+				if (p_event.reload) {
+					Cube& cube = cubes[p_event.gid];
+					cube.known = false;
+					if (!cube.loading) {
+						cube.loading = true;
+						pending_loads.push_back(p_event.gid);
+					}
+				}
+				actions.push_back(answer(p_event, p_event.outcome));
 				break;
 			}
 			if (p_event.outcome == ANSWER_UNKNOWN) {
@@ -439,9 +531,6 @@ struct IslandMachine {
 				Cube& cube = cubes[p_event.gid];
 				cube.known = true;
 				cube.controller = p_event.controller;
-				if (p_event.request.action == netphys::OP_GRAB || p_event.request.action == netphys::OP_TAKE) {
-					player_of_session[p_event.session] = p_event.request.player;
-				}
 			}
 			actions.push_back(answer(p_event, p_event.outcome));
 			break;
@@ -556,7 +645,9 @@ private:
 		action.epoch = epoch;
 		action.tick = tick;
 		action.committed_tick = committed_tick;
-		action.players.assign(player_of_session.begin(), player_of_session.end());
+		for (std::pair<const uint64_t, Bound> const& entry : bound) {
+			action.players.push_back({ entry.first, entry.second.player });
+		}
 		for (std::pair<const uint32_t, Cube> const& entry : cubes) {
 			if (entry.second.posed) {
 				CubeState state{ entry.second.known ? entry.second.controller : 0, entry.second.pose };
@@ -571,7 +662,7 @@ private:
 		cubes.clear();
 		pending_actions.clear();
 		pending_loads.clear();
-		player_of_session.clear();
+		bound.clear();
 		loads_after_commit.clear();
 		loads_after_next_commit.clear();
 		r_actions.push_back(plain(ActionKind::fenced));
@@ -593,7 +684,7 @@ private:
 	}
 
 	void take_build(const Event& p_event, std::vector<Action>& r_actions) {
-		if (p_event.build_command.zone != zone) {
+		if (p_event.build_command.zone != zone || !of_its_session(p_event.session, p_event.build_command.player)) {
 			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.build_command.gid));
 			return;
 		}
@@ -604,6 +695,12 @@ private:
 		if (defects != nullptr && defects->build_shown_before_commit) {
 			place(p_event.build_command); // planted: seen before it is committed
 		}
+		for (PendingAction const& waiting : pending_actions) {
+			if (waiting.session == p_event.session && waiting.is_build &&
+			    waiting.build_command.gid == p_event.build_command.gid) {
+				return;
+			}
+		}
 		PendingAction pending;
 		pending.session = p_event.session;
 		pending.is_build = true;
@@ -611,15 +708,77 @@ private:
 		pending_actions.push_back(pending);
 	}
 
+	// A HELLO for this island, while it is held, makes or resumes a session in a transaction. Any other is sent on:
+	// the shell reads whose the zone is and says so.
+	void take_hello(const Event& p_event, std::vector<Action>& r_actions) {
+		bool here = state == State::held && p_event.session_command.zone == zone;
+		bool planted = defects != nullptr && defects->wrong_zone_served && state == State::held;
+		if (!here && !planted) {
+			Action action = plain(ActionKind::redirect);
+			action.session = p_event.session;
+			action.session_command = p_event.session_command;
+			r_actions.push_back(action);
+			return;
+		}
+		std::map<uint64_t, Bound>::const_iterator known = bound.find(p_event.session);
+		if (known != bound.end() &&
+		    (p_event.session_command.token == 0 || p_event.session_command.token == known->second.token)) {
+			// Said again because the welcome was lost.
+			Action action = plain(ActionKind::welcome);
+			action.session = p_event.session;
+			action.session_command = SessionCommand{ zone, known->second.player, known->second.token };
+			r_actions.push_back(action);
+			return;
+		}
+		if (quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
+			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, 0)); // not now: it says HELLO again
+			return;
+		}
+		for (PendingAction const& pending : pending_actions) {
+			if (pending.is_greet && pending.session == p_event.session) {
+				return;
+			}
+		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_greet = true;
+		pending.session_command = p_event.session_command;
+		pending_actions.push_back(pending);
+	}
+
+	// What a connection sends is taken only when it has been welcomed, and only as its session's player. The
+	// player number it writes must be the session's.
+	bool of_its_session(uint64_t p_session, uint32_t p_written) const {
+		std::map<uint64_t, Bound>::const_iterator known = bound.find(p_session);
+		if (known == bound.end()) {
+			return false;
+		}
+		return known->second.player == p_written || (defects != nullptr && defects->written_player_accepted);
+	}
+
+	// The answer to an entering names the overlay where an answer names a cube, and repeats the entering's identity.
+	static Action enter_answer(const Event& p_event, int p_outcome) {
+		Action action = reply(p_event.session, p_outcome, p_event.enter_command.overlay);
+		action.identified = true;
+		action.request_identity = p_event.enter_command.identity;
+		return action;
+	}
+
 	// The answer to an entering names the overlay where an answer names a cube.
 	void take_enter(const Event& p_event, std::vector<Action>& r_actions) {
-		if (p_event.enter_command.zone != zone) {
-			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.enter_command.overlay));
+		if (p_event.enter_command.zone != zone || !of_its_session(p_event.session, p_event.enter_command.player)) {
+			r_actions.push_back(enter_answer(p_event, ANSWER_ERROR));
 			return;
 		}
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.enter_command.overlay));
+			r_actions.push_back(enter_answer(p_event, ANSWER_CONFLICT));
 			return;
+		}
+		for (PendingAction const& waiting : pending_actions) {
+			if (waiting.session == p_event.session && waiting.is_enter &&
+			    waiting.enter_command == p_event.enter_command) {
+				return;
+			}
 		}
 		PendingAction pending;
 		pending.session = p_event.session;
@@ -629,7 +788,7 @@ private:
 	}
 
 	void take_like(const Event& p_event, std::vector<Action>& r_actions) {
-		if (p_event.like_command.zone != zone) {
+		if (p_event.like_command.zone != zone || !of_its_session(p_event.session, p_event.like_command.giver)) {
 			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.like_command.gid));
 			return;
 		}
@@ -641,6 +800,11 @@ private:
 			// planted: the giver is told before anything is committed
 			r_actions.push_back(reply(p_event.session, ANSWER_COMMITTED, p_event.like_command.gid));
 		}
+		for (PendingAction const& waiting : pending_actions) {
+			if (waiting.session == p_event.session && waiting.is_like && waiting.like_command == p_event.like_command) {
+				return;
+			}
+		}
 		PendingAction pending;
 		pending.session = p_event.session;
 		pending.is_like = true;
@@ -649,13 +813,23 @@ private:
 	}
 
 	void take_request(const Event& p_event, std::vector<Action>& r_actions) {
-		if (p_event.request.zone != zone) {
+		if (p_event.request.zone != zone || !of_its_session(p_event.session, p_event.request.player)) {
 			r_actions.push_back(answer(p_event, ANSWER_ERROR));
 			return;
 		}
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
 			r_actions.push_back(answer(p_event, ANSWER_CONFLICT));
 			return;
+		}
+		// A request that is already waiting in the lane isn't queued again: the one that waits will be answered,
+		// and a connection that asks faster than the lane runs must not fill it for everyone.
+		for (PendingAction const& waiting : pending_actions) {
+			if (waiting.session == p_event.session && !waiting.is_build && !waiting.is_like && !waiting.is_enter &&
+			    !waiting.is_greet && !waiting.is_part && waiting.request.action == p_event.request.action &&
+			    waiting.request.gid == p_event.request.gid && waiting.identified == p_event.identified &&
+			    waiting.request_identity == p_event.request_identity) {
+				return;
+			}
 		}
 		PendingAction pending;
 		pending.session = p_event.session;
@@ -669,6 +843,10 @@ private:
 		const netphys::EntityPacket& pushed = p_event.packet;
 		// A client echoes the zone it was sent in sub_index, and one that was never sent it leaves 0.
 		if ((pushed.classOwner >> 24) != netphys::CLASS_PROP || (pushed.subIndex != zone && pushed.subIndex != 0)) {
+			return;
+		}
+		if (!of_its_session(p_event.session, pushed.classOwner & 0xffffff)) {
+			refused++;
 			return;
 		}
 		// A push that comes while the tick waits at the durability bound still moves the cube: the tick that is
@@ -695,7 +873,6 @@ private:
 			refused++;
 			return;
 		}
-		player_of_session[p_event.session] = player;
 		cube.pose = pushed;
 		cube.pose.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | player;
 		cube.pose.subIndex = zone;
@@ -773,11 +950,16 @@ private:
 		}
 		if (!pending_actions.empty() && !release_waits) {
 			Action action;
-			action.kind = pending_actions.front().is_build
-			                  ? ActionKind::build
-			                  : (pending_actions.front().is_like
-			                         ? ActionKind::like
-			                         : (pending_actions.front().is_enter ? ActionKind::enter : ActionKind::apply));
+			PendingAction const& front = pending_actions.front();
+			action.kind = front.is_greet   ? ActionKind::greet
+			              : front.is_part  ? ActionKind::part
+			              : front.is_build ? ActionKind::build
+			              : front.is_like  ? ActionKind::like
+			              : front.is_enter ? ActionKind::enter
+			                               : ActionKind::apply;
+			action.session_command = front.session_command;
+			std::map<uint64_t, Bound>::const_iterator known = bound.find(front.session);
+			action.token = known == bound.end() ? 0 : known->second.token;
 			action.like_command = pending_actions.front().like_command;
 			action.enter_command = pending_actions.front().enter_command;
 			action.party_period = party_period;
@@ -800,6 +982,14 @@ private:
 			in_flight = true;
 			r_actions.push_back(std::move(action));
 			return;
+		}
+		// With nothing else to do, the requests' rows that are past their age are removed, a batch at a time.
+		if (ticks_since_sweep >= IDENTITY_SWEEP_TICKS) {
+			ticks_since_sweep = 0;
+			Action action = plain(ActionKind::sweep);
+			action.epoch = epoch;
+			in_flight = true;
+			r_actions.push_back(std::move(action));
 		}
 	}
 };
