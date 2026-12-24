@@ -67,6 +67,10 @@ $$m = (b + p) \cdot k$$
 - A figure is as wide as the text block. *By the template.*
 - A wide table gets its column widths from the page author. In a pipe table, the number of dashes under each
   heading sets the share of the width. *By review.*
+- No text is drawn on other text. In the PDF a column is never narrower than its longest word: the other
+  columns give up the difference. *By the Lua; the checks `pdf` and `web`; planted controls "a word of a
+  table cell of the PDF drawn over the next cell", "a word of a table cell of the PDF that touches the next
+  cell" and "a table of the website with a column too narrow for its word".*
 - Inline code and paths may break after a separator. *By the template.*
 
 ### Page breaks {#sec-formats-page-breaks}
