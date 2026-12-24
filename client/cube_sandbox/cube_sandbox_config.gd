@@ -8,7 +8,8 @@ extends RefCounted
 
 const DEFAULT_ZONE := 7777
 const DEFAULT_BODY := "14,15,16"
-const DEFAULT_AVATAR := "res://avatars/Godette_vrm_v4.vrm"
+## No sample avatar is in the tree: a person is three cubes unless --avatar= names a .vrm.
+const DEFAULT_AVATAR := "none"
 const SESSION_PATH := "/zone"
 const DISCOVERY_PATH := "/cert-hash"
 const SERVER_MISSING_MESSAGE := "No server address is set. Add ?gw=<session url> and ?disc=<discovery url> to the page address."
