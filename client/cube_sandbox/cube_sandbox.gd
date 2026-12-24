@@ -27,6 +27,11 @@ const FEED_SILENCE_SECONDS := 3.0
 ## Another player's held cubes are drawn this far behind their newest packet (cube_feed.gd smoothed_pose): about
 ## four packets at the 30 a second a holder is fed at, which covers the unevenness measured in client/README.md.
 const SMOOTHING_DELAY_SECONDS := 0.125
+## How a cube this person let go of comes to the authority's place for it (_settled).
+const RECONCILE_SECONDS := 0.25
+const RECONCILE_SNAP_METRES := 0.5
+## A cube grabbed here and not yet acknowledged is drawn this see-through.
+const PENDING_ALPHA := 0.45
 ## The hand that points and grabs.
 const POINTING_PART := 2
 ## The page's opening view and light, in the canonical frame (the page's Babylon values with Z negated).
@@ -42,6 +47,9 @@ enum Phase { IDLE, DISCOVERING, CONNECTING, UP, WAITING }
 @export var autostart := true
 ## Off, another player's held cubes jump to each packet as it comes: the control of the smoothness check.
 @export var smoothing := true
+## On, the cube this person holds is drawn where the authority last said it is, a round trip behind the hand: the
+## control of the check that it is drawn at the hand.
+@export var own_from_feed := false
 
 var configuration := {}
 var transport: Object
@@ -80,6 +88,8 @@ var _hand_at_last_push := Vector3.ZERO
 var _releasing := {}
 var _retry_seconds := 0.0
 var _grab_retry_seconds := 0.5
+## cube key -> [where the hand left it, when], for cubes this person has just let go of.
+var _settling := {}
 var _feed_silent_seconds := 0.0
 var _frame_seconds := 0.0
 var _cubes := {}
@@ -109,6 +119,7 @@ func _ready() -> void:
 	if configuration.player != 0:
 		player = configuration.player
 	smoothing = configuration.smooth
+	own_from_feed = configuration.own_from_feed
 	feed.dead_reckoning = configuration.dead_reckoning
 	joints.mode = clampi(int(configuration.get("joints", 0)), 0, JointDisplay.Mode.size() - 1)
 	transport = Transport.new()
@@ -220,6 +231,7 @@ func _grab_with_hand() -> void:
 	_hand_at_last_push = held.hand
 	_push_tick = -1
 	transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
+	_paint_cubes()
 
 
 ## Reads the person's poses and actions for this frame, whether or not a session is up.
@@ -392,6 +404,7 @@ func _grab_at(p_screen: Vector2) -> void:
 	_hand_at_last_push = held.hand
 	_push_tick = -1
 	transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
+	_paint_cubes()
 
 
 ## Lets go: the last pose and throw velocity, then RELEASE, sent again until the authority answers.
@@ -402,6 +415,7 @@ func _release() -> void:
 		transport.send_datagram(held.push(player, _tick_now() + 1))
 	transport.send_datagram(CubeHold.request(CubeHold.OP_RELEASE, held.zone, held.gid, player))
 	_releasing[held.gid] = [held.zone, CubeHold.RELEASE_RETRIES, CubeHold.RELEASE_RETRY_SECONDS]
+	_settling["%d:%d" % [held.zone, held.gid]] = [held.hand, Time.get_ticks_usec()]
 	held = null
 	_held_by_hand = false
 
@@ -413,7 +427,9 @@ func _receive_reply(p_reply: Dictionary) -> void:
 	if held != null and p_reply.gid == held.gid and _releasing.get(p_reply.gid) == null:
 		if p_reply.outcome == CubeHold.OUTCOME_COMMITTED:
 			held.committed = true
+			_paint_cubes()
 		else:
+			_settling["%d:%d" % [held.zone, held.gid]] = [held.hand, Time.get_ticks_usec()]
 			held = null # the authority did not give us the cube: back to the feed
 			_held_by_hand = false
 	elif _releasing.has(p_reply.gid):
@@ -423,11 +439,11 @@ func _receive_reply(p_reply: Dictionary) -> void:
 ## A grab whose request or answer was lost is asked again, until the authority answers.
 func _retry_grab(p_delta: float) -> void:
 	if held == null or held.committed or _phase != Phase.UP:
-		_grab_retry_seconds = CubeHold.RELEASE_RETRY_SECONDS
+		_grab_retry_seconds = CubeHold.GRAB_RESEND_SECONDS
 		return
 	_grab_retry_seconds -= p_delta
 	if _grab_retry_seconds <= 0.0:
-		_grab_retry_seconds = CubeHold.RELEASE_RETRY_SECONDS
+		_grab_retry_seconds = CubeHold.GRAB_RESEND_SECONDS
 		transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
 
 
@@ -502,8 +518,12 @@ func _draw_cubes() -> void:
 			node = _new_cube(cube)
 			_cubes[cube_key] = node
 		var position := EntityPacket.position_metres(cube.position_micrometres)
-		if held != null and held.gid == cube.gid and held.zone == cube.zone:
+		if held != null and held.gid == cube.gid and held.zone == cube.zone and not own_from_feed:
+			# What this person holds is where their hand is, at once: it does not wait for the authority, whose
+			# word comes back a round trip later.
 			position = held.hand
+		elif _settling.has(cube_key):
+			position = _settled(cube_key, position)
 		var part := body.part_holding(cube.zone, cube.gid)
 		if part != null:
 			# This person's own body is drawn where it is tracked, not where the feed last said.
@@ -530,6 +550,17 @@ func _show_loose_joints() -> void:
 			if holder != 0 and holder != player:
 				loose.append((_cubes[cube_key] as Node3D).global_transform)
 	joints.set_loose_joints(loose)
+
+
+## A cube this person has just let go of is drawn from where the hand left it to where the authority says it is,
+## over RECONCILE_SECONDS, and jumps there at once only when the two are more than RECONCILE_SNAP_METRES apart.
+func _settled(p_cube_key: String, p_authority: Vector3) -> Vector3:
+	var from: Vector3 = _settling[p_cube_key][0]
+	var elapsed: float = (Time.get_ticks_usec() - _settling[p_cube_key][1]) / 1e6
+	if elapsed >= RECONCILE_SECONDS or from.distance_to(p_authority) > RECONCILE_SNAP_METRES:
+		_settling.erase(p_cube_key)
+		return p_authority
+	return from.lerp(p_authority, elapsed / RECONCILE_SECONDS)
 
 
 func _new_cube(p_cube: Dictionary) -> MeshInstance3D:
@@ -577,6 +608,12 @@ func _paint_cubes() -> void:
 			material.albedo_color = Color(grey, 0.55)
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.emission = grey * 0.1
+		elif held != null and not held.committed and cube_key == "%d:%d" % [held.zone, held.gid]:
+			# Pending: grabbed here, not yet acknowledged by the authority.
+			material.albedo_color = Color(base, PENDING_ALPHA)
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			material.emission = base * 0.14
+			continue
 		else:
 			material.albedo_color = base
 			material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED

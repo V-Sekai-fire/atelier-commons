@@ -54,6 +54,8 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		net_delay_ms = float(parameters.get("net-delay-ms", "0")),
 		net_jitter_ms = float(parameters.get("net-jitter-ms", "0")),
 		net_loss_percent = float(parameters.get("net-loss-percent", "0")),
+		# own-from-feed=1 draws the cube this person holds where the authority last said: a control.
+		own_from_feed = parameters.get("own-from-feed", "0") == "1",
 		# smooth=0 draws other players' held cubes at each packet as it comes, with no interpolation.
 		smooth = parameters.get("smooth", "1") != "0",
 	}

@@ -9,10 +9,13 @@ const EntityPacket := preload("entity_packet.gd")
 
 const HISTORY_SIZE := 32
 const MotionPredict := preload("motion_predict.gd")
-## A velocity code is a speed per tick of the authority.
-const TICK_HZ := 64.0
-## Dead reckoning covers the gap between samples, not a missing authority: no farther than this past the newest.
-const DEAD_RECKONING_TICKS_MOST := 16
+## The unit of a velocity code is the physics substep of 1/64 s, not the island tick: the contract says so
+## (layers/vsekaiCommons/design/tick.md and entity_packet.md), and V_MAX_UM_PER_TICK keeps an older name. At the
+## contract's 32 ticks a second one island tick is two of these. No message carries the unit, so it is a constant.
+const VELOCITY_SUBSTEP_HZ := 64.0
+## Dead reckoning covers the gap between samples, not a missing authority: no farther than this many substeps (a quarter of a
+## second) past the newest.
+const DEAD_RECKONING_SUBSTEPS_MOST := 16
 ## Without a heartbeat for this long, the authority's time has stopped for this client and bodies stop with it.
 const AUTHORITY_SILENT_SECONDS := 0.25
 
@@ -125,13 +128,13 @@ func smoothed_pose(p_cube_key: String, p_now_usec: int, p_delay_seconds: float) 
 
 ## How far a body has gone since its newest sample, by the contract's dead reckoning from its last three velocity
 ## codes (motion_predict.gd): nothing at the sample itself, so it joins the interpolation with no jump; a straight
-## line between whole ticks; no farther than DEAD_RECKONING_TICKS_MOST; and nothing once the authority's time has
+## line between whole ticks; no farther than DEAD_RECKONING_SUBSTEPS_MOST; and nothing once the authority's time has
 ## stopped.
 func _reckoned_metres(p_cube_key: String, p_poses: Array, p_at_usec: int, p_now_usec: int) -> Vector3:
 	if not dead_reckoning or (p_now_usec - heartbeat_advanced_usec) > int(AUTHORITY_SILENT_SECONDS * 1e6):
 		return Vector3.ZERO
 	var newest: Array = p_poses[p_poses.size() - 1]
-	var ticks := minf((p_at_usec - newest[0]) * TICK_HZ / 1e6, DEAD_RECKONING_TICKS_MOST)
+	var ticks := minf((p_at_usec - newest[0]) * VELOCITY_SUBSTEP_HZ / 1e6, DEAD_RECKONING_SUBSTEPS_MOST)
 	var whole := int(ticks)
 	var cached: Array = _reckoned.get(p_cube_key, [])
 	if cached.is_empty() or cached[0] != newest[0] or cached[1] != whole:
@@ -143,7 +146,7 @@ func _reckoned_metres(p_cube_key: String, p_poses: Array, p_at_usec: int, p_now_
 			var code: int = newest[3][axis]
 			at_whole[axis] = MotionPredict.displacement_micrometres(before_previous[3][axis], previous[3][axis], code, code, whole) / 1e6
 			a_tick_later[axis] = MotionPredict.displacement_micrometres(before_previous[3][axis], previous[3][axis], code, code,
-					mini(whole + 1, DEAD_RECKONING_TICKS_MOST)) / 1e6
+					mini(whole + 1, DEAD_RECKONING_SUBSTEPS_MOST)) / 1e6
 		cached = [newest[0], whole, at_whole, a_tick_later]
 		_reckoned[p_cube_key] = cached
 	return (cached[2] as Vector3).lerp(cached[3], ticks - whole)

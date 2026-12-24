@@ -19,6 +19,9 @@ const TICK_HZ := 64
 const VELOCITY_MAX_MICROMETRES_PER_TICK := 500000.0
 const RELEASE_RETRIES := 3
 const RELEASE_RETRY_SECONDS := 0.5
+## A grab the authority has not answered is asked again this often. The answer takes a round trip and a commit:
+## 372 ms at the worst the design counts on (layers/vsekaiCommons/design/distance.md), so one interval covers it.
+const GRAB_RESEND_SECONDS := 0.5
 
 var zone := 0
 var gid := 0

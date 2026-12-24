@@ -23,6 +23,8 @@ const MOVED_METRES_PER_SECOND := 0.02
 const TURN_METRES_PER_RADIAN := 0.2
 ## The carried cube, as the authority feeds it back, must be this near the hand at the end.
 const FOLLOW_METRES := 0.3
+## The carried cube is drawn this near the hand, whatever the delay to the authority.
+const DRAWN_AT_HAND_METRES := 0.001
 
 enum Step { CONNECT, GRAB, COMMIT, WATCH, DONE }
 
@@ -39,6 +41,11 @@ var _wanted := {}
 var _watched := {}
 var _carry_centre := Vector3.ZERO
 var _carried_key := ""
+## The carried cube: how long its grab was pending, whether it was drawn as pending then, and the farthest it was
+## drawn from the hand while carried.
+var _pending_milliseconds := 0.0
+var _drawn_pending := false
+var _drawn_from_hand_most := 0.0
 
 
 func _initialize() -> void:
@@ -86,6 +93,7 @@ func _process(_delta: float) -> bool:
 			_grab_a_free_cube()
 		Step.COMMIT:
 			if _scene.held != null and _scene.held.committed:
+				_pending_milliseconds = _seconds_in_step() * 1000.0
 				_carry_centre = _scene.held.hand + Vector3.UP * 0.5
 				_enter(Step.WATCH)
 			elif _scene.held == null or _seconds_in_step() >= COMMIT_SECONDS:
@@ -122,12 +130,17 @@ func _grab_a_free_cube() -> void:
 		_fail(["a press on %s held nothing" % best_key])
 		return
 	_carried_key = "%d:%d" % [_scene.held.zone, _scene.held.gid]
+	var pressed: MeshInstance3D = _scene.cube_nodes()[_carried_key]
+	_drawn_pending = is_equal_approx((pressed.material_override as StandardMaterial3D).albedo_color.a, _scene.PENDING_ALPHA)
 	_enter(Step.COMMIT)
 
 
 func _carry() -> void:
 	if _scene.held == null:
 		return
+	var carried: Node3D = _scene.cube_nodes().get(_carried_key)
+	if carried != null and _seconds_in_step() > 0.5:
+		_drawn_from_hand_most = maxf(_drawn_from_hand_most, carried.position.distance_to(_scene.held.hand))
 	var phase := TAU * _seconds_in_step() / CARRY_PERIOD_SECONDS
 	_scene.held.hand = _carry_centre + Vector3(cos(phase), 0.0, sin(phase)) * CARRY_RADIUS_METRES
 
@@ -181,7 +194,12 @@ func _judge() -> void:
 			problems.append("the feed does not name this player as the holder of %s" % _carried_key)
 		else:
 			var gap: float = EntityPacket.position_metres(fed.position_micrometres).distance_to(_scene.held.hand)
-			report.append("carried %s, fed back %.2f m from the hand" % [_carried_key, gap])
+			report.append("carried %s: pending %.0f ms and %s as pending; drawn at most %.0f mm from the hand; fed back %.2f m from the hand" % [
+					_carried_key, _pending_milliseconds, "drawn" if _drawn_pending else "NOT drawn", _drawn_from_hand_most * 1000.0, gap])
+			if not _scene.own_from_feed and _drawn_from_hand_most > DRAWN_AT_HAND_METRES:
+				problems.append("the carried cube was drawn %.0f mm from the hand" % (_drawn_from_hand_most * 1000.0))
+			if not _drawn_pending:
+				problems.append("the grabbed cube was not drawn as pending before the authority answered")
 			if gap > FOLLOW_METRES:
 				problems.append("the carried cube %s is fed back %.2f m from the hand" % [_carried_key, gap])
 		_scene.call("_release")

@@ -52,7 +52,7 @@ static func _worst(p_feed: RefCounted, p_heartbeat_alive: bool, p_ticks: int) ->
 			p_feed.heartbeat_advanced_usec = now
 		var pose: Variant = p_feed.smoothed_pose(cube_key, now, 0.0)
 		var drawn := (pose as Transform3D).origin.x * 1e6
-		var lag := mini(tick, CubeFeed.DEAD_RECKONING_TICKS_MOST)
+		var lag := mini(tick, CubeFeed.DEAD_RECKONING_SUBSTEPS_MOST)
 		worst = maxf(worst, absf(drawn - (last_x + MotionPredict.displacement_micrometres(CODE, CODE, CODE, CODE, lag))))
 		gone = drawn - last_x
 	return [worst, gone]
@@ -64,7 +64,7 @@ func _initialize() -> void:
 	if reckoned[0] > TOLERANCE_MICROMETRES:
 		problems.append("the drawn cube is %.0f um from the contract's dead reckoning" % reckoned[0])
 	var capped := _worst(CubeFeed.new(), true, 40)
-	var most := float(MotionPredict.displacement_micrometres(CODE, CODE, CODE, CODE, CubeFeed.DEAD_RECKONING_TICKS_MOST))
+	var most := float(MotionPredict.displacement_micrometres(CODE, CODE, CODE, CODE, CubeFeed.DEAD_RECKONING_SUBSTEPS_MOST))
 	if absf(capped[1] - most) > TOLERANCE_MICROMETRES:
 		problems.append("40 ticks on, the cube has gone %.0f um and not the most, %.0f" % [capped[1], most])
 	var stalled := _worst(CubeFeed.new(), false, 12)
@@ -77,7 +77,7 @@ func _initialize() -> void:
 	if not control_caught:
 		problems.append("the control: holding the last pose passes")
 	print("DEAD_RECKONING 12 ticks past its newest sample the cube is at most %.0f um from the contract's place, having gone %.0f um; it stops at %d ticks (%.0f um); heartbeat stopped: %.0f um; holding the last pose is %.0f um off -> %s" % [
-			reckoned[0], reckoned[1], CubeFeed.DEAD_RECKONING_TICKS_MOST, capped[1], stalled[1], control[0],
+			reckoned[0], reckoned[1], CubeFeed.DEAD_RECKONING_SUBSTEPS_MOST, capped[1], stalled[1], control[0],
 			"caught" if control_caught else "NOT CAUGHT"])
 	print("DEAD_RECKONING_PASS" if problems.is_empty() else "DEAD_RECKONING_FAIL %s" % "; ".join(problems))
 	quit(0 if problems.is_empty() else 1)
