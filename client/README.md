@@ -838,9 +838,22 @@ Two of the checks were wrong about a VRM 1.0 rig, and it was the checks that cha
 
 The avatar check also changed in two ways that a VRM 1.0 model showed up and Mire did not: it watches a spring
 with no centre (one with a centre rightly stays still when the whole person is shaken), and it lets a long spring
-settle for six seconds before calling it still. Its collider part now asks that the hand's collider push a tail
-lying 50 mm inside it at least 30 mm outward: on Mire and Seed-san that is out of the collider (18 and 23 mm
-clear), and on the second sample the tail ends 13 mm inside, held from the other side by the file's own colliders.
+settle for six seconds before calling it still. Its collider part asks, as it first did, that the hand's collider put a tail lying inside it out of it, and reads
+the tail and the collider where the springs are stepped, from the add-on's own record of both. Read from the
+finished skeleton, as it was, the tail on the second sample was 13 mm inside a collider that by the spring's own
+numbers held it at its surface. That was not the file's colliders holding it from the other side, nor the
+wearer's other colliders (taken off, it was still 12 mm inside), nor the bone's length: on that model, whose
+constraints turn bones, the finished skeleton is not the skeleton of the moment the springs were stepped, by
+about 30 mm at that tail. Which step moves it has not been found. All three models now pass the strict rule.
+
+`tests/cube_sandbox/visibility_walk.gd` failed one run in some, and it was the check: it paired a silence of the
+feed with its end only inside one step and only when the peer had not moved, so a stall that began as a park
+ended was read as the halo dropping the peer in that step and taking it in again in the next. The failing run's
+own lines show it: dropped at 47.0 m, well inside the halo, with the park fed 4.8 of its 5.0 s, and fed again at
+47.0 m as the next step began. A park now waits out a silence under way when it ends, and a silence that begins
+with the peer well inside the halo is a stall wherever it ends. `--stall-step=2` makes such a stall (the viewer
+hears nothing for 1.5 s from 0.4 s before the park ends): the check as it was (`--stall-wait=0`) fails on it
+exactly as the suite did, and the mended check passes and counts one stall across the end of a step.
 
 **The wearer's own colliders.** The avatar gives its springs a capsule on the head and on each upper arm, forearm
 and hand, of 0.0515, 0.033, 0.026 and 0.019 of the person's stature. They are the mean radii of those parts in
