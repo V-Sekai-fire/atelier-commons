@@ -1061,7 +1061,8 @@ than the lease's margin already is.
 Everything on this page about the role has run in the simulator and nowhere else. It is on a branch that isn't
 merged, it has never exchanged a packet with the client, and the desk that people use runs the present
 program. This section is the shortest honest path from there to a desk where the client's authority is the
-role. None of it is started.
+role. Its first step has been run once, and is held back: see
+[what a real network showed](#the-first-step-run-what-a-real-network-showed). Nothing else is started.
 
 What the client asks of its authority today, from its one-command start: a session at a URL on a UDP port, a
 certificate hash it reads from a second address, a zone number it is given (7777 on the desk), a bot's cube
@@ -1128,6 +1129,77 @@ That step is small: items 1 to 3 in their thinnest form, with zone 0 and no clie
 first time the role's code has run on a real network, and it is likely to find things the simulator can't:
 the session library's timers on a real clock, the peer naming for addresses that aren't IPv4, and whatever
 the server process does about a UDP port when it runs as a real cluster's worker.
+
+### The first step, run: what a real network showed
+
+The first step was built and run on December 24, 2026: the role's edge opened on a real UDP port of a
+one-process cluster, and the headless client grabbed a cube through it. It is not on the branch. With
+FoundationDB's UDP socket as it is, the server corrupts its own memory on every datagram it receives, and the
+repair is in a file of FoundationDB's that this tree doesn't carry. What was built is held back until that is
+decided. Everything below was measured, on a development build made from this branch.
+
+What the step is, as built:
+
+- The edge opens outside the simulator only when the server's environment names a port
+  (`ISLAND_AUTHORITY_EDGE_PORT`) and a seed file (`ISLAND_AUTHORITY_EDGE_SEED_FILE`). With neither, nothing
+  changes and no port is open. Nothing about a run under the simulator changes.
+- The certificates come from the seed file, 32 bytes that are a secret and are never in the tree; the test
+  makes its own from the system's random source in a scratch directory. The root and a client's certificate
+  are written under a directory the environment names (`ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY`), for a client
+  to read.
+- The gate is a script that starts the cluster on ports of its own in a scratch directory under the home
+  directory, and stops and removes it whatever happens. It refuses the ports of a desk in use. It is held
+  back with the rest.
+
+What the gate asks, and what it got once the socket was repaired in a private build, five runs of five:
+
+| Gate | Result |
+| --- | --- |
+| The grab is answered "committed", and the answer repeats the request's identity | Yes: identity 487197452 sent and repeated |
+| The controller row names the player | Yes: player 101 |
+| A state the client pushes comes back stamped with a tick that isn't 0 | Yes: 12 or 13 states, tick 21 to 109 |
+| Control: a player that is granted nothing is refused, and no controller row is written | Refused, no row |
+| Control: with the settings left out, an island is held and no UDP port is open | Held, none open |
+
+On that cluster the island runs at real time: 162 or 163 ticks and as many span commits in 5 s, where real
+time is 160. The simulator's fault injection never showed that figure.
+
+What the real network showed that the simulator didn't, each as it was found:
+
+- **FoundationDB's UDP socket frees the sender's address before it is written.** On a real network a receive
+  is handed to the operating system with a place to write the sender's address. The object that owns that
+  place drops it when it is moved (`ReadPromise` in `flow/Net2.cpp`: its move constructor doesn't move the
+  endpoint), so the address is written into freed memory, and read from it, on every datagram. The simulator
+  has its own socket and never runs this. A memory checker reported it on the first datagram; without one the
+  server died about a second after the first session came up, each time somewhere else: in the resolver's
+  skip list, in the session library, in the database client. Most runs died. The repair is one line,
+  moving the endpoint with the rest. With it, five runs of five pass and the memory checker reports
+  nothing. **This is what the step needs that isn't the guard, the certificate, or the time and random
+  sources, and it isn't done:** the file is FoundationDB's, and this tree would have to carry its own copy of
+  it. The Flow build of the present program receives through the same socket and has the same fault.
+- **The time for certificates.** Under the simulator the session library is given a fixed time, a constant.
+  On a real network it is given the wall clock once, when the edge starts, as the present program does. A
+  certificate's validity is judged against that moment for as long as the edge runs, so an edge that runs
+  longer than its certificates (a day, as built) has to be started again or given the time again. The time
+  the sessions' own timers run on is the run loop's, in both.
+- **The random source.** Under the simulator the session library's pool is filled from the run's own
+  generator. On a real network it is filled from the server's cryptographic generator, the one the server's
+  own TLS draws from. The scan that keeps the role an actor forbids reading the system's random source
+  directly, and this doesn't.
+- **The guard.** One line kept the edge to the simulator. It now also asks for the port and the seed file.
+- **One process, one instance, and it takes either zone.** The cluster controller recruits one instance on a
+  cluster of one process, not three, and the instance takes zone 0 or zone 1 by its own id. So the edge of
+  zone z listens on the port z after the one named, each zone's certificates are written apart, and the gate
+  finds which zone came up. A desk needs to say which zone its instance holds: that is "zones as data".
+- **The edge opens when the island is held.** Under the simulator it opens at once, at a port made from the
+  process's own. On a real network one process may come to hold several islands, so the edge waits for the
+  claim and takes the port of its zone.
+- **The settings are the server's environment, not knobs.** A knob is the right place. Adding one rebuilds
+  nearly all of the server, which this desk shares; the environment was used so that the step could be run,
+  and it should become knobs when it lands.
+- **Nothing else needed changing.** The session library's timers, the naming of an IPv4 peer, the one lane
+  of transactions, and the request's identity all ran as they do under the simulator. No holder was fenced
+  and no action ended with its outcome unknown.
 
 ## Open point: the lease's clock
 
