@@ -13,11 +13,27 @@ nix build .#documentation_site      # the bundle: style-guide/, commons/, docume
 nix run .#gates -- documentation    # every check, then every planted control
 ```
 
+## Links out of the pages
+
+The inventory (`innovations*.md`) and the prior-art pages link each name to where a reader can open it. A program
+writes the links; an author writes the name as plain code text. After a change to one of those pages, or to a file
+that one of them links to as the same:
+
+```bash
+python3 gates/scripts/documentation_links.py resolve <a directory for clones>   # reads the network, without a sign-in
+python3 gates/scripts/documentation_links.py verify <the same directory>        # before a deploy: every link answers
+```
+
+The first writes `gates/scripts/documentation_links.tsv`, which the gate checks without the network. A link to a file
+names a full commit. This repository is never linked: a path of it links to the public repository that it continues,
+or stays plain text. The home of a third-party project is a line of
+`gates/scripts/documentation_third_party_homes.tsv`, with the file of this tree that gives it.
+
 ## Publish
 
 The documents ship in the one deployment of the web editor, under `/documents/`, `/style-guide/` and
 `/commons/` of anime-atelier.fly.dev. Nothing deploys on a push. Deploy from a clean checkout of a commit on
-which the gates `documentation` and `editor` pass:
+which the gates `documentation` and `editor` pass, after `documentation_links.py verify` has passed:
 
 ```bash
 GH_TOKEN=<a token that reads the library-v1 release> nix run .#atelier-deploy
