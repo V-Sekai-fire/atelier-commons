@@ -229,7 +229,7 @@ whole delay only when everyone is in one room.
   300 ms line protects.
 - The bad condition has 30 ms of jitter. A buffer of three ticks covers one lost packet and 31.25 ms of
   lateness, so it's at its edge, and a wireless hop's 99th percentile empties it. See
-  [the buffer](#1-the-interpolation-buffer-follows-the-measured-jitter).
+  [the buffer](#the-interpolation-buffer-follows-the-measured-jitter).
 
 ### Hearing
 
@@ -241,7 +241,7 @@ one way before a frame is even encoded.
   about 74 ms before they see the mouth or the hand that goes with it. Nothing in the contract says whether the
   two should be aligned.
 - When the authority is off the path, voice relayed through it pays the detour: 243 ms through Frankfurt
-  against 165 to 170 ms on the path. See [voice by the nearest path](#5-voice-takes-the-shortest-path).
+  against 165 to 170 ms on the path. See [voice by the nearest path](#voice-takes-the-shortest-path).
 
 ### Your own hand and body
 
@@ -269,7 +269,7 @@ feels immediate.
 - Today's client sends GRAB until the authority commits it and pushes poses only after that. On one desk the
   wait is a frame or two. At distance it's a third of a second in which the object doesn't follow the hand.
 - Whether a pending object follows the hand before its commit is an open choice. See
-  [the held object](#3-a-held-object-is-drawn-in-the-hand-that-holds-it).
+  [the held object](#a-held-object-is-drawn-in-the-hand-that-holds-it).
 
 ### Handing an object across the ocean
 
@@ -280,7 +280,7 @@ The total is 367 to 718 ms against a line of 200 ms.
 It works as a deliberate exchange: A holds the object still, B takes it, and both see the result as pending
 until it commits. A thrown object is drawn (a) late to the receiver, 1.2 to 1.7 m behind at 5 m/s, and a take
 in flight is decided by where the authority has it, not by where the receiver sees it. No proposal here makes
-a catch work. The pages should say so: see [the list for `core.json`](#what-would-touch-corejson).
+a catch work. The pages should say so: see [the list for `core.json`](#what-would-touch-core.json).
 
 ### A Like, entering an overlay, and signing in
 

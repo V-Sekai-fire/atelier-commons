@@ -222,7 +222,7 @@ Nothing was run for this page.
 - **Evidence:** No listener on a real port serves this carrier.
 - **Used by:** [transport](transport.md).
 - **Easy to forget because:** Not applicable.
-- **Related:** [Socket.IO on two carriers](#socketio-on-two-carriers).
+- **Related:** [Socket.IO on two carriers](#socket.io-on-two-carriers).
 
 ### The listener on a real port, with TLS
 
