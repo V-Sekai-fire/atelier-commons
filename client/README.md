@@ -58,9 +58,9 @@ In `client/`, with `godot` the editor binary above:
 | `--gw=`, `--disc=`, `--cert=`, `--zone=` | The session URL, the certificate-hash URL, a pinned hash, the zone |
 | `--player=N` | The player this client acts for; without it, a random one |
 | `--body=14,15,16` | The cubes that are the head, left hand and right hand of a tracked person |
-| `--poses=FILE` | Track the person from a pose file (`desk/poses/`) instead of a headset |
+| `--poses=SOURCE` | What tracks the person: `openxr`, `file:<path>` (`desk/poses/`), `generator:<name>` or `desktop` |
 
-Before the `--`, `--xr-mode on` starts OpenXR on the active runtime, and `--xr=1` after it puts the person in it. The project leaves OpenXR off otherwise, and
+Before the `--`, `--xr-mode on` starts OpenXR on the active runtime, and `--poses=openxr` after it puts the person in it. The project leaves OpenXR off otherwise, and
 a start that fails is a logged line and a flat run: the engine's alert dialog is turned off
 (`xr/openxr/startup_alert=false`).
 
@@ -297,3 +297,38 @@ the nearest one decides, here a hand 0.3 m nearer than the head. With all of a b
 moves the line by an arm's length. Not settled: what a hand or a carried cube held far from the head does to the
 line. A step that moved one hand cube 10 m toward the peer while the head stayed did not move the cube the
 script watched, in 240 s, so it shows nothing either way; that step is not in the script.
+
+## A person without OpenXR
+
+Everything the client does with a tracked person reads one thing, a pose source (`cube_sandbox/pose_source.gd`):
+the head and two hands, each with a pose in the world, whether it is tracked, and the tick it was read at; the
+actions (`grab`, `joint_step`) as down or up; and haptic pulses out, kept as a record. `--poses=` chooses it:
+
+| `--poses=` | The person is |
+| --- | --- |
+| `openxr` | in a headset. The only source that touches OpenXR (`pose_source_openxr.gd`); the engine needs `--xr-mode on` |
+| `file:<path>` | played from a pose file (`desk/poses/`) |
+| `generator:<name>` | played from a generator: `still`, `slow_head_turn`, `fast_head_turn`, `hands_crossing`, `hand_reaching_far`, `tracking_lost`, `button_held`, `tracking_jump` |
+| `desktop` | at a desk: hold the right mouse button to look, `W A S D` to walk, `Q` and `E` raise the left and right hand, `R` and `F` push the hands out and back, `G` grabs, `B` steps the joint display |
+
+With any source but `openxr` the client does not find, ask or start an XR interface, and the view is a plain
+camera at the head. A flat participant on `desktop` has a body like anyone.
+
+**Every check but the last look runs with no OpenXR**, headless, from one command:
+
+    GODOT=<the editor binary> GOLDEN=<the golden vectors> client/desk/client_checks.sh --live
+
+It runs the drawing oracle, the joint display check and the upstream tests, and with `--live`, against the desk,
+the flat play-through, the visibility walk, and `tests/cube_sandbox/person_session.gd`. It fails if any check
+fails or any line of any log names OpenXR. `person_session.gd` is the session of a tracked person: the person on
+scripted poses and a second participant watching, in one process. It requires:
+
+| Case | Required | Control or planted defect, which must be caught |
+| --- | --- | --- |
+| follow | the three body cubes move every second for the second participant and are fed within 0.3 m of their poses | a `still` person: no cube moves |
+| button | a scripted press steps the joint display once | the button bound to another action: no step |
+| tracking lost | a hand that loses tracking is marked lost, is not pushed, and keeps its last pose | a source that reports the lost hand as tracked at the origin |
+| tracking jump | the person's own hand is drawn at its pose in the same frame, to 1 mm | the own hand read through the buffer other players' cubes go through: 430 mm off |
+
+and that no XR interface is started. `client/desk/headset_session.ps1` stays for the real headset and for an
+occasional run on the stand-in runtime; it is the one look through OpenXR, not the check.
