@@ -1,0 +1,11 @@
+# Planted control for island_relay: a push moves a cube whoever sent it, so the position B pushes for the cube A
+# holds reaches the viewers. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlHolderUnchecked'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_holder_unchecked = true

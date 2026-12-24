@@ -32,3 +32,20 @@ struct ServerDBInfo;
 // each cadence. Level 1 is guest-free: the tick is the lease's durable no-double-apply counter, advanced by
 // an empty fenced commit; the resident physics world (beginResidentWorld/stepWorldTick) is a later level.
 Future<Void> islandAuthority(IslandAuthorityInterface interf, Reference<AsyncVar<ServerDBInfo> const> dbInfo);
+
+class Database;
+
+namespace island_authority {
+
+// The lease the island holds, kept outside the island's own frame so that the role can release it after that
+// frame is cancelled.
+struct IslandLeaseHeld : ReferenceCounted<IslandLeaseHeld> {
+	uint64_t owner = 0;
+	uint64_t epoch = 0;
+	bool held = false; // the lease is still ours at `epoch`, so a release means something
+};
+
+// Holds the island until it is fenced: claims its lease, serves its sessions, and commits behind them.
+Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interface, Reference<IslandLeaseHeld> p_held);
+
+} // namespace island_authority
