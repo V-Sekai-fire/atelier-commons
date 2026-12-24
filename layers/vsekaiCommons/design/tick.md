@@ -77,6 +77,10 @@ Two people who interact by hand, in a handshake or a catch, each see the other's
 second late. That's acceptable for presence. It isn't acceptable for competitive play, and the contract doesn't
 claim it.
 
+That tenth of a second is the buffer alone, which is the whole delay only when both people are beside the
+authority. Between New York and Tokyo, or London and Sydney, the route adds to it. See
+[the budget](distance.md#the-budget).
+
 ### Raising the tick
 
 64 isn't the target. It's the rate of the physics substep, and it could be the tick later. Raising the tick

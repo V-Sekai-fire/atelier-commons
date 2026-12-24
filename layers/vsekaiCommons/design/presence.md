@@ -24,6 +24,8 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
   meters. The 2-meter buffer prevents flicker. Peers on another overlay are included. See
   [overlays](overlays.md#the-rules).
 - The host's answer must equal the reference oracle exactly. The gate plants misses that the check must catch.
+- The check is judged at the authority's tick. A viewer an ocean away receives the same answer a quarter to a
+  third of a second later. See [Seeing another person move](distance.md#seeing-another-person-move).
 - An outer halo costs its budget, not its radius. The entity count of a shell grows with the cube of its
   radius, so the geometric IR aggregates each ring to a fixed representation count. A distant crowd becomes a
   handful of impostors, and a planet becomes one coarse body. See [the geometric IR](geometric_ir.md).
