@@ -45,7 +45,8 @@ with 16 cubes, starts `netphysd`, and starts one bot (`netphys_loadclient --rost
 The binaries come from the flake (`fdbserver`, `fdbcli`, `seed`, `netphysd`, `netphys-loadclient`,
 `avbd-guest`), which is a long build when the store has none. To use binaries that are already built, name them
 in `~/.config/atelier-live-desk.env` (`FDB_SERVER=`, `FDB_CLI=`, `SEED=`, `NETPHYSD=`, `LOADCLIENT=`,
-`GUEST_ELF=`). Under WSL with mirrored networking, Windows reaches these ports on `127.0.0.1`.
+`GUEST_ELF=`). Under WSL with mirrored networking, Windows reaches these ports on `127.0.0.1`. Run the desk scripts from a
+checkout with LF line ends (a clone inside WSL): in a Windows checkout that converts line ends, bash refuses them.
 
 ## Running the client
 
@@ -283,7 +284,10 @@ carry no tick, so "fed" is read from the packet's commit counter moving, and eve
 places the cubes were fed back from. The authority carries a held cube toward the hand at its own pace, which
 changes with its tick rate, so a step ends when the cube is fed back from where it was asked to go.
 
-Seen on 23 December 2026, the same in three runs:
+A silence of the feed that ends with the peer where it was is counted as a stall of the feed, not as the halo
+dropping the peer; one run in seven had one, of more than 0.75 s, with the peer 45 m out.
+
+Seen on 23 December 2026, the same in every run:
 
 | Step | Seen |
 | --- | --- |
