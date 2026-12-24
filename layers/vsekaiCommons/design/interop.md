@@ -52,3 +52,13 @@ specification text hasn't been read yet. The first task that uses the draft read
 | An exported file validates against the pinned schemas and round-trips    | A file that breaks a schema is accepted |
 | A package brought in arrives as an inventory entry, and a peer sees it worn | A tampered package is accepted       |
 | An entry whose terms forbid export is refused                            | With the terms ignored, it's exported  |
+
+## Prior art for interop
+
+None of this is in the tree. Each is in the inventory of prior art.
+
+- A design record on the forms of an asset: OpenUSD inside, and glTF, VRM, or a zipped package for
+  transmission. This page hasn't been compared with it. See [content and storage](prior_art_servers.md#content-and-storage).
+- OpenUSD read in a guest. See [scene export and bake](prior_art_world.md#scene-export-and-bake).
+- A Gaussian splat add-on. See
+  [splats, impostors and level of detail](prior_art_engine.md#splats-impostors-and-level-of-detail).

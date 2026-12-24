@@ -178,3 +178,16 @@ and using a flat panel in the headset.
 | A graph edited by one session is seen changed by the other                            | With the commit dropped, the other sees it |
 | A pointer aimed a few degrees off each of several close targets selects the intended one | With the lasso off, a near-miss selects the wrong target |
 | A 3D hit on a panel gives the expected 2D point at its corners and center             | A flipped axis                         |
+
+## Prior art for logic
+
+None of this is in the tree. Each is in the inventory of prior art.
+
+- Function block diagrams as programs. See [logic](prior_art_guests.md#logic).
+- Sample graphs of glTF interactivity, and a planner whose domains are such graphs. See
+  [interactivity authoring](prior_art_guests.md#interactivity-authoring-one-line-each).
+- A compiler from the engine's script language to guests. See
+  [the common guest contract](prior_art_guests.md#the-common-guest-contract).
+
+The relational engine has two copies in the tree. The one in `fdbserver/netphys/RelEngine.h` stands. The one
+under `fdbserver/workloads/` serves only the interpreter workloads.

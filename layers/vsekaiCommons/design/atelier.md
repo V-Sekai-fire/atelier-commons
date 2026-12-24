@@ -142,3 +142,7 @@ Stand up the authority's GPU logic. Settle how the companion authenticates to th
 authoring into the native client, as face, hair, and cloth that produce `avatar` content, commit through
 SCULPT, and are saved and shared as content artifacts. Retire the web editor once the native client covers
 what it does.
+
+A character creator over a parametric body, and the stages of a garment, exist as prior art. See
+[the parametric body](prior_art_physics.md#the-parametric-body) and
+[cloth and garments](prior_art_physics.md#cloth-and-garments).

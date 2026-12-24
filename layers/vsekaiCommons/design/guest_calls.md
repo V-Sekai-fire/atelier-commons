@@ -43,3 +43,14 @@ start and `dt` is one tick, 1/32. The physics guest isn't called this way: it's 
 second a step. See [The rate](tick.md#the-rate). Two items are open. The first is how the phase clock advances
 so that a looped entity keeps playing while it's quiet and a re-stepped guest agrees (spike 5048). The second
 is the resident tick hypercall, which isn't in the table yet.
+
+There are two RISC-V interpreters. FlowRV stands, because it's what runs. The one written in Lean is meant to
+replace it and lacks five extensions.
+
+## Two kinds of guest
+
+There are two kinds of guest in the organisation's work, and they aren't interchangeable: the guests of this
+page, on the ECALL ABI, and the guests of a common guest contract that the engine's sandbox runs. A compiler
+from the engine's script language targets the second kind. See
+[two kinds of guest](prior_art_guests.md#two-kinds-of-guest-and-they-are-not-interchangeable) and
+[the common guest contract](prior_art_guests.md#the-common-guest-contract).

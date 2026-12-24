@@ -43,6 +43,12 @@ This page covers notes that explain a choice and bind nothing. Read [verbs](verb
   nothing else. It has since grown into the account service in the map host, with the inventory and the
   directory on it. See [identity](identity.md).
 
+- The organisation keeps a design record with serial numbers. It's prior art for these pages and isn't in this
+  tree. See [content and storage](prior_art_servers.md#content-and-storage).
+- Some ideas of the earlier product document were not brought back by the restoration, and nothing records a
+  decision against them. See
+  [the list](innovations_removed.md#ideas-of-the-earlier-documents-that-no-page-carries).
+
 ## The machine
 
 | Part         | What it is                                                                                              |
