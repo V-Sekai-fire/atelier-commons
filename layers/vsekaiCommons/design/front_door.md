@@ -15,6 +15,14 @@ first, and then [identity](identity.md).
   page.
 - The same listener serves the sign-in routes of [identity](identity.md).
 
+- The mint for that certificate exists: a small certificate authority that caps validity at 13 days. It's
+  built and has no gate of its own. Its root has the same short life as its leaf, and rotation is off by
+  default. See [session certificates](innovations_transport_and_hashing.md#session-certificates).
+- The map host already has a listener on a real port, plain or with TLS. It's built and in no gate, and the
+  map host's own design page still says no socket was opened. See
+  [the listener](innovations_map_host.md#the-listener-on-a-real-port-with-tls).
+- A security readiness document exists as prior art. See [the hidama line](prior_art_servers.md#the-hidama-line).
+
 ## WebSocket
 
 The front door also speaks WebSocket. It's used for three things:
