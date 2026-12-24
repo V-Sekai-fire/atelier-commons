@@ -55,3 +55,26 @@ once acknowledged. See [Motion and actions](tick.md#motion-and-actions).
 
 An action that the island can't take now is answered "busy" or shown as pending. It's never acknowledged
 early. See [A database stall](tick.md#a-database-stall).
+
+## Who may do it
+
+> Partly built. The check exists and is gated. The program that runs today doesn't ask it about grants.
+
+Relationship-based access control is the one question that decides who may do a thing: a participant, an
+action, and the thing acted on, answered from rows.
+
+- What exists: `rebacApply` in `fdbserver/netphys/NetphysCore.h`. Every GRAB, TAKE, STATE, and RELEASE is one
+  serializable transaction that reads who holds and who controls the cube, checks, and writes the new holder.
+  Two players who grab one cube can never both succeed.
+- A commit whose result is unknown is replayed, and it first asks whether its own write already landed.
+- It's gated in `netphys-tools`: a differential tool, a property tool that walks the whole matrix of state,
+  action, player, and commit fault against a model, and two planted builds that must fail.
+- Its known gap: it decides from holds and controls, and never reads the grants. So a player who is granted
+  nothing can grab a free cube today. It's the first known defect of [the plan](CORE.md#current-condition).
+- Grants as data exist apart from it, as facts and rules of the relational engine in a gated workload. The two
+  aren't joined.
+- Grabbing, building, giving a Like, and entering an overlay are all to ask this one question. None but
+  grabbing does today, because none of the others is built.
+
+See [relationship-based access control](innovations_authority.md#relationship-based-access-control) and
+[grants as rules](innovations_authority.md#grants-as-rules-in-the-relational-engine) in the inventory.
