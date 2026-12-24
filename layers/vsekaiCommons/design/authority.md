@@ -551,10 +551,80 @@ build run headless: 38 vectors agree and its three controls are caught. The vect
 No code that ships reads them, so an exported client, which can't read outside its project, doesn't need
 them.
 
+### The Like
+
+A Like is given to a committed build, once by each giver. There is nothing that takes one back and nothing
+that gives one against: no such command exists, and the transaction only ever adds.
+
+The command is the client's provisional one, taken as the starting proposal: type `0x7f02`, a run of 20
+bytes, little-endian: zone u32, gid u32, the build's commit counter u64, the giver's player u32. On the role a
+build's commit counter is the island tick in its row. A Like that names 0 is for whatever build stands on the
+cube; one that names another number than the row's is refused.
+
+It is decided in its own transaction, fenced by the lease like any action:
+
+- the build's row is read: with none, or with another commit counter, the Like is refused and nothing is
+  written;
+- the giver's row for this build is read: if it is there, the answer is that the Like is given, and nothing
+  is written;
+- otherwise the giver's row and the build's count are written together. The row is the tuple
+  (`like`, zone, gid, giver) and holds the party's period at that moment; the count is (`likes`, zone, gid).
+
+The giver is answered after the commit.
+
+| Gate | Planted control |
+| --- | --- |
+| A Like for A's committed build is answered as given, and its row is in the rows when the answer comes | The giver is answered when the Like is asked, and the commit comes a second later: the row isn't there |
+| The same giver gives again, twice, and a second giver gives once. All are answered as given. The count is 2, and there are two givers' rows | The giver's row isn't read: every asking is counted, and the count isn't the number of givers |
+| A Like for a cube that is not a build, and a Like that names another commit counter, are refused, and nothing is counted for them | None |
+| From the rows alone, in the shapes the rule reads, the rule features the build | None |
+
+What isn't built, and what is open:
+
+- A build's count isn't delivered to viewers. The giver is answered; nobody else is told.
+- The giver is the player number the client writes, like every player number here until a session is more
+  than an address.
+- A Like's answer names the cube, like any answer. A command carries no identity of its own yet; a Like needs
+  none to be safe, because its row is what makes it once.
+- Nothing asks the rules whether this giver may give a Like: the contract doesn't say that anybody may not.
+- A creator can give a Like to its own build. Nothing in the statement of the Like forbids it.
+
+### What the party features
+
+The rule is the client's, taken whole: `client/cube_sandbox/featuring.gd` states it, and
+`fdbserver/islandauthority/featuring.h` is the same function in the role's language. Four slots a period;
+Likes counted over 60 periods; a build sits out 4 periods after it is featured; one slot a circle in a
+period; the first slot kept for work never featured; the rest drawn with weight 1 plus recent Likes; three
+tiers taking turns, by a circle's Likes (under 10, under 100, more). Every number is provisional, and each
+is a named constant.
+
+The client's choices are matched and not contested: the draw's weight is 1 plus the recent Likes, and the
+tiers are those bands.
+
+The cases are one file that both sides read, `featured_vectors.json` beside this page. It had three
+scenarios and 34 periods, written by a program that is neither side. It has a fourth now, **two creator names
+in one circle**: six builds, four of them under one circle by two creator names, and one under another
+circle by one of those names. This side wrote it. The client's own test, run headless on the client's engine
+build, agrees with all 44 periods, so the two functions agree on it.
+
+| Gate | Planted control |
+| --- | --- |
+| The function features, in each of the 44 periods, what the vectors say | Each rule taken away is caught: without the kept slot 23 periods differ, without the sit-out 39, without the one slot a circle 27, with one scale for all tiers 13, with Likes ignored 13 |
+| One circle holds one slot in a period, whatever creator names are under it | The limit counted by creator name: in the new scenario the circle gets two slots, and 6 periods differ. The other scenarios give no creator names and don't tell the two apart |
+
+The score on December 24, 2026, on a development build and not through the gate runner: with the Like in the
+build scenario, the whole suite passes on one build, each level run twice to one `Unseed`: the move 1 level 8
+of 8 with its four runs beside it, the same-role level 6 of 6, the game loop's level 4 of 4, the five planted
+misses each found in 8 of 8, and each of the 21 controls failing by the workload's verdict.
+
+The role doesn't select anything yet. The rows it writes are what the rule reads (a build's circle and
+period, a Like's build and period), and the test selects from them once. Selecting each period, writing what
+was featured, and announcing it with the party are not built.
+
 ### Not built
 
-- The Like; what the party features; entering an overlay. They come in that order, each on the one path to
-  the rules.
+- The party doesn't feature anything yet: see above. Entering an overlay comes next, on the one path to the
+  rules.
 - A build is one thing at a position. It carries no shape and no behaviour.
 
 ## What a participant is told
@@ -588,13 +658,20 @@ known is still answered as a conflict, and the cube is read again.
 | The participant sends its grab once more a tick before its release, as a request sent again that comes late. It takes an answer only if the answer repeats the identity of the request it is waiting on. Every answer it took is, in the role's record of what it sent, the answer to that request | An answer doesn't repeat the identity, and span commits are slow so the release waits its turn: the late answer to the grab is taken for the release's, and the release is acknowledged while the rows still have the cube held |
 | The intruder sends no identity, and is answered in 5 bytes | None |
 
-Open for the contract:
+What is wrong with it as built, and the repair that is proposed:
 
-- An identity has to be the sender's own for as long as its row lives. The row is keyed by the player number,
-  which is what the client writes today, and it is never removed. A client that starts again at 1 under the
-  same player number would be told its first request had committed. The identity belongs under the session,
-  when a session is more than an address, and the rows need a life.
-- A build's answer carries no identity yet. A build sent again finds its own row, which serves.
+- The row is keyed by the player number, which is what the client writes, and it is never removed. A client
+  that starts again at identity 1 under the same player number is told that its first request has committed.
+- **Proposed, and to be built with the binding of a session to a zone, which is the same piece:** an identity
+  is scoped to the session that sent it. The row is keyed by the session and the identity, and the player
+  number comes from the session too, as it must once a session is bound. A new session starts with no rows,
+  so starting again at 1 is right. The rows of a session are removed when the session ends, and any row is
+  removed once it is older than a stated age, which has to be longer than the longest time a request is sent
+  again: the action's 2 s timeout with its resends, so 30 s is proposed as the named value.
+- **Also to be built then:** the refusal written under the identity when a commit runs out of time, with its
+  control. Today an action whose outcome isn't known is answered as a conflict and the cube is read again.
+- A build's answer and a Like's answer carry no identity yet. A build sent again finds its own row, and so
+  does a Like, which serves.
 
 ### A cube that is let go has a committed place
 
@@ -978,6 +1055,79 @@ an island would lose its holder after any three cut-off commits in a row, which 
 The contract should say what reaching the limit means. This page proposes: the limit counts attempts before
 the holder goes quiet, never attempts before a span is dropped; and for a span commit it should be no tighter
 than the lease's margin already is.
+
+## The shortest path to the role being what the client talks to
+
+Everything on this page about the role has run in the simulator and nowhere else. It is on a branch that isn't
+merged, it has never exchanged a packet with the client, and the desk that people use runs the present
+program. This section is the shortest honest path from there to a desk where the client's authority is the
+role. None of it is started.
+
+What the client asks of its authority today, from its one-command start: a session at a URL on a UDP port, a
+certificate hash it reads from a second address, a zone number it is given (7777 on the desk), a bot's cube
+that moves, a cube it can grab and carry, and another participant's cube seen moving.
+
+What the role lacks for that, in the order it has to come:
+
+1. **A real port. Small.** The role's edge opens only under the simulator. Three things keep it there, and
+   none is the edge itself: the UDP edge the role uses is the one the Flow build of the present program
+   already runs on a real network. The three are a guard on the simulator; the session certificate, which
+   comes from a constant in the test, where the Flow build takes a seed from a file; and the time and the
+   random source the session library is given, which are the simulator's. The port number is derived from the
+   process's address and has to become a setting.
+2. **Something that says where the edge is and what its certificate is. Small.** The client reads the
+   certificate hash from an address before it connects. The role publishes an endpoint row and nothing a
+   client can read. A scripted client can be handed the hash; the client proper needs the address the present
+   program serves, or the directory of move 5.
+3. **A cluster started with the role recruited. Small.** The knob is off by default, and the desk's server
+   binary is the one built on December 22, 2026, without the role. It needs the server built from this
+   branch, the knob on, the grants seeded for the players (`member` and `may_grab` facts, which the seeding
+   tool writes and the role, unlike the present program, enforces), and the party's seed row.
+4. **Zones as data. Small.** The role takes a free zone of a list of two, zones 0 and 1. The desk's zone is
+   7777. The list has to be read from rows or settings. The role and the present program must never be given
+   the same zone: whether they read one clock for a lease's expiry is
+   [still open](#open-point-the-leases-clock).
+5. **Sessions. Medium.** A session is its source address, and the player is what the client writes. The
+   client's packets would be taken as they are, but nothing binds a session to a zone or sends a client that
+   asked the wrong instance on to the right one. That is the next piece of this branch, with the request
+   identity moved under the session.
+6. **The world the client expects. Large.** This is the real distance. The wire is the same: grab, take,
+   state, release, the 5-byte answer, the heartbeat, through the same session table, so those work as they
+   are. What isn't there is everything the present program does besides relaying:
+   - A zone has no starting world. The present program places the scene's cubes at reset; on the role a cube
+     has a pose only once somebody has pushed one.
+   - Nothing simulates. A cube that is let go stays where it was let go; it doesn't fall, roll, or come to
+     rest. The physics guest is move 3.
+   - There is no reset.
+   - A bot is a participant like any other, which is right, but the desk's bot was written against the
+     present program and may use what the role lacks.
+   - A viewer is handed held cubes and builds, and not cubes at rest that nobody holds.
+7. **The client pointed at it, and the client's own checks run against it. Medium.** The client's start
+   script, its two scripted participants, and its checks of drawing delay and resending were all measured
+   against the present program. Each has to be run against the role, and the differences written down: the
+   role stamps every state with the island's tick, which the present program doesn't, and answers a request
+   that carries an identity in 9 bytes.
+
+The first four are small and are what a first exchange needs. The fifth is already next. The sixth is where
+the role stops being a relay and becomes an authority, and nothing short of move 3 closes it.
+
+**The first step.** One scripted client grabs one cube through the role on a real port. Concretely:
+
+- the edge opens outside the simulator when a setting says so, with a certificate seeded from a file as the
+  Flow build of the present program seeds its own, and the certificate hash written to the trace and to a
+  row;
+- a one-process cluster is started from this branch's server with the knob on, and one player is granted in
+  zone 0;
+- the headless client that already drives the present program over real loopback UDP
+  (`fdbserver/netphys/netphys_wtclient.cpp`) is pointed at the role's port and sends one grab for one cube;
+- the gate is that the answer is "committed", that the cube's controller row names the player, that a state
+  it then pushes comes back stamped with a tick that isn't 0, and, as its control, that a player who is
+  granted nothing is refused.
+
+That step is small: items 1 to 3 in their thinnest form, with zone 0 and no client proper. It would be the
+first time the role's code has run on a real network, and it is likely to find things the simulator can't:
+the session library's timers on a real clock, the peer naming for addresses that aren't IPv4, and whatever
+the server process does about a UDP port when it runs as a real cluster's worker.
 
 ## Open point: the lease's clock
 
