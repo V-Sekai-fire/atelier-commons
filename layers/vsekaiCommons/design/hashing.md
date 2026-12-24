@@ -9,10 +9,13 @@ format, and the FNV hashing that is still in the tree. Read [gate](gate.md) firs
 ## The rule
 
 - FNV hashing isn't used. Nothing new uses it, and a change that touches an FNV hash replaces it.
-- A digest is BLAKE3: a content digest, a key derived by hashing, an identifier, a table lookup, a test
-  fingerprint.
+- Where no format fixes a digest, the digest is BLAKE3: a key derived by hashing, an identifier, a table
+  lookup, a test fingerprint. A content address isn't one of these, because the content format fixes it.
 - Where another format's own specification fixes a digest, that digest stays. It's fixed by the format and
   isn't a choice made here.
+- A content address is casync's SHA-512/256, as the table under
+  [Digests fixed by another format](#digests-fixed-by-another-format) says. See
+  [The content address](content_format.md#the-content-address).
 
 ## Where BLAKE3 lives
 

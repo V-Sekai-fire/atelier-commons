@@ -30,7 +30,8 @@ like Japanese doujinshi culture."
 - One owner. A circle is a group of creators with one owner, who is its representative. Only the owner
   publishes under the circle's name, and members contribute through the owner. A circle may be one person.
 - One work, one circle. The same content is published under one circle only. A collaboration picks one circle
-  and credits each contributor's creator name. Publishing identical content, which is the same content address,
+  and credits each contributor's creator name. Publishing identical content, which is the same
+  [content address](content_format.md#the-content-address),
   under a second circle is refused.
 - These are open: whether a person may own or belong to several circles; whether a circle's name is unique
   across the world; whether a name can be changed, and what then happens to the attributions made under the old

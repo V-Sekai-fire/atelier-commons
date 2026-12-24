@@ -11,8 +11,20 @@ does today, and what is open are on [storage](storage.md).
 ## What content is
 
 Content is the "share" half of building and sharing, and the way geometry and assets travel. Every piece of
-content is named by its content address, which is a digest of its bytes. One address names the same bytes
-wherever they're kept.
+content is named by its content address. One address names the same bytes wherever they're kept.
+
+## The content address
+
+A content address is the one that the content format fixes, which is casync's: a chunk is named by the
+SHA-512/256 of its uncompressed bytes, and a piece of content is named by the SHA-512/256 of its casync index,
+which is the index file exactly as it's stored.
+
+- The index's bytes include its header, its flags, the chunk sizes, and the table of chunk ends and chunk
+  names. So the flags and the chunk sizes are part of the address, and they must match byte for byte.
+- This is what the tree's code does. The gated tool `casync_programs_differential` takes the address of a blob
+  as the SHA-512/256 of the index that `write_caibx` in `contrib/fz/src/casync/casync_index.h` writes for it.
+- BLAKE3 isn't a content address. It's for what this work names itself where no format fixes a digest. See
+  [hashing](hashing.md).
 
 Of this, the chunker and the index are built and gated, against a corpus that the Lean specification
 generates. The chunk store is parked: its build option is off, and nothing builds it. See
@@ -89,7 +101,7 @@ whichever class it's kept in.
 
 | Gate                                                                                         | Planted control, which must fail                 |
 | -------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| The bytes of a delivery object hash to its key                                               | An object with one flipped byte is refused by the client |
+| The SHA-512/256 of a delivery object's bytes is the digest in its key                        | An object with one flipped byte is refused by the client |
 | Every delivery object has a recorded intermediate artifact and a step that makes it again bit for bit | An orphan object with no record fails    |
 | The client makes no registry request                                                         | A planted registry fetch is caught by the scan   |
 | A write to delivery storage without the grant is refused                                     | With the grant check removed, the write lands    |

@@ -76,10 +76,11 @@ Each has a recommendation. None is decided.
 - Whether casync chunks and indexes are delivery objects. Recommended: yes, because a chunk store is a natural
   fit for a plain GET. Also push the index to the registry as an artifact, so that the record names every chunk
   that a delivery needs.
-- How a content address maps to an object key. Recommended: `<algorithm>/<first two hex digits>/<digest in
-  hex>`, with the algorithm in the key. The algorithm is BLAKE3 for what this work names itself, SHA-512/256
-  where casync fixes it, and SHA-256 where the object is a blob that an OCI artifact already names. See
-  [hashing](hashing.md).
+- How a [content address](content_format.md#the-content-address) maps to an object key. Recommended:
+  `sha512-256/<first two hex digits>/<digest in hex>`, for a chunk and for an index alike. A blob that an OCI
+  artifact already names keeps its SHA-256 as the registry's own name for it, and that name isn't a content
+  address. No delivery object of content is keyed by BLAKE3. Pictures, web pages, and documents aren't chunked
+  today, and how they're keyed is open.
 - The layout of buckets, and public or signed access. Recommended: one bucket for public objects, read by
   anyone, and one for objects with terms, read only through a signed address.
 - How the terms and the limits on giving an [inventory](inventory.md) entry are enforced when delivery is a
