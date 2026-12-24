@@ -1,0 +1,50 @@
+# Values, listings and equations {#sec-values}
+
+## A value {#sec-values-a-value}
+
+The entity packet is {{< src wire:ENTITY_PACKET_BYTES >}} bytes. Its payload starts at byte
+{{< src wirecpp:OFFSET_PAYLOAD >}}, so {{< calc "wire:ENTITY_PACKET_BYTES - wirecpp:OFFSET_PAYLOAD" >}} bytes
+follow. The paper of the PDF is {{< src settings:paper >}}.
+
+## A table from an enum {#sec-values-a-table}
+
+{{< enum wirecpp containing=OFFSET_GID strip=OFFSET_ headers="Field,Offset,Line" >}}
+
+| Bytes | Field | Note |
+|----|----|----------|
+| {{< src wirecpp:OFFSET_GID >}}–{{< calc "wirecpp:OFFSET_POS - 1" >}} | `gid` | a short cell |
+| {{< src wirecpp:OFFSET_POS >}}–{{< calc "wirecpp:OFFSET_VEL - 1" >}} | `pos` | inline code with a long path that must break inside its cell: `layers/documentation/standard/vendor/design/dist/tokens.paper-and-ink.flat.json` |
+
+## A quoted listing {#sec-values-a-quoted-listing}
+
+{{< quote wire from="struct EntityPacket {" >}}
+
+A listing with long lines is wrapped to the measure in the PDF and inside its own box on the website:
+
+{{< quote present from="function P.wrapLine" >}}
+
+A listing that is longer than one page keeps its caption with its first lines:
+
+{{< quote template from="#let docs(" to="  doc" lang=typst >}}
+
+## An equation {#sec-values-an-equation}
+
+The page margin of the PDF is the border of a drawing sheet plus the space at the edge of a window:
+
+::: {.source-equation expr="(tokens:drawing.frame.border + tokens:space.page) * settings:css-pixel-pt" where="b=tokens:drawing.frame.border; p=tokens:space.page; k=settings:css-pixel-pt" unit="pt"}
+$$m = (b + p) \cdot k$$
+:::
+
+The command type of a heartbeat and its count of bytes share one field:
+
+::: {.source-equation expr="(wirecpp:HEARTBEAT_BYTES_USED << 16) | wire:COMMAND_ISLAND_HEARTBEAT" where="n=wirecpp:HEARTBEAT_BYTES_USED; t=wire:COMMAND_ISLAND_HEARTBEAT" expect="wirecpp:HEARTBEAT_SUB_INDEX"}
+$$s = n \cdot 2^{16} + t$$
+:::
+
+## An illustrative block {#sec-values-an-illustrative-block}
+
+::: {.illustrative reason="An example of a page's own source; no file holds it."}
+```markdown
+The packet is {{{< src wire:ENTITY_PACKET_BYTES >}}} bytes.
+```
+:::

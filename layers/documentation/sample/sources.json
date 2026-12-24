@@ -1,0 +1,8 @@
+{
+  "settings": "layers/documentation/standard/settings.json",
+  "tokens": "layers/documentation/standard/vendor/design/dist/tokens.paper-and-ink.flat.json",
+  "present": "layers/documentation/standard/lua/source_present.lua",
+  "template": "layers/documentation/standard/typst/typst-template.typ",
+  "wire": "fdbserver/netphys/NetphysWire.h",
+  "wirecpp": "fdbserver/netphys/NetphysWire.cpp"
+}

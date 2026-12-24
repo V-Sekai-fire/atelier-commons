@@ -1,0 +1,16 @@
+# About this sample {.unnumbered}
+
+This sample is a small document set that uses every part of the documentation standard once. It exists so
+that the gate has a real set of pages to build and check. It is for a person who changes the standard.
+
+- [Values, listings and equations](values.qmd) takes each kind of item from a source file.
+- [Figures](figures.qmd) draws a parts runner, numbered steps and the pictogram legend.
+- [Sources and licences](sources.qmd) lists the files the pages read, with the attribution each one states.
+
+::: {.callout-note}
+A note gives a side condition or a pointer.
+:::
+
+::: {.callout-warning}
+A warning tells the reader what can go wrong.
+:::

@@ -1,0 +1,10 @@
+# Sources and licences {#sec-sources}
+
+The pages of this sample compute from and quote the files that this page lists. The render reads each notice
+and each licence from the file, or from the licence file that governs it, and shows it as found.
+
+{{< sources >}}
+
+## Licence texts {#sec-sources-licence-texts}
+
+{{< licences >}}

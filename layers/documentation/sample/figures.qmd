@@ -1,0 +1,13 @@
+# Figures {#sec-figures}
+
+## A parts runner {#sec-figures-a-parts-runner}
+
+{{< runner wirecpp containing=OFFSET_GID strip=OFFSET_ total="wire:ENTITY_PACKET_BYTES" letter=A title="ENTITY PACKET" alt="The entity packet drawn as nine parts on one runner. Each part is one field, with its part number, its name, its size in bytes and its first byte. The table below lists the same parts." >}}
+
+## Numbered steps {#sec-figures-numbered-steps}
+
+{{< steps "TAKE THE PAYLOAD OFFSET|out|wirecpp:OFFSET_PAYLOAD" "TAKE THE CLOCK OFFSET|in|wirecpp:OFFSET_HLC" "TAKE THE PACKET SIZE|out|wire:ENTITY_PACKET_BYTES" name="steps-sample" title="THREE VALUES IN ORDER" left="FILE" right="PAGE" unit="VALUE" alt="Three numbered panels. In each, an arrow joins a box named FILE and a box named PAGE, with one value above the arrow. The table below lists the steps." >}}
+
+## The pictogram legend {#sec-figures-the-pictogram-legend}
+
+{{< pictograms alt="Six pictograms, each with its meaning in words: repeat for each one, do not do this, mind the order or the direction, an optional part, choose one, attention. The table below lists them." >}}
