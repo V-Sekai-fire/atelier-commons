@@ -25,7 +25,7 @@ On top of upstream the fork carries only **additive** content:
   contract — a set of one-subject pages with two front pages: CORE, which opens with the plan on one sheet, and PROTOCOL), `vsekaiCommons/morton/` (C generated from the `lean/` specs, which
   the `morton-regen` job regenerates and compares), `vsekaiCommons/fdb/`, `vsekaiCommons/logic/`, and under
   `vsekaiCommons/game/` the reference game: `tidepool/`, `tidecore/`, `udp/`, `tickpool/`, `wire/`, `json/`.
-- `layers/documentation/` — the documentation standard, Apache-2.0: `standard/` (the Lua that takes a page's
+- `layers/vsekaiCommons/documentation/` — the documentation standard, Apache-2.0: `standard/` (the Lua that takes a page's
   values, listings and figures from source with path, line and attribution, the design system's styles, the Typst
   template, `render.sh`), `guide/` (the style guide: the rules and the check that enforces each), `sample/` (the
   pages the gate plants its controls in) and `site/` (the landing page of the published documents). A document
