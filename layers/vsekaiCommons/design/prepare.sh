@@ -85,6 +85,9 @@ book:
   chapters:
 ${chapters}    - sources_and_licences.qmd
 
+# A heading below the third level has no number: a number of four parts reads as an address.
+number-depth: 3
+
 filters:
   - docs-standard
 
