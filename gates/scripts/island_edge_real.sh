@@ -13,6 +13,12 @@
 # the scratch directory: no certificate or key is in the tree. ISLAND_EDGE_FDB_PORT (TCP, default 4871) and
 # ISLAND_EDGE_PORT (UDP, default 24871, and the port after it) are its own; it refuses the ports of a live desk.
 # ISLAND_EDGE_KEEP, when set, keeps the scratch directory and says where it is.
+#
+#   island_edge_real.sh memory    the server under a memory checker, named in VALGRIND, with the edge open: a client
+#                                 that is granted nothing is refused, and the checker reports no error. The server
+#                                 receives datagrams on a real socket here and nowhere else in the gates, so this
+#                                 is the check that FoundationDB's UDP socket does not write a sender's address
+#                                 into freed memory. It takes about two minutes.
 set -euo pipefail
 
 : "${FDBSERVER:?name the server binary in FDBSERVER}"
@@ -77,7 +83,7 @@ traced() {
 cli() {
 	local cluster="$1"
 	shift
-	"$FDBCLI" -C "$scratch/$cluster/fdb.cluster" --timeout 20 --exec "$*"
+	"$FDBCLI" -C "$scratch/$cluster/fdb.cluster" --timeout "$cli_seconds" --exec "$*"
 }
 
 # start NAME [edge]: a one-process cluster with the role's knob on, and the edge's settings when asked for.
@@ -92,25 +98,69 @@ start() {
 			"ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY=$dir/client")
 	fi
 	env -u ISLAND_AUTHORITY_EDGE_PORT -u ISLAND_AUTHORITY_EDGE_SEED_FILE -u ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY \
-		"${settings[@]}" "$FDBSERVER" -p "127.0.0.1:$fdb_port" -C "$dir/fdb.cluster" -d "$dir/data" -L "$dir/logs" \
+		"${settings[@]}" "${checker[@]}" "$FDBSERVER" -p "127.0.0.1:$fdb_port" -C "$dir/fdb.cluster" -d "$dir/data" -L "$dir/logs" \
 		--knob_island_authority_enabled=true > "$dir/server.out" 2>&1 &
 	server_pid=$!
 	local tries=0
 	until cli "$name" "configure new single memory" > "$dir/configure.out" 2>&1; do
 		tries=$((tries + 1))
 		kill -0 "$server_pid" 2> /dev/null || fail "the server of $name stopped"
-		[ "$tries" -lt 30 ] || fail "the cluster of $name was not configured"
+		[ "$tries" -lt "$((30 * patience))" ] || fail "the cluster of $name was not configured"
 		sleep 1
 	done
 	tries=0
 	until traced "$name" IslandAuthority_Claimed; do
 		tries=$((tries + 1))
-		[ "$tries" -lt 120 ] || fail "no island was held in $name"
+		[ "$tries" -lt "$((120 * patience))" ] || fail "no island was held in $name"
 		sleep 1
 	done
 }
 
 ${CXX:-c++} -std=c++20 -I"$root" "$root/gates/scripts/island_rows.cpp" -o "$scratch/island_rows"
+
+# Under a memory checker the server is many times slower, and so is everything that waits for it.
+checker=()
+patience=1
+cli_seconds=20
+if [ "${1:-}" = memory ]; then
+	: "${VALGRIND:?name the memory checker in VALGRIND}"
+	checker=("$VALGRIND" "--soname-synonyms=somalloc=*jemalloc*" --error-limit=no --num-callers=16
+		"--log-file=$scratch/memory.log")
+	patience=20
+	cli_seconds=240
+	start with edge
+	zone=""
+	tries=0
+	while [ -z "$zone" ]; do
+		for candidate in 0 1; do
+			[ -s "$scratch/with/client/zone-$candidate/root.pem" ] && ! port_is_free "$((edge_port + candidate))" &&
+				zone="$candidate"
+		done
+		tries=$((tries + 1))
+		[ -n "$zone" ] || [ "$tries" -lt 600 ] || fail "no edge opened under the memory checker"
+		[ -n "$zone" ] || sleep 1
+	done
+	# The client gives a handshake two seconds, which a server this slow does not always meet: it asks again.
+	refused=0
+	for asking in 1 2 3 4 5 6 7 8 9 10; do
+		status=0
+		"$WTCLIENT" "$scratch/with/client/zone-$zone" "$((edge_port + zone))" "$zone" server.fdb.fabric.internal \
+			island "$stranger" 3 > "$scratch/stranger.out" 2>&1 || status=$?
+		[ "$status" = 3 ] && refused=$((refused + 1))
+		[ "$refused" -ge 2 ] && break
+		sleep 3
+	done
+	[ "$refused" -ge 2 ] || fail "under the memory checker no client was answered twice"
+	sleep 10
+	stop_server
+	grep "ERROR SUMMARY" "$scratch/memory.log" | tail -1
+	grep -q "ERROR SUMMARY: 0 errors" "$scratch/memory.log" || {
+		grep -m 3 -A 6 "Invalid" "$scratch/memory.log" | cut -c1-200 || true
+		fail "the memory checker reported errors in the server"
+	}
+	echo "PASS island_edge_real memory"
+	exit 0
+fi
 
 port_is_free "$edge_port" || fail "UDP port $edge_port is in use before the run"
 
