@@ -175,6 +175,8 @@ export function launcher({closed=false,open}){
     div('pg-welcome-brand',attr(h('img'),{src:'./atelier.png',alt:'',width:44,height:44}),
       span('pg-welcome-brand-text',span('pg-welcome-brand-name','Anime Atelier'),span('pg-welcome-brand-sub','Character editor'))),
     button('About Anime Atelier',showAbout,'Info','link about-link'),
+    // The hosted site serves the documents beside the editor; a local build has no such path.
+    import.meta.env.MODE==='web'&&button('Documentation',()=>location.assign('/documents/'),'BookOpen','link about-link'),
     div('pg-welcome-start',span('pg-welcome-section-label','Start'),
       start('New Project','Start with a fresh character','FilePlus2',()=>run(create),true),
       directory,templates,recent),
