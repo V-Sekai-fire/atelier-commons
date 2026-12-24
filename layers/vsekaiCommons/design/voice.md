@@ -18,6 +18,12 @@ and then [wire transport](transport.md).
 - The server owns each source's position and the traced reverb. The client does the last step, from that
   description to two ears, because that step must follow the head within a frame.
 
+- A design for running guest kernels on a processor or a graphics card, as a recruited role, already exists.
+  It's a design: only the printer that its graphics path depends on is built. Traced reverb and speech can use
+  it. See [the accelerator design](innovations_physics_and_scale.md#the-accelerator-design).
+- A relay that forwards without reading a frame, and models of a router and an observer, exist as prior art.
+  See [relays and transports](prior_art_servers.md#relays-and-transports).
+
 ## The speech actor
 
 The speech actor takes each session's voice frames, decides who hears whom from halo 0, and forwards the

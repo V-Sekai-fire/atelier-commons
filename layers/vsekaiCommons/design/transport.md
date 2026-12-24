@@ -19,3 +19,9 @@ the fixed payload on top of it.
   authority is still authenticated.
 - The same QUIC runs underneath both paths, and the same packet stream runs above, so the wrapper branches only
   on which backend opens the connection.
+
+- Prior art: a relay that reads no frame, and Lean models of connection states and of the concurrency of the
+  transport. None is in this tree. See [relays and transports](prior_art_servers.md#relays-and-transports).
+
+- A client connects in two ways, and both stand, each for its service: entity packets on the authority's
+  WebTransport edge, and Socket.IO for the map host.
