@@ -44,10 +44,10 @@ constexpr size_t COMMAND_RUN_BYTES = 78;
 constexpr uint32_t COMMAND_BUILD = 2;
 constexpr size_t CONTENT_ADDRESS_BYTES = 32;
 
-// A build, in its thinnest form: one thing placed at a position. It names the content it is (the address of
-// its artifact, 32 bytes; which digest is being confirmed), the circle it is published under and the creator name it
-// credits. The circle and the creator are numbers that rows give meaning to; neither is the session or the account that
-// sends it.
+// A build, in its thinnest form: one thing placed at a position. It names the content it is by the content address
+// the content format fixes: the SHA-512/256 digest of the work's casync index, 32 bytes. It names the circle it is
+// published under and the creator name it credits. The circle and the creator are numbers that rows give meaning
+// to; neither is the session or the account that sends it.
 //
 // The run, little-endian, 76 bytes: zone u32 | gid u32 | player u32 | circle u32 | creator u32 |
 // content address 32 bytes | position 3 x i64 (micrometres).
