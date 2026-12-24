@@ -246,6 +246,134 @@ channels:
     messages:
       fragment:
         $ref: '#/components/messages/fragment'
+  accountSession:
+    address: /api/v1/session
+    title: A session with an account
+    description: >-
+      Signing in, reading the session a token names, and signing out. A token goes in the Authorization header,
+      as Bearer or bare, or in the cookie named session. The host serves this only when its accounts are on.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      signIn:
+        $ref: '#/components/messages/accountSignIn'
+      withToken:
+        $ref: '#/components/messages/accountTokenOnly'
+      signedIn:
+        $ref: '#/components/messages/accountSignedIn'
+      session:
+        $ref: '#/components/messages/accountSession'
+      signedOut:
+        $ref: '#/components/messages/accountEmptyData'
+      invalidCredentials:
+        $ref: '#/components/messages/accountInvalidCredentials'
+      forbiddenToken:
+        $ref: '#/components/messages/accountForbiddenToken'
+      locked:
+        $ref: '#/components/messages/accountLocked'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
+      busy:
+        $ref: '#/components/messages/accountBusy'
+  accountSessionRenewal:
+    address: /api/v1/session/renew
+    title: A session's renewal
+    description: >-
+      The token is exchanged for a new one. The old one reads for 60 seconds more and is not renewed again. Of
+      two renewals of one token at one moment, one is given the new token and the other is refused.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      withToken:
+        $ref: '#/components/messages/accountTokenOnly'
+      signedIn:
+        $ref: '#/components/messages/accountSignedIn'
+      invalidToken:
+        $ref: '#/components/messages/accountInvalidToken'
+  deviceCode:
+    address: /api/v1/device/code
+    title: The start of a device grant
+    description: RFC 8628. A device that cannot type a password asks for a code to show.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      start:
+        $ref: '#/components/messages/deviceStart'
+      codes:
+        $ref: '#/components/messages/deviceCodes'
+      clientRequired:
+        $ref: '#/components/messages/deviceClientRequired'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
+      busy:
+        $ref: '#/components/messages/accountBusy'
+  deviceToken:
+    address: /api/v1/device/token
+    title: A device's poll
+    description: The device asks whether its code was approved. Once it was, the answer is its session.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      poll:
+        $ref: '#/components/messages/devicePoll'
+      signedIn:
+        $ref: '#/components/messages/accountSignedIn'
+      refused:
+        $ref: '#/components/messages/devicePollRefused'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
+  deviceDecision:
+    address: '/api/v1/device{decision}'
+    title: A person's look at a user code, and their decision
+    description: >-
+      Asked by a person who is signed in. A code that is unknown, has run out, or is already decided is not
+      found.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      decision:
+        description: Empty to look the code up, with the code in the query as user_code. Otherwise the decision.
+        enum: ['', /approve, /deny]
+    messages:
+      look:
+        $ref: '#/components/messages/accountTokenOnly'
+      decide:
+        $ref: '#/components/messages/deviceDecide'
+      found:
+        $ref: '#/components/messages/deviceFound'
+      decided:
+        $ref: '#/components/messages/accountEmptyData'
+      notFound:
+        $ref: '#/components/messages/accountNotFound'
+      invalidCredentials:
+        $ref: '#/components/messages/accountInvalidCredentials'
+      forbiddenToken:
+        $ref: '#/components/messages/accountForbiddenToken'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
+  devicePage:
+    address: /device
+    title: The page a person opens to approve a device
+    description: One HTML document. It asks the routes above, and nothing outside this host.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      page:
+        $ref: '#/components/messages/devicePage'
+  accountOther:
+    address: '/api/v1/{rest}'
+    title: Every other path under /api/v1
+    description: No route has it. A route's wrong method is answered the same. A preflight is answered for any.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      rest:
+        description: What follows /api/v1/. It may hold slashes.
+    messages:
+      notFound:
+        $ref: '#/components/messages/accountNotFound'
+      preflight:
+        $ref: '#/components/messages/accountPreflight'
 operations:
   getFile:
     action: send
@@ -316,7 +444,9 @@ operations:
     action: send
     channel:
       $ref: '#/channels/sessionIn'
-    summary: Log in with the host's key. A session that has not logged in can read and cannot change the map.
+    summary: >-
+      Log in with the host's key, or with the token of a session an account signed in for. A session that has
+      not logged in can read and cannot change the map.
     messages:
       - $ref: '#/channels/sessionIn/messages/login'
     reply:
@@ -1039,6 +1169,187 @@ operations:
     summary: Take one piece of a packet. A piece that arrives twice counts once.
     messages:
       - $ref: '#/channels/datagramsOut/messages/fragment'
+  signIn:
+    action: send
+    channel:
+      $ref: '#/channels/accountSession'
+    summary: Sign in with a name and a password.
+    bindings:
+      http:
+        method: POST
+    messages:
+      - $ref: '#/channels/accountSession/messages/signIn'
+    reply:
+      channel:
+        $ref: '#/channels/accountSession'
+      messages:
+        - $ref: '#/channels/accountSession/messages/signedIn'
+        - $ref: '#/channels/accountSession/messages/badRequest'
+        - $ref: '#/channels/accountSession/messages/invalidCredentials'
+        - $ref: '#/channels/accountSession/messages/locked'
+        - $ref: '#/channels/accountSession/messages/busy'
+  readSession:
+    action: send
+    channel:
+      $ref: '#/channels/accountSession'
+    summary: Read the session a token names. Nothing is written.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/accountSession/messages/withToken'
+    reply:
+      channel:
+        $ref: '#/channels/accountSession'
+      messages:
+        - $ref: '#/channels/accountSession/messages/session'
+        - $ref: '#/channels/accountSession/messages/invalidCredentials'
+        - $ref: '#/channels/accountSession/messages/forbiddenToken'
+  signOut:
+    action: send
+    channel:
+      $ref: '#/channels/accountSession'
+    summary: End the session a token names.
+    bindings:
+      http:
+        method: DELETE
+    messages:
+      - $ref: '#/channels/accountSession/messages/withToken'
+    reply:
+      channel:
+        $ref: '#/channels/accountSession'
+      messages:
+        - $ref: '#/channels/accountSession/messages/signedOut'
+        - $ref: '#/channels/accountSession/messages/invalidCredentials'
+        - $ref: '#/channels/accountSession/messages/forbiddenToken'
+  renewSession:
+    action: send
+    channel:
+      $ref: '#/channels/accountSessionRenewal'
+    summary: Exchange a token for a new one.
+    bindings:
+      http:
+        method: POST
+    messages:
+      - $ref: '#/channels/accountSessionRenewal/messages/withToken'
+    reply:
+      channel:
+        $ref: '#/channels/accountSessionRenewal'
+      messages:
+        - $ref: '#/channels/accountSessionRenewal/messages/signedIn'
+        - $ref: '#/channels/accountSessionRenewal/messages/invalidToken'
+  startDeviceGrant:
+    action: send
+    channel:
+      $ref: '#/channels/deviceCode'
+    summary: Ask for a device code and the user code to show.
+    bindings:
+      http:
+        method: POST
+    messages:
+      - $ref: '#/channels/deviceCode/messages/start'
+    reply:
+      channel:
+        $ref: '#/channels/deviceCode'
+      messages:
+        - $ref: '#/channels/deviceCode/messages/codes'
+        - $ref: '#/channels/deviceCode/messages/clientRequired'
+        - $ref: '#/channels/deviceCode/messages/badRequest'
+        - $ref: '#/channels/deviceCode/messages/busy'
+  pollDeviceGrant:
+    action: send
+    channel:
+      $ref: '#/channels/deviceToken'
+    summary: Ask whether the code was approved. No sooner than the interval after the last poll.
+    bindings:
+      http:
+        method: POST
+    messages:
+      - $ref: '#/channels/deviceToken/messages/poll'
+    reply:
+      channel:
+        $ref: '#/channels/deviceToken'
+      messages:
+        - $ref: '#/channels/deviceToken/messages/signedIn'
+        - $ref: '#/channels/deviceToken/messages/refused'
+        - $ref: '#/channels/deviceToken/messages/badRequest'
+  lookAtDeviceGrant:
+    action: send
+    channel:
+      $ref: '#/channels/deviceDecision'
+    summary: Say which client a user code belongs to.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/deviceDecision/messages/look'
+    reply:
+      channel:
+        $ref: '#/channels/deviceDecision'
+      messages:
+        - $ref: '#/channels/deviceDecision/messages/found'
+        - $ref: '#/channels/deviceDecision/messages/notFound'
+        - $ref: '#/channels/deviceDecision/messages/invalidCredentials'
+        - $ref: '#/channels/deviceDecision/messages/forbiddenToken'
+        - $ref: '#/channels/deviceDecision/messages/badRequest'
+  decideDeviceGrant:
+    action: send
+    channel:
+      $ref: '#/channels/deviceDecision'
+    summary: Approve a user code as the signed-in account, or deny it. A code is decided once.
+    bindings:
+      http:
+        method: POST
+    messages:
+      - $ref: '#/channels/deviceDecision/messages/decide'
+    reply:
+      channel:
+        $ref: '#/channels/deviceDecision'
+      messages:
+        - $ref: '#/channels/deviceDecision/messages/decided'
+        - $ref: '#/channels/deviceDecision/messages/notFound'
+        - $ref: '#/channels/deviceDecision/messages/invalidCredentials'
+        - $ref: '#/channels/deviceDecision/messages/forbiddenToken'
+        - $ref: '#/channels/deviceDecision/messages/badRequest'
+  openDevicePage:
+    action: send
+    channel:
+      $ref: '#/channels/devicePage'
+    summary: Open the page that approves a device. The user code may be in the query as user_code.
+    bindings:
+      http:
+        method: GET
+    messages: []
+    reply:
+      channel:
+        $ref: '#/channels/devicePage'
+      messages:
+        - $ref: '#/channels/devicePage/messages/page'
+  askUnknownRoute:
+    action: send
+    channel:
+      $ref: '#/channels/accountOther'
+    summary: Ask a path under /api/v1 that no route has, or a route by a method it does not have.
+    messages: []
+    reply:
+      channel:
+        $ref: '#/channels/accountOther'
+      messages:
+        - $ref: '#/channels/accountOther/messages/notFound'
+  askPreflight:
+    action: send
+    channel:
+      $ref: '#/channels/accountOther'
+    summary: A browser's preflight, on any path under /api/v1.
+    bindings:
+      http:
+        method: OPTIONS
+    messages: []
+    reply:
+      channel:
+        $ref: '#/channels/accountOther'
+      messages:
+        - $ref: '#/channels/accountOther/messages/preflight'
 components:
   messages:
     fileFound:
@@ -1915,6 +2226,282 @@ components:
           - [fragmentIndex, u16]
           - [fragmentCount, u16]
           - [bytes, rest]
+    accountSignIn:
+      summary: A name and a password. JSON, or a form whose fields are user[username] and so on.
+      contentType: application/json
+      payload:
+        type: object
+        required: [user]
+        properties:
+          user:
+            type: object
+            description: The first of username, username_or_email and email that is given names the account.
+            required: [password]
+            properties:
+              username:
+                type: string
+              username_or_email:
+                type: string
+              email:
+                type: string
+              password:
+                type: string
+      examples:
+        - payload:
+            user:
+              username: regularuser
+              password: correct horse
+    accountTokenOnly:
+      summary: No body. The token is in the Authorization header or the session cookie.
+      payload:
+        type: string
+        maxLength: 0
+    accountSignedIn:
+      summary: A new session. The cookie named session is set to the token, for 604800 seconds.
+      contentType: application/json
+      payload:
+        type: object
+        required: [data]
+        properties:
+          data:
+            type: object
+            required: [access_token, renewal_token, user, user_privilege_ruleset]
+            properties:
+              access_token:
+                type: string
+                description: 32 random bytes in base64url, 43 characters. The host keeps only its digest.
+              renewal_token:
+                type: string
+                description: The same text as access_token.
+              user:
+                $ref: '#/components/schemas/AccountUser'
+              user_privilege_ruleset:
+                $ref: '#/components/schemas/AccountRuleset'
+      bindings:
+        http:
+          statusCode: 200
+    accountSession:
+      summary: The session the token names.
+      contentType: application/json
+      payload:
+        type: object
+        required: [user, access_token, token_type, expires_in]
+        properties:
+          user:
+            $ref: '#/components/schemas/AccountUser'
+          access_token:
+            type: string
+          token_type:
+            type: string
+            const: Bearer
+          expires_in:
+            type: integer
+            description: Milliseconds until the token ends. At most 604800000.
+      bindings:
+        http:
+          statusCode: 200
+    accountEmptyData:
+      summary: Done. After a sign-out the cookie is cleared.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"data":{}}'
+      bindings:
+        http:
+          statusCode: 200
+    accountInvalidCredentials:
+      summary: >-
+        A wrong name or password; or no token; or a token in the cookie that names no session.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Invalid credentials","code":"unauthorized"}'
+      bindings:
+        http:
+          statusCode: 401
+    accountForbiddenToken:
+      summary: A token in the Authorization header that names no session.
+      contentType: text/plain
+      payload:
+        type: string
+        const: Unauthorized 403
+      bindings:
+        http:
+          statusCode: 403
+    accountInvalidToken:
+      summary: No token, or one that names no session. This route's refusal has a shape of its own.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"error":{"status":401,"message":"Invalid token"}}'
+      bindings:
+        http:
+          statusCode: 401
+    accountLocked:
+      summary: The password is right and the account is locked.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Account unavailable","code":"locked"}'
+      bindings:
+        http:
+          statusCode: 423
+    accountBadRequest:
+      summary: The body is neither JSON nor a form, is not an object, or lacks the object the route needs.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Bad Request","code":"bad_request"}'
+      bindings:
+        http:
+          statusCode: 400
+    accountBusy:
+      summary: Too many password checks are waiting, or no free user code was drawn. Ask again.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Service Unavailable","code":"service_unavailable"}'
+      bindings:
+        http:
+          statusCode: 503
+    accountNotFound:
+      summary: No route has the path, or the user code is unknown, has run out, or is decided.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Not Found","code":"not_found"}'
+      bindings:
+        http:
+          statusCode: 404
+    accountPreflight:
+      summary: The methods and headers a browser may use. No body.
+      payload:
+        type: string
+        maxLength: 0
+      bindings:
+        http:
+          statusCode: 204
+    deviceStart:
+      summary: The device's name for itself.
+      contentType: application/json
+      payload:
+        type: object
+        required: [client_id]
+        properties:
+          client_id:
+            type: string
+            minLength: 1
+    deviceCodes:
+      summary: The code the device keeps and the code it shows.
+      contentType: application/json
+      payload:
+        type: object
+        required: [device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval]
+        properties:
+          device_code:
+            type: string
+            description: 32 random bytes in base64url. The host keeps only its digest.
+          user_code:
+            type: string
+            pattern: '^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$'
+          verification_uri:
+            type: string
+            description: The host's public address and /device.
+          verification_uri_complete:
+            type: string
+            description: The same with the user code in the query.
+          expires_in:
+            type: integer
+            const: 600
+          interval:
+            type: integer
+            const: 5
+      bindings:
+        http:
+          statusCode: 200
+    deviceClientRequired:
+      summary: The start named no client.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"A client_id is required","code":"bad_request"}'
+      bindings:
+        http:
+          statusCode: 400
+    devicePoll:
+      summary: The device's poll.
+      contentType: application/json
+      payload:
+        type: object
+        required: [grant_type, device_code]
+        properties:
+          grant_type:
+            type: string
+            const: urn:ietf:params:oauth:grant-type:device_code
+          device_code:
+            type: string
+          client_id:
+            type: string
+            description: If given, it must be the one the grant was started with.
+    devicePollRefused:
+      summary: >-
+        RFC 8628's error. The first that holds, in the order of the list, is the one sent. After slow_down the
+        device waits five seconds longer between polls, for the rest of the grant.
+      contentType: application/json
+      payload:
+        type: object
+        required: [error]
+        properties:
+          error:
+            type: string
+            enum:
+              - unsupported_grant_type
+              - invalid_request
+              - invalid_grant
+              - invalid_client
+              - expired_token
+              - slow_down
+              - access_denied
+              - authorization_pending
+      bindings:
+        http:
+          statusCode: 400
+    deviceDecide:
+      summary: The user code as the person typed it, in either case, with or without its dash.
+      contentType: application/json
+      payload:
+        type: object
+        required: [user_code]
+        properties:
+          user_code:
+            type: string
+    deviceFound:
+      summary: The client that asked for the code, and when the code runs out.
+      contentType: application/json
+      payload:
+        type: object
+        required: [data]
+        properties:
+          data:
+            type: object
+            required: [client_id, expires_at]
+            properties:
+              client_id:
+                type: string
+              expires_at:
+                type: string
+                format: date-time
+      bindings:
+        http:
+          statusCode: 200
+    devicePage:
+      summary: The page. It may not be framed and is not to be kept.
+      contentType: text/html
+      payload:
+        type: string
+      bindings:
+        http:
+          statusCode: 200
   schemas:
     LoginData:
       type: object
@@ -1922,7 +2509,7 @@ components:
       properties:
         acToken64U_RP1:
           type: string
-          description: The host's key.
+          description: The host's key, or the access token of a session an account signed in for.
     Index:
       description: >-
         An object's index, as a JSON number. Where the host wants an integer, a number with a fraction is rounded, a
@@ -2666,3 +3253,64 @@ components:
         pChange:
           type: object
           description: Always empty.
+    AccountRuleset:
+      type: object
+      required: [is_admin, can_upload_avatars, can_upload_maps, can_upload_props]
+      properties:
+        is_admin:
+          type: boolean
+          description: The account's persona may write the map.
+        can_upload_avatars:
+          type: boolean
+        can_upload_maps:
+          type: boolean
+        can_upload_props:
+          type: boolean
+    AccountUser:
+      type: object
+      description: An account as its owner is sent it.
+      required:
+        - id
+        - username
+        - display_name
+        - icon
+        - banner
+        - biography
+        - status
+        - status_message
+        - email
+        - email_confirmed_at
+        - email_notifications
+        - user_privilege_ruleset
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        display_name:
+          type: string
+        icon:
+          type: 'null'
+        banner:
+          type: 'null'
+        biography:
+          type: 'null'
+        status:
+          type: string
+          const: offline
+        status_message:
+          type: 'null'
+        email:
+          type: string
+        email_confirmed_at:
+          type: [string, 'null']
+          format: date-time
+        email_notifications:
+          type: boolean
+        user_privilege_ruleset:
+          $ref: '#/components/schemas/AccountRuleset'
+        created_at:
+          type: string
+          format: date-time
