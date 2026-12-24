@@ -84,14 +84,16 @@ The build also links the header as a freestanding `rv64imac` guest.
 `canonicalDigest` in `fdbserver/netphys/NetphysMerge.h`, the digest of a body set that two test tools compare
 in memory, is BLAKE3. Nothing stored and nothing pinned moved with it.
 
+The world digest in `fdbserver/netphys/tools/ghost_replay_proof.cpp`, which one test tool compares in memory, is
+BLAKE3 too.
+
 ## The FNV that is left
 
-The scan counts 85 lines in 25 files. The table is in the order they should be replaced: first what moves
+The scan counts 82 lines in 24 files. The table is in the order they should be replaced: first what moves
 nothing, last what moves stored data.
 
 | Site | What the hash is | What replacing it changes |
 | --- | --- | --- |
-| `fdbserver/netphys/tools/ghost_replay_proof.cpp` | A digest compared in memory by one test tool | Nothing stored and nothing pinned |
 | `guests/avbd/guest/page_main.c` | A value a self-test prints, which two builds must agree on | The printed value. Needs BLAKE3 in C |
 | `fdbserver/netphys/tools/server_gauges_proof.cpp` | The pinned fingerprint of a 448-byte record | One pinned constant in the same file |
 | `fdbserver/netphys/tools/proximity_differential.cpp` | The pinned fingerprint of the proximity vectors | One pinned constant, and the same fingerprint in a page kept in another repository |
