@@ -60,7 +60,7 @@ In `client/`, with `godot` the editor binary above:
 | `--body=14,15,16` | The cubes that are the head, left hand and right hand of a tracked person |
 | `--poses=FILE` | Track the person from a pose file (`desk/poses/`) instead of a headset |
 
-Before the `--`, `--xr-mode on` starts OpenXR on the active runtime. The project leaves OpenXR off otherwise, and
+Before the `--`, `--xr-mode on` starts OpenXR on the active runtime, and `--xr=1` after it puts the person in it. The project leaves OpenXR off otherwise, and
 a start that fails is a logged line and a flat run: the engine's alert dialog is turned off
 (`xr/openxr/startup_alert=false`).
 
@@ -230,3 +230,70 @@ Neither is changed here.
    control passes for the wrong reason: on a freshly seeded zone, before any granted player has grabbed, have a
    player the seed names nowhere grab a cube nobody holds. With grants enforced it is refused; today it commits
    (player 999 did so on this desk, `play_through.gd --player=999`).
+
+## Joints: bone roll and rotation, shown
+
+`cube_sandbox/joint_display.gd` draws joints in the form rigging tools have settled on:
+
+- **Each bone an octahedron** from its joint (the wide end) to the child joint, with a square cross-section, so
+  the root, the tip, the length and the roll all read at a glance; a line shows none of them
+  ([Blender manual, armature display](https://docs.blender.org/manual/en/4.2/animation/armatures/properties/display.html)).
+  One long face is tinted, on the side of the bone's secondary axis, so a quarter turn of roll shows even with
+  the axes off.
+- **Each joint's own axes as a tripod**, X red, Y green, Z blue
+  ([Maya, display a joint's local axis](https://download.autodesk.com/global/docs/maya2014/en_US/files/CSS_Display_a_joints_local_axis.htm),
+  [Maya, joint orientation](https://help.autodesk.com/cloudhelp/2017/ENU/Maya/files/GUID-0FA96723-0CB3-47E8-8881-37CABF6C4E09.htm)).
+  The ends differ as well as the colours, for an eye that cannot tell red from green: X ends in a cone, Y in a
+  cube, Z in a ball.
+- **Rotation away from rest**, in the full mode and only past 5 degrees: twist as an arc round the bone from where
+  its mark would be to where it is, swing as a faint line where the bone would lie at rest and an arc from it to
+  the bone.
+
+The bone's primary axis is the direction to the child joint, taken from the skeleton and not from a convention
+(glTF and VRM fix none); the secondary axis is the joint's own axis least along the bone. Bones and marks take
+the scheme's ink and accent colours; the axis colours are fixed.
+
+| | |
+| --- | --- |
+| `J` | off, bones, bones and axes, full (in a headset: the left controller's upper button) |
+| `K` | draw in front of everything, or behind what hides it |
+| `--joints=0..3` | the mode to start in |
+
+It draws every `Skeleton3D` that enters the scene, spring-bone chains included, so a loaded avatar gets it with no
+further step. A tracked head and two hands have no bones between them (a bone from the head to a hand would
+claim a joint that is not there), so they are drawn as tripods alone: your own, and every cube another player
+holds, which today is all the wire says of another person's body.
+
+`tests/cube_sandbox/joint_display_test.gd` reads the generated geometry of a three-joint chain whose middle
+joint is rolled 90 degrees and swung 30: the marked corner turns 90.00 degrees, the twist arc spans 90.00, the
+swing arc spans 30.00, and the tripod's arms are the joint's own axes. Its planted defects, both caught: a bone
+that ignores roll (it turns 0 degrees), and a tripod in the parent's frame. Building the geometry of a 55-bone
+skeleton takes 2.1 ms a frame for bones and 5.0 ms with every mark, measured headless on a loaded desk; drawing
+it was not timed. `tests/cube_sandbox/joint_display_capture.gd` saves pictures of the three modes from two views.
+
+Not built yet: the bone's name on the joint pointed at (it waits for pointing), a least size on the screen, a
+wrist control, and the axes' place along the bone.
+
+## Where the feed drops and regains a peer
+
+`tests/cube_sandbox/visibility_walk.gd` runs two clients in one process against the live desk: a viewer with a
+body of three held cubes, and a peer that carries one cube away from the viewer along a line and back. Held cubes
+carry no tick, so "fed" is read from the packet's commit counter moving, and every distance is between the
+places the cubes were fed back from. The authority carries a held cube toward the hand at its own pace, which
+changes with its tick rate, so a step ends when the cube is fed back from where it was asked to go.
+
+Seen on 23 December 2026, the same in three runs:
+
+| Step | Seen |
+| --- | --- |
+| The peer walks out to 56 m | dropped with its cube 52.3 m from the viewer's head (52.0 m from the nearer hand) |
+| It comes back to 51 m and parks (the control) | not fed for the 5 s: it was not seen before |
+| It comes in to 47 m | fed again with its cube 50.3 m from the head (50.0 m from the nearer hand) |
+| It goes out to 51 m and parks | fed for the 5 s: it was seen before |
+| It walks out to 56 m | dropped at 52.2 to 52.3 m |
+
+So the feed follows halo 0 as written (in at 50 m, kept to 52 m), and the viewer stands at every cube it holds:
+the nearest one decides, here a hand 0.3 m nearer than the head. With all of a body within arm's reach that
+moves the line by an arm's length. Not settled: what a hand or a carried cube held far from the head does to the
+line. A step that moved one hand cube 10 m toward the peer while the head stayed did not move the cube the
+script watched, in 240 s, so it shows nothing either way; that step is not in the script.
