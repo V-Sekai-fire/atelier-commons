@@ -71,6 +71,8 @@ is from it. The first slice of the build loop is the task `build_and_party` of [
 
 ## The plan
 
+Before proposing to build something, read [the inventory](innovations.md).
+
 The plan fits on one sheet. Rewrite it when a task lands; don't add to it. It's current as of December 24, 2026,
 at about 04:40 UTC.
 
@@ -315,4 +317,6 @@ not yet built" holds decisions, not a description of what runs.
 - [limits](limits.md): the limits the design sets on itself, and the limits of what runs today.
 - [notes on the design](design_notes.md): notes that explain a choice and bind nothing.
 - [changelog](changelog.md): what changed in these pages, and when.
+- [inventory of experiments and innovations](innovations.md): what exists in this repository, where it is, its
+  state, and how it is proven. Its pages are listed at its top.
 - [PROTOCOL.md](PROTOCOL.md): the front page of the wire, with its own pages.
