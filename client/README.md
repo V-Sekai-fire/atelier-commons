@@ -328,7 +328,7 @@ actions (`grab`, `joint_step`) as down or up; and haptic pulses out, kept as a r
 | `openxr` | in a headset. The only source that touches OpenXR (`pose_source_openxr.gd`); the engine needs `--xr-mode on` |
 | `file:<path>` | played from a pose file (`desk/poses/`) |
 | `generator:<name>` | played from a generator: `still`, `slow_head_turn`, `fast_head_turn`, `hands_crossing`, `hand_reaching_far`, `tracking_lost`, `button_held`, `tracking_jump` |
-| `desktop` | at a desk: hold the right mouse button to look, `W A S D` to walk, `Q` and `E` raise the left and right hand, `R` and `F` push the hands out and back, `G` grabs, `B` steps the joint display |
+| `desktop` | at a desk (see "A person at a desk"): hold the right mouse button to look, `W A S D` to walk, `Q` and `E` raise the left and right hand, `R` and `F` push the hands out and back, `G` grabs, `B` steps the joint display |
 
 With any source but `openxr` the client does not find, ask or start an XR interface, and the view is a plain
 camera at the head. A flat participant on `desktop` has a body like anyone.
@@ -875,3 +875,71 @@ for a person whose arm is 1.12 of what their stature gives: the held thing is dr
 avatar's hand, bent and straight; drawn at its true place, the control, it is 184 mm from it. The check is of the
 drawing rule on the avatar; that the scene pushes the true place is held by the live checks, which wear no
 avatar.
+
+## A person at a desk
+
+To try it, with the desk up (`desk/live_desk_start.sh`, from WSL) and `godot` the editor binary, in `client/`:
+
+    godot --path . -- --gw=https://127.0.0.1:7483/zone --disc=http://127.0.0.1:7484/cert-hash --zone=7777 --player=201 --poses=desktop --party-seed=7
+
+| Key or mouse | What it does |
+| --- | --- |
+| Right button held, mouse moved | Looks round. The `+` in the middle of the view is what both hands point at |
+| `W` `A` `S` `D` | Walks |
+| `Q`, `E` | Raises the left hand, the right hand |
+| `R`, `F` | Pushes both hands forward, and back |
+| `G` held | Grabs the cube the `+` is on; it is carried while held, by looking. Let go with the view still and it is put down |
+| `L` | Gives a Like to the build the `+` is on |
+| `B`, `J`, `K` | Steps the joint display; `J` steps it too; `K` draws it in front |
+
+`--avatar=<a .vrm>` chooses the avatar (Mire when she has been fetched), `--circle=` and `--creator-name=` say who
+makes what is placed. A second person is the same line with `--player=202 --body=11,12,13`.
+
+`tests/cube_sandbox/flat_person.gd` is that person as a check, in the live suite. The first client is driven by key
+and mouse events alone: keys through the engine's `Input`, whose state the pose source reads as it reads a real
+key, and mouse moves into the client's viewport, where a window's events go. It looks round, walks, raises both
+hands, looks at a cube so that the hand points at it, grabs, carries, puts down, gives a Like, and has the beacon
+counting down; a second client must see the head turn, the head walk, the hands rise, the cube carried and the
+cube at its recorded place. Then the second person takes that cube from where it lies, carries it and puts it
+down, the first seeing each, and the first Likes the second's build with `L`. Passes on both engines. Measured on
+24 December 2026 (the custom engine, then the release):
+
+| | No added delay | London-Sydney typical (141.5 ms each way, 5 ms, 0.1%) |
+| --- | --- | --- |
+| Grab acknowledged | 88 ms, 71 ms | 366 ms, 387 ms |
+| Placement answered | 47 ms, 85 ms | 350 ms, 368 ms |
+| Placement recorded (with its rest) | 301 ms, 339 ms | 601 ms, 631 ms |
+| The second person's placement recorded | 365 ms, 527 ms | 812 ms, 637 ms |
+| Frames the carried cube stood still for the second, of about 80 | 0, 0 | 20, 12 |
+
+Controls: with no second participant (`--second=0`) every "seen by the second" fails; with the relay stopped the
+first step fails, nothing after it is counted, and the client is still saying "Connecting to the netphys server…"
+at twelve seconds. With `--wear=1 --capture=DIR` and a window, the person's own view and a spectator's are
+saved: on Mire and on the VRM 1.0 sample the own view shows the arms and no head, and the spectator's the whole
+avatar. The spectator there is a second camera in the same client.
+
+What this found, and what was changed for it:
+
+- A hand on the desktop source pointed level, whatever the person looked at, so it could not point at a cube
+  lying on the floor and a flat person could not grab one. Each hand now points at where the middle of the view
+  meets the floor, and a `+` marks that middle.
+- With a person on the desktop source a left click still grabbed through the overview camera, which that person
+  is not looking through. A click now does nothing when a person is tracked.
+- The check of the desktop source gave mouse moves straight to the source. A mouse event given to `Input` in a
+  script-run tree does not reach the window; this check puts it into the client's viewport, one step higher.
+
+What a person at a desk cannot do that a person in a headset can, as the code stands: move a hand apart from the
+head (the hands ride at fixed places under the view, up or down, in or out), turn a hand, or reach behind; put a
+thing down anywhere but where they are looking; and see their own body cubes out of the way (the three cubes of
+their own body are drawn on their head and hands, in front of the avatar's hands). What a person in a headset
+cannot do that a person at a desk can: walk (there is no movement in a headset but their own steps). Neither can
+see another person's avatar: a peer is three cubes. A Like is counted in the client that gave it, since no
+authority keeps one; the check hands its two clients one count between them.
+
+Three more things it showed and did not change. The beacon counts the island's ticks, and this authority ticks
+at 34 to 49 a second where the contract counts on 64 of its ticks, so a countdown of 60 runs about 90 seconds by
+the clock. A client that stops for more than a second while it holds a cube (saving two pictures did it) loses
+the hold at the authority and does not notice: it goes on drawing the cube in the hand. And
+`desk\headset_session.ps1 -Mode flat` is not a flat person: it is the control of the stand-in run, which passes
+when, with OpenXR off, the second participant sees no body (`HEADSET_CONTROL_PASS`, no frames captured), on both
+engines.
