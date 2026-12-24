@@ -5,6 +5,10 @@
  *
  * Copyright (c) 2026 K. S. Ernest (iFire) Lee
  *
+ * Written, through the notes of design/stock, from MetaversalCorp/MSF_Map_Svc at commit
+ * 315d1b0c91b29477ac640bae933dddad64f42273, Copyright 2025 Metaversal Corporation, licensed under the Apache
+ * License, Version 2.0.
+ *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
