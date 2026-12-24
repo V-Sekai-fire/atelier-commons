@@ -217,7 +217,9 @@ func _process(p_delta: float) -> bool:
 			if not _before.has("at"):
 				_before["at"] = _head().origin
 			_key(KEY_W, _seconds() < 1.0)
-			if _seconds() > 2.0:
+			# The authority brings a held cube to where it is pushed at its own pace, about a metre a second: the second
+			# participant is given time to be fed the whole walk.
+			if (_seconds() > 2.0 and _seen_moved(BODY_KEYS[0]) >= 0.8) or _seconds() > 6.0:
 				var walked := _head().origin.distance_to(_before["at"])
 				var seen := _seen_moved(BODY_KEYS[0])
 				if walked < 1.0:
@@ -233,7 +235,11 @@ func _process(p_delta: float) -> bool:
 			if _seconds() > 1.0 and not _before.has("risen"):
 				_before["risen"] = _first.person.parts[1].pose.origin.y - float(_before["left"])
 				_before["seen"] = minf(_seen_moved(BODY_KEYS[1]), _seen_moved(BODY_KEYS[2]))
-			if _seconds() > 2.0:
+			# Saving the views takes long enough to starve a hold of its pushes, so they are saved before anything is held.
+			var views_wanted := not _capture.is_empty() and not _captured and DisplayServer.get_name() != "headless"
+			if _seconds() > 2.0 and views_wanted and _seconds() < 10.0:
+				pass
+			elif _seconds() > 2.0:
 				if _before["risen"] < 0.3:
 					_fail("Q raised the left hand %.2f m" % _before["risen"])
 				if _before["seen"] < 0.25:

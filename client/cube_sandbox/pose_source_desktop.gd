@@ -28,6 +28,14 @@ func begin() -> bool:
 	# Near enough to see the hands, far enough that the avatar's own head is not in the view.
 	camera.near = 0.15
 	camera.current = true
+	# A mark at the middle of the view: it is what the hands point at.
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var mark := Label.new()
+	mark.text = "+"
+	mark.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(mark)
 	return true
 
 

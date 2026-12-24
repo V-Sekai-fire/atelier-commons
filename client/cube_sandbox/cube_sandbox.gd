@@ -422,6 +422,10 @@ func _unhandled_input(p_event: InputEvent) -> void:
 			joints.cycle_mode()
 		elif key.keycode == KEY_K:
 			joints.in_front = not joints.in_front
+	# The pointer holds a cube under the overview camera, which a tracked person is not looking through: with a
+	# person the hand grabs, and a click is nobody's.
+	if person != null:
+		return
 	var button := p_event as InputEventMouseButton
 	if button != null and button.button_index == MOUSE_BUTTON_LEFT:
 		if button.pressed:
