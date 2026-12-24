@@ -9,14 +9,14 @@ Open **Hair → Hairstyle**. A new character starts on **Hair mesh**, which make
 [AnyHair](https://github.com/baitouwuya/any-hair) turns a mesh of the hair into strands. It runs in the browser and sends nothing away.
 
 1. Choose **Open a hair mesh** and pick a GLB or OBJ file of the hair alone, without the head. Locks modelled as closed shapes work best. Flat hair cards do not have the volume it needs.
-2. With no mesh, choose a starting shape: **Short**, **Bob**, **Long waves** or **Beard**.
+2. With no mesh, choose a starting shape: **Short**, **Bob**, **Long waves** or **Beard**. Each is fitted to the head of your character. If you change the face much afterwards, make the hair again.
 3. Line the mesh up with the head. Set the up axis if it lies on its side, then **Size**, **Lift** and the other fit controls.
 4. Choose **Approve shape & grow hair**. This takes from a few seconds to a few minutes, depending on the mesh and the computer.
 5. Review the strands from several sides and choose **Apply hairstyle**. From here you edit them like any other style.
 
 The editor cannot make the mesh from a picture. Model it, or use a mesh you have the right to use.
 
-For a beard or moustache, set **Hair for** to **Beard or moustache** before growing the strands. A single open sheet over the skin works better than a closed shell. A character wears one hairstyle, so a beard takes the place of the hair on the head.
+For a beard or moustache, set **Hair for** to **Beard or moustache** before growing the strands. A single open sheet over the skin works better than a closed shell. Leave a hole in the sheet for the mouth, and the solver keeps the lips clear. A beard moves with the jaw and the cheeks and has no swing of its own. A character wears one hairstyle, so a beard takes the place of the hair on the head.
 
 Older projects keep their hair and open on **Library**.
 
