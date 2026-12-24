@@ -1,0 +1,12 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 1: each deep inside its own island, a kilometre apart: neither sees the other.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryInside'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'
+    zone_apart_metres = 1000.0
