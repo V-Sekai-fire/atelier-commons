@@ -25,6 +25,19 @@ for planted in no_reflection restarted; do
 done
 STEP
 
+# What the party features is a pure function too, of the committed rows and the seed. Its cases are one file that the
+# client's test reads as well. Each rule taken away must be caught, and so must a limit counted by creator name.
+step "The featured vectors are what the rule selects, and six planted rules are not" <<'STEP'
+${CXX:-c++} -std=c++20 -I. gates/scripts/featured_vectors.cpp -o "$WORK/featured_vectors"
+"$WORK/featured_vectors" layers/vsekaiCommons/design/featured_vectors.json
+for planted in no_kept_slot no_sit_out no_circle_limit one_scale likes_ignored limit_by_creator_name; do
+	if "$WORK/featured_vectors" layers/vsekaiCommons/design/featured_vectors.json "$planted"; then
+		echo "control: the vectors hold for a rule with $planted"
+		exit 1
+	fi
+done
+STEP
+
 step "Build the simulation server (.#fdbserver)" <<'STEP'
 nix build --print-build-logs '.#fdbserver' -o result-fdbserver
 STEP
