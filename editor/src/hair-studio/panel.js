@@ -7,8 +7,11 @@ import {detailDefaults} from './strand-detail.js'
 import {adaptiveStrands} from './strand-preview.js'
 import {encodeAsset,fitDefaults,readWig,solve,finishSolve} from './import.js'
 import {createPanel,steps} from './create.js'
-import {applyStyle,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
+import {applyStyle,currentHair,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
 import {example} from './example.js'
+import {starter,starters} from './starter.js'
+import {hairMethods,knownHairMethod} from './methods.js'
+import {meshPanel} from './mesh-panel.js'
 import {scissors} from './scissors.js'
 import {cutBounds} from './trim.js'
 import {rootHold} from './flow.js'
@@ -27,7 +30,7 @@ const sessions=new WeakMap()
 const isCutTool=tool=>tool==='Cut'||tool==='Scissors'
 const proportional=tool=>tool==='Sculpt'||tool==='Part'
 function getUI(s){
-  if(!sessions.has(s))sessions.set(s,{mode:'Library',page:'Edit',zone:0,tool:'Orbit',size:52,strength:80,cutSize:10,cutDepth:30,rootShift:20,brushDepth:12,singleGuide:false})
+  if(!sessions.has(s))sessions.set(s,{mode:knownHairMethod(s.look.hairMethod)?s.look.hairMethod:'library',page:'Edit',zone:0,tool:'Orbit',size:52,strength:80,cutSize:10,cutDepth:30,rootShift:20,brushDepth:12,singleGuide:false})
   return sessions.get(s)
 }
 const guard=(ctx,fn)=>async()=>{try{await fn()}catch(e){ctx.error(e)}}
@@ -38,17 +41,21 @@ const portraitChoices=new WeakMap()
 export function hairPanel(ctx,colors){
   const state=ctx.s,ui=getUI(state),studio=ctx.stage.figure.studio
   const strandTool=tool=>isCutTool(tool)||tool==='Shape'||tool==='Select'||proportional(tool)||tool==='Roots'&&ui.traceRootLine
-  if(ctx.openHairGenerator){ui.mode='Generate';ctx.openHairGenerator=false}
+  if(ctx.openHairGenerator){ui.mode='generate';ctx.openHairGenerator=false}
   const area=div('groom-studio pad stack')
   const panel=()=>{ctx.panel(false);ctx.repaint()}
   const switchTo=page=>{ui.page=page;panel()}
   const mode=value=>{if(ui.mode===value&&!ui.edit)return;ui.mode=value;ui.edit=false;panel()}
+  const chooseMethod=value=>{
+    if(ctx.s.look.hairMethod!==value)ctx.edit(st=>{st.look.hairMethod=value},'commit',{scene:false})
+    mode(value)
+  }
   const abort=new AbortController()
   const alive=()=>ctx.s===state&&!abort.signal.aborted
   let cleanup=()=>{}
   ctx.clearHairPanel=()=>{
     abort.abort();cleanup();ui.token=(ui.token||0)+1;ui.busy=false
-    const editing=ctx.s===state&&ctx.tab==='Hair'&&ctx.sub==='Hairstyle'&&ui.edit&&ui.mode==='Library'&&ui.page==='Edit'
+    const editing=ctx.s===state&&ctx.tab==='Hair'&&ctx.sub==='Hairstyle'&&ui.edit&&ui.mode!=='generate'&&ui.page==='Edit'
     if(!editing&&ctx.s===state&&studio.view&&state.look.groom&&!state.look.groom.pending){
       const preferred=state.look.groom.renderMode==='strands'?'Strands':'Hybrid'
       if(studio.mode!==preferred){studio.display(preferred);studio.refresh()}
@@ -58,10 +65,10 @@ export function hairPanel(ctx,colors){
   const look=state.look
   // Older unfinished wigs can resume fitting without replacing the source.
   if(look.hair==='studio'&&look.groom?.pending&&!ui.resumed){
-    ui.resumed=true;ui.mode='Generate'
-    ui.draft={groom:structuredClone(look.groom),data:studio.asset,item:state.attachments.groom,color:look.hairColor}
+    ui.resumed=true;ui.mode='mesh'
+    ui.draft={method:'mesh',groom:structuredClone(look.groom),data:studio.asset,item:state.attachments.groom,color:look.hairColor}
   }
-  const draft=ui.mode==='Generate'&&ui.draft
+  const draft=ui.draft?.method===ui.mode&&ui.draft
   const s=draft?draft.groom:look.groom
   const redraw=(write,phase)=>{
     if(draft){write(s);studio.refresh();ctx.refresh();return}
@@ -85,22 +92,24 @@ export function hairPanel(ctx,colors){
       },p)
     },draft||target==='local'?{}:{saved})
   }
-  async function preview(groom,data,name,color=look.hairColor,checkPlacement=false,choice){
+  async function preview(groom,data,name,color=look.hairColor,checkPlacement=false,choice,method=ui.mode){
     const item=await saveAsset(encodeAsset(data),name)
     if(!alive())return
-    const next=ui.draft={groom,data,item,color,checkPlacement,name:groom.title||''}
+    const next=ui.draft={method,groom,data,item,color,checkPlacement,name:groom.title||''}
     if(choice)portraitChoices.set(next,choice)
     if(!groom.pending){
       next.recentId=crypto.randomUUID()
       next.name=groom.title||name.replace(/\.(glb|obj)$/i,'')+' · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
     }
-    ui.mode='Generate';ui.edit=false
+    ui.mode=method;ui.edit=false
     panel();ctx.focus('head')
     if(next.recentId){
       await rememberPreview(ctx,next)
     }
   }
-  async function load(file,key,generated=false){
+  // Portraits and the older mesh tools stay in Generate. Every other mesh
+  // opens under Hair mesh, also when it came from the library's Import.
+  async function load(file,key,generated=false,method=ui.mode==='generate'?'generate':'mesh'){
     if(!file||!alive())return
     if(/\.hair$/i.test(file.name)){
       const entry=await readHairFile(file)
@@ -111,12 +120,13 @@ export function hairPanel(ctx,colors){
     if(key){
       const {cleanBust}=await import('./cleanup.js')
       data=await cleanBust(file,key,abort.signal,generated,studio.scalpRadius)
-    }else data=file==='sample'?example():await readWig(file)
+    }else data=file==='sample'?example():Object.hasOwn(starters,file)?starter(file):await readWig(file)
     if(!data||!alive())return
     const fit={...fitDefaults,...data.fit}
     if(data.up)fit.up=data.up
     const checkPlacement=!key&&file!=='sample'&&!data.fit
-    await preview({...settings('custom'),pending:true,fit},data,file.name||'Practice bob',data.color,checkPlacement)
+    const name=file.name||starters[file]?.label||'Practice bob'
+    await preview({...settings('custom'),pending:true,fit},data,name,data.color,checkPlacement,undefined,method)
   }
   async function fromPortrait(buffer,edge){
     const {fitSafeHair,portraitChoice}=await import('./safe-hair.js')
@@ -155,9 +165,9 @@ export function hairPanel(ctx,colors){
     delete st.look.groom;delete st.attachments.groom
     ui.edit=false
   },'commit',{panel:true})
-  const generate=()=>mode('Generate')
-  area.append(choose('Hairstyle',['Library','Generate'],ui.mode,mode,'hair-modes'))
-  if(ui.mode==='Library'){
+  const generate=()=>chooseMethod('generate')
+  area.append(choose('Hairstyle',Object.entries(hairMethods),ui.mode,chooseMethod,'hair-modes'))
+  if(ui.mode!=='generate'&&!draft){
     const notice=info('')
     ctx.watch(()=>{
       notice.textContent=look.hair==='none'?'':look.clothing!==false&&look.head&&look.head!=='none'?'Headwear covers this hairstyle. Remove it in Clothing.':
@@ -167,10 +177,13 @@ export function hairPanel(ctx,colors){
     area.append(notice)
     if(!ui.edit||look.hair!=='studio'||!s||s.pending){
       const forget=id=>{if(ui.draft?.recentId===id)ui.draft=null}
-      area.append(libraryPanel(ctx,{open,generate,forget,edit:()=>{ui.edit=true;ui.page='Edit';panel()},remove,signal:abort.signal}))
+      const edit=()=>{ui.edit=true;ui.page='Edit';panel()}
+      if(ui.mode==='mesh')area.append(meshPanel({current:look.hair==='none'?null:currentHair(ctx,{edit,remove}),
+        open:guard(ctx,async()=>load(await readFile('.glb,.obj'))),start:id=>guard(ctx,()=>load(id))()}))
+      else area.append(libraryPanel(ctx,{open,generate,forget,edit,remove,signal:abort.signal}))
       return area
     }
-    area.append(titleRow(s.title||'Current hairstyle',button('Back to library',()=>mode('Library'),'ChevronLeft','link')),
+    area.append(titleRow(s.title||'Current hairstyle',button(ui.mode==='mesh'?'Back':'Back to library',()=>mode(ui.mode),'ChevronLeft','link')),
       choose('Hair tools',['Edit','Motion','Bake'],ui.page,switchTo,'groom-tabs'))
   }else if(!draft){
     area.append(createPanel(ctx,ui,(file,key)=>load(file,key,true),abort.signal,fromPortrait))
@@ -192,16 +205,17 @@ export function hairPanel(ctx,colors){
         ctx.draw()
       }
     }
+    const mesh=draft.method==='mesh',backLabel=mesh?'Back to hair mesh':'Back to designs'
     const back=()=>{ui.draft=null;panel();ctx.focus('head')}
     try{
       studio.attach(token,encodeAsset(draft.data))
       ctx.hairPreview={state,look:previewLook}
       ctx.draw()
     }catch(e){
-      cleanup();area.append(info(e.message),button('Back to designs',back,'ChevronLeft','secondary fill'))
+      cleanup();area.append(info(e.message),button(backLabel,back,'ChevronLeft','secondary fill'))
       return area
     }
-    area.append(steps(s.pending?2:3))
+    area.append(mesh?steps(s.pending?1:2,['Mesh','Fit','Finish']):steps(s.pending?2:3))
     if(!s.pending){
       const color=attr(h('input'),{type:'color','aria-label':'Hair color'})
       color.value=draft.color
@@ -251,10 +265,10 @@ export function hairPanel(ctx,colors){
         }),
         saved)
       if(!s.strandOnly)area.append(button('Adjust fit',()=>{s.pending=true;panel()},'Scan','secondary fill'))
-      area.append(button('Back to designs',back,'ChevronLeft','link'))
+      area.append(button(backLabel,back,'ChevronLeft','link'))
       return area
     }
-    area.append(button('Back to designs',back,'ChevronLeft','link'))
+    area.append(button(backLabel,back,'ChevronLeft','link'))
   }
   if(s.pending){
     const msg=info(draft?.checkPlacement?
@@ -357,8 +371,8 @@ export function hairPanel(ctx,colors){
     if(s.cut==='custom'&&!s.strandOnly)area.append(button('Refit original wig',()=>{
       const refit=structuredClone(s)
       refit.fit.comb??=true
-      ui.draft={groom:{...refit,pending:true},item:state.attachments.groom,data:studio.asset,color:look.hairColor}
-      generate()
+      ui.draft={method:'mesh',groom:{...refit,pending:true},item:state.attachments.groom,data:studio.asset,color:look.hairColor}
+      mode('mesh')
     },'Scan','secondary fill'))
     const modes=['Hybrid','Strands','Locks','Guides']
     if(s.cut==='custom'&&!s.strandOnly)modes.push('Shape')

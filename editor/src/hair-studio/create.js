@@ -10,8 +10,8 @@ import {h,div,button,info,readFile,titleRow,attr} from '../app/ui.js'
 import './create.css'
 import './progress.css'
 
-export function steps(index){
-  return div('hair-steps',...['Design','Portrait','Fit','Finish'].map((name,i)=>
+export function steps(index,names=['Design','Portrait','Fit','Finish']){
+  return div('hair-steps',...names.map((name,i)=>
     attr(h('span',i===index?'current':i<index?'complete':'',h('b','',i<index?'✓':String(i+1)),name),{'aria-current':i===index?'step':'false'})))
 }
 

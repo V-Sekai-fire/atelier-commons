@@ -75,10 +75,10 @@ export function saveRow(ctx,entry,done){
   return box
 }
 
-export function libraryPanel(ctx,{open,generate,edit,remove,forget,signal}){
-  const state=ctx.s,{look,attachments}=state,groom=look.groom
-  const area=div('stack'),grid=div('hair-library')
-  const hideResearch=preference('hideResearchHair')
+// What the character wears now. Every way to make hair shows the same row.
+export function currentHair(ctx,{edit,remove}){
+  const {look,attachments}=ctx.s,groom=look.groom
+  const area=div('stack')
   const active=look.hair==='studio'&&groom&&!groom.pending
   if(look.hair==='none'&&retiredCut(groom?.cut))
     area.append(info('The saved hairstyle is no longer available. This project keeps its edits until you choose another style.'))
@@ -105,6 +105,14 @@ export function libraryPanel(ctx,{open,generate,edit,remove,forget,signal}){
       area.append(save)
     }
   }
+  return area
+}
+
+export function libraryPanel(ctx,{open,generate,edit,remove,forget,signal}){
+  const state=ctx.s,{look}=state,groom=look.groom
+  const area=currentHair(ctx,{edit,remove}),grid=div('hair-library')
+  const hideResearch=preference('hideResearchHair')
+  const active=look.hair==='studio'&&groom&&!groom.pending
   const recentGrid=div('hair-library hair-recent')
   const recent=div('stack',titleRow('Recent',span('hint','This project')),recentGrid)
   recent.hidden=true
