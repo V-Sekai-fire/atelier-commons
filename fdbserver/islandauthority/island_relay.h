@@ -88,7 +88,8 @@ inline uint16_t island_edge_port(NetworkAddress const& p_role) {
 }
 
 // The session certificates under the simulator come from this seed and this time. A constant can only ever be a
-// test's: the role opens no edge outside the simulator until its certificate comes from somewhere that is not.
+// test's: outside the simulator the role opens an edge only when it is given a seed file, and takes the time
+// from the wall clock.
 constexpr int64_t SIMULATION_SESSION_TIME = 1700000000;
 constexpr int64_t SIMULATION_SESSION_SECONDS = 86400;
 inline const unsigned char* simulation_session_seed() {

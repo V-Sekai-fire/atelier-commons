@@ -44,8 +44,12 @@
 #include "flow/IUDPSocket.h"
 #include "flow/Trace.h"
 #include "flow/flow.h"
+#include "flow/Platform.h"
 #include "flow/network.h"
 
+#include <openssl/rand.h>
+
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -80,15 +84,48 @@ uint64_t now_milliseconds() {
 	return (uint64_t)(g_network->now() * 1000.0);
 }
 
-// fz draws from a pool the host fills. Under the simulator the host is the run's own generator.
+// fz draws from a pool the host fills. Under the simulator the host is the run's own generator. On a real
+// network it is the server's cryptographic generator, the one its own TLS draws from.
 void fill_entropy() {
 	while (fz_entropy_pool_left() < 4096) {
-		uint32_t drawn = deterministicRandom()->randomUInt32();
+		uint32_t drawn = 0;
+		if (g_network->isSimulated()) {
+			drawn = deterministicRandom()->randomUInt32();
+		} else if (RAND_bytes((unsigned char*)&drawn, 4) != 1) {
+			break;
+		}
 		if (fz_entropy_feed((const unsigned char*)&drawn, 4) != 0) {
 			break;
 		}
 	}
 }
+
+// The edge on a real network: off unless a port is set. The settings are read from the environment of the server
+// process when an island's edge starts.
+//   ISLAND_AUTHORITY_EDGE_PORT               the UDP port of zone 0's edge; zone z listens on this port plus z
+//   ISLAND_AUTHORITY_EDGE_SEED_FILE          a file of at least 32 bytes that seeds the session certificates; it
+//                                            is a secret, and it is never in the tree
+//   ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY   where the root and a client's certificate and key are written for a
+//                                            client to read, under zone-N; nothing is written when it is not set
+struct RealEdge {
+	int port = 0;
+	std::string seed_file;
+	std::string client_directory;
+};
+RealEdge real_edge() {
+	RealEdge settings;
+	const char* port = std::getenv("ISLAND_AUTHORITY_EDGE_PORT");
+	const char* seed_file = std::getenv("ISLAND_AUTHORITY_EDGE_SEED_FILE");
+	const char* client_directory = std::getenv("ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY");
+	settings.port = port == nullptr ? 0 : std::atoi(port);
+	settings.seed_file = seed_file == nullptr ? "" : seed_file;
+	settings.client_directory = client_directory == nullptr ? "" : client_directory;
+	if (settings.port <= 0 || settings.port > 65000 || settings.seed_file.empty()) {
+		settings.port = 0;
+	}
+	return settings;
+}
+constexpr int64_t REAL_SESSION_SECONDS = 86400;
 
 Key key_of(std::string const& p_bytes) {
 	return Key(StringRef((const uint8_t*)p_bytes.data(), p_bytes.size()));
@@ -1214,23 +1251,52 @@ struct EdgeCloser {
 };
 
 Future<Void> serve_edge(IslandShell* p_shell) {
-	fz_set_fixed_time(SIMULATION_SESSION_TIME);
+	// Under the simulator the certificates come from a constant and a fixed time, and the edge opens at once at
+	// a port made from the process's. On a real network they come from the seed file and the wall clock, and the
+	// edge opens when the island is held, at the port of its zone: one process may hold several islands.
+	bool simulated = g_network->isSimulated();
+	RealEdge settings = simulated ? RealEdge() : real_edge();
+	std::string seed;
+	int64_t session_time = SIMULATION_SESSION_TIME;
+	int64_t session_seconds = SIMULATION_SESSION_SECONDS;
+	if (!simulated) {
+		while (!p_shell->lease_held->held) {
+			co_await delay(0.1);
+		}
+		seed = readFileBytes(settings.seed_file, 4096);
+		if (seed.size() < FZ_SEED_BYTES) {
+			throw io_error();
+		}
+		session_time = (int64_t)timer();
+		session_seconds = REAL_SESSION_SECONDS;
+	}
+	fz_set_fixed_time(session_time);
 	fz_entropy_force_host(1);
 	fill_entropy();
 	if (fz_crypto_init() != 0) {
 		throw internal_error();
 	}
 	p_shell->leaves = std::make_unique<netphys::SessionLeaves>();
-	fz_ca* certificate_authority = fz_ca_new_seeded(
-	    simulation_session_seed(), FZ_SEED_BYTES, SIMULATION_SESSION_TIME - 3600, SIMULATION_SESSION_SECONDS);
+	fz_ca* certificate_authority =
+	    fz_ca_new_seeded(simulated ? simulation_session_seed() : (const unsigned char*)seed.data(),
+	                     FZ_SEED_BYTES,
+	                     session_time - 3600,
+	                     session_seconds);
 	bool issued = certificate_authority != nullptr &&
-	              netphys::issueSessionLeaves(
-	                  certificate_authority, SIMULATION_SESSION_TIME, SIMULATION_SESSION_SECONDS, *p_shell->leaves);
+	              netphys::issueSessionLeaves(certificate_authority, session_time, session_seconds, *p_shell->leaves);
 	if (certificate_authority != nullptr) {
 		fz_ca_free(certificate_authority);
 	}
 	if (!issued) {
 		throw internal_error();
+	}
+	if (!settings.client_directory.empty()) {
+		// A directory for each zone: two islands of one process issue their certificates apart.
+		std::string directory = settings.client_directory + "/zone-" + std::to_string(p_shell->zone);
+		platform::createDirectory(directory);
+		writeFile(directory + "/root.pem", p_shell->leaves->root);
+		writeFile(directory + "/client-cert.pem", p_shell->leaves->clientCertificate);
+		writeFile(directory + "/client-key.pem", p_shell->leaves->clientKey);
 	}
 	// A participant presents no certificate: it is told apart by what it is granted, not by a file it shares
 	// with the server.
@@ -1239,7 +1305,8 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 	};
 
 	NetworkAddress local = g_network->getLocalAddress();
-	NetworkAddress address = edge_address();
+	NetworkAddress address =
+	    simulated ? edge_address() : NetworkAddress(local.ip, (uint16_t)(settings.port + p_shell->zone), true, false);
 	EdgeCloser closer(p_shell);
 	p_shell->edge = makeReference<netphys_flow::UdpEdge>();
 	Reference<IUDPSocket> socket = co_await INetworkConnections::net()->createUDPSocket(local.isV6());
@@ -1287,8 +1354,9 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	machine.owner = shell.owner;
 	machine.defects = &planted_defects();
 
-	// The edge is for the simulator until a session certificate comes from somewhere that is not a constant.
-	Future<Void> edge = g_network->isSimulated() ? supervise_edge(&shell) : Never();
+	// Outside the simulator there is no edge unless its port and its seed file are set.
+	Future<Void> edge =
+	    g_network->isSimulated() || real_edge().port != 0 ? supervise_edge(&shell) : Future<Void>(Never());
 	Future<Void> island = spatial_fabric::run_state_machine(&machine, shell.mailbox.getFuture(), &shell);
 	Event start;
 	start.kind = EventKind::start;
