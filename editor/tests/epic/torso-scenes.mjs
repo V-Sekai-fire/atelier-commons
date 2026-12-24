@@ -31,7 +31,7 @@ export function chest({firmness,damping,support},positions=[],rings=5){
   const cages=[1,-1].map(sign=>{
     const normal=new Vector3(.39*sign,0,.921).normalize(),tangent=new Vector3(normal.z*sign,0,-.39).normalize()
     const apex=new Vector3(.082*sign,1.22,.13),width=.066,height=.075,depth=.082
-    return makeCage({apex,normal,tangent,width,height,depth,sign,points:patch(positions,rings,apex,normal,tangent,width,height,depth),
+    return makeCage({apex,normal,tangent,width,height,depth,sign,points:patch(positions,rings,apex,normal,tangent,width,height,depth),positions,
       mu:550*6**((firmness-50)/50),damping:4+.32*damping,support:support*.01})
   })
   return {cages,positions,joint:new Vector3(0,1.18,0)}
@@ -40,7 +40,7 @@ export function hips({firmness,damping,support},positions=[],rings=5){
   const cages=[1,-1].map(sign=>{
     const normal=new Vector3(.22*sign,0,-.975).normalize(),tangent=new Vector3(-normal.z*sign,0,.22).normalize()
     const apex=new Vector3(.08*sign,.92,-.11),width=.078,height=.095,depth=.066
-    return makeCage({apex,normal,tangent,width,height,depth,sign,points:patch(positions,rings,apex,normal,tangent,width,height,depth),
+    return makeCage({apex,normal,tangent,width,height,depth,sign,points:patch(positions,rings,apex,normal,tangent,width,height,depth),positions,
       lowerSupport:1550,
       mu:1550*5**((firmness-50)/50),damping:8+.38*damping,support:support*.01})
   })
