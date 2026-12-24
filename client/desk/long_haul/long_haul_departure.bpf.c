@@ -34,7 +34,7 @@ static long (*bpf_skb_set_tstamp)(struct __sk_buff* skb,
                                   __u32 tstamp_type) = (void*)BPF_FUNC_skb_set_tstamp;
 
 #define LONG_HAUL_SITES 8 /* a site's number is the third byte of its address, 1 to 7 */
-#define LONG_HAUL_SERIES_SAMPLES 65536
+#define LONG_HAUL_SERIES_SAMPLES 524288 /* long_haul.sh holds the same number */
 
 /* Every field is 64 bits wide, so long_haul.sh writes a pair as fifteen little-endian words. */
 struct long_haul_pair {
