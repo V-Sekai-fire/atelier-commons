@@ -1,14 +1,20 @@
 # World
 
-This page covers the one shared world, its overlays, and how a world moves from one node to another.
-Read [CORE.md](CORE.md) first.
+This page covers the one shared world, how it starts, its overlays, and how a world moves from one node to
+another. Read [CORE.md](CORE.md) first. How a person moves through it is in [moving](moving.md).
 
 ## The world
 
 - There's one shared 3D world. Orientation is `SO3`. Positions are 64-bit integer micrometers, so precision is
   uniform across a frame of ±61 astronomical units. Everyone is in the world at the same time.
+- The frame is integer, not floating-point. A hair strand resolves the same beside the origin and out past
+  Neptune. A floating-point frame can't promise that, because it loses precision far from its center.
+- There's no map file. The world is whatever was built and committed into it, so its terrain is the committed
+  rows, byte-identical on every node. That's why two players who stand next to each other always agree on what
+  is there.
 - Nothing is localized. There are no shards, instances, or copies. Two players next to each other always see
-  each other, wherever and whenever they joined. The gate checks this.
+  each other, wherever and whenever they joined. The gate checks this, so a split world fails the vis-check on
+  its own.
 - You can split the work. Inside the authority, divide the world however you like—Morton tiles, cores that own
   slices, or islands with their own lease—as long as players can't tell.
 - An island is restorable from its rows at any committed tick. A world's working state lives in the
@@ -25,6 +31,16 @@ Read [CORE.md](CORE.md) first.
   written for 64 ticks a second and wait on a commit in every tick, so an island in play measures 28 to 38 a
   second, unevenly, under load. Nothing runs at 20. See [The rate](tick.md#the-rate).
 
+## The start state
+
+A zone's opening world is data, not code. It's `scene_place` rows, read at reset and applied as PLACE
+operations in one input buffer. So a fresh world, or a migrated one, rebuilds its start state
+deterministically. netphysd does this today (`fdbserver/netphys/NetphysScene.h`).
+
+What a player builds is committed to this one world and stays. There's no instance, copy, or shard for one
+player. A viewer pays only for what is near, so the world can be as large as it likes. See
+[presence](presence.md).
+
 ## Overlays
 
 The world is a stack of overlays, which earlier text called strata. The definition, the rules and the open
@@ -39,15 +55,18 @@ choices are on one page, [overlays](overlays.md). This section holds only what i
   within halo 0.
 - Which overlay a player is on is committed state, so a re-stepped or migrated world places everyone
   identically.
+- A refused change is the overlay's form of a wall. Locking an overlay shapes where players go. It can't hide
+  the crowd from the authority.
 
 ## The migration path
 
 A node holds a world, or an island of it, under an owner-key lease, and the durable state is in FoundationDB. A
 fresh node takes the lease, reads the committed state, and resumes the tick bit-identically from the last
-committed tick. No virtual-machine state crosses between them. Motion after that tick is lost, within the
+committed tick. No virtual-machine state crosses between them. This is the fence that netphysd's islands
+migrate under. Motion after that tick is lost, within the
 durability window, and clients are told the tick to discard motion after. See
 [Restoring or moving an island](tick.md#restoring-or-moving-an-island).
 
 The acceptance test has three parts. Node A commits through its budget and reports 64. Node B, a fresh
 interpreter, resumes and reaches 128, which is twice the budget. The planted `NO_RESUME` control reaches 64 and
-fails. See `migration` in [`core.json`](core.json).
+fails, which shows that the resume is what carries the result. See `migration` in [`core.json`](core.json).

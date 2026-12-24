@@ -119,8 +119,8 @@ notes: |-
                   build_and_party.md, logic.md, avatars_and_props.md,
                   inventory.md, voice.md, identity.md, directory.md,
                   front_door.md, interop.md, outside.md, bots_and_players.md,
-                  gate.md, limits.md, design_notes.md, sustainability.md,
-                  overlays.md).
+                  gate.md, limits.md, design_notes.md, moving.md,
+                  sustainability.md, overlays.md).
   - PROTOCOL.md - the front page of the wire: the conventions that hold
                   everywhere, then one line for each wire page (transport.md,
                   entity_packet.md, commands.md, guest_calls.md,
