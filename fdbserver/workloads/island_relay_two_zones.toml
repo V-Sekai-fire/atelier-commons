@@ -1,0 +1,11 @@
+# island_relay_two_zones -- two instances of the role each hold a zone, on different processes, and a third stands by.
+# Each zone's participants are handed their own island's ticks and no other's, each zone's rows hold only its own
+# cube's poses, and a participant that names zone 1 to zone 0's holder is refused.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayTwoZones'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'

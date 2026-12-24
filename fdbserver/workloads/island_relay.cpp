@@ -19,27 +19,32 @@
  */
 
 // The gate of the island authority's relay. Participants, each driven by a script, speak the public wire
-// (NetphysWire.h) to the recruited role over simulated UDP: A grabs a cube and pushes its pose, and the others are
-// sent it. A participant reads no row and has no route a person's client lacks. What it knows of the cluster is
-// the role's address, which stands in for the directory and is the same for every participant.
+// (NetphysWire.h) over simulated UDP to the instances of the recruited role: in each zone, A grabs a cube and
+// pushes its pose, and the others are sent it. A participant reads no row and has no route a person's client
+// lacks. What it knows of the cluster is the address of the instance that holds its zone, which the harness
+// reads from the lease and the instance's endpoint row, as the directory will; every participant asks the same.
 //
-// What a participant sees is judged by the visibility check: for every tick the island delivered and every
+// What a participant sees is judged by the visibility check: for every tick an island delivered and every
 // viewer that was up, the viewer was handed that tick exactly once, after every earlier tick, and what it was
-// handed is exactly what the oracle says it sees, at the position the island had at that tick. In this move the
-// oracle's set is every cube that somebody holds. Each pose a participant accepts must be one it was handed.
+// handed is exactly what the oracle says it sees, at the position the island had at that tick. The oracle's set
+// is every cube of the viewer's island that somebody holds. Each pose a participant accepts must be one it was
+// handed, and no tick is delivered by an instance after another has taken its island.
 //
-// Success, in every scenario: the visibility check finds nothing; B accepts `states_wanted` poses of A's cube;
-// no pose is stamped further past its committed tick than the durability window; and the committed sequence is
-// the sequence of the committed span.
-//   relay           then the role's process is restarted, and B accepts as many again from a role recruited anew.
-//   two_holders     then the role's commits are stalled, a second holder takes the lease, and the role's late
-//                   commit changes no row.
+// Success, in every scenario: the visibility check finds nothing; in each zone B accepts `states_wanted` poses
+// of A's cube; no pose is stamped further past its committed tick than the durability window; each zone's
+// committed sequence is the sequence of its committed span; and a zone's rows hold only its own cube's poses.
+//   relay           then the process of zone 0's holder is restarted, and B accepts as many again from another.
+//   two_holders     then the holder's commits are stalled, the harness takes the lease as a second holder, and
+//                   the first one's late commit changes no row.
 //   unknown_result  then commits land and report an unknown result, and B accepts as many again.
 //   timed_out       then commits land and report that they ran out of time, and B accepts as many again.
-// The harness that plays the second holder and reads rows is not a participant.
+//   two_zones       then a participant that names zone 1 to zone 0's holder is refused.
+//   contend         then the holder's commits are stalled and another instance takes its island.
+//   kill_each       then zone 0's holder is restarted, then zone 1's, then both, each while the other delivers.
+// The harness that plays a second holder, reads rows and restarts processes is not a participant.
 //
-// The options late_joiner, loss, burst and commit_delay_seconds make the run a different situation, in which the
-// verdict must be the same. Each option named plant_* plants a defect, and a run with one must fail.
+// The options zones, late_joiner, loss, burst and commit_delay_seconds make the run a different situation, in
+// which the verdict must be the same. Each option named plant_* plants a defect, and a run with one must fail.
 
 #include "fdbclient/NativeAPI.h"
 #include "fdbserver/core/Knobs.h"
@@ -48,9 +53,11 @@
 #include "fdbserver/netphys/NetphysFeed.h"
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/NetphysLease.h"
-#include "fdbserver/netphys/RelEngine.h"
+#include "fdbserver/netphys/NetphysVisCheck.h"
 #include "fdbserver/netphys/NetphysWire.h"
+#include "fdbserver/netphys/RelEngine.h"
 #include "fdbserver/tester/workloads.h"
+#include "fdbrpc/SimulatorProcessInfo.h"
 #include "fdbrpc/simulator.h"
 #include "flow/ActorCollection.h"
 #include "flow/IUDPSocket.h"
@@ -58,6 +65,7 @@
 
 #include "NetphysFlowTxn.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -78,7 +86,7 @@ namespace {
 
 using island_authority::CommittedSpan;
 using island_authority::CubeSeen;
-using island_authority::ISLAND_ZONE;
+using island_authority::ISLAND_ZONE_COUNT;
 using island_authority::observations;
 using island_authority::planted_defects;
 using island_authority::TickDelivery;
@@ -91,6 +99,8 @@ constexpr double PUMP_SECONDS = 0.002;
 constexpr double CONNECT_SECONDS = 3.0;
 // A client that hears no heartbeat of its island for this long treats the authority as gone.
 constexpr double SILENCE_SECONDS = 3.0;
+// How long after an island has a new holder a state of the old one may still be on its way.
+constexpr double HANDOVER_SECONDS = 1.0;
 constexpr int64_t INTRUDER_POSITION = -777000000;
 constexpr uint64_t SECOND_HOLDER = 0x5ec0d401de7;
 // The cube A holds and moves for the whole run, and the one it moves and lets go at the start, which is then a
@@ -100,6 +110,13 @@ constexpr uint32_t RELEASED_CUBE = 2;
 constexpr int RELEASED_CUBE_PUSHES = 8;
 // A cube nobody holds, which B, who is granted nothing, asks to grab.
 constexpr uint32_t FREE_CUBE = 3;
+// A's positions are a count of pushes in millimetres, with its zone in the micrometres: a pose says whose it is.
+constexpr int64_t POSITION_STEP = 1000;
+// A walking pace, as the load client's travel speed is: 5 m a second.
+constexpr double WALK_MICROMETRES_A_SECOND = 5e6;
+// Where a zone's participants stand when the script does not say: a kilometre along x for each zone, so that
+// no cube of one island is within the halo of a viewer of another, and each island is judged by what it has.
+constexpr int64_t ZONE_APART = 1000000000;
 
 uint64_t now_microseconds() {
 	return (uint64_t)(now() * 1e6);
@@ -123,21 +140,35 @@ Key key_of(std::string const& p_bytes) {
 
 // One pose a participant accepted from its feed.
 struct Accepted {
-	UID role; // the role the session was made with
+	double at = 0;
+	uint64_t owner = 0; // the instance its session's newest heartbeat named
+	uint64_t epoch = 0;
 	std::string viewer; // the address the session came from
-	uint64_t epoch = 0; // the newest epoch a heartbeat had told of
 	uint64_t stamp = 0;
 	int64_t position = 0;
-	uint32_t owner = 0;
+	uint32_t player = 0;
 	uint32_t gid = 0;
 };
 
 struct Participant {
 	// The script.
 	uint32_t player = 0;
+	uint32_t zone = 0; // the zone it names in what it sends
+	uint32_t asks_directory_for = 0; // the zone whose holder it connects to; the same, but for the one that errs
 	bool moves_cubes = false; // A: move a cube and let it go, then hold the other and move it for good
-	bool intrudes = false; // B: push a position for the cube A holds
+	bool intrudes = false; // B: push a position for the cube A holds, and ask for a cube it is not granted
+	bool only_asks = false; // the one that names another zone: it asks to grab, and pushes
 	bool without_grab = false; // planted: A never grabs the cube it moves
+	uint32_t held_cube = HELD_CUBE; // the cube it holds and moves for good
+	uint32_t released_cube = RELEASED_CUBE; // the cube it moves and lets go first
+	bool releases_first = true;
+	// Where it carries its cube, when it does not just count its pushes: from one place to another along x at
+	// a walking pace, once, or there and back for good.
+	bool walks = false;
+	int64_t walks_from = 0;
+	int64_t walks_to = 0;
+	bool walks_back = false;
+	double walk_started = 0;
 	int pushes_a_tick = 1;
 	double loss = 0; // the share of datagrams that never reach it
 	double joins_at = 0;
@@ -146,18 +177,19 @@ struct Participant {
 	Reference<IUDPSocket> socket;
 	fz_quic* quic = nullptr;
 	NetworkAddress server;
-	UID role;
 	std::string viewer;
 	Future<Void> receiver;
 	double connected_at = 0;
 	double last_heard = 0;
 	double retry_at = 0;
+	bool heard = false; // a heartbeat has come on this session, so its states can be told from an older holder's
+	bool misdirected = false; // the instance it reached beats for another zone: the directory was behind
 	std::vector<std::vector<uint8_t>> arrived;
 
 	// Where the script is.
 	int step = 0; // 0 grab the cube to let go, 1 move it, 2 let it go, 3 grab the cube to keep, 4 move it
 	bool asked = false; // the request of this step was sent
-	bool answered = false; // the request of this step was answered COMMITTED
+	bool answered = false; // and was answered COMMITTED
 	int released_cube_pushes = 0;
 	bool saw_released_cube = false;
 	uint64_t pushed = 0;
@@ -167,6 +199,7 @@ struct Participant {
 
 	// What it made of its feed. A pose older than the newest it has of a cube is dropped, as a client drops it;
 	// when the heartbeat's epoch rises the island has a new holder, and the motion of the old one is forgotten.
+	uint64_t owner_heard = 0;
 	uint64_t epoch_seen = 0;
 	std::map<uint32_t, uint64_t> newest_stamp;
 	std::vector<Accepted> accepted;
@@ -175,7 +208,8 @@ struct Participant {
 	uint64_t intrusions_seen = 0;
 	uint64_t past_the_window = 0;
 	uint64_t tick_zero = 0;
-	uint64_t ungranted_grabs_committed = 0;
+	uint64_t other_zone_states = 0;
+	uint64_t grabs_committed = 0; // answers COMMITTED to a participant that should get none
 	uint64_t sessions = 0;
 };
 
@@ -192,6 +226,15 @@ struct RowsRead {
 	uint64_t sequence = 0;
 	CommittedSpan span;
 	uint64_t lease_owner = 0;
+	uint64_t lease_epoch = 0;
+};
+
+// Who the rows said held a zone, and since when the harness has known.
+struct Holder {
+	double since = 0;
+	uint64_t owner = 0;
+	uint64_t epoch = 0;
+	Optional<NetworkAddress> edge;
 };
 
 // What the visibility check found.
@@ -201,32 +244,105 @@ struct VisVerdict {
 	uint64_t left_out = 0; // a viewer that was up was not handed a tick
 	uint64_t twice = 0; // a viewer was handed a tick more than once
 	uint64_t stale = 0; // a viewer was handed a tick after a later one
-	uint64_t wrong = 0; // what a viewer was handed is not what the oracle says it sees
-	uint64_t skipped = 0; // the island's ticks have a gap
+	uint64_t wrong = 0; // a viewer was handed a cube of its island that it does not see, or a wrong position
+	uint64_t peer_left_out = 0; // a viewer was not handed a cube of its own island that it sees
+	uint64_t kept_beyond = 0; // a viewer was handed a held cube of its island that is past where it sees
+	uint64_t across = 0; // a viewer was not handed a cube of another island that it sees
+	uint64_t skipped = 0; // an island's ticks have a gap
 	uint64_t unknown = 0; // a participant accepted a pose it was never handed
 	uint64_t tick_zero = 0; // a viewer was handed a state with no tick
-	uint64_t misses() const { return left_out + twice + stale + wrong + skipped + unknown + tick_zero; }
+	uint64_t usurped = 0; // an instance delivered a tick after another had taken its island
+	uint64_t resumed_wrong = 0; // a holder did not go on from the tick the rows had
+	// How far the oracle was put to work: viewer-ticks in which it hid a held cube of the viewer's island, and
+	// in which it kept one between 50 m and 52 m that the viewer had seen.
+	uint64_t hid = 0;
+	uint64_t kept_in_band = 0;
+	// Every miss but the one at an island's boundary.
+	uint64_t misses_within() const {
+		return left_out + twice + stale + wrong + peer_left_out + kept_beyond + skipped + unknown + tick_zero +
+		       usurped + resumed_wrong;
+	}
+	uint64_t misses() const { return misses_within() + across; }
 };
 
-// The oracle of this move: a viewer sees every cube that somebody holds, where the island had it at the tick.
-std::vector<CubeSeen> oracle_sees(TickPositions const& p_positions, std::string const&) {
-	std::vector<CubeSeen> seen;
-	for (CubeSeen const& cube : p_positions.cubes) {
-		if (cube.controller != 0) {
-			seen.push_back(cube);
-		}
-	}
-	return seen;
+// zone, epoch, tick
+struct TickOf {
+	uint32_t zone = 0;
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	auto operator<=>(TickOf const&) const = default;
+};
+
+netphys::vischeck::Point point_of(CubeSeen const& p_cube) {
+	return netphys::vischeck::Point{ p_cube.position[0], p_cube.position[1], p_cube.position[2] };
 }
 
-VisVerdict check_visibility(std::vector<Participant*> const& p_participants) {
+// The oracle. The world is every island's cubes, each where its island had it at its newest tick. A viewer
+// stands at the cube with the lowest gid that its player controls, and sees every held cube of the world within
+// halo 0 of there by world-space distance (NetphysVisCheck.h: in at 50 m, kept to 52 m once seen), whichever
+// island holds it. A viewer whose player controls no cube stands nowhere and sees the held cubes of its own
+// island. `r_seen` is what the oracle said this viewer saw at its island's tick before, by zone and gid.
+struct OracleSees {
+	std::vector<CubeSeen> own; // of the viewer's island, by gid
+	uint64_t across = 0; // of other islands
+	uint64_t hid = 0;
+	uint64_t kept_in_band = 0;
+};
+OracleSees oracle_sees(TickPositions const& p_island,
+                       std::map<uint32_t, const TickPositions*> const& p_world,
+                       uint32_t p_player,
+                       std::set<std::pair<uint32_t, uint32_t>>& r_seen) {
+	OracleSees sees;
+	std::optional<netphys::vischeck::Point> stands;
+	if (p_player != 0) {
+		for (CubeSeen const& cube : p_island.cubes) {
+			if (cube.controller == p_player) {
+				stands = point_of(cube);
+				break;
+			}
+		}
+	}
+	std::set<std::pair<uint32_t, uint32_t>> now_seen;
+	for (std::pair<const uint32_t, const TickPositions*> const& island : p_world) {
+		bool own = island.first == p_island.zone;
+		for (CubeSeen const& cube : (own ? p_island : *island.second).cubes) {
+			if (cube.controller == 0) {
+				continue;
+			}
+			bool seen = own;
+			if (stands.has_value()) {
+				bool before = r_seen.contains({ island.first, cube.gid });
+				netphys::vischeck::Peer peer{ cube.gid, point_of(cube), 0, before };
+				seen = netphys::vischeck::sees(*stands, peer, 0);
+				if (seen && !netphys::vischeck::withinUm(*stands, peer.point, netphys::vischeck::HALO0_ENTER_UM)) {
+					sees.kept_in_band++;
+				}
+			}
+			if (!seen) {
+				sees.hid += own ? 1 : 0;
+				continue;
+			}
+			now_seen.insert({ island.first, cube.gid });
+			if (own) {
+				sees.own.push_back(cube);
+			} else {
+				sees.across++;
+			}
+		}
+	}
+	r_seen = now_seen;
+	return sees;
+}
+
+VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
+                            std::vector<std::vector<Holder>> const& p_holders) {
 	VisVerdict verdict;
 	island_authority::Observations const& observed = observations();
-	using TickOf = std::pair<uint64_t, uint64_t>; // epoch, tick
-	std::map<std::pair<TickOf, std::string>, std::vector<const TickDelivery*>> handed;
+	using Handed = std::map<std::pair<TickOf, std::string>, std::vector<const TickDelivery*>>;
+	Handed handed;
 	std::map<std::string, TickOf> newest;
 	for (TickDelivery const& delivery : observed.deliveries) {
-		TickOf at{ delivery.epoch, delivery.tick };
+		TickOf at{ delivery.zone, delivery.epoch, delivery.tick };
 		if (delivery.tick == 0) {
 			verdict.tick_zero++;
 		}
@@ -239,20 +355,58 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants) {
 			newest[delivery.viewer] = at;
 		}
 	}
-	std::optional<TickOf> last;
+	std::map<uint32_t, TickOf> last;
+	std::map<uint32_t, const TickPositions*> world; // each island's newest tick, in the order the ticks were delivered
+	// What the oracle said each viewer of an island saw at that island's tick before, under the same holder. A
+	// viewer that was not up at that tick, and every viewer of a new holder, had seen nothing.
+	std::map<uint32_t, std::map<std::string, std::set<std::pair<uint32_t, uint32_t>>>> seen_before;
+	std::map<uint32_t, uint64_t> seen_under;
 	std::set<std::pair<TickOf, std::string>> expected;
 	for (TickPositions const& positions : observed.positions) {
-		TickOf at{ positions.epoch, positions.tick };
+		TickOf at{ positions.zone, positions.epoch, positions.tick };
 		verdict.ticks++;
-		if (last.has_value() && last->first == at.first && at.second != last->second + 1) {
-			verdict.skipped++;
+		std::map<uint32_t, TickOf>::iterator before = last.find(positions.zone);
+		if (before != last.end()) {
+			if (before->second.epoch == at.epoch && at.tick != before->second.tick + 1) {
+				verdict.skipped++;
+			}
+			// A holder goes on from the last tick the rows have, which is at most the durability window behind
+			// the last tick the holder before it delivered.
+			if (before->second.epoch < at.epoch &&
+			    (at.tick > before->second.tick + 1 ||
+			     at.tick + island_authority::DURABILITY_WINDOW_TICKS < before->second.tick)) {
+				verdict.resumed_wrong++;
+			}
 		}
-		last = at;
-		for (std::string const& viewer : positions.viewers) {
+		last[positions.zone] = at;
+		world[positions.zone] = &positions;
+		// The island had another holder by the rows for longer than a state takes to arrive.
+		if (positions.zone < p_holders.size()) {
+			for (Holder const& holder : p_holders[positions.zone]) {
+				if (holder.epoch > positions.epoch && holder.owner != positions.owner &&
+				    positions.at > holder.since + HANDOVER_SECONDS) {
+					verdict.usurped++;
+					break;
+				}
+			}
+		}
+		if (seen_under[positions.zone] != positions.owner) {
+			seen_under[positions.zone] = positions.owner;
+			seen_before[positions.zone].clear();
+		}
+		std::map<std::string, std::set<std::pair<uint32_t, uint32_t>>> seen_now;
+		for (size_t index = 0; index < positions.viewers.size(); index++) {
+			std::string const& viewer = positions.viewers[index];
+			uint32_t player = index < positions.viewer_players.size() ? positions.viewer_players[index] : 0;
 			verdict.viewer_ticks++;
 			expected.insert({ at, viewer });
-			std::map<std::pair<TickOf, std::string>, std::vector<const TickDelivery*>>::iterator found =
-			    handed.find({ at, viewer });
+			std::set<std::pair<uint32_t, uint32_t>> seen = seen_before[positions.zone][viewer];
+			OracleSees sees = oracle_sees(positions, world, player, seen);
+			seen_now[viewer] = seen;
+			verdict.across += sees.across;
+			verdict.hid += sees.hid;
+			verdict.kept_in_band += sees.kept_in_band;
+			Handed::iterator found = handed.find({ at, viewer });
 			if (found == handed.end()) {
 				verdict.left_out++;
 				continue;
@@ -260,35 +414,68 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants) {
 			if (found->second.size() > 1) {
 				verdict.twice++;
 			}
-			std::vector<CubeSeen> sees = oracle_sees(positions, viewer);
 			for (const TickDelivery* delivery : found->second) {
-				if (delivery->cubes != sees) {
+				if (delivery->cubes == sees.own) {
+					continue;
+				}
+				// Which way it is wrong: a cube it sees is missing, a held cube it does not see is there, or
+				// something else is (a cube nobody holds, a position the island did not have).
+				bool told = false;
+				for (CubeSeen const& cube : sees.own) {
+					bool there = false;
+					for (CubeSeen const& given : delivery->cubes) {
+						there = there || given == cube;
+					}
+					if (!there) {
+						verdict.peer_left_out++;
+						told = true;
+					}
+				}
+				for (CubeSeen const& given : delivery->cubes) {
+					bool seen_cube = false;
+					bool held = false;
+					for (CubeSeen const& cube : sees.own) {
+						seen_cube = seen_cube || given == cube;
+					}
+					for (CubeSeen const& cube : positions.cubes) {
+						held = held || (given == cube && cube.controller != 0);
+					}
+					if (!seen_cube && held) {
+						verdict.kept_beyond++;
+						told = true;
+					} else if (!seen_cube) {
+						verdict.wrong++;
+						told = true;
+					}
+				}
+				if (!told) {
 					verdict.wrong++;
 				}
 			}
 		}
+		seen_before[positions.zone] = seen_now;
 	}
-	for (std::pair<const std::pair<TickOf, std::string>, std::vector<const TickDelivery*>> const& entry : handed) {
+	for (Handed::value_type const& entry : handed) {
 		if (!expected.contains(entry.first)) {
 			verdict.wrong++; // handed to a viewer the island did not count as up, or for a tick it never had
 		}
 	}
-	// What a participant accepted is something it was handed: that tick, that cube, that position.
+	// What a participant accepted is something it was handed: that zone, that tick, that cube, that position.
+	// The epoch of a pose is not on the wire, so any epoch's delivery of that tick to this viewer serves.
+	std::map<std::pair<std::string, uint64_t>, std::vector<const TickDelivery*>> by_viewer_tick;
+	for (TickDelivery const& delivery : observed.deliveries) {
+		by_viewer_tick[{ delivery.viewer, delivery.tick }].push_back(&delivery);
+	}
 	for (Participant* participant : p_participants) {
 		for (Accepted const& state : participant->accepted) {
 			bool was_handed = false;
-			uint64_t tick = island_authority::tick_of_stamp(state.stamp);
-			// The epoch of a pose is not on the wire, so any epoch's delivery of that tick to this viewer serves.
-			for (std::map<std::pair<TickOf, std::string>, std::vector<const TickDelivery*>>::iterator entry =
-			         handed.lower_bound({ TickOf{ 0, 0 }, std::string() });
-			     entry != handed.end() && !was_handed;
-			     ++entry) {
-				if (entry->first.first.second != tick || entry->first.second != state.viewer) {
-					continue;
-				}
-				for (const TickDelivery* delivery : entry->second) {
+			std::map<std::pair<std::string, uint64_t>, std::vector<const TickDelivery*>>::iterator found =
+			    by_viewer_tick.find({ state.viewer, island_authority::tick_of_stamp(state.stamp) });
+			if (found != by_viewer_tick.end()) {
+				for (const TickDelivery* delivery : found->second) {
 					for (CubeSeen const& cube : delivery->cubes) {
-						was_handed = was_handed || (cube.gid == state.gid && cube.position[0] == state.position);
+						was_handed = was_handed || (delivery->zone == participant->asks_directory_for &&
+						                            cube.gid == state.gid && cube.position[0] == state.position);
 					}
 				}
 			}
@@ -306,6 +493,7 @@ struct IslandRelayWorkload : TestWorkload {
 	static constexpr auto NAME = "IslandRelay";
 
 	std::string scenario;
+	int zones;
 	int states_wanted;
 	double phase_seconds;
 	bool late_joiner;
@@ -321,13 +509,17 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_sequence_check_removed;
 	bool plant_timeout_is_failure;
 	bool plant_grant_check_skipped;
+	bool plant_relay_without_lease;
 
 	bool verified = false;
-	bool applied_twice_seen = false; // at some reading the committed sequence was not the committed span's
+	bool applied_twice_seen = false; // at some reading a zone's committed sequence was not its committed span's
 	netphys::SessionLeaves leaves;
+	// The directory's stand-in: for each zone, every holder the rows have named, the newest last.
+	std::vector<std::vector<Holder>> holders;
 
 	IslandRelayWorkload(WorkloadContext const& p_context) : TestWorkload(p_context) {
 		scenario = getOption(options, "scenario"_sr, "relay"_sr).toString();
+		zones = getOption(options, "zones"_sr, 1);
 		states_wanted = getOption(options, "states_wanted"_sr, 64);
 		phase_seconds = getOption(options, "phase_seconds"_sr, 120.0);
 		late_joiner = getOption(options, "late_joiner"_sr, false);
@@ -343,6 +535,8 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_sequence_check_removed = getOption(options, "plant_sequence_check_removed"_sr, false);
 		plant_timeout_is_failure = getOption(options, "plant_timeout_is_failure"_sr, false);
 		plant_grant_check_skipped = getOption(options, "plant_grant_check_skipped"_sr, false);
+		plant_relay_without_lease = getOption(options, "plant_relay_without_lease"_sr, false);
+		holders.resize(ISLAND_ZONE_COUNT);
 	}
 
 	Future<Void> start(Database const& p_database) override {
@@ -351,7 +545,7 @@ struct IslandRelayWorkload : TestWorkload {
 	Future<bool> check(Database const&) override { return clientId != 0 || verified; }
 	void getMetrics(std::vector<PerfMetric>&) override {}
 
-	// The run restarts the role's process itself, at a chosen moment.
+	// The run restarts the holders' processes itself, at chosen moments.
 	void disableFailureInjectionWorkloads(std::set<std::string>& r_out) const override { r_out.insert("Attrition"); }
 
 	// ---- a participant ----
@@ -393,16 +587,12 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 	}
 
-	static Future<Void> open_session(IslandRelayWorkload* p_self,
-	                                 Participant* p_participant,
-	                                 IslandAuthorityInterface p_role) {
+	static Future<Void> open_session(IslandRelayWorkload* p_self, Participant* p_participant, NetworkAddress p_edge) {
 		Reference<IUDPSocket> socket =
 		    co_await INetworkConnections::net()->createUDPSocket(g_network->getLocalAddress().isV6());
 		p_participant->socket = socket;
 		p_participant->viewer = socket->localAddress().toString();
-		p_participant->server =
-		    NetworkAddress(p_role.address().ip, island_authority::island_edge_port(p_role.address()));
-		p_participant->role = p_role.id();
+		p_participant->server = p_edge;
 		uint64_t at = now_microseconds();
 		// fz builds no engine without a certificate. The role asks a participant for none, so this one is never
 		// sent; the root is what a participant needs, to know the server.
@@ -415,6 +605,8 @@ struct IslandRelayWorkload : TestWorkload {
 		p_participant->connected_at = now();
 		p_participant->last_heard = now();
 		p_participant->sessions++;
+		p_participant->heard = false;
+		p_participant->misdirected = false;
 	}
 
 	static void take_arrived(Participant* p_participant) {
@@ -422,17 +614,17 @@ struct IslandRelayWorkload : TestWorkload {
 			if (bytes.size() == (size_t)netphys::WIRE_REPLY_BYTES) {
 				uint8_t outcome = 0;
 				uint32_t gid = 0;
-				uint32_t asked = p_participant->step <= 2 ? RELEASED_CUBE : HELD_CUBE;
-				if (p_participant->intrudes) {
-					if (netphys::decodeReply(bytes.data(), outcome, gid) && gid == FREE_CUBE && outcome == 0) {
-						p_participant->ungranted_grabs_committed++;
-					}
+				if (!netphys::decodeReply(bytes.data(), outcome, gid) || outcome != 0) {
+					continue;
+				}
+				if (p_participant->intrudes || p_participant->only_asks) {
+					p_participant->grabs_committed++;
 					continue;
 				}
 				// A reply names a cube and not the request it answers, so one that comes before this step asked
 				// answers an earlier step's request.
-				if (netphys::decodeReply(bytes.data(), outcome, gid) && gid == asked && outcome == 0 &&
-				    p_participant->asked) {
+				uint32_t cube = p_participant->step <= 2 ? p_participant->released_cube : p_participant->held_cube;
+				if (gid == cube && p_participant->asked) {
 					p_participant->answered = true;
 				}
 				continue;
@@ -442,8 +634,16 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			netphys::IslandHeartbeat heartbeat;
 			if (netphys::decodeIslandHeartbeat(bytes.data(), bytes.size(), heartbeat)) {
+				if (heartbeat.zone != p_participant->asks_directory_for) {
+					// The address the directory gave now belongs to an instance that holds another island. An
+					// instance serves its island to every session, so the heartbeat's zone is how a client knows.
+					p_participant->misdirected = true;
+					continue;
+				}
 				p_participant->last_heard = now();
 				p_participant->heartbeats++;
+				p_participant->owner_heard = heartbeat.owner;
+				p_participant->heard = true;
 				if (heartbeat.epoch > p_participant->epoch_seen) {
 					p_participant->epoch_seen = heartbeat.epoch;
 					p_participant->newest_stamp.clear();
@@ -453,6 +653,13 @@ struct IslandRelayWorkload : TestWorkload {
 			netphys::EntityPacket packet;
 			if (!netphys::decodeEntityPacket(bytes.data(), packet) ||
 			    (packet.classOwner >> 24) != netphys::CLASS_PROP) {
+				continue;
+			}
+			if (!p_participant->heard) {
+				continue; // whose state it is, and of which epoch, is not known before the session's first heartbeat
+			}
+			if (packet.subIndex != p_participant->asks_directory_for) {
+				p_participant->other_zone_states++;
 				continue;
 			}
 			if (packet.posUm[0] == INTRUDER_POSITION) {
@@ -474,14 +681,15 @@ struct IslandRelayWorkload : TestWorkload {
 				continue;
 			}
 			p_participant->newest_stamp[packet.gid] = packet.hlc;
-			p_participant->accepted.push_back(Accepted{ p_participant->role,
-			                                            p_participant->viewer,
+			p_participant->accepted.push_back(Accepted{ now(),
+			                                            p_participant->owner_heard,
 			                                            p_participant->epoch_seen,
+			                                            p_participant->viewer,
 			                                            packet.hlc,
 			                                            packet.posUm[0],
 			                                            packet.classOwner & 0xffffff,
 			                                            packet.gid });
-			if (packet.gid == RELEASED_CUBE) {
+			if (packet.gid == p_participant->released_cube) {
 				p_participant->saw_released_cube = true;
 			}
 			if (packet.gid == HELD_CUBE) {
@@ -498,7 +706,7 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 		netphys::WireRequest request;
 		request.action = p_action;
-		request.zone = ISLAND_ZONE;
+		request.zone = p_participant->zone;
 		request.gid = p_gid;
 		request.player = p_participant->player;
 		uint8_t bytes[netphys::WIRE_REQUEST_BYTES];
@@ -514,18 +722,42 @@ struct IslandRelayWorkload : TestWorkload {
 		netphys::EntityPacket packet;
 		packet.gid = p_gid;
 		packet.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | p_participant->player;
-		packet.subIndex = ISLAND_ZONE;
+		packet.subIndex = p_participant->zone;
 		packet.posUm[0] = p_position;
 		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 		netphys::encodeEntityPacket(packet, bytes);
 		return fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes) == 0;
 	}
 
+	// Where it has its cube now, on the grid of POSITION_STEP: a count of its pushes, or the place its walk has
+	// reached.
+	static int64_t carried_to(Participant* p_participant, double p_at) {
+		if (!p_participant->walks) {
+			return (int64_t)p_participant->zone * ZONE_APART + (int64_t)(p_participant->pushed + 1) * POSITION_STEP;
+		}
+		if (p_participant->walk_started == 0) {
+			p_participant->walk_started = p_at;
+		}
+		double length = std::fabs((double)(p_participant->walks_to - p_participant->walks_from));
+		double walked = (p_at - p_participant->walk_started) * WALK_MICROMETRES_A_SECOND;
+		if (length == 0) {
+			walked = 0;
+		} else if (p_participant->walks_back) {
+			walked = std::fmod(walked, 2 * length);
+			walked = walked > length ? 2 * length - walked : walked;
+		} else if (walked > length) {
+			walked = length;
+		}
+		double place = (double)p_participant->walks_from +
+		               (p_participant->walks_to >= p_participant->walks_from ? walked : -walked);
+		return (int64_t)std::llround(place / POSITION_STEP) * POSITION_STEP;
+	}
+
 	// One datagram a turn: fz holds one outgoing datagram until its connection sends it.
 	static void follow_script(Participant* p_participant) {
 		double at = now();
-		if (p_participant->intrudes) {
-			if (send_request(p_participant, netphys::OP_GRAB, FREE_CUBE)) {
+		if (p_participant->intrudes || p_participant->only_asks) {
+			if (send_request(p_participant, netphys::OP_GRAB, p_participant->intrudes ? FREE_CUBE : HELD_CUBE)) {
 				return;
 			}
 			if (at >= p_participant->next_intrusion && send_pose(p_participant, HELD_CUBE, INTRUDER_POSITION)) {
@@ -535,6 +767,9 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 		if (!p_participant->moves_cubes) {
 			return;
+		}
+		if (!p_participant->releases_first && p_participant->step < 3) {
+			p_participant->step = 3;
 		}
 		if (p_participant->without_grab && p_participant->step < 4) {
 			p_participant->step = 4;
@@ -548,7 +783,9 @@ struct IslandRelayWorkload : TestWorkload {
 				p_participant->next_request = 0;
 				p_participant->step++;
 			} else {
-				send_request(p_participant, netphys::OP_GRAB, p_participant->step == 0 ? RELEASED_CUBE : HELD_CUBE);
+				send_request(p_participant,
+				             netphys::OP_GRAB,
+				             p_participant->step == 0 ? p_participant->released_cube : p_participant->held_cube);
 			}
 			break;
 		case 1:
@@ -557,7 +794,10 @@ struct IslandRelayWorkload : TestWorkload {
 			if (p_participant->released_cube_pushes >= RELEASED_CUBE_PUSHES && p_participant->saw_released_cube) {
 				p_participant->step = 2;
 			} else if (at >= p_participant->next_push &&
-			           send_pose(p_participant, RELEASED_CUBE, 5000 + p_participant->released_cube_pushes)) {
+			           send_pose(p_participant,
+			                     p_participant->released_cube,
+			                     (int64_t)p_participant->zone * ZONE_APART + 5000000 +
+			                         p_participant->released_cube_pushes * POSITION_STEP + p_participant->zone)) {
 				p_participant->released_cube_pushes++;
 				p_participant->next_push = at + island_authority::TICK_SECONDS;
 			}
@@ -569,12 +809,13 @@ struct IslandRelayWorkload : TestWorkload {
 				p_participant->next_request = 0;
 				p_participant->step = 3;
 			} else {
-				send_request(p_participant, netphys::OP_RELEASE, RELEASED_CUBE);
+				send_request(p_participant, netphys::OP_RELEASE, p_participant->released_cube);
 			}
 			break;
 		default:
-			if (at >= p_participant->next_push &&
-			    send_pose(p_participant, HELD_CUBE, (int64_t)(p_participant->pushed + 1) * 1000)) {
+			if (at >= p_participant->next_push && send_pose(p_participant,
+			                                                p_participant->held_cube,
+			                                                carried_to(p_participant, at) + p_participant->zone)) {
 				p_participant->pushed++;
 				p_participant->next_push = at + island_authority::TICK_SECONDS / p_participant->pushes_a_tick;
 			}
@@ -591,13 +832,13 @@ struct IslandRelayWorkload : TestWorkload {
 			fill_entropy();
 			double at = now();
 			if (p_participant->quic == nullptr) {
-				Optional<IslandAuthorityInterface> role = p_self->dbInfo->get().islandAuthority;
-				if (role.present() && at >= p_participant->retry_at) {
-					co_await open_session(p_self, p_participant, role.get());
+				std::vector<Holder> const& named = p_self->holders[p_participant->asks_directory_for];
+				if (!named.empty() && named.back().edge.present() && at >= p_participant->retry_at) {
+					co_await open_session(p_self, p_participant, named.back().edge.get());
 				}
 			} else {
 				bool up = fz_quic_session(p_participant->quic) == FZ_WT_UP;
-				bool gone = fz_quic_state(p_participant->quic) == FZ_QUIC_CLOSED ||
+				bool gone = fz_quic_state(p_participant->quic) == FZ_QUIC_CLOSED || p_participant->misdirected ||
 				            (!up && at - p_participant->connected_at > CONNECT_SECONDS) ||
 				            (up && at - p_participant->last_heard > SILENCE_SECONDS);
 				if (gone) {
@@ -632,17 +873,16 @@ struct IslandRelayWorkload : TestWorkload {
 
 	// ---- the harness ----
 
-	static Future<RowsRead> read_rows(Database p_database, uint32_t p_gid) {
+	static Future<RowsRead> read_rows(Database p_database, uint32_t p_zone, uint32_t p_gid) {
 		Transaction transaction(p_database);
 		for (;;) {
 			Error failure;
 			try {
 				RowsRead rows;
-				Optional<Value> pose = co_await transaction.get(key_of(island_authority::pose_key(ISLAND_ZONE, p_gid)));
-				Optional<Value> sequence =
-				    co_await transaction.get(key_of(island_authority::sequence_key(ISLAND_ZONE)));
-				Optional<Value> span = co_await transaction.get(key_of(island_authority::span_key(ISLAND_ZONE)));
-				Optional<Value> lease = co_await transaction.get(key_of(island_authority::lease_key(ISLAND_ZONE)));
+				Optional<Value> pose = co_await transaction.get(key_of(island_authority::pose_key(p_zone, p_gid)));
+				Optional<Value> sequence = co_await transaction.get(key_of(island_authority::sequence_key(p_zone)));
+				Optional<Value> span = co_await transaction.get(key_of(island_authority::span_key(p_zone)));
+				Optional<Value> lease = co_await transaction.get(key_of(island_authority::lease_key(p_zone)));
 				if (pose.present()) {
 					rows.pose = pose.get().toString();
 				}
@@ -656,6 +896,7 @@ struct IslandRelayWorkload : TestWorkload {
 					std::optional<netphys::keys::LeaseRecord> record =
 					    netphys::keys::parseLease(lease.get().toString());
 					rows.lease_owner = record.has_value() ? record->owner : 0;
+					rows.lease_epoch = record.has_value() ? record->epoch : 0;
 				}
 				co_return rows;
 			} catch (Error& error) {
@@ -665,13 +906,13 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 	}
 
-	static Future<bool> row_present(Database p_database, std::string p_key) {
+	static Future<Optional<Value>> read_row(Database p_database, std::string p_key) {
 		Transaction transaction(p_database);
 		for (;;) {
 			Error failure;
 			try {
 				Optional<Value> row = co_await transaction.get(key_of(p_key));
-				co_return row.present();
+				co_return row;
 			} catch (Error& error) {
 				failure = error;
 			}
@@ -679,11 +920,44 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 	}
 
+	// The directory's stand-in, and the watch on the rows: who holds each zone and where its edge is, and
+	// whether a zone's committed sequence is ever not its committed span's. A span applied twice leaves the
+	// sequence one past the span's until the holder is fenced by it and another takes the island, so the rows
+	// are read all through the run and not only at its end.
+	static Future<Void> watch_rows(IslandRelayWorkload* p_self, Database p_database) {
+		for (;;) {
+			for (uint32_t zone = 0; zone < ISLAND_ZONE_COUNT; zone++) {
+				RowsRead rows = co_await read_rows(p_database, zone, HELD_CUBE);
+				if (rows.sequence != rows.span.sequence && !p_self->applied_twice_seen) {
+					p_self->applied_twice_seen = true;
+					std::printf("island_relay %s: zone %u sequence %llu, span %llu\n",
+					            p_self->scenario.c_str(),
+					            zone,
+					            (unsigned long long)rows.sequence,
+					            (unsigned long long)rows.span.sequence);
+				}
+				std::vector<Holder>& named = p_self->holders[zone];
+				if (rows.lease_owner != 0 && (named.empty() || named.back().owner != rows.lease_owner ||
+				                              named.back().epoch != rows.lease_epoch)) {
+					named.push_back(Holder{ now(), rows.lease_owner, rows.lease_epoch, Optional<NetworkAddress>() });
+				}
+				if (!named.empty() && !named.back().edge.present()) {
+					Optional<Value> endpoint =
+					    co_await read_row(p_database, netphys::keys::nodeKey(named.back().owner));
+					if (endpoint.present()) {
+						named.back().edge = island_authority::parse_endpoint(endpoint.get().toString());
+					}
+				}
+			}
+			co_await delay(0.05);
+		}
+	}
+
 	// What an operator's seeding does: the rows that say who may grab. They are written before any participant
 	// starts, by the harness, as tools/seed.cpp writes them for the present program.
-	static Future<Void> grant(Database p_database, uint32_t p_player) {
+	static Future<Void> grant(Database p_database, uint32_t p_player, uint32_t p_zone) {
 		std::string player = std::to_string(p_player);
-		std::string zone = std::to_string(ISLAND_ZONE);
+		std::string zone = std::to_string(p_zone);
 		Transaction transaction(p_database);
 		for (;;) {
 			Error failure;
@@ -701,22 +975,6 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 	}
 
-	// A span applied twice leaves the sequence one past the span's until the holder is fenced by it and another
-	// takes the island, so the rows are read all through the run and not only at its end.
-	static Future<Void> watch_rows(IslandRelayWorkload* p_self, Database p_database) {
-		for (;;) {
-			RowsRead rows = co_await read_rows(p_database, HELD_CUBE);
-			if (rows.sequence != rows.span.sequence && !p_self->applied_twice_seen) {
-				p_self->applied_twice_seen = true;
-				std::printf("island_relay %s: sequence %llu, span %llu\n",
-				            p_self->scenario.c_str(),
-				            (unsigned long long)rows.sequence,
-				            (unsigned long long)rows.span.sequence);
-			}
-			co_await delay(0.05);
-		}
-	}
-
 	static int64_t position_of(std::string const& p_pose) {
 		uint64_t value = 0;
 		for (size_t index = 0; index < 8 && index < p_pose.size(); index++) {
@@ -725,24 +983,61 @@ struct IslandRelayWorkload : TestWorkload {
 		return (int64_t)value;
 	}
 
-	static Future<Void> keep_lease(Database p_database, uint64_t p_epoch) {
+	static Future<Void> keep_lease(Database p_database, uint32_t p_zone, uint64_t p_epoch) {
 		for (;;) {
 			co_await delay(1.0);
 			Transaction transaction(p_database);
 			netphys::gate::FlowTxnAdapter adapter{ &transaction };
-			co_await netphys::leaseRenew(adapter,
-			                             ISLAND_ZONE,
-			                             SECOND_HOLDER,
-			                             p_epoch,
-			                             now_milliseconds(),
-			                             island_authority::LEASE_TERM_MILLISECONDS);
+			co_await netphys::leaseRenew(
+			    adapter, p_zone, SECOND_HOLDER, p_epoch, now_milliseconds(), island_authority::LEASE_TERM_MILLISECONDS);
 		}
 	}
 
-	static size_t accepted_from_another(Participant const& p_participant, UID p_first) {
+	// Restarts the process whose edge is at this address. False when no process has it.
+	static bool restart_process_of(NetworkAddress p_edge) {
+		for (ISimulator::ProcessInfo* process : g_simulator->getAllProcesses()) {
+			if (process->address.ip == p_edge.ip &&
+			    island_authority::island_edge_port(process->address) == p_edge.port && !process->failed) {
+				g_simulator->rebootProcess(process, ISimulator::KillType::Reboot);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Restarts every process that hosts an instance, by the endpoint rows the instances wrote.
+	static Future<Void> restart_every_instance(Database p_database) {
+		Transaction transaction(p_database);
+		RangeResult rows;
+		for (;;) {
+			Error failure;
+			try {
+				RangeResult read = co_await transaction.getRange(
+				    KeyRangeRef(key_of(netphys::keys::authKey(netphys::keys::NODE_TAG, 0, 0)),
+				                key_of(netphys::keys::authKey(netphys::keys::NODE_TAG, 0xffffffffu, 0xffffffffu))),
+				    1000);
+				rows = read;
+				break;
+			} catch (Error& error) {
+				failure = error;
+			}
+			co_await transaction.onError(failure);
+		}
+		for (KeyValueRef const& row : rows) {
+			Optional<NetworkAddress> edge = island_authority::parse_endpoint(row.value.toString());
+			if (edge.present()) {
+				restart_process_of(edge.get());
+			}
+		}
+	}
+
+	// The poses of a zone's cube that a participant accepted, after its first `p_from`, from an instance other
+	// than `p_owner`.
+	static size_t accepted_from_another(Participant const& p_participant, uint64_t p_owner, size_t p_from) {
 		size_t count = 0;
-		for (Accepted const& state : p_participant.accepted) {
-			if (state.role != p_first && state.gid == HELD_CUBE) {
+		for (size_t index = p_from; index < p_participant.accepted.size(); index++) {
+			Accepted const& state = p_participant.accepted[index];
+			if (state.owner != p_owner && state.gid == HELD_CUBE) {
 				count++;
 			}
 		}
@@ -755,35 +1050,71 @@ struct IslandRelayWorkload : TestWorkload {
 		return false;
 	}
 
+	// Restarts the holder of a zone and waits until that zone's B has `states_wanted` poses from another
+	// instance. False, with the reason printed, when it does not.
+	static Future<bool> restart_holder_and_wait(IslandRelayWorkload* p_self,
+	                                            std::vector<uint32_t> p_zones,
+	                                            std::vector<Participant*> p_watchers) {
+		std::vector<uint64_t> owners;
+		std::vector<size_t> marks;
+		for (size_t index = 0; index < p_zones.size(); index++) {
+			std::vector<Holder> const& named = p_self->holders[p_zones[index]];
+			if (named.empty() || !named.back().edge.present()) {
+				co_return p_self->fail("a zone had no holder to restart");
+			}
+			owners.push_back(named.back().owner);
+			marks.push_back(p_watchers[index]->accepted.size());
+		}
+		for (size_t index = 0; index < p_zones.size(); index++) {
+			restart_process_of(p_self->holders[p_zones[index]].back().edge.get());
+		}
+		double deadline = now() + p_self->phase_seconds;
+		for (;;) {
+			bool all = true;
+			for (size_t index = 0; index < p_zones.size(); index++) {
+				all = all && accepted_from_another(*p_watchers[index], owners[index], marks[index]) >=
+				                 (size_t)p_self->states_wanted;
+			}
+			if (all) {
+				co_return true;
+			}
+			if (now() > deadline) {
+				co_return p_self->fail("B was sent nothing by an instance that took the island after the restart");
+			}
+			co_await delay(0.1);
+		}
+	}
+
 	static Future<bool> judge(IslandRelayWorkload* p_self,
 	                          Database p_database,
 	                          std::vector<Participant*> p_participants) {
+		// In zone z, A is participant 2z and B is 2z + 1.
 		Participant* a = p_participants[0];
 		Participant* b = p_participants[1];
 		Future<Void> watching = watch_rows(p_self, p_database);
-		double deadline = now() + 60.0;
-		while (!p_self->dbInfo->get().islandAuthority.present()) {
-			if (now() > deadline) {
-				co_return p_self->fail("no island authority was recruited");
-			}
-			co_await delay(0.5);
-		}
 
-		// Phase 1, in every scenario: B is sent what A pushes.
-		deadline = now() + p_self->phase_seconds;
-		while (b->accepted_of_held_cube < (size_t)p_self->states_wanted) {
+		// Phase 1, in every scenario: in each zone, B is sent what A pushes.
+		double deadline = now() + 60.0 + p_self->phase_seconds;
+		for (;;) {
+			bool all = true;
+			for (int zone = 0; zone < p_self->zones; zone++) {
+				all = all && p_participants[2 * zone + 1]->accepted_of_held_cube >= (size_t)p_self->states_wanted;
+			}
+			if (all) {
+				break;
+			}
 			if (now() > deadline) {
 				co_return p_self->fail("B was not sent A's poses");
 			}
 			co_await delay(0.1);
 		}
-		UID first_role = b->accepted.back().role;
+		uint64_t first_owner = b->accepted.back().owner;
 
 		if (!p_self->plant_miss.empty()) {
 			// A planted miss shows by now. The run is judged here: found, it fails as it must; not found, it passes,
 			// and a control that passes fails the gate.
 			co_await delay(2.0);
-			VisVerdict planted = check_visibility(p_participants);
+			VisVerdict planted = check_visibility(p_participants, p_self->holders);
 			uint64_t seen_tick_zero = 0;
 			for (Participant* participant : p_participants) {
 				seen_tick_zero += participant->tick_zero;
@@ -815,22 +1146,18 @@ struct IslandRelayWorkload : TestWorkload {
 
 		if (p_self->scenario == "relay") {
 			if (p_self->plant_recruitment_off) {
+				// With no instance recruited again, a restart of every instance leaves nobody to take the island.
 				const_cast<ServerKnobs*>(SERVER_KNOBS)->ISLAND_AUTHORITY_ENABLED = false;
+				co_await restart_every_instance(p_database);
 			}
-			Optional<IslandAuthorityInterface> role = p_self->dbInfo->get().islandAuthority;
-			if (!role.present()) {
-				co_return p_self->fail("the role was gone before it was stopped");
-			}
-			g_simulator->rebootProcess(g_simulator->getProcessByAddress(role.get().address()),
-			                           ISimulator::KillType::Reboot);
-			deadline = now() + p_self->phase_seconds;
-			while (accepted_from_another(*b, first_role) < (size_t)p_self->states_wanted) {
-				if (now() > deadline) {
-					co_return p_self->fail("B was sent nothing by a role recruited after the restart");
-				}
-				co_await delay(0.1);
+			bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
+			if (!resumed) {
+				co_return false;
 			}
 		} else if (p_self->scenario == "two_holders") {
+			// The harness is the second holder here, so the instances that stand by are told to wait.
+			planted_defects().standbys_wait = true;
+			planted_defects().stalled_owner = first_owner;
 			planted_defects().commits_stalled = true;
 			netphys::ClaimResult claim;
 			deadline = now() + p_self->phase_seconds;
@@ -838,44 +1165,36 @@ struct IslandRelayWorkload : TestWorkload {
 				Transaction transaction(p_database);
 				netphys::gate::FlowTxnAdapter adapter{ &transaction };
 				claim = co_await netphys::leaseClaim(
-				    adapter, ISLAND_ZONE, SECOND_HOLDER, now_milliseconds(), island_authority::LEASE_TERM_MILLISECONDS);
+				    adapter, 0, SECOND_HOLDER, now_milliseconds(), island_authority::LEASE_TERM_MILLISECONDS);
 				if (claim.claimed) {
 					break;
 				}
 				if (now() > deadline) {
 					planted_defects().commits_stalled = false;
+					planted_defects().standbys_wait = false;
 					co_return p_self->fail("the second holder could not take the lease");
 				}
 				co_await delay(0.5);
 			}
-			Future<Void> renewing = keep_lease(p_database, claim.epoch);
-			RowsRead before = co_await read_rows(p_database, HELD_CUBE);
+			Future<Void> renewing = keep_lease(p_database, 0, claim.epoch);
+			RowsRead before = co_await read_rows(p_database, 0, HELD_CUBE);
 			int64_t shown = 0;
 			for (Accepted const& state : b->accepted) {
 				if (state.gid == HELD_CUBE && state.position > shown) {
 					shown = state.position;
 				}
 			}
-			Optional<IslandAuthorityInterface> stalled = p_self->dbInfo->get().islandAuthority;
 			planted_defects().commits_stalled = false;
-			// The role's late commit goes now. Fenced, the role ends and another is recruited.
-			deadline = now() + p_self->phase_seconds;
-			bool ended = false;
-			while (now() < deadline && !ended) {
-				Optional<IslandAuthorityInterface> role = p_self->dbInfo->get().islandAuthority;
-				ended = !stalled.present() || !role.present() || role.get().id() != stalled.get().id();
-				if (!ended) {
-					co_await delay(0.25);
-				}
-			}
-			co_await delay(1.0);
-			RowsRead after = co_await read_rows(p_database, HELD_CUBE);
+			// The first holder's late commit goes now. Give it the time a commit may take, and more.
+			co_await delay(5.0);
+			RowsRead after = co_await read_rows(p_database, 0, HELD_CUBE);
 			renewing.cancel();
 			{
 				Transaction transaction(p_database);
 				netphys::gate::FlowTxnAdapter adapter{ &transaction };
-				co_await netphys::leaseRelease(adapter, ISLAND_ZONE, SECOND_HOLDER, claim.epoch);
+				co_await netphys::leaseRelease(adapter, 0, SECOND_HOLDER, claim.epoch);
 			}
+			planted_defects().standbys_wait = false;
 			std::printf(
 			    "island_relay two_holders: shown %lld, committed %lld before and %lld after; sequence %llu and %llu\n",
 			    (long long)shown,
@@ -894,9 +1213,6 @@ struct IslandRelayWorkload : TestWorkload {
 			if (after.lease_owner != SECOND_HOLDER) {
 				co_return p_self->fail("the second holder lost the lease it was renewing");
 			}
-			if (!ended) {
-				co_return p_self->fail("the fenced role did not end");
-			}
 		} else if (p_self->scenario == "unknown_result" || p_self->scenario == "timed_out") {
 			size_t mark = b->accepted_of_held_cube;
 			int& to_inject = p_self->scenario == "timed_out" ? planted_defects().timeouts_to_inject
@@ -909,24 +1225,87 @@ struct IslandRelayWorkload : TestWorkload {
 				}
 				co_await delay(0.1);
 			}
+		} else if (p_self->scenario == "two_zones") {
+			// The participant that names zone 1 to zone 0's holder has been asking all along. Give it a while more.
+			co_await delay(3.0);
+		} else if (p_self->scenario == "contend") {
+			// The holder of zone 0 cannot commit. Its lease passes, and an instance that stood by takes the island.
+			planted_defects().stalled_owner = first_owner;
+			planted_defects().relay_without_lease = p_self->plant_relay_without_lease;
+			size_t mark = b->accepted.size();
+			planted_defects().commits_stalled = true;
+			deadline = now() + p_self->phase_seconds;
+			while (accepted_from_another(*b, first_owner, mark) < (size_t)p_self->states_wanted) {
+				if (now() > deadline) {
+					break; // judged below: the planted control ends here, and the checks say why
+				}
+				co_await delay(0.1);
+			}
+			bool taken = accepted_from_another(*b, first_owner, mark) >= (size_t)p_self->states_wanted;
+			planted_defects().commits_stalled = false;
+			// The first holder's late commit goes now and is fenced.
+			co_await delay(5.0);
+			if (!taken && !p_self->plant_relay_without_lease) {
+				co_return p_self->fail("no instance took the island of a holder that could not commit");
+			}
+		} else if (p_self->scenario == "kill_each") {
+			Participant* b_one = p_participants[3];
+			for (int turn = 0; turn < 3; turn++) {
+				size_t mark_zero = b->accepted_of_held_cube;
+				size_t mark_one = b_one->accepted_of_held_cube;
+				bool resumed = false;
+				if (turn == 0) {
+					resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
+				} else if (turn == 1) {
+					resumed = co_await restart_holder_and_wait(p_self, { 1 }, { b_one });
+				} else {
+					resumed = co_await restart_holder_and_wait(p_self, { 0, 1 }, { b, b_one });
+				}
+				if (!resumed) {
+					co_return false;
+				}
+				// The island whose holder was left alone went on delivering.
+				size_t other = turn == 0 ? b_one->accepted_of_held_cube - mark_one
+				                         : (turn == 1 ? b->accepted_of_held_cube - mark_zero : 1);
+				std::printf(
+				    "island_relay kill_each: turn %d, the other island's B accepted %zu meanwhile\n", turn, other);
+				if (other == 0) {
+					co_return p_self->fail("the island whose holder was left alone delivered nothing meanwhile");
+				}
+			}
 		} else {
 			co_return p_self->fail("no such scenario");
 		}
 
 		// What holds in every scenario.
-		VisVerdict verdict = check_visibility(p_participants);
-		std::printf("island_relay %s: vis: %llu ticks, %llu viewer-ticks; %llu left out, %llu twice, %llu stale, "
-		            "%llu wrong, %llu skipped, %llu unknown, %llu with tick 0\n",
-		            p_self->scenario.c_str(),
-		            (unsigned long long)verdict.ticks,
-		            (unsigned long long)verdict.viewer_ticks,
-		            (unsigned long long)verdict.left_out,
-		            (unsigned long long)verdict.twice,
-		            (unsigned long long)verdict.stale,
-		            (unsigned long long)verdict.wrong,
-		            (unsigned long long)verdict.skipped,
-		            (unsigned long long)verdict.unknown,
-		            (unsigned long long)verdict.tick_zero);
+		VisVerdict verdict = check_visibility(p_participants, p_self->holders);
+		std::printf(
+		    "island_relay %s: vis: %llu ticks, %llu viewer-ticks; %llu left out, %llu twice, %llu stale, "
+		    "%llu wrong, %llu peers left out, %llu kept beyond, %llu across islands, %llu skipped, %llu unknown, "
+		    "%llu with tick 0, %llu usurped, %llu resumed wrong\n",
+		    p_self->scenario.c_str(),
+		    (unsigned long long)verdict.ticks,
+		    (unsigned long long)verdict.viewer_ticks,
+		    (unsigned long long)verdict.left_out,
+		    (unsigned long long)verdict.twice,
+		    (unsigned long long)verdict.stale,
+		    (unsigned long long)verdict.wrong,
+		    (unsigned long long)verdict.peer_left_out,
+		    (unsigned long long)verdict.kept_beyond,
+		    (unsigned long long)verdict.across,
+		    (unsigned long long)verdict.skipped,
+		    (unsigned long long)verdict.unknown,
+		    (unsigned long long)verdict.tick_zero,
+		    (unsigned long long)verdict.usurped,
+		    (unsigned long long)verdict.resumed_wrong);
+		if (verdict.usurped > 0) {
+			co_return p_self->fail(
+			    "the visibility check: an instance delivered ticks after another had taken its island");
+		}
+		if (verdict.misses_within() == 0 && verdict.across > 0) {
+			co_return p_self->fail("the visibility check, at an island's boundary only: a viewer was not handed a cube "
+			                       "of another island that it sees");
+		}
 		if (verdict.misses() > 0) {
 			co_return p_self->fail(
 			    "the visibility check: what a viewer was handed is not what the oracle says it sees");
@@ -935,19 +1314,32 @@ struct IslandRelayWorkload : TestWorkload {
 			co_return p_self->fail("the visibility check judged too few ticks to mean anything");
 		}
 		for (Participant* participant : p_participants) {
+			uint32_t zone = participant->asks_directory_for;
+			uint32_t owner_of_cube = p_participants[2 * zone]->player;
 			int64_t last = 0;
-			UID last_role;
+			uint64_t last_owner = 0;
 			for (Accepted const& state : participant->accepted) {
+				// A state from an instance that the rows said had lost the island, long enough ago to have arrived.
+				for (Holder const& holder : p_self->holders[zone]) {
+					if (holder.epoch > state.epoch && holder.owner != state.owner &&
+					    state.at > holder.since + HANDOVER_SECONDS + SILENCE_SECONDS) {
+						co_return p_self->fail(
+						    "a participant accepted a state from an instance that no longer held the island");
+					}
+				}
 				if (state.gid != HELD_CUBE) {
 					continue; // the cube A let go was held while it was delivered; the visibility check judges that
 				}
-				// A role that takes the island shows the cube where the rows have it, which is at or behind where the
-				// role before had shown it. Within one role's feed the order is A's.
-				if (state.role != last_role) {
-					last_role = state.role;
+				if (state.position % POSITION_STEP != (int64_t)zone && state.position != INTRUDER_POSITION) {
+					co_return p_self->fail("a participant accepted a pose of another zone's cube");
+				}
+				// An instance that takes the island shows the cube where the rows have it, which is at or behind
+				// where the one before had shown it. Within one instance's feed the order is A's.
+				if (state.owner != last_owner) {
+					last_owner = state.owner;
 					last = 0;
 				}
-				if (state.owner != a->player) {
+				if (state.player != owner_of_cube) {
 					co_return p_self->fail("a participant accepted a pose that A does not own");
 				}
 				if (state.position < last) {
@@ -961,33 +1353,43 @@ struct IslandRelayWorkload : TestWorkload {
 			if (participant->tick_zero > 0) {
 				co_return p_self->fail("a participant was sent a state with tick 0");
 			}
-			if (participant->ungranted_grabs_committed > 0) {
-				co_return p_self->fail("a participant that is granted nothing grabbed a cube that nobody holds");
+			if (participant->grabs_committed > 0) {
+				co_return p_self->fail(participant->only_asks
+				                           ? "a participant that named another zone had a grab committed"
+				                           : "a participant that is granted nothing grabbed a cube that nobody holds");
 			}
 			if (participant->past_the_window > 0) {
 				co_return p_self->fail("a pose was stamped further past its committed tick than the durability window");
 			}
 		}
+		// The one that joined late may have asked the directory while it still named a holder that was gone.
+		deadline = now() + p_self->phase_seconds;
+		while (p_self->late_joiner && p_participants.back()->accepted_of_held_cube == 0 && now() < deadline) {
+			co_await delay(0.1);
+		}
 		if (p_self->late_joiner && p_participants.back()->accepted_of_held_cube == 0) {
 			co_return p_self->fail("the participant that joined late was sent nothing");
-		}
-		bool free_cube_held = co_await row_present(p_database, netphys::keys::authKey(9, ISLAND_ZONE, FREE_CUBE));
-		if (free_cube_held) {
-			co_return p_self->fail("the cube that only an ungranted participant asked for has a holder");
 		}
 		if (p_self->applied_twice_seen) {
 			co_return p_self->fail("the committed sequence is not the committed span's: a span was applied twice");
 		}
-		for (int reading = 0; reading < 3; reading++) {
-			RowsRead rows = co_await read_rows(p_database, HELD_CUBE);
+		std::set<uint64_t> owners;
+		for (int zone = 0; zone < p_self->zones; zone++) {
+			Optional<Value> free_cube = co_await read_row(p_database, netphys::keys::authKey(9, zone, FREE_CUBE));
+			if (free_cube.present()) {
+				co_return p_self->fail("the cube that only an ungranted participant asked for has a holder");
+			}
+			RowsRead rows = co_await read_rows(p_database, zone, HELD_CUBE);
 			if (rows.sequence != rows.span.sequence) {
-				std::printf("island_relay %s: sequence %llu, span %llu\n",
-				            p_self->scenario.c_str(),
-				            (unsigned long long)rows.sequence,
-				            (unsigned long long)rows.span.sequence);
 				co_return p_self->fail("the committed sequence is not the committed span's: a span was applied twice");
 			}
-			co_await delay(0.2);
+			// A zone's rows hold its own cube's poses and no other zone's.
+			if (!rows.pose.empty() && position_of(rows.pose) % POSITION_STEP != zone) {
+				co_return p_self->fail("a zone's rows hold a pose of another zone's cube");
+			}
+			if (rows.lease_owner != 0 && !owners.insert(rows.lease_owner).second) {
+				co_return p_self->fail("one instance holds two zones");
+			}
 		}
 		std::printf("island_relay %s: PASS: B accepted %zu poses over %llu sessions; A pushed %llu\n",
 		            p_self->scenario.c_str(),
@@ -1006,12 +1408,12 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.sequence_check_removed = p_self->plant_sequence_check_removed;
 		defects.timeout_is_failure = p_self->plant_timeout_is_failure;
 		defects.grant_check_skipped = p_self->plant_grant_check_skipped;
-		defects.miss_tick_zero = p_self->plant_miss == "tick_zero";
 		defects.commit_delay_seconds = p_self->commit_delay_seconds;
 		defects.miss_viewer_left_out = p_self->plant_miss == "viewer_left_out";
 		defects.miss_tick_twice = p_self->plant_miss == "tick_twice";
 		defects.miss_stale_after_newer = p_self->plant_miss == "stale_after_newer";
 		defects.miss_unheld_cube = p_self->plant_miss == "unheld_cube";
+		defects.miss_tick_zero = p_self->plant_miss == "tick_zero";
 		observations() = island_authority::Observations{};
 		observations().recording = true;
 
@@ -1030,24 +1432,52 @@ struct IslandRelayWorkload : TestWorkload {
 		                                   p_self->leaves));
 		fz_ca_free(certificate_authority);
 
+		if (p_self->zones < 1 || p_self->zones > (int)ISLAND_ZONE_COUNT) {
+			p_self->zones = 1;
+		}
+		if (p_self->scenario == "two_zones" || p_self->scenario == "kill_each") {
+			p_self->zones = 2;
+		}
+		// In zone z, A is participant 2z and B is 2z + 1. A is granted the cubes of its zone. Nobody else is
+		// granted anything.
 		std::vector<std::unique_ptr<Participant>> owned;
 		std::vector<Participant*> participants;
-		for (int index = 0; index < (p_self->late_joiner ? 3 : 2); index++) {
+		for (int zone = 0; zone < p_self->zones; zone++) {
+			for (int which = 0; which < 2; which++) {
+				owned.push_back(std::make_unique<Participant>());
+				Participant* participant = owned.back().get();
+				participants.push_back(participant);
+				participant->player = (uint32_t)(1000 * zone + 101 * (which + 1));
+				participant->zone = (uint32_t)zone;
+				participant->asks_directory_for = (uint32_t)zone;
+				participant->loss = p_self->loss;
+				participant->moves_cubes = which == 0;
+				participant->intrudes = which == 1;
+			}
+			participants[2 * zone]->without_grab = p_self->plant_unheld_position;
+			participants[2 * zone]->pushes_a_tick = p_self->burst;
+			co_await grant(p_database, participants[2 * zone]->player, (uint32_t)zone);
+		}
+		if (p_self->scenario == "two_zones") {
+			// It asks the directory for zone 0 and then names zone 1 in everything it sends. It is granted zone 1,
+			// so only the zone it names to the wrong holder stands in its way.
+			owned.push_back(std::make_unique<Participant>());
+			Participant* participant = owned.back().get();
+			participants.push_back(participant);
+			participant->player = 909;
+			participant->zone = 1;
+			participant->asks_directory_for = 0;
+			participant->only_asks = true;
+			co_await grant(p_database, participant->player, 1);
+		}
+		if (p_self->late_joiner) {
 			owned.push_back(std::make_unique<Participant>());
 			participants.push_back(owned.back().get());
-			owned.back()->player = 101 * (uint32_t)(index + 1);
+			owned.back()->player = 303;
 			owned.back()->loss = p_self->loss;
-		}
-		participants[0]->moves_cubes = true;
-		participants[0]->without_grab = p_self->plant_unheld_position;
-		participants[0]->pushes_a_tick = p_self->burst;
-		participants[1]->intrudes = true;
-		if (p_self->late_joiner) {
-			participants[2]->joins_at = 4.0;
+			owned.back()->joins_at = 4.0;
 		}
 
-		// A is granted the cubes. B and the participant that joins late are granted nothing.
-		co_await grant(p_database, participants[0]->player);
 		std::vector<Future<Void>> running;
 		for (Participant* participant : participants) {
 			running.push_back(run_participant(p_self, participant));
@@ -1057,7 +1487,7 @@ struct IslandRelayWorkload : TestWorkload {
 			running[index].cancel();
 			disconnect(participants[index]);
 		}
-		// The tester clears the database next and then looks for a key. A role that ends on finding its lease
+		// The tester clears the database next and then looks for a key. An instance that ends on finding its lease
 		// gone would be recruited again and would write a lease, so recruitment stops here.
 		const_cast<ServerKnobs*>(SERVER_KNOBS)->ISLAND_AUTHORITY_ENABLED = false;
 		planted_defects() = island_authority::PlantedDefects{};

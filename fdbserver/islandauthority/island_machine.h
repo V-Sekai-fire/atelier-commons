@@ -72,6 +72,7 @@ struct IslandMachine {
 		netphys::EntityPacket packet;
 		int outcome = 0; // applied: the authority's answer. committed: a netphys LEASE_ outcome.
 		bool fenced = false; // applied: the action's transaction found the lease gone
+		uint32_t zone = 0; // claimed: the zone that was free
 		uint32_t gid = 0;
 		uint32_t controller = 0;
 		uint64_t epoch = 0;
@@ -102,6 +103,8 @@ struct IslandMachine {
 		uint64_t tick = 0; // deliver
 		uint64_t committed_tick = 0; // deliver
 		std::vector<CubeState> cubes; // deliver: every cube with a pose, by gid
+		// deliver: the player each session acts for, which is who the session's viewer is
+		std::vector<std::pair<uint64_t, uint32_t>> players;
 	};
 
 	struct Cube {
@@ -147,6 +150,8 @@ struct IslandMachine {
 	uint64_t moved = 0;
 	uint64_t refused = 0;
 	uint64_t held_back = 0; // pushes that arrived with the tick at the durability bound, or while quiet
+	// The player a session last acted for with success: a committed grab or take, or a push that moved a cube.
+	std::map<uint64_t, uint32_t> player_of_session;
 
 	bool stopped() const { return state == State::stopped; }
 
@@ -164,8 +169,9 @@ struct IslandMachine {
 		return event;
 	}
 
-	bool quiet() const { return ticks_since_commit >= QUIET_AFTER_TICKS; }
-	bool at_bound() const { return tick >= committed_tick + DURABILITY_WINDOW_TICKS; }
+	bool lawless() const { return defects != nullptr && defects->relay_without_lease; }
+	bool quiet() const { return ticks_since_commit >= QUIET_AFTER_TICKS && !lawless(); }
+	bool at_bound() const { return tick >= committed_tick + DURABILITY_WINDOW_TICKS && !lawless(); }
 
 	std::vector<Action> handle_event(const Event& p_event) {
 		std::vector<Action> actions;
@@ -178,6 +184,7 @@ struct IslandMachine {
 			break;
 		case EventKind::claimed:
 			state = State::held;
+			zone = p_event.zone;
 			epoch = p_event.epoch;
 			sequence = p_event.sequence;
 			tick = p_event.committed_tick;
@@ -219,7 +226,7 @@ struct IslandMachine {
 			break;
 		case EventKind::applied:
 			in_flight = false;
-			if (p_event.fenced) {
+			if (p_event.fenced && !lawless()) {
 				stop(actions);
 				break;
 			}
@@ -235,6 +242,9 @@ struct IslandMachine {
 				Cube& cube = cubes[p_event.gid];
 				cube.known = true;
 				cube.controller = p_event.controller;
+				if (p_event.request.action == netphys::OP_GRAB || p_event.request.action == netphys::OP_TAKE) {
+					player_of_session[p_event.session] = p_event.request.player;
+				}
 			}
 			actions.push_back(reply(p_event.session, p_event.outcome, p_event.gid));
 			break;
@@ -248,6 +258,10 @@ struct IslandMachine {
 		}
 		case EventKind::committed:
 			in_flight = false;
+			if (p_event.outcome == netphys::LEASE_FENCED && lawless()) {
+				attempt.reset(); // planted: the fence is not obeyed
+				break;
+			}
 			if (p_event.outcome == netphys::LEASE_FENCED) {
 				stop(actions);
 				break;
@@ -306,6 +320,7 @@ private:
 		action.epoch = epoch;
 		action.tick = tick;
 		action.committed_tick = committed_tick;
+		action.players.assign(player_of_session.begin(), player_of_session.end());
 		for (std::pair<const uint32_t, Cube> const& entry : cubes) {
 			if (entry.second.posed) {
 				action.cubes.push_back(
@@ -319,6 +334,7 @@ private:
 		cubes.clear();
 		pending_actions.clear();
 		pending_loads.clear();
+		player_of_session.clear();
 		loads_after_commit.clear();
 		loads_after_next_commit.clear();
 		r_actions.push_back(plain(ActionKind::fenced));
@@ -360,6 +376,7 @@ private:
 			refused++;
 			return;
 		}
+		player_of_session[p_event.session] = player;
 		cube.pose = pushed;
 		cube.pose.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | player;
 		cube.pose.subIndex = zone;
