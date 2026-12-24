@@ -123,6 +123,8 @@
     stroke: (x, y) => (bottom: px("border.width") + colour("color.rule")),
     inset: (x: px("space.row"), y: px("space.row")),
   )
+  // A row stays on one page: a cell divided between two pages leaves a line of it alone on one of them.
+  set table.cell(breakable: false)
   show table.cell.where(y: 0): set text(size: px("font.size.label"), fill: colour("color.mute"))
   show table.cell: set par(justify: false, leading: (number("font.leading.text") - 0.7) * 1em)
   show figure: set block(breakable: true)
