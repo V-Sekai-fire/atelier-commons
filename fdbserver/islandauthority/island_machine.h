@@ -66,7 +66,21 @@ constexpr int ANSWER_UNKNOWN = 4;
 struct IslandMachine {
 	enum class State { claiming, held, stopped };
 
-	enum class EventKind { start, claimed, tick_due, request, push, build, applied, built, loaded, committed, halt };
+	enum class EventKind {
+		start,
+		claimed,
+		tick_due,
+		request,
+		push,
+		build,
+		like,
+		applied,
+		built,
+		liked,
+		loaded,
+		committed,
+		halt
+	};
 	struct Event {
 		EventKind kind = EventKind::tick_due;
 		uint64_t session = 0;
@@ -88,6 +102,7 @@ struct IslandMachine {
 		uint64_t party_period = 0;
 		party_schedule::Point party_point;
 		BuildCommand build_command; // build, built
+		LikeCommand like_command; // like, liked
 		// request, applied: the identity the request carried, when it carried one
 		bool identified = false;
 		uint32_t request_identity = 0;
@@ -100,7 +115,20 @@ struct IslandMachine {
 		bool built = false;
 	};
 
-	enum class ActionKind { claim, set_tick_timer, apply, build, load, commit, reply, deliver, beat, announce, fenced };
+	enum class ActionKind {
+		claim,
+		set_tick_timer,
+		apply,
+		build,
+		like,
+		load,
+		commit,
+		reply,
+		deliver,
+		beat,
+		announce,
+		fenced
+	};
 	struct Action {
 		ActionKind kind = ActionKind::beat;
 		uint64_t session = 0;
@@ -123,6 +151,7 @@ struct IslandMachine {
 		uint64_t committed_tick = 0; // deliver
 		std::vector<CubeState> cubes; // deliver: every cube with a pose, by gid
 		BuildCommand build_command; // build
+		LikeCommand like_command; // like
 		bool identified = false; // apply, reply: the request carried an identity, which its answer repeats
 		uint32_t request_identity = 0;
 		uint8_t answers = 0; // reply: the action of the request it answers, for a check
@@ -150,6 +179,8 @@ struct IslandMachine {
 		bool identified = false;
 		uint32_t request_identity = 0;
 		BuildCommand build_command;
+		bool is_like = false;
+		LikeCommand like_command;
 	};
 	struct Attempt {
 		CommittedSpan span;
@@ -321,6 +352,21 @@ struct IslandMachine {
 			break;
 		case EventKind::build:
 			take_build(p_event, actions);
+			break;
+		case EventKind::like:
+			take_like(p_event, actions);
+			break;
+		case EventKind::liked:
+			in_flight = false;
+			if (p_event.fenced && !lawless()) {
+				stop(actions);
+				break;
+			}
+			// A Like whose outcome is not known is asked again: its row is there or it is not, and the giver's
+			// second asking finds out.
+			actions.push_back(reply(p_event.session,
+			                        p_event.outcome == ANSWER_UNKNOWN ? ANSWER_CONFLICT : p_event.outcome,
+			                        p_event.like_command.gid));
 			break;
 		case EventKind::built:
 			in_flight = false;
@@ -544,6 +590,26 @@ private:
 		pending_actions.push_back(pending);
 	}
 
+	void take_like(const Event& p_event, std::vector<Action>& r_actions) {
+		if (p_event.like_command.zone != zone) {
+			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.like_command.gid));
+			return;
+		}
+		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
+			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.like_command.gid));
+			return;
+		}
+		if (defects != nullptr && defects->like_acknowledged_before_commit) {
+			// planted: the giver is told before anything is committed
+			r_actions.push_back(reply(p_event.session, ANSWER_COMMITTED, p_event.like_command.gid));
+		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_like = true;
+		pending.like_command = p_event.like_command;
+		pending_actions.push_back(pending);
+	}
+
 	void take_request(const Event& p_event, std::vector<Action>& r_actions) {
 		if (p_event.request.zone != zone) {
 			r_actions.push_back(answer(p_event, ANSWER_ERROR));
@@ -613,6 +679,7 @@ private:
 		// after the release and put an older pose over it, so a release waits for that span, and the span does not
 		// wait its turn behind the release.
 		bool release_waits = !pending_actions.empty() && !pending_actions.front().is_build &&
+		                     !pending_actions.front().is_like &&
 		                     pending_actions.front().request.action == netphys::OP_RELEASE && attempt.has_value();
 		if (release_waits && pending_loads.empty()) {
 			others_wait = false;
@@ -668,12 +735,16 @@ private:
 		}
 		if (!pending_actions.empty() && !release_waits) {
 			Action action;
-			action.kind = pending_actions.front().is_build ? ActionKind::build : ActionKind::apply;
+			action.kind = pending_actions.front().is_build
+			                  ? ActionKind::build
+			                  : (pending_actions.front().is_like ? ActionKind::like : ActionKind::apply);
+			action.like_command = pending_actions.front().like_command;
+			action.party_period = party_period;
 			action.session = pending_actions.front().session;
 			action.request = pending_actions.front().request;
 			action.identified = pending_actions.front().identified;
 			action.request_identity = pending_actions.front().request_identity;
-			if (!pending_actions.front().is_build && action.request.action == netphys::OP_RELEASE) {
+			if (action.kind == ActionKind::apply && action.request.action == netphys::OP_RELEASE) {
 				Cube& cube = cubes[action.request.gid];
 				bool planted = defects != nullptr && defects->release_without_pose;
 				if (cube.known && cube.posed && cube.controller == action.request.player && !planted) {
