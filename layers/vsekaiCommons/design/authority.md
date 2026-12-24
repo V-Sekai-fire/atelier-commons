@@ -407,7 +407,7 @@ other number is taken. Its run is 76 bytes, little-endian:
 | 8–11 | `player` | u32 |
 | 12–15 | `circle` | u32 |
 | 16–19 | `creator`, the creator name it credits | u32 |
-| 20–51 | the content address of the work; which digest is being confirmed | 32 bytes |
+| 20–51 | the content address of the work: the SHA-512/256 digest of its casync index | 32 bytes |
 | 52–75 | position, micrometres | 3 × i64 |
 
 Its `class_owner` is `0x80000000` and its `sub_index` is `0x004c0002`. The answer is the wire's present reply:
@@ -424,8 +424,9 @@ the build's row, the work's row, and the pose, and commits.
 
 - Only a circle's owner commits a build under it. The transaction asks `circle_owner(player, circle)`. A
   build may credit any creator name.
-- One work, one circle. A work is its content address. A work already committed under one circle is refused
-  under another. This one is a row the transaction reads and compares, not yet a question to the evaluator,
+- One work, one circle. A work is its content address, which the content format fixes: the SHA-512/256 digest
+  of the work's casync index. BLAKE3 is for what no format fixes. A work already committed under one circle is
+  refused under another. This one is a row the transaction reads and compares, not yet a question to the evaluator,
   because the present evaluator answers from facts and the comparison is "no fact with another circle".
   **This is a divergence from the standing rule that permissions are asked of the rules.** It is a comparison
   in the host, not a rule. The evaluator proves a goal from facts and rules and has no negation, so it can
