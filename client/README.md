@@ -271,8 +271,9 @@ that ignores roll (it turns 0 degrees), and a tripod in the parent's frame. Buil
 skeleton takes 2.1 ms a frame for bones and 5.0 ms with every mark, measured headless on a loaded desk; drawing
 it was not timed. `tests/cube_sandbox/joint_display_capture.gd` saves pictures of the three modes from two views.
 
-Not built yet: the bone's name on the joint pointed at (it waits for pointing), a least size on the screen, a
-wrist control, and the axes' place along the bone.
+The joint the pointing hand aims at, within 4 degrees, shows its bone's name, and no other joint does. A tripod's
+arm is never shorter than 2.5% of its distance from the camera. Not built yet: a wrist control, and the axes'
+place along the bone.
 
 ## Where the feed drops and regains a peer
 
@@ -330,7 +331,27 @@ scripted poses and a second participant watching, in one process. It requires:
 | button | a scripted press steps the joint display once | the button bound to another action: no step |
 | tracking lost | a hand that loses tracking is marked lost, is not pushed, and keeps its last pose | a source that reports the lost hand as tracked at the origin |
 | tracking jump | the person's own hand is drawn at its pose in the same frame, to 1 mm | the own hand read through the buffer other players' cubes go through: 430 mm off |
-| hand reaching far | recorded, not wanted: asked 9 m out, the hand's cube is fed 0.39 m out. The authority's behaviour today, cause not found; the case fails when it changes | |
+| hand reaching far | recorded only, never judged: with the hand asked 9 m out its cube has been fed 0.39 m out in one run and 5.08 m out in another. How fast the authority carries a held cube toward a far hand is not steady, cause not found | |
+| point and grab | the right hand aimed 3 degrees off a free cube and `grab` pressed: the authority commits that cube, and the second participant sees it carried 0.4 m | the hand pointing away from every cube grabs nothing |
 
 and that no XR interface is started. `client/desk/headset_session.ps1` stays for the real headset and for an
 occasional run on the stand-in runtime; it is the one look through OpenXR, not the check.
+
+## Pointing
+
+`cube_sandbox/pointing.gd` decides what a hand's ray is taken to aim at. Its interface and its score are the
+lasso's (`V-Sekai/interaction_system`, `lassodb.gd`, MIT): points of interest in a database, and
+`calc_top_two_snapping_power` over the pointer's transform. The score weighs the angle off the ray, the distance
+and the point's size, so a cube within reach a few degrees off the ray is chosen over something far behind it
+that happens to lie nearer the ray. Where a later engine build has the C++ `LassoDB`, `new_database()` returns
+that instead; no build has had it yet, so that path has not run. `panel_pixel` gives the pixel of a flat panel
+under the ray.
+
+The person's right hand points, and the `grab` action grabs the cube it points at (`G` on the desktop source, the
+grip on a controller); the cube then goes where the hand goes. The mouse still drags cubes as before.
+
+`tests/cube_sandbox/pointing_test.gd`, with no server: aimed 3 degrees off each of five cubes half a metre apart,
+to either side, 10 of 10 aims pick the intended cube; a far decoy 1 degree off the ray does not take the pick
+from the near cube 3 degrees off; a panel's four corners and centre map to their pixels. Its controls, which must
+fail: a plain pick by angle alone chooses the decoy, and a panel with its vertical axis flipped maps 1 of 5
+points. The live case is `point and grab` in `person_session.gd`.
