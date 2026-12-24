@@ -1,5 +1,8 @@
 # ABI and wire (v1)
 
+This document is the wire: the bytes that pass between a guest and its host, between the authority and a
+client, and between a client and the content store. Read [CORE.md](CORE.md) first, for what the bytes are for.
+
 Everything is little-endian. There are four closed contracts. Each one lists exactly what's valid. An unlisted
 operation, class, kind, or code is invalid: the receiver drops it, rejects it, or decodes it to nothing. Every
 number is append-only and is never reused or renumbered.

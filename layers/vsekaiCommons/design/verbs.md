@@ -5,8 +5,9 @@ verb has its own page, [build and party](build_and_party.md).
 
 ## Overview
 
-The design minimizes primitives and maximizes use cases. A fixed core is also the only thing a gate can judge,
-because a gate tells correct from wrong only where correct is pinned. The closed set is short:
+Everything a person does in the world is one of six verbs, and everything in the world is made from three
+kinds of part. The design minimizes primitives and maximizes use cases. A fixed core is also the only thing a
+gate can judge, because a gate tells correct from wrong only where correct is pinned. The closed set is short:
 
 - One computational intermediate representation (IR): RISC-V (`rv64imac`), reached through the GuestRV ECALL
   ABI. Behavior written in C, in Lean4 MicroC, or as a glTF `KHR_interactivity` graph lowers to it. There's no
