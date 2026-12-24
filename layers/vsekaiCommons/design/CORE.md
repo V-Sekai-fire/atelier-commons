@@ -111,7 +111,7 @@ first. A cut task keeps its row.
 | `headset_bot` | The client in OpenXR with a bot; head and hands as three held cubes; driven by the scripted stand-in and recorded | The recording shows the bot, and the bot's feed holds the three cubes | With the bot stopped, the check reports no peer | Taken |
 | `engine_build` | One engine build with speech, spatial audio, and the lasso | The flat play-through passes on it | With the relay stopped, the client says so | Ready after `study_engine` |
 | `vrm_local` | A VRM on the player, with spring bones and capsule colliders, that follows head and hands | Head and hand bones are within the stated distance of the scripted poses | With tracking unbound, the check fails | Ready after `client_flat` |
-| `no_fnv` | A scan that fails on FNV; BLAKE3 in the common guest contract | The scan finds no FNV constant or function name | A planted FNV use is caught | Ready after `study_guests` |
+| `no_fnv` | A scan that fails on FNV, against an allowlist that only shrinks; BLAKE3 in the tree, checked against the reference known answers | The scan finds no FNV name or constant beyond the allowlist, and the header gives every known answer | A planted FNV use is caught; one changed bit in an expected digest is accepted | Landed: the gate and BLAKE3. 87 lines of FNV in 26 files remain. See [hashing](hashing.md) |
 | `actor_scan` | The thread scan extended to `fdbserver/netphys/` and the load client | The scan reports only what the audit lists | A planted thread is caught | Ready after `actor_audit` |
 | `interfaces` | Numbers reserved once, and each seam fixed in its page. Not counted as progress | Every reserved number is in `core.json` and in one page | A number reserved twice is reported | Ready after `split` |
 | `pointing` | The lasso, and a 3D hit mapped to a 2D point on a panel; a nearest-target pick if the build is late | A pointer aimed a few degrees off selects the intended target; a panel hit gives the expected point | With the lasso off, a near-miss selects the wrong target; a flipped axis | Ready after `engine_build` or `client_flat` |
@@ -178,6 +178,7 @@ not yet built" holds decisions, not a description of what runs.
 - [outside](outside.md): scripts that reach outside.
 - [bots and players](bots_and_players.md): the one interface that both use.
 - [gate](gate.md): how a step is judged.
+- [hashing](hashing.md): BLAKE3, the digests other formats fix, and the FNV that is left.
 - [limits](limits.md): the limits the design sets on itself, and the limits of what runs today.
 - [notes on the design](design_notes.md): notes that explain a choice and bind nothing.
 - [PROTOCOL.md](PROTOCOL.md): the front page of the wire, with its own pages.
