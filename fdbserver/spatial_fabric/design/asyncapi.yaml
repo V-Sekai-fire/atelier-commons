@@ -19,6 +19,8 @@ info:
   version: 0.1.0
   description: >-
     Every JSON text here is read and written as JavaScript reads and writes it, with nothing between tokens.
+    A member of a request is of the type JSON gives it. A string is never read as a number, and a number is
+    never read as a string.
     How a client talks to a map host. A map is a tree of objects kept in a FoundationDB cluster. A client reads
     files from the host over HTTP. It reads and changes the map over a Socket.IO session. The session runs over
     a WebSocket, or over unreliable WebTransport datagrams. Both carry the same packets.
@@ -1923,16 +1925,17 @@ components:
           description: The host's key.
     Index:
       description: >-
-        An object's index. Where the host wants an integer, a number with a fraction is rounded, a half going away
-        from zero, and a string that writes a number is read as that number. So it is for every integer here.
-      type: [integer, number, string, 'null']
+        An object's index, as a JSON number. Where the host wants an integer, a number with a fraction is rounded, a
+        half going away from zero. A string is never read as a number, whatever it writes: it is refused. So it is
+        for every integer here.
+      type: [integer, 'null']
     SubscribeData:
       type: object
       required: [wClass_Object, twObjectIx]
       properties:
         wClass_Object:
-          description: The object's class, as the number or its text. 70 is a root, 71 a celestial object, 72 a terrestrial object and 73 a physical object.
-          type: [integer, string]
+          description: The object's class, as a number. Its text is no class. 70 is a root, 71 a celestial object, 72 a terrestrial object and 73 a physical object.
+          type: integer
         twObjectIx:
           $ref: '#/components/schemas/Index'
     RootUpdateData:

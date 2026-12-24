@@ -30,7 +30,7 @@ only. A packet is text: one Engine.IO type character, then the data.
 
 - The event name is the action, such as `RMPObject:name`. There's no envelope.
 - `<data>` is a flat JSON object, or a string holding the JSON of one. A member is a finite number, a string,
-  or null.
+  or null, and is of the type JSON gives it: nothing is converted (see "Parameters").
 - `<result>` is `{"nResult":…,"aResultSet":[…]}`. `nResult` is 0 for success. A record set is an array of rows.
 - `<state>` is the result an object's `…:update` gives.
 - Binary packets (types 5 and 6) are refused.
@@ -151,10 +151,10 @@ three of type, its owner, three of resource, ten of transform, `Orbit_Spin_dttxP
 three of type, its owner, three of resource, ten of transform, three of bound, `Properties_bLockToGround`,
 `_bYouth`, `_bAdult` and `_bAvatar`, and `bCoord`, `dA`, `dB` and `dC`.
 
-- `subscribe` runs the `update` of the class in `wClass_Object` (70 to 73, as the number or its text) with
+- `subscribe` runs the `update` of the class in `wClass_Object` (a number from 70 to 73) with
   `twObjectIx` as its index. When that read succeeds, its whole result is sent to the session as `recover`, and
   then the request is answered `{"nResult":0,"aResultSet":[]}`. When it fails, its answer is the request's. A
-  class outside 70 to 73 is answered `{"nResult":-1}`.
+  class outside 70 to 73, and one that's no number (the text `"70"`, say), is answered `{"nResult":-1}`.
 - `unsubscribe` is answered `{"nResult":0,"aResultSet":[]}` and changes nothing: every session is sent every event.
 - A close deletes the object and everything under it: under a celestial object its celestial objects, the
   terrestrial objects of its surfaces, and the physical objects of their parcels; under a terrestrial object its
@@ -207,23 +207,25 @@ three of type, its owner, three of resource, ten of transform, three of bound, `
 
 ### Parameters
 
-A member is read as the database reads a value bound to a procedure's parameter:
+A member's type is the one JavaScript's `typeof` gives it once `JSON.parse` has read it. Nothing is converted:
+a string is never read as a number, whatever it writes, and a number is never written out as a text.
 
 | The parameter is | A number is                                        | A string is                          |
 | ---------------- | -------------------------------------------------- | ------------------------------------ |
-| An integer       | Rounded, a half going away from zero               | Read as a number, then the same      |
-| A double         | Taken                                              | Read as a number                     |
-| A single         | Rounded to the nearest single                      | Read as a number, then the same      |
-| A text           | Its text, as JavaScript writes it                  | Taken, when it fits the column       |
+| An integer       | Rounded, a half going away from zero               | Refused                              |
+| A double         | Taken                                              | Refused                              |
+| A single         | Rounded to the nearest single                      | Refused                              |
+| A text           | Refused                                            | Taken, when it fits the column       |
 
 - A null is a null, and the procedure's own check names it.
+- A boolean, an array and an object are refused for every parameter.
 - An index is a 64-bit integer, `wClass` a 16-bit one, and a type or `bDeleteAll` a byte. A name is at most 48
   characters, a resource's name 48, its reference 128.
 - The five properties of a celestial object are singles. An orbit's axis is given as two doubles and kept as
   two singles.
-- A member that's missing, a string that writes no number where one is wanted, a number outside its integer or
-  too large for a single, and a text too long for its column all give `{"nResult":-1,"aResultSet":[]}`: the
-  call is never made. So do a colour above 2147483647 once the other values pass their checks, a transform
+- A member that's missing, one that's refused in the table above (`"2.5"`, `" 2"` or `""` where a number is
+  wanted, 5 where a name is), a number outside its integer or too large for a single, and a text too long for
+  its column all give `{"nResult":-1,"aResultSet":[]}`: the call is never made. So do a colour above 2147483647 once the other values pass their checks, a transform
   value that's null when `bCoord` isn't 0, and arithmetic on a terrestrial object's matrix or a search's
   distance that isn't finite.
 
@@ -581,8 +583,10 @@ Other changes, on purpose:
   the stock service sends events up to a second late, in no fixed order with answers.
 - `recover` is sent in that same order, just before its answer.
 - A certificate chain is checked against the roots the client names, not the operating system's.
-- A string given for a number must be a JSON number, leading zeros allowed. What else MySQL would convert
-  isn't known from the stock source.
+- A member has the type JavaScript's `typeof` gives it, and nothing is converted. A string given for a number
+  and a number given for a text are refused. The stock database converts both: `"2.5"` is the whole number 3,
+  `" 2"` is 2, and 1e21 is the name `1e21` (`design/stock/measured.md`). The stock service also takes the text
+  `"70"` for the class of a `subscribe`.
 - A sine, a cosine and an arcsine are each the double nearest the true value. The stock database takes them
   from the mathematics library of the machine it runs on, which may give another last digit.
 
