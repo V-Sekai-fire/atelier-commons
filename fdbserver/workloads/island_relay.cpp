@@ -65,6 +65,8 @@
 #include "flow/IUDPSocket.h"
 #include "flow/Trace.h"
 
+#include "contrib/fz/src/casync/casync_index.h"
+
 #include "NetphysFlowTxn.h"
 
 #include <cmath>
@@ -140,6 +142,33 @@ void fill_entropy() {
 	}
 }
 
+// A work for a test: 200 000 bytes that depend on one number, which is several chunks.
+std::vector<uint8_t> work_of(uint8_t p_which) {
+	std::vector<uint8_t> work(200000);
+	uint32_t state = 0x9e3779b9u * (p_which + 1u);
+	for (uint8_t& byte : work) {
+		state = state * 1664525u + 1013904223u;
+		byte = (uint8_t)(state >> 24);
+	}
+	return work;
+}
+
+// The content address of a work, as the content format fixes it: the work is cut into chunks by casync's
+// chunker, each chunk is named by its SHA-512/256 digest, the chunks' names and sizes make the casync index, and
+// the address is the SHA-512/256 digest of that index.
+std::array<uint8_t, island_authority::CONTENT_ADDRESS_BYTES> content_address(std::vector<uint8_t> const& p_work) {
+	std::vector<fabric::casync::CaibxChunk> chunks;
+	for (fabric::casync::Span const& span : fabric::casync::chunk_spans(p_work)) {
+		fabric::casync::CaibxChunk chunk;
+		chunk.id = fabric::casync::sha512_256(p_work.data() + span.start, span.size);
+		chunk.start = span.start;
+		chunk.size = span.size;
+		chunks.push_back(chunk);
+	}
+	fabric::casync::Bytes index = fabric::casync::write_caibx(chunks);
+	return fabric::casync::sha512_256(index.data(), index.size());
+}
+
 Key key_of(std::string const& p_bytes) {
 	return Key(StringRef((const uint8_t*)p_bytes.data(), p_bytes.size()));
 }
@@ -179,7 +208,8 @@ struct Participant {
 	uint32_t build_gid = 0; // 0: it builds nothing
 	uint32_t build_circle = 0;
 	uint32_t build_creator = 0;
-	uint8_t build_content = 0; // every byte of the content address
+	// The content address of the work it builds: the SHA-512/256 digest of the work's casync index.
+	std::array<uint8_t, island_authority::CONTENT_ADDRESS_BYTES> build_content = {};
 	int64_t build_position = 0;
 	const bool* build_after = nullptr; // it waits for this to be true
 	int build_answer = -1; // the authority's answer once it is COMMITTED or DENIED
@@ -825,7 +855,7 @@ struct IslandRelayWorkload : TestWorkload {
 		build.player = p_participant->player;
 		build.circle = p_participant->build_circle;
 		build.creator = p_participant->build_creator;
-		build.content.fill(p_participant->build_content);
+		build.content = p_participant->build_content;
 		build.position[0] = p_participant->build_position;
 		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 		island_authority::encode_build(build, bytes);
@@ -1803,13 +1833,13 @@ struct IslandRelayWorkload : TestWorkload {
 			participants[0]->build_gid = 10;
 			participants[0]->build_circle = 7;
 			participants[0]->build_creator = 71;
-			participants[0]->build_content = 0xc1;
+			participants[0]->build_content = content_address(work_of(0xc1));
 			participants[0]->build_position = 3000000;
 			co_await grant_fact(p_database, "circle_owner", std::to_string(participants[0]->player), "7");
 			participants[1]->build_gid = 11;
 			participants[1]->build_circle = 7;
 			participants[1]->build_creator = 72;
-			participants[1]->build_content = 0xc2;
+			participants[1]->build_content = content_address(work_of(0xc2));
 			participants[1]->build_position = 4000000;
 			owned.push_back(std::make_unique<Participant>());
 			Participant* other = owned.back().get();
@@ -1818,7 +1848,8 @@ struct IslandRelayWorkload : TestWorkload {
 			other->build_gid = 12;
 			other->build_circle = 8;
 			other->build_creator = 81;
-			other->build_content = 0xc1;
+			// The same bytes as A's work, so the same address.
+			other->build_content = content_address(work_of(0xc1));
 			other->build_position = 5000000;
 			other->build_after = &p_self->first_build_committed;
 			co_await grant_fact(p_database, "circle_owner", "404", "8");
