@@ -79,6 +79,7 @@ var _hand_at_last_push := Vector3.ZERO
 ## Holds let go whose RELEASE is not yet answered: gid -> [zone, retries left, seconds to the next].
 var _releasing := {}
 var _retry_seconds := 0.0
+var _grab_retry_seconds := 0.5
 var _feed_silent_seconds := 0.0
 var _frame_seconds := 0.0
 var _cubes := {}
@@ -108,8 +109,12 @@ func _ready() -> void:
 	if configuration.player != 0:
 		player = configuration.player
 	smoothing = configuration.smooth
+	feed.dead_reckoning = configuration.dead_reckoning
 	joints.mode = clampi(int(configuration.get("joints", 0)), 0, JointDisplay.Mode.size() - 1)
 	transport = Transport.new()
+	transport.delay_seconds = configuration.net_delay_ms / 1000.0
+	transport.jitter_seconds = configuration.net_jitter_ms / 1000.0
+	transport.loss = configuration.net_loss_percent / 100.0
 	if configuration.url.is_empty():
 		_show(Config.SERVER_MISSING_MESSAGE)
 		return
@@ -332,6 +337,7 @@ func _process(p_delta: float) -> void:
 					_begin_attempt()
 				else:
 					_open_session(PackedStringArray())
+	_retry_grab(p_delta)
 	_retry_releases(p_delta)
 	_draw_cubes()
 	_show_loose_joints()
@@ -412,6 +418,17 @@ func _receive_reply(p_reply: Dictionary) -> void:
 			_held_by_hand = false
 	elif _releasing.has(p_reply.gid):
 		_releasing.erase(p_reply.gid)
+
+
+## A grab whose request or answer was lost is asked again, until the authority answers.
+func _retry_grab(p_delta: float) -> void:
+	if held == null or held.committed or _phase != Phase.UP:
+		_grab_retry_seconds = CubeHold.RELEASE_RETRY_SECONDS
+		return
+	_grab_retry_seconds -= p_delta
+	if _grab_retry_seconds <= 0.0:
+		_grab_retry_seconds = CubeHold.RELEASE_RETRY_SECONDS
+		transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
 
 
 func _retry_releases(p_delta: float) -> void:

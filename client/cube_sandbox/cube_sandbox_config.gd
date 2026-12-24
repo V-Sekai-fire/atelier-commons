@@ -48,6 +48,12 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		joints = int(parameters.get("joints", "0")),
 		# The .vrm a tracked person wears, or "none".
 		avatar = parameters.get("avatar", AvatarCache.default_avatar()),
+		# dead-reckoning=0 holds a body at its newest sample; net-delay-ms, net-jitter-ms and net-loss-percent make
+		# the network worse, each way, for measuring the client at a distance.
+		dead_reckoning = parameters.get("dead-reckoning", "1") != "0",
+		net_delay_ms = float(parameters.get("net-delay-ms", "0")),
+		net_jitter_ms = float(parameters.get("net-jitter-ms", "0")),
+		net_loss_percent = float(parameters.get("net-loss-percent", "0")),
 		# smooth=0 draws other players' held cubes at each packet as it comes, with no interpolation.
 		smooth = parameters.get("smooth", "1") != "0",
 	}

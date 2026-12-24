@@ -8,6 +8,13 @@ extends RefCounted
 const EntityPacket := preload("entity_packet.gd")
 
 const HISTORY_SIZE := 32
+const MotionPredict := preload("motion_predict.gd")
+## A velocity code is a speed per tick of the authority.
+const TICK_HZ := 64.0
+## Dead reckoning covers the gap between samples, not a missing authority: no farther than this past the newest.
+const DEAD_RECKONING_TICKS_MOST := 16
+## Without a heartbeat for this long, the authority's time has stopped for this client and bodies stop with it.
+const AUTHORITY_SILENT_SECONDS := 0.25
 
 ## "zone:gid" -> {zone, gid, position_micrometres, rotation_codes, owner, tick, hlc}
 var cubes := {}
@@ -16,6 +23,12 @@ var cubes := {}
 ## newest one, between the two around that time (smoothed_pose).
 var history := {}
 var last_heartbeat := {}
+## When the last heartbeat arrived whose tick was later than the one before it.
+var heartbeat_advanced_usec := 0
+## Off, a body past its newest sample holds that pose: what the drawing was before dead reckoning.
+var dead_reckoning := true
+## cube key -> [newest sample's arrival, whole lag, displacement at it, displacement a tick later], in metres.
+var _reckoned := {}
 var _arrival_usec := 0
 
 
@@ -43,6 +56,8 @@ func _receive_packet(p_bytes: PackedByteArray) -> void:
 			# A command reuses the pose bytes as data; of the commands only the heartbeat is read.
 			var heartbeat := EntityPacket.decode_island_heartbeat(p_bytes)
 			if not heartbeat.is_empty():
+				if last_heartbeat.is_empty() or EntityPacket.unsigned_less(last_heartbeat.tick, heartbeat.tick):
+					heartbeat_advanced_usec = _arrival_usec
 				last_heartbeat = heartbeat
 		_:
 			_receive_state(p_bytes)
@@ -77,7 +92,7 @@ func _receive_state(p_bytes: PackedByteArray) -> void:
 		return
 	var poses: Array = history.get(cube_key, [])
 	poses.append([_arrival_usec, EntityPacket.position_metres(packet.position_micrometres),
-			EntityPacket.rotation_basis(packet.rotation_codes).get_rotation_quaternion()])
+			EntityPacket.rotation_basis(packet.rotation_codes).get_rotation_quaternion(), packet.velocity_codes])
 	if poses.size() > HISTORY_SIZE:
 		poses.pop_front()
 	history[cube_key] = poses
@@ -87,9 +102,9 @@ func _is_stale(p_known: Dictionary, p_packet: Dictionary) -> bool:
 	return not p_known.is_empty() and p_known.owner != 0 and EntityPacket.unsigned_less(p_packet.hlc, p_known.hlc)
 
 
-## A held cube's pose p_delay_seconds before p_now_usec: between the two packets around that time, the oldest kept
-## before them, and the newest after them. It never runs ahead of the authority: when packets stop the cube goes
-## on to the newest pose and holds there. null for a cube nobody holds.
+## A held cube's pose p_delay_seconds before p_now_usec: between the two packets around that time, and the oldest
+## kept before them. Past the newest packet it is dead-reckoned from that packet's velocity codes
+## (_reckoned_metres), for a short while and only while the authority's time runs. null for a cube nobody holds.
 func smoothed_pose(p_cube_key: String, p_now_usec: int, p_delay_seconds: float) -> Variant:
 	var poses: Array = history.get(p_cube_key, [])
 	if poses.is_empty():
@@ -99,11 +114,39 @@ func smoothed_pose(p_cube_key: String, p_now_usec: int, p_delay_seconds: float) 
 	while after > 0 and poses[after - 1][0] > at:
 		after -= 1
 	var to: Array = poses[after]
+	if to[0] <= at and after == poses.size() - 1:
+		return Transform3D(Basis(to[2] as Quaternion), (to[1] as Vector3) + _reckoned_metres(p_cube_key, poses, at, p_now_usec))
 	if after == 0 or to[0] <= at:
 		return Transform3D(Basis(to[2] as Quaternion), to[1])
 	var from: Array = poses[after - 1]
 	var weight := clampf(float(at - from[0]) / float(to[0] - from[0]), 0.0, 1.0)
 	return Transform3D(Basis((from[2] as Quaternion).slerp(to[2], weight)), (from[1] as Vector3).lerp(to[1], weight))
+
+
+## How far a body has gone since its newest sample, by the contract's dead reckoning from its last three velocity
+## codes (motion_predict.gd): nothing at the sample itself, so it joins the interpolation with no jump; a straight
+## line between whole ticks; no farther than DEAD_RECKONING_TICKS_MOST; and nothing once the authority's time has
+## stopped.
+func _reckoned_metres(p_cube_key: String, p_poses: Array, p_at_usec: int, p_now_usec: int) -> Vector3:
+	if not dead_reckoning or (p_now_usec - heartbeat_advanced_usec) > int(AUTHORITY_SILENT_SECONDS * 1e6):
+		return Vector3.ZERO
+	var newest: Array = p_poses[p_poses.size() - 1]
+	var ticks := minf((p_at_usec - newest[0]) * TICK_HZ / 1e6, DEAD_RECKONING_TICKS_MOST)
+	var whole := int(ticks)
+	var cached: Array = _reckoned.get(p_cube_key, [])
+	if cached.is_empty() or cached[0] != newest[0] or cached[1] != whole:
+		var previous: Array = p_poses[maxi(p_poses.size() - 2, 0)]
+		var before_previous: Array = p_poses[maxi(p_poses.size() - 3, 0)]
+		var at_whole := Vector3.ZERO
+		var a_tick_later := Vector3.ZERO
+		for axis in 3:
+			var code: int = newest[3][axis]
+			at_whole[axis] = MotionPredict.displacement_micrometres(before_previous[3][axis], previous[3][axis], code, code, whole) / 1e6
+			a_tick_later[axis] = MotionPredict.displacement_micrometres(before_previous[3][axis], previous[3][axis], code, code,
+					mini(whole + 1, DEAD_RECKONING_TICKS_MOST)) / 1e6
+		cached = [newest[0], whole, at_whole, a_tick_later]
+		_reckoned[p_cube_key] = cached
+	return (cached[2] as Vector3).lerp(cached[3], ticks - whole)
 
 
 ## After a reconnect the island's ticks may have started again, so every cube takes its next frame.

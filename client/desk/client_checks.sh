@@ -30,6 +30,8 @@ run() { # name, script, then its arguments
 }
 
 run drawing_oracle drawing_oracle_test.gd
+run motion_predict motion_predict_test.gd
+run dead_reckoning dead_reckoning_test.gd
 run joint_display joint_display_test.gd
 run desktop_source desktop_source_test.gd
 run pointing pointing_test.gd

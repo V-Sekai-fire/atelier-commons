@@ -14,6 +14,15 @@ const ENGINE_CONNECTING := 1
 const ENGINE_CONNECTED := 2
 
 var _peer: Object
+## A worse network, made here: every datagram, each way, is held for delay_seconds and up to jitter_seconds more,
+## and loss of them (0 to 1) are dropped. For measuring the client at a distance from the authority.
+var delay_seconds := 0.0
+var jitter_seconds := 0.0
+var loss := 0.0
+var _random := RandomNumberGenerator.new()
+## Held datagrams as [release usec, bytes], each way.
+var _arriving: Array = []
+var _leaving: Array = []
 
 
 func is_supported() -> bool:
@@ -47,6 +56,35 @@ func connect_to_url(p_url: String, p_certificate_hashes: PackedStringArray) -> E
 func poll() -> void:
 	if _peer != null and _peer.has_method("poll"):
 		_peer.call("poll")
+	if _peer != null and not _leaving.is_empty():
+		for bytes in _released(_leaving):
+			_peer.call("send_datagram", bytes)
+
+
+func _impaired() -> bool:
+	return delay_seconds > 0.0 or jitter_seconds > 0.0 or loss > 0.0
+
+
+## Holds a datagram, or drops it.
+func _hold(p_queue: Array, p_bytes: PackedByteArray) -> void:
+	if _random.randf() < loss:
+		return
+	p_queue.append([Time.get_ticks_usec() + int((delay_seconds + _random.randf() * jitter_seconds) * 1e6), p_bytes])
+
+
+## The held datagrams whose time has come, in the order they are due.
+func _released(p_queue: Array) -> Array[PackedByteArray]:
+	var due: Array = []
+	var now := Time.get_ticks_usec()
+	for index in range(p_queue.size() - 1, -1, -1):
+		if p_queue[index][0] <= now:
+			due.append(p_queue[index])
+			p_queue.remove_at(index)
+	due.sort_custom(func(p_left: Array, p_right: Array) -> bool: return p_left[0] < p_right[0])
+	var bytes: Array[PackedByteArray] = []
+	for entry: Array in due:
+		bytes.append(entry[1])
+	return bytes
 
 
 func get_status() -> Status:
@@ -61,6 +99,15 @@ func get_status() -> Status:
 
 
 func take_datagrams() -> Array[PackedByteArray]:
+	var taken := _take_from_peer()
+	if not _impaired():
+		return taken
+	for bytes in taken:
+		_hold(_arriving, bytes)
+	return _released(_arriving)
+
+
+func _take_from_peer() -> Array[PackedByteArray]:
 	var taken: Array[PackedByteArray] = []
 	if _peer == null:
 		return taken
@@ -77,6 +124,9 @@ func take_datagrams() -> Array[PackedByteArray]:
 func send_datagram(p_bytes: PackedByteArray) -> Error:
 	if _peer == null:
 		return ERR_UNCONFIGURED
+	if _impaired():
+		_hold(_leaving, p_bytes)
+		return OK
 	return _peer.call("send_datagram", p_bytes)
 
 
