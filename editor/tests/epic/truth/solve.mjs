@@ -35,11 +35,6 @@ export function world(cages){
   const hold=free.map(i=>{const c=cage(i);return 2700*c.support**2+(c.lowerSupport||0)*Math.max(0,(c.root.y-rest[i][1])/c.height)})
   const anchor=i=>i-i%nodes+3
   const slack=free.map(i=>1.045*Math.hypot(...sub(rest[i],rest[anchor(i)])))
-  const pairs=[]
-  for(const a of free)for(const b of free)if(a<nodes&&b>=nodes){
-    const d=Math.hypot(...sub(rest[a],rest[b]))
-    if(d<.095)pairs.push({a,b,r:Math.min(.035,.98*d),impulse:0})
-  }
   const walls=free.flatMap((i,k)=>[0,1,2].map(kind=>({i,kind,impulse:0})))
   const planes=cages.map(()=>[[0,0,0,0],[0,0,0,0],[0,0,0,0]])
   // How far past the usual limits the sculpt itself reaches, per plane.
@@ -100,7 +95,6 @@ export function world(cages){
   }
   function project(limit){
     for(const w of walls)w.impulse=0
-    for(const p of pairs)p.impulse=0
     for(let pass=0;pass<400;pass++){
       let worst=0
       for(let n=0;n<cages.length;n++){
@@ -121,14 +115,6 @@ export function world(cages){
         if(!move)continue
         w.impulse+=move;x[o]+=nx*move;x[o+1]+=ny*move;x[o+2]+=nz*move
         worst=Math.max(worst,Math.abs(move))
-      }
-      for(const p of pairs){
-        const a=3*p.a,b=3*p.b,d=[x[a]-x[b],x[a+1]-x[b+1],x[a+2]-x[b+2]],l=Math.hypot(...d)
-        const u=1/mass[p.a],w=1/mass[p.b],move=Math.max(-p.impulse,(p.r-l)/(u+w))
-        if(!move)continue
-        p.impulse+=move
-        for(let k=0;k<3;k++){x[a+k]+=d[k]/l*move*u;x[b+k]-=d[k]/l*move*w}
-        worst=Math.max(worst,Math.abs(move)*(u+w))
       }
       if(worst<limit)return pass
     }
@@ -179,7 +165,7 @@ export function world(cages){
     const o=3*(n*nodes+i)
     return new Vector3(x[o]-goal[o],x[o+1]-goal[o+1],x[o+2]-goal[o+2])
   })
-  return {step,settle,offsets,x,v,goal,mass,free,forces,force,elements,planes,pairs,walls,cages,place}
+  return {step,settle,offsets,x,v,goal,mass,free,forces,force,elements,planes,walls,cages,place}
 }
 
 // The same calls as soft-body.js. `substeps` explicit steps per 1/60 s
