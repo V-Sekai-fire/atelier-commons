@@ -116,7 +116,7 @@ STEP
 # not fail for them. It fails for a step that no recorded finding accounts for, and for a finding named by the
 # run and not here, so a new difference breaks the gate and a new entry cannot slip in with the model alone.
 step "Generated scripts show no difference but the recorded findings, which are open" <<'STEP'
-recorded="number_in_spaces whole_number_past_double spaces_past_the_length number_for_a_name class_in_an_array terrestrial_index_used"
+recorded="spaces_past_the_length terrestrial_index_used"
 only_recorded() {
 	local name
 	for name in $(sed -n 's/^spatial_fabric_stock_compare: generated-[0-9]*: open finding \([a-z_]*\): .*/\1/p' "$1" | sort -u); do

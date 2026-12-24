@@ -214,6 +214,10 @@ structure Service where
   refuses_unknown_class : Bool := false
   /-- The key is compared as JavaScript's `==` compares. -/
   key_as_string_only : Bool := false
+  /-- A member is of the type JSON gives it and nothing is converted: a string where a number is wanted, a number
+  where a text is wanted, and a class that is no number are refused before any call. As shipped the driver binds
+  whatever it is given and MySQL converts it. -/
+  converts_nothing : Bool := false
 
 def physical_fields : List String :=
   ["Name_wsRMPObjectId", "Type_bType", "Type_bSubtype", "Type_bFiction", "Type_bMovable", "Owner_twRPersonaIx",
@@ -384,10 +388,22 @@ def call_answer (service : Service) (database : Database) (procedure : String) (
       some s!"SQL error {code}: {message}")
   | (_, .error failure) => .error failure
 
+/-- A member a procedure takes as text: a name, a resource's name or reference, a search's text. -/
+def text_field (field : String) : Bool :=
+  field.startsWith "Name_" || field == "Resource_sName" || field == "Resource_sReference" || field == "sText"
+
+/-- A member of another type than its parameter: a string for a number, or a number for a text. -/
+def mistyped (field : String) : Option Json → Bool
+  | some (.string _) => !text_field field
+  | some (.number _) => text_field field
+  | _ => false
+
 /-- The values of a call: the address, the persona, then each member named. `none` when one is refused. -/
 def composed (service : Service) (persona : Int) (data : List (String × Json)) (fields : List String) : Option (List Val) :=
-  (fields.mapM fun field => bound_value service (member data field)).map fun values =>
-    .str service.address :: .int persona :: values
+  if service.converts_nothing && fields.any (fun field => mistyped field (member data field)) then none
+  else
+    (fields.mapM fun field => bound_value service (member data field)).map fun values =>
+      .str service.address :: .int persona :: values
 
 /-- JavaScript's `String (value)`, as far as a request's member goes. -/
 partial def javascript_string : Json → String
@@ -447,7 +463,13 @@ def serve (service : Service) (database : Database) (persona : Int) (action : St
       let chosen : Option (String × String × String) :=
         match member data "wClass_Object" with
         | some value =>
-          if javascript_truthy value then subscription_classes.find? (·.1 == javascript_string value) else none
+          let a_number : Bool :=
+            match value with
+            | .number _ => true
+            | _ => false
+          if service.converts_nothing && !a_number then none
+          else if javascript_truthy value then subscription_classes.find? (·.1 == javascript_string value)
+          else none
         | none => none
       match chosen with
       | none =>
