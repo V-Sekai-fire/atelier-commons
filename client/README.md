@@ -503,3 +503,31 @@ A carried cube, as the authority feeds it back, trails the hand by 0.05 m with n
 one way and 0.13 to 0.14 m at 150 ms (a hand going round a 0.25 m circle every 4 s). A grab whose request or
 answer is lost is now asked again every half second until the authority answers: at 1% loss a grab was otherwise
 sometimes never committed.
+
+**The unit of a velocity code** is the physics substep of 1/64 s, not the island tick
+(`layers/vsekaiCommons/design/tick.md`, `entity_packet.md`); the client names it `VELOCITY_SUBSTEP_HZ` and the
+16-step limit of dead reckoning is 16 substeps, a quarter of a second. No message carries the unit.
+
+**The prediction is too slow in script for a full halo.** At the lags the client uses, 1 to 16 substeps, one
+prediction takes about 0.8 ms, nearly all of it the wide-integer division; 200 bodies, three axes, two
+predictions each would be about 950 ms a tick. Today it runs only for a body that has gone past its newest
+sample, which is a handful at once, but a burst of loss on a full halo would not fit a frame. Proposed, not
+built: first an exact 64-bit path for the common case, taken only when a bound on the operands shows it cannot
+overflow, with the wide path kept for the rest and the golden vectors run through both; and the native
+extension the distance page names if that is not enough.
+
+**What a person holds follows their hand at once.** The cube is drawn at the hand from the moment of the grab,
+see-through until the authority acknowledges it (pending), and solid after. When it is let go, or the authority
+refuses the grab, it moves from where the hand left it to the authority's place for it over 0.25 s, and jumps
+only when the two are more than 0.5 m apart. A grab the authority has not answered is asked again every
+`GRAB_RESEND_SECONDS`, 0.5 s. Measured on 23 December 2026 with `play_through.gd` (a hand going round a 0.25 m
+circle every 4 s; 10 ms jitter and 1% loss where delay is added):
+
+| One way | Grab pending | Drawn from the hand, at most | Control: drawn from the feed (`--own-from-feed=1`) | Authority's echo behind the hand |
+| --- | --- | --- | --- | --- |
+| 0 ms | 48 ms | 0 mm | 38 mm | 0.02 m |
+| 100 ms | 234 ms | 0 mm | 121 mm | 0.11 m |
+| 150 ms | 344 ms | 0 mm | 155 mm | 0.14 m |
+
+The holder's own view has no trail at any delay; another participant still sees the cube the echo's distance
+behind the hand, which is the route's delay and not the client's to remove.
