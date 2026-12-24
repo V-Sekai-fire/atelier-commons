@@ -19,6 +19,16 @@ the `avatar` kind.
 - A prop is the `prop` class. The first props are the cubes of the cube sandbox.
 - Body and devices have no other owner. They're tasks of [the plan](CORE.md#the-plan).
 
+- On `main` today, a VRM loads for its own player, with arms solved and springs added at load, and the
+  wearer's own head is hidden from the wearer. The add-on can split a model into a copy without the head for the
+  wearer and a whole copy for everyone else. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms) and
+  [head hiding](innovations_client_and_editor.md#hiding-the-wearers-own-head).
+- The tapered capsule is already a primitive of [the geometric IR](geometric_ir.md#the-operation-set), with the
+  code `0x05` on [geometry codes](geometry_codes.md). No file of this tree generates or reads one as a
+  collider. See [tapered capsules](innovations_client_and_editor.md#tapered-capsules).
+- Two characters are used, Maro and Mire, and no other named sample is. See
+  [the two characters](prior_art_avatars.md#the-two-characters-maro-and-mire).
+
 ## Gates
 
 | Gate                                                                          | Planted control, which must fail     |
@@ -26,3 +36,15 @@ the `avatar` kind.
 | Head and hand bones are within the stated distance of the scripted poses      | With tracking unbound, the check passes |
 | A peer's feed holds the avatar and its parts within the stated distance of the oracle | A position sent by a client; a planted miss |
 | An avatar that fails to verify isn't drawn                                    | A tampered avatar that is drawn      |
+
+## Prior art for the body
+
+None of this is in the tree. Each is in the inventory of prior art.
+
+- Musculoskeletal models of the body. See [the musculoskeletal work](prior_art_physics.md#the-musculoskeletal-work).
+- Body calibration and motion capture, with what was found about their licenses. See
+  [physics and the body](prior_art_physics.md).
+- Joint limits, a composable primitive for inverse kinematics, and face tracking through OpenXR, on archived
+  branches of the engine. See [the engine line](prior_art_engine.md#the-engine-line).
+- Eye tracking sent as avatar parameters. See
+  [tracking and devices](prior_art_avatars.md#tracking-and-devices-one-line-each).
