@@ -38,7 +38,9 @@
 //   8 format  (double bits, out, capacity)            the length of the number's text, as JavaScript writes it
 //   9 event   (text, text length)                     0; appends to the map's event log if the run is kept
 //  10 number  (text, text length, out)                0 with the double the text writes as eight bytes at out,
-//                                                     or -1 when the text is no number a double holds
+//                                                     or -1 when the text is no number a double holds. The
+//                                                     guest takes no string for a number, and calls this
+//                                                     only in the build planted to
 //  11 add, 12 subtract, 13 multiply, 14 divide  (left bits, right bits, out)
 //                                                     0 with the nearest double to the result as eight bytes at
 //                                                     out, or -1 when it is not finite or the divisor is zero
@@ -650,8 +652,9 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		run.events.push_back(std::move(key));
 		break;
 	case 10: {
-		// The guest has no floating point, so a number a client sent as a string is read here. The guest has
-		// already held the text to the form of a JSON number; a text that is not one is refused all the same.
+		// The guest has no floating point, so the build of it planted to take a string for a number has the
+		// text read here. It has already held the text to the form of a JSON number; a text that is not one
+		// is refused all the same.
 		if (!run.copy_in(a0, a1, limits.key, value)) {
 			co_return false;
 		}
