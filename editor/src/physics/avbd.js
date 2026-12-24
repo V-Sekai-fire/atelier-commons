@@ -24,7 +24,7 @@
 // `system` is the lower triangle of the 3x3 block, l00 l10 l11 l20 l21 l22,
 // then rhs_linear x y z, the gradient. A Hessian added must be positive
 // semidefinite. Nothing may allocate in begin, primal or dual.
-const {abs,max,min}=Math
+const {abs,max,min,sqrt}=Math
 
 // Vertices that share an element never share a colour. First fit in index
 // order gives the same colours for the same terms.
@@ -74,6 +74,11 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
     acceleration:flat(),       // gravity and other loads per mass
     frame_velocity:flat(),     // what drag slows a vertex towards
     drag:0,                    // per second
+    // Always applied: a vertex that ends a step faster than this against its
+    // frame is slowed to it and forgets its past, as after a blow. Without it
+    // a hard enough yank gains speed each step until it overflows. Keep it at
+    // or below about two edges a step. `slowed` counts the last step's.
+    top_speed:10,slowed:0,
     mass:Float64Array.from(mass),pinned:Uint8Array.from({length:count},(_,i)=>pinned[i]?1:0)
   }
   const {start,target,inertial,velocity,previous_velocity,acceleration,frame_velocity}=body,place=body.position
@@ -174,9 +179,17 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
       for(let t=0;t<terms.length;t++)terms[t].dual(body)
     }
     forget_blows()
+    body.slowed=0
     for(let n=0;n<order.length;n++){
       const i=order[n],share=past[i]*3
       for(let k=3*i;k<3*i+3;k++)velocity[k]=share*(place[k]-from[k])/reach[i]+(1-share)*(place[k]-start[k])/dt
+      const o=3*i,x=velocity[o]-frame_velocity[o],y=velocity[o+1]-frame_velocity[o+1],z=velocity[o+2]-frame_velocity[o+2]
+      const speed=sqrt(x*x+y*y+z*z)
+      if(speed>body.top_speed){
+        const keep=body.top_speed/speed
+        velocity[o]=frame_velocity[o]+x*keep;velocity[o+1]=frame_velocity[o+1]+y*keep;velocity[o+2]=frame_velocity[o+2]+z*keep
+        steady[i]=0;body.slowed++
+      }
     }
     return it
   }
