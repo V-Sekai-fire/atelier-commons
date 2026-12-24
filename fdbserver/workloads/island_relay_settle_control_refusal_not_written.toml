@@ -1,0 +1,12 @@
+# Planted control for island_relay_settle: the action is answered as not done and no refusal is written, so the
+# commit that was held back lands afterwards. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelaySettleControlRefusalNotWritten'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    actions_to_land_late = 1
+    plant_refusal_not_written = true

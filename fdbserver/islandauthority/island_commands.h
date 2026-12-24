@@ -247,15 +247,17 @@ inline bool decode_like(const uint8_t* p_packet, size_t p_count, LikeCommand& r_
 }
 
 // Entering an overlay: the verb the design calls LAYER, which no wire has yet. A proposal, with numbers that are not
-// reserved: type 0x7f03, 12 bytes, little-endian: zone u32 | player u32 | overlay u32. Overlay 0 is the default
-// overlay, which is everywhere and which everyone holds.
+// reserved: type 0x7f03, 16 bytes, little-endian: zone u32 | player u32 | overlay u32 | identity u32. Overlay 0 is
+// the default overlay, which is everywhere and which everyone holds. The answer repeats the identity as the answer
+// to a request does, and names the overlay where an answer names a cube.
 constexpr uint32_t COMMAND_ENTER = 0x7f03;
-constexpr size_t ENTER_RUN_BYTES = 12;
+constexpr size_t ENTER_RUN_BYTES = 16;
 constexpr uint32_t DEFAULT_OVERLAY = 0;
 struct EnterCommand {
 	uint32_t zone = 0;
 	uint32_t player = 0;
 	uint32_t overlay = 0;
+	uint32_t identity = 0;
 	bool operator==(EnterCommand const&) const = default;
 };
 inline void encode_enter(EnterCommand const& p_enter, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
@@ -264,6 +266,7 @@ inline void encode_enter(EnterCommand const& p_enter, uint8_t r_packet[netphys::
 	put_u32(run, p_enter.zone);
 	put_u32(run + 4, p_enter.player);
 	put_u32(run + 8, p_enter.overlay);
+	put_u32(run + 12, p_enter.identity);
 	run_into_packet(run, r_packet);
 	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
 	put_u32(r_packet + 52, ((uint32_t)ENTER_RUN_BYTES << 16) | COMMAND_ENTER);
@@ -277,6 +280,90 @@ inline bool decode_enter(const uint8_t* p_packet, size_t p_count, EnterCommand& 
 	r_enter.zone = get_u32(run);
 	r_enter.player = get_u32(run + 4);
 	r_enter.overlay = get_u32(run + 8);
+	r_enter.identity = get_u32(run + 12);
+	return true;
+}
+
+// A session. A connection says HELLO before anything else: the zone it asks for, a player number, and a token, 0
+// for a new session. The holder of that zone answers WELCOME with the session's token and its player; a later
+// connection that says HELLO with the token goes on with the same session. An instance that does not hold the zone
+// answers REDIRECT: the zone, the id of the instance whose lease it is, and that instance's endpoint row as it was
+// read. BYE ends the session and removes its rows. A proposal, with numbers that are not reserved.
+//
+// What a session is bound to: a row, ("session", token) -> player | zone, written by the HELLO that made it. The
+// token is the secret; whoever holds it is the session. The player in the row is the number the first HELLO
+// wrote: nothing signs it in, so it is bound to nothing yet. Every later request is the session's player's, and one
+// that writes another player number is refused.
+//
+// HELLO, WELCOME and BYE, 16 bytes, little-endian: zone u32 | player u32 | token u64.
+// REDIRECT, 13 bytes and the endpoint: zone u32 | owner u64 | length u8 | the endpoint row's bytes, at most 64.
+constexpr uint32_t COMMAND_HELLO = 0x7f04;
+constexpr uint32_t COMMAND_WELCOME = 0x7f05;
+constexpr uint32_t COMMAND_REDIRECT = 0x7f06;
+constexpr uint32_t COMMAND_BYE = 0x7f07;
+constexpr size_t SESSION_RUN_BYTES = 16;
+constexpr size_t REDIRECT_ENDPOINT_MOST = 64;
+struct SessionCommand {
+	uint32_t zone = 0;
+	uint32_t player = 0;
+	uint64_t token = 0;
+	bool operator==(SessionCommand const&) const = default;
+};
+inline void encode_session(uint32_t p_type,
+                           SessionCommand const& p_session,
+                           uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	put_u32(run, p_session.zone);
+	put_u32(run + 4, p_session.player);
+	put_u64(run + 8, p_session.token);
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)SESSION_RUN_BYTES << 16) | p_type);
+}
+inline bool decode_session(const uint8_t* p_packet, size_t p_count, uint32_t p_type, SessionCommand& r_session) {
+	if (command_type(p_packet, p_count) != p_type || get_u32(p_packet + 52) >> 16 != SESSION_RUN_BYTES) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	r_session.zone = get_u32(run);
+	r_session.player = get_u32(run + 4);
+	r_session.token = get_u64(run + 8);
+	return true;
+}
+struct Redirect {
+	uint32_t zone = 0;
+	uint64_t owner = 0; // 0: no instance holds the zone now
+	std::string endpoint; // the owner's endpoint row, empty when it has none
+	bool operator==(Redirect const&) const = default;
+};
+inline void encode_redirect(Redirect const& p_redirect, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	size_t length =
+	    p_redirect.endpoint.size() < REDIRECT_ENDPOINT_MOST ? p_redirect.endpoint.size() : REDIRECT_ENDPOINT_MOST;
+	put_u32(run, p_redirect.zone);
+	put_u64(run + 4, p_redirect.owner);
+	run[12] = (uint8_t)length;
+	std::memcpy(run + 13, p_redirect.endpoint.data(), length);
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)(13 + length) << 16) | COMMAND_REDIRECT);
+}
+inline bool decode_redirect(const uint8_t* p_packet, size_t p_count, Redirect& r_redirect) {
+	if (command_type(p_packet, p_count) != COMMAND_REDIRECT) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	size_t length = run[12];
+	if (length > REDIRECT_ENDPOINT_MOST || get_u32(p_packet + 52) >> 16 != 13 + length) {
+		return false;
+	}
+	r_redirect.zone = get_u32(run);
+	r_redirect.owner = get_u64(run + 4);
+	r_redirect.endpoint.assign((const char*)run + 13, length);
 	return true;
 }
 
@@ -294,10 +381,12 @@ inline std::string party_value(uint64_t p_period, int64_t p_x, int64_t p_z, uint
 	       netphys::keys::valueU64((uint64_t)p_z) + netphys::keys::valueU64(p_seed);
 }
 
-// A committed build's row: what was built, and the island tick the holder was at when it committed. 84 bytes:
-// the build's 76-byte run, then the tick u64. Its key is the tuple ("build", zone, gid), with the gid as ten
-// digits so that an island's builds read back in the order of their gids. A work's row says which circle it
-// is under: the tuple ("work", the content address in hex) -> circle u32, big-endian.
+// A committed build's row: what was built, the island tick the holder was at when it committed, and the overlay
+// its maker was on then, which is the overlay the build belongs to. 88 bytes: the build's 76-byte run, the tick
+// u64, the overlay u32. A row of 84 bytes, from before the overlay was written, is of the default overlay. Its key is
+// the tuple ("build", zone, gid), with the gid as ten digits so that an island's builds read back in the order of their
+// gids. A work's row says which circle it is under: the tuple ("work", the content address in hex) -> circle u32,
+// big-endian.
 constexpr size_t BUILD_ROW_BYTES = 84;
 
 inline std::string ten_digits(uint32_t p_value) {
@@ -310,12 +399,42 @@ inline std::string builds_prefix(uint32_t p_zone) {
 inline std::string build_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::releng::encodeTuple({ "build", std::to_string(p_zone), ten_digits(p_gid) });
 }
-// The row an action that carried an identity leaves when it commits, written in its transaction. The same request
-// sent again finds it and is answered as committed without being applied again: a release sent twice, whose first
-// answer was lost, isn't refused the second time for a cube its sender no longer holds.
-inline std::string request_key(uint32_t p_zone, uint32_t p_player, uint32_t p_identity) {
-	return netphys::releng::encodeTuple(
-	    { "request", std::to_string(p_zone), ten_digits(p_player), ten_digits(p_identity) });
+inline std::string twenty_digits(uint64_t p_value) {
+	std::string text = std::to_string(p_value);
+	return std::string(20 - text.size(), '0') + text;
+}
+// A session's row: the tuple ("session", token) -> player u64 | zone u64, big-endian.
+inline std::string session_key(uint64_t p_token) {
+	return netphys::releng::encodeTuple({ "session", twenty_digits(p_token) });
+}
+// The row a request that carried an identity leaves, under the session that sent it: the tuple ("request", token,
+// identity) -> state u8 | when, in the holder's milliseconds, u64 big-endian. COMMITTED is written in the action's
+// own transaction: the same request sent again finds it and is answered as committed, and is not applied again.
+// REFUSED is written by the transaction that settles an action whose commit ran out of time, and the late commit,
+// which read the row as absent, then conflicts with it. A row older than REQUEST_IDENTITY_AGE_MILLISECONDS is as if
+// it were not there, and is removed; a session's rows are removed when the session ends.
+constexpr uint8_t REQUEST_COMMITTED = 1;
+constexpr uint8_t REQUEST_REFUSED = 2;
+constexpr uint64_t REQUEST_IDENTITY_AGE_MILLISECONDS = 30000;
+inline std::string requests_prefix(uint64_t p_token) {
+	return netphys::releng::encodeTuple({ "request", twenty_digits(p_token) });
+}
+inline std::string all_requests_prefix() {
+	return netphys::releng::encodeTuple({ "request" });
+}
+inline std::string request_key(uint64_t p_token, uint32_t p_identity) {
+	return netphys::releng::encodeTuple({ "request", twenty_digits(p_token), ten_digits(p_identity) });
+}
+inline std::string request_value(uint8_t p_state, uint64_t p_milliseconds) {
+	return std::string(1, (char)p_state) + netphys::keys::valueU64(p_milliseconds);
+}
+// The state of a request's row as it is read at p_now, or 0 when it is not there or is past its age.
+inline uint8_t request_state(std::string_view p_row, uint64_t p_now_milliseconds) {
+	if (p_row.size() < 9) {
+		return 0;
+	}
+	uint64_t written = netphys::keys::parseU64(p_row.substr(1, 8));
+	return written + REQUEST_IDENTITY_AGE_MILLISECONDS < p_now_milliseconds ? 0 : (uint8_t)p_row[0];
 }
 // A Like's row: the tuple ("like", zone, gid, giver) -> the party's period it was given in, u64 big-endian. That
 // the row is there is that the giver has given this build its Like. A build's count: the tuple ("likes", zone,
@@ -341,7 +460,7 @@ inline std::string work_key(std::array<uint8_t, CONTENT_ADDRESS_BYTES> const& p_
 	}
 	return netphys::releng::encodeTuple({ "work", text });
 }
-inline std::string build_row(BuildCommand const& p_build, uint64_t p_tick) {
+inline std::string build_row(BuildCommand const& p_build, uint64_t p_tick, uint32_t p_overlay) {
 	uint8_t packet[netphys::ENTITY_PACKET_BYTES];
 	encode_build(p_build, packet);
 	uint8_t run[COMMAND_RUN_BYTES];
@@ -350,11 +469,15 @@ inline std::string build_row(BuildCommand const& p_build, uint64_t p_tick) {
 	uint8_t tick[8];
 	put_u64(tick, p_tick);
 	row.append((const char*)tick, 8);
+	uint8_t overlay[4];
+	put_u32(overlay, p_overlay);
+	row.append((const char*)overlay, 4);
 	return row;
 }
 struct BuildRow {
 	BuildCommand build;
 	uint64_t tick = 0;
+	uint32_t overlay = 0;
 };
 inline std::optional<BuildRow> parse_build_row(std::string_view p_row) {
 	if (p_row.size() < BUILD_ROW_BYTES) {
@@ -371,6 +494,7 @@ inline std::optional<BuildRow> parse_build_row(std::string_view p_row) {
 		return std::nullopt;
 	}
 	row.tick = get_u64((const uint8_t*)p_row.data() + BUILD_RUN_BYTES);
+	row.overlay = p_row.size() >= BUILD_ROW_BYTES + 4 ? get_u32((const uint8_t*)p_row.data() + BUILD_ROW_BYTES) : 0;
 	return row;
 }
 
