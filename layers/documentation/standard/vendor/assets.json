@@ -1,0 +1,10 @@
+{
+  "_comment": "Each bundled asset that is not ours, and the licence file that came with it. A page reads the notice from the licence file; nothing about a licence is typed here.",
+  "vendor/design/dist/css/tokens.css": "vendor/design/LICENSE",
+  "vendor/design/dist/css/paper-and-ink.css": "vendor/design/LICENSE",
+  "vendor/design/dist/css/icons.css": "vendor/design/icons/LICENSE",
+  "vendor/design/fonts/IBMPlexSans.ttf": "vendor/design/fonts/OFL-IBM-Plex.txt",
+  "vendor/design/fonts/JetBrainsMono-Regular.ttf": "vendor/design/fonts/OFL-JetBrains-Mono.txt",
+  "vendor/thorvg/webcanvas.js": "vendor/thorvg/LICENSE",
+  "vendor/thorvg/thorvg.wasm": "vendor/thorvg/LICENSE"
+}

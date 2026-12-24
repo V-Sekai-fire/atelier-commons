@@ -1,0 +1,96 @@
+/* SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+   SPDX-License-Identifier: Apache-2.0 */
+/* docs.css: Quarto's page furniture and the standard's own parts, on the design system's tokens. */
+:root {
+  --bs-body-bg: var(--color-app);
+  --bs-body-color: var(--color-ink);
+  --bs-link-color: var(--color-lit);
+  --bs-link-hover-color: var(--color-lit-hi);
+  --bs-border-color: var(--color-rule);
+  --bs-code-color: var(--color-ink);
+  --bs-secondary-color: var(--color-mute);
+  --bs-heading-color: var(--color-heading);
+  --bs-body-font-family: var(--font-family-sans);
+  --bs-font-monospace: var(--font-family-mono);
+}
+html, body { overflow-x: hidden; }
+body, #quarto-header, #quarto-sidebar, #quarto-margin-sidebar, .sidebar, .navbar, .nav-footer, .quarto-secondary-nav { background: var(--color-app); color: var(--color-ink); }
+#quarto-sidebar, #quarto-margin-sidebar, .sidebar nav[role=doc-toc] { font-size: var(--font-size-text); }
+.sidebar a, .sidebar-item a, .sidebar nav[role=doc-toc] ul > li > a, .nav-footer a, .navbar a, .sidebar-title a, .quarto-secondary-nav * { color: var(--color-ink-2); }
+.sidebar nav[role=doc-toc] ul > li > a.active, .sidebar-item .sidebar-link.active, .sidebar a:hover { color: var(--color-lit); border-color: var(--color-lit); }
+.sidebar nav[role=doc-toc] > ul a { border-left-color: var(--color-rule); }
+.sidebar-title { font-weight: var(--font-weight-heading); font-size: var(--font-size-panel-heading); }
+
+/* The page is a panel on the ground. */
+main.content { background: var(--color-card); border: var(--border-width) solid var(--color-rule); border-radius: var(--radius-card); padding: var(--space-card-y) calc(var(--space-card-x) * 2); margin-top: var(--space-gap); margin-bottom: var(--space-gap); min-width: 0; }
+main.content h1 { font-size: var(--font-size-big); margin: var(--space-gap) 0; }
+main.content h2 { font-size: var(--font-size-panel-heading); margin: calc(var(--space-gap) * 2) 0 var(--space-gap); border: 0; padding: 0; }
+main.content h3 { font-size: var(--font-size-card-heading); margin: calc(var(--space-gap) * 1.5) 0 var(--space-row); opacity: 1; }
+.quarto-title .title, .quarto-title-block .subtitle { font-family: var(--font-family-heading); font-weight: var(--font-weight-heading); color: var(--color-heading); }
+.quarto-title-block .subtitle, .quarto-title-block .edition { color: var(--color-mute); font-size: var(--font-size-card-heading); }
+
+/* Running text is the design system's lede: its size, its leading and its measure. */
+main.content p, main.content li, main.content dd { font-size: var(--font-size-card-heading); line-height: var(--font-leading-lede); max-width: 68ch; }
+main.content li { line-height: var(--font-leading-list); }
+main.content a { color: var(--color-lit); overflow-wrap: anywhere; }
+
+/* Code. A block wraps inside its own box and keeps its padding; inline code may break anywhere. */
+main.content code, main.content pre { font-family: var(--font-family-mono); font-size: var(--font-size-label); color: var(--color-ink); background: none; }
+main.content :not(pre) > code { background: var(--color-sunken); border-radius: var(--radius-small); padding: 0 3px; overflow-wrap: anywhere; word-break: break-word; }
+main.content div.sourceCode, main.content pre { background: var(--color-sunken); border: 0; border-radius: var(--radius-control); margin: 0; max-width: 100%; }
+main.content pre { padding: var(--space-button-x); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: visible; }
+main.content pre > code { white-space: pre-wrap; overflow-wrap: anywhere; }
+main.content pre > code.sourceCode > span { display: inline-block; text-indent: -4em; padding-left: 4em; max-width: 100%; }
+main.content pre code a { display: none; }
+
+/* Tables: rules between rows, a muted head; a table never grows past the panel. */
+main.content table { width: 100%; max-width: 100%; table-layout: auto; border-collapse: collapse; margin: var(--space-gap) 0; border: 0; font-size: var(--font-size-text); }
+main.content td, main.content th { height: auto; padding: var(--space-row) var(--space-card-x) var(--space-row) 0; border: 0; border-bottom: var(--border-width) solid var(--color-rule); vertical-align: top; overflow-wrap: anywhere; color: var(--color-ink); background: none; }
+main.content th { font-weight: var(--font-weight-regular); font-size: var(--font-size-label); color: var(--color-mute); }
+main.content td p, main.content td li { font-size: var(--font-size-text); line-height: var(--font-leading-text); margin: 0; }
+.table > :not(caption) > * > * { background: none; box-shadow: none; color: inherit; }
+
+/* The source attribution: one part, used by every value, table, listing, formula and figure. */
+.source-caption { display: flex; align-items: center; gap: var(--space-row); min-height: var(--size-row); margin: var(--space-row) 0; font-family: var(--font-family-mono); font-size: var(--font-size-label); color: var(--color-mute); overflow-wrap: anywhere; }
+.source-caption p { margin: 0; max-width: none; font-size: inherit; line-height: var(--font-leading-text); }
+
+.source-value { text-decoration: underline dotted var(--color-line); text-underline-offset: 2px; cursor: help; }
+.source-value:hover, .source-value:focus-visible { text-decoration-color: var(--color-lit); }
+.source-quoted, .source-table, .source-computed, .illustrative, .source-figure { margin: var(--space-gap) 0; }
+.source-quoted > .source-caption { margin-bottom: 0; padding: 0 var(--space-button-x); background: var(--color-sunken); border-bottom: var(--border-width) solid var(--color-rule); border-radius: var(--radius-control) var(--radius-control) 0 0; }
+.source-quoted > .source-caption + * pre, .source-quoted > .source-caption + pre, .source-quoted div.sourceCode { border-top-left-radius: 0; border-top-right-radius: 0; }
+.source-computed, .illustrative { border: var(--border-width) solid var(--color-rule); border-radius: var(--radius-card); padding: var(--space-card-y) var(--space-card-x); overflow-x: auto; }
+
+/* Callouts: the word says the state, in the colour of the state; an edge in the same colour. */
+div.callout { border: 0; border-left: var(--drawing-line-wide) solid var(--color-note); border-radius: 0; background: none; margin: var(--space-gap) 0; padding: 0 0 0 var(--space-card-x); color: var(--color-ink); }
+div.callout .callout-header { background: none; padding: 0; border: 0; font-weight: var(--font-weight-heading); font-size: var(--font-size-card-heading); color: var(--color-note); opacity: 1; }
+div.callout .callout-icon-container { display: none; }
+div.callout .callout-body-container, div.callout .callout-body { padding: 0; color: var(--color-ink); }
+div.callout.callout-warning, div.callout.callout-caution { border-left-color: var(--color-warn); }
+div.callout.callout-warning .callout-header, div.callout.callout-caution .callout-header { color: var(--color-warn); }
+div.callout.callout-important { border-left-color: var(--color-bad); }
+div.callout.callout-important .callout-header { color: var(--color-bad); }
+div.callout.callout-tip { border-left-color: var(--color-good); }
+div.callout.callout-tip .callout-header { color: var(--color-good); }
+
+/* Figures scale to the panel. */
+main.content img, main.content svg { max-width: 100%; height: auto; }
+main.content figcaption, .figure-caption { font-size: var(--font-size-label); color: var(--color-mute); }
+.scheme-switch { position: fixed; right: var(--space-page); bottom: var(--space-page); z-index: 10; }
+.edition { font-family: var(--font-family-mono); font-size: var(--font-size-label); color: var(--color-mute); }
+.nav-footer { border-top: var(--border-width) solid var(--color-rule); font-size: var(--font-size-hint); color: var(--color-mute); }
+.math.display, mjx-container { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+
+/* A figure: one picture for each scheme, the player's canvas over it while it plays. */
+.figure-picture { position: relative; border: var(--border-width) solid var(--color-rule); border-radius: var(--radius-card); overflow: hidden; background: var(--color-card); }
+.figure-picture p { margin: 0; max-width: none; }
+.figure-picture img { display: block; width: 100%; }
+.figure-picture img.scheme-dark { display: none; }
+:root[data-theme="observatory"] .figure-picture img.scheme-light, :root[data-theme="dark"] .figure-picture img.scheme-light { display: none; }
+:root[data-theme="observatory"] .figure-picture img.scheme-dark, :root[data-theme="dark"] .figure-picture img.scheme-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .figure-picture img.scheme-light { display: none; }
+  :root:not([data-theme="light"]) .figure-picture img.scheme-dark { display: block; }
+}
+.figure-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.figure-controls { display: flex; align-items: center; gap: var(--space-row); margin: var(--space-row) 0; max-width: none; }

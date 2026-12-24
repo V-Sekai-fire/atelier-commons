@@ -1,0 +1,9 @@
+<script>
+// The scheme a reader chose is set before the stylesheets paint.
+(function () {
+  try {
+    var scheme = localStorage.getItem('theme');
+    if (scheme) document.documentElement.setAttribute('data-theme', scheme);
+  } catch (error) {}
+})();
+</script>
