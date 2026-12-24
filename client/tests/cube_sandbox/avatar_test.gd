@@ -8,6 +8,7 @@ extends SceneTree
 ## The control: with the springs not stepped, the shaken tail does not swing, so the swing check must fail.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
+const SkeletonProbe := preload("res://cube_sandbox/skeleton_probe.gd")
 const Puppet := preload("puppet_pose_source.gd")
 const JointDisplay := preload("res://cube_sandbox/joint_display.gd")
 const HEAD := Vector3(0.0, 1.6, 0.0)
@@ -16,6 +17,7 @@ const STILL_MOST_METRES := 0.002
 
 var _path := "res://avatars/Godette_vrm_v4.vrm"
 var _avatar: Node3D
+var _probe: SkeletonModifier3D
 var _person: Node3D
 var _display: Node3D
 var _frames := 0
@@ -43,8 +45,8 @@ func _expect(p_condition: bool, p_what: String) -> void:
 
 func _on_skeleton_updated() -> void:
 	_updated.clear()
-	for bone in _avatar.skeleton.get_bone_count():
-		_updated.append(_avatar.skeleton.global_transform * _avatar.skeleton.get_bone_global_pose(bone))
+	for pose: Transform3D in _probe.poses:
+		_updated.append(_avatar.skeleton.global_transform * pose)
 
 
 func _bone_place(p_bone: int) -> Vector3:
@@ -81,7 +83,8 @@ func _process(_delta: float) -> bool:
 			print("AVATAR_FAIL the model did not load")
 			quit(1)
 			return true
-		_avatar.skeleton.skeleton_updated.connect(_on_skeleton_updated)
+		_probe = SkeletonProbe.on(_avatar.skeleton)
+		_probe.read.connect(_on_skeleton_updated)
 		return false
 	_phase_frame += 1
 	var shaken := HEAD + Vector3(0.25 * sin(_phase_frame * TAU / 20.0), 0.0, 0.0)

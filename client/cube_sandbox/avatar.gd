@@ -4,13 +4,19 @@ extends Node3D
 ## One VRM on the person, loaded from a file when the client runs (V-Sekai-fire/godot-vrm, addons/vrm, with its
 ## MToon shaders at addons/Godot-MToon-Shader, whose path the materials name). The avatar is sized to the person,
 ## stands under their head and turns its head with theirs, and the model's spring bones are stepped by the addon.
-## The arms stay in the model's rest pose for now. It is local: other participants do not see it.
+## Each arm reaches for its tracked hand through the engine's two-bone solver. It is local: other participants do
+## not see it.
 
 const VRM_EXTENSION := "res://addons/vrm/vrm_extension.gd"
 const HEAD_BONE := "Head"
 const HAND_BONES: Array[String] = ["LeftHand", "RightHand"]
+const ARM_BONES: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightUpperArm", "RightLowerArm", "RightHand"]]
+## Where each elbow is drawn toward, from its shoulder, in the model's own frame (it faces +Z): down and back.
+const ELBOW_POLE := Vector3(0.0, -0.35, -0.45)
 ## A VRM faces +Z and a person faces -Z.
 const FACING := Basis(Vector3.UP, PI)
+## SkeletonModifier3D.SECONDARY_DIRECTION_CUSTOM.
+const SECONDARY_DIRECTION_CUSTOM := 7
 ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
 ## engine build has it; the client turns it on where it exists.
 const TRANSPARENCY_SETTING := "rendering/oit/enabled"
@@ -19,6 +25,8 @@ var model: Node3D
 var skeleton: Skeleton3D
 ## The addon's spring bone node (vrm_secondary.gd), or null for a model with no springs.
 var secondary: Node3D
+## Nodes at the tracked hands, which the arms reach for: left, right.
+var hand_targets: Array[Node3D] = []
 var _head_rest := Vector3.ZERO
 var _size := 0.0
 var _head_turn := Basis.IDENTITY
@@ -64,6 +72,12 @@ func setup(p_path: String) -> bool:
 		model.queue_free()
 		model = null
 		return false
+	# The importer leaves the skeleton's bones in place but its record of where they are in the skeleton out of date
+	# (every bone turned as if it had no rest), and a bone posed later is then placed from a wrong parent. Setting
+	# each pose again makes the skeleton work them out afresh.
+	for bone in skeleton.get_bone_count():
+		skeleton.set_bone_pose(bone, skeleton.get_bone_pose(bone))
+	skeleton.force_update_all_bone_transforms()
 	_head_rest = skeleton.get_bone_global_rest(skeleton.find_bone(HEAD_BONE)).origin
 	# The head is posed by the skeleton's first modifier: before the springs are stepped, and when bone poses hold.
 	var poser: SkeletonModifier3D = (load("res://cube_sandbox/avatar_pose_modifier.gd") as GDScript).new()
@@ -71,7 +85,48 @@ func setup(p_path: String) -> bool:
 	poser.set("pose", _pose_skeleton)
 	skeleton.add_child(poser)
 	skeleton.move_child(poser, 0)
+	_reach_with_arms()
 	return true
+
+
+## The engine's TwoBoneIK3D solves each arm, from the upper arm to the hand, so that the hand is at its target. It
+## does nothing for a chain that has no pole node, so each arm has one: a node the elbow is drawn toward.
+func _reach_with_arms() -> void:
+	if not ClassDB.class_exists(&"TwoBoneIK3D"):
+		print("cube sandbox: this engine has no TwoBoneIK3D; the avatar's arms stay at rest")
+		return
+	var solver: SkeletonModifier3D = ClassDB.instantiate(&"TwoBoneIK3D")
+	solver.name = "Arms"
+	skeleton.add_child(solver)
+	# After the head is posed, before the springs are stepped.
+	skeleton.move_child(solver, 1)
+	solver.call("set_setting_count", 2)
+	for arm in 2:
+		var target := Node3D.new()
+		target.name = "%sTarget" % HAND_BONES[arm]
+		target.top_level = true
+		add_child(target)
+		hand_targets.append(target)
+		var pole := Node3D.new()
+		pole.name = "%sElbowPole" % HAND_BONES[arm]
+		skeleton.add_child(pole)
+		var upper := skeleton.find_bone(ARM_BONES[arm][0])
+		var lower := skeleton.find_bone(ARM_BONES[arm][1])
+		pole.position = skeleton.get_bone_global_rest(upper).origin + ELBOW_POLE
+		solver.call("set_root_bone_name", arm, ARM_BONES[arm][0])
+		solver.call("set_middle_bone_name", arm, ARM_BONES[arm][1])
+		solver.call("set_end_bone_name", arm, ARM_BONES[arm][2])
+		solver.call("set_target_node", arm, solver.get_path_to(target))
+		solver.call("set_pole_node", arm, solver.get_path_to(pole))
+		# The side of the forearm that faces the pole: the model's back, in the forearm's own frame, squared to the
+		# bone. Taken from the skeleton, since models do not agree on their bones' axes.
+		var forearm := skeleton.get_bone_global_rest(lower).basis.orthonormalized()
+		var along := (forearm.inverse() * (skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[arm][2])).origin
+				- skeleton.get_bone_global_rest(lower).origin)).normalized()
+		var back := forearm.inverse() * Vector3.FORWARD
+		back = (back - along * back.dot(along)).normalized()
+		solver.call("set_pole_direction", arm, SECONDARY_DIRECTION_CUSTOM)
+		solver.call("set_pole_direction_vector", arm, back)
 
 
 ## The head bone takes the head's turn: run by the skeleton's first modifier.
@@ -107,6 +162,9 @@ func follow(p_parts: Array, p_floor_height := 0.0) -> void:
 	model.global_transform = Transform3D(turn.scaled(Vector3.ONE * _size), head.pose.origin - turn * (_head_rest * _size))
 	_head_turn = head.pose.basis.orthonormalized() * FACING
 	_head_seen = true
+	for arm in hand_targets.size():
+		if p_parts[arm + 1].valid:
+			hand_targets[arm].global_transform = p_parts[arm + 1].pose
 
 
 ## The avatar's materials and how each is blended: "mix" materials are the ones order-independent transparency
