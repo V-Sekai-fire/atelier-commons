@@ -34,11 +34,24 @@ extends Resource
 			is_capsule = value
 			recreate_collider.emit()
 
+# The radius at the tail of a capsule, where it differs from the radius, which is then the radius at the offset.
+# Below zero: the capsule has one radius.
+@export var radius_tail: float = -1.0:
+	set(value):
+		if (value >= 0.0) != (radius_tail >= 0.0):
+			radius_tail = value
+			recreate_collider.emit()
+		else:
+			radius_tail = value
+			emit_changed()
+
 # (Array, Plane)
 # Only use in editor
 @export var gizmo_color: Color = Color.MAGENTA
 
 signal recreate_collider
+
+const tapered_capsule = preload("./vrm_tapered_capsule.gd")
 
 
 func create_runtime(secondary_node: Node3D, skeleton: Skeleton3D) -> VrmRuntimeCollider:
@@ -51,6 +64,8 @@ func create_runtime(secondary_node: Node3D, skeleton: Skeleton3D) -> VrmRuntimeC
 	if node == null and bone_idx == -1:
 		push_warning("spring collider: Unable to locate bone " + str(bone) + " or node " + str(node_path))
 		node = secondary_node
+	if is_capsule and radius_tail >= 0.0:
+		return TaperedCapsuleCollider.new(self, bone_idx, node)
 	if is_capsule:
 		return CapsuleCollider.new(self, bone_idx, node)
 	else:
@@ -212,3 +227,40 @@ class CapsuleCollider:
 			mesh.surface_add_vertex(tail + ((bas * forward_axis * self.radius).rotated(bas * up_axis, sppi * ((i - 1) % step))))
 			mesh.surface_set_color(self.gizmo_color)
 			mesh.surface_add_vertex(tail + ((bas * forward_axis * self.radius).rotated(bas * up_axis, sppi * (i % step))))
+
+
+class TaperedCapsuleCollider:
+	extends CapsuleCollider
+	var radius_tail: float
+
+	func init():
+		super.init()
+		radius_tail = collider.radius_tail
+
+	func collision(p_bone_position: Vector3, p_bone_radius: float, p_bone_length: float, p_out: Vector3, p_position_offset: Vector3 = Vector3.ZERO) -> Vector3:
+		var pushed: Vector3 = tapered_capsule.push_out(position + p_position_offset, tail_position + p_position_offset, radius, radius_tail, p_out, p_bone_radius)
+		if pushed == p_out:
+			return p_out
+		# Limiting bone length
+		return p_bone_position + (pushed - p_bone_position).normalized() * p_bone_length
+
+	func draw_debug(mesh: ImmediateMesh, center_transform_inv: Transform3D) -> void:
+		var center: Vector3 = center_transform_inv * self.position
+		var tail: Vector3 = center_transform_inv * self.tail_position
+		var up_axis: Vector3 = (tail - center).normalized()
+		if up_axis.is_zero_approx():
+			up_axis = Vector3.UP
+		var right_axis: Vector3 = up_axis.cross(Vector3.RIGHT if absf(up_axis.dot(Vector3.RIGHT)) < 0.8 else Vector3.FORWARD).normalized()
+		var forward_axis: Vector3 = up_axis.cross(right_axis)
+		var step: int = 15
+		for end: Array in [[center, radius], [tail, radius_tail]]:
+			for i in range(step):
+				for corner in [i, i + 1]:
+					var angle: float = TAU * corner / step
+					mesh.surface_set_color(self.gizmo_color)
+					mesh.surface_add_vertex(end[0] + (right_axis * cos(angle) + forward_axis * sin(angle)) * end[1])
+		for side: Vector3 in [right_axis, -right_axis, forward_axis, -forward_axis]:
+			mesh.surface_set_color(self.gizmo_color)
+			mesh.surface_add_vertex(center + side * radius)
+			mesh.surface_set_color(self.gizmo_color)
+			mesh.surface_add_vertex(tail + side * radius_tail)
