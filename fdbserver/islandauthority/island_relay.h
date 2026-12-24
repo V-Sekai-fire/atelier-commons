@@ -167,6 +167,11 @@ struct PlantedDefects {
 	bool party_off_schedule = false; // the party jumps by another period's draw
 	bool party_restarts = false; // a holder that takes the island counts the party's periods from zero
 	bool span_held_past_bound = false; // the next span is kept back after the tick has reached the bound
+	bool release_without_pose = false; // a release commits without the pose its cube was shown at
+	bool free_release_refused = false; // a release of a cube that nobody holds is refused
+	bool replies_unidentified = false; // an answer does not repeat its request's identity
+	bool quiet_late = false; // the holder goes quiet a margin late: it delivers on a lease with no margin left
+	bool commit_delay_within_timeout = false; // not a defect: the delay is the database's, and counts as its time
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
 	uint64_t stalled_owner = 0; // the instance whose commits wait; 0 is every instance
 	bool standbys_wait = false; // no instance takes a zone, so that a test's own second holder can
@@ -201,6 +206,7 @@ struct CubeSeen {
 };
 struct TickPositions {
 	double at = 0; // the run loop's time when the tick was delivered
+	uint64_t committed_tick = 0; // the last tick a commit covered, as the holder knew it then
 	uint32_t zone = 0;
 	uint64_t owner = 0; // the instance that held the island
 	uint64_t epoch = 0;
@@ -225,6 +231,16 @@ struct BuildCommitted {
 };
 struct Observations {
 	bool recording = false;
+	// An answer as it was sent: to whom, to which request, and what identity it repeated.
+	struct Answer {
+		std::string viewer;
+		uint32_t gid = 0;
+		uint8_t action = 0;
+		int outcome = 0;
+		bool identified = false;
+		uint32_t identity = 0;
+	};
+	std::vector<Answer> answers;
 	std::vector<BuildCommitted> builds;
 	// What an island did while it was held, by zone: for the cost of the span commit's timeout.
 	struct Measured {
