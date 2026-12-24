@@ -371,18 +371,28 @@ def check_names(directory, list_file):
     allowed = []
     findings = []
     texts = output_texts(directory)
+    # A name that the PDF breaks over two lines after a separator is read as one name.
+    joined = lambda text: re.sub(r"([-/_])[ \t]*\n[ \t]*", r"\1", text.replace("\u200b", ""))
     for where, text in texts.items():
-        # A name that the PDF breaks over two lines after a separator is read as one name.
-        text = re.sub(r"([-/_])[ \t]*\n[ \t]*", r"\1", text.replace("\u200b", ""))
+        text = joined(text)
+        # In a table of a PDF, the text of the next column follows a broken name on its line. The other reading
+        # of the PDF keeps each cell whole and breaks elsewhere, so a name of a PDF counts when both readings
+        # hold it.
+        other = joined(run(["pdftotext", "-raw", str(Path(directory) / where), "-"]).stdout) if where.endswith(".pdf") else None
         for allowance in allowed:
             text = text.replace(allowance, " ")
         # The full name of a public repository may hold a listed word; alone, the word is still refused.
         unlisted = public_names.sub(" ", text)
+        other_unlisted = public_names.sub(" ", other) if other is not None else unlisted
         for name in names:
-            if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", unlisted, re.I):
+            listed = r"(?<![\w-])" + re.escape(name) + r"(?![\w-])"
+            if re.search(listed, unlisted, re.I) and re.search(listed, other_unlisted, re.I):
                 findings.append(f"{where}: the listed name '{name}'")
         # A repository of a known organisation may be named only if it is on the list of public ones.
-        for organisation, repository in sorted(set(re.findall(repository_pattern, text, re.I))):
+        found = set(re.findall(repository_pattern, text, re.I))
+        if other is not None:
+            found &= set(re.findall(repository_pattern, other, re.I))
+        for organisation, repository in sorted(found):
             repository = repository.rstrip(".")
             named = f"{organisation}/{repository}".lower()
             # A PDF breaks a long name where a line of a table cell ends, and the rest is not the text that
