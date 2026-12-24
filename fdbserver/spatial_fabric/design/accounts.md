@@ -18,22 +18,23 @@ switched on; with them off, every path is a file of the map, as before.
 
 | Route                        | Does                                                        | Status  |
 | ---------------------------- | ----------------------------------------------------------- | ------- |
-| `POST /session`              | Sign in with a name and a password                          | Planned |
-| `GET /session`               | Read the session a token names                              | Planned |
-| `POST /session/renew`        | Exchange a token for a new one                              | Planned |
-| `DELETE /session`            | Sign out                                                    | Planned |
-| `OPTIONS` on any route       | Answer a browser's preflight                                | Planned |
-| Socket.IO `login`            | Make the map session act as the token's account             | Planned |
-| `POST /device/code`          | Start a device grant (RFC 8628)                             | Planned |
-| `POST /device/token`         | Poll for the device's session                               | Planned |
-| `GET /device?user_code=`     | Say which client a user code belongs to                     | Planned |
-| `POST /device/approve`       | Approve a user code as the signed-in account                | Planned |
-| `POST /device/deny`          | Refuse a user code                                          | Planned |
-| `GET /device` (no `/api/v1`) | The page a phone opens: it takes the code and approves it   | Planned |
+| `POST /session`              | Sign in with a name and a password                          | Landed  |
+| `GET /session`               | Read the session a token names                              | Landed  |
+| `POST /session/renew`        | Exchange a token for a new one                              | Landed  |
+| `DELETE /session`            | Sign out                                                    | Landed  |
+| `OPTIONS` on any route       | Answer a browser's preflight                                | Landed  |
+| Socket.IO `login`            | Make the map session act as the token's account             | Landed  |
+| `POST /device/code`          | Start a device grant (RFC 8628)                             | Landed  |
+| `POST /device/token`         | Poll for the device's session                               | Landed  |
+| `GET /device?user_code=`     | Say which client a user code belongs to                     | Landed  |
+| `POST /device/approve`       | Approve a user code as the signed-in account                | Landed  |
+| `POST /device/deny`          | Refuse a user code                                          | Landed  |
+| `GET /device` (no `/api/v1`) | The page a phone opens: it takes the code and approves it   | Landed  |
 | `GET /login/github`          | Start GitHub's authorisation-code flow                      | Planned |
 | `GET /login/github/callback` | Finish it                                                   | Planned |
 
-A route is "Landed" when the `accounts` gate judges it. The table is changed in the commit after the one that lands a route.
+A route is "Landed" when the `accounts` gate judges it. The table is changed in the commit after the one that
+lands a route.
 
 A request body is JSON or a form (`application/x-www-form-urlencoded`); a form names a nested field as
 `user[username]`. A field may also be in the query. The body wins over the query. Every JSON answer is
@@ -79,14 +80,16 @@ token conflict on its row, so the cluster puts them in one order, whichever hubs
 | `live`    | `renew`                       | `renewed` | Write the successor's row as `live`; this row expires in 60 s |
 | `live`    | `sign_out`                    | `none`    | Clear the row                                                 |
 | `renewed` | `read`                        | `renewed` | Answer                                                        |
-| `renewed` | `renew`                       | `renewed` | Write another successor's row as `live`                       |
+| `renewed` | `renew`                       | `renewed` | Refuse: a token is renewed once                               |
 | `renewed` | `sign_out`                    | `none`    | Clear the row                                                 |
 | any       | any, at or past the expiry    | `none`    | Refuse. The row is left for the next sign-in to sweep         |
 
 > Important: A request that's refused commits nothing. A read commits nothing either.
 
 The 60 seconds are for a client whose renewal was committed and whose answer was lost: its old token still
-reads, and renews again.
+reads for that long, and then the client signs in again. It doesn't renew again. Of two renewals of one
+token at the same moment, at one hub or at two, the cluster commits one; the other is tried again, finds the
+token renewed, and is refused. So a token has one successor.
 
 A sign-in also clears the account's rows that have expired, up to a hundred of them.
 
@@ -204,6 +207,50 @@ A hub that stops in the middle of a grant loses nothing: the grant is its rows. 
 poll. An approval whose commit landed is in the row, and one that didn't is not; the code is approved once
 or not at all.
 
+## Several hubs
+
+Any number of hubs, in any number of processes, serve the same accounts, as they serve the same map. A hub
+keeps nothing of a session or a grant in memory: every request reads the rows it needs in its own
+transaction. So:
+
+- A session made through one hub is every hub's at once.
+- A session ended through one hub is refused by every other at its next request.
+- A grant may be started at one hub, approved at a second and redeemed at a third, or at the first.
+- Two requests that can't both happen (two renewals of one token, two approvals of one code, a redemption
+  and another redemption) conflict on the row. The cluster commits one, and the other is refused.
+- A hub that stops in the middle of a request loses nothing that it acknowledged, and what it didn't
+  acknowledge either landed whole or didn't land.
+
+The one thing a hub holds in memory is the queue of password checks waiting at its `PasswordDesk`. A check
+that's lost with its hub was never answered, so the client asks again.
+
+## As a role
+
+A hub runs today inside a tester workload. Nothing in it assumes there's one hub, or that it shares a process
+with anything, so recruiting it is a matter of where it's started.
+
+- **Which role.** `WebOrigin`: the role that owns the listener for files and the WebSocket carrier. The
+  routes here arrive on that listener, so they're that role's. An `Edge` needs no part of this but the check
+  of a token, below.
+- **What a recruit needs.** The database, the map's prefix, and the address people reach the host at. It has
+  no state to hand over when it's replaced.
+- **How another role checks a token.** There are two ways, and both exist.
+
+| Way | What | When it's right |
+| --- | ---- | --------------- |
+| Read the rows | `read_session_of_digest` (`account_service.h`), called inside the asker's own transaction with the token's digest and the time: it reads `("account","session",<digest>)` and the account's row | The asker is about to commit on the strength of the token |
+| Ask over Flow | `SessionVerifyRequest` with the token's digest; the reply is `SessionVerifyReply` with `found`, `account`, `persona`, `expires_at` and the `read_version` it's true as of (`account_role.h`) | The asker has no transaction of its own, or only admits a connection |
+
+Reading the rows is the one to use where strict serializability matters. The check is then part of the same
+transaction as the action it allows: a session that was ended before that transaction commits makes it
+conflict or read the session gone. An answer over Flow is true only as of its read version, and is stale by
+the time it's used. That's good enough to admit a connection, and not good enough to commit by.
+
+An island authority has a tick of 15.6 ms and can't read two rows for each tick. It reads them once in the
+transaction that admits the participant, keeps a watch on the session's row, and drops the participant when
+the watch fires and the row is gone or its time is up. The token goes no further than the process its client
+gave it to: what crosses to another process is its digest.
+
 ## A request that's repeated
 
 The simulator makes a commit's outcome unknown, and a real cluster does it too. A request that writes
@@ -227,17 +274,18 @@ a key it's twenty decimal digits. A value is JSON, written canonically, unless i
 | `("account","by_email",<email, lowercase>)`          | The account id, as text                                                  |
 | `("account","persona_counter")`                      | The last persona given, as decimal text                                  |
 | `("account","session",<token digest>)`               | `{"account","state","expires_at","created_at"}`                          |
-| `("account","session_by_account",<account id>,<token digest>)` | The expiry, as decimal text                                    |
+| `("account","session_by_account",<account id>,<token digest>)` | The expiry as twenty digits, then the token digest             |
 | `("account","device",<device code digest>)`          | `{"user_code","client_id","state","account","interval","polled_at","expires_at"}` |
 | `("account","device_by_user_code",<user code>)`      | The device code's digest                                                 |
-| `("account","device_by_expiry",<expiry>,<device code digest>)` | The user code                                                  |
+| `("account","device_by_expiry",<expiry>,<device code digest>)` | The device code digest, then the user code                     |
 | `("account","outcome",<time>,<request name>)`        | The outcome's word                                                       |
 
 The account's row: `id` (a version 4 UUID as text), `username`, `email`, `display_name`, `persona`,
 `password` (`scheme`, `iterations`, `salt` and `key`, the last two in base64url), `locked_at`,
-`email_confirmed_at`, `email_notifications`, `created_at`, `icon`, `banner`, `biography`, `status`,
-`status_message`, and `privileges` (`is_admin`, `can_upload_avatars`, `can_upload_maps`,
-`can_upload_props`, `can_upload_shared_files`).
+`email_confirmed_at`, `email_notifications`, `created_at`, and `privileges` (`is_admin`,
+`can_upload_avatars`, `can_upload_maps`, `can_upload_props`, `can_upload_shared_files`). The row has no
+`icon`, `banner`, `biography` or `status_message` yet: an answer sends them as `null`, and `status` as
+`offline`.
 
 No row holds a password, a session token or a device code.
 
@@ -248,8 +296,8 @@ Rows to come, named now so that they don't collide: `("account","identity",<prov
 
 There's no registration yet. An account is made by the host's operator: `seed_account` writes one account if
 its username isn't taken and leaves an account that exists as it is, as Uro's seeds do. The listening
-workload makes one from its options `accountUsername`, `accountEmail`, `accountPassword` and
-`accountIsAdmin`.
+workload serves the routes when its option `publicBase` gives the address people reach it at, and makes one
+account from its options `accountUsername`, `accountEmail`, `accountPassword` and `accountIsAdmin`.
 
 ## What differs from Uro, and why
 
@@ -318,8 +366,8 @@ Different by design:
 
 ## The gate
 
-`accounts` runs in the simulator on two seeds, twice each, and each seed's two runs must end on one
-`Unseed`. What it judges, and the defect planted to prove it can see:
+`accounts` and `accounts_hubs` run in the simulator on two seeds, twice each, and each seed's two runs must
+end on one `Unseed`. What `accounts` judges with one hub, and the defect planted to prove it can see:
 
 | Claim                                                                   | Planted control                                                   |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -330,3 +378,27 @@ Different by design:
 | A device code expires after 600 simulated seconds                       | `device_clock_held`: the grant's clock never moves                |
 | A poll that comes too soon is told `slow_down`, and the interval grows  | `device_no_slow_down`: the interval isn't checked                 |
 | A grant survives its hub: approved once, redeemed once                  | `device_redeem_twice`: a redeemed grant's rows stay               |
+
+What `accounts_hubs` judges with three hubs, each on a simulated process of its own, while the simulator clogs
+connections and stops and restarts the cluster's machines:
+
+| Claim                                                                              | Planted control                                           |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| A session made at one hub reads at the other two at once                           |                                                           |
+| A session ended at one hub is refused at the others, and to a process asked over Flow | `session_cached`: a hub goes on believing what it once read |
+| Two hubs renew one token at one moment while the third reads it: one new token     | `renew_mints_twice`: a renewed token renews again          |
+| Two hubs approve one code at one moment: one approval, one redemption, one session | `device_approve_twice`: an approved code is approved again |
+| Three hubs sign one account in at one moment: three sessions                       |                                                           |
+| A hub stopped mid-renewal: the token has one successor, and what was acknowledged still reads |                                                 |
+| A hub stopped mid-redemption: the grant makes one session, not two and not none    |                                                           |
+| A token one hub gave logs a map session in at another                              |                                                           |
+
+The driver's own hub is the one that's stopped. The other two are reached over Flow, so their requests cross
+the simulator's network; a request sent again after a failed connection carries the same identifier and is
+run once.
+
+> Warning: Both gates leave the Redwood storage engine out. Redwood's page split compares keys through
+> `commonPrefixLength` in `flow/Arena.h`, which reads words from unaligned bytes; this tree's compiler turns
+> that into aligned vector loads, and keys with a long shared prefix, as a session's are, end the storage
+> server with a segmentation fault. That's a defect of the tree, not of these rows, and it must be mended
+> before a cluster on Redwood holds accounts.
