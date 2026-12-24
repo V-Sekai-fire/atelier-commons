@@ -7,7 +7,8 @@
 # Builds one document set. It copies the project, the standard, the licence files and the files that the
 # project's sources.json lists into a scratch tree with the same paths, puts the standard where Quarto
 # looks for an extension, and renders there, so the repository itself is not written to. The figures the
-# render drew are copied to <output directory>/figures-generated for the checks. With ASSEMBLE_ONLY=1 it
+# render drew are copied to <output directory>/figures-generated.checks, and the Typst source of the PDF to
+# <output directory>/typst-source.checks, for the checks. With ASSEMBLE_ONLY=1 it
 # stops after the copy and prints the scratch tree, for a caller that changes a file before rendering.
 # quarto must be on PATH. The render reads no network.
 set -euo pipefail
@@ -51,6 +52,12 @@ quarto render "$@" --output-dir "$output"
 # Quarto links the title of a book to its directory. A server that answers a path only with the file of
 # that name gives nothing for a directory, so the link names the first page.
 find "$output" -name '*.html' -exec sed -i 's#href="\./"#href="./index.html"#g' {} +
+# The source that Typst made the PDF from holds each name whole, where the PDF breaks it over lines.
+if ls ./*.typ >/dev/null 2>&1; then
+	rm -rf "$output/typst-source.checks"
+	mkdir -p "$output/typst-source.checks"
+	cp ./*.typ "$output/typst-source.checks/"
+fi
 if [ -d figures-generated ]; then
 	rm -rf "$output/figures-generated.checks"
 	cp -r figures-generated "$output/figures-generated.checks"
