@@ -7,6 +7,7 @@
 // is pulled to that shape by springs, and moves through still air.
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
 const minus=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]]
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const length=a=>Math.sqrt(dot(a,a))
 const unit=a=>{const l=length(a);return a.map(v=>v/l)}
 
@@ -46,17 +47,21 @@ export function reference({shape,held=2,pull,bending,drag,load,dt}){
   let p=Float64Array.from(shape),older=p.slice(),v=new Float64Array(p.length),older_v=v.slice(),steps=0
   const lambda=new Float64Array(count)
   let residual=0
+  // The styled bend at the present chord, and the force on the chord's ends
+  // because that bend turns with it: the energy is one of position alone.
   function turn(b,p){
-    const u=unit(minus(at(p,b.j+1),at(p,b.j-1))),t=b.tangent,x=b.styled
-    const axis=[t[1]*u[2]-t[2]*u[1],t[2]*u[0]-t[0]*u[2],t[0]*u[1]-t[1]*u[0]],c=dot(t,u),s=dot(axis,x)/(1+c)
-    return [c*x[0]+axis[1]*x[2]-axis[2]*x[1]+axis[0]*s,c*x[1]+axis[2]*x[0]-axis[0]*x[2]+axis[1]*s,
-      c*x[2]+axis[0]*x[1]-axis[1]*x[0]+axis[2]*s]
+    const chord=minus(at(p,b.j+1),at(p,b.j-1)),l=length(chord),u=chord.map(x=>x/l),t=b.tangent,x=b.styled
+    const axis=cross(t,u),c=dot(t,u),s=dot(axis,x)/(1+c),side=cross(axis,x)
+    const goal=[0,1,2].map(k=>c*x[k]+side[k]+axis[k]*s)
+    const force=change(p,b).map((e,k)=>b.stiffness*(e-goal[k]))
+    const f1=cross(cross(x,force),t),f2=cross(force,t),f3=cross(x,t),share=dot(force,axis)/(1+c)
+    const q=[0,1,2].map(k=>t[k]*dot(force,x)+f1[k]+s*f2[k]+share*(f3[k]-s*t[k])),along=dot(u,q)
+    return {force,swing:q.map((v,k)=>(v-u[k]*along)/l)}
   }
   function step(time){
     const past=steps?1/3:0,h=dt*(1-past),next=p.slice(),base=p.map((x,i)=>x+past*(x-older[i]))
     const speed=v.map((x,i)=>x+past*(x-older_v[i]))
-    for(const b of bends)b.goal=turn(b,p)
-    for(let pass=0;pass<30;pass++){
+    for(let pass=0;pass<300;pass++){
       const rows=Array.from({length:n},()=>new Float64Array(n)),right=new Float64Array(n)
       const add=(i,k,j,l,value)=>{if(i>=held&&j>=held)rows[4*(i-held)+k][4*(j-held)+l]+=value}
       const push=(i,k,value)=>{if(i>=held)right[4*(i-held)+k]-=value}
@@ -66,9 +71,9 @@ export function reference({shape,held=2,pull,bending,drag,load,dt}){
         add(i,k,i,k,1/(h*h)+drag/h+pull[i])
       }
       for(const b of bends){
-        const e=change(next,b)
+        const {force,swing}=turn(b,next)
         for(let s=0;s<3;s++)for(let k=0;k<3;k++){
-          push(b.j-1+s,k,b.stiffness*b.arms[s]*(e[k]-b.goal[k]))
+          push(b.j-1+s,k,b.arms[s]*force[k]+(1-s)*swing[k])
           for(let q=0;q<3;q++)add(b.j-1+s,k,b.j-1+q,k,b.stiffness*b.arms[s]*b.arms[q])
         }
       }
