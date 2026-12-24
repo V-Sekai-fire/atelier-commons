@@ -5,9 +5,10 @@ and are present in it together, in a headset or at a desk, each as themselves. T
 in the world, and being there with other people. Getting in and being seen must never be the hard part.
 
 You make something with your hands, and everyone near you sees it once it's committed. Saving it is publishing
-it, which costs nothing, and other people build on it. People give a Like to what they want more of. The
-most-liked creations earn bigger productions, and at the top they become the party: the one event, moving
-through the world, that everyone can reach and everyone converges on.
+it, which costs nothing, and other people build on it. People give a Like to what they want more of. What is
+liked earns bigger productions, and at the top it's featured at the party: the one event, moving through the
+world, that everyone can reach and everyone converges on. New work gets a place there too, so that it can be
+seen and earn its Likes.
 
 Sustainability comes with popularity. You pay for the content that is released over time, not for the door, and
 production is spent only on what Likes have shown that people want. See [sustainability](sustainability.md).
@@ -50,8 +51,10 @@ What the loop leads to:
   isn't currency. Likes are the measure of what is wanted.
 - The party. One party at a time pulls everyone into one place, and every 1920 ticks, which is 60 seconds, it
   moves on. Where it stands comes from a seed, so no build can tune where the crowd will be. What it features
-  comes from the loop: the most-liked creations graduate from a personal build into the event that everyone
-  converges on. The authority announces it as a command.
+  comes from the loop: builds graduate from a personal build into the event that everyone converges on, drawn
+  by their recent Likes, with a place kept for work that was never featured. The leader isn't always the one
+  promoted. See [What the party features](build_and_party.md#what-the-party-features). The authority announces
+  the party as a command.
 - The next production. A creation climbs only as far as its Likes carry it. See
   [sustainability](sustainability.md).
 

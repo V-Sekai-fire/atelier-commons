@@ -90,9 +90,35 @@ abstraction. With it, the design has something to fail against.
   through the session, and one core doesn't carry the crowd for all of it.
 - The product decides what the party is: a concert, a premiere, or a build jam. Smaller parties for one stratum
   may also appear.
-- It's the top of the content lifecycle. The most-liked creations, whose demand is proved, graduate from a
-  personal build into the featured, scheduled event that everyone converges on. This is how the party is a
-  result of the build loop. See [sustainability](sustainability.md).
+- It's the top of the content lifecycle. The product's earlier design said: "The most-Liked, demand-validated
+  creations graduate from a personal build into the featured, scheduled, world-wide event everyone converges
+  on." This is how the party is a result of the build loop. The leader can't always be the one promoted, so
+  the rule for what is featured is [below](#what-the-party-features). See [sustainability](sustainability.md).
+
+### What the party features
+
+> Proposed, not decided. Every number here is provisional, and none is in `core.json`.
+
+A ladder that only promotes the current leader stops measuring what is wanted and measures only what is
+already known. So the party doesn't feature a strict top of the list:
+
+- The selection is a deterministic function of the committed rows and the seed, and of nothing else. A replay
+  of one seed over the same rows features the same builds.
+- A period is the time between two jumps, which is `event.every_ticks`. Each period has a fixed number of
+  featured slots: 4.
+- Likes are counted over a recent window, not over a lifetime: the last 60 periods, which is one hour.
+- A build that was featured sits out for the next 4 periods.
+- One owner holds at most 1 slot in a period, so one owner can't hold every slot.
+- At least 1 slot in each period goes to work that was never featured, so that new work can be seen and earn
+  its Likes. It's drawn by the seed among the builds committed in the window.
+- The other slots are drawn by the seed with weight by recent Likes. A build with more recent Likes is more
+  likely to be featured, and it's never certain.
+
+| Gate                                                              | Planted control, which must fail                    |
+| ----------------------------------------------------------------- | --------------------------------------------------- |
+| One seed over the same rows features the same builds              | A draw that reads a clock or an unordered container |
+| Every period features at least one build never featured before    | With the reserved slot removed, a period has none   |
+| No owner holds two slots, and no build returns inside its sit-out | With either rule removed, the leader repeats        |
 
 ### A proposal: the party moves toward building
 

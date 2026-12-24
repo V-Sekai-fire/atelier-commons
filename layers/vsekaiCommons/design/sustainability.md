@@ -37,5 +37,11 @@ Each tier is gated on demand, in the way that each task of [the plan](CORE.md#th
 A creation climbs only as far as the Likes carry it, so spending on production always trails proven want. The
 recurring curated releases are the durable revenue. Origination stays free, so the door is never the paywall.
 
+The table and the paragraph above are the product's earlier design, in its words. Read alone, "the most-liked
+creations" and "only as far as the Likes carry it" promote whoever leads already. The leader can't always be
+the one promoted: new work needs to be seen before it can earn a Like. The rule proposed for the party is in
+[What the party features](build_and_party.md#what-the-party-features). No such rule is written yet for the
+curated release or for merchandise.
+
 The steps of the loop, the Like, the live feed, and the density map are on
 [build and party](build_and_party.md).
