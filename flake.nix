@@ -639,6 +639,38 @@
         '';
       };
 
+      # .#logic_language_diagrams — the logic language's own runner of a KHR_interactivity graph, from the same
+      # pin as .#logic_language_tools: gdrel_diagrams starts a graph, selects nodes in order (--select) and says
+      # which variables and glTF properties it ends with. It reads the gdrel text and the glTF file alike, so
+      # gates/four_forms.sh asks both forms the same questions with it. The compile line is the logic language's own.
+      logicLanguageDiagrams = pkgs.stdenv.mkDerivation {
+        pname = "logic-language-diagrams";
+        version = "e54717f";
+        src = logicLanguageSource;
+        dontConfigure = true;
+        buildPhase = ''
+          g++ -std=c++17 -O2 -w -Irelations/compiler relations/tools/gdrel_diagrams.cpp -o gdrel_diagrams
+        '';
+        installPhase = ''
+          install -Dm755 -t $out/bin gdrel_diagrams
+        '';
+      };
+
+      # .#khronos_interactivity_schema — the JSON schemas of KHR_interactivity and of glTF 2.0 that they refer to,
+      # from KhronosGroup/glTF's draft-2.1 branch at the commit the plan pins. Test input only, not carried in
+      # the tree: gates/four_forms.sh validates the committed graph against them.
+      khronosInteractivitySchema = pkgs.fetchgit {
+        url = "https://github.com/KhronosGroup/glTF.git";
+        rev = "8f63bfc62dd12d242f7c77944191725e4086785f";
+        sparseCheckout = [
+          "extensions/2.0/Khronos/KHR_interactivity/schema"
+          "specification/2.0/schema"
+        ];
+        hash = "sha256-R0TzSXo0hQJrQlq3vVFaII0XVlBbEnhrvP2FGWbBWmI=";
+      };
+      # .#json_schema_validator — a Python with jsonschema, for gates/scripts/check_interactivity_schema.py.
+      jsonSchemaValidator = pkgs.python3.withPackages (python: [ python.jsonschema ]);
+
       # .#avbd-guest — the resident physics guest ELF (cube.elf, V-Sekai-fire/interactor-avbd-guest) that netphysd,
       # resident_proof and flowrv_differential drive, pinned to a release asset by its sha256.
       avbdGuestElf = pkgs.fetchurl {
@@ -1539,6 +1571,9 @@ EOF
         godot-engine-source = godotEngineSource;
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
+        logic_language_diagrams = logicLanguageDiagrams;
+        khronos_interactivity_schema = khronosInteractivitySchema;
+        json_schema_validator = jsonSchemaValidator;
         avbd-guest = avbdGuestDrv;
         libnetphys = libnetphysDrv;
         netphysd = netphysdDrv;
