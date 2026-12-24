@@ -93,12 +93,12 @@ constexpr int tier_of_likes(int64_t p_likes) {
 }
 
 // The keys of the builds featured in p_period, in slot order.
-inline std::vector<std::string> select(uint64_t p_seed,
-                                       int64_t p_period,
-                                       std::vector<Build> const& p_builds,
-                                       std::vector<Like> const& p_likes,
-                                       std::vector<Featured> const& p_featured,
-                                       int p_rules = ALL_RULES) {
+inline std::vector<std::string> featured_in(uint64_t p_seed,
+                                            int64_t p_period,
+                                            std::vector<Build> const& p_builds,
+                                            std::vector<Like> const& p_likes,
+                                            std::vector<Featured> const& p_featured,
+                                            int p_rules = ALL_RULES) {
 	std::map<std::string, int64_t> recent;
 	std::map<std::string, int64_t> circle_likes;
 	std::map<std::string, std::string> circle_of;
