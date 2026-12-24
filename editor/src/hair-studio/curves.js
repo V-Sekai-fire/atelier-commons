@@ -123,7 +123,7 @@ export function validateGroom(g,hasWig,{project=false}={}){
     for(const k of ['scale','height','depth'])check(num(g.fit[k],40,220))
     for(const k of ['pitch','yaw','x','y','z'])check(num(g.fit[k],-180,180))
     for(const k of ['hairline','drape','sweep'])if(g.fit[k]!=null)check(num(g.fit[k],-150,150))
-    for(const key of ['longLocks','comb','bangs','follow'])if(g.fit[key]!=null)check(typeof g.fit[key]==='boolean')
+    for(const key of ['longLocks','comb','bangs','follow','facial'])if(g.fit[key]!=null)check(typeof g.fit[key]==='boolean')
     check(Number.isInteger(g.fit.parting)&&num(g.fit.parting,0,4))
   }else check(!g.pending)
 }

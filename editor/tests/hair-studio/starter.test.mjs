@@ -6,7 +6,7 @@ import {starter,starters} from '../../src/hair-studio/starter.js'
 import {fitDefaults,fittedGeometry} from '../../src/hair-studio/import.js'
 import {settings,validateGroom} from '../../src/hair-studio/curves.js'
 
-for(const name of Object.keys(starters))test('the '+name+' shape is closed and lands on the scalp',()=>{
+for(const name of Object.keys(starters))test('the '+name+' shape is sound and lands on the head',()=>{
   const data=starter(name),{positions,indices}=data
   // Every edge of a closed surface is walked once in each direction.
   const edges=new Set()
@@ -15,13 +15,14 @@ for(const name of Object.keys(starters))test('the '+name+' shape is closed and l
     assert(!edges.has(edge))
     edges.add(edge)
   }
-  for(const edge of edges)assert(edges.has(edge.split(':').reverse().join(':')))
+  // A beard is one open sheet over the skin.
+  if(!starters[name].facial)for(const edge of edges)assert(edges.has(edge.split(':').reverse().join(':')))
   let volume=0
   for(let i=0;i<indices.length;i+=3){
     const [a,b,c]=[0,1,2].map(k=>positions.subarray(3*indices[i+k],3*indices[i+k]+3))
     volume+=a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0])
   }
-  assert(volume>0,'triangles face outward')
+  if(!starters[name].facial)assert(volume>0,'triangles face outward')
   const fit={...fitDefaults,...data.fit}
   validateGroom({...settings('custom'),pending:true,fit},true)
   const fitted=fittedGeometry(data,fit).attributes.position.array

@@ -129,7 +129,7 @@ async function fittedCards(studio,look){
   return staticMesh(bake,studio.view.fibers,look)
 }
 
-export async function bake(ctx,type,{onProgress,signal,target='mobile',animation='auto'}={}){
+export async function bake(ctx,type,{onProgress,signal,target='mobile',animation='auto',cardStyle,cardBudget,xgen}={}){
   const studio=ctx.stage.figure.studio,look=ctx.s.look,s=look.groom
   if(retiredCut(s.cut))throw Error('Choose an available hairstyle before exporting.')
   const cut=s.cut,asset=studio.asset
@@ -152,11 +152,24 @@ export async function bake(ctx,type,{onProgress,signal,target='mobile',animation
     finally{mesh.dispose()}
     return
   }
-  if(type==='abc'){
-    const {exportGroomAlembic}=await import('./alembicExport.ts')
+  if(type==='atlas'){
+    const {cardFiles,zipCards}=await import('./mesh-exports.js')
+    const {files,stats}=await cardFiles(studio,s,look.hairColor,{style:cardStyle,budget:cardBudget},
+      p=>onProgress?.('Making hair cards · '+p+'%'),signal??new AbortController().signal)
+    includeHairNotice(files,s,asset,studio.assetId)
+    if(await save(zipCards(files),'-cards.zip','application/zip'))
+      ctx.notify('Hair cards exported · '+(stats.indexCount/3).toLocaleString()+' triangles')
+    return
+  }
+  if(type==='abc'||type==='xgen'){
     const data={},tint=new T.Color(look.hairColor)
     abcData(data,'guide',studio.styled.out,s,tint)
     abcData(data,'render',studio.view.fibers.out,s,tint,studio.view.fibers.ids,studio.view.fibers.widths)
+    if(type==='xgen'){
+      const {xgenZip}=await import('./mesh-exports.js')
+      return save(await xgenZip(data,studio.scalpRadius,name,xgen==='interactive'),'-xgen.zip','application/zip')
+    }
+    const {exportGroomAlembic}=await import('./alembicExport.ts')
     return save(exportGroomAlembic(data),'.abc')
   }
   const recipe={version:1,color:look.hairColor,groom:s,space:'Anime Atelier portrait-local meters, Y up',samples:N}

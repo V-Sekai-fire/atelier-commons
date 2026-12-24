@@ -10,7 +10,7 @@ export function meshPanel({open,start,current}){
   const link=attr(h('a','','AnyHair'),{href:source,target:'_blank',rel:'noopener'})
   const about=info('')
   about.append(link,' turns a 3D model of the hair into strands you can edit. It runs in this browser and sends nothing away.')
-  const shapes=div('groom-row',...Object.entries(starters).map(([id,{label}])=>
+  const shapes=div('groom-row groom-starters',...Object.entries(starters).map(([id,{label}])=>
     button(label,()=>start(id),'Scissors','secondary')))
   return div('stack',...(current?[current]:[]),
     titleRow('Make hair from a mesh'),about,

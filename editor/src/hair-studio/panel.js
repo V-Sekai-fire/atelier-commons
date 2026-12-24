@@ -5,13 +5,14 @@ import {saveAsset} from '../app/storage.js'
 import {settings,regions,stride,defaultAccent} from './curves.js'
 import {detailDefaults} from './strand-detail.js'
 import {adaptiveStrands} from './strand-preview.js'
-import {encodeAsset,fitDefaults,readWig,solve,finishSolve} from './import.js'
+import {encodeAsset,facialFit,fitDefaults,readWig,solve,finishSolve} from './import.js'
 import {createPanel,steps} from './create.js'
 import {applyStyle,currentHair,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
 import {example} from './example.js'
 import {starter,starters} from './starter.js'
 import {hairMethods,knownHairMethod} from './methods.js'
 import {meshPanel} from './mesh-panel.js'
+import {cardStyles,cardBudgets} from './card-settings.js'
 import {scissors} from './scissors.js'
 import {cutBounds} from './trim.js'
 import {rootHold} from './flow.js'
@@ -324,13 +325,24 @@ export function hairPanel(ctx,colors){
           if(g.fit[key]===previous)g.fit[key]=g.fit.up===up?initial:fitDefaults[key]
         }
       },'commit')))
-    const fit=div('stack',axis,toggle('Wire overlay',s.wire,v=>redraw(g=>g.wire=v,'commit')),
+    // A beard and head hair start in different places. Move only a mesh nobody placed yet.
+    const kind=row('Hair for',select('Hair for',[['head','Head'],['face','Beard or moustache']],s.fit.facial?'face':'head',value=>{
+      redraw(g=>{
+        const [from,to]=value==='face'?[fitDefaults,facialFit]:[facialFit,fitDefaults]
+        if(Object.keys(facialFit).every(key=>g.fit[key]===from[key]))
+          for(const key of Object.keys(facialFit))g.fit[key]=to[key]
+        g.fit.facial=value==='face'
+      },'commit')
+      panel()
+    }))
+    const strands=s.fit.facial?[info('A character wears one hairstyle, so this takes the place of the hair on the head.')]:[
       row('Grooming',select('Grooming',[['follow','Follow mesh'],['raw','Original flow'],['comb','Combed'],['bangs','Combed with bangs']],
         s.fit.follow?'follow':!s.fit.comb?'raw':s.fit.bangs?'bangs':'comb',
         v=>redraw(g=>{g.fit.follow=v==='follow';g.fit.comb=v==='comb'||v==='bangs';g.fit.bangs=v==='bangs'},'commit'))),
       toggle('Smooth long waves',!!s.fit.longLocks,v=>redraw(g=>g.fit.longLocks=v,'commit')),
-      row('Parting',select('Parting',['Auto','Center','Left','Right','Whorl'].map((v,i)=>[i,v]),s.fit.parting,v=>redraw(g=>g.fit.parting=+v,'commit'))),
-      ...[['Hairline','hairline',-45,55,'°'],['Over chest','drape',-150,150,'mm'],['Chest sweep','sweep',-100,100,'mm'],['Size','scale',40,220,'%'],['Height','height',40,180,'%'],['Depth','depth',40,180,'%'],['Lift','y',-130,130,'mm'],['Forward','z',-150,150,'mm'],['Across','x',-120,120,'mm'],['Rotate','yaw',-180,180,'°'],['Pitch','pitch',-180,180,'°']].map(a=>field(...a,'fit')))
+      row('Parting',select('Parting',['Auto','Center','Left','Right','Whorl'].map((v,i)=>[i,v]),s.fit.parting,v=>redraw(g=>g.fit.parting=+v,'commit')))]
+    const fit=div('stack',axis,kind,toggle('Wire overlay',s.wire,v=>redraw(g=>g.wire=v,'commit')),...strands,
+      ...[['Hairline','hairline',-45,55,'°'],['Over chest','drape',-150,150,'mm'],['Chest sweep','sweep',-100,100,'mm'],['Size','scale',40,220,'%'],['Height','height',40,180,'%'],['Depth','depth',40,180,'%'],['Lift','y',s.fit.facial?-180:-130,130,'mm'],['Forward','z',-150,150,'mm'],['Across','x',-120,120,'mm'],['Rotate','yaw',-180,180,'°'],['Pitch','pitch',-180,180,'°']].map(a=>field(...a,'fit')))
     area.append(titleRow('Fit the wig'),msg,bar,run,stop,fit)
     return area
   }
@@ -537,6 +549,10 @@ export function hairPanel(ctx,colors){
     // or invalidate the published body, hair and garment tracks.
     ui.gameTarget??='console'
     ui.gameMotion??='auto'
+    ui.cardStyle??='realistic'
+    ui.cardBudget??=15000
+    ui.xgen??='classic'
+    const fromMesh=s.cut==='custom'&&!s.strandOnly
     const gameDescription=()=>detail[ui.gameTarget]+' '+motion[ui.gameMotion]
     for(const [type,label,desc] of [
       ['style','Save editable style','Open this .hair file on another Anime Atelier character.'],
@@ -545,20 +561,25 @@ export function hairPanel(ctx,colors){
       ['live','Runtime data','Fitted fibers, motion rig, cards, texture maps and bindings in a ZIP.'],
       ['glb','Hair cards · GLB','Static cards with fitted tips, coverage and color in portrait space.'],
       ['abc','Unreal groom · ABC','Guides and fibers in centimeters. Bind to the target head in Unreal.'],
+      ['xgen','Maya XGen · ZIP','Curves, a scalp to bind them to, and a script that loads both in Maya 2020 or later.'],
+      ...(fromMesh&&!s.fit.facial?[['atlas','Textured hair cards · beta','AnyHair makes these from the source mesh, with a GLB and its textures in a ZIP. Cuts, brush strokes and other strand edits are not in them.']]:[]),
       ['motion','Bake shake · 3 sec','90 frames of guide positions at 30 fps, with the current wind.']
     ]){
       const hint=info(desc)
       const game=type==='game'
       const prefs=[]
+      const setting=(label,items,key)=>{
+        const input=select(label,items,ui[key],value=>{
+          ui[key]=value
+          if(game)hint.textContent=gameDescription()
+        })
+        prefs.push(input.querySelector('select'))
+        return row(label,input)
+      }
+      if(type==='xgen')area.append(setting('XGen type',[['classic','Classic guides'],['interactive','Interactive groom']],'xgen'))
+      if(type==='atlas')area.append(setting('Card shape',Object.entries(cardStyles),'cardStyle'),
+        setting('Triangles',cardBudgets.map(n=>[n,'Up to '+n.toLocaleString()]),'cardBudget'))
       if(game){
-        const setting=(label,items,key)=>{
-          const input=select(label,items,ui[key],value=>{
-            ui[key]=value
-            hint.textContent=gameDescription()
-          })
-          prefs.push(input.querySelector('select'))
-          return row(label,input)
-        }
         area.append(titleRow('Game export'),setting('Target',targets,'gameTarget'),setting('Animation',clips,'gameMotion'))
       }
       let exporting=false
@@ -570,7 +591,7 @@ export function hairPanel(ctx,colors){
         try{
           const {bake}=await import('./bake.js')
           await bake(ctx,type,{onProgress:text=>{hint.textContent=text},signal:abort.signal,
-            target:ui.gameTarget,animation:ui.gameMotion})
+            target:ui.gameTarget,animation:ui.gameMotion,cardStyle:ui.cardStyle,cardBudget:+ui.cardBudget,xgen:ui.xgen})
         }catch(e){if(e.name!=='AbortError')throw e}
         finally{
           exporting=false;save.disabled=!studio.root.visible
