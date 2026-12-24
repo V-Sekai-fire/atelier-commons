@@ -463,46 +463,62 @@ level stands at 8 of 8 and the same-role level at 6 of 6 on the same build.
 
 The party is a point that jumps on a seeded schedule. No build moves it.
 
-**The schedule is a pure function,** in integers only, so that the authority and a client get the same point
-bit for bit. It is `fdbserver/islandauthority/party_schedule.h`, and its cases are
-[`party_vectors.json`](party_vectors.json): 34 of them, 12 reflected at the region's edge. A client implements
-to that file.
+**The schedule is one pure function on both sides,** in integers only, so that the authority and a client get
+the same point bit for bit. Its statement is at the head of `client/cube_sandbox/party_schedule.gd`. The
+authority's is `fdbserver/islandauthority/party_schedule.h`, a port of it. The one copy of the cases is
+[`party_vectors.json`](party_vectors.json): 38 vectors, 16 of them reflected at the bound, and three outputs of
+the generator. A second program wrote them from the statement, and both sides' tests read that file. The
+authority's first schedule, with sixteen fixed directions and a start at the origin, is withdrawn.
 
-- The party is at `(x, z)` on the ground plane, in micrometres. At period 0 it is at the origin.
-- The draw of period `p` is the `p`-th output of `splitmix64` from the seed, `p` from 1.
-- The low four bits of the draw choose one of sixteen directions, a sixteenth of a turn apart. Their cosines
-  and sines are written out in millionths, in the header and in the vectors file, so no implementation
-  computes them.
-- The jump is `max_jump × direction ÷ 1000000`, truncated toward zero, on each axis.
-- Each axis is then reflected into the reachable region less the margin, as a ball is by two walls.
-- `max_jump_m` is 500, `radius_m` is 50, and `margin_m` is 100, as `event` in [`core.json`](core.json) gives
-  them. `core.json` doesn't give the reachable region. The function takes its half side as an input, and the
-  role uses 1000 m, which is the world the Morton codes cover.
+- The party is at `(x, z)` on the ground plane, in micrometres.
+- `draw(seed, k)` is the `k`-th output of `splitmix64` started at the seed, `k` from 0, with its lowest bit
+  dropped.
+- At period 0, `x` and `z` are each `-bound + draw % (2 × bound + 1)`, from draws 0 and 1.
+- At period `n`, the point before moves `max_jump` along `(dx, dz)`, where `dx` is `draw(2n) % 65536 - 32768`
+  and `dz` is `draw(2n + 1) % 65536 - 32768`, or `(1, 0)` when both are 0. Each component is
+  `sign × (|d| × max_jump × 1024) ÷ isqrt((dx² + dz²) << 20)`, the divisions rounding down.
+- Each axis is then reflected into the bound, as a ball is by two walls.
+- The bound is the half side of the reachable region less the margin.
 
 **The period is the island's tick divided by the period's length.** So the party is a function of the seed
 and committed state. A holder that takes the island announces the period its tick is in, with at most the
 durability window lost, and two instances would announce the same party for one island.
 
-**The announcement, proposed and not reserved.** It is a `command` of type 3, sent to every session as the
-heartbeat is, at most once in a heartbeat's period; a newer one replaces one that hasn't left. Its `sub_index`
-is `0x002c0003`. Its run is 44 bytes, little-endian:
+**The announcement, agreed between the two sides and proposed for the contract.** It is the layout the client
+already reads (`client/cube_sandbox/provisional_commands.gd`), which the authority now sends. It is a `command`
+of type `0x7F01`, from the top of the range, clear of the numbers the contract will assign. The authority sends
+it to every session as it sends the heartbeat, at most once in a heartbeat's period; a newer one replaces one
+that hasn't left. Its `sub_index` is `0x002c7f01`. Its run is 44 bytes, little-endian:
 
 | Bytes of the run | Field | Type |
 | --- | --- | --- |
 | 0–3 | `zone` | u32 |
-| 4–11 | `period` | u64 |
-| 12–19 | `x`, micrometres | i64 |
-| 20–27 | `z`, micrometres | i64 |
-| 28–35 | `radius`, micrometres | u64 |
-| 36–43 | `next_move_tick`, the island tick of the next jump | u64 |
+| 4–11 | `seed` | u64 |
+| 12–19 | `period` | u64 |
+| 20–27 | `x`, micrometres | i64 |
+| 28–35 | `z`, micrometres | i64 |
+| 36–39 | `radius`, millimetres | u32 |
+| 40–43 | ticks to the next move | u32 |
 
-The announcement doesn't carry the seed. A client that is to compute the schedule itself needs the seed
-revealed, and no command reveals it yet.
+The authority's earlier proposal was type 3 with the radius in micrometres and the tick of the next move in
+place of a count of ticks, and no seed. It is withdrawn: the client's fields fit, and they carry the seed.
+
+**Two things are open for the contract.** Neither side should settle them alone.
+
+- *The reachable region.* `event` in [`core.json`](core.json) gives `max_jump_m`, `radius_m`, and `margin_m`,
+  and no size for the region that the jump is reflected into. Both sides take a square of 1000 m half side
+  about the origin, which is the world the Morton codes cover, so the bound is 900 m. The vectors carry the
+  bound as an input, so a change of the region changes a constant on each side and not the function.
+- *The seed's reveal.* `event.seed` reads "revealed at session start", and the contract has no command that
+  carries it. Both sides now carry it in the party's announcement. That is the choice proposed here, over a
+  field in the heartbeat: the heartbeat's 36 bytes stay as they are, a session that joins late has the seed
+  with the first announcement it hears, and the seed sits beside the only thing computed from it. What it
+  costs is that the seed is said again several times a second.
 
 **The rows.** The seed is the tuple `("party_seed")`, a u64 that an operator writes; an instance reads it when
-it takes an island. An island's party is the tuple `("party", zone)`: period, `x`, `z`, and the seed they are of.
-The holder writes it with the span in which the party moved. A holder that finds the row under another seed
-keeps the period and takes the point from its own seed.
+it takes an island. An island's party is the tuple `("party", zone)`: period, `x`, `z`, and the seed they are
+of. The holder writes it with the span in which the party moved. A holder that finds no row, or the row under
+another seed, takes the point from its own seed for the period.
 
 **One party for each island, and the documents say one for the world.** `event` says there is one party at a
 time. The role keeps one for each island, because each island counts its own ticks, and two islands' ticks
@@ -516,19 +532,19 @@ scenario shortens it to three seconds so that a run sees several jumps.
 
 | Gate | Planted control |
 | --- | --- |
-| The vectors file is what the schedule's code writes, and every case's point is what it computes | A schedule without the reflection; a schedule that takes every period as the first |
-| Every announcement a participant hears is the schedule's point for its period, with the schedule's radius, and its next move is at the tick the period ends. No period is announced at two points | The party jumps by another period's draw |
+| The generator's outputs and every vector's point are what the authority's function computes, and a vector is marked reflected exactly when the reflection moved it | A schedule without the reflection; a schedule that takes every later period as the first |
+| Every announcement a participant hears carries the seed and is the schedule's point for its period, with the schedule's radius, and its next move is at the tick the period ends. No period is announced at two points | The party jumps by another period's draw |
 | After the holder's process is restarted, the instance that takes the island announces the period the island's tick is in, and the party's row is the schedule's point for its period | A holder that takes the island counts the periods from zero |
 
 A session doesn't receive each announcement exactly once: the announcement is repeated like the heartbeat, on
 datagrams that can be lost, and a client keeps each period the first time it hears it. The check is that what
 a participant keeps is each period once, in order, at the schedule's point.
 
-The score on December 24, 2026, on a development build and not through the gate runner: the vectors step
-passes and both planted schedules fail it; the scenario passes **2 of 2 runs**, each with one `Unseed` on both
-runs; and both controls fail by the workload's verdict. The control that restarts the count is caught as one
-period announced with two next-move ticks. The game loop's level is 4 of 4 with the build's two runs, and the
-other levels stand at 8 of 8 and 6 of 6 on the same build.
+The score on December 24, 2026, on a development build and not through the gate runner: the authority's
+function agrees with all 38 vectors and the three generator outputs, and both planted schedules fail; the
+scenario passes **2 of 2 runs**, each with one `Unseed` on both runs; and both controls fail by the workload's
+verdict. The game loop's level is 4 of 4 with the build's two runs, and the other levels stand at 8 of 8 and 6
+of 6 on the same build. The client's own test was repointed at the shared file and wasn't run here.
 
 ### Not built
 
