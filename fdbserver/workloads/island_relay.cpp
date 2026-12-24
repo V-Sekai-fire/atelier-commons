@@ -117,6 +117,9 @@ constexpr int RELEASED_CUBE_PUSHES = 8;
 constexpr uint32_t IMPERSONATED_CUBE = 4;
 // The answer DENIED, as the authority numbers its answers.
 constexpr uint8_t ANSWER_DENIED = 1;
+// A request with an identity is answered within this, or its session ends, while its island can answer: an action
+// ahead of it and its own, each with its settling (2 s and 2 s), and the client's longest wait before it asks again.
+constexpr double ANSWERED_WITHIN_SECONDS = 9.0;
 // How long the run watches an island whose database is slower than a span commit's timeout.
 constexpr double STALL_SECONDS = 30.0;
 // A tick timer that fires late delivers its tick late: what a delivered tick may add to the age of its renewal.
@@ -283,6 +286,17 @@ struct Participant {
 	// the identity of the request this step sent. The intruder sends none, as a client of before does.
 	bool identifies = true;
 	uint32_t request_identity = 0;
+	// How long it waits before it asks again, as the client does (client/cube_sandbox/round_trip.gd): what answers
+	// take, smoothed, and four deviations, from 100 ms to 1 s, half a second before any answer was timed, and
+	// doubled at each further asking until one is committed. Only a request sent once is a sample.
+	double answers_take = 0;
+	double answers_deviate = 0;
+	int askings = 0; // since one was committed
+	int sent_of_this = 0; // of the request it is waiting on
+	double first_sent = 0;
+	double waits_since = 0; // the wait for an answer counts from here: the first sending, or the end of a stall
+	double longest_unanswered = 0;
+	uint64_t requests_answered = 0;
 	uint32_t grab_identity = 0; // of the grab of the cube it lets go
 	uint8_t asked_action = 0;
 	bool grab_sent_again = false; // in the step that lets the cube go
@@ -309,7 +323,7 @@ struct Participant {
 	// The grab of the cube it keeps, acknowledged: when, to be held against the rows.
 	std::vector<double> keeps_acknowledged;
 	size_t keeps_read = 0;
-	// A request answered as not done: when and for which cube, to be held against the rows a moment later.
+	// A request answered as not done: when to look at the rows for it, and for which cube.
 	std::vector<std::pair<double, uint32_t>> conflicts;
 	size_t conflicts_read = 0;
 	double conflict_pause = 0;
@@ -654,6 +668,9 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_written_player_accepted;
 	bool plant_refusal_not_written;
 	int actions_to_land_late;
+	int actions_to_hold;
+	bool plant_conflict_unsettled;
+	bool held_is_quiet;
 	uint64_t keeps_not_in_rows = 0; // a grab was acknowledged and the rows did not have the cube under its player
 	uint64_t landed_after_refusal = 0; // a request was answered as not done and the rows then had it
 	uint64_t rows_left_after_bye = 0; // a session ended and a row of it was still there
@@ -718,6 +735,9 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_written_player_accepted = getOption(options, "plant_written_player_accepted"_sr, false);
 		plant_refusal_not_written = getOption(options, "plant_refusal_not_written"_sr, false);
 		actions_to_land_late = getOption(options, "actions_to_land_late"_sr, 0);
+		actions_to_hold = getOption(options, "actions_to_hold"_sr, 0);
+		held_is_quiet = getOption(options, "held_is_quiet"_sr, false);
+		plant_conflict_unsettled = getOption(options, "plant_conflict_unsettled"_sr, false);
 		stall_may_last = getOption(options, "stall_may_last"_sr, false);
 		plant_build_before_commit = getOption(options, "plant_build_before_commit"_sr, false);
 		plant_like_counted_twice = getOption(options, "plant_like_counted_twice"_sr, false);
@@ -880,9 +900,17 @@ struct IslandRelayWorkload : TestWorkload {
 				if (p_participant->identifies && p_participant->asked && outcome == 2 && gid == asked_cube &&
 				    (!identified || identity == p_participant->request_identity)) {
 					// Not done, and it may be settled so for good: the same thing is asked as a new request.
-					p_participant->conflicts.push_back({ now(), gid });
+					p_participant->conflicts.push_back({ now() + 1.0, gid });
+					if (p_participant->conflict_pause >= 2.0) {
+						// Looked at again just before it asks anew: a commit held for a second may land after the first
+						// look.
+						p_participant->conflicts.push_back({ now() + 1.9, gid });
+					}
 					p_participant->asked = false;
-					p_participant->next_request = now() + p_participant->conflict_pause;
+					// It asks no sooner than it would have had it heard nothing.
+					p_participant->next_request =
+					    std::max(p_participant->next_request, now() + p_participant->conflict_pause);
+					time_answer(p_participant, false);
 					continue;
 				}
 				if (p_participant->build_gid != 0 && gid == p_participant->build_gid) {
@@ -915,6 +943,7 @@ struct IslandRelayWorkload : TestWorkload {
 				if (gid == cube && p_participant->asked &&
 				    (!identified || identity == p_participant->request_identity)) {
 					if (!p_participant->answered) {
+						time_answer(p_participant, true);
 						p_participant->acknowledged.push_back(Participant::Acknowledged{
 						    p_participant->viewer, gid, p_participant->asked_action, identified, identity });
 					}
@@ -1031,12 +1060,45 @@ struct IslandRelayWorkload : TestWorkload {
 		    p_participant->quic, bytes, p_participant->identifies ? sizeof bytes : (size_t)netphys::WIRE_REQUEST_BYTES);
 	}
 
+	static double asks_again_after(Participant* p_participant) {
+		if (!p_participant->identifies) {
+			return 0.5;
+		}
+		double wait = p_participant->answers_take == 0
+		                  ? 0.5
+		                  : p_participant->answers_take + 4.0 * p_participant->answers_deviate + 0.013;
+		wait = std::min(std::max(wait, 0.1), 1.0);
+		return std::min(std::ldexp(wait, std::min(p_participant->askings, 8)), 1.0);
+	}
+
+	// An answer to the request it is waiting on.
+	static void time_answer(Participant* p_participant, bool p_committed) {
+		double took = now() - p_participant->first_sent;
+		if (p_participant->sent_of_this == 1) {
+			if (p_participant->answers_take == 0) {
+				p_participant->answers_take = took;
+				p_participant->answers_deviate = took / 2;
+			} else {
+				p_participant->answers_deviate +=
+				    (std::fabs(took - p_participant->answers_take) - p_participant->answers_deviate) / 4;
+				p_participant->answers_take += (took - p_participant->answers_take) / 8;
+			}
+		}
+		if (p_committed) {
+			p_participant->askings = 0;
+		}
+		p_participant->requests_answered++;
+	}
+
 	static bool send_request(Participant* p_participant, uint8_t p_action, uint32_t p_gid) {
 		double at = now();
 		if (at < p_participant->next_request) {
 			return false;
 		}
 		if (!p_participant->asked) {
+			p_participant->sent_of_this = 0;
+			p_participant->first_sent = at;
+			p_participant->waits_since = at;
 			p_participant->request_identity++;
 			if (p_action == netphys::OP_GRAB && p_gid == p_participant->released_cube) {
 				p_participant->grab_identity = p_participant->request_identity;
@@ -1051,7 +1113,9 @@ struct IslandRelayWorkload : TestWorkload {
 		send_identified(p_participant, request, p_participant->request_identity);
 		p_participant->asked = true;
 		p_participant->answered = false;
-		p_participant->next_request = at + 0.5;
+		p_participant->next_request = at + asks_again_after(p_participant);
+		p_participant->sent_of_this++;
+		p_participant->askings++;
 		return true;
 	}
 
@@ -1412,9 +1476,10 @@ struct IslandRelayWorkload : TestWorkload {
 					uint32_t holder = co_await read_controller(p_database, participant->zone, participant->held_cube);
 					p_self->keeps_not_in_rows += holder != participant->player ? 1 : 0;
 				}
-				// A request answered as not done is still not in the rows a second later.
+				// A request answered as not done is still not in the rows a second later, and later than that when the
+				// participant has not asked again yet.
 				while (participant->conflicts_read < participant->conflicts.size() &&
-				       now() >= participant->conflicts[participant->conflicts_read].first + 1.0) {
+				       now() >= participant->conflicts[participant->conflicts_read].first) {
 					uint32_t gid = participant->conflicts[participant->conflicts_read++].second;
 					if (participant->step == 0 && !participant->asked) {
 						uint32_t holder = co_await read_controller(p_database, participant->zone, gid);
@@ -1480,6 +1545,29 @@ struct IslandRelayWorkload : TestWorkload {
 				failure = error;
 			}
 			co_await transaction.onError(failure);
+		}
+	}
+
+	// How long each request with an identity goes unanswered while its island can answer: while its connection is
+	// welcomed and a span of the island landed in the last second. A session that ends takes its request with it.
+	static Future<Void> watch_answers(std::vector<Participant*> p_participants) {
+		std::map<uint32_t, double> landed; // by zone: the newest span's landing
+		size_t read = 0;
+		for (;;) {
+			for (; read < observations().renewals.size(); read++) {
+				landed[observations().renewals[read].zone] = observations().renewals[read].landed_at;
+			}
+			for (Participant* participant : p_participants) {
+				bool waiting = participant->identifies && participant->asked && !participant->answered;
+				std::map<uint32_t, double>::const_iterator newest = landed.find(participant->zone);
+				bool stalled = newest == landed.end() || now() - newest->second > 1.0;
+				if (!waiting || !participant->welcomed || stalled) {
+					participant->waits_since = now();
+				}
+				participant->longest_unanswered =
+				    std::max(participant->longest_unanswered, now() - participant->waits_since);
+			}
+			co_await delay(0.05);
 		}
 	}
 
@@ -2215,6 +2303,7 @@ struct IslandRelayWorkload : TestWorkload {
 		Participant* b = p_participants[1];
 		Future<Void> watching = watch_rows(p_self, p_database);
 		Future<Void> watching_releases = watch_releases(p_self, p_database, p_participants);
+		Future<Void> watching_answers = watch_answers(p_participants);
 
 		if (p_self->expect_stall) {
 			// The database is made slower than a span commit's timeout, so no span lands, and then lets go.
@@ -2688,6 +2777,24 @@ struct IslandRelayWorkload : TestWorkload {
 		            (unsigned long long)answers_set_aside,
 		            (unsigned long long)releases_checked,
 		            (unsigned long long)releases_misplaced);
+		double longest_unanswered = 0;
+		uint64_t requests_answered = 0;
+		uint64_t identities_used = 0;
+		for (Participant* participant : p_participants) {
+			longest_unanswered = std::max(longest_unanswered, participant->longest_unanswered);
+			requests_answered += participant->requests_answered;
+			identities_used += participant->identifies ? participant->request_identity : 0;
+		}
+		std::printf(
+		    "island_relay %s: waits: %llu requests answered, %llu identities in use, the longest unanswered while "
+		    "the island could answer %.1f s\n",
+		    p_self->scenario.c_str(),
+		    (unsigned long long)requests_answered,
+		    (unsigned long long)identities_used,
+		    longest_unanswered);
+		if (longest_unanswered > ANSWERED_WITHIN_SECONDS) {
+			co_return p_self->fail("a request with an identity was left unanswered while the island could answer");
+		}
 		uint64_t redirected = 0;
 		uint64_t sessions_parted = 0;
 		for (Participant* participant : p_participants) {
@@ -2818,6 +2925,9 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.written_player_accepted = p_self->plant_written_player_accepted;
 		defects.refusal_not_written = p_self->plant_refusal_not_written;
 		defects.actions_to_land_late = p_self->actions_to_land_late;
+		defects.actions_to_hold = p_self->actions_to_hold;
+		defects.held_is_quiet = p_self->held_is_quiet;
+		defects.conflict_unsettled = p_self->plant_conflict_unsettled;
 		defects.overlay_grant_unchecked = p_self->plant_overlay_grant_unchecked;
 		defects.like_acknowledged_before_commit = p_self->plant_like_before_commit;
 		defects.circle_owner_unchecked = p_self->plant_circle_owner_unchecked;
@@ -2880,7 +2990,8 @@ struct IslandRelayWorkload : TestWorkload {
 				participant->intrudes = which == 1;
 				participant->identifies = which != 1;
 				participant->requests_paused = &p_self->requests_paused;
-				participant->conflict_pause = p_self->actions_to_land_late > 0 ? 2.0 : 0.0;
+				participant->conflict_pause =
+				    p_self->actions_to_land_late > 0 || p_self->actions_to_hold > 0 ? 2.0 : 0.0;
 				participant->impersonates = which == 1 ? (uint32_t)(1000 * zone + 101) : 0;
 			}
 			participants[2 * zone]->without_grab = p_self->plant_unheld_position;

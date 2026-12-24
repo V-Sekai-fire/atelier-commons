@@ -234,6 +234,7 @@ struct IslandMachine {
 	uint64_t timer_ticks = 0;
 	uint64_t ticks_since_commit_started = TICKS_BETWEEN_COMMITS;
 	bool in_flight = false;
+	bool applying = false; // the transaction in flight is a request's
 	bool committed_last = false; // the transaction before this one was a span's commit
 	std::optional<Attempt> attempt;
 	// The last span commit took longer than the durability window, from its first send to its landing.
@@ -292,7 +293,8 @@ struct IslandMachine {
 	bool quiet() const {
 		// planted: the holder speaks until the lease's whole term has passed, and not its term less its margin
 		uint64_t late = defects != nullptr && defects->quiet_late ? LEASE_MARGIN_MILLISECONDS * TICK_HZ / 1000 : 0;
-		return ticks_since_commit >= QUIET_AFTER_TICKS + late && !lawless();
+		bool held = defects != nullptr && defects->held_is_quiet && defects->actions_to_hold > 0 && applying;
+		return (held || ticks_since_commit >= QUIET_AFTER_TICKS + late) && !lawless();
 	}
 	bool at_bound() const { return tick >= committed_tick + DURABILITY_WINDOW_TICKS && !lawless(); }
 	// After a commit that took longer than the durability window, the next span is sent when the tick reaches
@@ -496,6 +498,7 @@ struct IslandMachine {
 			break;
 		case EventKind::applied:
 			in_flight = false;
+			applying = false;
 			if (cubes[p_event.gid].releasing) {
 				cubes[p_event.gid].releasing = false;
 				if (p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
@@ -524,7 +527,7 @@ struct IslandMachine {
 				cube.known = false;
 				cube.loading = true;
 				loads_after_commit.push_back(p_event.gid);
-				actions.push_back(answer(p_event, ANSWER_CONFLICT));
+				not_settled(p_event, actions);
 				break;
 			}
 			if (p_event.outcome == ANSWER_COMMITTED) {
@@ -599,6 +602,15 @@ private:
 		action.request_identity = p_event.request_identity;
 		action.answers = p_event.request.action;
 		return action;
+	}
+	// A request that is not taken, or of which nothing is known. "Not done" is an answer its client acts on: it asks
+	// for the same thing as a new request. So a request with an identity is told so only when its refusal is a row,
+	// because a copy of it may be in the island's transaction, or in its queue, or may have landed under an earlier
+	// holder. Until then it is told nothing: its client sends it again, and the row then says what became of it.
+	void not_settled(const Event& p_event, std::vector<Action>& r_actions) const {
+		if (!p_event.identified || (defects != nullptr && defects->conflict_unsettled)) {
+			r_actions.push_back(answer(p_event, ANSWER_CONFLICT));
+		}
 	}
 	// The party's point for the period the tick is in, by each jump it has not made yet.
 	void move_party() {
@@ -817,8 +829,10 @@ private:
 			r_actions.push_back(answer(p_event, ANSWER_ERROR));
 			return;
 		}
-		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(answer(p_event, ANSWER_CONFLICT));
+		bool full = pending_actions.size() >= PENDING_ACTIONS_MOST ||
+		            (defects != nullptr && defects->actions_to_hold > 0 && applying);
+		if (state != State::held || quiet() || full) {
+			not_settled(p_event, r_actions);
 			return;
 		}
 		// A request that is already waiting in the lane isn't queued again: the one that waits will be answered,
@@ -975,6 +989,7 @@ private:
 					action.poses.push_back(cube.pose);
 				}
 			}
+			applying = action.kind == ActionKind::apply;
 			action.build_command = pending_actions.front().build_command;
 			action.tick = tick;
 			action.epoch = epoch;

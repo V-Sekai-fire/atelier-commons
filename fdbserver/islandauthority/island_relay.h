@@ -164,6 +164,9 @@ struct PlantedDefects {
 	bool identity_not_scoped = false; // a request's row is under its player and not under its session
 	bool written_player_accepted = false; // a request is taken as the player it writes, not as its session's
 	bool refusal_not_written = false; // an action that ran out of time is answered busy with no row to stop it
+	bool conflict_unsettled = false; // a request is answered as not done though a copy of it may still land
+	int actions_to_hold = 0; // not a defect: an action's transaction starts a second late, and its lane is full then
+	bool held_is_quiet = false; // not a defect: the holder is quiet, and not only busy, while an action is held
 	int actions_to_land_late = 0; // not a defect: an action's commit is held until after it is settled
 	bool overlay_grant_unchecked = false; // an entering is committed without asking whether the overlay is held
 	bool like_duplicates_counted = false; // a giver's second Like of a build is counted
