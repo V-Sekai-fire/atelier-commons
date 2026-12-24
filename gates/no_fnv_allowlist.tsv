@@ -4,7 +4,6 @@
 2	editor/src/clothing/drape.js	editor: cache key in memory; outside the ban unless the operator extends it
 2	editor/src/dynamics/cache.js	editor: cache file signature; outside the ban unless the operator extends it
 1	editor/src/hair-studio/alembicExport.ts	editor: 16-byte content key in an exported file; outside the ban unless the operator extends it
-2	fdbserver/netphys/NetphysMerge.h	test only: canonicalDigest, compared in memory; the first to be replaced
 3	fdbserver/netphys/NetphysNodeId.h	identity: machine text to lease owner id; the id changes once at upgrade
 1	fdbserver/netphys/netphysd_main.cpp	identity: the comment at the call of NetphysNodeId.h
 3	fdbserver/netphys/tools/ghost_replay_proof.cpp	test only: compared in memory

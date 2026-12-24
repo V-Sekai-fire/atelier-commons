@@ -130,8 +130,6 @@
           # The Atelier editor and its companion: a web application. Only the editor outputs below
           # read it, by path; no FoundationDB build step does.
           ./editor
-          # The BLAKE3 header and its known-answer check: only .#blake3_known_answers reads them, by path.
-          ./contrib/blake3
           # The cube sandbox client: a Godot project and its desk scripts. No build step reads it; the engine it
           # runs on is fetched at .#client-engine-windows.
           ./client
@@ -461,6 +459,7 @@
       # NetPhysServer uses. The cut moves it to the hidama-* repositories. Until then
       # the outputs built from hidamaFreeSource leave it out.
       hidamaPaths = [
+        ./contrib/blake3
         ./contrib/fz
         ./fdbserver/netphys
         ./fdbserver/workloads/guests
