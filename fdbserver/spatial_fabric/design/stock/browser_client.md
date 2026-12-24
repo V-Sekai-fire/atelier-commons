@@ -1,8 +1,6 @@
 # Sneeze / Artemis: from a fabric file to calls on a map service
 
 Read from public source on 2026-12-22. Everything below is quoted from code unless marked **INFERRED**.
-Local copies of every file cited are under
-`C:\Users\ernest.lee\AppData\Local\Temp\claude\s\205688832927\scratchpad\spec\src\<repo>\`.
 
 ## Repositories read (all `github.com/MetaversalCorp/<repo>`, branch `main` unless noted)
 
