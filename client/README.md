@@ -178,7 +178,8 @@ same cubes. Until the authority checks the grant, the `players` list of the desk
 
 ## Smoothness
 
-Another player's held cubes are drawn 125 ms behind their newest packet, on the straight line between the two
+Another player's held cubes are drawn a short time behind their newest packet (three ticks of the contract, 94 ms,
+or more when packets come unevenly: see "The delay follows the waits" below), on the straight line between the two
 packets around that time, and at the newest pose when packets stop: never ahead of the authority
 (`cube_feed.gd` `smoothed_pose`). `--smooth=0` turns it off. Your own head, hands and carried cube are drawn
 where they are, with no delay. A held cube's packets carry no tick (the field is 0), so the buffer runs on
@@ -336,9 +337,9 @@ camera at the head. A flat participant on `desktop` has a body like anyone.
 
     GODOT=<the editor binary> GOLDEN=<the golden vectors> client/desk/client_checks.sh --live
 
-It runs the drawing oracle, the joint display check, the avatar check, the pointing check, the desktop source check (keys through the engine's input,
+It runs the drawing oracle, the checks of the kernel, the delay, the resend wait, the party and featuring, the joint display check, the avatar check, the pointing check, the desktop source check (keys through the engine's input,
 mouse moves through the source's own handler) and the upstream tests, and with `--live`, against the desk,
-the flat play-through, the visibility walk, and `tests/cube_sandbox/person_session.gd`. It fails if any check
+the flat play-through, the visibility walk, placing, Liking, and `tests/cube_sandbox/person_session.gd`. It fails if any check
 fails or any line of any log names OpenXR. `person_session.gd` is the session of a tracked person: the person on
 scripted poses and a second participant watching, in one process. It requires:
 
@@ -471,19 +472,28 @@ between the two (`cube_feed.gd` `_reckoned_metres`). The dead reckoning is the c
 `cube_sandbox/motion_predict.gd` is `EntityPacket/Predict.lean` of `V-Sekai-fire/contract-entity-packet`, as
 `fdbserver/netphys/netphys_motion_sample.h` has it in C, line for line and in whole numbers. The kernel needs 128
 bits, which the script language has not, so `cube_sandbox/wide_int.gd` gives it wider whole numbers. It goes no
-farther than 16 ticks past the newest sample, and it covers delay and loss only: when no heartbeat with a later
-tick has come for 0.25 s, the authority's time has stopped and bodies stop with it.
+farther than 16 substeps (a quarter of a second) past the newest sample, where the body is held. Late or lost
+packets say nothing about the authority's time; only its heartbeat does. A heartbeat that repeats the tick of the
+one before states that the island's time has stopped, and that island's bodies go back to their newest samples at
+once; a later tick starts them again. (The heartbeat is to carry a time scale; until it does, a repeated tick is
+how it says so. In seven runs of 45 s the live island's heartbeat never repeated a tick: 0 of about 300 each.)
+The rule before this one stopped bodies when no heartbeat with a later tick had come for 0.25 s. That froze them
+on an ordinary gap: in the run below with a 367 ms gap the 7 still frames were that rule, 117 ms at 60 frames a
+second, and it also threw the body back to its newest sample.
 
 - `tests/cube_sandbox/motion_predict_test.gd`: all 512 rows of the contract's `predict_golden.csv`
   (`tests/vectors/`, with where it is from) come out exactly. Its controls: rounding the last division down gets
   356 of 512, and holding the last pose gets 5. A prediction takes about 1.4 ms on these rows, whose lags reach
   255 ticks; the feed predicts once a tick for each body and axis, not once a frame.
 - `tests/cube_sandbox/dead_reckoning_test.gd`: 12 ticks past its newest sample a cube is 0 µm from the contract's
-  place; it stops at 16 ticks; with the heartbeat stopped it does not move; the control, holding the last pose, is
-  366,222 µm off.
+  place; it stops at 16 substeps and is held; through a 400 ms gap in every arrival it goes on to that horizon
+  (488,296 µm) where the earlier rule, kept as a control, has it back at 0; a heartbeat stating stopped time takes
+  it from 183,111 µm to 0 at once, and another island's heartbeat or one out of order does not; the control,
+  holding the last pose, is 366,222 µm off.
 
-Measured on 23 December 2026 against the live desk (authority at 42 to 46 ticks a second), with the client's own
-delay, jitter and loss options, each way, 30 s at 60 frames a second, the bot's cube seen by a flat client:
+An earlier measurement, on 23 December 2026, with the 125 ms buffer and the earlier stall rule (authority at 42 to
+46 ticks a second; the client's own delay, jitter and loss options, each way; 30 s at 60 frames a second; the
+bot's cube seen by a flat client):
 
 | One way, jitter, loss | Dead reckoning | Frames of 1800 above 3 times the median step | Frames still | Longest arrival gap |
 | --- | --- | --- | --- | --- |
@@ -519,8 +529,7 @@ extension the distance page names if that is not enough.
 **What a person holds follows their hand at once.** The cube is drawn at the hand from the moment of the grab,
 see-through until the authority acknowledges it (pending), and solid after. When it is let go, or the authority
 refuses the grab, it moves from where the hand left it to the authority's place for it over 0.25 s, and jumps
-only when the two are more than 0.5 m apart. A grab the authority has not answered is asked again every
-`GRAB_RESEND_SECONDS`, 0.5 s. Measured on 23 December 2026 with `play_through.gd` (a hand going round a 0.25 m
+only when the two are more than 0.5 m apart. Measured on 23 December 2026 with `play_through.gd` (a hand going round a 0.25 m
 circle every 4 s; 10 ms jitter and 1% loss where delay is added):
 
 | One way | Grab pending | Drawn from the hand, at most | Control: drawn from the feed (`--own-from-feed=1`) | Authority's echo behind the hand |
@@ -531,3 +540,143 @@ circle every 4 s; 10 ms jitter and 1% loss where delay is added):
 
 The holder's own view has no trail at any delay; another participant still sees the cube the echo's distance
 behind the hand, which is the route's delay and not the client's to remove.
+
+**The delay follows the waits.** How far behind its newest packet another participant is drawn is no longer a
+fixed 125 ms (`cube_sandbox/jitter_buffer.gd`): it is the 97th percentile of the last 256 waits between a held
+cube's packets, never under three ticks of the contract (94 ms, `tick.interpolation_buffer_ticks`) nor over eight
+(250 ms), and it moves toward that at 0.05 s a second, so drawn time runs a little fast or slow and never jumps.
+`--buffer-ms=N` fixes it; `--buffer-floor-ticks`, `--buffer-ceiling-ticks` and `--buffer-percentile` move the
+bounds. The percentile, the ceiling and the slew are provisional. `tests/cube_sandbox/jitter_buffer_test.gd`
+(no server): on a feed sent every tick the delay is the floor with 5 ms of jitter and 0.1% loss, and with 30 ms and
+2%; with 200 ms and 20% it is 183 ms and 1.3% of draw instants run past the newest packet; following the median
+wait, or holding the floor, runs past at 15.4% and is caught.
+
+Measured again on 23 December 2026 against the live desk, 45 s at 60 frames a second, the bot's cube seen by a
+flat client. Each row is one run, and its columns are the same packets drawn three ways, so they compare like
+with like (`tests/cube_sandbox/smoothness.gd`). The conditions are those of
+`layers/vsekaiCommons/design/distance.md` for the far participant with the authority near the other one: half the
+round trip each way, with the page's jitter and loss.
+
+| Condition (one way, jitter, loss) | Longest wait between packets | Frames past the newest packet at 3 ticks | Still frames: 3 ticks, dead reckoning off | Still frames: 3 ticks, dead reckoning on | Frames above 3 times the median step: off, on | As it was (125 ms, off): still, above |
+| --- | --- | --- | --- | --- | --- | --- |
+| The desk (0 ms, 0, 0%) | 1150 ms | 230 | 212 | 135 | 28, 29 | 198, 27 |
+| 100 ms, 10 ms, 1% | 1167 ms | 174 | 164 | 88 | 19, 23 | 153, 20 |
+| 150 ms, 10 ms, 1% | 717 ms | 107 | 98 | 22 | 18, 22 | 86, 17 |
+| New York-Tokyo typical (94.5 ms, 5 ms, 0.1%) | 1100 ms | 110 | 106 | 73 | 15, 17 | 99, 13 |
+| New York-Tokyo bad (120.5 ms, 30 ms, 2%) | 1333 ms | 74 | 70 | 55 | 15, 16 | 68, 22 |
+| London-Sydney typical (141.5 ms, 5 ms, 0.1%) | 650 ms | 128 | 121 | 48 | 20, 25 | 107, 21 |
+| London-Sydney bad (179.5 ms, 30 ms, 2%) | 166 ms | 2 | 1 | 0 | 38, 38 | 0, 44 |
+
+What the table says:
+
+- Dead reckoning now shows. With the delay at three ticks, the frames in which a body stood still fall by a
+  fifth to three quarters when it is on. What is left is the body held at the horizon: every run but the last had
+  a wait of 0.65 to 1.3 s, far past the delay and the quarter second together. Those long waits are the desk's
+  (the machine was loaded, and the authority ticked at 34 to 49 a second), not the route's: they are there with
+  nothing added.
+- It costs a few frames of jump: 1 to 5 more frames above three times the median step with it on. When the next
+  packet comes the body goes straight to the true place from the reckoned one. Blending that correction over a
+  few frames is not built.
+- The followed delay stayed at its floor in every run: the 97th percentile of the waits was under 94 ms each
+  time, so its columns were the same as the three-tick ones and are left out.
+- In the last row nothing stalled, and 38 frames were still above three times the median step: with 30 ms of
+  jitter each way a packet's arrival time is a poor stand-in for when it was made, and a held cube's packet
+  carries no tick to use instead (the first of the two authority defects above).
+
+**Asking again.** A grab or a release the authority has not answered is asked again after about the time its
+answers take, not after a fixed half second (`cube_sandbox/round_trip.gd`): a smoothed value and its deviation
+from request and answer pairs, kept as a transport keeps them; the wait is the smoothed value plus
+`DEVIATIONS` (4) deviations plus `COMMIT_ALLOWANCE_SECONDS` (13 ms), never under `FLOOR_SECONDS` (100 ms) nor over
+`CEILING_SECONDS` (1 s), `INITIAL_SECONDS` (0.5 s) before any answer has been timed, and doubled on each further
+asking. Only a request sent once gives a sample. `--resend-ms=N` fixes the wait. All provisional. Asking twice is
+safe: for a grab by the player who already holds the cube the authority writes the same rows again and answers
+committed (`rebacApply` in `fdbserver/netphys/NetphysCore.h` refuses only a cube held by another), and the hold
+starts again from where the cube then is. Its "already landed" test (`rebacLanded`) is for its own retry of an
+unknown commit and is not what makes a client's repeat safe. One thing found on the way: an answer names the cube
+and not the request, so the late answer to a release sent twice was taken for a refusal of the next grab of that
+cube. The client now takes a refusal that comes within one wait of a release sent again for that release's;
+the answer should name its request.
+
+How long a grab took to be acknowledged when its first request was lost (`tests/cube_sandbox/grab_recovery.gd`,
+six lost grabs a run, the median; the far participant of each route):
+
+| Condition | An answer takes | Wait that follows the answers | Lost grab acknowledged, following | Lost grab acknowledged, fixed 0.5 s |
+| --- | --- | --- | --- | --- |
+| The desk | 31 ms | 100 ms | 124 ms | 517 ms |
+| New York-Tokyo typical | 225 ms | 275 ms | 551 ms | 724 ms |
+| New York-Tokyo bad | 320 ms | 399 ms | 759 ms | 800 ms |
+| London-Sydney typical | 337 ms | 404 to 420 ms | 800 to 835 ms | 814 ms |
+| London-Sydney bad | 428 ms | 575 ms | 1035 ms | 924 ms |
+
+The gain is where the route is short. On London-Sydney the fixed half second was already about right, and in
+the bad case it is shorter than the answers' time plus four deviations and so recovers sooner; it is also only
+65 ms above the answer's time there. `tests/cube_sandbox/round_trip_test.gd` (no server) holds the estimator to
+its floor, ceiling and doubling, and to asking again for nothing in under 2% of answers; a wait of the floor alone
+at a distance (100%) and a wait with no deviations added (50%) are caught.
+
+## Placing, the party, and the Like
+
+All of this is the client's half of the game loop of `layers/vsekaiCommons/design/CORE.md`. No authority has a
+build command, announces a party or keeps a Like, so what is not the authority's is local and says so.
+
+**Placing.** Letting go of a cube with the hand slower than 0.25 m/s is a placement: the last pose goes up with
+no velocity, so the cube is put down at rest where the hand is (in the air it then falls: the authority's physics
+goes on). Faster is a throw and no placement. A placement
+is pending, and drawn see-through, until the authority has answered its release as committed and fed the cube
+back as nobody's, in one place for 0.25 s; only then is it recorded (`placements` in `cube_sandbox.gd`), with the
+authority's commit counter on the cube, its place, and three times: to the answer, to the first sight of the cube
+as nobody's, and to the record, which holds the wait for rest. A placement another player took first, or one the
+authority refused, is not recorded. `--circle=` and `--creator-name=` say who makes what this person places, and
+a build shows "circle / creator name" and its Likes; never a player number or an account.
+`tests/cube_sandbox/placement.gd` (live, two clients): three placements were answered and echoed in 28 to 122 ms on the desk
+and recorded 375 to 753 ms after the hand let go (the 0.25 s of rest and the cube settling onto the floor), each
+within 0.01 m of the hand and fed to the second participant within 0.01 m of the record. How near the record is to
+the hand is printed and not judged: the authority brings a held cube to the hand at a limited speed, and on a
+loaded desk a cube was let go 0.15 m short of it. Controls: with every datagram of the placing client lost for
+0.6 s the placement stays pending and unrecorded, and is answered when the network returns, 0.6 to 1.0 s after the
+hand let go; a cube let go at 1.5 m/s is no placement. The checks put each cube back where they took it from.
+They do not use the reset: a reset ends the bot's hold, and the bot does not take its cube again.
+The authority ends a hold itself after a second without a push, and then refuses the release: a placement unheard
+for longer than that is not recorded, and the cube is where the authority left it.
+
+**The party's schedule.** `cube_sandbox/party_schedule.gd` is the seeded schedule of `party.md` and `core.json`'s
+`event` in whole numbers: `splitmix64` from the seed, a point every 1920 ticks, each a jump of 500 m from the last
+in a drawn direction, reflected into the region. Two things are this client's choices, because the pages do not
+fix them, and both are provisional: the region is a square of 1000 m half-width less the 100 m margin, and the
+direction is a drawn lattice vector scaled with a whole-number square root (the file's head states it exactly).
+`tests/vectors/party_schedule.json` holds 38 vectors (seed, period, point before, jump, bound, point) written by
+another program from that statement, for the authority's side to agree with.
+`tests/cube_sandbox/party_schedule_test.gd`: all 38 agree, 16 of them reflected; the generator gives
+`splitmix64`'s published outputs; 1996 periods stay inside the bound. Planted: another seed's stream disagrees on
+38, a jump not reflected on exactly the 16, a point that forgets the point before on 33.
+
+**The beacon.** `--party-seed=N` shows the party: a pillar and a ring of its radius at its point, and at the left
+wrist (low in front of the camera without a tracked person) a level arrow toward it, the distance and the seconds
+to the next move, marked "local preview". It follows the island's heartbeat, at two of this authority's ticks to
+one of the contract's. `tests/cube_sandbox/party_beacon_test.gd` checks the point, the arrow from either side of
+the party, the countdown and the words. `cube_sandbox/provisional_commands.gd` lays out a party command and a
+Like command as `commands.md` lays a command out, with numbers that are not reserved; the client reads them and
+sends neither, since today's authority would take any 100 bytes it does not know for a pushed pose.
+
+**The Like.** A tracked person points at a build and gives it a Like (`L` on the desktop source; the right
+controller's lower button in a headset, which has not been tried on one). It is give-only: once a person a
+build, nothing to take it back with. A cube with no confirmed build on it, a pending placement among them, has
+nothing to Like. The count is shown on the build with "(local)": `cube_sandbox/likes.gd` keeps it in the client.
+`tests/cube_sandbox/like_session.gd` (live, two clients handed one `likes.gd` between them, standing in for the
+authority; the Likes are given by calling the client, not by pointing): three builds of two circles; counts 2, 1
+and 1; both clients show each build's circle, creator name and count; a second Like from the same person, a Like
+on a pending placement and a Like on an unplaced cube are refused.
+
+**What is featured.** `cube_sandbox/featuring.gd` is the proposed rule of `party.md` as a function of the rows
+and the seed: four slots a period, Likes counted over 60 periods, a sit-out of 4, one slot a circle, the first
+slot kept for work never featured, the rest drawn with weight 1 plus recent Likes, the three tiers taking turns.
+The tiers are bands of a circle's Likes (under 10, under 100, more) and are never shown. The file's head states
+the draws exactly, and `tests/vectors/featuring.json` holds three scenarios, 34 periods, written by another
+program from that statement. The beacon lists the period's featured builds. `tests/cube_sandbox/featuring_test.gd`:
+the vectors agree; over 240 periods of a world with one great circle, six middle ones and new work every period,
+something new is featured every period, no circle holds two slots, no build returns inside its sit-out and every
+tier is featured every period; a build with nine Likes is featured 7 times in 60 periods against 1.17 for one
+alike without, and the leader in 13% of periods. Each rule taken away is caught: no kept slot, 104 periods with
+nothing new; no sit-out, 248 early returns; no circle limit, 86 double slots; one scale for all, a tier waits 27
+periods; Likes ignored, 2 times against 1.19; the strict top of the list, the leader in every period and nothing
+new in 239.
