@@ -9,6 +9,7 @@ const vrm_top_level = preload("../vrm_toplevel.gd")
 const vrm_spring_bone = preload("../vrm_spring_bone.gd")
 const vrm_collider_group = preload("../vrm_collider_group.gd")
 const vrm_collider = preload("../vrm_collider.gd")
+const vrm_tapered_capsule = preload("../vrm_tapered_capsule.gd")
 
 
 func _get_skel_godot_node(gstate: GLTFState, nodes: Array, _skeletons: Array, skel_id: int) -> Node:
@@ -85,6 +86,10 @@ func _parse_secondary_node(secondary_node: Node, vrm_extension: Dictionary, gsta
 			radius = collider_shape["capsule"]["radius"]
 			offset_gltf = collider_shape["capsule"]["offset"]
 			tail_gltf = collider_shape["capsule"]["tail"]
+			var tapered_radii: Array = vrm_tapered_capsule.radii_from_collider(collider_gltf)
+			if not tapered_radii.is_empty():
+				radius = tapered_radii[0]
+				collider.radius_tail = tapered_radii[1]
 		var offset: Vector3 = Vector3(offset_gltf[0], offset_gltf[1], offset_gltf[2])
 		var tail: Vector3 = Vector3(tail_gltf[0], tail_gltf[1], tail_gltf[2])
 		var local_pos: Vector3 = pose_diff * offset
