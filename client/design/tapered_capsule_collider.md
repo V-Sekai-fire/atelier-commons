@@ -3,8 +3,9 @@
 This page proposes a glTF extension that gives a VRM spring bone collider two radii, one at each end, and says
 how the VRM add-on would read, write and collide with it. Read the VRM spring bone specification first.
 
-> Proposed, not built. Nothing on this page is implemented. It is written to be agreed or changed before any
-> code is.
+> Built in the client's copy of the add-on, and not sent to the add-on's own repository. Three choices are
+> provisional and may be overruled: the fallback radius, the `height` carried beside `offset` and `tail`, and
+> the name. Each is marked where it is made.
 
 ## Why
 
@@ -56,19 +57,17 @@ The rules:
   centre of the top sphere, both in the node's space as VRM defines them. The extension does not place the
   shape a second time; it adds the two radii.
 - `height` must equal the distance from `offset` to `tail`, to 0.01 mm. It's there so that the object is the
-  draft's capsule whole, and a reader that finds it different ignores the extension and warns.
+  draft's capsule whole. A reader that finds it different by more than that warns, leaves the extension out,
+  and uses the ordinary capsule. Provisional.
 - The ordinary capsule's `radius` is the larger of the two radii. A reader that doesn't know the extension then
-  gets a collider that never lets hair into the body, at the cost of standing proud at the narrow end.
+  gets a collider that never lets hair into the body, at the cost of standing proud at the narrow end, which is
+  the lesser fault. Provisional.
 - The file lists the name in `extensionsUsed` and never in `extensionsRequired`.
 - A radius is zero or more. A top sphere inside the bottom one, or the reverse, is allowed: the shape is then
   the larger sphere.
 
-Three things are open, and each changes the rules above:
-
-- Whether the fallback radius is the larger of the two, as written, or their mean. The larger is safe and
-  looks thicker. The mean looks closer and lets hair in at the wide end.
-- Whether `height` is worth carrying when `offset` and `tail` already give it.
-- Whether the name should wait for the draft's capsule to be final. The pinned commit is a draft.
+The name is provisional too. The pinned glTF commit is a draft, and the name is looked at again when the
+capsule shape is final.
 
 ## The collision
 
@@ -83,7 +82,7 @@ push_out(bottom, top, radius_bottom, radius_top, point, point_radius) -> point
    the difference of the radii, the shape is the larger sphere; go to step 5 with its centre and radius.
 2. Let `s` be `(radius_bottom - radius_top) / d` and `c` be `sqrt(1 - s * s)`.
 3. Let `x` be the length of `point - bottom` along `u`, and `y` its length across.
-4. The nearest of the shape's spheres is the one at `x + y * s / c` along the axis, held between 0 and `d`. Its
+4. The nearest of the shape's spheres is the one at `x - y * s / c` along the axis, held between 0 and `d`. Its
    centre is that far from `bottom` along `u`, and its radius is the blend of the two radii at that place.
 5. If `point` is nearer that centre than the sphere's radius plus `point_radius`, it moves out along the line
    from the centre to exactly that distance. A point on the centre itself moves along any fixed direction
@@ -92,8 +91,10 @@ push_out(bottom, top, radius_bottom, radius_top, point, point_radius) -> point
 After the push the add-on does what it does today for a sphere: it puts the joint back at its bone's length
 from the joint's head. With equal radii, step 4 is the ordinary capsule. With `d` of zero it's the sphere.
 
-One defect of the add-on was found while reading it, and it comes first in the patches because the new shape
-would inherit it. In `vrm_collider.gd` the capsule works out how far along its axis the joint is as
+Two defects of the add-on's capsule were found, and they come first in the patches because the new shape
+would inherit them. The second: the capsule chose its place along the axis from the bone's head, where the VRM
+specification collides the joint's tail, so a tail inside one end of a capsule whose bone begins beside the
+other end stayed inside. The first: In `vrm_collider.gd` the capsule works out how far along its axis the joint is as
 `dot / length`, which is a distance, and compares it with 1 as if it were a share. It's right only for a
 capsule one metre long. The share is `dot / length squared`.
 
@@ -114,36 +115,39 @@ capsule one metre long. The share is `dot / length squared`.
 
 ## Default sizes
 
-When an avatar has no colliders of its own, the client would make them from the person's stature. The sizes
-come from the sample output of the organisation's generator of tapered capsules for a parametric body: forty
-capsules, read at commit `e03107aeb429fd7e3558a2423585a6290fe56c13` of its repository. That body is 1.99 m
-tall, and the radii below are its radii over that height.
+When an avatar has no colliders of its own, the client makes them from the person's stature: a capsule on the
+head and on each upper arm, forearm and hand. The sizes come from the sample output of the organisation's
+generator of capsules for a parametric body: forty capsules, read at commit
+`e03107aeb429fd7e3558a2423585a6290fe56c13` of its repository. That body is 1.99 m tall, and the radii below
+are its radii over that height.
 
-| Part      | Radius at the near end | Radius at the far end |
-| --------- | ---------------------- | --------------------- |
-| Head      | 0.050                  | 0.053                 |
-| Neck      | 0.027                  | 0.024                 |
-| Upper arm | 0.034                  | 0.032                 |
-| Forearm   | 0.026                  | 0.024                 |
-| Hand      | 0.019                  | 0.017                 |
+| Part      | Radius, as a share of stature |
+| --------- | ----------------------------- |
+| Head      | 0.0515                        |
+| Upper arm | 0.033                         |
+| Forearm   | 0.026                         |
+| Hand      | 0.019                         |
 
-Each is a share of stature. The near end is the end nearer the chest. The generator isn't brought in: it needs
-far more than the client carries, and only these numbers are used. The generator's capsules have no anatomical
-names, so the parts were told apart by where they lie, and the forearm's and hand's tapers are small enough
-that its two overlapping segments disagree on their direction. They need a second look before use.
+Each is one radius, the mean over the part, and none is tapered. A second look at the sample showed why: it
+gives every bone two overlapping segments, the first 5 mm narrower at its far end and the second 5 mm wider,
+on every bone alike. No direction of taper can be read from that, so none is guessed. The generator isn't
+brought in, and only these four numbers are used.
 
 ## The patches
 
-A series against the add-on at commit `dfadba0`, each small enough to read, each with its check:
+A series against the add-on at commit `dfadba0`. Each changes only the add-on's files:
 
 1. Correct the capsule's share along its axis.
-2. Add the pure collision function, with nothing calling it.
-3. Add the tail radius to the collider resource, the tapered runtime collider, and its outline.
-4. Read the extension.
-5. Write the extension.
+2. Take the capsule's place along its axis from the joint's tail.
+3. Add the pure collision function, with nothing calling it.
+4. Add the tail radius to the collider resource, the tapered runtime collider, and its outline.
+5. Read the extension.
+6. Write the extension.
 
-An earlier attempt at steps 3 and 4 in one piece stopped every spring from moving, and why was not found.
-Taking it in these steps, with the springs checked after each, is how it will be found.
+An earlier attempt at colliders seemed to stop every spring from moving. The springs had not stopped. When its
+colliders change, the add-on makes its skeleton modifier again, and the new one runs after everything already
+on the skeleton. The check read the bones from a modifier of its own that was then no longer last, so it read
+them before the springs had moved them. The check's modifier now puts itself last again.
 
 ## The checks
 
@@ -155,11 +159,12 @@ Each check has a planted control, which must fail.
   capsule that isn't 1 m long.
 - A pushed point is never inside the shape, and a point outside doesn't move. Control: a push by the smaller
   radius.
-- A file written and read again has the same two radii and the same axis. Control: the extension dropped on
-  writing.
-- The same file read with the extension unknown gives a capsule of the larger radius. Control: a fallback of
+- A collider written as JSON and read again has the same two radii and the same axis. A whole file through
+  the engine's glTF writer and reader is not checked: a VRM 1.0 file does not load outside the editor here.
+  Control: the extension dropped on writing.
+- The same JSON read with the extension unknown gives a capsule of the larger radius. Control: a fallback of
   the smaller radius.
 - A `height` that disagrees with `offset` and `tail` gives the ordinary capsule and a warning. Control: the
   disagreement accepted.
-- A hair chain swung through a tapered upper arm stays outside it at both ends, and its springs still move.
-  Control: one radius for both ends.
+- On a model, a spring's tail that lies inside the wide end of a tapered collider on the hand is kept out of
+  it, and the springs still swing when the wearer is shaken. Control: the narrow radius at both ends.

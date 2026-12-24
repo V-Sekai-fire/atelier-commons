@@ -638,7 +638,7 @@ and recorded 375 to 753 ms after the hand let go (the 0.25 s of rest and the cub
 within 0.01 m of the hand and fed to the second participant within 0.01 m of the record. How near the record is to
 the hand is printed and not judged: the authority brings a held cube to the hand at a limited speed, and on a
 loaded desk a cube was let go 0.15 m short of it. Controls: with every datagram of the placing client lost for
-0.6 s the placement stays pending and unrecorded, and is answered when the network returns, 0.6 to 1.0 s after the
+0.3 s the placement stays pending and unrecorded, and is answered when the network returns, 0.5 to 0.65 s after the
 hand let go; a cube let go at 1.5 m/s is no placement. The checks put each cube back where they took it from.
 They do not use the reset: a reset ends the bot's hold, and the bot does not take its cube again.
 The authority ends a hold itself after a second without a push, and then refuses the release: a placement unheard
@@ -746,3 +746,63 @@ An arm shorter than 0.9 of the start is never accepted, since no sample passes t
 is no longer where the person's hand is: with an avatar of other proportions the avatar's hand and the cube it
 holds are drawn apart by the difference. `calibrate_arms` on the avatar turns the carrying over off. This has
 run on scripted poses only, not on a person.
+
+## Colliders: the tapered capsule
+
+`client/design/tapered_capsule_collider.md` is the design; this is what is built. The client's copy of the VRM
+add-on has six changes of its own, each touching only the add-on's files so that it can be offered to the add-on
+as it stands (none has been sent):
+
+1. A capsule collider took its place along its axis as a distance and used it as a share: right only for a
+   capsule one metre long.
+2. It took that place from the bone's head, where the VRM specification collides the joint's tail.
+3. `vrm_tapered_capsule.gd`: the tapered capsule as a function of numbers, and the reading and writing of the
+   extension `VSEKAI_springBone_tapered_collider`.
+4. A collider resource with a tail radius makes a tapered collider.
+5. The VRM 1.0 reader takes the extension.
+6. The VRM 1.0 writer writes it.
+
+- `tests/cube_sandbox/vrm_capsule_test.gd`: on capsules 0.2 m, 1 m and 2 m long a tail inside the capsule is
+  pushed out, six tenths along and at the far end from the bone's head. Before the first change it failed on the
+  0.2 m and 2 m capsules, and before the second on all three; the two earlier formulas are kept in the check as
+  its controls.
+- `tests/cube_sandbox/vrm_tapered_capsule_test.gd`: the nearest sphere agrees with a slow search over 10,000
+  spheres to under 0.00001 mm (the slope left out: 19.3 mm); a pushed point is never inside (pushed by the
+  smaller radius: 72.1 mm inside); with equal radii it is the add-on's capsule exactly (its earlier formula:
+  47.3 mm off); a collider written as JSON and read again has its radii and axis; without the extension it is a
+  capsule of the larger radius; a height 0.1 mm off is refused with a warning and one 0.001 mm off is taken. The
+  slow search caught a wrong sign in the first writing of the function, 90 mm off.
+- `tests/cube_sandbox/avatar_test.gd`, on Mire: the left hand's collider is made tapered, 10 mm at the wrist and
+  90 mm at its far end, and held so that a spring's tail is 50.0 mm inside the wide end with the colliders off;
+  with them on the tail is 31.3 mm outside; with the narrow radius at both ends, the control, it is 50.0 mm
+  inside again.
+
+**The wearer's own colliders.** The avatar gives its springs a capsule on the head and on each upper arm, forearm
+and hand, of 0.0515, 0.033, 0.026 and 0.019 of the person's stature. They are the mean radii of those parts in
+the sample output of a generator of capsules for a parametric body (its commit is in `avatar.gd`); that output
+shows no direction of taper that can be trusted, so each has one radius. Shaken, Mire's ear now swings 79 mm
+where it swung 155 mm: it meets the head.
+
+**Why colliders seemed to stop the springs before.** They had not stopped. When its colliders change the add-on
+makes its skeleton modifier again, after everything already on the skeleton; the check's own modifier, which
+reads the bones, was then no longer last and read them before the springs had moved them. Shown by flagging the
+change with no collider added: the swing read 4.4 mm, and 155.7 mm once the reader was put last again.
+`skeleton_probe.gd` now puts itself last.
+
+**The still frames of the blended correction** were its own: the offset was taken from where the body was last
+drawn, so in the frame a packet came the body was drawn exactly there again, one still frame a correction. It is
+now taken from where the body would be had it gone on at its last drawn speed. `dead_reckoning_test.gd`: for a
+body found 20 mm behind where it was reckoned, no step differs from its own by more than 1.7 mm and it ends 1 µm
+from the true place; made at once, a step is 20 mm short. Not measured again against the live desk.
+
+**A held thing stays in the avatar's hand.** With arms carried over, the avatar's hand is not where the person's
+is. The cube a tracked person holds is drawn as far from the avatar's hand as it truly is from their own
+(`avatar.gd` `in_avatar_hand`), and what is pushed to the authority is still the true place. That way round
+because the true place is the only one the authority and everyone else can know (no message carries an avatar's
+proportions), and because where a thing is put down must be where the person's hand is. The cost is the
+wearer's alone: while held, the cube is drawn off its true place by the difference of the arms, and on release
+it settles onto the true place over a quarter of a second. `tests/cube_sandbox/held_in_hand_test.gd`, on Mire,
+for a person whose arm is 1.12 of what their stature gives: the held thing is drawn 0.0 mm from its place in the
+avatar's hand, bent and straight; drawn at its true place, the control, it is 184 mm from it. The check is of the
+drawing rule on the avatar; that the scene pushes the true place is held by the live checks, which wear no
+avatar.
