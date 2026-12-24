@@ -54,3 +54,17 @@ These were decided on 2026-12-23.
 
 > Warning: Rule 2 can make an answer differ from what the stock service sends. The stock browser was written
 > against the service, so each such difference is tested with the browser before it's relied on.
+
+## The rules, as the gate checks them
+
+The rules above are prose. Their machine-checked form is the table `departures` in `lean/StockCompare.lean`:
+one entry for each decision that makes the model differ from the stock text, with the rules it rests on and
+the place in these notes that decides it. `spatial_fabric_stock_compare` runs the stock procedures, transcribed
+from their SQL into Lean, beside the model, and lays every step that differs to an entry. A difference no entry
+accounts for fails the gate `spatial_fabric_model`, and so does an entry no step needs. So a departure that
+isn't written down can't stay, and one that's written down and no longer happens can't either.
+
+The transcription is written from the stock SQL by `tools/stock_transcription.py`, at the `MSF_Map_Db` commit in
+the table above. The changes each decision makes to the stock text are in `tools/stock_repairs.py`.
+
+For what the comparison found and what is still open, read the gate's output. It isn't repeated here.
