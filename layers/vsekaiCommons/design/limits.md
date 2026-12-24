@@ -1,7 +1,7 @@
 # Limits
 
-This page covers the limits the design sets on itself. Read [verbs](verbs.md) first. The limits of what runs
-today are under "Current condition" in [the plan](CORE.md#the-plan).
+This page covers the limits the design sets on itself, and the limits of what runs today. Read
+[verbs](verbs.md) first. More of what runs today is under "Current condition" in [the plan](CORE.md#the-plan).
 
 ## Rules
 
@@ -14,3 +14,26 @@ today are under "Current condition" in [the plan](CORE.md#the-plan).
   its source repository. Player-authored logic is pinned by the digest of the blob in its `build` or `motion`
   artifact.
 - No engine runs on the runtime host. The engine runs only as guest ELFs on GuestRV.
+- Motion can be lost on a failover, and nothing else can. The loss is bounded by the durability window, 16
+  ticks, which is 250 ms at 64 ticks a second. This is a deliberate trade: the tick doesn't wait on its commit,
+  and what a participant is told has happened is always committed. See
+  [The durability window](tick.md#the-durability-window).
+- A late tick is slower, never wrong. No tick is skipped. An island that can't keep up runs its clock slower
+  and says so in its heartbeat. See
+  [Fixed step, catch-up, and slower time](tick.md#fixed-step-catch-up-and-slower-time).
+- The tick stays inside FoundationDB's limits by construction: a transaction of 5 seconds and 10,000,000
+  bytes, a key of 10,000 bytes, a value of 100,000 bytes, and one commit pipeline shared by every island. See
+  [FoundationDB's limits](tick.md#foundationdbs-limits-and-how-the-tick-keeps-inside-them).
+
+## Current limits
+
+These are limits of the programs that run today, not of the design. See
+[What each authority does today](tick.md#what-each-authority-does-today).
+
+- Every tick waits on its own commit, so the commit's latency caps the rate. An island in play runs at 30 to
+  40 ticks a second against a target of 64.
+- A tick that starts late isn't followed by an extra step, and the island doesn't announce that it's slow.
+- Nothing uncommitted is shown, so the durability window is zero today, at the cost of the rate.
+- During a database stall, an island stops: it sends no motion and holds no action.
+- The lease's expiry is a time of day, written from the wall clock by one program and from the run loop by
+  another, so the two must not contend for one zone.
