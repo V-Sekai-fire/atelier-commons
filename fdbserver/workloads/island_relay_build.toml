@@ -1,0 +1,12 @@
+# island_relay_build -- A asks to build a thing under the circle it owns. The build is committed and answered, and from
+# a tick after its commit it is in every tick, also under the instance that takes the island after a restart. B asks
+# to build under a circle it does not own, and a third participant asks to build the same work under another circle:
+# neither commits, and neither is ever in a tick.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBuild'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'build'

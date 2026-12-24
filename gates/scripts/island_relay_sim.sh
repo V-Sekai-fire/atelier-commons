@@ -7,13 +7,14 @@
 # roles     Several instances of the role at once: two zones each with its own holder, a holder that cannot commit
 #           and an instance that takes its island, and each holder's process restarted in turn. Three scenarios,
 #           each on two seeds, each run twice to one Unseed.
+# game      The build: committed under its circle's owner, seen from a tick after its commit, kept by the next holder.
 # controls  Each planted control file runs once and must end in the workload's own FAIL line, with its reason.
 # misses    Each planted miss of the visibility check runs in each of the eight situations and must be found there.
 #
 # $ROOT and $WORK are the gate's. $FDBSERVER names another server binary, for a run outside the gates, and $JOBS
 # how many simulations run at once (2).
 set -euo pipefail
-parts="${*:-pass roles controls misses}"
+parts="${*:-pass roles game controls misses}"
 server="${FDBSERVER:-$ROOT/result-fdbserver/bin/fdbserver}"
 tests="$ROOT/fdbserver/workloads"
 runs="$WORK/island_relay"
@@ -22,6 +23,8 @@ situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
 more="island_relay_timed_out:9"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
+# The game loop's authority half: a build that is committed and then seen.
+game="island_relay_build:21 island_relay_build:22"
 misses="viewer_left_out tick_twice stale_after_newer unheld_cube tick_zero"
 fail=0
 
@@ -43,6 +46,13 @@ case " $parts " in *" pass "*)
 	for entry in $situations $more; do
 		for run in a b; do
 			echo "${entry%%:*}-$run $tests/${entry%%:*}.toml ${entry##*:}" >> "$list"
+		done
+	done ;;
+esac
+case " $parts " in *" game "*)
+	for entry in $game; do
+		for run in a b; do
+			echo "${entry%%:*}-${entry##*:}-$run $tests/${entry%%:*}.toml ${entry##*:}" >> "$list"
 		done
 	done ;;
 esac
@@ -112,11 +122,13 @@ case " $parts " in *" pass "*)
 	[ "$level" = 8 ] || fail=1 ;;
 esac
 
-case " $parts " in *" roles "*)
-	level=0
-	for entry in $same_role; do
+# A level of scenarios on seeds of their own, each run twice: <the level's name> <the runs, as name:seed>.
+judge_level() {
+	local level=0 count=0 entry name good run
+	for entry in $2; do
 		name="${entry%%:*}-${entry##*:}"
 		good=1
+		count=$((count + 1))
 		for run in a b; do
 			if ! passed "$name-$run"; then
 				echo "FAIL: ${entry%%:*} seed ${entry##*:} run $run"
@@ -135,7 +147,13 @@ case " $parts " in *" roles "*)
 		level=$((level + good))
 		[ "$good" = 1 ] || fail=1
 	done
-	echo "LEVEL several instances of the role, each island judged by its own oracle: $level of 6 runs" ;;
+	echo "LEVEL $1: $level of $count runs"
+}
+case " $parts " in *" roles "*)
+	judge_level "several instances of the role, each island judged by its own oracle" "$same_role" ;;
+esac
+case " $parts " in *" game "*)
+	judge_level "the game loop's authority half" "$game" ;;
 esac
 
 reason_of() {
@@ -149,6 +167,9 @@ reason_of() {
 	*sequence_check_removed) echo "applied twice" ;;
 	*timeout_is_failure) echo "applied twice" ;;
 	*relay_without_lease) echo "no longer held the island|after another had taken its island" ;;
+	*build_before_commit) echo "before its commit|never acknowledged" ;;
+	*circle_owner_unchecked) echo "does not own the circle" ;;
+	*work_circle_unchecked) echo "under one circle was committed under another" ;;
 	*) echo "no reason is listed for this control" ;;
 	esac
 }
