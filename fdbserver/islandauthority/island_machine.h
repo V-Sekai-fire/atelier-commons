@@ -74,9 +74,11 @@ struct IslandMachine {
 		push,
 		build,
 		like,
+		enter,
 		applied,
 		built,
 		liked,
+		entered,
 		loaded,
 		committed,
 		halt
@@ -103,6 +105,7 @@ struct IslandMachine {
 		party_schedule::Point party_point;
 		BuildCommand build_command; // build, built
 		LikeCommand like_command; // like, liked
+		EnterCommand enter_command; // enter, entered
 		// request, applied: the identity the request carried, when it carried one
 		bool identified = false;
 		uint32_t request_identity = 0;
@@ -121,6 +124,7 @@ struct IslandMachine {
 		apply,
 		build,
 		like,
+		enter,
 		load,
 		commit,
 		reply,
@@ -152,6 +156,7 @@ struct IslandMachine {
 		std::vector<CubeState> cubes; // deliver: every cube with a pose, by gid
 		BuildCommand build_command; // build
 		LikeCommand like_command; // like
+		EnterCommand enter_command; // enter
 		bool identified = false; // apply, reply: the request carried an identity, which its answer repeats
 		uint32_t request_identity = 0;
 		uint8_t answers = 0; // reply: the action of the request it answers, for a check
@@ -181,6 +186,8 @@ struct IslandMachine {
 		BuildCommand build_command;
 		bool is_like = false;
 		LikeCommand like_command;
+		bool is_enter = false;
+		EnterCommand enter_command;
 	};
 	struct Attempt {
 		CommittedSpan span;
@@ -355,6 +362,20 @@ struct IslandMachine {
 			break;
 		case EventKind::like:
 			take_like(p_event, actions);
+			break;
+		case EventKind::enter:
+			take_enter(p_event, actions);
+			break;
+		case EventKind::entered:
+			in_flight = false;
+			if (p_event.fenced && !lawless()) {
+				stop(actions);
+				break;
+			}
+			// Asked again, an entering whose outcome is not known finds the row it wrote, or does not.
+			actions.push_back(reply(p_event.session,
+			                        p_event.outcome == ANSWER_UNKNOWN ? ANSWER_CONFLICT : p_event.outcome,
+			                        p_event.enter_command.overlay));
 			break;
 		case EventKind::liked:
 			in_flight = false;
@@ -590,6 +611,23 @@ private:
 		pending_actions.push_back(pending);
 	}
 
+	// The answer to an entering names the overlay where an answer names a cube.
+	void take_enter(const Event& p_event, std::vector<Action>& r_actions) {
+		if (p_event.enter_command.zone != zone) {
+			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.enter_command.overlay));
+			return;
+		}
+		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
+			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.enter_command.overlay));
+			return;
+		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_enter = true;
+		pending.enter_command = p_event.enter_command;
+		pending_actions.push_back(pending);
+	}
+
 	void take_like(const Event& p_event, std::vector<Action>& r_actions) {
 		if (p_event.like_command.zone != zone) {
 			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.like_command.gid));
@@ -679,7 +717,7 @@ private:
 		// after the release and put an older pose over it, so a release waits for that span, and the span does not
 		// wait its turn behind the release.
 		bool release_waits = !pending_actions.empty() && !pending_actions.front().is_build &&
-		                     !pending_actions.front().is_like &&
+		                     !pending_actions.front().is_like && !pending_actions.front().is_enter &&
 		                     pending_actions.front().request.action == netphys::OP_RELEASE && attempt.has_value();
 		if (release_waits && pending_loads.empty()) {
 			others_wait = false;
@@ -737,8 +775,11 @@ private:
 			Action action;
 			action.kind = pending_actions.front().is_build
 			                  ? ActionKind::build
-			                  : (pending_actions.front().is_like ? ActionKind::like : ActionKind::apply);
+			                  : (pending_actions.front().is_like
+			                         ? ActionKind::like
+			                         : (pending_actions.front().is_enter ? ActionKind::enter : ActionKind::apply));
 			action.like_command = pending_actions.front().like_command;
+			action.enter_command = pending_actions.front().enter_command;
 			action.party_period = party_period;
 			action.session = pending_actions.front().session;
 			action.request = pending_actions.front().request;

@@ -684,6 +684,87 @@ Future<Void> commit_like(IslandShell* p_shell, Action p_action) {
 	p_shell->mailbox.send(event);
 }
 
+// Entering an overlay, in one transaction. The participant's row says which overlay it is on; entering that one
+// does nothing and is answered as done. Otherwise the rules are asked two things, in this transaction: that the
+// participant holds the overlay, and that the overlay is exposed in the island the participant is on. The default
+// overlay is everywhere and everyone holds it, so nothing is asked for it. Then the row is written.
+Future<Event> enter_in_transaction(IslandShell* p_shell, Action p_action) {
+	EnterCommand const& enter = p_action.enter_command;
+	Transaction transaction(p_shell->database);
+	FencedTransaction adapter;
+	adapter.transaction = &transaction;
+	adapter.lease = lease_key(p_shell->zone);
+	adapter.owner = p_shell->owner;
+	adapter.epoch = p_action.epoch;
+	if (enter.overlay != DEFAULT_OVERLAY) {
+		std::string overlay = std::to_string(enter.overlay);
+		if (!planted_defects().overlay_grant_unchecked) {
+			adapter.questions.push_back(RulesQuestion{ "holds", std::to_string(enter.player), overlay });
+		}
+		adapter.questions.push_back(RulesQuestion{ "exposed", overlay, std::to_string(p_shell->zone) });
+	}
+	Event event;
+	event.kind = EventKind::entered;
+	event.session = p_action.session;
+	event.enter_command = enter;
+	event.outcome = ANSWER_UNKNOWN;
+	for (;;) {
+		Error failure;
+		try {
+			Optional<Value> row = co_await transaction.get(key_of(membership_key(enter.player)));
+			uint64_t on =
+			    row.present() ? netphys::keys::parseU64(netphys::gate::toByteString(row.get())) : DEFAULT_OVERLAY;
+			if (on == enter.overlay) {
+				event.outcome = ANSWER_COMMITTED;
+				break;
+			}
+			std::string membership = netphys::keys::valueU64(enter.overlay) + netphys::keys::valueU64(p_action.tick);
+			transaction.set(key_of(membership_key(enter.player)), key_of(membership));
+			co_await adapter.commit();
+			event.outcome = ANSWER_COMMITTED;
+			break;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			if (error.code() == error_code_not_committed) {
+				event.outcome = adapter.ungranted ? (int)netphys::OUT_DENIED : ANSWER_CONFLICT;
+				break;
+			}
+			if (error.code() == error_code_transaction_timed_out || error.code() == error_code_timed_out) {
+				break; // it may still land: nothing is known
+			}
+			failure = error;
+		}
+		co_await adapter.onError(failure.code());
+	}
+	event.fenced = adapter.fenced;
+	TraceEvent("IslandAuthority_Enter", p_shell->id)
+	    .detail("Player", enter.player)
+	    .detail("Overlay", enter.overlay)
+	    .detail("Outcome", event.outcome)
+	    .detail("Refused", adapter.ungranted);
+	co_return event;
+}
+
+Future<Void> commit_enter(IslandShell* p_shell, Action p_action) {
+	double started = now();
+	Optional<Event> answered = co_await within(enter_in_transaction(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	if (observations().recording) {
+		observations().measured[p_shell->zone].action_seconds += now() - started;
+	}
+	Event event;
+	if (answered.present()) {
+		event = answered.get();
+	} else {
+		event.kind = EventKind::entered;
+		event.session = p_action.session;
+		event.enter_command = p_action.enter_command;
+		event.outcome = ANSWER_UNKNOWN;
+	}
+	p_shell->mailbox.send(event);
+}
+
 Future<Void> commit_build(IslandShell* p_shell, Action p_action) {
 	double started = now();
 	Optional<Event> answered = co_await within(build_in_transaction(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
@@ -1022,6 +1103,9 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 	case ActionKind::like:
 		in_flight.add(commit_like(this, p_action));
 		break;
+	case ActionKind::enter:
+		in_flight.add(commit_enter(this, p_action));
+		break;
 	case ActionKind::apply:
 		in_flight.add(apply_action(this, p_action));
 		break;
@@ -1140,6 +1224,11 @@ void service_edge(IslandShell* p_shell) {
 				continue;
 			}
 			event.kind = EventKind::like;
+		} else if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_ENTER) {
+			if (!decode_enter(datagram.bytes.data(), datagram.bytes.size(), event.enter_command)) {
+				continue;
+			}
+			event.kind = EventKind::enter;
 		} else if (datagram.bytes.size() >= (size_t)netphys::ENTITY_PACKET_BYTES) {
 			if (!netphys::decodeEntityPacket(datagram.bytes.data(), event.packet)) {
 				continue;

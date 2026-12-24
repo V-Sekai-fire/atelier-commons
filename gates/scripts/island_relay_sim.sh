@@ -24,7 +24,7 @@ situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island
 more="island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
-game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24"
+game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24 island_relay_overlay:25 island_relay_overlay:26"
 misses="viewer_left_out tick_twice stale_after_newer unheld_cube tick_zero"
 fail=0
 
@@ -144,7 +144,7 @@ judge_level() {
 			echo "FAIL: ${entry%%:*} seed ${entry##*:}: Unseed missing or different between the two runs"
 			good=0
 		fi
-		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party|measure|lane|bound|likes)' "$runs/$name-a/out.log" | cut -c1-260 || true
+		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each|party|measure|lane|bound|likes|overlay)' "$runs/$name-a/out.log" | cut -c1-260 || true
 		level=$((level + good))
 		[ "$good" = 1 ] || fail=1
 	done
@@ -175,6 +175,7 @@ reason_of() {
 	*relay_without_lease) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
 	*build_before_commit) echo "before its commit|never acknowledged" ;;
 	*like_counted_twice) echo "a Like was counted twice" ;;
+	*overlay_control_grant_unchecked) echo "entered an overlay it does not hold" ;;
 	*like_before_commit) echo "a Like was acknowledged before it was committed" ;;
 	*circle_owner_unchecked) echo "does not own the circle" ;;
 	*work_circle_unchecked) echo "under one circle was committed under another" ;;
