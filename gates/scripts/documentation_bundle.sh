@@ -92,6 +92,7 @@ echo "== planted controls"
 control "a file of the private tree added to the bundle" bash -c 'echo "int secret = 1;" > commons/NetphysCore.h'
 control "an editor route shadowed by the documents" bash -c 'echo "<p>x</p>" > editor.html'
 control "a link of the guide that leaves its path" bash -c 'sed -i "s#</body>#<a href=\"../editor.html\">out</a></body>#" style-guide/pages.html && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
+control "a link to the front of the site from a page of a set" bash -c 'sed -i "s#</body>#<a href=\"/\">front</a></body>#" style-guide/pages.html && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
 control "a link to a directory, which the server does not answer" bash -c 'sed -i "s#</body>#<a href=\"../commons/\">dir</a></body>#" documents/index.html && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
 control "a licence file removed" bash -c 'rm documents/licences/OFL-IBM-Plex.txt && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
 exit $status
