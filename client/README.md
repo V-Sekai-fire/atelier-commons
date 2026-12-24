@@ -788,8 +788,8 @@ file. The add-on's exporter is present as vendored and unused: nothing of the cl
 editor plugin, which would add an export menu, is not enabled in this project.
 
 `tests/cube_sandbox/avatar_vrm1_ingest.gd` holds the VRM 1.0 side of that, on Seed-san, the VRM consortium's own
-sample (`tools/fetch_seed_san_avatar.gd` fetches it by commit and hash into the avatar cache outside the tree;
-`tools/SEED_SAN_NOTICE.txt` has its terms: VRM Public License 1.0, VirtualCast, Inc., credit required). Everything
+sample (`tools/fetch_vrm1_samples.gd` fetches it and a second one by commit and hash into the avatar cache outside
+the tree; `tools/VRM1_SAMPLES_NOTICE.txt` has their terms: VRM Public License 1.0, VirtualCast, Inc. and pixiv Inc.). Everything
 is counted against the file's own JSON, read without the add-on:
 
 - the model's name, a humanoid skeleton, its 9 spring bones and its 8 colliders, 7 of them capsules, with the
@@ -812,12 +812,35 @@ hidden. `load_model` now puts each of the add-on's readers ahead of the engine's
 control in the check registers them the careless way and gets an animation for none, or for some, of the 18
 expressions, never all. The add-on at its newest public commit is the one vendored, and it is unchanged by this.
 
-On Seed-san the avatar check passes (its wire, a spring with no centre, swings 486 mm when shaken; a spring with
-a centre rightly does not, so the check watches one without), and so does the rendered head check (no head pixel
-from either eye in five views). Two checks made for Mire do not pass on it and are not judged on it: the head
-check that counts triangles above the head bone finds 492, on the two meshes the file itself marks `both`; and
-the arms check finds an out-of-reach arm stretched to 90% of its length where it asks 97%, cause not looked
-into. Mire, which is VRM 0.x, passes every avatar check as before.
+**A VRM 1.0 avatar is in the suite.** With `VRM1=<the directory of the two samples>`, `client_checks.sh` runs the
+ingestion, avatar, arms, head and held-in-hand checks on each of the consortium's two samples as it runs them on
+Mire, and with `RENDERED=1` the rendered head check on all three, in a window kept off the screen (it needs a
+renderer, which a machine with no display has not). The second sample, pixiv's constraint and twist sample, is
+there so that nothing is fitted to one model: its hand hangs straight off its lower arm, its constraints are
+rolls and not rotations, and it marks no mesh for a view.
+
+Two of the checks were wrong about a VRM 1.0 rig, and it was the checks that changed:
+
+- **Arms.** On Seed-san an arm out of reach was reported stretched to 90% of its length. The arm was right. The
+  check took the arm's length as the lower arm's and the hand's offsets from their parents, and Seed-san has a
+  twist bone between the two: in the file, `hand.L` hangs 0.1599 off `forearm.twist.L`, which hangs 0.0600 off
+  `forearm.L`. The check so had the forearm at 0.192 m where it is 0.264 m, the arm at 0.499 m where it is
+  0.571 m, and called a hand at 0.51 m out of reach when it was in reach and the elbow rightly bent at 128
+  degrees. The length is now taken between the joints as they stand at rest, as the avatar's own carrying over
+  of hands already took it. All three models then give 0.0 mm in reach and 100.0% out of reach, and the swapped
+  hands, the control, 519 to 641 mm.
+- **Head.** The count of head triangles follows the file: a mesh the file marks for the third person only must
+  be off the wearer's layers, one it marks for both views or the first person only must be on them and is the
+  wearer's to see wherever its triangles are, and only the rest is counted for a head. Seed-san marks all five
+  of its meshes, and the 492 triangles that failed it are on the two it marks for both. Mire and the second
+  sample mark none and are judged as before. What the wearer is actually drawn is the rendered check's to say:
+  no head pixel on any of the three.
+
+The avatar check also changed in two ways that a VRM 1.0 model showed up and Mire did not: it watches a spring
+with no centre (one with a centre rightly stays still when the whole person is shaken), and it lets a long spring
+settle for six seconds before calling it still. Its collider part now asks that the hand's collider push a tail
+lying 50 mm inside it at least 30 mm outward: on Mire and Seed-san that is out of the collider (18 and 23 mm
+clear), and on the second sample the tail ends 13 mm inside, held from the other side by the file's own colliders.
 
 **The wearer's own colliders.** The avatar gives its springs a capsule on the head and on each upper arm, forearm
 and hand, of 0.0515, 0.033, 0.026 and 0.019 of the person's stature. They are the mean radii of those parts in
