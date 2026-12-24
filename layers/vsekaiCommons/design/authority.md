@@ -79,8 +79,9 @@ one seed print the same `Unseed`, and a planted control fails.
 | Move | What goes to the role | State |
 | --- | --- | --- |
 | 0 | The lease, and a fenced commit for one zone | Landed |
-| 1 | The edge, and the relay of held cubes with no guest: sessions come up on the role; GRAB, TAKE, and RELEASE are committed and then answered; a holder's STATE is relayed at once and written behind | In progress |
-| 2 | Interest: each session is sent only what is in its player's halo | Ready after move 1 |
+| 1 | The edge, and the relay of held cubes with no guest: sessions come up on the role; GRAB, TAKE, and RELEASE ask the rules, are committed, and are then answered; a holder's motion is delivered at its tick and written behind | One instance passes its gate. Not done until `roles_together` passes |
+| `roles_together` | Several instances of the role at once, judged by the visibility check against the world's oracle. See [below](#several-instances-of-the-role-judged-by-the-visibility-check) | Not built. It comes before move 2 |
+| 2 | Interest: each session is sent only what is in its player's halo | Ready after `roles_together` |
 | 3 | The tick with the guest: the resident world, its step, and its digest | Ready after move 2 |
 | 4 | Several zones, scene rows, hold lapse, and silent islands | Ready after move 3 |
 | 5 | Discovery and certificates: the certificate hash and the owner of a zone served by the map listener; rotation as a timer in a machine; the node's endpoint row | Ready after move 1 |
@@ -91,31 +92,43 @@ one seed print the same `Unseed`, and a planted control fails.
 ### Move 1
 
 The role is written to the tick's rule that a late commit degrades and doesn't break. See
-[the tick](tick.md).
+[the tick](tick.md). Its numbers are the ones [`core.json`](core.json) gives under `tick`.
 
-- **Motion is relayed at once.** A push from the session that controls a cube goes to the sessions the moment
-  it arrives, stamped with the island's tick. It doesn't wait for a commit.
+- **Motion is delivered at its tick, not at its commit.** A push from the session that controls a cube moves
+  the cube in the role's memory at once. Each tick the island advances, every viewer is handed every cube that
+  somebody holds, at the position the island has for it at that tick. Nothing waits for a commit.
 - **Motion is written behind.** One transaction is in flight for the island at a time. While a commit is in
-  flight, later pushes gather, and the next commit writes only the newest pose of each cube that changed, with
-  the first and last tick it covers and a sequence number.
+  flight, later ticks gather, and the next commit writes only the newest pose of each cube that changed, with
+  the first and last tick it covers and a sequence number. A commit starts at most every second tick.
 - **Every commit is fenced.** The commit's transaction reads the island's lease and writes nothing if the owner
   or the epoch has changed. A role that is fenced throws its cache away and ends; the cluster controller
   recruits again, and the new role reads the rows.
 - **Every commit is safe to send again.** The transaction first reads the last committed sequence number. If
   the number is already one past the role's own, an earlier send landed, and nothing is written twice.
+- **Every transaction says how long it may take.** A span's commit gives up after 500 ms, which is inside the
+  lease's margin. An action gives up after 2 s, the age an action may reach in the queue. Taking an island and
+  reading a cube back may use 5 s.
+- **Running out of time is never read as failure.** A transaction that gave up may still land. A span that
+  gave up is kept byte for byte and sent again with its sequence number, so a late landing is recognised and
+  a changed holder is refused. An action that ended with nothing known is answered as a conflict, and the
+  role forgets what it knew of that cube until two spans have committed after it. Each span writes the lease
+  that the action read, so by then the action can't land any more, and the cube's row is read again.
 - **What can be lost is bounded.** The island's tick never runs more than the durability window, 16 ticks
-  (250 ms), ahead of the last committed tick. At the bound the tick stops and pushes aren't relayed until a
-  commit lands.
-- **A role that can't commit goes quiet before its lease can run out.** After two thirds of the lease's term
-  with no commit, it sends nothing that claims authority until a commit lands or it is fenced.
+  (250 ms), ahead of the last committed tick. At the bound the tick waits: no tick is skipped, and the
+  island's time runs slower than the clock until a commit lands.
+- **A role that can't commit goes quiet before its lease can run out.** After the lease's term less its
+  margin with no commit, it sends nothing that claims authority until a commit lands or it is fenced.
 - **Actions wait for their commit.** GRAB, TAKE, and RELEASE are answered only after their transaction
   commits, and that transaction also reads the lease.
-- **Each relayed cube says how far the rows are behind it.** Its `hlc` field carries the island tick in the
-  high 48 bits and a count within the tick in the low 16. The first 8 bytes of its payload carry the last
-  committed tick, little-endian. The island's heartbeat carries both ticks too. A client orders motion by the
-  heartbeat's epoch and then by `hlc`, and discards older motion when the epoch rises. The place of the
-  committed tick in the cube's packet is this move's choice, until [the entity packet](entity_packet.md) fixes
-  it.
+- **A grab asks the rules.** The transaction that commits a GRAB or a TAKE first asks the relational
+  evaluator whether the player may: `may_grab(player, cube)` and `member(player, zone)`, read in that
+  transaction. A player who is granted nothing is refused, and nothing is committed.
+- **Each cube that is delivered says which tick it is of, and how far the rows are behind it.** Its `hlc`
+  field carries the island's tick in the high 48 bits. The first 8 bytes of its payload carry the last
+  committed tick, little-endian. The island's heartbeat carries both ticks too. No state is delivered with
+  tick 0, and no viewer is handed a tick after a later one. A client orders motion by the heartbeat's epoch and
+  then by tick, and discards older motion when the epoch rises. The place of the committed tick in the cube's
+  packet is this move's choice, until [the entity packet](entity_packet.md) fixes it.
 
 What the role keeps in rows for a zone:
 
@@ -126,13 +139,18 @@ What the role keeps in rows for a zone:
 | The committed span (tag 13, slot 1) | The sequence number of the last commit, and the first and last tick it covered |
 | A cube's pose (tag 10) | The newest pose committed for the cube, 36 bytes as `netphysd` writes them |
 | A cube's holder, controller, and clock (tags 9, 4, 5) | As the authority's commit writes them |
+| The grants | `member` and `may_grab` facts of the evaluator, as the seeding tool writes them |
 
 What move 1 leaves out, and where it goes:
 
-- Every session in the zone is sent every relayed cube. Interest is move 2.
-- A cube's pose isn't sent to a session that joins late until the cube's next push. The periodic snapshot comes
-  with the tick in move 3.
+- Every viewer in the zone is handed every held cube. Interest is move 2, and the oracle's set becomes the
+  halo-0 set of [presence](presence.md).
+- A role that takes an island reads its cubes back from the rows, up to 1000 in one read, and delivers each
+  held cube where the rows have it. A world with more cubes needs the read cut into pages, which comes with
+  the guest's world in move 3.
 - A hold doesn't lapse when its session goes away. That is move 4.
+- Time slows only by waiting at the durability bound. The bounded catch-up and the time scale in the heartbeat
+  are the task `write_behind`.
 - The role opens its edge only under the simulator. Its session certificate comes from a seed that is a
   constant in the test, and a real edge needs a certificate that isn't. That is move 5.
 - A participant finds the role's address from the cluster's own record of its roles, which stands in for the
@@ -141,20 +159,183 @@ What move 1 leaves out, and where it goes:
 
 ### The gates of move 1
 
-All run under the simulator with fault injection on, and each control is a test file of its own that must
-fail.
+The gate is `island_relay`. Everything runs under the simulator with fault injection on. The participants are
+driven by a script and speak the public wire through the wire's own codec. They read no row, and have no
+message, field, or route that a person's client lacks.
+
+**The visibility check.** What a participant sees is judged per viewer and per tick against an oracle, not by
+counting what arrived. For every tick the island delivered and every viewer that was up, the viewer was handed
+that tick exactly once and after every earlier tick, and what it was handed is exactly the oracle's set at the
+island's positions for that tick. In this move the oracle's set is every cube that somebody holds. Every pose
+a participant accepts must be one it was handed. The island's ticks have no gap.
+
+The check judges what each viewer was handed, which is the role's answer. A datagram can still be lost on the
+way, and a newer state replaces an older one that hasn't left yet, so a participant may accept fewer ticks
+than it was handed. It never accepts one it wasn't handed.
+
+The level is eight situations, each on a seed of its own, each run twice to one `Unseed`:
+
+| Situation | What differs |
+| --- | --- |
+| Restart | The role's process is restarted mid-run and recruited again |
+| Late joiner | A third participant joins four seconds in |
+| Loss | A tenth of the datagrams that reach a participant are dropped |
+| Burst | The holder pushes four poses a tick |
+| Slow commit | Every commit is 100 ms late, inside the durability window |
+| Slow time | Every commit is 400 ms late, past the window, so the island's time runs slower than the clock |
+| Two holders | A second holder takes the lease while the role's commits are stalled |
+| Unknown result | Three commits land and report an unknown result |
+
+A ninth run, where three commits land and report that they ran out of time, is judged the same way and isn't
+counted in the level.
+
+A peer crossing the 50 m and 52 m lines and a tile boundary aren't situations of this move, because this move
+has no interest. They belong to move 2.
+
+Each planted miss must be found in all eight situations:
+
+| Planted miss | What the check reports |
+| --- | --- |
+| One viewer is handed nothing for four ticks in every 32 | A viewer left out |
+| A tick is handed to each viewer twice | A tick delivered twice |
+| The tick before is handed after a tick | A stale tick |
+| A cube that nobody holds is handed to each viewer | A wrong set |
+| A tick is handed stamped with tick 0 | A state with tick 0 |
+
+The other gates, each with a control that is a test file of its own and must fail:
 
 | Gate | Planted control |
 | --- | --- |
-| Participant A grabs a cube and pushes its pose. Participant B receives the poses in order, each owned by A | The relay is switched off: B receives nothing |
-| The role's process is restarted. The role is recruited again, and B receives poses from the new one | Recruitment is switched off: nothing resumes |
-| B pushes a position for the cube A holds. Nobody is ever sent it | A pushes without holding the cube: B receives nothing. And the holder check is removed: B's position is relayed |
-| A second holder takes the lease while the role's commits are stalled. The role's late commit changes no row | The lease read is removed from the commit: both write |
+| A's poses reach B | No tick is delivered: B is sent nothing |
+| After the restart, B is sent poses by a role recruited anew | Recruitment is switched off: nothing resumes |
+| B pushes a position for the cube A holds. Nobody is ever handed it | A pushes without holding the cube: nobody is sent it. And the holder check is removed: B's position is delivered |
+| B, who is granted nothing, asks to grab a cube that nobody holds. It is refused and no row is written | The rule check is skipped: the grab commits |
+| The role has shown motion it hasn't committed when a second holder takes the lease. Its late commit changes no row, and the role ends | The lease read is removed from the commit: both write |
 | A commit lands and its result is reported as unknown. The sequence advances once | The sequence check is removed: the span is applied twice |
-| Every relayed cube's tick is at most the durability window past its committed tick | None of its own; it is checked in every run above |
+| A commit lands and is reported as out of time. The same span is sent again and the sequence advances once | The timeout is taken as a failure: a second span is written |
+| Every cube delivered is stamped at most the durability window past its committed tick | None of its own; it is checked in every run above |
 
-The participants are driven by a script and speak the public wire through the wire's own codec. They have no
-access to the database, and no message, field, or route that a person's client lacks.
+**The score, on one instance of the role, on December 24, 2026.** It was run on a development build, not
+through the gate runner.
+
+| Level or check | Result |
+| --- | --- |
+| A viewer is handed what the oracle says it sees | 8 of 8 situations, each with one `Unseed` on both runs |
+| The ninth run, commits reported out of time | Passes, with one `Unseed` on both runs |
+| Planted miss: a viewer left out | Found in 8 of 8 |
+| Planted miss: a tick twice | Found in 8 of 8 |
+| Planted miss: a stale tick after a newer one | Found in 8 of 8 |
+| Planted miss: a cube that nobody holds | Found in 8 of 8 |
+| Planted miss: a state with tick 0 | Found in 8 of 8 |
+| The eight planted controls | Each fails by the workload's own verdict |
+
+Two things the first runs taught, both kept as rules of the test:
+
+- A planted miss must be certain to show. The cube that nobody holds was first found in 3 of 8 situations,
+  because a push that reached the island at its durability bound moved nothing, and the cube never had a pose.
+  The participant now moves the cube until its own feed shows it moved.
+- A reply names a cube and not the request it answers. A late reply to a first GRAB was taken as the answer to
+  the RELEASE that followed, and the release was never sent. The participant now takes a reply only after the
+  step's own request has gone. The wire can't tell the two apart; a request identity in the reply would.
+
+This score is for one instance and one island's oracle. It doesn't meet
+[the requirement below](#several-instances-of-the-role-judged-by-the-visibility-check), so move 1 isn't done.
+
+## Two defects of the present program that the role doesn't repeat
+
+Neither is fixed in `netphysd` by this work.
+
+- **A held cube's packet carries no tick.** `netphysd` fills the `hlc` field of a cube's frame from the cube's
+  authority clock (`frameOfCube` in `NetphysSnapshot.h`). That clock is a count of the commits made for the
+  cube. It isn't the island's tick, so read as a tick stamp it is 0. A client can't order such frames by
+  tick, and a per-tick oracle can't be built on them. The island's tick is in the heartbeat only.
+- **Grants aren't enforced.** The authority's commit (`rebacApply` in `NetphysCore.h`) checks only whether
+  another player holds the cube. The `may_grab` and `member` facts that the seeding tool writes are read by
+  the evaluator in a workload and by nothing in `netphysd`. So a player who is granted nothing can grab any
+  cube that nobody holds. The feed gate's control, "an ungranted player commits nothing", means what it says
+  only if the cube it asks for is free; if a granted bot holds it, the refusal comes from the hold.
+
+## A known defect carried over: a session is its source address
+
+The role's edge is the shared session table, and it has this defect unchanged.
+
+- A session is keyed by the peer's address and port (`NetphysFeed.cpp`, lines 73 to 92, and the table at
+  `NetphysFeed.h` line 205; the same key in `NetphysCore.h` line 637).
+- A new QUIC context is built for every address that hasn't been seen. QUIC matches a packet to a connection
+  by connection ID, but with one connection in each context that never helps.
+- So a client whose address changes, by a rebinding in a network address translator or a headset moving
+  between access points, gets a fresh context that can't decrypt its packets. Its session is lost, even with
+  one instance.
+- The role's machine names a session by that same key, and the visibility check names a viewer by its address.
+
+What it becomes: one QUIC context for each socket, serving many connections; sessions keyed by connection ID;
+the source address updated when a valid packet arrives from a new one. Its gate is a participant whose address
+and port change mid-session and that keeps its session and misses no tick by the visibility check, with the
+control that sessions keyed by address lose it. Nothing new in the role assumes that an address identifies a
+client beyond what the shared table already does. The connection-ID format that routes between several edge
+instances is a later step.
+
+## Several instances of the role, judged by the visibility check
+
+This is required before move 1 counts as done, and it isn't met yet. It is the task `roles_together`.
+
+What move 1 proves today is one instance: one recruited role, one zone, one process. That isn't enough. The
+requirement is several instances of the same role at once, judged by the visibility check against the world's
+oracle, not one island's:
+
+1. Two zones, each held by its own instance on a different process and machine.
+2. Two instances that want the same zone: one holds the lease and acts, the other stands by and takes the
+   island when the lease lapses. At no tick does a participant receive states from both. The loser's late
+   commit fails on the lease read.
+3. Each instance killed in turn, then both, and recruited again, with the other island delivering its ticks
+   without a gap.
+4. For every viewer and every tick, what the instances together hand a viewer equals `sees` computed over the
+   positions of every island: world-space distance, enter at 50 m, keep to 52 m, across layers. See
+   [presence](presence.md) and [the world](world.md).
+5. One seed gives one `Unseed`, with the simulator's own kills and partitions left on for some seeds.
+
+What exists toward it:
+
+- The second holder of one zone is tested, but the second holder is the test's harness, not a second instance
+  of the role.
+- The role holds zone 0, a constant. The cluster controller recruits one instance.
+- Interest is "everyone in the zone", so the oracle of move 1 is one island's.
+
+What the world's oracle will find, said before it is built: a viewer deep inside its own island passes; a
+viewer within 50 m of a peer on another island fails, because an instance knows only its own island's
+positions. Pushes route by zone and cube, merge is off, and a held cube doesn't touch another island's cubes.
+That failing level is the frontier, and the test isn't to be shaped to avoid it.
+
+The steps, smallest first:
+
+1. An instance takes any zone of a short list whose lease is free, in place of the constant. The cluster
+   controller recruits more than one instance, each on its own worker. The zone isn't a field of the
+   recruitment request, so the widely included headers don't change, and a standby is an instance that found
+   no free zone and keeps asking.
+2. An instance writes its endpoint row when it takes a zone, and a participant asks the directory stand-in
+   for the owner of a zone. A request that names a zone the instance doesn't hold is answered with a
+   redirect, as the present wire does.
+3. The visibility check takes a zone with each record and computes the oracle over all of them. The eight
+   situations: both viewers deep inside one island; viewer and peer on different islands 10 m apart; a peer
+   walking across the boundary toward the viewer; a peer walking away past 52 m; the viewer crossing the
+   boundary; two instances contending for the viewer's island during a partition; the peer's instance killed;
+   the viewer's instance killed. The planted misses: a cross-island peer inside 50 m left out; a peer beyond
+   52 m kept; one peer delivered by two instances in one tick; a state from an instance that doesn't hold the
+   lease; interest computed per island; the per-layer control.
+4. The cheapest way for an instance to learn of peers on a neighbouring island: each instance already commits
+   the newest pose of every cube that moved, in spans. A neighbour reads the poses in its boundary band from
+   those rows in its own tick and delivers them. The cost is freshness: a peer across the line is seen from
+   committed positions, so it lags by the neighbour's uncommitted span, up to the durability window of 250 ms
+   plus one read. Sending motion directly between instances removes the lag and is a second step. The ghost
+   and merge code (`NetphysMerge.h`, `NetphysLease.h`) already decides when two islands should become one and
+   replays an island's operations on a standby; it doesn't feed one island's positions into another's feed.
+5. A third kind of role joins the same cluster when accounts land: a participant signs in on the map host,
+   and the island authority on another process accepts its session. The test's harness starts participants
+   from a list and finds each role through the directory stand-in, so a sign-in step goes before the
+   participant's first request. That step is written here and not built.
+
+The edge and the island are one role today. Splitting them into two recruited roles that talk through request
+streams, so that an edge can die without the island restarting, is more than half a day and isn't started.
 
 ## Open point: the lease's clock
 
