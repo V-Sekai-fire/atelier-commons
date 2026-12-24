@@ -1,0 +1,3 @@
+# The desk scripts are run by bash, in WSL as well as on Linux: bash refuses a script whose lines end in CR LF, which
+# a Windows checkout that converts line ends gives every text file not named here.
+*.sh text eol=lf
