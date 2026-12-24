@@ -3,8 +3,8 @@
 --
 -- source_present.lua
 --
--- What the PDF and the EPUB need that the website does not: a listing wrapped to the measure, a caption
--- kept with what it describes, and a callout in the standard's own form. Loaded by source_check.lua and
+-- What the PDF and the EPUB need that the website does not: a listing wrapped to the measure, a table whose
+-- columns hold their words, a caption kept with what it describes, and a callout in the standard's own form. Loaded by source_check.lua and
 -- run after the checks, so a listing is compared with its file before it is wrapped.
 
 local P = {}
@@ -26,6 +26,26 @@ local tokens = readJson("vendor/design/dist/tokens.paper-and-ink.flat.json")
 
 local function pixels(name)
 	return tonumber((tokens[name]:gsub("px", ""))) * settings["css-pixel-pt"]
+end
+
+local fitTable
+
+-- Give a table of the PDF columns that hold their longest words; nil when it is right as it is.
+local function fitted(tab)
+	if not fitTable then
+		local fonts = pandoc.path.join({ scriptDirectory(), "..", "vendor", "design", "fonts" })
+		local widths = dofile(pandoc.path.join({ scriptDirectory(), "table_widths.lua" }))
+		fitTable = widths.new(
+			{
+				text = { font = pandoc.path.join({ fonts, "IBMPlexSans.ttf" }), size = pixels("font.size.card-heading") },
+				code = { font = pandoc.path.join({ fonts, "JetBrainsMono-Regular.ttf" }), size = pixels("font.size.label") },
+			},
+			pixels("font.size.label"),
+			pixels("space.row"),
+			settings["paper-width-pt"] - 2 * (pixels("drawing.frame.border") + pixels("space.page"))
+		)
+	end
+	return fitTable(tab)
 end
 
 -- The characters of code that fit one line of the text block: its width less the padding of the block,
@@ -153,6 +173,7 @@ pdfFilter = {
 	CodeBlock = function(block)
 		return (P.wrap(block)), false
 	end,
+	Table = fitted,
 	Div = function(div)
 		if div.classes:includes("source-caption") then
 			return wrapped("#docs-source[", div.content), false
