@@ -44,16 +44,31 @@ CONTINUED = "V-Sekai-fire/datasource-commons"
 UPSTREAM = "apple/foundationdb"
 # The repositories that files of this tree were carried from, as prior_art.md and the files' own notices say.
 CARRIED_FROM = [
-    "V-Sekai-fire/interactor-avbd-guest", "V-Sekai-fire/interactor-lean-guest", "V-Sekai-fire/hidama-cube-sandbox",
-    "V-Sekai-fire/godot-vrm", "V-Sekai-fire/hidama-netphysd", "V-Sekai-fire/hidama-island",
-    "V-Sekai-fire/hidama-logic-store", "V-Sekai-fire/hidama-flowrv", "V-Sekai-fire/hidama-wt",
-    "V-Sekai-fire/contract-entity-packet", "V-Sekai-fire/contract-guest-common-guest",
-    "V-Sekai-fire/hidama-logic-language", "V-Sekai-fire/anime-atelier",
+    "V-Sekai-fire/interactor-avbd-guest",
+    "V-Sekai-fire/interactor-lean-guest",
+    "V-Sekai-fire/hidama-cube-sandbox",
+    "V-Sekai-fire/godot-vrm",
+    "V-Sekai-fire/hidama-netphysd",
+    "V-Sekai-fire/hidama-island",
+    "V-Sekai-fire/hidama-logic-store",
+    "V-Sekai-fire/hidama-flowrv",
+    "V-Sekai-fire/hidama-wt",
+    "V-Sekai-fire/contract-entity-packet",
+    "V-Sekai-fire/contract-guest-common-guest",
+    "V-Sekai-fire/hidama-logic-language",
+    "V-Sekai-fire/anime-atelier",
 ]
 READ_UNTIL = "2026-12-24T00:00:00Z"  # the prior-art pages were read on the day before
 MARK = " (earlier version)"
-STATES = ["built and gated", "built and ungated", "model or proof only", "experiment with a recorded result", "parked",
-          "removed", "decided not built"]
+STATES = [
+    "built and gated",
+    "built and ungated",
+    "model or proof only",
+    "experiment with a recorded result",
+    "parked",
+    "removed",
+    "decided not built",
+]
 PLACES = {
     "states": "innovations.md#how-to-read-an-entry",
     "gates": "innovations_tooling.md#every-gate",
@@ -63,12 +78,22 @@ COLUMNS = ["key", "kind", "url", "blob", "line"]
 
 
 def lines_of(path):
-    return [line for line in path.read_text().splitlines() if line.strip() and not line.startswith("#")]
+    return [
+        line
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
 
 
 def git(*arguments, where=ROOT):
-    return subprocess.run(["git", "-c", "credential.helper=", *arguments], cwd=where, capture_output=True, text=True,
-                          check=False, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    return subprocess.run(
+        ["git", "-c", "credential.helper=", *arguments],
+        cwd=where,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=dict(os.environ, GIT_TERMINAL_PROMPT="0"),
+    )
 
 
 def tree(where, commit="HEAD"):
@@ -96,11 +121,19 @@ def definition_line(text, symbol):
     rows = text.splitlines()
     hits = [number for number, row in enumerate(rows, 1) if word.search(row)]
     kinds = (
-        r"^\s*(?:(?:private|protected|noncomputable|partial|@\[[^\]]*\])\s+)*(?:def|theorem|lemma|structure|inductive|abbrev|class|func|fn|function|instance)\s+(?:[\w.]+\.)?" + name + r"(?![\w])",
-        r"^\s*(?:template\s*<.*>\s*)?(?:struct|class|enum(?:\s+class)?|union|namespace)\s+" + name + r"(?![\w])(?!.*;\s*$)",
+        r"^\s*(?:(?:private|protected|noncomputable|partial|@\[[^\]]*\])\s+)*(?:def|theorem|lemma|structure|inductive|abbrev|class|func|fn|function|instance)\s+(?:[\w.]+\.)?"
+        + name
+        + r"(?![\w])",
+        r"^\s*(?:template\s*<.*>\s*)?(?:struct|class|enum(?:\s+class)?|union|namespace)\s+"
+        + name
+        + r"(?![\w])(?!.*;\s*$)",
         r"^\s*#\s*define\s+" + name + r"(?![\w])",
-        r"^\s*(?!return\b|co_return\b|co_await\b|else\b|throw\b|//|\*)[\w:<>,&*\s\[\]]+[\s&*]" + name + r"\s*\([^;]*$",
-        r"^\s*(?:static\s+|inline\s+|constexpr\s+|const\s+)+[\w:<>,&*\s]+\s" + name + r"\s*(?:=|\{|\[)",
+        r"^\s*(?!return\b|co_return\b|co_await\b|else\b|throw\b|//|\*)[\w:<>,&*\s\[\]]+[\s&*]"
+        + name
+        + r"\s*\([^;]*$",
+        r"^\s*(?:static\s+|inline\s+|constexpr\s+|const\s+)+[\w:<>,&*\s]+\s"
+        + name
+        + r"\s*(?:=|\{|\[)",
         r"^\s*(?:export\s+)?(?:const|let|var|local)\s+" + name + r"\s*[=:]",
         r"^" + name + r"\s*(?:\(\)\s*\{|=|:)",
     )
@@ -109,7 +142,11 @@ def definition_line(text, symbol):
             if re.search(kind, rows[number - 1]):
                 return number
     # A comment that names a thing is not where the thing is.
-    code = [number for number in hits if not re.match(r"\s*(?://|/\*|\*|#(?!\s*define)|--|/--)", rows[number - 1])]
+    code = [
+        number
+        for number in hits
+        if not re.match(r"\s*(?://|/\*|\*|#(?!\s*define)|--|/--)", rows[number - 1])
+    ]
     return code[0] if len(hits) == 1 and code else 0
 
 
@@ -130,7 +167,9 @@ class Links:
                 self.rows[row["key"]] = row
         self.network = Network(Path(clones), self) if clones else None
         self.files = set(git("ls-files", "-z").stdout.split("\0")) - {""}
-        self.folders = {str(parent) for path in self.files for parent in Path(path).parents} - {"."}
+        self.folders = {
+            str(parent) for path in self.files for parent in Path(path).parents
+        } - {"."}
 
     def find(self, key, resolve):
         if key not in self.rows:
@@ -138,7 +177,13 @@ class Links:
                 self.unknown.add(key)
                 return None
             kind, url, blob, line = resolve()
-            self.rows[key] = {"key": key, "kind": kind, "url": url, "blob": blob, "line": line}
+            self.rows[key] = {
+                "key": key,
+                "kind": kind,
+                "url": url,
+                "blob": blob,
+                "line": line,
+            }
         self.used.add(key)
         row = self.rows[key]
         return row if row["kind"] != "absent" else None
@@ -154,14 +199,21 @@ class Links:
         return self.find("path " + path, lambda: self.network.path(path))
 
     def symbol(self, path, symbol):
-        return self.find(f"symbol {path.rstrip('/')} {symbol}", lambda: self.network.symbol(path.rstrip("/"), symbol))
+        return self.find(
+            f"symbol {path.rstrip('/')} {symbol}",
+            lambda: self.network.symbol(path.rstrip("/"), symbol),
+        )
 
     def commit(self, commit):
-        return self.find("commit " + commit, lambda: self.network.commit(CONTINUED, commit))
+        return self.find(
+            "commit " + commit, lambda: self.network.commit(CONTINUED, commit)
+        )
 
     def place(self, repository, name):
         full = self.public.get(repository.lower())
-        return full and self.find(f"place {full} {name}", lambda: self.network.place(full, name))
+        return full and self.find(
+            f"place {full} {name}", lambda: self.network.place(full, name)
+        )
 
     def write(self):
         head = [
@@ -170,7 +222,10 @@ class Links:
             "# doesn't. Don't change a line by hand. The columns: key, kind, address, blob or tree identifier at that",
             "# address, and for a line of a file the text of that line.",
         ]
-        rows = ["\t".join(self.rows[key][column] for column in COLUMNS).rstrip("\t") for key in sorted(self.used)]
+        rows = [
+            "\t".join(self.rows[key][column] for column in COLUMNS).rstrip("\t")
+            for key in sorted(self.used)
+        ]
         DATA.write_text("\n".join(head + rows) + "\n")
 
 
@@ -190,63 +245,129 @@ class Network:
             if commit:
                 git("init", "-q", "--bare", str(where), where=self.clones)
                 git("remote", "add", "origin", HOST + repository, where=where)
-                answer = git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", commit, where=where)
+                answer = git(
+                    "fetch",
+                    "-q",
+                    "--depth",
+                    "1",
+                    "--filter=blob:none",
+                    "origin",
+                    commit,
+                    where=where,
+                )
             else:
                 shallow = ["--depth", "1"] if "godot-4-8" in repository else []
-                answer = git("clone", "-q", "--bare", "--filter=blob:none", *shallow, HOST + repository, str(where), where=self.clones)
+                answer = git(
+                    "clone",
+                    "-q",
+                    "--bare",
+                    "--filter=blob:none",
+                    *shallow,
+                    HOST + repository,
+                    str(where),
+                    where=self.clones,
+                )
             if answer.returncode:
-                print(f"  can't read {repository}: {answer.stderr.strip()[:100]}", file=sys.stderr)
+                print(
+                    f"  can't read {repository}: {answer.stderr.strip()[:100]}",
+                    file=sys.stderr,
+                )
                 self.known[repository] = (where, None, {})
                 return self.known[repository]
         if not commit:
             until = [] if repository == CONTINUED else ["--until=" + READ_UNTIL]
-            commit = git("log", "-1", "--format=%H", *until, "HEAD", where=where).stdout.strip() or git("rev-parse", "HEAD", where=where).stdout.strip()
+            commit = (
+                git(
+                    "log", "-1", "--format=%H", *until, "HEAD", where=where
+                ).stdout.strip()
+                or git("rev-parse", "HEAD", where=where).stdout.strip()
+            )
         self.known[repository] = (where, commit, tree(where, commit) if commit else {})
         return self.known[repository]
 
     def upstream(self):
         flake = (ROOT / "flake.nix").read_text()
-        commit = re.search(r'apple/foundationdb\.git";\s*rev = "([0-9a-f]{40})"', flake).group(1)
+        commit = re.search(
+            r'apple/foundationdb\.git";\s*rev = "([0-9a-f]{40})"', flake
+        ).group(1)
         return self.clone(UPSTREAM, commit)
 
     def address(self, repository, commit, path, folder):
-        return f"{HOST}{repository}/{'tree' if folder else 'blob'}/{commit}/{quote(path)}"
+        return (
+            f"{HOST}{repository}/{'tree' if folder else 'blob'}/{commit}/{quote(path)}"
+        )
 
     def path(self, path):
         own = self.here.get(path)
         folder = path in self.links.folders
         _, commit, files = self.clone(CONTINUED)
         if path in files:
-            return "same" if files[path] == own else "earlier", self.address(CONTINUED, commit, path, folder), files[path], ""
+            return (
+                "same" if files[path] == own else "earlier",
+                self.address(CONTINUED, commit, path, folder),
+                files[path],
+                "",
+            )
         _, commit, files = self.upstream()
         if files.get(path) == own:
             return "carried", self.address(UPSTREAM, commit, path, folder), own, ""
         for repository in CARRIED_FROM:
             _, commit, files = self.clone(repository)
-            matches = sorted((there for there, blob in files.items() if blob == own),
-                             key=lambda there: (Path(there).name != Path(path).name, len(there), there))
+            matches = sorted(
+                (there for there, blob in files.items() if blob == own),
+                key=lambda there: (
+                    Path(there).name != Path(path).name,
+                    len(there),
+                    there,
+                ),
+            )
             if matches and Path(matches[0]).name == Path(path).name:
-                return "carried", self.address(repository, commit, matches[0], folder), own, ""
+                return (
+                    "carried",
+                    self.address(repository, commit, matches[0], folder),
+                    own,
+                    "",
+                )
         return "absent", "", "", ""
 
     def text(self, url):
-        return fetch(url.split("#")[0].replace(HOST, "https://raw.githubusercontent.com/").replace("/blob/", "/")).decode(errors="replace")
+        return fetch(
+            url.split("#")[0]
+            .replace(HOST, "https://raw.githubusercontent.com/")
+            .replace("/blob/", "/")
+        ).decode(errors="replace")
 
     def symbol(self, path, symbol):
         row = self.links.rows["path " + path]
         if path in self.links.folders:
             return "absent", "", "", ""
-        text = (ROOT / path).read_text(errors="replace") if row["kind"] != "earlier" else self.text(row["url"])
+        text = (
+            (ROOT / path).read_text(errors="replace")
+            if row["kind"] != "earlier"
+            else self.text(row["url"])
+        )
         line = definition_line(text, symbol)
         if not line:
             return "absent", "", "", ""
-        return row["kind"], f"{row['url']}#L{line}", row["blob"], " ".join(text.splitlines()[line - 1].split())[:200]
+        return (
+            row["kind"],
+            f"{row['url']}#L{line}",
+            row["blob"],
+            " ".join(text.splitlines()[line - 1].split())[:200],
+        )
 
     def commit(self, repository, commit):
         where, _, _ = self.clone(repository)
-        full = git("rev-parse", "-q", "--verify", commit + "^{commit}", where=where).stdout.strip()
+        full = git(
+            "rev-parse", "-q", "--verify", commit + "^{commit}", where=where
+        ).stdout.strip()
         # A commit is linked only if a branch or a tag of the public repository holds it.
-        if not full or not git("for-each-ref", "--contains", full, "--count=1", where=where).stdout.strip():
+        if (
+            not full
+            or not git(
+                "for-each-ref", "--contains", full, "--count=1", where=where
+            ).stdout.strip()
+        ):
             return "absent", "", "", ""
         return "commit", f"{HOST}{repository}/commit/{full}", "", ""
 
@@ -254,7 +375,9 @@ class Network:
         key = "references " + repository
         if key not in self.known:
             found = {}
-            for line in git("ls-remote", HOST + repository, where=self.clones).stdout.splitlines():
+            for line in git(
+                "ls-remote", HOST + repository, where=self.clones
+            ).stdout.splitlines():
                 commit, name = line.split("\t")
                 found[name] = commit
             self.known[key] = found
@@ -266,22 +389,40 @@ class Network:
         if "refs/tags/" + name in references:
             return "release", f"{HOST}{repository}/releases/tag/{quote(name)}", "", ""
         if "refs/heads/" + name in references:
-            return "branch", f"{HOST}{repository}/tree/{references['refs/heads/' + name]}", "", ""
+            return (
+                "branch",
+                f"{HOST}{repository}/tree/{references['refs/heads/' + name]}",
+                "",
+                "",
+            )
         if re.fullmatch(r"[0-9a-f]{7,40}", name):
-            whole = [commit for commit in references.values() if commit.startswith(name)]
-            return ("commit", f"{HOST}{repository}/commit/{whole[0]}", "", "") if whole else self.commit(repository, name)
+            whole = [
+                commit for commit in references.values() if commit.startswith(name)
+            ]
+            return (
+                ("commit", f"{HOST}{repository}/commit/{whole[0]}", "", "")
+                if whole
+                else self.commit(repository, name)
+            )
         _, commit, files = self.clone(repository)
         path = name.rstrip("/")
         if path in files:
             folder = any(other.startswith(path + "/") for other in files)
-            return "place", self.address(repository, commit, path, folder), files[path], ""
+            return (
+                "place",
+                self.address(repository, commit, path, folder),
+                files[path],
+                "",
+            )
         return "absent", "", "", ""
 
 
 def fetch(url, tries=6):
     for attempt in range(tries):
         try:
-            request = urllib.request.Request(url, headers={"User-Agent": "documentation-link-check"})
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "documentation-link-check"}
+            )
             with urllib.request.urlopen(request, timeout=60) as answer:
                 return answer.read()
         except urllib.error.HTTPError as error:
@@ -315,14 +456,25 @@ def strip(text):
 def cued(before, word):
     """Whether a list of names that ends here was opened by a word: gates `a`, `b` and `c`."""
     before = re.sub(r"\[?`[^`]*`\]?(?:\[[^\]]*\])?(?:\s*\([^()]*\))?", "\0", before)
-    return bool(re.search(r"\b(?:" + word + r")\s+(?:\0(?:,\s+(?:and\s+)?|\s+and\s+|;\s+))*$", before, re.I))
+    return bool(
+        re.search(
+            r"\b(?:" + word + r")\s+(?:\0(?:,\s+(?:and\s+)?|\s+and\s+|;\s+))*$",
+            before,
+            re.I,
+        )
+    )
 
 
 class Page:
     def __init__(self, name, links, gates, tasks):
         self.name, self.links, self.gates, self.tasks = name, links, gates, tasks
         self.inventory = name.startswith("innovations")
-        self.definitions, self.repositories, self.every_file, self.section = {}, [], [], ""
+        self.definitions, self.repositories, self.every_file, self.section = (
+            {},
+            [],
+            [],
+            "",
+        )
 
     def label(self, span, url, title=""):
         """The brackets for a name, with the address kept for the end of the page."""
@@ -330,7 +482,11 @@ class Page:
         label, number = f"`{span}`", 1
         while self.definitions.setdefault(label.lower(), (label, target))[1] != target:
             number += 1
-            label = f"{Path(url.split('#')[0]).name} {number}" if number > 2 else Path(url.split("#")[0]).name
+            label = (
+                f"{Path(url.split('#')[0]).name} {number}"
+                if number > 2
+                else Path(url.split("#")[0]).name
+            )
         return "" if label == f"`{span}`" else f"[{label}]"
 
     def named(self, name):
@@ -339,19 +495,33 @@ class Page:
 
     def target(self, span, block, start, files):
         """What a code span of a block is linked to: a row, or the name of a fixed place."""
-        links, before, after = self.links, block[:start], block[start + len(span) + 2:]
+        links, before, after = self.links, block[:start], block[start + len(span) + 2 :]
         found = links.repository(span)
         if found:
             return found
         table_row = block.startswith("|")
-        in_gate_table = self.name == "innovations_tooling.md" and table_row and not before.strip("| ") and span in self.gates
+        in_gate_table = (
+            self.name == "innovations_tooling.md"
+            and table_row
+            and not before.strip("| ")
+            and span in self.gates
+        )
         if in_gate_table:
             return links.path(f"gates/{span}.sh")
         gate, task = span in self.gates, span in self.tasks
-        if gate and (cued(before, "gates?") or (not task and re.search(r"[-_]", span) and self.inventory)):
+        if gate and (
+            cued(before, "gates?")
+            or (not task and re.search(r"[-_]", span) and self.inventory)
+        ):
             return "gates"
-        first_cell = re.match(r"\| ((?:\[?`[a-z_0-9]+`\]?(?:\[plan\])?(?:, | and )?)+) \|", block)
-        if first_cell and start < first_cell.end() and set(re.findall(r"`([^`]+)`", first_cell.group(1))) <= self.tasks:
+        first_cell = re.match(
+            r"\| ((?:\[?`[a-z_0-9]+`\]?(?:\[plan\])?(?:, | and )?)+) \|", block
+        )
+        if (
+            first_cell
+            and start < first_cell.end()
+            and set(re.findall(r"`([^`]+)`", first_cell.group(1))) <= self.tasks
+        ):
             return "plan"
         if task and (cued(before, "tasks?|rows?") or (not gate and "_" in span)):
             return "plan"
@@ -359,13 +529,31 @@ class Page:
             if self.inventory:
                 return links.commit(span)
             return self.near(span, before, after)
-        looks_like_file = bool(re.search(r"\.(?:h|cpp|c|lean|sh|toml|md|js|mjs|py|gd|json|nix|txt|tsv|cmake|inc|csv)$", span))
-        looks_like_path = bool(re.search(r"/|\.[A-Za-z]\w{0,9}$", span)) and not re.search(r"[\s<>*{}$=]|^/|^-|^\.#", span)
-        this_tree = self.inventory or self.section == "## Already in this repository" or re.search(r"in this (?:tree|repository)|Where it meets|[Bb]rought in|^\| .*\| `", block)
+        looks_like_file = bool(
+            re.search(
+                r"\.(?:h|cpp|c|lean|sh|toml|md|js|mjs|py|gd|json|nix|txt|tsv|cmake|inc|csv)$",
+                span,
+            )
+        )
+        looks_like_path = bool(
+            re.search(r"/|\.[A-Za-z]\w{0,9}$", span)
+        ) and not re.search(r"[\s<>*{}$=]|^/|^-|^\.#", span)
+        this_tree = (
+            self.inventory
+            or self.section == "## Already in this repository"
+            or re.search(
+                r"in this (?:tree|repository)|Where it meets|[Bb]rought in|^\| .*\| `",
+                block,
+            )
+        )
         if looks_like_path and this_tree:
             local = self.local(span, files)
             # A branch that isn't on main has a file of its own under the same path.
-            other_branch = self.inventory and re.search(r"\b[Bb]ranch(?:es)?\s+\[?`", before) and not re.search(r"`main`", before)
+            other_branch = (
+                self.inventory
+                and re.search(r"\b[Bb]ranch(?:es)?\s+\[?`", before)
+                and not re.search(r"`main`", before)
+            )
             if local and not other_branch:
                 row = links.path(local)
                 files.append(local)
@@ -373,13 +561,25 @@ class Page:
         if not self.inventory and (looks_like_path or re.match(r"v\d+\.\d", span)):
             return self.near(span, before, after)
         tool = f"fdbserver/netphys/tools/{span}.cpp"
-        if self.inventory and cued(before, "steps?") and "gates/netphys-tools.sh" in links.files and tool in links.files:
-            found = links.path("gates/netphys-tools.sh") and links.symbol("gates/netphys-tools.sh", span)
+        if (
+            self.inventory
+            and cued(before, "steps?")
+            and "gates/netphys-tools.sh" in links.files
+            and tool in links.files
+        ):
+            found = links.path("gates/netphys-tools.sh") and links.symbol(
+                "gates/netphys-tools.sh", span
+            )
             if found:
                 return found
         if self.inventory and tool in links.files:
             return links.path(tool)
-        if self.inventory and re.fullmatch(r"[A-Za-z_][\w.]*(?:::\w+)*(?:\(\))?", span) and re.search(r"[a-z][A-Z]|[A-Z][a-z]|_|::", span) and not looks_like_file:
+        if (
+            self.inventory
+            and re.fullmatch(r"[A-Za-z_][\w.]*(?:::\w+)*(?:\(\))?", span)
+            and re.search(r"[a-z][A-Z]|[A-Z][a-z]|_|::", span)
+            and not looks_like_file
+        ):
             for path in self.every_file:
                 row = links.path(path)
                 if row and path not in links.folders and not path.endswith(".md"):
@@ -412,7 +612,11 @@ class Page:
         """A branch, commit, release, file or folder of the repository that the text names for it."""
         owner = re.match(r"\s+of\s+\[?`([\w.-]+/[\w.-]+)`", after)
         candidates = [owner.group(1)] if owner else []
-        candidates += [name for name in reversed(re.findall(r"`([\w.-]+/[\w.-]+)`", before)) if self.links.repository(name)]
+        candidates += [
+            name
+            for name in reversed(re.findall(r"`([\w.-]+/[\w.-]+)`", before))
+            if self.links.repository(name)
+        ]
         candidates += self.repositories
         if re.match(r"(?:dev|engine|pins|work)/", span):
             candidates.append("V-Sekai-fire/godot-4-8-stable")
@@ -427,32 +631,45 @@ class Page:
         """One entry line, table row or paragraph with its names linked."""
         out, at, files = [], 0, []
         # The text of a link that is there already is left alone.
-        taken = [found.span() for found in re.finditer(r"\[[^\[\]]*\](?:\([^)]*\)|\[[^\]]+\])", block)]
+        taken = [
+            found.span()
+            for found in re.finditer(r"\[[^\[\]]*\](?:\([^)]*\)|\[[^\]]+\])", block)
+        ]
         if heading:
             self.every_file = []
         if self.inventory and not heading and self.main_only(block):
             for found in SPAN.finditer(block):
                 path = self.local(found.group(1), self.every_file)
-                if path and re.search(r"/|\.", found.group(1)) and path not in self.every_file:
+                if (
+                    path
+                    and re.search(r"/|\.", found.group(1))
+                    and path not in self.every_file
+                ):
                     self.every_file.append(path)
         for found in SPAN.finditer(block):
             if any(low <= found.start() < high for low, high in taken):
                 continue
             span = found.group(1)
-            row = self.links.repository(span) if heading else self.target(span, block, found.start(), files)
+            row = (
+                self.links.repository(span)
+                if heading
+                else self.target(span, block, found.start(), files)
+            )
             if not row:
                 continue
-            out.append(block[at:found.start()])
+            out.append(block[at : found.start()])
             at = found.end()
             if isinstance(row, str):
                 out.append(f"[`{span}`]{self.named(row)}")
                 continue
             title = ""
             if row["kind"] == "carried":
-                title = "carried from " + "/".join(row["url"][len(HOST):].split("/")[:2])
+                title = "carried from " + "/".join(
+                    row["url"][len(HOST) :].split("/")[:2]
+                )
             label = self.label(span, row["url"], title)
             # A colon after a name at the start of a line would make it a definition.
-            if not label and block[at:at + 1] in (":", "[", "("):
+            if not label and block[at : at + 1] in (":", "[", "("):
                 label = "[]"
             out.append(f"[`{span}`]{label}")
             if row["kind"] == "earlier":
@@ -461,7 +678,12 @@ class Page:
         if self.inventory:
             found = re.search(r"(\*\*State:\*\*\s+)(" + "|".join(STATES) + r")\b", text)
             if found:
-                text = text[:found.start(2)] + f"[{found.group(2)}]" + self.named("states") + text[found.end(2):]
+                text = (
+                    text[: found.start(2)]
+                    + f"[{found.group(2)}]"
+                    + self.named("states")
+                    + text[found.end(2) :]
+                )
         return text
 
     def apply(self, text):
@@ -494,7 +716,9 @@ class Page:
         out = []
         for kind, block in blocks:
             if kind == "heading":
-                named = [name for name in SPAN.findall(block) if self.links.repository(name)]
+                named = [
+                    name for name in SPAN.findall(block) if self.links.repository(name)
+                ]
                 if named or block.startswith(("# ", "## ")):
                     self.repositories = named
                 if block.startswith("## "):
@@ -504,22 +728,39 @@ class Page:
         for name, url in self.links.homes.items():
             if f"][{name}]" in body:
                 self.definitions[name] = (name, url)
-        ends = [f"[{label}]: {target}" for label, target in sorted(self.definitions.values(), key=lambda pair: pair[0].lower())]
+        ends = [
+            f"[{label}]: {target}"
+            for label, target in sorted(
+                self.definitions.values(), key=lambda pair: pair[0].lower()
+            )
+        ]
         return body + "\n" + ("\n" + "\n".join(ends) + "\n" if ends else "")
 
 
 def pages(design):
-    return [page for pattern in ("innovations*.md", "prior_art*.md") for page in sorted(design.glob(pattern))
-            if "_list_" not in page.name]
+    return [
+        page
+        for pattern in ("innovations*.md", "prior_art*.md")
+        for page in sorted(design.glob(pattern))
+        if "_list_" not in page.name
+    ]
 
 
 def marked(design, links):
     gates = {path.stem for path in (ROOT / "gates").glob("*.sh")} - {"lib"}
-    plan = (design / "CORE.md").read_text().split("### Countermeasures and plan")[1].split("\n### ")[0]
+    plan = (
+        (design / "CORE.md")
+        .read_text()
+        .split("### Countermeasures and plan")[1]
+        .split("\n### ")[0]
+    )
     tasks = set(re.findall(r"^\| `([a-z_0-9]+)`", plan, re.M))
     for row in re.findall(r"^\| (`[^|]*`) \|", plan, re.M):
         tasks |= set(re.findall(r"`([a-z_0-9]+)`", row))
-    return {page: Page(page.name, links, gates, tasks).apply(page.read_text()) for page in pages(design)}
+    return {
+        page: Page(page.name, links, gates, tasks).apply(page.read_text())
+        for page in pages(design)
+    }
 
 
 def counts(links):
@@ -532,18 +773,30 @@ def counts(links):
 
 def allowed_addresses():
     """The addresses that a published page may link to besides the front page of a public repository."""
-    known = {row.split("\t")[2] for row in lines_of(DATA) if len(row.split("\t")) > 2 and row.split("\t")[2]} if DATA.exists() else set()
+    known = (
+        {
+            row.split("\t")[2]
+            for row in lines_of(DATA)
+            if len(row.split("\t")) > 2 and row.split("\t")[2]
+        }
+        if DATA.exists()
+        else set()
+    )
     return known | {row.split("\t")[1] for row in lines_of(HOMES)}
 
 
 def shape(url, public):
     """What is wrong with an address of the host, or nothing."""
-    parts = url[len(HOST):].split("#")[0].split("/")
+    parts = url[len(HOST) :].split("#")[0].split("/")
     name = "/".join(parts[:2]).lower()
     if name not in public and name != UPSTREAM:
         return "a repository that is not on the list of public ones"
-    if len(parts) > 2 and not (parts[2] in ("blob", "tree", "commit") and len(parts) > 3 and re.fullmatch(r"[0-9a-f]{40}", parts[3])
-                               or parts[2:4] == ["releases", "tag"]):
+    if len(parts) > 2 and not (
+        parts[2] in ("blob", "tree", "commit")
+        and len(parts) > 3
+        and re.fullmatch(r"[0-9a-f]{40}", parts[3])
+        or parts[2:4] == ["releases", "tag"]
+    ):
         return "a link to a file or a folder must name a full commit"
     return ""
 
@@ -551,16 +804,22 @@ def shape(url, public):
 def check(design):
     links, findings = Links(), []
     for page, text in marked(design, links).items():
-        for number, (here, there) in enumerate(zip(page.read_text().split("\n") + [""], text.split("\n") + [""]), 1):
+        for number, (here, there) in enumerate(
+            zip(page.read_text().split("\n") + [""], text.split("\n") + [""]), 1
+        ):
             if here != there:
-                findings.append(f"{page.name}:{number}: not as documentation_links.py writes it: '{here.strip()[:70]}' should be '{there.strip()[:70]}'")
+                findings.append(
+                    f"{page.name}:{number}: not as documentation_links.py writes it: '{here.strip()[:70]}' should be '{there.strip()[:70]}'"
+                )
                 break
     listed = sorted(design.glob("prior_art_list_*.md"))
     for page in listed:
         for number, line in enumerate(page.read_text().split("\n"), 1):
             for name in re.findall(r"^\| \[?`([\w.-]+/[\w.-]+)`", line):
                 if f"[`{name}`]({HOST}{name})" not in line:
-                    findings.append(f"{page.name}:{number}: a public repository without its link: {name}")
+                    findings.append(
+                        f"{page.name}:{number}: a public repository without its link: {name}"
+                    )
     public = set(links.public)
     for key, row in sorted(links.rows.items()):
         if key not in links.used:
@@ -573,9 +832,15 @@ def check(design):
         kind, _, rest = key.partition(" ")
         if kind in ("path", "symbol") and row["kind"] in ("same", "carried"):
             path = rest.split(" ")[0]
-            own = blob_of(ROOT / path) if (ROOT / path).is_file() else git("rev-parse", f"HEAD:{path}").stdout.strip()
+            own = (
+                blob_of(ROOT / path)
+                if (ROOT / path).is_file()
+                else git("rev-parse", f"HEAD:{path}").stdout.strip()
+            )
             if own != row["blob"]:
-                findings.append(f"{key}: recorded as {row['kind']}, and the file here is another one: run documentation_links.py resolve")
+                findings.append(
+                    f"{key}: recorded as {row['kind']}, and the file here is another one: run documentation_links.py resolve"
+                )
         if kind == "symbol":
             path, symbol = rest.split(" ", 1)
             name = re.split(r"::|\.", symbol)[-1]
@@ -588,7 +853,9 @@ def check(design):
                 findings.append(f"{key}: the line it links to does not hold the name")
     for key in sorted(links.unknown):
         findings.append(f"nobody has looked for a public place of: {key}")
-    print(f"inventory links: {len(pages(design))} pages and {len(listed)} lists; {counts(links)}")
+    print(
+        f"inventory links: {len(pages(design))} pages and {len(listed)} lists; {counts(links)}"
+    )
     for finding in findings:
         print("  " + finding)
     print(f"{len(findings)} finding(s)")
@@ -606,15 +873,34 @@ def verify(clones):
     for organisation in sorted({name.split("/")[0] for name in links.public.values()}):
         number = 1
         while True:
-            answer = json.loads(fetch(f"https://api.github.com/orgs/{organisation}/repos?per_page=100&type=public&page={number}"))
-            listed |= {entry["full_name"].lower() for entry in answer if not entry["private"]}
+            answer = json.loads(
+                fetch(
+                    f"https://api.github.com/orgs/{organisation}/repos?per_page=100&type=public&page={number}"
+                )
+            )
+            listed |= {
+                entry["full_name"].lower() for entry in answer if not entry["private"]
+            }
             if len(answer) < 100:
                 break
             number += 1
     named = set()
     for page in DESIGN.glob("*.md"):
-        named |= {name.lower().rstrip(".") for name in re.findall(re.escape(HOST) + r"([\w.-]+/[\w.-]+)", page.read_text())}
-    for name in sorted(named - listed - {UPSTREAM} - {"/".join(url[len(HOST):].split("/")[:2]).lower() for url in links.homes.values()}):
+        named |= {
+            name.lower().rstrip(".")
+            for name in re.findall(
+                re.escape(HOST) + r"([\w.-]+/[\w.-]+)", page.read_text()
+            )
+        }
+    for name in sorted(
+        named
+        - listed
+        - {UPSTREAM}
+        - {
+            "/".join(url[len(HOST) :].split("/")[:2]).lower()
+            for url in links.homes.values()
+        }
+    ):
         findings.append(f"the host does not list it as public: {name}")
     for key, row in sorted(links.rows.items()):
         url = row["url"].split("#")[0]
@@ -623,14 +909,27 @@ def verify(clones):
         try:
             if "/blob/" in url:
                 if url not in seen:
-                    seen[url] = fetch(url.replace(HOST, "https://raw.githubusercontent.com/").replace("/blob/", "/"))
+                    seen[url] = fetch(
+                        url.replace(HOST, "https://raw.githubusercontent.com/").replace(
+                            "/blob/", "/"
+                        )
+                    )
                 data = seen[url]
-                if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() != row["blob"]:
-                    findings.append(f"{key}: the file at the address is not the recorded one")
+                if (
+                    hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+                    != row["blob"]
+                ):
+                    findings.append(
+                        f"{key}: the file at the address is not the recorded one"
+                    )
                 if key.startswith("symbol "):
-                    there = data.decode(errors="replace").splitlines()[int(row["url"].rsplit("#L", 1)[1]) - 1]
+                    there = data.decode(errors="replace").splitlines()[
+                        int(row["url"].rsplit("#L", 1)[1]) - 1
+                    ]
                     if " ".join(there.split())[:200] != row["line"]:
-                        findings.append(f"{key}: the line at the address is not the recorded one")
+                        findings.append(
+                            f"{key}: the line at the address is not the recorded one"
+                        )
             elif url not in seen:
                 fetch(url)
                 seen[url] = b""
@@ -643,7 +942,9 @@ def verify(clones):
         except urllib.error.URLError as error:
             findings.append(f"{name}: {url}: {error}")
     del network
-    print(f"{len(named)} repositories named by the host as public, {len(seen)} other addresses read, {len(links.homes)} third-party homes")
+    print(
+        f"{len(named)} repositories named by the host as public, {len(seen)} other addresses read, {len(links.homes)} third-party homes"
+    )
     for finding in findings:
         print("  " + finding)
     print(f"{len(findings)} finding(s)")
