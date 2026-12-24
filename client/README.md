@@ -423,6 +423,15 @@ transparency setting.
 - Where the engine has the setting `rendering/oit/enabled`, the client turns it on when it loads an avatar, so
   that alpha-blended hair is blended whatever its order. `tests/cube_sandbox/avatar_capture.gd` saves pictures of
   an avatar's head and hair and says whether the engine has the setting.
+- **The wearer does not see their own head.** Their own avatar is loaded in the addon's `BothLayersWithShadow`
+  mode: the meshes as they are go on render layer 12, for anyone looking at the wearer; copies with every
+  triangle that follows the head taken out (head, face, hair, ears) go on layer 11, for the wearer's own eyes; and
+  a copy that only casts shadows keeps the head's shadow on layer 11. The camera at the wearer's eyes, in a
+  headset or flat, does not draw layer 12; the spectator camera does not draw layer 11. Everything else the
+  client draws is on layer 1. This mode is used because the wearer and a spectator view can then share one
+  loaded avatar. Mire's file marks no mesh for first or third person, so the split is the addon's automatic one,
+  by which bones a triangle follows; an accessory hung on a bone outside the head is not hidden. A peer's avatar,
+  when bodies are on the tick, is to be loaded whole.
 - Capsules on the tracked head and hands, for the springs to collide with, are not built yet.
 
 Maro (`chibifire-stages/character-marocchino`) has no VRM: she is there as `.blend`, `.fbx` with separate textures,
@@ -447,3 +456,9 @@ when the person is shaken and is still when they stand; its control is the sprin
 must not swing. The second plays the person through all eight pose generators and judges every frame of each
 arm: a hand within reach has the hand bone on it, to 10 mm; a hand out of reach has the arm straight, to 97% of
 its length, and pointing at it, to 3 degrees; its control is the two hands swapped, which must fail.
+
+`tests/cube_sandbox/avatar_head_test.gd` counts triangles by render layer, with no window. On Mire: a camera with
+the wearer's cull mask draws 0 triangles above the head bone and 37,578 of the body; a spectator's draws 11,036
+head triangles; the shadow-only mesh holds the same 11,036; and every skinned mesh, the headless copies
+included, follows the avatar's one skeleton, so the springs move them all. Its controls, both caught: the avatar
+loaded whole shows the wearer 11,036 head triangles, and so does a camera whose cull mask is not set.
