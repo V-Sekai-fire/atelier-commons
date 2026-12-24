@@ -364,6 +364,10 @@ def check_names(directory, list_file):
     # The longest organisation first, so that one whose name starts another is not read for it.
     organisations = sorted({entry.split("/")[0] for entry in public}, key=len, reverse=True)
     repository_pattern = r"(?<![\w-])(" + "|".join(re.escape(name) for name in organisations) + r")/\u200b?([\w.-]+)"
+    public_names = re.compile(
+        r"(?<![\w-])(?:" + "|".join(re.escape(entry).replace("/", "/\u200b?") for entry in sorted(public, key=len, reverse=True)) + r")(?![\w-])",
+        re.I,
+    )
     allowed = []
     findings = []
     texts = output_texts(directory)
@@ -372,8 +376,10 @@ def check_names(directory, list_file):
         text = re.sub(r"([-/_])[ \t]*\n[ \t]*", r"\1", text.replace("\u200b", ""))
         for allowance in allowed:
             text = text.replace(allowance, " ")
+        # The full name of a public repository may hold a listed word; alone, the word is still refused.
+        unlisted = public_names.sub(" ", text)
         for name in names:
-            if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", text, re.I):
+            if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", unlisted, re.I):
                 findings.append(f"{where}: the listed name '{name}'")
         # A repository of a known organisation may be named only if it is on the list of public ones.
         for organisation, repository in sorted(set(re.findall(repository_pattern, text, re.I))):
