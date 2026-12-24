@@ -14,7 +14,11 @@ import {usageRoutes} from './usage.mjs'
 const root=fileURLToPath(new URL('../output/web/',import.meta.url))
 const types={'.js':'text/javascript','.zip':'application/zip','.html':'text/html; charset=utf-8','.css':'text/css','.wasm':'application/wasm',
   '.json':'application/json','.txt':'text/plain; charset=utf-8','.png':'image/png','.webp':'image/webp',
-  '.jpg':'image/jpeg','.woff':'font/woff','.woff2':'font/woff2','.svg':'image/svg+xml'}
+  '.jpg':'image/jpeg','.woff':'font/woff','.woff2':'font/woff2','.svg':'image/svg+xml',
+  '.pdf':'application/pdf','.epub':'application/epub+zip','.ttf':'font/ttf'}
+// The documents ship beside the editor under these paths (layers/documentation in the repository). Under
+// them a directory answers with its index.html and a missing page with that set's own 404.html.
+const documents=['style-guide','commons','documents']
 
 export function webServer(download,coffeeOptions,usageOptions){
   const coffee=coffeeRoutes(coffeeOptions)
@@ -35,7 +39,10 @@ export function webServer(download,coffeeOptions,usageOptions){
       if(req.url.startsWith('/coffee/')||req.url.split('?')[0]==='/donate')return await coffee(req,res)
       if(!['GET','HEAD'].includes(req.method))return res.writeHead(405,{Allow:'GET, HEAD'}).end()
       const path=decodeURIComponent(new URL(req.url,'http://localhost').pathname)
-      const key=path==='/'?'index.html':path==='/editor'?'editor.html':path.slice(1)
+      let key=path==='/'?'index.html':path==='/editor'?'editor.html':path.slice(1)
+      const section=documents.find(name=>key===name||key.startsWith(name+'/'))
+      if(key===section)return res.writeHead(308,{Location:'/'+section+'/'}).end()
+      if(section&&key.endsWith('/'))key+='index.html'
       if(key.startsWith('library/')&&download?.library){
         // Stream only catalogued objects. Keep bucket URLs and credentials private.
         // Without a bucket signer (static deploy) fall through to serving the
@@ -58,12 +65,18 @@ export function webServer(download,coffeeOptions,usageOptions){
           return res.writeHead(307,{Location:location,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}).end()
         }catch{return res.writeHead(503,{'Cache-Control':'no-store'}).end()}
       }
-      const file=resolve(root,key)
+      let file=resolve(root,key)
+      let status=200
+      if(section&&!(await stat(file).then(found=>found.isFile(),()=>false))){
+        file=resolve(root,section,'404.html')
+        key=section+'/404.html'
+        status=404
+      }
       if(!file.startsWith(root)||key.split('/').some(p=>p.startsWith('.'))||await realpath(file)!==file)
         return res.writeHead(404).end()
       const meta=await stat(file)
       if(!meta.isFile())return res.writeHead(404).end()
-      res.writeHead(200,{
+      res.writeHead(status,{
         'Content-Type':types[extname(file)]||'application/octet-stream',
         'Content-Length':meta.size,
         'Cache-Control':key.startsWith('assets/')||key.startsWith('library/')?'public, max-age=31536000, immutable':'no-cache',
