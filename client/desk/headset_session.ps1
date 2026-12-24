@@ -66,6 +66,7 @@ if ($Mode -eq 'stand_in') {
 $person += $play + $server + @('--player=203', '--grab=0', "--watch-seconds=$Seconds")
 $person_process = Start-Process -FilePath $Engine -ArgumentList $person -PassThru -WindowStyle Minimized `
 	-RedirectStandardOutput "$run\person.log" -RedirectStandardError "$run\person.err.log"
+$person_process.PriorityClass = 'High'
 Remove-Item Env:XR_RUNTIME_JSON -ErrorAction SilentlyContinue
 
 # How long the client takes to reach a session with the resident pilot connected as its headset.

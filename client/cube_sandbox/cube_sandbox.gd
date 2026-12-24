@@ -22,6 +22,9 @@ const DISCOVERY_TIMEOUT_SECONDS := 2.5
 ## The authority sends each island's heartbeat every tick, so a session this long without a datagram has lost it,
 ## whatever the transport still believes.
 const FEED_SILENCE_SECONDS := 3.0
+## Another player's held cubes are drawn this far behind their newest packet (cube_feed.gd smoothed_pose): about
+## four packets at the 30 a second a holder is fed at, which covers the unevenness measured in client/README.md.
+const SMOOTHING_DELAY_SECONDS := 0.125
 ## The page's opening view and light, in the canonical frame (the page's Babylon values with Z negated).
 const CAMERA_POSITION := Vector3(1.03, 3.01, 3.84)
 const CAMERA_TARGET := Vector3(0, 0.9, 0)
@@ -33,6 +36,8 @@ enum Phase { IDLE, DISCOVERING, CONNECTING, UP, WAITING }
 
 ## False in tests, which hand over their own transport with start_with_transport().
 @export var autostart := true
+## Off, another player's held cubes jump to each packet as it comes: the control of the smoothness check.
+@export var smoothing := true
 
 var configuration := {}
 var transport: Object
@@ -80,6 +85,7 @@ func _ready() -> void:
 	configuration = Config.from_page()
 	if configuration.player != 0:
 		player = configuration.player
+	smoothing = configuration.smooth
 	transport = Transport.new()
 	if configuration.url.is_empty():
 		_show(Config.SERVER_MISSING_MESSAGE)
@@ -365,6 +371,11 @@ func _draw_cubes() -> void:
 			# This person's own body is drawn where it is tracked, not where the feed last said.
 			node.transform = part.pose
 			continue
+		if smoothing and cube.owner != 0 and cube.owner != player:
+			var smoothed: Variant = feed.smoothed_pose(cube_key, Time.get_ticks_usec(), SMOOTHING_DELAY_SECONDS)
+			if smoothed != null:
+				node.transform = smoothed
+				continue
 		node.transform = Transform3D(EntityPacket.rotation_basis(cube.rotation_codes), position)
 
 

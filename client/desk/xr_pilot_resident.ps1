@@ -109,6 +109,7 @@ function Hide-PilotWindow([int]$shell_id, [IntPtr]$focus_before) {
 		foreach ($child in @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$shell_id AND Name='xr-pilot.exe'")) {
 			$process = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
 			if ($null -ne $process -and $process.MainWindowHandle -ne [IntPtr]::Zero) {
+				$process.PriorityClass = 'High'
 				# SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER
 				[Atelier.Windows]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, -32000, -32000, 0, 0, 0x0015) | Out-Null
 				if ($focus_before -ne [IntPtr]::Zero) { [Atelier.Windows]::SetForegroundWindow($focus_before) | Out-Null }

@@ -43,6 +43,8 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		# stands in for the headset (pose_track.gd).
 		body = parameters.get("body", DEFAULT_BODY),
 		poses = parameters.get("poses", ""),
+		# smooth=0 draws other players' held cubes at each packet as it comes, with no interpolation.
+		smooth = parameters.get("smooth", "1") != "0",
 	}
 
 

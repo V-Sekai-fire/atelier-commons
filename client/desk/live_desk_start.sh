@@ -30,6 +30,9 @@ players="${LIVE_DESK_PLAYERS:-101,201,202,203,204}"
 # The bot's place, "player x y z layer" in metres: above the cubes, in front of a person in a headset.
 roster="${LIVE_DESK_ROSTER:-101 0.0 1.2 -0.2 0}"
 bot_seconds="${LIVE_DESK_BOT_SECONDS:-3600}" # the bot runs this long, then starts again
+# The desk is the session: under a build it must get the processor first. A user unit may raise its weight; a
+# negative nice value needs a privilege this script does not ask for.
+cpu_weight="${LIVE_DESK_CPU_WEIGHT:-2000}"
 
 flake_output() {
 	nix build --extra-experimental-features 'nix-command flakes' --no-link --print-out-paths "$repository#$1"
@@ -64,6 +67,7 @@ run_unit() { # name, then the command
 	local name="$1"
 	shift
 	systemd-run --user --quiet --collect --unit="$name" \
+		--property=CPUWeight="$cpu_weight" \
 		--property=StandardOutput="append:$state/$name.out" --property=StandardError="append:$state/$name.out" "$@"
 }
 
