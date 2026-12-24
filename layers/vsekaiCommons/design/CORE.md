@@ -1,48 +1,59 @@
 # The V-Sekai Commons core (v1)
 
-V-Sekai Commons is a place where people are present together in one shared, persistent world, in a headset or
-at a desk, each as themselves. Presence comes first: you arrive, you see the people near you, and they see you.
-Getting in and being seen must never be the hard part.
+V-Sekai Commons is a social VR play-space. People build in one shared, persistent world, share what they make,
+and are present in it together, in a headset or at a desk, each as themselves. Two pillars carry it: building
+in the world, and being there with other people. Getting in and being seen must never be the hard part.
 
-What you do there is build. You make something with your hands, and everyone near you sees it once it's
-committed. Building draws the party, the gathering point that moves through the world, to where people are
-making things. So making things is how people find each other.
+You make something with your hands, and everyone near you sees it once it's committed. Saving it is publishing
+it, which costs nothing, and other people build on it. People give a Like to what they want more of. The
+most-liked creations earn bigger productions, and at the top they become the party: the one event, moving
+through the world, that everyone can reach and everyone converges on.
 
-What people gather around is also what keeps the world running. Publishing a build is free. A Like from another
-person measures what is wanted, and each bigger production, up to the party, is earned by the demand that the
-one before it proved. Nobody pays to come in. See
-[Popularity and sustainability](build_and_party.md#popularity-and-sustainability).
+Sustainability comes with popularity. You pay for the content that is released over time, not for the door, and
+production is spent only on what Likes have shown that people want. See [sustainability](sustainability.md).
 
 The theme, the art, the avatars, and what people build are yours. A small core underneath is fixed, so that it
 can be checked: one shared 3D world, players who see each other, and one committed action that the authority
-decides. The set is closed. Anything that isn't listed is invalid, and numbers are append-only and never
-reused. For byte layouts, see [PROTOCOL.md](PROTOCOL.md). For the numbers, see [`core.json`](core.json).
+decides. The design minimizes primitives and maximizes use cases, so no feature adds a subsystem. The set is
+closed. Anything that isn't listed is invalid, and numbers are append-only and never reused. For byte layouts,
+see [PROTOCOL.md](PROTOCOL.md). For the numbers, see [`core.json`](core.json).
 
 Read on in this order: the game loop, then the plan on one sheet, then one line for each page of the contract.
 
 ## The game loop
 
 > Decided, not yet built. Today a person can grab a cube and move it, the move is committed, and the people
-> near it see it. No authority and no client has a build command, a party announcer, a Like, or an inventory.
+> near it see it. No authority and no client has a build command, a party announcer, a Like, a feed, or an
+> inventory. The loop is the product on top of the core, not a rule that the core imposes.
 
-Two loops make the game. A person goes around the first one, and the party is what it produces. The authority
+Two loops make the game. A person goes around the first one, and the party is at the top of it. The authority
 runs the second one every tick.
 
 The build loop, for a person:
 
-1. Make. Place a piece with your hands. A piece is a term of the geometric IR. See
-   [geometry codes](geometry_codes.md).
+```
+SCULPT → COMMIT to the one world → SEEN by everyone → SAVE AND SHARE
+```
+
+1. Sculpt. Place and shape a piece with your hands. A piece is a term of the geometric IR, and it can carry
+   behavior as well as shape. See [geometry codes](geometry_codes.md) and [logic](logic.md).
 2. Commit. The authority commits the piece to the one world under its lease. A build is an action, so it's
    acknowledged only after its commit. See [Motion and actions](tick.md#motion-and-actions).
-3. See. In the tick after the commit, the build reaches every viewer in halo 0. The outer halos show it at
-   their own rate. See [presence](presence.md).
-4. Keep and share. The build goes into your [inventory](inventory.md), and you can publish it as a content
-   artifact. Another person loads it and builds on it.
-5. Gather. Every 1920 ticks, which is 60 seconds, the party jumps toward a build that was committed since its
-   last jump, by at most `event.max_jump_m`. If nobody built, it jumps where its seed says. The authority
-   announces each jump as a command. People go to the party, see what was built there, and build.
-6. Like. A person gives a Like to a build or to the party. Likes are the measure of what is wanted, and what is
-   wanted earns the next, bigger production.
+3. Seen. From the tick after the commit, the build is in halo 0 of every nearby viewer. The outer halos show
+   it at their own rate. See [presence](presence.md).
+4. Save and share. The build goes into your [inventory](inventory.md). Publishing it as a content artifact is
+   saving it, and it costs nothing. Another person loads it and builds on it.
+
+What the loop leads to:
+
+- The Like. A person gives a Like to a build, a space, or the party. It's give-only and positive-only, and it
+  isn't currency. Likes are the measure of what is wanted.
+- The party. One party at a time pulls everyone into one place, and every 1920 ticks, which is 60 seconds, it
+  moves on. Where it stands comes from a seed, so no build can tune where the crowd will be. What it features
+  comes from the loop: the most-liked creations graduate from a personal build into the event that everyone
+  converges on. The authority announces it as a command.
+- The next production. A creation climbs only as far as its Likes carry it. See
+  [sustainability](sustainability.md).
 
 The authority's loop, for each island, 32 times a second:
 
@@ -256,8 +267,9 @@ not yet built" holds decisions, not a description of what runs.
 - [presence](presence.md): what every player sees, the halos, and the visibility check.
 - [tick](tick.md): the tick, what it guarantees when it's late, the FoundationDB limits, its stamps, and its
   capacity.
-- [build and party](build_and_party.md): the build loop, SCULPT, the party that follows building, and how
-  popularity sustains the world.
+- [build and party](build_and_party.md): SCULPT, the build loop, the party, the Like, the live feed, and the
+  density map.
+- [sustainability](sustainability.md): what is free, what is paid for, and the ladder a creation climbs.
 - [logic](logic.md): the logic language in its four forms, and scripts made in 3D.
 - [avatars and props](avatars_and_props.md): a participant's body, and the things in the world.
 - [inventory](inventory.md): a person's things and logic.
