@@ -3,7 +3,7 @@
 import {Vector3} from 'three'
 import {clamp,smooth} from '../math/mesh.js'
 import {regionSettings} from './breasts.js'
-import {makeCage,settleCages} from './soft-body.js'
+import {makeCage} from './soft-body.js'
 
 export const gluteControls=[
   ['size','Size',-30,40,'%','Add depth and breadth around the existing centers.'],
@@ -79,9 +79,9 @@ function gluteCage(p,base,{sign,side,center,mobile},settings,bindings){
   return makeCage({apex,normal,tangent,points:mobile,sign,
     width:clamp(.076*scale+(edit.width||0)*.0005+(edit.size||0)*.00023,.05,.1),
     height:.095*scale,depth:clamp(.062*scale+growth,.036,.107),
-    preload:clamp(.65-7*growth,.32,.8),lowerSupport:1550,limit:.023,
+    lowerSupport:1550,limit:.023,
     mu:1550*Math.pow(5,(cfg.firmness-50)/50),damping:8+.38*cfg.damping,
-    support:cfg.support*.01,gravity:9.81*(1+.008*(edit.gravity||0))},bindings)
+    support:cfg.support*.01},bindings)
 }
 
 export function shapeGlutes(body,rest,input,bindings){
@@ -99,12 +99,12 @@ export function shapeGlutes(body,rest,input,bindings){
       // Leave clearance across the medial plane on narrower skeletons.
       const room=Math.max(0,sign*p[i]*1000-4)
       p[i]+=sign*.001*(lateral-Math.min(room*.75,pt.adductor*adductor))
-      p[i+1]+=.001*base*(lift-(physics?0:.09*gravity))
+      p[i+1]+=.001*base*(lift-.09*gravity)
       const shift=pt.lateral*(.11*spread*core+.092*turn*pt.lower)
       const depth=base*((.51*size+projection)*core+roundness*pt.roundness+shift+.15*upper*pt.upper+.13*lower*pt.lower)
       p[i+2]-=.001*(42*Math.tanh(depth/42)-.065*fold*pt.fold)
     }
   }
-  const gluteCages=physics?settleCages(p,regions.map(r=>gluteCage(p,rest.positions,r,settings,bindings))):null
+  const gluteCages=physics?regions.map(r=>gluteCage(p,rest.positions,r,settings,bindings)):null
   return {...rest,positions:p,gluteCages}
 }

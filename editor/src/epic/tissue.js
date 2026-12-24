@@ -7,7 +7,7 @@ import {contact} from '../physics/contact.js'
 import {stretch} from '../physics/stretch.js'
 import {pull} from '../physics/pull.js'
 
-const density=980,bulk_ratio=32,clearance=.002
+const density=980,gravity=9.81,bulk_ratio=32,clearance=.002
 const base=9,side=8,layers=3          // vertices of a layer, of its ring, layers
 export const cage_vertices=base*layers
 const anchor=1+side/4                 // the attached vertex above the cage
@@ -83,14 +83,26 @@ export function tissue(cages){
   const volumes=cages.map((_,c)=>total_volume({position,count,tetrahedra:own(c)}))
   const solver=make_solver({iterations:5,gamma:.9,quantum:1e-6,position,mass,pinned,terms:[elastic,support,tether,separation,...contacts,...volumes]})
   const {body}=solver
-  cages.forEach((c,n)=>{
-    for(let i=n*cage_vertices;i<(n+1)*cage_vertices;i++)body.acceleration[3*i+1]=-c.gravity
-  })
   const goal=Float64Array.from(position)
+
+  // The sculpt is the shape of a body that stands under gravity, so the tissue
+  // already carries that load: a stress that turns with the body and balances
+  // gravity exactly while it is upright. What is left to act is the change in
+  // the direction of gravity. The limits likewise allow what the sculpt does.
+  const room=cages.map((c,n)=>{
+    const own=rest.slice(n*cage_vertices+base,(n+1)*cage_vertices),least=f=>Math.min(...own.map(f))
+    return {wall:Math.min(clearance,least(p=>p.clone().sub(c.root).dot(c.normal))),
+      middle:Math.min(clearance,least(p=>c.sign*p.x)),
+      under:Math.min(-c.height*1.14,least(p=>p.y-c.root.y))}
+  })
 
   // Say where the body is at the end of a step of dt.
   const v=new Vector3(),normal=new Vector3(),origin=new Vector3()
   function place(dt,q,t){
+    v.set(0,gravity,0).applyQuaternion(q)
+    for(let i=0;i<count;i++){
+      body.acceleration[3*i]=v.x;body.acceleration[3*i+1]=v.y-gravity;body.acceleration[3*i+2]=v.z
+    }
     for(let i=0;i<count;i++){
       v.copy(rest[i]).applyQuaternion(q).add(t)
       for(let k=0;k<3;k++){
@@ -104,11 +116,11 @@ export function tissue(cages){
       const c=cages[n],[wall,middle,under]=walls[n]
       origin.copy(c.root).applyQuaternion(q).add(t)
       normal.copy(c.normal).applyQuaternion(q)
-      wall.move(normal,normal.dot(origin)+clearance,dt)
+      wall.move(normal,normal.dot(origin)+room[n].wall,dt)
       normal.set(c.sign,0,0).applyQuaternion(q)
-      middle.move(normal,normal.dot(t)+clearance,dt)
+      middle.move(normal,normal.dot(t)+room[n].middle,dt)
       normal.set(0,1,0).applyQuaternion(q)
-      under.move(normal,normal.dot(origin)-c.height*1.14,dt)
+      under.move(normal,normal.dot(origin)+room[n].under,dt)
     }
   }
   // Damping is relative to the moving torso: absolute damping would drag a
@@ -124,6 +136,8 @@ export function tissue(cages){
     solver.reset()
     place(1,q,t)
     for(let i=0;i<60;i++)step(1/90,q,t,true)
+    // Hard limits give way a little more in long steps: end with live ones.
+    for(let i=0;i<30;i++)step(1/300,q,t,true)
   }
   // Displacement of the free vertices of cage c from the rigid pose.
   function offsets(c,out){
