@@ -569,19 +569,21 @@ them.
   read 5 s, goes quiet after the lease's 3 s term less its 750 ms margin, and moves the party every 1920
   ticks. The numbers are in one header, `fdbserver/islandauthority/island_relay.h`, each marked with its
   place in [`core.json`](core.json), and a step of the gate compares them: a header with another durability
-  window fails it. The retry limits that `core.json` gives beside the timeouts aren't implemented: a span
-  is sent again until it is known to have landed or the holder is fenced.
+  window fails it. The retry limits that `core.json` gives beside the timeouts aren't implemented; see
+  [the retry limits](#the-retry-limits-which-arent-implemented).
 - **What moved with the numbers.** Every scenario ran again. One stopped passing and showed a fault in the
-  role, not in a timing. With a span's commit given 200 ms, a database slowed by fault injection made most
-  commits run out of time, so the island spent most of its time at the durability bound, at about a fifth of
-  real time. The role dropped every push that arrived at the bound, so a holder could never move its cube
+  role, not in a timing. With at most one span commit started a tick and the bound at 8 ticks, a database
+  slowed by fault injection kept the island at the durability bound most of the time, at about a fifth of
+  real time. (This page first put that down to commits running out of their 200 ms. No commit did: see
+  [the timeouts](#the-timeouts-did-nothing-until-they-were-measured).) The role dropped every push that
+  arrived at the bound, so a holder could never move its cube
   and the island went deaf. A push at the bound now moves the cube, and the tick that is delivered when a
   commit lands has the newest pose: the bound is on ticks not committed, not on pushes. On the same slow
   database the read of a cube that a new holder doesn't know yet waited behind a stream of requests for ever,
   because an action went before a read in the island's one lane; a read now goes first. And a holder's lease
-  passes more often: three seconds with no commit landing inside 200 ms is common under fault injection, so
-  an island changes holder where it used to wait. The only test timing
-  that changed is the party's shortened period, 96 ticks in place of 192, which is still three seconds.
+  passes more often: three seconds with no commit landing is common under fault injection, so an island
+  changes holder where it used to wait. The only test timing that changed is the party's shortened period,
+  96 ticks in place of 192, which is still three seconds.
 - **The quiet rule counts from when a commit was sent.** A commit renews the lease from the moment it is
   built. A commit that ran out of time, was sent again, and was found to have landed renewed the lease at its
   first send. The role first counted its quiet time from the news of the commit, so in one seed it went on
@@ -595,6 +597,123 @@ them.
   holder goes quiet; and when the lease passes, another instance may take the island and meets the same
   distance. Nothing is lost and nothing is shown twice, and nothing moves either. No timeout is changed for
   it.
+
+### Every level on one build
+
+Every level, the misses, and the controls were run again on one build, the one that bounds each transaction by
+the clock, on December 24, 2026, on a development build and not through the gate runner: the move 1 level 8 of
+8, the same-role level 6 of 6, the game loop's level 4 of 4, each run with one `Unseed` on both runs; each of
+the five planted misses found in 8 of 8; and each of the 14 controls failing by the workload's verdict. The
+scores earlier on this page were taken on earlier builds, before a transaction could run out of time.
+
+### The timeouts did nothing until they were measured
+
+The role set FoundationDB's timeout option on each transaction. The transaction type the role uses doesn't act
+on that option: it belongs to the layer above. So no transaction of the role was ever cut off, and what this
+page said before, that a slow database made most span commits run out of time, was wrong. The first count
+showed it: 0 of several thousand span commits timed out, except the ones a test injected.
+
+Each transaction of the island now races the clock. One that runs out of its time is dropped with nothing
+known of it: a span is sent again with the same rows, an action is answered as not known and its cube read
+again, a read is started again. The scenario that reports a landed commit as out of time, and its control,
+were already there and still pass and fail as they must.
+
+Two test rules came with it. The judge of a planted miss looks again until the miss is found or a phase has
+passed, because an island that waits at its durability bound shows a miss only when its tick next moves: the
+cube nobody holds was found in 7 of 8 situations with a fixed wait of two seconds, and is found in 8 of 8.
+And a span applied twice is the reason a run reports, whatever else it was waiting for when it happened.
+
+### What the span commit's 200 ms costs, and what it buys
+
+Each run counts, for each island while it is held: the span commits sent (one sent again is counted again),
+those that ran out of time, the tick periods that passed, and the tick periods in which the island's tick
+advanced. The time scale is the last over the one before. A tick period with no tick is one at the durability
+bound or one in which the holder was quiet; the two aren't counted apart. Both zones of a run are added. The
+200 ms columns are the levels' own runs. The other columns are comparison runs of the same scenario on the same
+seed with only the span commit's timeout changed by a test option, at 500 ms and at 5 s, which is the most
+FoundationDB allows. Each comparison run was run once, not twice to one `Unseed`, and every one passed. The
+contract's number isn't changed.
+
+| Scenario | Seed | 200 ms: timed out | no tick | time scale | 500 ms: timed out | no tick | time scale | 5 s: timed out | no tick | time scale |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `island_relay` | 1 | 79% | 88% | 0.12 | 51% | 86% | 0.14 | 3% | 83% | 0.17 |
+| `island_relay_late_joiner` | 2 | 2% | 4% | 0.96 | 0% | 2% | 0.98 | 0% | 16% | 0.84 |
+| `island_relay_loss` | 3 | 69% | 84% | 0.16 | 43% | 84% | 0.16 | 1% | 81% | 0.19 |
+| `island_relay_burst` | 4 | 80% | 89% | 0.11 | 54% | 87% | 0.13 | 7% | 87% | 0.13 |
+| `island_relay_slow_commit` | 5 | 13% | 41% | 0.59 | 4% | 34% | 0.66 | 0% | 36% | 0.64 |
+| `island_relay_slow_time` | 6 | 19% | 80% | 0.20 | 50% | 92% | 0.08 | 2% | 90% | 0.10 |
+| `island_relay_two_holders` | 7 | 6% | 27% | 0.73 | 1% | 20% | 0.80 | 0% | 19% | 0.81 |
+| `island_relay_unknown_result` | 8 | 18% | 43% | 0.57 | 8% | 42% | 0.58 | 1% | 49% | 0.51 |
+| `island_relay_timed_out` | 9 | 20% | 35% | 0.65 | 5% | 17% | 0.83 | 3% | 12% | 0.88 |
+| `island_relay_two_zones` | 11 | 0% | 0% | 1.00 | 0% | 0% | 1.00 | 0% | 0% | 1.00 |
+| `island_relay_contend` | 12 | 12% | 45% | 0.55 | 45% | 87% | 0.13 | 2% | 87% | 0.13 |
+| `island_relay_kill_each` | 13 | 3% | 26% | 0.74 | 2% | 21% | 0.79 | 0% | 27% | 0.73 |
+| `island_relay_two_zones` | 14 | 1% | 2% | 0.98 | 38% | 83% | 0.17 | 2% | 82% | 0.18 |
+| `island_relay_kill_each` | 15 | 5% | 40% | 0.60 | 3% | 38% | 0.62 | 1% | 59% | 0.41 |
+| `island_relay_contend` | 16 | 71% | 88% | 0.12 | 49% | 86% | 0.14 | 1% | 84% | 0.16 |
+| `island_relay_build` | 21 | 70% | 83% | 0.17 | 39% | 83% | 0.17 | 1% | 77% | 0.23 |
+| `island_relay_build` | 22 | 8% | 25% | 0.75 | 27% | 74% | 0.26 | 0% | 74% | 0.26 |
+| `island_relay_party` | 23 | 5% | 21% | 0.79 | 2% | 20% | 0.80 | 0% | 28% | 0.72 |
+| `island_relay_party` | 24 | 22% | 47% | 0.53 | 10% | 47% | 0.53 | 1% | 51% | 0.49 |
+| All | | 29% | 65% | 0.35 | 17% | 72% | 0.28 | 1% | 72% | 0.28 |
+
+How to read it:
+
+- **A row isn't one database at three timeouts.** How slow the simulated database is comes from the seed and
+  from the order of events, and a changed timeout changes that order. Seeds 6, 12, 14, and 22 met a faster
+  database in the 200 ms run than in the comparison runs. Compare within the rows where most span commits
+  were cut off at 200 ms and the island was slow at all three: seeds 1, 3, 4, 16, and 21.
+- **The durability bound sets the time scale, and the timeout doesn't.** In those five rows the island runs
+  at 0.11 to 0.17 of real time at 200 ms, 0.13 to 0.17 at 500 ms, and 0.13 to 0.23 at 5 s. At 5 s almost no
+  commit runs out of time, and the island still has no tick in about four periods of five: a commit there
+  takes about three quarters of a second in seed 1, and the island may be 8 ticks, a quarter of a second,
+  ahead of it.
+- **What 200 ms costs.** On a slow database between two thirds and four fifths of the span commits are cut
+  off and sent again, where at 5 s a few in a hundred are. A commit that is cut off starts again from its two
+  reads, so the work done is thrown away: over all runs the role sent 8938 span commits at 200 ms to advance
+  12655 ticks, and 5478 at 5 s to advance 12735. In the five rows the time scale at 200 ms is lower than at
+  5 s by a sixth to under a third, which is no more than a seed's own draw moves it in the other rows, so
+  these runs don't show a cost in time scale. A database whose commit takes longer than 200 ms every time
+  would never land one, and the island would stop until its lease passed; no seed here is that slow all the
+  time.
+- **What 200 ms buys.** Nothing these runs can show. The time is there so that an attempt that will never
+  answer is given up before the durability window (250 ms) is used up. With one commit in flight for each
+  island and the same rows sent again, giving up early doesn't let the tick go on: it waits at the bound
+  either way. The case the timeout is for, a commit that is lost and never answered, isn't in these runs,
+  where a slow commit does answer. Under the role as built, a timeout a little under the lease's margin would
+  cost less and guard the same case. That is a finding for the contract, not a change here.
+
+### The retry limits, which aren't implemented
+
+`core.json` gives a retry limit beside each timeout: 2 for a span commit, 2 for a lease renewal, 2 for an
+action, 5 for a restoring read. The role implements none. What each would change:
+
+| Limit | Today | With the limit |
+| --- | --- | --- |
+| Span commit, 2 | The same rows are sent again until they are known to have landed or the holder is fenced. The holder goes quiet after the lease's term less its margin with no commit | After three attempts, 600 ms at the most, the role has to do something else. See below for what that may be |
+| Lease renewal, 2 | There is no renewal of its own: every span commit renews the lease, and an island with nothing to commit commits an empty span | Nothing, unless the renewal becomes a transaction of its own |
+| Action, 2 | One attempt bounded at 2 s. Inside it a conflict is tried again without a count. Out of time, the participant is answered that nothing is known, the cube is read again, and the participant asks again | A conflict is tried twice more and then answered as a conflict. Fewer transactions when many ask for one cube. The answer to an action that ran out of time doesn't change |
+| Restoring read, 5 | Tried again without a count. The lease the holder claimed isn't renewed meanwhile, so after 3 s another instance may take the island, and this one's first commit is fenced | After 25 s the instance gives the island up and stands by. Today it finds out at its first commit |
+
+**Can a limit make the role give up a span it mustn't?** Yes, if the limit is read as "drop the span and go
+on". A span that ran out of time may still land. Suppose the holder dropped it and built another from the same
+committed sequence, and the first then landed. The sequence is then one past where the second span starts.
+The role reads that in one of two ways. For rows it has sent before, it means they landed. For rows it sends
+for the first time, it means another holder wrote, and the holder stops. So as the role is built, the second
+span would end the holder for no reason, and the ticks it covered would be lost with it. If the second span
+were counted as sent before, its rows would be taken as committed and never written: ticks that viewers were
+shown would be gone with no holder change to account for it. Neither is acceptable. While a holder holds, the
+span it sent stays the span it sends.
+
+A limit is safe only if reaching it means the holder stops holding: it goes quiet, sends nothing new, and
+lets the lease pass, or stops at once. The next holder reads the rows, finds the span landed or not, and goes
+on from there; what was shown and not committed is lost, at most the durability window, as at any holder
+change. The role already does this by the lease's own numbers, 2.25 s after the last commit that landed. A
+limit of 2 at 200 ms would do it after 600 ms, and on the slow seeds above, where most commits are cut off,
+an island would lose its holder after any three cut-off commits in a row, which there is most of the time.
+The contract should say what reaching the limit means. This page proposes: the limit counts attempts before
+the holder goes quiet, never attempts before a span is dropped; and for a span commit it should be no tighter
+than the lease's margin already is.
 
 ## Open point: the lease's clock
 
