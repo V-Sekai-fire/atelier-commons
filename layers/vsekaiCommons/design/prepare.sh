@@ -3,10 +3,10 @@
 # Markdown in the repository; layers/documentation/standard/render.sh runs this in its scratch copy.
 #
 # The reading order is the order of the entry lists: the list under "## Pages" of CORE.md, and where that
-# list names PROTOCOL.md, the list of PROTOCOL.md after it. A page that no list names is put at the end and
-# named on standard error. Each page becomes a .qmd of the same name with its links to other pages
-# following; CORE.md becomes index.qmd, the first page of the book. core.json is not published, so a link
-# to it becomes its name.
+# list names PROTOCOL.md, the list of PROTOCOL.md after it. A page that neither names follows the page
+# that brings it; one that nothing brings is put at the end and named on standard error. Each page becomes
+# a .qmd of the same name with its links to other pages following; CORE.md becomes index.qmd, the first page
+# of the book. core.json is not published, so a link to it becomes its name.
 set -euo pipefail
 
 entries() {
@@ -16,6 +16,35 @@ order="CORE.md"
 for page in $(entries CORE.md); do
 	order="$order $page"
 	if [ "$page" = PROTOCOL.md ]; then order="$order $(entries PROTOCOL.md | tr '\n' ' ')"; fi
+done
+# A page that neither list names goes after the page that brings it, with that page's other such pages in the
+# order it names them. A page brings the pages its entry list names, and the pages it links to anywhere whose
+# names start with its own (inventory.md brings inventory_parts.md). A page that nothing brings is put at
+# the end and named on standard error.
+links() {
+	grep -o '](\([A-Za-z0-9_]*\.md\)[)#]' "$1" | sed 's/^](//; s/[)#]$//' | awk '!seen[$0]++' | grep "^${1%.md}_" || true
+}
+for named in entries links; do
+	placed=1
+	while [ "$placed" = 1 ]; do
+		placed=0
+		for parent in $order; do
+			after="$parent"
+			for page in $($named "$parent"); do
+				case "$page" in "${parent%.md}"_*) own=1 ;; *) own=0 ;; esac
+				case " $order " in *" $page "*)
+					if [ "$own" = 1 ]; then after="$page"; fi
+					continue
+					;;
+				esac
+				if [ -f "$page" ]; then
+					order="$(echo " $order " | sed "s/ $after / $after $page /")"
+					after="$page"
+					placed=1
+				fi
+			done
+		done
+	done
 done
 for page in *.md; do
 	case " $order " in *" $page "*) ;; *)
