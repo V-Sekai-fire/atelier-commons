@@ -79,7 +79,9 @@ nodes and wires of a script. See [logic](logic.md).
 > Decided. Nothing is built.
 
 A build carries its circle and its creator name: the pen-name it's published under, and the name of the one who
-made it. That's what other people see on it, never an account or a sign-in. See
+made it. That's what other people see on it, never an account or a sign-in. Only the circle's owner publishes under the
+circle, and the same content is published under one circle only. A collaboration picks one circle and credits
+each contributor's creator name. See
 [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
 
 This loop is the free bottom of the content lifecycle: anyone publishes a build for nothing. Save and share

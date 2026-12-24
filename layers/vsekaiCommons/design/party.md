@@ -63,9 +63,10 @@ with an established creator's on one scale only ever promotes the established on
   to the tiers that can.
 - Within a tier, the seeded draw is weighted by recent Likes among that tier's creators only.
 
-It's open whether "owner" and "creator" in these rules count the circle or the creator name. The suggestion is
-that the limit of one slot counts the circle, so that one group can't fill the slots under several names, and
-that the tier is the circle's.
+"Owner" and "creator" in these rules mean the circle. A circle has one owner and a work has one circle, so the
+limit of one slot in a period counts the circle, and one group can't fill the slots under several names. The
+tier is the circle's too. The numbers stay provisional. See
+[Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
 
 | Gate                                                              | Planted control, which must fail                    |
 | ----------------------------------------------------------------- | --------------------------------------------------- |

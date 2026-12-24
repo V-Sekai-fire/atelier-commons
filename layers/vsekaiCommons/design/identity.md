@@ -27,9 +27,22 @@ like Japanese doujinshi culture."
   person may publish under more than one circle. Neither name is the account or the sign-in identity, which
   stays private. An account can hold several creator names and circles. What the world and other people see on
   a build is the circle and the creator name, never the provider identity.
-- These are open: whether a person may have several circles; whether a circle may have several members, and who
-  may publish under it; whether a circle's name is unique across the world; and whether a name can be changed,
-  and what then happens to the attributions made under the old one.
+- One owner. A circle is a group of creators with one owner, who is its representative. Only the owner
+  publishes under the circle's name, and members contribute through the owner. A circle may be one person.
+- One work, one circle. The same content is published under one circle only. A collaboration picks one circle
+  and credits each contributor's creator name. Publishing identical content, which is the same content address,
+  under a second circle is refused.
+- These are open: whether a person may own or belong to several circles; whether a circle's name is unique
+  across the world; whether a name can be changed, and what then happens to the attributions made under the old
+  one; how a member's contribution reaches the owner; and whether companies and other commercial bodies are a
+  track apart from individual creators and their circles.
+- A suggestion for the member's contribution, not a decision: the member hands the entry to the owner through
+  the [inventory](inventory.md), and the published build credits the member's creator name.
+
+| Gate                                                                      | Planted control, which must fail                 |
+| ------------------------------------------------------------------------- | ------------------------------------------------ |
+| A publish under a circle by a member who isn't its owner is refused       | With the owner check removed, it publishes       |
+| A second publish of the same content address under another circle is refused | With the check removed, both exist            |
 
 Where the names show: on a build ([build and party](build_and_party.md#who-made-a-build)), on an entry of the
 [inventory](inventory.md#owner-and-attribution), and on the ladder of [sustainability](sustainability.md).

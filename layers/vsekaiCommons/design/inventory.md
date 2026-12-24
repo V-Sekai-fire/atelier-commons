@@ -19,7 +19,9 @@ then [build and party](build_and_party.md), because pulling an entry out is a bu
 
 An entry has an owner and an attribution, and they aren't the same thing. The owner is the account that holds
 the entry. The attribution is the circle and the creator name that the work was published under, and it stays
-with the work when a copy is given to someone else. See
+with the work when a copy is given to someone else. Only a circle's owner publishes under its name, and one
+content address is published under one circle only, so an entry has one circle and may credit several creator
+names. See
 [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
 
 ## Where it lives
