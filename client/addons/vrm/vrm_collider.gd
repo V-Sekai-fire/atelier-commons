@@ -167,7 +167,7 @@ class CapsuleCollider:
 		if dot <= 0:
 			return super.collision(p_bone_position, p_bone_radius, p_bone_length, p_out, p_position_offset)
 
-		var t: float = dot / P.length()
+		var t: float = dot / P.length_squared()
 		if t >= 1.0:
 			return super.collision(p_bone_position, p_bone_radius, p_bone_length, p_out, p_position_offset + P)
 
