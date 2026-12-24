@@ -83,6 +83,8 @@ struct SpatialFabricListenWorkload : TestWorkload {
 	std::string upstream_host;
 	std::string upstream_service;
 	bool upstream_tls;
+	std::string public_base;
+	spatial_fabric::AccountSeed account;
 	spatial_fabric::UpstreamOrigin origin;
 	spatial_fabric::MapHub hub;
 
@@ -99,6 +101,13 @@ struct SpatialFabricListenWorkload : TestWorkload {
 		upstream_host = getOption(options, "upstreamHost"_sr, ""_sr).toString();
 		upstream_service = getOption(options, "upstreamService"_sr, "443"_sr).toString();
 		upstream_tls = getOption(options, "upstreamTls"_sr, true);
+		// Signing in is served when the host is told the address people reach it at. One account is made, if its
+		// name is given and not yet taken.
+		public_base = getOption(options, "publicBase"_sr, ""_sr).toString();
+		account.username = getOption(options, "accountUsername"_sr, ""_sr).toString();
+		account.email = getOption(options, "accountEmail"_sr, ""_sr).toString();
+		account.password = getOption(options, "accountPassword"_sr, ""_sr).toString();
+		account.is_admin = getOption(options, "accountIsAdmin"_sr, false);
 	}
 
 	Future<Void> setup(Database const&) override { return Void(); }
@@ -159,6 +168,17 @@ struct SpatialFabricListenWorkload : TestWorkload {
 			       (self->hub.admin_key.back() == '\n' || self->hub.admin_key.back() == '\r')) {
 				self->hub.admin_key.pop_back();
 			}
+		}
+		if (!self->public_base.empty()) {
+			self->hub.accounts.enabled = true;
+			self->hub.accounts.set_public_base(self->public_base);
+			if (!self->account.username.empty() && !self->account.password.empty()) {
+				bool made = co_await spatial_fabric::seed_account(database, self->prefix, self->account);
+				std::printf("spatial_fabric_listen: account %s %s\n",
+				            self->account.username.c_str(),
+				            made ? "made" : "was there already");
+			}
+			std::printf("spatial_fabric_listen: signing in is served at %s\n", self->hub.accounts.public_base.c_str());
 		}
 		if (!self->upstream_host.empty()) {
 			self->origin.host = self->upstream_host;

@@ -88,6 +88,22 @@ struct WebSocketServerConnection {
 		case WebSocketServerEnd::ActionKind::file:
 			break;
 		}
+		if (hub->accounts.enabled && account_route_claims(action.request.path)) {
+			RouteResponse answer = co_await serve_account_request(account_context(hub), action.request);
+			if (hub->observe) {
+				hub->observe("route " + action.request.method + " " + action.request.path + " -> " +
+				             std::to_string(answer.status));
+			}
+			WebSocketServerEnd::Event respond;
+			respond.kind = WebSocketServerEnd::EventKind::respond;
+			respond.status = answer.status;
+			respond.reason = http_reason(answer.status);
+			respond.content_type = std::move(answer.content_type);
+			respond.headers = std::move(answer.headers);
+			respond.text = std::move(answer.body);
+			next.push_back(std::move(respond));
+			co_return;
+		}
 		UpstreamFile file = co_await serve_map_file(hub, action.request);
 		if (hub->observe) {
 			hub->observe("file " + action.request.method + " " + action.request.path + " -> " +
