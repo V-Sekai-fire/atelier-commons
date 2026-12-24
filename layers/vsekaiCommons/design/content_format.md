@@ -14,6 +14,10 @@ Content is the "share" half of building and sharing, and the way geometry and as
 content is named by its content address, which is a digest of its bytes. One address names the same bytes
 wherever they're kept.
 
+Of this, the chunker and the index are built and gated, against a corpus that the Lean specification
+generates. The chunk store is parked: its build option is off, and nothing builds it. See
+[the chunker and index](innovations_transport_and_hashing.md#the-chunker-and-index) and [the chunk store](innovations_transport_and_hashing.md#the-chunk-store).
+
 ## Two classes of format
 
 | Class        | What it is                                                         | Where it's kept                      | How it's reached                        |

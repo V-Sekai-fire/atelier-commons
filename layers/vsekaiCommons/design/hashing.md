@@ -38,6 +38,13 @@ same digest needs a BLAKE3 in Lean, which isn't in the tree either.
 | SHA-256     | Nix: the hashes of the flake's pinned inputs.                                       |
 | SHA-1       | Git: object names, and so the commits the flake pins.                               |
 
+The common guest contract of the prior art names its guests by digests of its own. See
+[the common guest contract](prior_art_guests.md#the-common-guest-contract). This page hasn't been checked
+against it.
+
+Content is addressed in two ways in the tree: rows keyed by SHA-256 for a stored guest, and the chunker with
+SHA-512/256 for the content format. The content format's way stands for artifacts.
+
 ## The gate
 
 `gates/no_fnv.sh` has two parts.
