@@ -55,6 +55,16 @@ a signed permutation named `Frame`.
   stamp. On a push from a client, it's the client's own tick, at 64 a second. A sender with no stamp writes 0,
   and the receiver orders its frames by arrival.
 
+### Fields to come
+
+> Decided, not yet built.
+
+Each motion datagram carries its tick as a step count, so a client predicts against the island's clock and
+knows which motion to discard after a failover. Today a STATE frame carries the island stamp, which is a clock
+and not a step count. Where the step count lies in the packet isn't assigned yet, and no present byte moves.
+The task `interfaces` of [the plan](CORE.md#the-plan) assigns it. The last committed tick comes with the
+heartbeat, not with each datagram. See [Motion and actions](tick.md#motion-and-actions).
+
 ### Golden tests
 
 `EntityPacket/Codec.lean` names each offset once. The file `packet_golden*.csv` holds 64 known packets, and the

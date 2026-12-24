@@ -64,7 +64,8 @@ The second participant is a bot, then a second person in the flat client, then a
 Four causes hold the gap open:
 
 - The server knows cubes, not people, so presence has nothing to relay.
-- Each tick waits on its own FoundationDB commit, so the commit's latency caps the rate.
+- Each tick waits on its own FoundationDB commit, so the commit's latency caps the rate, and a late tick is
+  slow without saying so.
 - The client isn't in the tree and has no headset mode, so nothing a person in a headset does reaches the tick.
 - The authority is a program of its own, not actors on a recruited role, so new work has no role to join.
 
@@ -79,7 +80,8 @@ These methods are decided:
   with what it waits for.
 - The frontier decides what stays. Success is written before the run, as numbers a script can check, over
   eight different situations for each ability. A change stays only if a level's success rises and none falls.
-  What a person sees in the headset is recorded beside the rates and never averaged into them.
+  What a person sees in the headset is recorded beside the rates and never averaged into them. One level is
+  "stays right when late": its eight situations are faults of the tick. See [gate](gate.md).
 - Bots and players use one interface: one wire, one sign-in, and no message, field, route, or branch for one
   kind only. See [bots and players](bots_and_players.md).
 - Server work is full actors on recruited roles: coroutines on the one run loop, state machines with
@@ -100,6 +102,7 @@ first. A cut task keeps its row.
 | Step 2 | Give each session its own halo 0 | On a live netphysd, every bot sees exactly the players within 50 m | With interest off, every viewer sees too much | Landed |
 | `plan` | This sheet on `main` | Every task is a row with a gate, a control, and a state | A row with an empty cell is reported | Landed |
 | `split` | The two documents divided into one-subject pages | Every old line is in exactly one page, and every link resolves | A planted dangling link is reported | Landed |
+| `tick_page` | The tick redesigned on its page: a late tick degrades and doesn't break | Every link resolves, `core.json` parses, and the commit and lease rules hold in a small model | A planted dangling link is reported; each rule removed from the model breaks it | Landed |
 | `study_engine`, `study_guests`, `study_uro`, `study_logic`, `study_rest`, `actor_audit` | Reading the prior art and the four authority files. Not counted as progress | The first task that uses a finding works | That task's own control | Taken |
 | `stand_ins` | A scripted head and hands for OpenXR, a scripted second client, a scripted sign-in provider | The session check runs with no person present | With the script stopped, the check reports no participant | Taken |
 | `live_desk` | A cluster, the authority, a seeded zone, and a bot on one desk | The feed gate passes against it | An ungranted player commits nothing | Taken |
@@ -138,7 +141,7 @@ first. A cut task keeps its row.
 | `vrchat_out` | One avatar or prop out in a form that uploads. Nothing is uploaded by this work | The exported file passes the target's own checks | An entry whose terms forbid export is exported | Ready after `world_import`, `study_guests` |
 | `second_headset` | Two people in headsets | A look by hand, recorded | None: it isn't a gate and isn't averaged into a rate | Ready after `second_person_flat`, a second device |
 | `publish_documents` | The style guide and these pages published with the front door | The name scan is clean on what is published | A planted person's name is reported | Ready after `documents_rewrite`, `deploy` |
-| `commit_overlap` | Overlap the commit of tick N with the step of tick N+1 | 99th-percentile commit latency stays under one tick period | With the overlap off, the rate falls back | Ready after `authority_on_role` |
+| `write_behind` | Motion written behind in coalesced spans, one commit in flight for each island and every commit fenced by the lease; actions acknowledged after their commit; bounded catch-up, then slower time | In the simulator with faults on, the eight situations of "stays right when late" hold, and one seed gives one `Unseed` | Each situation's planted defect: coalescing off, skip-ahead, an early acknowledgment, an unbounded window, no lease read, no sequence check, a widened retry, parts written over the rows | Ready after `authority_on_role` |
 | `presence_gate` | Pass the full presence gate | Bots see the oracle's peers every tick, on 8 of 8 seeds a level | Each planted defect is found on 8 of 8 | Ready after `players_on_tick` |
 | `character_publish` | Author and publish a character | The artifact round-trips by digest | A tampered chunk fails its verification | Ready after `inventory_store` |
 | `character_wear` | Wear the character in the world | Its player sees it in the headset, and so does a peer | An artifact that fails to verify isn't drawn | Ready after `character_publish`, `body_on_tick` |
@@ -161,7 +164,8 @@ not yet built" holds decisions, not a description of what runs.
 - [verbs](verbs.md): the closed set the core is made of, and the six verbs.
 - [world](world.md): the one world, strata and layers, and the migration path.
 - [presence](presence.md): what every player sees, the halos, and the visibility check.
-- [tick](tick.md): the tick, its stamps, its cost, and its capacity.
+- [tick](tick.md): the tick, what it guarantees when it's late, the FoundationDB limits, its stamps, and its
+  capacity.
 - [build and party](build_and_party.md): SCULPT, the build loop, and the party that follows building.
 - [logic](logic.md): the logic language in its four forms, and scripts made in 3D.
 - [avatars and props](avatars_and_props.md): a participant's body, and the things in the world.
@@ -174,6 +178,6 @@ not yet built" holds decisions, not a description of what runs.
 - [outside](outside.md): scripts that reach outside.
 - [bots and players](bots_and_players.md): the one interface that both use.
 - [gate](gate.md): how a step is judged.
-- [limits](limits.md): the limits the design sets on itself.
+- [limits](limits.md): the limits the design sets on itself, and the limits of what runs today.
 - [notes on the design](design_notes.md): notes that explain a choice and bind nothing.
 - [PROTOCOL.md](PROTOCOL.md): the front page of the wire, with its own pages.

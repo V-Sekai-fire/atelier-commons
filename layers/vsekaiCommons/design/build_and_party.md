@@ -26,7 +26,8 @@ schedule, see `event` in [`core.json`](core.json).
 > Decided, not yet built.
 
 - A build command commits one geometric term in its tick, and the build reaches every halo-0 feed in the
-  same tick.
+  same tick. A build is an action, so its tick is the tick after its commit, and it's acknowledged only after
+  that commit. See [Motion and actions](tick.md#motion-and-actions).
 - The party is a result of the build loop. Its next point is chosen from where building happened. With no
   building, it falls back to the seed.
 - Everything a person places is a build: geometry, an entry pulled from the [inventory](inventory.md), and the

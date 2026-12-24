@@ -11,11 +11,18 @@ Read [CORE.md](CORE.md) first.
   each other, wherever and whenever they joined. The gate checks this.
 - You can split the work. Inside the authority, divide the world however you like—Morton tiles, cores that own
   slices, or islands with their own lease—as long as players can't tell.
-- Re-step is stateless. A world's working state lives in the FoundationDB Tuple layer, not in the interpreter.
-  Each tick reads its state, advances, writes it back, and commits, so the virtual machine between ticks is
-  disposable.
-- The target is 64 ticks a second, a budget of 15.6 ms. The FoundationDB commit dominates that budget. The
-  reference rate is 20 ticks a second, and a physics island measures 30 to 40. See [The tick](tick.md#the-tick).
+- An island is restorable from its rows at any committed tick. A world's working state lives in the
+  FoundationDB Tuple layer, not in the interpreter, so the virtual machine is disposable. This is what
+  "re-step is stateless" meant: a guest that's stepped again from the rows agrees with the one that was lost.
+- Memory is a cache, and the rows are the truth. The authority may keep an island's state in memory only as a
+  cache of what it has itself committed, plus the motion it hasn't committed yet. The cache is valid only
+  while every commit reads the lease. A holder that loses the lease throws the cache away and reads the rows
+  again; it never trusts that cache again. A decision that depends on rows another writer can change is read
+  inside the transaction that commits its effect, never from the cache. See
+  [The lease under a stall](tick.md#the-lease-under-a-stall).
+- The target is 64 ticks a second, a budget of 15.6 ms. Today the FoundationDB commit dominates that budget,
+  because each tick waits on it. By design the commit is off the tick's path. The reference rate is 20 ticks a
+  second, and a physics island measures 30 to 40. See [The tick](tick.md#the-tick).
 
 ## Strata and layers
 
@@ -33,8 +40,10 @@ makes it: a plaza, a stage, or a workshop.
 ## The migration path
 
 A node holds a world, or an island of it, under an owner-key lease, and the durable state is in FoundationDB. A
-fresh node takes the lease, reads the committed state, and resumes the tick bit-identically. No virtual-machine
-state crosses between them.
+fresh node takes the lease, reads the committed state, and resumes the tick bit-identically from the last
+committed tick. No virtual-machine state crosses between them. Motion after that tick is lost, within the
+durability window, and clients are told the tick to discard motion after. See
+[Restoring or moving an island](tick.md#restoring-or-moving-an-island).
 
 The acceptance test has three parts. Node A commits through its budget and reports 64. Node B, a fresh
 interpreter, resumes and reaches 128, which is twice the budget. The planted `NO_RESUME` control reaches 64 and

@@ -27,3 +27,23 @@ because a gate tells correct from wrong only where correct is pinned. The closed
 | `TRAIN`   | Advances product-layer progression, such as a role or a skill. Content gates it, never a core op.     |
 
 Combat composes from the physics guest and the verbs. It isn't a subsystem.
+
+## Motion or action
+
+> Decided, not yet built.
+
+Every effect of a verb is motion or an action. Motion is shown at once and committed afterwards, and a failover
+can lose it within the durability window. An action is acknowledged only after its commit and is never lost
+once acknowledged. See [Motion and actions](tick.md#motion-and-actions).
+
+| Verb      | Class                                                                                  | What its acknowledgment means                                                           |
+| --------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `MOVE`    | Motion                                                                                 | There's none. The client sees the result in the next tick's motion                      |
+| `LAYER`   | Action                                                                                 | The switch is committed, and a restored world places the player on the new stratum      |
+| `USE`     | Taking hold, letting go, and a press are actions. The motion of a held thing is motion | The hold, release, or press is committed. The motion of the held thing has none         |
+| `SCULPT`  | Action                                                                                 | The build is committed. Everyone sees it from the tick after the commit, and it's saved |
+| `COMMAND` | An admin or product command is an action. The heartbeat is an announcement             | The command is committed. The heartbeat has none                                        |
+| `TRAIN`   | Action                                                                                 | The progression is committed                                                            |
+
+An action that the island can't take now is answered "busy" or shown as pending. It's never acknowledged
+early. See [A database stall](tick.md#a-database-stall).
