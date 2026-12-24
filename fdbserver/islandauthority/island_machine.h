@@ -41,6 +41,7 @@
 #ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_MACHINE_H
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_MACHINE_H
 
+#include "fdbserver/islandauthority/island_commands.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/netphys/NetphysLease.h"
 #include "fdbserver/netphys/NetphysWire.h"
@@ -64,7 +65,7 @@ constexpr int ANSWER_UNKNOWN = 4;
 struct IslandMachine {
 	enum class State { claiming, held, stopped };
 
-	enum class EventKind { start, claimed, tick_due, request, push, applied, loaded, committed, halt };
+	enum class EventKind { start, claimed, tick_due, request, push, build, applied, built, loaded, committed, halt };
 	struct Event {
 		EventKind kind = EventKind::tick_due;
 		uint64_t session = 0;
@@ -80,14 +81,17 @@ struct IslandMachine {
 		uint64_t committed_tick = 0;
 		// claimed: the cubes the rows have a pose for, each with who controls it.
 		std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
+		std::vector<uint32_t> restored_built; // claimed: which of them are builds
+		BuildCommand build_command; // build, built
 	};
 
 	struct CubeState {
 		uint32_t controller = 0;
 		netphys::EntityPacket pose;
+		bool built = false;
 	};
 
-	enum class ActionKind { claim, set_tick_timer, apply, load, commit, reply, deliver, beat, fenced };
+	enum class ActionKind { claim, set_tick_timer, apply, build, load, commit, reply, deliver, beat, fenced };
 	struct Action {
 		ActionKind kind = ActionKind::beat;
 		uint64_t session = 0;
@@ -103,6 +107,7 @@ struct IslandMachine {
 		uint64_t tick = 0; // deliver
 		uint64_t committed_tick = 0; // deliver
 		std::vector<CubeState> cubes; // deliver: every cube with a pose, by gid
+		BuildCommand build_command; // build
 		// deliver: the player each session acts for, which is who the session's viewer is
 		std::vector<std::pair<uint64_t, uint32_t>> players;
 	};
@@ -112,17 +117,21 @@ struct IslandMachine {
 		bool loading = false;
 		uint32_t controller = 0;
 		bool posed = false;
+		bool built = false; // a committed build: it is seen like a held cube, though nobody holds it
 		bool dirty = false;
 		netphys::EntityPacket pose;
 	};
 	struct PendingAction {
 		uint64_t session = 0;
 		netphys::WireRequest request;
+		bool is_build = false;
+		BuildCommand build_command;
 	};
 	struct Attempt {
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses;
 		bool sent = false;
+		uint64_t first_sent_at = 0; // the count of timer ticks when it was first sent
 	};
 
 	uint32_t zone = ISLAND_ZONE;
@@ -134,7 +143,12 @@ struct IslandMachine {
 	uint64_t sequence = 0;
 	uint64_t tick = 0;
 	uint64_t committed_tick = 0;
+	// Timer ticks since the lease was last known renewed. A commit renews the lease from when it is sent, and a
+	// commit learned of late (sent again after it ran out of time, and found landed) renewed it when it was
+	// first sent: so the count goes on from that send, not from the news. Counting from the news would let the
+	// holder speak after its lease had passed.
 	uint64_t ticks_since_commit = 0;
+	uint64_t timer_ticks = 0;
 	uint64_t ticks_since_commit_started = TICKS_BETWEEN_COMMITS;
 	bool in_flight = false;
 	bool committed_last = false; // the transaction before this one was a span's commit
@@ -198,6 +212,9 @@ struct IslandMachine {
 				cube.posed = true;
 				cube.pose = restored.second;
 			}
+			for (uint32_t gid : p_event.restored_built) {
+				cubes[gid].built = true;
+			}
 			actions.push_back(plain(ActionKind::set_tick_timer));
 			actions.push_back(beat());
 			break;
@@ -206,17 +223,36 @@ struct IslandMachine {
 				break;
 			}
 			ticks_since_commit++;
+			timer_ticks++;
 			ticks_since_commit_started++;
 			actions.push_back(plain(ActionKind::set_tick_timer));
-			if (!at_bound()) {
+			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
+			if (!at_bound() && !quiet()) {
 				tick++;
-				if (!quiet()) {
-					actions.push_back(deliver());
-				}
+				actions.push_back(deliver());
 			}
 			if (!quiet()) {
 				actions.push_back(beat());
 			}
+			break;
+		case EventKind::build:
+			take_build(p_event, actions);
+			break;
+		case EventKind::built:
+			in_flight = false;
+			if (p_event.fenced && !lawless()) {
+				stop(actions);
+				break;
+			}
+			if (p_event.outcome == ANSWER_UNKNOWN) {
+				// The same build sent again finds its own row when it had landed, so the client may ask again.
+				actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.build_command.gid));
+				break;
+			}
+			if (p_event.outcome == ANSWER_COMMITTED) {
+				place(p_event.build_command);
+			}
+			actions.push_back(reply(p_event.session, p_event.outcome, p_event.build_command.gid));
 			break;
 		case EventKind::request:
 			take_request(p_event, actions);
@@ -269,8 +305,8 @@ struct IslandMachine {
 			if (p_event.outcome == netphys::LEASE_COMMITTED) {
 				sequence = attempt->span.sequence;
 				committed_tick = attempt->span.last_tick;
+				ticks_since_commit = timer_ticks - attempt->first_sent_at;
 				attempt.reset();
-				ticks_since_commit = 0;
 				// Two commits, not one: the first to be reported may be an attempt that landed before the action began.
 				for (uint32_t gid : loads_after_next_commit) {
 					pending_loads.push_back(gid);
@@ -323,8 +359,9 @@ private:
 		action.players.assign(player_of_session.begin(), player_of_session.end());
 		for (std::pair<const uint32_t, Cube> const& entry : cubes) {
 			if (entry.second.posed) {
-				action.cubes.push_back(
-				    CubeState{ entry.second.known ? entry.second.controller : 0, entry.second.pose });
+				CubeState state{ entry.second.known ? entry.second.controller : 0, entry.second.pose };
+				state.built = entry.second.built;
+				action.cubes.push_back(state);
 			}
 		}
 		return action;
@@ -340,6 +377,40 @@ private:
 		r_actions.push_back(plain(ActionKind::fenced));
 	}
 
+	// A committed build is in the island from the tick after the event that says it committed.
+	void place(BuildCommand const& p_build) {
+		Cube& cube = cubes[p_build.gid];
+		cube.known = true;
+		cube.posed = true;
+		cube.built = true;
+		cube.pose = netphys::EntityPacket{};
+		cube.pose.gid = p_build.gid;
+		cube.pose.classOwner = (uint32_t)netphys::CLASS_PROP << 24;
+		cube.pose.subIndex = zone;
+		for (int axis = 0; axis < 3; axis++) {
+			cube.pose.posUm[axis] = p_build.position[axis];
+		}
+	}
+
+	void take_build(const Event& p_event, std::vector<Action>& r_actions) {
+		if (p_event.build_command.zone != zone) {
+			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.build_command.gid));
+			return;
+		}
+		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
+			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.build_command.gid));
+			return;
+		}
+		if (defects != nullptr && defects->build_shown_before_commit) {
+			place(p_event.build_command); // planted: seen before it is committed
+		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_build = true;
+		pending.build_command = p_event.build_command;
+		pending_actions.push_back(pending);
+	}
+
 	void take_request(const Event& p_event, std::vector<Action>& r_actions) {
 		if (p_event.request.zone != zone) {
 			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.request.gid));
@@ -349,7 +420,10 @@ private:
 			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.request.gid));
 			return;
 		}
-		pending_actions.push_back(PendingAction{ p_event.session, p_event.request });
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.request = p_event.request;
+		pending_actions.push_back(pending);
 	}
 
 	void take_push(const Event& p_event) {
@@ -398,6 +472,7 @@ private:
 			ticks_since_commit_started = 0;
 			if (!attempt.has_value()) {
 				Attempt made;
+				made.first_sent_at = timer_ticks;
 				made.span.sequence = sequence + 1;
 				made.span.first_tick = committed_tick < tick ? committed_tick + 1 : tick;
 				made.span.last_tick = tick;
@@ -423,9 +498,11 @@ private:
 		committed_last = false;
 		if (!pending_actions.empty()) {
 			Action action;
-			action.kind = ActionKind::apply;
+			action.kind = pending_actions.front().is_build ? ActionKind::build : ActionKind::apply;
 			action.session = pending_actions.front().session;
 			action.request = pending_actions.front().request;
+			action.build_command = pending_actions.front().build_command;
+			action.tick = tick;
 			action.epoch = epoch;
 			pending_actions.pop_front();
 			in_flight = true;

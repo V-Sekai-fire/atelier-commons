@@ -1,0 +1,11 @@
+# Planted control for island_relay_build: a build commits under a circle whoever sends it, so B's commits under the
+# circle A owns. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBuildControlCircleOwnerUnchecked'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'build'
+    plant_circle_owner_unchecked = true

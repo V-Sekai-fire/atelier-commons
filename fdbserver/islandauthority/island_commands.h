@@ -1,0 +1,204 @@
+/*
+ * island_commands.h
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// The commands the island authority takes from a session, beside the heartbeat it sends. A command is an entity
+// packet of class `command`: its data is bytes 4 to 39 followed by bytes 56 to 97, one run of 78 bytes, and its
+// sub_index is (bytes used << 16) | type. These are byte functions with no state, as NetphysWire.h's are.
+//
+// The numbers here are proposed, not reserved: type 2 is the build.
+#ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_COMMANDS_H
+#define FDBSERVER_ISLANDAUTHORITY_ISLAND_COMMANDS_H
+
+#include "fdbserver/netphys/NetphysKeys.h"
+#include "fdbserver/netphys/NetphysWire.h"
+#include "fdbserver/netphys/RelEngine.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace island_authority {
+
+constexpr size_t COMMAND_RUN_BYTES = 78;
+constexpr uint32_t COMMAND_BUILD = 2;
+constexpr size_t CONTENT_ADDRESS_BYTES = 32;
+
+// A build, in its thinnest form: one thing placed at a position. It names the content it is (the address of
+// its artifact, a BLAKE3 digest), the circle it is published under and the creator name it credits. The circle
+// and the creator are numbers that rows give meaning to; neither is the session or the account that sends it.
+//
+// The run, little-endian, 76 bytes: zone u32 | gid u32 | player u32 | circle u32 | creator u32 |
+// content address 32 bytes | position 3 x i64 (micrometres).
+struct BuildCommand {
+	uint32_t zone = 0;
+	uint32_t gid = 0;
+	uint32_t player = 0;
+	uint32_t circle = 0;
+	uint32_t creator = 0;
+	std::array<uint8_t, CONTENT_ADDRESS_BYTES> content = {};
+	int64_t position[3] = { 0, 0, 0 };
+	bool operator==(BuildCommand const&) const = default;
+};
+constexpr size_t BUILD_RUN_BYTES = 76;
+
+// The run of a command packet, out of and into the 100 bytes of an entity packet.
+inline void run_out_of_packet(const uint8_t* p_packet, uint8_t r_run[COMMAND_RUN_BYTES]) {
+	std::memcpy(r_run, p_packet + 4, 36);
+	std::memcpy(r_run + 36, p_packet + 56, 42);
+}
+inline void run_into_packet(const uint8_t p_run[COMMAND_RUN_BYTES], uint8_t* r_packet) {
+	std::memcpy(r_packet + 4, p_run, 36);
+	std::memcpy(r_packet + 56, p_run + 36, 42);
+}
+
+// The type of a command packet, or 0 when the bytes are not a command.
+inline uint32_t command_type(const uint8_t* p_packet, size_t p_count) {
+	if (p_count < (size_t)netphys::ENTITY_PACKET_BYTES || p_packet[51] != netphys::CLASS_COMMAND) {
+		return 0;
+	}
+	return (uint32_t)p_packet[52] | ((uint32_t)p_packet[53] << 8);
+}
+
+inline void put_u32(uint8_t* r_out, uint32_t p_value) {
+	for (int index = 0; index < 4; index++) {
+		r_out[index] = (uint8_t)(p_value >> (8 * index));
+	}
+}
+inline uint32_t get_u32(const uint8_t* p_in) {
+	uint32_t value = 0;
+	for (int index = 0; index < 4; index++) {
+		value |= (uint32_t)p_in[index] << (8 * index);
+	}
+	return value;
+}
+inline void put_u64(uint8_t* r_out, uint64_t p_value) {
+	for (int index = 0; index < 8; index++) {
+		r_out[index] = (uint8_t)(p_value >> (8 * index));
+	}
+}
+inline uint64_t get_u64(const uint8_t* p_in) {
+	uint64_t value = 0;
+	for (int index = 0; index < 8; index++) {
+		value |= (uint64_t)p_in[index] << (8 * index);
+	}
+	return value;
+}
+
+inline void encode_build(BuildCommand const& p_build, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	put_u32(run, p_build.zone);
+	put_u32(run + 4, p_build.gid);
+	put_u32(run + 8, p_build.player);
+	put_u32(run + 12, p_build.circle);
+	put_u32(run + 16, p_build.creator);
+	std::memcpy(run + 20, p_build.content.data(), CONTENT_ADDRESS_BYTES);
+	for (int axis = 0; axis < 3; axis++) {
+		put_u64(run + 52 + 8 * axis, (uint64_t)p_build.position[axis]);
+	}
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)BUILD_RUN_BYTES << 16) | COMMAND_BUILD);
+}
+
+// False unless the bytes are a build command of exactly its length.
+inline bool decode_build(const uint8_t* p_packet, size_t p_count, BuildCommand& r_build) {
+	if (command_type(p_packet, p_count) != COMMAND_BUILD || get_u32(p_packet + 52) >> 16 != BUILD_RUN_BYTES) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	r_build.zone = get_u32(run);
+	r_build.gid = get_u32(run + 4);
+	r_build.player = get_u32(run + 8);
+	r_build.circle = get_u32(run + 12);
+	r_build.creator = get_u32(run + 16);
+	std::memcpy(r_build.content.data(), run + 20, CONTENT_ADDRESS_BYTES);
+	for (int axis = 0; axis < 3; axis++) {
+		r_build.position[axis] = (int64_t)get_u64(run + 52 + 8 * axis);
+	}
+	return true;
+}
+
+// A committed build's row: what was built, and the island tick the holder was at when it committed. 84 bytes:
+// the build's 76-byte run, then the tick u64. Its key is the tuple ("build", zone, gid), with the gid as ten
+// digits so that an island's builds read back in the order of their gids. A work's row says which circle it
+// is under: the tuple ("work", the content address in hex) -> circle u32, big-endian.
+constexpr size_t BUILD_ROW_BYTES = 84;
+
+inline std::string ten_digits(uint32_t p_value) {
+	std::string text = std::to_string(p_value);
+	return std::string(10 - text.size(), '0') + text;
+}
+inline std::string builds_prefix(uint32_t p_zone) {
+	return netphys::releng::encodeTuple({ "build", std::to_string(p_zone) });
+}
+inline std::string build_key(uint32_t p_zone, uint32_t p_gid) {
+	return netphys::releng::encodeTuple({ "build", std::to_string(p_zone), ten_digits(p_gid) });
+}
+inline std::string work_key(std::array<uint8_t, CONTENT_ADDRESS_BYTES> const& p_content) {
+	static const char digits[] = "0123456789abcdef";
+	std::string text;
+	for (uint8_t byte : p_content) {
+		text += digits[byte >> 4];
+		text += digits[byte & 15];
+	}
+	return netphys::releng::encodeTuple({ "work", text });
+}
+inline std::string build_row(BuildCommand const& p_build, uint64_t p_tick) {
+	uint8_t packet[netphys::ENTITY_PACKET_BYTES];
+	encode_build(p_build, packet);
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(packet, run);
+	std::string row((const char*)run, BUILD_RUN_BYTES);
+	uint8_t tick[8];
+	put_u64(tick, p_tick);
+	row.append((const char*)tick, 8);
+	return row;
+}
+struct BuildRow {
+	BuildCommand build;
+	uint64_t tick = 0;
+};
+inline std::optional<BuildRow> parse_build_row(std::string_view p_row) {
+	if (p_row.size() < BUILD_ROW_BYTES) {
+		return std::nullopt;
+	}
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	std::memcpy(run, p_row.data(), BUILD_RUN_BYTES);
+	uint8_t packet[netphys::ENTITY_PACKET_BYTES] = {};
+	run_into_packet(run, packet);
+	put_u32(packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(packet + 52, ((uint32_t)BUILD_RUN_BYTES << 16) | COMMAND_BUILD);
+	BuildRow row;
+	if (!decode_build(packet, sizeof packet, row.build)) {
+		return std::nullopt;
+	}
+	row.tick = get_u64((const uint8_t*)p_row.data() + BUILD_RUN_BYTES);
+	return row;
+}
+
+} // namespace island_authority
+
+#endif
