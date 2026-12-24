@@ -29,6 +29,18 @@
       "count_max": 64,
       "age_max_ms": 2000
     },
+    "timeouts": {
+      "_comment": "Proposals to be calibrated (tick.md -> Each transaction sets its own timeout). Every transaction sets its timeout and retry limit; none runs on FoundationDB's default of no timeout. ceiling_ms is FoundationDB's transaction life. span_commit_ms must stay under durability_window_ms and under lease.margin_ms; the window binds. lease_renewal_ms must stay under lease.margin_ms. action_ms is action_queue.age_max_ms, less the time the action has waited. A timed-out commit is an unknown result, never a failure.",
+      "ceiling_ms": 5000,
+      "span_commit_ms": 200,
+      "span_commit_retry_limit": 2,
+      "lease_renewal_ms": 500,
+      "lease_renewal_retry_limit": 2,
+      "action_ms": 2000,
+      "action_retry_limit": 2,
+      "restore_read_ms": 5000,
+      "restore_read_retry_limit": 5
+    },
     "lease": {
       "_comment": "The term is what the programs use today; the margin is a proposal. Both are lengths of time on the run-loop clock of the process that measures (tick.md -> The lease under a stall).",
       "term_ms": 3000,

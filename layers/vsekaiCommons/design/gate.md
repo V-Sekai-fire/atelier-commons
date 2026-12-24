@@ -26,5 +26,5 @@ into a rate.
 
 The level "stays right when late" is eight faults of the tick, run in the simulator with fault injection on: a
 delayed commit, overload, a database stall, a kill in the middle of a span, two holders, an unknown commit
-result, a retry while more ticks are stepped, and a kill between the parts of a split span. Its gates aren't
+result, a commit that times out and lands late, and a kill between the parts of a split span. Its gates aren't
 built yet. See [The situations the rules are checked against](tick.md#the-situations-the-rules-are-checked-against).

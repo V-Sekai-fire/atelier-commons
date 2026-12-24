@@ -21,8 +21,9 @@ This page covers the limits the design sets on itself, and the limits of what ru
 - A late tick is slower, never wrong. No tick is skipped. An island that can't keep up runs its clock slower
   and says so in its heartbeat. See
   [Fixed step, catch-up, and slower time](tick.md#fixed-step-catch-up-and-slower-time).
-- The tick stays inside FoundationDB's limits by construction: a transaction of 5 seconds and 10,000,000
-  bytes, a key of 10,000 bytes, a value of 100,000 bytes, and one commit pipeline shared by every island. See
+- The tick stays inside FoundationDB's limits by construction: a transaction of at most 5 seconds and
+  10,000,000 bytes, a key of 10,000 bytes, a value of 100,000 bytes, and one commit pipeline shared by every
+  island. Five seconds is the ceiling, not the wait: each transaction sets its own shorter timeout. See
   [FoundationDB's limits](tick.md#foundationdbs-limits-and-how-the-tick-keeps-inside-them).
 
 ## Current limits

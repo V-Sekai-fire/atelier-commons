@@ -163,8 +163,15 @@ retried safely.
   fenced.
 - A span whose result is unknown is frozen. It's sent again byte for byte under the same sequence, and the
   ticks stepped meanwhile wait for the next span. A retry never widens a span.
+- A commit that timed out is an unknown result, not a failure: it may still land later. The island doesn't act
+  as if it failed. The span stays frozen and is sent again. The sequence read makes a late landing harmless,
+  and the lease read makes it fail outright if the holder has changed.
 - An action carries its own request identity, and its transaction first reads whether that identity has
   committed. An action is never applied twice.
+- An action whose commit timed out isn't answered "busy" until it's settled. A second transaction reads the
+  identity. If it's there, the action committed and is acknowledged. If it isn't, the transaction writes a
+  refusal under the identity, which the late commit then conflicts with, and the answer is "busy". Until then
+  the action shows as pending. An action that was never sent is refused at once.
 
 ## Restoring or moving an island
 
@@ -189,7 +196,9 @@ These eight situations are the frontier level "stays right when late" of [the ga
 simulator with fault injection on, and in each, one seed gives one `Unseed`, twice, across seeds. There's no
 model of them in the tree yet, so the table is the list of interleavings considered. The rules of the
 two-holder, unknown-result, frozen-span, and kill rows were explored as a small explicit-state model with each
-defect planted. The simulator gates are the check that counts.
+defect planted, and so was the timeout of the seventh row: a timed-out span that lands after the next span
+was sent leaves every invariant standing, and a timeout taken as a failure breaks one. The settling of a
+timed-out action isn't in that model. The simulator gates are the check that counts.
 
 | Situation                                                     | The rule that makes it safe                                                                  | What the gate observes                                                                  | Planted defect, which must fail                                   |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -199,7 +208,7 @@ defect planted. The simulator gates are the check that counts.
 | The authority killed in the middle of a span                  | The window bounds the uncommitted ticks; the action log is read from the span's place in it  | The world equals the last commit, the motion lost is within the window, and no acknowledged action is missing | With the window unbounded, the loss exceeds the bound |
 | Two holders: a second authority takes the lease during a stall | Every commit reads the lease row                                                             | The first holder's late commit fails on the lease read and changes nothing              | With the lease read removed, both write                           |
 | An unknown commit result                                      | The transaction reads the last committed sequence first                                      | Nothing is applied twice                                                                | With the sequence check removed, a span is applied twice          |
-| An unknown result, or a timeout, while more ticks are stepped | A span with an unknown result is frozen and sent again byte for byte                         | Every tick the holder believes saved is in the rows                                     | With the span widened on a retry, ticks believed saved are missing |
+| A commit that times out and lands late, after the next was sent| A timeout is an unknown result: the span is frozen and sent again byte for byte              | Every tick the holder believes saved is in the rows                                     | With the span widened on a retry, or a timeout taken as a failure, ticks believed saved are missing|
 | A span split into parts, killed between two parts             | The parts land beside the rows, and only the last part moves the committed sequence          | The world equals the last whole span                                                    | With the parts written over the rows, the world mixes two ticks   |
 
 ## FoundationDB's limits and how the tick keeps inside them
@@ -214,7 +223,10 @@ on known limitations, transactions, and the architecture.
 | How big a key or a value is            | A key is at most 10,000 bytes, and a value at most 100,000 bytes                                                                                                     |
 | How commits are ordered                | Every commit of every island goes through one pipeline. It gives each commit a version, checks its reads for conflicts, and makes it durable in the logs             |
 | A recovery of the transaction system   | No commit lands until it ends. That's typically a few hundred milliseconds and sometimes a few seconds. Versions jump ahead by about 90 seconds, so every open transaction fails with `transaction_too_old` and must start again |
-| A commit with an unknown result        | `commit_unknown_result` (1021): the transaction committed or it didn't, and it's no longer in flight. A transaction that timed out (1031) may still land later       |
+| A commit with an unknown result        | `commit_unknown_result` (1021): the transaction committed or it didn't, and it's no longer in flight                                                                |
+| A transaction's own timeout            | The `timeout` option, in whole milliseconds from 0 to 2,147,483,647; 0 means none, which is the default. It's counted from when the transaction is created or reset, and it runs on across the retries of a retry loop. A database handle can set a default for its transactions |
+| A transaction that timed out           | `transaction_timed_out` (1031): the transaction is cancelled, and every use of it fails until it's reset. It isn't retried by the retry loop. A commit it cut off may already have landed, or may land later |
+| A limit on retries                     | The `retry_limit` option, from -1 to 2,147,483,647; -1 means no limit, which is the default. Past the limit, the retry loop raises the last error                    |
 | Conflicts                              | A transaction that read a key fails to commit, with `not_committed` (1020), if another transaction wrote that key after its read version                             |
 | Versionstamps                          | 10 bytes, unique, and increasing with each committed transaction: 8 bytes of commit version, then 2 bytes of order inside the commit batch                           |
 
@@ -240,6 +252,32 @@ The rules that follow:
   documentation calls experimental.
 - The lease is fenced by an ordinary read of the lease row in every commit. The read puts the row in the
   transaction's conflict set, so a claim that lands first makes the commit fail.
+
+### Each transaction sets its own timeout
+
+> Decided, not yet built.
+
+Five seconds is the ceiling, not the wait. A timeout can be any whole number of milliseconds up to it, and
+every transaction the authority makes sets its timeout and its retry limit explicitly, to the bound its purpose
+needs. No transaction runs on the default, which is no timeout and no limit. The values are in `tick.timeouts`
+of [`core.json`](core.json). One timeout covers a transaction and its retries; sending a span again is a new
+transaction with a new timeout.
+
+| Transaction                         | Timeout                           | What bounds it                                                                                                     | Retry limit |
+| ----------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------- |
+| A span commit                       | `span_commit_ms` (200)            | The durability window (250 ms) and the lease margin (750 ms). The window is the smaller, so it binds                | 2           |
+| A lease claim or renewal of its own | `lease_renewal_ms` (500)          | The lease margin (750 ms)                                                                                          | 2           |
+| An action                           | `action_ms` (2000), less its wait | The age bound of the action queue (2000 ms): a person waits a stated time, never five seconds of nothing           | 2           |
+| Reads when an island is taken       | `restore_read_ms` (5000)          | The ceiling. Nothing waits on a frame. The claim comes first, so the read may take several transactions            | 5           |
+
+- A span commit's timeout is under the lease margin, so a stalled commit is given up before the lease can pass
+  to another holder. It's under the durability window too, so the island knows a commit has stalled, and has
+  sent the span again, before it must stop advancing.
+- A timeout that's too short does no harm to the rows, because a timed-out commit is treated exactly as an
+  unknown result. See [Unknown commit results](#unknown-commit-results). It costs only a second send, so the
+  calibration keeps each timeout well above the 99th-percentile commit latency.
+- A recovery of the transaction system is longer than a span commit's timeout. Every span in flight then times
+  out and is sent again, at most once every 200 ms for each island.
 
 ## Capacity and passing
 
@@ -291,7 +329,8 @@ Three programs hold an island today. None of them writes behind, and none announ
   the next tick is due one period after the late one began, so the island runs slower than its target and says
   nothing about it. Each commit reads the lease row's owner and epoch, moves the last committed tick forward by
   exactly one, and renews the lease. That one-step move is also how an unknown result is settled, and after a
-  conflict or a timeout the same bytes are sent again. The lease's term is 3000 ms. A pass renews it every
+  conflict or a timeout the same bytes are sent again. No program sets a transaction's timeout or retry limit
+  today, so a stalled commit is waited on with no stated bound. The lease's term is 3000 ms. A pass renews it every
   third of the term, and its expiry is written in the row as a time of day in milliseconds from the wall clock.
   An action such as a grab commits in its own transaction and is an input to the next tick. A silent island
   commits once a second.
