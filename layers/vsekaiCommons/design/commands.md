@@ -28,5 +28,27 @@ when the `epoch` rises. See [Fixed step, catch-up, and slower time](tick.md#fixe
 
 The answers "busy" and "pending" to an action aren't numbered yet either.
 
-The commands for MOVE, a build, and the party aren't numbered yet. The task `interfaces` of
+### The build command, as proposed
+
+> Proposed. The number isn't reserved. This is the command as a branch of the authority has it, not a command
+> on `main`.
+
+The build command is command type 2. Its run is 76 bytes, little-endian:
+
+| Field           | Type      | Meaning                                              |
+| --------------- | --------- | ---------------------------------------------------- |
+| `zone`          | u32       | The zone the build lands in                          |
+| `gid`           | u32       | The entity id of the build                           |
+| `player`        | u32       | The player who builds                                |
+| `circle`        | u32       | The circle it's published under                      |
+| `creator`       | u32       | The creator name it credits                          |
+| content address | 32 bytes  | The work. See [content format](content_format.md)    |
+| position        | 3 × Int64 | Where it lands, in micrometers                       |
+
+- It writes two rows: `("build", zone, gid)`, and `("work", content address)`, whose value is the circle.
+- It's answered after its commit, as every action is. See [Motion and actions](tick.md#motion-and-actions).
+- The second row is what refuses the same work under a second circle. See
+  [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
+
+The commands for MOVE and the party aren't numbered yet, and the build command's number isn't reserved. The task `interfaces` of
 [the plan](CORE.md#the-plan) reserves each number once, in [`core.json`](core.json) and on this page.
