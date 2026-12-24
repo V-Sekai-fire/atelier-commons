@@ -15,7 +15,11 @@ run() {
 run pdf "${check[@]}" pdf "$(ls "$set"/*.pdf)" "$here/../../layers/documentation/standard"
 run web "${check[@]}" web "$set"
 run epub "${check[@]}" epub "$(ls "$set"/*.epub)" "$(command -v epubcheck)"
-run figures "${check[@]}" figures "$set/figures-generated.checks" "$(command -v tvg-svg2png)" "$(command -v tvg-lottie2gif)"
+if [ -d "$set/figures-generated.checks" ]; then
+	run figures "${check[@]}" figures "$set/figures-generated.checks" "$(command -v tvg-svg2png)" "$(command -v tvg-lottie2gif)"
+else
+	echo "== figures: the set draws none"
+fi
 run names "${check[@]}" names "$set" "$here/documentation_names.txt"
 run same "${check[@]}" same "$set" "${DOCUMENTATION_VALUES:-required}"
 run links "${check[@]}" links "$set"

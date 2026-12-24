@@ -99,7 +99,7 @@
   show link: set text(fill: colour("color.lit"))
 
   // Code. A block keeps its padding on every side and stays inside the text block. The Lua wraps the
-  // lines of a block to the measure before Typst sees them; inline code may break after a separator.
+  // lines of a block to the measure before Typst sees them, and gives inline code its places to break.
   // The lines are set here one by one, so no other rule puts a second box inside this one. Ligatures are
   // off: two hyphens stay two hyphens.
   show raw: set text(font: mono, size: px("font.size.label"), ligatures: false, features: (calt: 0, liga: 0))
@@ -113,10 +113,6 @@
       it.lines.join(linebreak())
     },
   )
-  show raw.where(block: false): it => {
-    show regex("[/_.:\\-]"): separator => separator + sym.zws
-    it
-  }
 
   // Tables: a rule under each row, a muted head, numbers of the head repeated on each page.
   set table(

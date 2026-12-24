@@ -20,6 +20,7 @@ local function scriptDirectory()
 end
 
 local lib = dofile(pandoc.path.join({ scriptDirectory(), "source_lib.lua" }))
+local present = dofile(pandoc.path.join({ scriptDirectory(), "source_present.lua" }))
 local draw = dofile(pandoc.path.join({ scriptDirectory(), "figure_lib.lua" }))
 
 local FIGURE_DIRECTORY = "figures-generated"
@@ -106,7 +107,7 @@ local function place(figure, name, alt, caption, tableBlock, lottie)
 		-- The EPUB and the PDF show the static picture; a Lottie plays only on the website.
 		pictures = pandoc.Div({ pandoc.Plain({ pandoc.Image({ pandoc.Str(alt) }, light) }) }, pandoc.Attr("", { "figure-picture" }))
 	end
-	return pandoc.Div({ pictures, lib.caption(caption), tableBlock }, pandoc.Attr(name, { "source-figure" }, attributes))
+	return present.finish(pandoc.Div({ pictures, lib.caption(caption), tableBlock }, pandoc.Attr(name, { "source-figure" }, attributes)))
 end
 
 local function sourceWords(repositoryPath, where)

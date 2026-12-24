@@ -586,9 +586,11 @@ function M.range(repositoryPath, from, to, untilLine)
 		M.fail("no anchor '" .. from .. "' in " .. repositoryPath)
 	end
 	if untilLine then
-		-- For a language without braces: the next line that is exactly this text, such as "end".
+		-- For a language without braces: the next line that is exactly this text, such as "end", with
+		-- the indentation of the first line, so the end of an inner block is passed over.
+		local indent = file.lines[first]:match("^%s*")
 		for number = first + 1, #file.lines do
-			if file.lines[number]:gsub("^%s+", ""):gsub("%s+$", "") == untilLine then
+			if file.lines[number]:gsub("%s+$", "") == indent .. untilLine then
 				return first, number
 			end
 		end

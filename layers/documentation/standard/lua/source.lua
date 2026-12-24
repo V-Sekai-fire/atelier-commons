@@ -18,6 +18,7 @@ local function scriptDirectory()
 end
 
 local lib = dofile(pandoc.path.join({ scriptDirectory(), "source_lib.lua" }))
+local present = dofile(pandoc.path.join({ scriptDirectory(), "source_present.lua" }))
 
 local function text(value)
 	if value == nil then
@@ -104,7 +105,7 @@ local function quote(args, kwargs, meta)
 		place(repositoryPath, lib.lines(first, last)),
 		pandoc.Str(". " .. lib.attributionText(repositoryPath)),
 	})
-	return pandoc.Div({ caption, block }, pandoc.Attr("", { "source-quoted" }))
+	return present.finish(pandoc.Div({ caption, block }, pandoc.Attr("", { "source-quoted" })))
 end
 
 local function cell(inlines)
@@ -168,7 +169,7 @@ end
 -- The full text of each licence file that the sources name, quoted from the file.
 local function licences(args, kwargs, meta)
 	lib.meta = meta
-	local blocks = {}
+	local blocks = pandoc.Blocks({})
 	local seen = {}
 	for _, alias in ipairs(sortedAliases()) do
 		local licenceFile = lib.attribution(lib.sources()[alias]).licenceFile
@@ -178,10 +179,10 @@ local function licences(args, kwargs, meta)
 			seen[licenceFile] = true
 			local last = #lib.file(licenceFile).lines
 			local attributes = { path = licenceFile, first = "1", last = tostring(last) }
-			blocks[#blocks + 1] = pandoc.Div({
+			blocks:extend(present.finish(pandoc.Div({
 				lib.caption({ place(licenceFile, lib.lines(1, last)) }),
 				pandoc.CodeBlock(lib.text(licenceFile, 1, last), pandoc.Attr("", { "text", "source-quote" }, attributes)),
-			}, pandoc.Attr("", { "source-quoted", "licence-text" }))
+			}, pandoc.Attr("", { "source-quoted", "licence-text" }))))
 		end
 	end
 	return pandoc.Div(blocks)
@@ -197,13 +198,13 @@ local function sourceTable(headers, rows, repositoryPath, where)
 		widths[index] = 0
 	end
 	local simple = pandoc.SimpleTable({}, aligns, widths, headerCells, rows)
-	return pandoc.Div(
+	return present.finish(pandoc.Div(
 		{
 			pandoc.utils.from_simple_table(simple),
 			lib.caption({ pandoc.Str("Source: "), place(repositoryPath, where) }),
 		},
 		pandoc.Attr("", { "source-table" })
-	)
+	))
 end
 
 local function splitHeaders(value, fallback)
@@ -327,13 +328,13 @@ local function contrast(args, kwargs, meta)
 		rows[#rows + 1] = row
 	end
 	local first = lib.path(schemes[1][2])
-	return pandoc.Div({
+	return present.finish(pandoc.Div({
 		pandoc.utils.from_simple_table(pandoc.SimpleTable({}, { pandoc.AlignDefault, pandoc.AlignDefault, pandoc.AlignDefault, pandoc.AlignDefault },
 			{ 0.4, 0.3, 0.15, 0.15 },
 			{ cell({ pandoc.Str("Used for") }), cell({ pandoc.Str("Pair") }), cell({ pandoc.Str("Paper and ink") }), cell({ pandoc.Str("Observatory") }) }, rows)),
 		lib.caption({ pandoc.Str("Source: " .. first .. " and " .. lib.path(schemes[2][2]) .. ", the color tokens. " ..
 			lib.attributionText(first) .. " Every ratio is at least " .. least .. " to 1, or the render stops.") }),
-	}, pandoc.Attr("", { "source-table" }))
+	}, pandoc.Attr("", { "source-table" })))
 end
 
 -- ---- bundled assets -------------------------------------------------------------------------------------
@@ -368,11 +369,11 @@ local function assets(args, kwargs, meta)
 			cell({ pandoc.Str(first or ""), pandoc.Str(" ("), pandoc.Code(list[name]), pandoc.Str(")") }),
 		}
 	end
-	return pandoc.Div({
+	return present.finish(pandoc.Div({
 		pandoc.utils.from_simple_table(pandoc.SimpleTable({}, { pandoc.AlignDefault, pandoc.AlignDefault, pandoc.AlignDefault }, { 0.35, 0.35, 0.3 },
 			{ cell({ pandoc.Str("Asset") }), cell({ pandoc.Str("Notice, as found") }), cell({ pandoc.Str("Licence, as found") }) }, rows)),
 		lib.caption({ pandoc.Str("Source: " .. standard .. "/vendor/assets.json and the licence files it names.") }),
-	}, pandoc.Attr("", { "source-table" }))
+	}, pandoc.Attr("", { "source-table" })))
 end
 
 return {

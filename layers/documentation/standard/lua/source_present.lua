@@ -133,50 +133,76 @@ local function splice(out, blocks)
 	end
 end
 
-local function pdfBlocks(blocks)
-	local out = {}
-	for _, block in ipairs(blocks) do
-		if block.t == "CodeBlock" then
-			out[#out + 1] = (P.wrap(block))
-		elseif block.t == "Div" and block.classes:includes("source-caption") then
-			out[#out + 1] = typst("#docs-source[")
-			splice(out, block.content)
-			out[#out + 1] = typst("]")
-		elseif block.t == "Div" and block.classes:includes("source-quoted") and #block.content == 2 and
-			block.content[2].t == "CodeBlock" then
-			local code, count = P.wrap(block.content[2])
-			local short = count <= settings["unbreakable-code-lines"]
-			out[#out + 1] = typst(short and "#block(breakable: false, width: 100%)[" or "#block(sticky: true, width: 100%)[")
-			splice(out, pdfBlocks({ block.content[1] }))
-			if short then
-				out[#out + 1] = code
-				out[#out + 1] = typst("]")
-			else
-				out[#out + 1] = typst("]")
-				out[#out + 1] = code
-			end
-		elseif block.t == "Div" and (block.classes:includes("source-table") or
-			block.classes:includes("source-computed") or block.classes:includes("illustrative")) then
-			out[#out + 1] = typst("#block(breakable: false, width: 100%)[")
-			splice(out, pdfBlocks(block.content))
-			out[#out + 1] = typst("]")
-		elseif block.t == "Div" and calloutKind(block) then
-			out[#out + 1] = typst('#docs-callout("' .. calloutKind(block) .. '")[')
-			splice(out, pdfBlocks(block.content))
-			out[#out + 1] = typst("]")
-		elseif block.t == "Div" then
-			block.content = pandoc.Blocks(pdfBlocks(block.content))
-			out[#out + 1] = block
-		elseif block.t == "BulletList" or block.t == "OrderedList" then
-			for index, item in ipairs(block.content) do
-				block.content[index] = pandoc.Blocks(pdfBlocks(item))
-			end
-			out[#out + 1] = block
-		else
-			out[#out + 1] = block
-		end
-	end
+-- The PDF form of the standard's parts, found wherever they are in the page: a walk from the top, which
+-- does not go into a part it has already set.
+local pdfFilter
+
+local function inner(blocks)
+	return pandoc.Blocks(blocks):walk(pdfFilter)
+end
+
+local function wrapped(open, blocks)
+	local out = pandoc.Blocks({ typst(open) })
+	out:extend(inner(blocks))
+	out:insert(typst("]"))
 	return out
+end
+
+pdfFilter = {
+	traverse = "topdown",
+	CodeBlock = function(block)
+		return (P.wrap(block)), false
+	end,
+	Div = function(div)
+		if div.classes:includes("source-caption") then
+			return wrapped("#docs-source[", div.content), false
+		elseif div.classes:includes("source-quoted") then
+			-- The source line, then the listing. A short listing does not break over a page; a long one
+			-- keeps its source line with its first lines.
+			local caption, rest, lines = pandoc.Blocks({}), pandoc.Blocks({}), 0
+			for _, block in ipairs(div.content) do
+				if block.t == "Div" and block.classes:includes("source-caption") then
+					caption:insert(block)
+				else
+					rest:insert(block)
+				end
+			end
+			rest = inner(rest)
+			rest:walk({ CodeBlock = function(block)
+				local _, count = block.text:gsub("\n", "")
+				lines = lines + count + 1
+			end })
+			local out = pandoc.Blocks({})
+			if lines <= settings["unbreakable-code-lines"] then
+				out:insert(typst("#block(breakable: false, width: 100%)["))
+				out:extend(inner(caption))
+				out:extend(rest)
+				out:insert(typst("]"))
+			else
+				out:insert(typst("#block(sticky: true, width: 100%)["))
+				out:extend(inner(caption))
+				out:insert(typst("]"))
+				out:extend(rest)
+			end
+			return out, false
+		elseif div.classes:includes("source-table") or div.classes:includes("source-computed") or
+			div.classes:includes("illustrative") then
+			return wrapped("#block(breakable: false, width: 100%)[", div.content), false
+		elseif div.classes:includes("source-figure") and #div.content >= 2 then
+			-- The picture stays with its caption; the table it was drawn from may follow on the next page.
+			local out = wrapped("#block(breakable: false, width: 100%)[", { div.content[1], div.content[2] })
+			for index = 3, #div.content do
+				out:extend(inner({ div.content[index] }))
+			end
+			return out, false
+		elseif calloutKind(div) then
+			return wrapped('#docs-callout("' .. calloutKind(div) .. '")[', div.content), false
+		end
+	end,
+}
+
+local function pdfBlocks(blocks)
+	return pandoc.Blocks(blocks):walk(pdfFilter)
 end
 
 local function epubBlocks(blocks)
@@ -219,6 +245,15 @@ local function pageLink(link)
 	return link
 end
 
+-- What a shortcode gives the page. Quarto expands a shortcode that makes blocks after the filters of the
+-- standard have run, so each shortcode sets its own part for the PDF here.
+function P.finish(block)
+	if quarto.doc.is_format("typst") then
+		return pdfBlocks({ block })
+	end
+	return pandoc.Blocks({ block })
+end
+
 function P.present(doc)
 	if not (quarto.doc.is_format("html") and not quarto.doc.is_format("epub")) then
 		doc = doc:walk({ Link = pageLink })
@@ -229,6 +264,14 @@ function P.present(doc)
 		doc.blocks:insert(pandoc.Div({ pandoc.Para({ pandoc.Str(pandoc.utils.stringify(doc.meta.edition)) }) }, pandoc.Attr("", { "edition" })))
 	end
 	if quarto.doc.is_format("typst") then
+		-- Inline code may break after a separator: a zero-width space follows each one. Code in a block
+		-- is not touched.
+		doc = doc:walk({
+			Code = function(code)
+				code.text = code.text:gsub("([/_.:%-])", "%1\u{200B}")
+				return code
+			end,
+		})
 		doc.blocks = pandoc.Blocks(pdfBlocks(doc.blocks))
 	elseif quarto.doc.is_format("epub") then
 		doc.blocks = pandoc.Blocks(epubBlocks(doc.blocks))

@@ -126,8 +126,9 @@ def check_pdf(path, standard):
             # baseline by a share of the size.
             reach = text["size"] * 0.5 + TOLERANCE
             # The width of a run that ends in a space counts the space.
-            if text["text"] != text["text"].rstrip():
-                text["right"] -= text["size"] * 0.3
+            trailing = len(text["text"]) - len(text["text"].rstrip(" \u200b\u00a0"))
+            if trailing:
+                text["right"] -= text["size"] * (0.62 if "JetBrains" in text["family"] else 0.3) * trailing
             if text["left"] < margin - TOLERANCE or text["right"] > width - margin + TOLERANCE:
                 findings.append(f"outside the text block, sideways ({text['left']:.1f} to {text['right']:.1f} pt), {where}")
             elif not folio and (text["top"] < margin - reach or text["bottom"] > height - margin + reach):

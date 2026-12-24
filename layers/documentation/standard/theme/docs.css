@@ -37,7 +37,7 @@ main.content a { color: var(--color-lit); overflow-wrap: anywhere; }
 main.content code, main.content pre { font-family: var(--font-family-mono); font-size: var(--font-size-label); color: var(--color-ink); background: none; }
 main.content :not(pre) > code { background: var(--color-sunken); border-radius: var(--radius-small); padding: 0 3px; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
 main.content div.sourceCode, main.content pre { background: var(--color-sunken); border: 0; border-radius: var(--radius-control); margin: 0; max-width: 100%; }
-main.content pre { padding: var(--space-button-x); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: visible; }
+main.content pre { padding: var(--space-button-x); tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: visible; }
 main.content pre > code { white-space: pre-wrap; overflow-wrap: anywhere; }
 main.content pre > code.sourceCode > span { display: inline-block; text-indent: -4em; padding-left: 4em; max-width: 100%; }
 main.content pre code a { display: none; }
