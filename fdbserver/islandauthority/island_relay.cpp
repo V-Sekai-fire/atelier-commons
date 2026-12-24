@@ -208,6 +208,9 @@ struct IslandShell {
 	uint64_t heartbeat_sent_microseconds = 0;
 	uint64_t party_sent_microseconds = 0;
 	uint64_t timer_ticks_seen = 0; // the tick periods of this holder already counted in a measurement
+	uint64_t spans_waited_seen = 0;
+	uint64_t idle_at_bound_seen = 0;
+	double span_first_sent = 0; // when the rows of the span commit in flight were first sent
 	uint64_t party_seed = 0; // the seed the island's party is on, written with its row
 	Action last_tick; // the tick delivered before this one, for the planted stale delivery
 	std::map<uint64_t, std::vector<CubeSeen>> last_handed; // and what each session was handed in it
@@ -695,6 +698,9 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 }
 
 Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
+	if (!p_action.resend) {
+		p_shell->span_first_sent = now();
+	}
 	if (planted_defects().commit_delay_seconds > 0) {
 		co_await delay(planted_defects().commit_delay_seconds);
 	}
@@ -719,6 +725,10 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	}
 	// Out of time: the commit may still land, so the span is kept as it is and sent again.
 	int outcome = landed.present() ? landed.get() : (int)netphys::LEASE_CONFLICT;
+	if (outcome == netphys::LEASE_COMMITTED && observations().recording) {
+		observations().renewals.push_back(
+		    Observations::Renewal{ p_shell->zone, p_shell->owner, p_action.epoch, p_shell->span_first_sent, now() });
+	}
 	if (!landed.present() && observations().recording) {
 		observations().measured[p_shell->zone].commits_timed_out++;
 	}
@@ -928,8 +938,12 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 	case ActionKind::beat:
 		if (observations().recording) {
 			observations().measured[zone].timer_ticks += p_action.tick - timer_ticks_seen;
+			observations().measured[zone].spans_waited += p_action.spans_waited - spans_waited_seen;
+			observations().measured[zone].idle_at_bound += p_action.idle_at_bound - idle_at_bound_seen;
 		}
 		timer_ticks_seen = p_action.tick;
+		spans_waited_seen = p_action.spans_waited;
+		idle_at_bound_seen = p_action.idle_at_bound;
 		if (feed != nullptr) {
 			feed->beatIsland(p_action.heartbeat, heartbeat_sent_microseconds, now_microseconds);
 		}
