@@ -107,8 +107,8 @@ client must see the bot's cube and the three body cubes move, and the left eye i
 prints `HEADSET_SESSION_PASS` or `HEADSET_SESSION_FAIL`. `flat` is its control: the same with OpenXR off, where
 the second client must see no body.
 
-The stand-in needs the resident XR Pilot (below), unpacked, not installed: the release `v0.1.0-dev.6` MSI extracted with
-`msiexec /a <msi> /qn TARGETDIR=%LOCALAPPDATA%\atelier-client\xr-pilot\extracted`, and a manifest
+The stand-in needs XR Pilot (below) installed for the user (`%LOCALAPPDATA%\Programs\XR Pilot`, release
+`v0.1.0-dev.6`; a desk without it can unpack the MSI with `msiexec /a` and name the copy with `-Pilot`), and a manifest
 `%LOCALAPPDATA%\atelier-client\xr-pilot\oxrsys-runtime.json` that names `liboxrsys-runtime.dll` by its full path
 with forward slashes (the manifest in the MSI has a backslash the OpenXR loader refuses). While it runs, OXRSys
 listens for a headset on the desk's network addresses.
@@ -136,8 +136,8 @@ at once.
 its window off the screen without activating it and gives the focus back, and passes lines written to the named
 pipe `\\.\pipe\atelier-xr-pilot` to the pilot (`... | xr_pilot_resident.ps1 send`). The log
 (`resident.log`), the pilot's replies (`resident.replies.log`) and the process ids are in
-`%LOCALAPPDATA%\atelier-client\xr-pilot\`. `headset_session.ps1 -Mode stand_in` requires the resident pilot and
-never starts one; without it, it fails and says so.
+`%LOCALAPPDATA%\atelier-client\xr-pilot\`. `headset_session.ps1 -Mode stand_in` uses a resident pilot when there is one and leaves it running;
+otherwise it starts one for the run and stops it after.
 
 Measured on 23 December 2026 with the pilot resident: the client had the pilot as its headset 2.4 s, 2.4 s and
 2.5 s after it started (three runs in a row; the session fails above 10 s).
@@ -199,3 +199,38 @@ Not measured: whether the cube set a session is sent matches the visibility orac
 this desk is within a few metres, far inside the 50 m line, and a held cube's feed had no gap longer than 183 ms,
 so the stutter seen here is not cubes leaving and entering the feed; the per-tick comparison needs the tick in
 the packet and belongs with the authority's gates.
+
+## One pilot process more than the tray's
+
+The installed XR Pilot's tray cannot be driven: in `v0.1.0-dev.6` only a pilot started with `--agent` (or
+`--window`) reads the line protocol, on its standard input, and the tray's own pilot window reads none; the tray
+has no pipe or port. So scripted poses need one `xr-pilot --agent` process of the installed binary beside the
+tray, for the length of a run. `xr_pilot_resident.ps1 status` names any other pilot it finds, and `stop` stops
+only the process it started. The protocol has no way to ask for the video alone: when the tray's pilot window is
+connected too and gets it, the session reports `HEADSET_SESSION_PASS (poses verified by the second participant;
+no capture…)`.
+
+A defect to report to `V-Sekai-fire/interactor-xr-pilot`: the installed `runtime\oxrsys-runtime.json` is
+
+    {"file_format_version": "1.0.0", "runtime": {"name": "OXRSys Runtime", "library_path": ".\liboxrsys-runtime.dll"}}
+
+and `".\l"` is not a JSON escape, so the OpenXR loader refuses the file ("Bad escape sequence in string", line 1,
+column 88). The scripts use a copy that names the library by its full path with forward slashes.
+
+## Two defects of the authority, to hand on
+
+Neither is changed here.
+
+1. **A held cube's packets carry no tick.** `netphysd` builds a cube's packet in `cubeFrame`
+   (`fdbserver/netphys/netphysd_main.cpp`, line 1042 at this commit) through `frameOfCubeMotion`, which is given
+   the zone, the motion sample, the poses and the cube's authority, and no island tick; `publishCube` (line 1444)
+   sends it. The client reads the prop payload's tick at byte 68 (`entity_packet.gd` `PROP_OFFSET_TICK`,
+   `cube_feed.gd` `_receive_state`) and finds 0 in every packet of a held cube on the live desk, so its
+   stale-packet rule on ticks never fires and nothing downstream can place such a packet in the authority's
+   time. What the wire offers instead: the packet's `hlc`, which counts the authority's commits on that cube
+   (order, but not time), and the island heartbeat's `tick` and `durable_tick` (`NetphysFeed.h`), which arrive as
+   their own datagrams and so date a cube's packet only to "between these two heartbeats".
+2. **The authority never reads the grants** (see "Who may grab"). The experiment that proves the feed gate's
+   control passes for the wrong reason: on a freshly seeded zone, before any granted player has grabbed, have a
+   player the seed names nowhere grab a cube nobody holds. With grants enforced it is refused; today it commits
+   (player 999 did so on this desk, `play_through.gd --player=999`).
