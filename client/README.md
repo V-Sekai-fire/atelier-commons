@@ -719,3 +719,30 @@ sun behind, looking far down, the head's shadow darkens 50,773 pixels of what th
 own chest) against the same frame with the shadow-only meshes taken away. Both eyes here are cameras of the
 check, 32 mm either side. A right-eye frame out of the stand-in headset was not captured: its video goes to the
 XR Pilot already running in the tray, and a second one is not started beside it.
+
+**Arm length, found as the person moves.** Nobody is asked to hold a pose (`cube_sandbox/arm_calibration.gd`).
+Stature is the highest the eyes have been, over 0.936. The shoulders are placed under the head at 0.818 of
+stature, 0.129 of it either side, turned by a slow following of the head's turn (0.6 s), so that a quick look
+aside does not swing them. Each arm starts at 0.332 of stature, shoulder to wrist. Once a hand has been more than
+0.9 of that from its shoulder, the arm's length is the most the 98th percentile of the last 600 distances has
+been, kept within 0.85 to 1.15 of the start and changed by at most 2 cm a second. A hand is then carried over to
+the avatar: as far along the avatar's own arm, from the avatar's own shoulder, so the avatar's arm is straight
+exactly when the person's is. The proportions are Figure 4.1 of D. A. Winter, *Biomechanics and Motor Control of
+Human Movement*, fourth edition, which the book gives as prepared by Drillis and Contini (1966); the figure was
+read and the five numbers are as printed (0.936, 0.818, 0.129, 0.186 and 0.146).
+
+`tests/cube_sandbox/arm_calibration_test.gd` (no server, no avatar): a scripted person 1.70 m tall with a 0.56 m
+arm works with the elbow bent, straightens it once, and goes on. Before that the length is the 0.564 m from
+stature; after it 0.566 m; it changes at most 0.020 m/s; looks aside of 35 degrees twice a second sway the
+shoulder 0.029 m; at the person's full reach an avatar with a 0.47 m arm has its hand 0.0000 m off its own full
+reach. Controls, each caught: an arm of 0.66 m is found as 0.649 m (the upper bound); an elbow never past 120
+degrees is not converged and stays at 0.564 m; without the carrying over the avatar's hand is 0.153 m off its
+full reach; with the chest turning as the head does the shoulder sways 0.131 m.
+
+What it cannot do. A head and two hands do not tell hips, legs or spine, the chest's turn beyond the slow
+following, a shrugged shoulder, or where the elbow swings. Arm length and shoulder width trade against each other
+unless the person reaches both sideways and forward. A controller is not a wrist, and the offset is not found.
+An arm shorter than 0.9 of the start is never accepted, since no sample passes the gate. And a hand carried over
+is no longer where the person's hand is: with an avatar of other proportions the avatar's hand and the cube it
+holds are drawn apart by the difference. `calibrate_arms` on the avatar turns the carrying over off. This has
+run on scripted poses only, not on a person.
