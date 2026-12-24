@@ -26,6 +26,7 @@ NATTEN has no Windows build. Its one function that the pipeline needs, `na2d`, i
 | `run/` | The slangpy bridge, the `natten` stand-in, the runtime environment and the script that ran the generation |
 | `wheels/` | The build environment and script for the three Windows wheels |
 | `patches/` | Source changes, against the revisions below |
+| `pipeline/`, `pipeline-tools/` | The pipeline exactly as it ran on Windows, with `pipeline.patch` applied. Nine files differ from the branch named below, or are missing there, so this is the copy to go on from. It is kept as it was, not formatted |
 | `checks/` | Save NATTEN's outputs on Linux, check the kernel on Windows against them, and compare two models |
 
 | Patch | Applies to |
