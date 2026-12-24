@@ -616,6 +616,44 @@
         }
       ];
 
+      # The engine builds made for the client after that release: the Windows editor of
+      # V-Sekai-fire/godot-4-8-stable (4.8-stable with modules/speech, modules/http3 and modules/lasso), double
+      # precision, Vulkan, every default module. Each is a folder of plain files pushed with ORAS to
+      # ghcr.io/v-sekai-fire/godot-4-8-stable under the merge head's Go pseudo-version and fetched here by the
+      # manifest's digest: the two programs, BUILD-INFO.txt and licences/. There is no export template in them.
+      clientEngineOci =
+        {
+          version,
+          digest,
+          hash,
+        }:
+        pkgs.runCommand "client-engine-windows-${version}"
+          {
+            nativeBuildInputs = [ pkgs.oras ];
+            outputHashMode = "recursive";
+            outputHashAlgo = "sha256";
+            outputHash = hash;
+            SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+          }
+          ''
+            export HOME="$TMPDIR"
+            mkdir -p "$out" && cd "$out"
+            oras pull "ghcr.io/v-sekai-fire/godot-4-8-stable@${digest}"
+          '';
+      # engine/transport-speech-lasso at 74e07582f18d: speech, WebTransport and the lasso.
+      clientEngineWindowsSpeech = clientEngineOci {
+        version = "v0.0.0-20261224005156-74e07582f18d";
+        digest = "sha256:b2aee921c0413980748513f2cbbba0be51092567b0c456cee2620649f0c81a27";
+        hash = "sha256-kvU7b0k+T1wwD1utemE77P6ubrn7iStQckDMtFniSvg=";
+      };
+      # engine/transport-speech-lasso-transparency-capsules-2 at 2f0795f5b226: the same with order-independent
+      # transparency (the project setting rendering/oit/enabled), which hair cards need, and tapered capsule shapes.
+      clientEngineWindowsTransparency = clientEngineOci {
+        version = "v0.0.0-20261224041238-2f0795f5b226";
+        digest = "sha256:85d927b7c76c85a694731f77dadecdd62d595aae1b9a3def9bfd3bef648802c4";
+        hash = "sha256-ki+qob/h8wKEoddYh5AIfW8P6d4ZmYpU0ypvNCKPFXg=";
+      };
+
       # .#logic_language_tools — the logic language's own compiler and kernel (V-Sekai-fire/hidama-logic-language,
       # relations/): gdrel_to_json reads a program in its GDScript surface, vkrc compiles it, vkr_native runs it on
       # the microKanren kernel. gates/spatial_fabric_model.sh runs the map's rules on it, as the Lean model prints
@@ -1603,7 +1641,9 @@ EOF
         netphysd-flow-sim = netphysFlowSim;
         # Plan I layer outputs (sketch; see the derivations in the let block).
         godot-engine-source = godotEngineSource;
-        client-engine-windows = clientEngineWindows;
+        client-engine-windows = clientEngineWindowsTransparency;
+        client-engine-windows-speech = clientEngineWindowsSpeech;
+        client-engine-windows-release = clientEngineWindows;
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         logic_language_diagrams = logicLanguageDiagrams;

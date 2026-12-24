@@ -26,6 +26,23 @@ or download them from that release's page. The scripts below expect them in
 
 The engine in `.#godot-engine-source` is a different one, with no WebTransport; the client does not build on it.
 
+### The engine with speech, the lasso and order-independent transparency
+
+`nix build .#client-engine-windows` now fetches a newer editor: `V-Sekai-fire/godot-4-8-stable` branch
+`engine/transport-speech-lasso-transparency-capsules-2` at `2f0795f5b226` (4.8-stable merged with `dev/speech`, `dev/http3`,
+`dev/order-independent-transparency` and `dev/tapered-capsules`, plus `modules/lasso`), Windows x86_64, double precision, Vulkan. It is the
+folder `ghcr.io/v-sekai-fire/godot-4-8-stable:v0.0.0-20261224041238-2f0795f5b226`, pulled by digest
+(`oras pull ghcr.io/v-sekai-fire/godot-4-8-stable@sha256:85d927b7c76c85a694731f77dadecdd62d595aae1b9a3def9bfd3bef648802c4`):
+the editor, its console wrapper, `BUILD-INFO.txt` and `licences/`. Besides what the release has, it has the classes
+`Speech`, `SpeechProcessor`, `LassoDB` and `LassoPoint`, and the project setting `rendering/oit/enabled`, which
+makes alpha-blended surfaces with Mix blending (hair cards) composite the same in any draw order on Forward+ and
+Mobile; and `CapsuleShape3D` can taper (`tapered`, `top_radius`, `bottom_radius`, `mid_height`; Jolt Physics only). It has no godot-sandbox module (`ELFScript`), which the client does not use, and there is no export
+template for it yet.
+
+- `.#client-engine-windows-speech`: the same without order-independent transparency
+  (`engine/transport-speech-lasso` at `74e07582f18d`).
+- `.#client-engine-windows-release`: the `entities-godot` release above, the only one with an export template.
+
 ## The desk: an authority with a bot
 
 `desk/live_desk_start.sh` (Linux, or WSL on Windows) starts a one-process FoundationDB cluster, seeds zone 7777
