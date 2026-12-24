@@ -36,7 +36,8 @@ uses, in both schemes, and stops if one is lower.
   pixels; planted control "a block of fixed width on the website".*
 - A code block wraps inside its own box and keeps its padding. Inline code may break anywhere. *The check
   `web`.*
-- A table never grows past its column; its cells may break long words. *The check `web`.*
+- A table never grows past its column. A cell may break a path or a long name, and on a wide page never a short
+  word. *The check `web`; planted control "a table of the website that breaks a short word".*
 - Links and pictures are relative, so the site works from a sub-path as well as from a root. *The check
   `links`.*
 
