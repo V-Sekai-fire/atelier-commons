@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends SceneTree
-## The party's seeded schedule (cube_sandbox/party_schedule.gd) against tests/vectors/party_schedule.json, which
+## The party's seeded schedule (cube_sandbox/party_schedule.gd) against the shared party_vectors.json, which
 ## another program wrote from the same statement of the rule. No server:
 ##   godot --headless --path . --script res://tests/cube_sandbox/party_schedule_test.gd
 ## Every vector must agree to the micrometre; the generator must give splitmix64's published outputs; over many
@@ -11,7 +11,17 @@ extends SceneTree
 
 const PartySchedule := preload("res://cube_sandbox/party_schedule.gd")
 const EntityPacket := preload("res://cube_sandbox/entity_packet.gd")
-const VECTORS_PATH := "res://tests/vectors/party_schedule.json"
+## The one copy of the vectors, which the authority's side reads too. It is outside this project, beside the design
+## pages; --vectors=DIR names another directory that holds it (a copy of the project alone has no ../layers).
+const VECTORS_FILE := "party_vectors.json"
+const VECTORS_DIRECTORY := "../layers/vsekaiCommons/design"
+
+
+static func _vectors_path() -> String:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--vectors="):
+			return argument.trim_prefix("--vectors=").path_join(VECTORS_FILE)
+	return ProjectSettings.globalize_path("res://").path_join(VECTORS_DIRECTORY).path_join(VECTORS_FILE)
 const VECTORS_FEWEST := 8
 
 enum Rule { HONEST, OTHER_STREAM, NOT_REFLECTED, FORGETS_PREVIOUS }
@@ -64,7 +74,11 @@ static func _seed(p_text: String) -> int:
 
 
 func _initialize() -> void:
-	var document: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(VECTORS_PATH))
+	if not FileAccess.file_exists(_vectors_path()):
+		print("VECTORS_MISSING %s is not there; name the directory that holds %s with --vectors=DIR" % [_vectors_path(), VECTORS_FILE])
+		quit(1)
+		return
+	var document: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_vectors_path()))
 	var vectors: Array = document.vectors
 	var reflected := 0
 	for vector: Dictionary in vectors:

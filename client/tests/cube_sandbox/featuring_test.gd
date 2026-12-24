@@ -3,7 +3,7 @@
 extends SceneTree
 ## What the party features (cube_sandbox/featuring.gd), with no server:
 ##   godot --headless --path . --script res://tests/cube_sandbox/featuring_test.gd
-## Against tests/vectors/featuring.json, which another program wrote from the same statement of the rule, and
+## Against the shared featured_vectors.json, which another program wrote from the same statement of the rule, and
 ## against the rule's own gates (layers/vsekaiCommons/design/party.md) on a world of many builds in three tiers:
 ##   the same seed over the same rows features the same builds
 ##   every period features a build never featured before, while there is one    without the kept slot: some period has none
@@ -14,7 +14,17 @@ extends SceneTree
 ## Each control on the right must fail its gate.
 
 const Featuring := preload("res://cube_sandbox/featuring.gd")
-const VECTORS_PATH := "res://tests/vectors/featuring.json"
+## The one copy of the vectors, which the authority's side reads too. It is outside this project, beside the design
+## pages; --vectors=DIR names another directory that holds it (a copy of the project alone has no ../layers).
+const VECTORS_FILE := "featured_vectors.json"
+const VECTORS_DIRECTORY := "../layers/vsekaiCommons/design"
+
+
+static func _vectors_path() -> String:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--vectors="):
+			return argument.trim_prefix("--vectors=").path_join(VECTORS_FILE)
+	return ProjectSettings.globalize_path("res://").path_join(VECTORS_DIRECTORY).path_join(VECTORS_FILE)
 const PERIODS := 240
 const TIER_WAIT_MOST := 2
 const PLAIN := 200
@@ -120,7 +130,11 @@ static func _measure(p_featured: Array, p_builds: Array, p_likes: Array) -> Dict
 
 
 func _initialize() -> void:
-	var document: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(VECTORS_PATH))
+	if not FileAccess.file_exists(_vectors_path()):
+		print("VECTORS_MISSING %s is not there; name the directory that holds %s with --vectors=DIR" % [_vectors_path(), VECTORS_FILE])
+		quit(1)
+		return
+	var document: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_vectors_path()))
 	var periods_checked := 0
 	for scenario: Dictionary in document.scenarios:
 		var seed_value := String(scenario.seed).to_int()

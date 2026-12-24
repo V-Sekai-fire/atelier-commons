@@ -4,7 +4,7 @@ extends RefCounted
 ## Where the party stands in each period, as a function of the session's seed and nothing else: the seeded schedule
 ## of layers/vsekaiCommons/design/party.md and core.json's `event`. Integers only, so every program that follows
 ## this page gets the same micrometres. No authority announces a party yet; what is written here is this client's
-## reading of the rule, and tests/vectors/party_schedule.json is what another program has to agree with.
+## reading of the rule, and layers/vsekaiCommons/design/party_vectors.json, outside this project, is what another program has to agree with.
 ##
 ##   draw(seed, k)       the k-th output of splitmix64 started at seed, k from 0, with its lowest bit dropped
 ##                       (63 bits, never negative)

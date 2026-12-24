@@ -6,6 +6,8 @@
 #   GODOT=/path/to/godot client/desk/client_checks.sh            the checks that need no server
 #   GODOT=... client/desk/client_checks.sh --live                 and those against the live desk (live_desk_start.sh)
 #   GODOT=... GOLDEN=DIR client/desk/client_checks.sh             and the upstream tests, with the wire's golden vectors
+#   VECTORS=DIR                                                 where party_vectors.json and featured_vectors.json are, when
+#                                                               the project is not beside layers/vsekaiCommons/design
 #
 # A check fails when its script does, and the whole run fails when any line of any log names OpenXR: none of these
 # may touch it. The one look through OpenXR is client/desk/headset_session.ps1, and it is not part of this.
@@ -34,9 +36,9 @@ run motion_predict motion_predict_test.gd
 run dead_reckoning dead_reckoning_test.gd
 run jitter_buffer jitter_buffer_test.gd
 run round_trip round_trip_test.gd
-run party_schedule party_schedule_test.gd
+run party_schedule party_schedule_test.gd ${VECTORS:+--vectors=$VECTORS}
 run party_beacon party_beacon_test.gd
-run featuring featuring_test.gd
+run featuring featuring_test.gd ${VECTORS:+--vectors=$VECTORS}
 run arm_calibration arm_calibration_test.gd
 run vrm_capsule vrm_capsule_test.gd
 run vrm_tapered_capsule vrm_tapered_capsule_test.gd

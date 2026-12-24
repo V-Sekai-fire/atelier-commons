@@ -4,7 +4,7 @@ extends RefCounted
 ## What the party features in a period: a function of the committed rows and the seed, and of nothing else
 ## (layers/vsekaiCommons/design/party.md, What the party features). Proposed there, not decided; every number is
 ## provisional. No authority selects anything yet: this is the client's reading of the rule, and
-## tests/vectors/featuring.json is what another program has to agree with.
+## layers/vsekaiCommons/design/featured_vectors.json, outside this project, is what another program has to agree with.
 ##
 ## The rows: builds {key, circle, committed_period}; Likes {build, period}; what was featured before {period,
 ## build}. For period p:
