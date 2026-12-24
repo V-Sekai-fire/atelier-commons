@@ -1,0 +1,12 @@
+# Planted control for island_relay_two_holders: the write-behind commit does not read the lease, so the first holder's
+# late commit lands over the second holder. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayTwoHoldersControlLeaseReadRemoved'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_holders'
+    plant_lease_read_removed = true
+    phase_seconds = 40.0

@@ -1,0 +1,10 @@
+# island_relay_unknown_result -- three write-behind commits land and report an unknown result. Each is sent again,
+# finds its sequence already committed, and writes nothing twice.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayUnknownResult'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'unknown_result'

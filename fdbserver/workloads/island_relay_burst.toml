@@ -1,0 +1,10 @@
+# island_relay, another situation: A pushes four poses a tick. A tick delivers the newest.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBurst'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    burst = 4

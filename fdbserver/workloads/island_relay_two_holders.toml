@@ -1,0 +1,10 @@
+# island_relay_two_holders -- while the role's commits are stalled a second holder takes the island's lease. The role
+# has shown motion it has not committed; its late commit reads the lease, is fenced, and changes no row.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayTwoHolders'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_holders'
