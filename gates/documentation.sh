@@ -28,6 +28,19 @@ nix build --print-build-logs --max-jobs 4 '.#documentation_commons' -o result-do
 DOCUMENTATION_VALUES=optional bash gates/scripts/documentation_checks.sh result-documentation-commons
 STEP
 
+# A page is read in the book and, as Markdown, on the hosting site, and the two name a heading by different
+# rules. A link to a heading must be right under both.
+step -a "Heading links of the contract pages: right in the book and on the hosting site, and the planted control" <<'STEP'
+python3 gates/scripts/documentation_check.py anchors layers/vsekaiCommons/design
+cp -r layers/vsekaiCommons/design "$WORK/anchors"
+printf '\n## 9. A planted heading\n\nSee [the planted heading](#a-planted-heading).\n' >>"$WORK/anchors/world.md"
+if python3 gates/scripts/documentation_check.py anchors "$WORK/anchors" >"$WORK/anchors.log" 2>&1; then
+  echo "NOT CAUGHT  a link that is right in the book only"
+  exit 1
+fi
+echo "caught  a link that is right in the book only: $(grep 'hosting site' "$WORK/anchors.log" | head -1)"
+STEP
+
 step -a "Planted controls: each fault in a copy of the sample set must be caught" <<'STEP'
 . gates/scripts/documentation_browser.sh
 ROOT_LICENSE="$(nix eval --raw '.#documentation_sample.rootLicence')"
