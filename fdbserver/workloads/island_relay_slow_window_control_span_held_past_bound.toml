@@ -1,0 +1,12 @@
+# Planted control of island_relay_slow_window: the next span is kept back after the tick has reached the durability
+# bound. The run must fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelaySlowWindowControlSpanHeldPastBound'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 0.3
+    plant_span_held_past_bound = true
