@@ -191,12 +191,13 @@ inline Future<Void> run_guest_suite(Database database,
 	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", wrong_kind, 1, limits);
 	report->check_text(
 	    "a string that writes no number, given for a number, is refused", opened.result, MAP_FAILED_RESULT);
-	// The database reads a string as a number where it wants one, and rounds a number where it wants an integer.
+	// A member is of the type JavaScript's `typeof` gives it. The stock database would read this string as 1.
 	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":\"1\"}", 0, limits);
-	report->check_text("a number given as a string is read as the number",
-	                   read.result,
-	                   "{\"nResult\":0,\"aResultSet\":[[" +
-	                       expected_object_row(expected_physical_text(1, 32, 0, members, 0)) + "],[]]}");
+	report->check_text("and so is a string that writes one", read.result, MAP_FAILED_RESULT);
+	MapOutcome numbered = co_await act_on_map(
+	    database, prefix, guest, "RMPObject:name", "{\"twRMPObjectIx\":1,\"Name_wsRMPObjectId\":5}", 1, limits);
+	report->check_text("a number, given for a name, is refused", numbered.result, MAP_FAILED_RESULT);
+	// The database rounds a number where it wants an integer.
 	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":1.5}", 0, limits);
 	report->check_text("an index with a fraction is rounded, a half going up",
 	                   read.result,
