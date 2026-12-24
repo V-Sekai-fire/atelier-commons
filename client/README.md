@@ -641,6 +641,10 @@ loaded desk a cube was let go 0.15 m short of it. Controls: with every datagram 
 0.3 s the placement stays pending and unrecorded, and is answered when the network returns, 0.5 to 0.65 s after the
 hand let go; a cube let go at 1.5 m/s is no placement. The checks put each cube back where they took it from.
 They do not use the reset: a reset ends the bot's hold, and the bot does not take its cube again.
+The 0.3 s of that control is not a free choice: it is bounded by the authority's hold lease. A release first
+heard more than a second after the last push is refused, so a longer silence turns a placement into no placement.
+That lease against a slow release is a defect, being fixed on the authority's side; when it is, the control's
+window can be as long as the silence it is meant to show.
 The authority ends a hold itself after a second without a push, and then refuses the release: a placement unheard
 for longer than that is not recorded, and the cube is where the authority left it.
 
@@ -649,7 +653,7 @@ for longer than that is not recorded, and the cube is where the authority left i
 in a drawn direction, reflected into the region. Two things are this client's choices, because the pages do not
 fix them, and both are provisional: the region is a square of 1000 m half-width less the 100 m margin, and the
 direction is a drawn lattice vector scaled with a whole-number square root (the file's head states it exactly).
-`tests/vectors/party_schedule.json` holds 38 vectors (seed, period, point before, jump, bound, point) written by
+`layers/vsekaiCommons/design/party_vectors.json`, outside the project and shared with the authority's side, holds 38 vectors (seed, period, point before, jump, bound, point) written by
 another program from that statement, for the authority's side to agree with.
 `tests/cube_sandbox/party_schedule_test.gd`: all 38 agree, 16 of them reflected; the generator gives
 `splitmix64`'s published outputs; 1996 periods stay inside the bound. Planted: another seed's stream disagrees on
@@ -676,7 +680,7 @@ on a pending placement and a Like on an unplaced cube are refused.
 and the seed: four slots a period, Likes counted over 60 periods, a sit-out of 4, one slot a circle, the first
 slot kept for work never featured, the rest drawn with weight 1 plus recent Likes, the three tiers taking turns.
 The tiers are bands of a circle's Likes (under 10, under 100, more) and are never shown. The file's head states
-the draws exactly, and `tests/vectors/featuring.json` holds three scenarios, 34 periods, written by another
+the draws exactly, and `layers/vsekaiCommons/design/featured_vectors.json`, shared likewise, holds three scenarios, 34 periods, written by another
 program from that statement. The beacon lists the period's featured builds. `tests/cube_sandbox/featuring_test.gd`:
 the vectors agree; over 240 periods of a world with one great circle, six middle ones and new work every period,
 something new is featured every period, no circle holds two slots, no build returns inside its sit-out and every
