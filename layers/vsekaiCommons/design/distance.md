@@ -722,75 +722,76 @@ route. Its numbers replace the S and the "bad" of this page.
 
 Read on December 24, 2026. A figure that a reference's page shows changes as its measurements go on.
 
-1. [Distance from New York to Tokyo](https://www.timeanddate.com/worldclock/distanceresult.html?p1=179&p2=248),
+1. "Distance from New York to Tokyo",
    timeanddate.com: the great-circle distance.
-2. [Distance from London to Sydney](https://www.timeanddate.com/worldclock/distanceresult.html?p1=136&p2=240),
+2. "Distance from London to Sydney",
    timeanddate.com: the great-circle distance.
-3. [The Speed of Light Never Changes, Except When It Does](https://resources.telegeography.com/the-speed-of-light-never-changes-except-when-it-does),
+3. "The Speed of Light Never Changes, Except When It Does" (resources.telegeography.com),
    TeleGeography, 2017: the index of fibre, about 1.467. The 204,218 km/s is this page's arithmetic at 1.468.
-4. [Ping time between New York and Tokyo](https://wondernetwork.com/pings/New%20York/Tokyo), WonderNetwork:
+4. "Ping time between New York and Tokyo" (wondernetwork.com), WonderNetwork:
    runs of 30 pings, December 10 to 24, 2026.
-5. [Ping time between London and Sydney](https://wondernetwork.com/pings/London/Sydney), WonderNetwork: the
+5. "Ping time between London and Sydney" (wondernetwork.com), WonderNetwork: the
    same.
-6. [Azure network round-trip latency statistics](https://learn.microsoft.com/azure/networking/azure-network-latency),
+6. "Azure network round-trip latency statistics" (learn.microsoft.com),
    Microsoft: monthly median between regions, the 30 days to July 30, 2026.
-7. [AWS Latency Monitoring](https://www.cloudping.co/), CloudPing: region to region and inside a region. The
+7. "AWS Latency Monitoring" (cloudping.co), CloudPing: region to region and inside a region. The
    page doesn't state its percentile or its window.
-8. [Global Latency and Packet Delivery SLA](https://www.verizon.com/business/terms/global_latency_sla/),
+8. "Global Latency and Packet Delivery SLA" (verizon.com),
    Verizon: the service-level bounds.
-9. [IP Latency Statistics](https://www.verizon.com/business/terms/latency/), Verizon: monthly backbone
+9. "IP Latency Statistics" (verizon.com), Verizon: monthly backbone
    latency, delivery, and jitter, December 2025 to November 2026.
-10. [Working latency: the next QoE frontier](https://blog.apnic.net/2021/12/02/working-latency-the-next-qoe-frontier/),
+10. "Working latency: the next QoE frontier" (blog.apnic.net),
     APNIC Blog, 2021: a regulator's fixed-line idle latency, quoted, and "most below 30 ms".
-11. [Characterizing and Improving WiFi Latency in Large-Scale Operational Networks](https://www.microsoft.com/en-us/research/publication/characterizing-and-improving-wifi-latency-in-large-scale-operational-networks/),
+11. "Characterizing and Improving WiFi Latency in Large-Scale Operational Networks" (microsoft.com),
     MobiSys 2016: the wireless hop's 90th and 99th percentiles, in large networks and not in homes.
 12. The same service as 4, for the legs:
-    [New York–Los Angeles](https://wondernetwork.com/pings/New%20York/Los%20Angeles),
-    [Los Angeles–Tokyo](https://wondernetwork.com/pings/Los%20Angeles/Tokyo),
-    [New York–Frankfurt](https://wondernetwork.com/pings/New%20York/Frankfurt),
-    [Frankfurt–Tokyo](https://wondernetwork.com/pings/Frankfurt/Tokyo),
-    [London–Singapore](https://wondernetwork.com/pings/London/Singapore),
-    [Singapore–Sydney](https://wondernetwork.com/pings/Singapore/Sydney),
-    [New York–London](https://wondernetwork.com/pings/New%20York/London),
-    [New York–Sydney](https://wondernetwork.com/pings/New%20York/Sydney),
-    [London–Los Angeles](https://wondernetwork.com/pings/London/Los%20Angeles),
-    [Los Angeles–Sydney](https://wondernetwork.com/pings/Los%20Angeles/Sydney).
-13. [Snapshot Interpolation](https://gafferongames.com/post/snapshot_interpolation/), Gaffer On Games, 2014:
+    New York–Los Angeles,
+    Los Angeles–Tokyo,
+    New York–Frankfurt,
+    Frankfurt–Tokyo,
+    London–Singapore,
+    Singapore–Sydney,
+    New York–London,
+    New York–Sydney,
+    London–Los Angeles,
+    Los Angeles–Sydney.
+13. "Snapshot Interpolation" (gafferongames.com), Gaffer On Games, 2014:
     the delay that works at 2 to 5 percent loss.
-14. [AWS Global Accelerator FAQs](https://aws.amazon.com/global-accelerator/faqs), Amazon Web Services: a
+14. "AWS Global Accelerator FAQs" (aws.amazon.com), Amazon Web Services: a
     provider's claim, "up to".
-15. [Introducing Argo](https://blog.cloudflare.com/argo/), Cloudflare, 2017: a provider's claim, for web
+15. "Introducing Argo" (blog.cloudflare.com), Cloudflare, 2017: a provider's claim, for web
     requests.
-16. [A Multifaceted Look at Starlink Performance](https://arxiv.org/html/2310.09242), 2024: the satellite
+16. "A Multifaceted Look at Starlink Performance" (arxiv.org), 2024: the satellite
     hop's delay.
-17. [Why Virtual Reality Is Hard](https://media.steampowered.com/apps/valve/2013/MAbrashGDC2013.pdf), Game
+17. "Why Virtual Reality Is Hard" (media.steampowered.com), Game
     Developers Conference, 2013: "somewhere between 1 and 20 ms".
-18. [Latency Mitigation Strategies](https://danluu.com/latency-mitigation/), a mirror of the article: below
+18. "Latency Mitigation Strategies" (danluu.com), a mirror of the article: below
     about 20 ms a delay is generally imperceptible.
-19. [The Impact of Latency on Perceptual Judgments and Motor Performance in Closed-loop Interaction in Virtual Reality](https://cg.cs.tu-dortmund.de/publications/2016-latency.pdf),
+19. "The Impact of Latency on Perceptual Judgments and Motor Performance in Closed-loop Interaction in
+    Virtual Reality" (cg.cs.tu-dortmund.de),
     VRST 2016: 75, 125, and 300 ms.
-20. [Response Times: The 3 Important Limits](https://www.nngroup.com/articles/response-times-3-important-limits/),
+20. "Response Times: The 3 Important Limits" (nngroup.com),
     Nielsen Norman Group, 1993: 0.1 second.
-21. [ITU-T Recommendation G.114, One-way transmission time](https://www.itu.int/rec/dologin_pub.asp?lang=e&id=T-REC-G.114-200305-I!!PDF-E&type=items),
+21. "ITU-T Recommendation G.114, One-way transmission time" (itu.int),
     2003: 150 ms, about 225 ms, and 400 ms.
-22. [Effects of Network Characteristics on Human Performance in a Collaborative Virtual Environment](https://www.evl.uic.edu/documents/effects.pdf),
+22. "Effects of Network Characteristics on Human Performance in a Collaborative Virtual Environment" (evl.uic.edu),
     IEEE Virtual Reality 1999: 10 and 200 ms, with and without jitter.
-23. [Are We Ready for Metaverse? A Measurement Study of Social Virtual Reality Platforms](https://par.nsf.gov/servlets/purl/10438722),
+23. "Are We Ready for Metaverse? A Measurement Study of Social Virtual Reality Platforms" (par.nsf.gov),
     Internet Measurement Conference 2022: the platforms' end-to-end latency, and 300 ms.
-24. [Latency and Player Actions in Online Games](https://ftp.cs.wpi.edu/pub/techreports/pdf/06-13.pdf), a
+24. "Latency and Player Actions in Online Games" (ftp.cs.wpi.edu), a
     technical report of the 2006 article in Communications of the ACM: 100, 500, and 1000 ms.
-25. [arXiv 1808.09405](https://arxiv.org/abs/1808.09405), 2018, on networked music performance: under 25 ms.
-26. [Asynchronous Timewarp Examined](https://developers.meta.com/vr/blog/asynchronous-timewarp-examined/),
+25. "arXiv 1808.09405" (arxiv.org), 2018, on networked music performance: under 25 ms.
+26. "Asynchronous Timewarp Examined" (developers.meta.com),
     2015: a frame reprojected to the newest head pose before every refresh.
-27. [RFC 6716, Definition of the Opus Audio Codec](https://www.rfc-editor.org/rfc/rfc6716), 2012: frames of
+27. "RFC 6716, Definition of the Opus Audio Codec" (rfc-editor.org), 2012: frames of
     2.5 to 60 ms, and 20 ms as the usual choice.
-28. [Opus (audio format)](https://en.wikipedia.org/wiki/Opus_(audio_format)), Wikipedia: 26.5 ms of
+28. "Opus (audio format)" (en.wikipedia.org), Wikipedia: 26.5 ms of
     algorithmic delay by default. A secondary source: the figure wasn't found in the RFC's text.
-29. [NetEq's delay manager](https://webrtc.googlesource.com/src/+/refs/heads/main/modules/audio_coding/neteq/delay_manager.cc),
+29. "NetEq's delay manager" (webrtc.googlesource.com),
     the WebRTC source: a start delay of 80 ms and a quantile of 0.95.
-30. [Snapshot interpolation settings](https://raw.githubusercontent.com/MirrorNetworking/Mirror/master/Assets/Mirror/Core/SnapshotInterpolation/SnapshotInterpolationSettings.cs),
+30. "Snapshot interpolation settings" (raw.githubusercontent.com),
     the Mirror source: a buffer adjusted by the standard deviation of delivery times.
-31. [Time synchronization](https://doc.photonengine.com/fusion/v2/manual/advanced/time-synchronization),
+31. "Time synchronization" (doc.photonengine.com),
     the Photon Fusion manual: an interpolation delay from the 97th percentile of jitter.
 
 Not confirmed, and so not used as a figure: a percentile of either route's round trip; a regulator's own report
