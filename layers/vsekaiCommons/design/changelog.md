@@ -31,10 +31,10 @@ they name sections and files that no longer exist.
 
 - 2026-12-21: the client is a native Godot export, flat with an OpenXR mode, built from a project in this
   repository (`client/`, to come). This reverses the 2026-12-20 WebXR ruling: there is no web client at this
-  stage, `game/web/app.js` is not the base, and `atelier-xr` stays archived (§2.5, §3, §7, §10).
+  stage, `game/web/app.js` is not the base, and the standalone OpenXR overlay stays archived (§2.5, §3, §7, §10).
 
 - 2026-12-20: the web editor gains WebXR, so the client enters VR in the browser — including on the Steam
-  Frame — with no separate native build. The standalone OpenXR overlay `atelier-xr` is archived, superseded by
+  Frame — with no separate native build. The standalone OpenXR overlay is archived, superseded by
   WebXR in the web client (§2.5, §7).
 
 - 2026-12-19: VR presence moves first, with the Valve Steam Frame as the first headset and native client.
@@ -86,8 +86,8 @@ they name sections and files that no longer exist.
   MicroC matches its gold on both cards, llvmpipe, native x86 and `rv64imac`, with zero differences from
   sail-riscv and Spike, at 72 to 102 times below the direct kernel on the cards.
 - v1 (Draft) — 2026-12-19: ONNX enters through jaxonnxruntime in the flake: `onnx-to-stablehlo` refuses any
-  version but jax 0.12.0.1 with StableHLO 1.22.0 (API 9), checks its outputs against onnxruntime 1.27.1, and
-  writes StableHLO text and a 1.22.0 portable artifact.
+  version but jax 0.12.0 with fourth version number 1, with StableHLO 1.22.0 (API 9), checks its outputs
+  against onnxruntime 1.27.1, and writes StableHLO text and a 1.22.0 portable artifact.
 - v1 (Draft) — 2026-12-19: GuestRV gains part of Zve64x (VLEN 128): vsetvl*, the vector CSRs, unit-stride loads
   and stores, integer arithmetic, shifts, compares, merges, reductions and the scalar moves. It grows by frontier
   learning, recorded in `guests/microcKernel/CHANGELOG.md`: six levels of 8 seeds each, judged by sail-riscv, each
@@ -104,7 +104,7 @@ they name sections and files that no longer exist.
   register-overlap rules. The ninth level, `widen-narrow`, is 8 of 8 with its planted defect found 8 of 8
   (iteration 7). Random words found the next frontier, fixed-point arithmetic.
 - v1 (Draft) — 2026-12-19: GuestRV gains Zve64x fixed-point arithmetic (saturating add and subtract, vsmul,
-  scaling shifts, averaging add and subtract, narrowing clips, rounding by vxrm and vxsat) and vmv<n>r.v. It
+  scaling shifts, averaging add and subtract, narrowing clips, rounding by vxrm and vxsat) and `vmv<n>r.v`. It
   follows sail 0.12 bug for bug where Spike differs (vssubu leaves vxsat clear). All ten levels are 8 of 8 with
   their planted defects found 8 of 8 (iteration 8).
 
@@ -117,12 +117,12 @@ they name sections and files that no longer exist.
   are the authoring path being replaced; the editor is not an XR client. Presence comes first and authoring
   second, so §4 is the presence bar and §6 is reordered. The burn-down is corrected to the code: the feed gate
   passes on an unmerged branch, and the wire has no player classes and no MOVE (§1, §3, §4, §6, §7, §8).
-- 2026-12-21 (revision 5): the editor and its companion move into `atelier-commons` as `editor/`, and
-  `atelier-editor` is archived, so the system is three parts in one repository (§3, §7).
-- 2026-12-20 (revision 4): the Godot OpenXR app is removed and its repository `atelier-xr` archived; the
+- 2026-12-21 (revision 5): the editor and its companion move into this repository as `editor/`, and
+  the repository of the editor is archived, so the system is three parts in one repository (§3, §7).
+- 2026-12-20 (revision 4): the Godot OpenXR app is removed and its repository archived; the
   browser editor is the WebXR XR client, so the system is three parts across two repositories
-  (`atelier-editor`, `atelier-commons`), and the repository names throughout are aligned to the real repos —
-  the authority named `atelier-commons`, with the archived public `datasource-commons` kept only as the
+  (that of the editor and this one), and the repository names throughout are aligned to the real repos —
+  the authority named for this repository, with the archived public `datasource-commons` kept only as the
   upstream the fork descends from. v0 is reframed to one person authoring a character and seeing it in the
   headset through WebXR; shared presence and the authority game loop move to a later multiplayer stage
   (§1, §3, §4, §6, §7, §8).
@@ -135,8 +135,8 @@ they name sections and files that no longer exist.
 - 2026-12-19 (revision 2): The editor's companion is no longer a FoundationDB node or a notional
   datacenter. It is the editor's dedicated local authoring service — the Humanoit Companion loopback surface
   and the cloth/hair/bake solvers — holding no world state and reaching the authority as a client. With that,
-  it moves into the `atelier-editor` repository alongside the editor (parts 1 and 2), and
-  `atelier-commons` carries the FoundationDB server alone (part 3). The FoundationDB server is the
+  it moves into the repository of the editor alongside the editor (parts 1 and 2), and
+  this repository carries the FoundationDB server alone (part 3). The FoundationDB server is the
   system's only datacenter and the only holder of world state; the per-player-datacenter federation question
   is retired. Supersedes the two-notional-datacenters framing of the prior revision.
 
