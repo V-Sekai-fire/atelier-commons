@@ -45,7 +45,7 @@ var silence_stops_seconds := -1.0
 var dead_reckoning := true
 ## Off, a body goes straight to the true place when a packet comes after dead reckoning: a control.
 var blend_corrections := true
-## view and cube key -> {reckoning, newest, drawn, offset, offset_usec}: what smoothed_pose last gave a caller, so that it
+## view and cube key -> {reckoning, newest, drawn, drawn_usec, velocity, offset, offset_usec}: what smoothed_pose last gave a caller, so that it
 ## can join on. A caller that draws one cube more than one way names each way as a view.
 var _views := {}
 ## How far behind its newest packet a held cube is drawn, from the waits between its packets.
@@ -154,10 +154,13 @@ func smoothed_pose(p_cube_key: String, p_now_usec: int, p_delay_seconds: float, 
 	var reckoning := newest <= p_now_usec - int(p_delay_seconds * 1e6)
 	var view: Dictionary = _views.get(p_view + p_cube_key, {})
 	if view.is_empty():
-		view = { reckoning = reckoning, newest = newest, drawn = pose.origin, offset = Vector3.ZERO, offset_usec = 0 }
+		view = { reckoning = reckoning, newest = newest, drawn = pose.origin, drawn_usec = p_now_usec, velocity = Vector3.ZERO,
+				offset = Vector3.ZERO, offset_usec = 0 }
 		_views[p_view + p_cube_key] = view
 	if view.reckoning and newest != view.newest:
-		var offset: Vector3 = view.drawn - pose.origin
+		# The difference is taken from where the body would be now had it gone on as it was going, not from where it
+		# was last drawn: taken from there, the body stood still for the frame the packet came in.
+		var offset: Vector3 = (view.drawn as Vector3) + (view.velocity as Vector3) * float(p_now_usec - int(view.drawn_usec)) - pose.origin
 		view.offset = offset if offset.length() <= BLEND_MOST_METRES else Vector3.ZERO
 		view.offset_usec = p_now_usec
 	var left := 1.0 - (p_now_usec - int(view.offset_usec)) / (BLEND_SECONDS * 1e6)
@@ -165,6 +168,9 @@ func smoothed_pose(p_cube_key: String, p_now_usec: int, p_delay_seconds: float, 
 		pose.origin += (view.offset as Vector3) * left
 	view.reckoning = reckoning
 	view.newest = newest
+	if p_now_usec > int(view.drawn_usec):
+		view.velocity = (pose.origin - (view.drawn as Vector3)) / float(p_now_usec - int(view.drawn_usec))
+		view.drawn_usec = p_now_usec
 	view.drawn = pose.origin
 	return pose
 
