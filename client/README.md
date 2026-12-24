@@ -26,12 +26,13 @@ or download them from that release's page. The scripts below expect them in
 
 **The engine to use now** is a custom build: Godot 4.8-stable with the transport module, speech, the C++ lasso
 (`LassoDB`, `LassoPoint`), order-independent transparency and tapered capsule shapes, double precision, Vulkan.
-For now it is a file on the desk, under `%USERPROFILE%\Desktop\artemis-test\engine\`:
+It is published on the release `v0.0.0-20261224041238-2f0795f5b226` of `V-Sekai-fire/godot-4-8-stable`, with its
+build note, checksums and licences, and `nix build .#client-engine-custom-windows` fetches it by hash. The scripts
+look for it under `%USERPROFILE%\Desktop\artemis-test\engine\`, so put the two files there:
 `transparency-capsules-2\godot.windows.editor.double.x86_64.exe` (and `.console.exe`); when that is absent,
 `transparency-capsules\`, then the first custom build in `engine\` itself (no transparency, no tapered shapes),
 then the release above. The project asks for Jolt Physics, because the tapered shapes taper only there; the
-client has no physics body yet, so nothing else changes with it. The first custom build has a
-`BUILD-INFO.txt` beside it that names the engine tree and the branches merged; a pinned source for it is to come.
+client has no physics body yet, so nothing else changes with it.
 Every check of `client_checks.sh` passes on it as on the release, and on it the lasso's own cases run instead of
 being skipped. `headset_session.ps1` uses it when it is there and the release otherwise; `-Engine` names another.
 `client_checks.sh` takes the engine in `GODOT`. An import cache made by one engine is not for the other: use a

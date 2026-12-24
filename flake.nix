@@ -602,6 +602,23 @@
           url = "https://github.com/V-Sekai-fire/entities-godot/releases/download/${clientEngineRelease}/${name}";
           inherit hash;
         };
+      # .#client-engine-custom-windows — the editor build the client prefers: 4.8-stable with the speech, HTTP/3 and
+      # lasso modules, order-independent transparency and tapered capsules. Its build note, checksums and licences
+      # are on the same release.
+      customEngineRelease = "v0.0.0-20261224041238-2f0795f5b226";
+      customEngineFile =
+        name: hash: {
+          inherit name;
+          path = pkgs.fetchurl {
+            url = "https://github.com/V-Sekai-fire/godot-4-8-stable/releases/download/${customEngineRelease}/${name}";
+            inherit hash;
+          };
+        };
+      customEngineWindows = pkgs.linkFarm "client-engine-custom-windows-${customEngineRelease}" [
+        (customEngineFile "godot.windows.editor.double.x86_64.exe" "sha256-wNMj7pywCQNeYYFfCdd+ErlqeBsLvIVSkyxTTLmYZe8=")
+        (customEngineFile "godot.windows.editor.double.x86_64.console.exe" "sha256-slwggMxN3iYfa+36VVtGBOs9wPREHIEOHX0tNf1Y94E=")
+        (customEngineFile "windows-editor-double.licences.tar.gz" "sha256-rl0n0iX53YFuMqRPbhCvbXgZ1DAxDG9qJMBZWAP8jqc=")
+      ];
       clientEngineWindows = pkgs.linkFarm "client-engine-windows-${clientEngineRelease}" [
         {
           name = "godot.windows.editor.double.x86_64.exe";
@@ -1755,6 +1772,7 @@ EOF
         # Plan I layer outputs (sketch; see the derivations in the let block).
         godot-engine-source = godotEngineSource;
         client-engine-windows = clientEngineWindows;
+        client-engine-custom-windows = customEngineWindows;
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         logic_language_diagrams = logicLanguageDiagrams;
