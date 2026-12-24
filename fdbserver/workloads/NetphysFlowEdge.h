@@ -1,6 +1,6 @@
 /*
- * NetphysFlowEdge.h — the space's UDP edge on Net2: the socket, the send actor, and the SpaceFeed that fills it.
- * netphysd_flow and its edge gate (NetphysFlowEdgeProof.cpp) share it.
+ * NetphysFlowEdge.h — the space's UDP edge on Flow's network: the socket, the send actor, and the SpaceFeed that
+ * fills it. netphysd_flow, its edge gate (NetphysFlowEdgeProof.cpp) and the recruited island authority share it.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -14,9 +14,40 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <vector>
 
 namespace netphys_flow {
+
+// fz names a peer by an IPv4 address and a port. A peer whose address is wider gets an address from 240.0.0.0/4,
+// which is never routed, and the table remembers which address it stands for. An entry is never dropped: the
+// simulator's clusters are the only ones with such peers today.
+struct PeerNames {
+	static constexpr uint32_t FIRST_NAME = 0xf0000000u;
+	std::map<IPAddress, uint32_t> name_of;
+	std::vector<IPAddress> address_of;
+
+	uint32_t name(IPAddress const& p_address) {
+		if (p_address.isV4()) {
+			return p_address.toV4();
+		}
+		std::map<IPAddress, uint32_t>::iterator found = name_of.find(p_address);
+		if (found != name_of.end()) {
+			return found->second;
+		}
+		uint32_t made = FIRST_NAME + (uint32_t)address_of.size();
+		address_of.push_back(p_address);
+		name_of.emplace(p_address, made);
+		return made;
+	}
+	NetworkAddress address(uint32_t p_ip, uint16_t p_port) const {
+		if (p_ip >= FIRST_NAME && p_ip - FIRST_NAME < address_of.size()) {
+			return NetworkAddress(address_of[p_ip - FIRST_NAME], p_port);
+		}
+		return NetworkAddress(p_ip, p_port);
+	}
+};
 
 inline uint64_t nowUs() {
 	return (uint64_t)(now() * 1e6);
@@ -34,6 +65,7 @@ struct UdpEdge : ReferenceCounted<UdpEdge> {
 	std::array<uint8_t, 2048> receiveBuffer{};
 	std::array<uint8_t, 2048> sendBuffer{};
 	AsyncTrigger sendWanted;
+	PeerNames peer_names;
 };
 
 // The space's SpaceFeed, in pull mode: the edge's send loop takes its packets.
@@ -56,7 +88,7 @@ inline Future<Void> sendLoop(Reference<UdpEdge> p_edge, netphys::SpaceFeed* p_fe
 		try {
 			// A full kernel send buffer drops the packet; QUIC sends its frames again.
 			co_await p_edge->socket->sendTo(
-			    p_edge->sendBuffer.data(), p_edge->sendBuffer.data() + count, NetworkAddress(toIp, toPort));
+			    p_edge->sendBuffer.data(), p_edge->sendBuffer.data() + count, p_edge->peer_names.address(toIp, toPort));
 		} catch (Error& error) {
 			if (error.code() == error_code_actor_cancelled) {
 				throw;
