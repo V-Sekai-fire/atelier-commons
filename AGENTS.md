@@ -9,7 +9,10 @@ A V-Sekai fork of Apple FoundationDB **8.0** (`V-Sekai-fire/atelier-commons`, pr
 mono actor compiler, so Flow is plain **C++20 coroutines** (`co_await`/`co_return` in ordinary `.cpp`/`.h`
 — there are no `.actor.cpp` files). Boost 1.89, protocol B080 (`0x0FDB00B080000000`), API 800.
 
-On top of upstream the fork carries only **additive** content:
+On top of upstream the fork mostly adds. It also **replaces** some of FoundationDB's own files: the build lays this
+tree over the pinned release, so a file here at an upstream path is used instead of upstream's. Those files are listed
+in `gates/scripts/upstream_overlay.tsv`, and the gate `upstream_overlay` holds the list to the tree. When you take a
+newer FoundationDB, carry each change marked `content` over to the new file; don't overwrite it. What the fork adds:
 
 - `fdbserver/netphys/` — the netphysd authority and the `libnetphys` layer it is carved from: the FlowRV
   rv64imac interpreter, the relational evaluator, island leases, silent islands, Morton-keyed rows and the
@@ -57,7 +60,7 @@ On top of upstream the fork carries only **additive** content:
   `editor/` merges only after `nix run .#gates -- editor` passes on its head, with the table in the pull request;
   that gate runs the pre-commit hooks of `editor/.pre-commit-config.yaml` on every file.
 
-Everything else is upstream FoundationDB. For core subsystems, build-from-source,
+Everything else is upstream FoundationDB, with the replaced files above. For core subsystems, build-from-source,
 coroutine/`TraceEvent` pitfalls, naming (camelCase / PascalCase / UPPER_CASE), knobs, and code-review
 expectations, the inherited sections below and `README.md` apply unchanged; `design/AI-generated/` holds
 the subsystem maps (start at `foundationdb_subsystem_map.md`; simulation is `subsystem_12_simulation_testing.md`).
