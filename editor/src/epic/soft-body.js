@@ -48,38 +48,18 @@ function bindPatch(points,rest,root,tangent,normal,width,height,depth){
 }
 
 // Move the visible vertices p by the cage displacements delta.
-export function transfer(c,p,delta,q,bind){
-  const d=vec(),v=vec(),local=vec()
+export function transfer(c,p,delta){
+  const d=vec()
   for(const pt of c.bindings){
     d.setScalar(0)
     for(let j=0;j<pt.weights.length;j++){
-      const i=L+j
-      v.copy(delta[i])
-      if(!bind)v.sub(local.copy(c.upright[i]).applyQuaternion(q))
-      d.addScaledVector(v,pt.weights[j])
-    }
-    // The cage already lowers the surface. A second shear proportional
-    // to vertical travel creates a pointed ledge at the attached border.
-    if(bind){
-      d.multiplyScalar(1-c.preload)
-      d.x=0
+      d.addScaledVector(delta[L+j],pt.weights[j])
     }
     const limit=c.limit??.033
     d.multiplyScalar(pt.edge*limit/Math.sqrt(limit*limit+d.lengthSq()))
     const i=pt.i
     p[i]+=d.x;p[i+1]+=d.y;p[i+2]+=d.z
   }
-}
-
-export function settleCages(p,cages){
-  const q=new Quaternion(),zero=vec()
-  const system=tissue(cages)
-  system.reset(q,zero)
-  cages.forEach((c,i)=>{
-    c.upright=system.offsets(i,Array.from({length:cage_vertices},vec))
-    transfer(c,p,c.upright,q,true)
-  })
-  return cages
 }
 
 // Each playback owns its particles. Seeking, loop cuts and teleports start
@@ -111,7 +91,7 @@ export function cageMotion(body,rest,cages,joint){
         system.step(dt/count,rotation,translation)
       }
     }
-    for(let i=0;i<cages.length;i++)transfer(cages[i],frame.positions,system.offsets(i,delta),q,false)
+    for(let i=0;i<cages.length;i++)transfer(cages[i],frame.positions,system.offsets(i,delta))
     last=time;lastQ.copy(q);lastT.copy(t)
   }
   // A contact track can restore the state immediately before a sample.
