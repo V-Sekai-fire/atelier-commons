@@ -67,21 +67,14 @@ export function tissue(cages){
   const anchor_of=i=>i-i%cage_vertices+anchor
   const tether=stretch({ends:free.flatMap(i=>[i,anchor_of(i)]),lower:0,
     rest:free.map(i=>rest[i].distanceTo(rest[anchor_of(i)])*1.045),stiffness:free.map(i=>mass[i]*620)})
-  // Opposing medial vertices of two cages stay apart, by no more than their
-  // authored clearance at rest.
-  const ends=[],apart=[]
-  for(const a of free)for(const b of free){
-    if(cage_of(a)!==cages[0]||cage_of(b)!==cages[1])continue
-    const distance=rest[a].distanceTo(rest[b])
-    if(distance<.095){ends.push(a,b);apart.push(Math.min(.035,distance*.98))}
-  }
-  const separation=stretch({ends,rest:apart,upper:0})
-  // The base, the midline and the lower attachment.
+  // The base, the middle of the body, where left and right meet, and the lower
+  // attachment. Vertices of the two sides must not push on each other: which
+  // way a pair turns past each other would be a second resting shape.
   const walls=cages.map(()=>[carried_plane(),carried_plane(),carried_plane()])
   const contacts=walls.flatMap((planes,c)=>planes.map(surface=>contact({surface,
     vertices:free.filter(i=>cage_of(i)===cages[c])})))
   const volumes=cages.map((_,c)=>total_volume({position,count,tetrahedra:own(c)}))
-  const solver=make_solver({iterations:5,gamma:.9,quantum:1e-6,position,mass,pinned,terms:[elastic,support,tether,separation,...contacts,...volumes]})
+  const solver=make_solver({iterations:5,gamma:.9,quantum:1e-6,position,mass,pinned,terms:[elastic,support,tether,...contacts,...volumes]})
   const {body}=solver
   const goal=Float64Array.from(position)
 
