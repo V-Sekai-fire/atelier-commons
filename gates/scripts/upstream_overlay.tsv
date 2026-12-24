@@ -1,0 +1,34 @@
+# The files of FoundationDB that this repository replaces: every tracked path that the pinned release also has.
+# state<TAB>path; gates/scripts/upstream_overlay.sh says what each state is, and gates/upstream_overlay.sh holds
+# this list to the tree.
+same	.clang-format
+same	.clang-tidy
+same	.flake8
+content	.git-blame-ignore-revs
+content	.gitignore
+content	.pre-commit-config.yaml
+content	AGENTS.md
+content	CMakeLists.txt
+content	contrib/TraceLogHelper/Event.cs
+line_ends	contrib/TraceLogHelper/JsonParser.cs
+content	contrib/TraceLogHelper/Properties/AssemblyInfo.cs
+content	contrib/TraceLogHelper/TraceLogHelper.csproj
+content	contrib/TraceLogHelper/TraceLogUtil.cs
+content	contrib/TraceLogHelper/XmlParser.cs
+content	fdbserver/CMakeLists.txt
+content	fdbserver/clustercontroller/ClusterController.cpp
+content	fdbserver/clustercontroller/ClusterController.h
+content	fdbserver/clustercontroller/SingletonRoles.h
+content	fdbserver/core/ProcessClassRecruitment.cpp
+content	fdbserver/core/ServerKnobs.cpp
+content	fdbserver/core/WorkerSupport.cpp
+content	fdbserver/core/include/fdbserver/core/Knobs.h
+content	fdbserver/core/include/fdbserver/core/ProcessClassRecruitment.h
+content	fdbserver/core/include/fdbserver/core/ServerDBInfo.h
+content	fdbserver/core/include/fdbserver/core/WorkerInterface.h
+content	fdbserver/worker/CMakeLists.txt
+content	fdbserver/worker/worker.cpp
+content	fdbserver/workloads/CMakeLists.txt
+line_ends	packaging/msi/skeleton.conf
+content	packaging/rpm/scripts/postserver.sh
+content	packaging/rpm/scripts/preunserver.sh
