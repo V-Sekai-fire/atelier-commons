@@ -1,0 +1,26 @@
+# The repositories that a published page may name, one <organisation>/<repository> to a line.
+# gates/documentation.sh reads this file; it ships in no bundle. The gate reads no network: this list is data.
+#
+# Each answered 200 to one anonymous request for its page on 2026-12-24. Add a line only after such a
+# request, and change the date here when the whole list is asked again. A private repository is not named
+# in a published page.
+#
+# The organisations on these lines are the ones the check knows: in the built output, any other name after
+# one of them and a slash fails, however much it looks like the others.
+V-Sekai-fire/hidama-cube-sandbox
+V-Sekai-fire/contract-entity-packet
+V-Sekai-fire/godot-4-8-stable
+V-Sekai-fire/hidama-netphysd
+V-Sekai-fire/hidama-fdb
+V-Sekai-fire/hidama-logic-language
+V-Sekai-fire/interactor-voice-guest
+V-Sekai-fire/interactor-avbd-guest
+V-Sekai-fire/contract-zone-backend
+V-Sekai-fire/entities-godot
+V-Sekai-fire/godot-vrm
+V-Sekai-fire/interactor-scene-bake-guest
+V-Sekai-fire/udon2godot
+V-Sekai-fire/datasource-commons
+V-Sekai/uro
+V-Sekai/unidot_importer
+V-Sekai/interaction_system
