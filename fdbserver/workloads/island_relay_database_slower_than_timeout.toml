@@ -1,0 +1,14 @@
+# island_relay, the worst case as an expected outcome: the database takes longer than a span commit's timeout, so no
+# span lands. For as long as that lasts the role acknowledges nothing that is not in the rows, delivers no tick past
+# the durability bound and refuses requests; when the database recovers, B is sent A's poses and the run goes on.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayDatabaseSlowerThanTimeout'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 0.3
+    commit_delay_within_timeout = true
+    expect_stall = true

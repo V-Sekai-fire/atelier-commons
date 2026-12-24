@@ -1,0 +1,13 @@
+# Planted control for island_relay: the holder goes quiet a margin late, and every commit takes over two seconds, so
+# a tick is delivered on a lease with less than its margin left. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlQuietLate'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 2.2
+    span_commit_timeout_ms = 5000
+    plant_quiet_late = true
