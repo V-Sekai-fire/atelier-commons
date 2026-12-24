@@ -625,8 +625,9 @@ was featured, and announcing it with the party are not built.
 
 Entering is the verb that [overlays](overlays.md) calls `LAYER`: one act with one question, asked of the rules
 on the one path every action uses. No wire had it, so the command is a proposal, with numbers that aren't
-reserved: type `0x7f03`, a run of 12 bytes, little-endian: zone u32, player u32, overlay u32. Overlay 0 is the
-default overlay.
+reserved: type `0x7f03`, a run of 16 bytes, little-endian: zone u32, player u32, overlay u32, identity u32.
+Overlay 0 is the default overlay. The answer is the 9 bytes of an answer that repeats an identity: it names the
+overlay where an answer names a cube, and repeats the entering's identity.
 
 It is decided in one transaction, fenced by the lease like any action:
 
@@ -649,7 +650,8 @@ It is decided in one transaction, fenced by the lease like any action:
 | B holds nothing. It is refused, and has no row | The question whether the participant holds the overlay isn't asked: B enters, and the run fails |
 | A holds a second overlay that is exposed only in another island. It is refused, and its row doesn't change | None |
 | Zone 0's holder is restarted. The instance that takes the island finds A on its overlay, and A enters the default overlay | None |
-| A's grant row for the overlay is removed. A, which was on that overlay a moment before, is refused | None: this is the control "grant row removed" as a gate of its own |
+| A's grant row for the overlay is removed. A, which was on that overlay a moment before, is refused. The answer A takes is the one that repeats this asking's identity, so no wait is needed for late answers to the earlier askings | None: this is the control "grant row removed" as a gate of its own |
+| A builds while it is on the overlay. The build's row names the overlay, and B, on the default overlay, is handed the build | None |
 | A participant that is granted nothing asks to grab a cube nobody holds: nothing is committed | In move 1's controls: the rule check is skipped and the grab commits |
 
 The score on December 24, 2026, on a development build and not through the gate runner: the scenario passes
@@ -660,11 +662,13 @@ controls failing.
 
 What isn't built, and what is open:
 
-- Being on an overlay changes nothing else yet. A build doesn't belong to the overlay its maker is on, and an
-  overlay isn't a part of any key but the membership row's.
-- The answer to an entering names the overlay in the place where an answer names a cube, and carries no
-  identity. Entering is safe to ask twice: the second finds the row.
-- The player is the number the client writes, as everywhere here until a session is more than an address.
+- A build belongs to the overlay its maker is on when it is committed: the build's row carries the overlay,
+  read from the maker's membership row in the build's own transaction. It changes nothing about who is handed
+  the build. Sight is by distance and crosses overlays, so a participant on the default overlay is handed a
+  build made on another, and the scenario asserts that.
+- An overlay isn't a part of any key but the membership row's, and nothing yet refuses a build for the
+  overlay it would land in.
+- The player is the session's, and a session's player is the number its first `HELLO` wrote.
 - A locked overlay is one that nobody is granted. Nothing here opens one.
 
 ### Not built
@@ -691,32 +695,20 @@ identity it had. A request with no identity is answered in 5 bytes, as before, s
 disturbed. This is the starting proposal for the contract; the layout is in
 `fdbserver/islandauthority/island_commands.h`.
 
-An action that carried an identity leaves a row when it commits, written in its own transaction: zone, player,
-identity. The same request sent again finds the row and is answered as committed, and is not applied again.
-This is the rule of [the tick](tick.md), "an action carries its own request identity, and its transaction
-first reads whether that identity has committed", as far as the answer goes. The second half of that rule, a
-refusal written under the identity when a commit ran out of time, isn't built: an action whose outcome isn't
-known is still answered as a conflict, and the cube is read again.
+An action that carried an identity leaves a row when it commits, written in its own transaction, under the
+session that sent it. The same request sent again finds the row and is answered as committed, and is not
+applied again. This is the rule of [the tick](tick.md), "an action carries its own request identity, and its
+transaction first reads whether that identity has committed". Whose the row is, how long it lives, and the
+refusal written when a commit runs out of time are in
+[a session, and whose a request is](#a-session-and-whose-a-request-is).
 
 | Gate | Planted control |
 | --- | --- |
 | The participant sends its grab once more a tick before its release, as a request sent again that comes late. It takes an answer only if the answer repeats the identity of the request it is waiting on. Every answer it took is, in the role's record of what it sent, the answer to that request | An answer doesn't repeat the identity, and span commits are slow so the release waits its turn: the late answer to the grab is taken for the release's, and the release is acknowledged while the rows still have the cube held |
 | The intruder sends no identity, and is answered in 5 bytes | None |
 
-What is wrong with it as built, and the repair that is proposed:
-
-- The row is keyed by the player number, which is what the client writes, and it is never removed. A client
-  that starts again at identity 1 under the same player number is told that its first request has committed.
-- **Proposed, and to be built with the binding of a session to a zone, which is the same piece:** an identity
-  is scoped to the session that sent it. The row is keyed by the session and the identity, and the player
-  number comes from the session too, as it must once a session is bound. A new session starts with no rows,
-  so starting again at 1 is right. The rows of a session are removed when the session ends, and any row is
-  removed once it is older than a stated age, which has to be longer than the longest time a request is sent
-  again: the action's 2 s timeout with its resends, so 30 s is proposed as the named value.
-- **Also to be built then:** the refusal written under the identity when a commit runs out of time, with its
-  control. Today an action whose outcome isn't known is answered as a conflict and the cube is read again.
 - A build's answer and a Like's answer carry no identity yet. A build sent again finds its own row, and so
-  does a Like, which serves.
+  does a Like, which serves. An entering's answer repeats the entering's identity.
 
 ### A cube that is let go has a committed place
 
@@ -759,6 +751,103 @@ its own last push, as it must for any cube it doesn't hold.
 | Gate | Planted control |
 | --- | --- |
 | After its release is acknowledged, the participant asks again, as a new request, to let the same cube go. It is answered that the cube is let go | The role answers as the rules alone do: the second release is refused |
+
+### A session, and whose a request is
+
+A connection used to be served whatever it asked: an instance sent its island to every connection, a request
+was taken as whichever player it wrote, and a request's identity was kept under that player number for good.
+Now a connection says who it is first, and is bound.
+
+**The commands.** Proposals, with numbers that aren't reserved; the layouts are in
+`fdbserver/islandauthority/island_commands.h`.
+
+| Command | From | What it carries |
+| --- | --- | --- |
+| `HELLO`, `0x7f04` | A connection, before anything else | The zone it asks for, a player number, and a token: 0 for a new session |
+| `WELCOME`, `0x7f05` | The holder of that zone | The zone, the session's player, and the session's token. A token of 0 says the session is ended |
+| `REDIRECT`, `0x7f06` | An instance that doesn't hold that zone | The zone, the id of the instance in the zone's lease, and that instance's endpoint row as it was read |
+| `BYE`, `0x7f07` | A connection | Its token. The session ends and its rows are removed |
+
+**What a session is bound to.** A row: the tuple (`session`, token) holds the player and the zone, and is
+written by the `HELLO` that made the session, in a transaction fenced by the lease. The token is the secret,
+and whoever holds it is the session: a later connection that says `HELLO` with it goes on with the same
+session, at whichever instance holds the zone. A connection is bound to its session by its `HELLO`, for as long
+as the connection lasts. The player in the row is the number the first `HELLO` wrote. Nothing signs it in, so
+the player is bound to nothing yet: a session can't change its player or use another's, and anybody can
+start a session as any player. That last part is sign-in's to close.
+
+**What being bound does.**
+
+- A connection that hasn't been welcomed is handed no tick and has nothing taken from it. There are no
+  spectators any more.
+- A request, a pushed pose, a build, a Like and an entering are each taken only when the player they write is
+  the session's. One that writes another player is refused.
+- A `HELLO` for a zone the instance doesn't hold is never served. The instance reads the zone's lease and the
+  endpoint row of the instance it names, and answers with both.
+- A holder that is quiet answers a `HELLO` "not now", and welcomes nobody until a commit of its has landed.
+- A request that is already waiting in the island's lane isn't queued again when it is sent again: the one
+  that waits will be answered. Before this a connection that asked faster than the lane ran filled the lane
+  for everyone. With every commit a second late, a mover's next step waited two and a half minutes behind an
+  intruder's repeated asking.
+- The heartbeat still goes to every connection, welcomed or not: it is sent by the session table the role
+  shares with the present program, which knows nothing of this.
+
+**A request's identity is the session's.** Its row is the tuple (`request`, token, identity), and holds a
+state and the time it was written.
+
+- A session that starts again at identity 1 has no rows, so its first request is its own. That is the repair
+  of the fault this page named before: the row used to be under the player number, for good.
+- `BYE` removes the session's row and every row of its requests, in one transaction.
+- A row older than 30 s (`REQUEST_IDENTITY_AGE_MILLISECONDS`) is as if it weren't there when it is read, and
+  a holder with nothing else in its lane removes such rows, every 320 ticks, the first 500 rows at a time.
+  Thirty seconds is longer than any request is sent again: an action is given 2 s.
+
+**An action that runs out of time is settled.** This is the second half of the rule of
+[the tick](tick.md). When an action that carried an identity ends with its outcome unknown, a second
+transaction reads the request's row. If it says committed, the action landed and is answered so. If there is
+no row, the transaction writes a refusal there. The commit that is still on its way read the row as absent,
+so it conflicts with the refusal and writes nothing, and the answer "not done" is true. The participant asks
+again as a new request, with a new identity: the old one is refused for good.
+
+| Gate | Planted control |
+| --- | --- |
+| A participant that asks zone 0's holder for zone 1 is sent on: the redirect names the id in zone 1's lease and that instance's endpoint row, the participant goes there and is welcomed | The connection is welcomed and served where it asked: it is sent another zone's heartbeat as its own, and the run fails |
+| In the middle of its script every mover ends its session, starts another, and starts its identities at 1 again. Its next grab is committed and in the rows when the answer comes. The session that ended has left no row | A request's row is under its player and not its session: the new session's first grab is answered as committed from the old session's row, and the rows don't have it |
+| The intruder asks for a free cube under the mover's player number, which is granted. It is refused | A request is taken as the player it writes: the grab commits under the mover's number |
+| The commit of a mover's first grab is held back, the action is settled, and the commit is then let go. A refusal is written, the mover is answered "not done", the late commit writes nothing, and the mover's next asking commits | The refusal isn't written: the mover is answered "not done" and the late commit lands |
+
+The score on December 24, 2026, on a development build and not through the gate runner: the whole suite
+passes on one build with all of this in it, each level run twice to one `Unseed`: the move 1 level 8 of 8 with
+five runs beside it (the settling of a held commit is the fifth), the same-role level 6 of 6, the game loop's
+level 6 of 6, the five planted misses each found in 8 of 8, and each of the 26 controls failing by the
+workload's verdict and for its own reason.
+
+What changed in the test that asks for something else than before:
+
+- The participant that names zone 1 to zone 0's holder used to ask to grab and be answered with an error.
+  It is now sent on and welcomed, and asks for nothing more. The check that it had no grab committed stays,
+  and no longer says much.
+- A participant that is answered "not done" asks again with a new identity. It used to send the same one.
+- The two-holders scenario asked, before it judged anything, that B had been shown motion ahead of the rows
+  when the lease was taken. It now asks that a span commit of the first holder was waiting then. On a slow
+  database the rows are often as new as what was shown, and the scenario then judged nothing; what it is
+  about is the commit that was waiting.
+- Every participant says `HELLO` first, the one that sends no identities included.
+
+What isn't built, and what is open:
+
+- The token is drawn from the run loop's generator. It isn't a cryptographic one, and a token that can be
+  guessed is a session that can be taken.
+- A connection is still its source address in the session table. A new connection at an old address is told
+  apart by the connection itself, and has to say `HELLO`; two clients behind one address and port are still
+  one.
+- A session's row has no age. A session that never says `BYE` leaves its row; its requests' rows go by age.
+- The sweep reads the first 500 rows. Old rows behind 500 that aren't old yet wait until those are.
+- On a real network no instance publishes an endpoint row yet, so a redirect there would name the holder
+  and no address.
+- Only the refusal is injected. That a settled action is found committed is reached by any action whose
+  answer is lost after it lands, and no test forces it.
+- An age is counted on the holder's clock, like a lease. See [the lease's clock](#open-point-the-leases-clock).
 
 ### The client's other findings
 
@@ -1273,9 +1362,14 @@ What follows:
 
 ## Open point: who a session is
 
-The player's number is whatever the client writes. It is four bytes of a request and the low 24 bits of
-`classOwner` in a push, and the authority takes it as given. RESET, in `netphysd`, is committed with no check
-at all. This is so for bots and for people alike, and it is so on the role, which doesn't serve RESET.
+A session is now a row with a token, and a request is its session's player's: see
+[a session, and whose a request is](#a-session-and-whose-a-request-is). What follows is what was open before
+that, and what of it still is: the player a session starts as is whatever its first `HELLO` writes.
+
+In the present program the player's number is whatever the client writes. It is four bytes of a request and
+the low 24 bits of `classOwner` in a push, and the authority takes it as given. RESET, in `netphysd`, is
+committed with no check at all. This is so for bots and for people alike. On the role the number a request
+writes has to be its session's, and the role doesn't serve RESET.
 
 The task `accounts` fixes it: a session is signed in before it sends anything, the authority takes the player
 from the session, and neither a bot nor a person sends a player number. See [identity](identity.md) and
