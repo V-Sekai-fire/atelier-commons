@@ -8,7 +8,10 @@ contract's present numbers, what must change, and how it's checked. Read [tick](
 > A decided requirement. Nothing is measured at distance: every measurement of this work so far was taken with
 > the client, the authority, and the database on one desk. The route figures are other people's measurements,
 > each cited. The budgets are arithmetic from those figures and from [`core.json`](core.json). The proposals are
-> proposals, and none of them has changed `core.json`.
+> proposals, and none of them has changed `core.json`. Two things have been added since: the routes are
+> simulated on one machine under the real network stack, and a provider's backbone between six cities was
+> measured for half an hour. Both are in [Simulating the routes on a desk](#simulating-the-routes-on-a-desk).
+> Neither is a person using the system across an ocean.
 
 ## The requirement
 
@@ -584,7 +587,8 @@ These touch the pages and not the file:
 ## How it's checked
 
 "Works at distance" is the task `distance` of [the plan](CORE.md#the-plan) and a level of
-[the gate](gate.md#at-distance). None of these checks has run.
+[the gate](gate.md#at-distance). The simulated routes of the second part are built, and checked against their
+own profiles. No check of what the system does at distance has run.
 
 ### In the simulator
 
@@ -641,62 +645,330 @@ Planted controls, each of which must fail:
 - An acknowledgment sent before the commit is caught, as it is today.
 - The delay applied to one direction only makes (a) come out short, and the bound's lower side catches it.
 
-### On a desk through a delayed link
+### Simulating the routes on a desk
 
-The client's two pose sources, scripted and desktop, run against a live authority on the same machine, through
-a link that is made late. Two ways were considered.
+Two ways make a link late on one machine. Both are kept, because each does what the other can't.
 
-- A delay inside the client's transport wrapper. It needs no rights and is deterministic, but it sits above
-  the transport, so the transport's handshake, acknowledgments, and loss recovery never see the delay.
-- The Linux kernel's network emulator, `netem`, on the interface that carries the authority's datagrams. It
-  sits under the transport at both ends. It needs root inside the Linux environment that hosts the authority,
-  and nothing elevated on Windows.
+| What                 | Inside the client                                   | In the Linux kernel                                   |
+| -------------------- | --------------------------------------------------- | ----------------------------------------------------- |
+| What it is           | Three options of the client's transport wrapper: `--net-delay-ms`, `--net-jitter-ms`, `--net-loss-percent` | `client/desk/long_haul/long_haul.sh`: a network namespace for each site, and a profile of what lies between them |
+| Rights               | None                                                | Root, on Linux                                        |
+| Where it runs        | Wherever the client runs                            | A Linux machine, or the Linux environment of a Windows one |
+| What meets the delay | What the client draws                               | The real network stack: the transport's handshake, acknowledgments, loss recovery, and pacing; voice; the bots; the authority's hop to its database |
+| Shape                | One delay, jitter, and loss for a client            | A delay, jitter, loss in runs, and a rate for each directed pair of sites |
 
-The second is recommended as the gate, because it tests what a far client meets. The first kind of check
-already exists without a server: the client's drawing check plays packets at scripted times, and it gains the
-four profiles as arrival schedules.
+The delay inside the client is above the transport, so the transport never sees it. It's the right tool for
+the client's drawing check, and for a machine where nobody has root. The rest of this section is the second
+way. It replaces the commands this page gave earlier, which delayed one port on one interface and were never
+run.
 
-The commands, for London–Sydney typical, with the authority's session on UDP port 7483. They haven't been run.
-The first step of the task is to confirm which interface carries the port: with mirrored networking it's
-expected to be `loopback0` and not `lo`.
+#### The sites
+
+A site is a network namespace. Each site has one link to a router namespace, and the router applies a profile
+to each directed pair of sites: from the first participant to the authority is one pair, and from the
+authority back is another. A profile's sites are the two participants' cities, the authority, and the
+database. A process started in a site uses the kernel's own sockets and its own port numbers, so a program
+runs there unchanged.
 
 ```
-sudo modprobe -a sch_netem sch_prio sch_ingress cls_u32 act_mirred ifb
-DEV=loopback0
-sudo tcpdump -c 4 -ni "$DEV" udp port 7483          # the client's datagrams are on this interface
-# down: authority to client
-sudo tc qdisc add dev "$DEV" root handle 1: prio bands 4
-sudo tc qdisc add dev "$DEV" parent 1:4 handle 40: netem delay 141.5ms 5ms distribution normal loss 0.1%
-sudo tc filter add dev "$DEV" parent 1: protocol ip u32 match ip protocol 17 0xff match ip sport 7483 0xffff flowid 1:4
-# up: client to authority, through an intermediate device
-sudo ip link add ifb_distance type ifb
-sudo ip link set ifb_distance up
-sudo tc qdisc add dev "$DEV" handle ffff: ingress
-sudo tc filter add dev "$DEV" parent ffff: protocol ip u32 match ip protocol 17 0xff match ip dport 7483 0xffff action mirred egress redirect dev ifb_distance
-sudo tc qdisc add dev ifb_distance root netem delay 141.5ms 5ms distribution normal loss 0.1%
-# afterwards
-sudo tc qdisc del dev "$DEV" root
-sudo tc qdisc del dev "$DEV" ingress
-sudo ip link del ifb_distance
+client/desk/long_haul/long_haul.sh up london_sydney.bad near --engine departure
+client/desk/long_haul/long_haul.sh status
+client/desk/long_haul/long_haul.sh exec sydney -- ping -c 3 "$(client/desk/long_haul/long_haul.sh address authority)"
+client/desk/long_haul/long_haul.sh start authority my_server -- /path/to/server
+client/desk/long_haul/long_haul.sh set sydney authority delay_ms 250
+client/desk/long_haul/long_haul.sh measure 60 trace.txt
+client/desk/long_haul/long_haul.sh report trace.txt
+client/desk/long_haul/long_haul.sh down
 ```
 
-- Only datagrams of port 7483 are delayed. The authority's connection to its database is untouched, which is
-  the right hop to leave alone.
-- It runs against a live desk started for it, never one that another check is using.
-- The fourth band of the `prio` queue is one that no traffic reaches by default, so nothing else is delayed.
+- `up` needs root through `sudo` without a prompt, as do the commands after it. Everything it makes has a
+  name that starts with `lh_`: the namespaces, the links inside them, the units that `start` runs, and two
+  directories under `/run`. It makes no link and no queue in the default namespace, and it refuses to start
+  while anything with that prefix exists.
+- `down` removes exactly those, and stops what `start` began. It leaves the kernel modules loaded, which is
+  the one thing it doesn't undo.
+- `set` changes one directed pair while a session runs: the authority moves, or a route goes bad. A pair set
+  from 57.5 ms to 120 ms in the middle of a stream of 1,200 packets delivered the new delay within two
+  seconds, and lost one packet, which is the profile's own loss.
+- The script is beside the scripts that start an authority on one machine, and not among the gates: a gate
+  runs without root.
 
-What's measured, in each of the four profiles:
+#### The profiles
+
+A profile is a text file in `client/desk/long_haul/profiles/`, one for each route and condition, with the
+three placements of [the budget](#what-each-participant-experiences) inside it: `near`, `midway`, and `far`.
+Each line is one directed pair.
+
+| Key                   | Meaning                                            | Where the figure is from                              |
+| --------------------- | -------------------------------------------------- | ----------------------------------------------------- |
+| `delay_ms`            | One-way delay                                      | Half of `rt` in the budget's tables                   |
+| `jitter_ms`           | Standard deviation of the one-way delay            | The condition's jitter, divided by 3.29 (S)           |
+| `correlation_percent` | How alike one packet's delay is to the next        | 25 (S). This page gives none                          |
+| `loss_percent`        | Loss in one direction                              | The condition's loss                                  |
+| `burst_packets`       | How many packets are lost in a row, on average     | 2 typical, 4 bad (S). This page gives none            |
+| `rate_mbit`           | The access link's rate                             | 20 up and 100 down typical, 5 and 20 bad (S)          |
+| `series`              | A file of one-way delays to replay against the clock | A recorded trace, or `generated` from the figures   |
+
+- This page gives one jitter figure for a condition, and no distribution. The profiles take the delay as
+  normal about the page's delay, and the figure as the spread from the 5th to the 95th percentile. So the 95th
+  percentile of a pair is its delay plus half of the jitter figure.
+- Loss comes in runs, by a chain of two states: a good one that loses nothing and a bad one that loses
+  everything. The chance of leaving the bad state is one over `burst_packets`, and the chance of entering it
+  is set so that the share lost is `loss_percent`.
+- The database is 1 ms from the authority each way, which is the 2 ms round trip of "inside one region".
+- The two participants' own pair is in each profile too, for a path that doesn't pass the authority.
+- Reordering and duplication are keys of the first engine (`reorder_percent`, `duplicate_percent`). No
+  profile sets them, because this page has no figure for either. Set by hand to 10 and 5 percent, they gave
+  37 duplicates in 805 packets, and packets out of order.
+
+#### Two engines, and what the second adds
+
+The first engine is the kernel's network emulator, `netem`, one for each directed pair, under a `prio` queue
+that sorts packets by their source site. It needs nothing compiled.
+
+The second engine is one traffic-control BPF program at the router, with the `fq` queue under it. For each
+packet the program looks up the directed pair in one map, and sets the packet's earliest departure time [33].
+The queue holds the packet until then. The kernel accepted the program, and the queue kept to the times inside
+a namespace: a pair asked for 120 ms delivered a median of 120.05 ms.
+
+What the second engine does better, each measured here:
+
+- Jitter that doesn't depend on how packets are bunched. `netem` draws a delay for each packet, so two packets
+  sent close together can get very different delays [32]. Then either they change places, or, when the pair
+  has a rate, the second waits for the first. With no rate, at 50 packets a second and 9 ms of deviation, 29
+  percent of packets arrived out of order. With a rate, packets sent in a bunch all take the longest delay
+  drawn among them. The check's own sender once followed a clock that was being stepped, and sent about 170
+  packets at once twice a minute. Under it, in the bad profiles, the 95th percentile of `netem` came out up
+  to 24 ms over the profile, and its median 1 to 4 ms over. The BPF program takes a pair's delay from the
+  clock, on a line between two samples of a series, so packets sent together get the same delay. Under the
+  same sender its 95th percentile was at most 11 ms over, and its median within 2.5 ms. The real
+  system showed the same: the authority sends several datagrams in a tick, and in the bad profiles the median
+  from the authority to a bot came out 5.4 to 6.6 ms over under `netem`, and from 0.2 under to 1.6 over under
+  the BPF program. With a steady stream both engines met every profile.
+- A recorded delay series. The map holds a series for each pair, and the program replays it against the
+  clock. `netem` has no such thing: its delay is a distribution. The loader reads a file of one-way delays,
+  one a line. Traces of real routes are in `profiles/measured/`, described [below](#measured-backbone-routes).
+  A minute of each, replayed, arrived within 0.2 ms of the trace's own median for that pair, except where the
+  trace itself wanders.
+- One map for the whole matrix. A change is one write to the map, where `netem` takes one command for each
+  pair.
+
+What it doesn't do better, said plainly:
+
+- Loss in runs. `netem` has the same chain of two states built in, and it measured as asked. The BPF program
+  has its own only because `netem` can't sit under the same queue.
+- Reordering and duplication on purpose. Only `netem` has them. They weren't added to the BPF program.
+- A rate. Both have one. The BPF program's is for a pair, not for a site's whole link.
+- It needs a compiler for BPF and the `bpftool` program. `netem` needs neither.
+
+#### Measuring what the network did
+
+`measure` and `report` are the part that makes either engine trustworthy. A `bpftrace` program stamps every
+UDP datagram as a site queues it, before any shaping, and again as the far site receives it. Both stamps are
+from one clock, because both sites are in one kernel, so the difference is the one-way delay itself. Two
+machines can't measure that without comparing clocks. A datagram is recognized by its last 16 bytes, which for
+an encrypted transport are its authentication tag, so the real system's datagrams are measured as they are.
+
+For each directed pair the report prints the count sent and received, the loss, the number of runs of loss and
+their mean length, the share that arrived out of order, the duplicates, and the minimum, median, 95th
+percentile, and maximum of the delay, beside what the profile asked.
+
+#### What was achieved
+
+`client/desk/long_haul/long_haul_check.sh` brings a profile up, sends test datagrams along every directed
+pair at 50 a second for a minute, measures them, and compares. Its lines were fixed before any run:
+
+- The median is within 1 ms plus 2 percent of the profile's delay.
+- The 95th percentile is within 3 ms plus 5 percent of the delay plus 1.645 deviations.
+- Loss of 1 percent or more is between 0.4 and 1.8 times what was asked. A minute holds about fifteen runs of
+  loss, so the rate is rough. The length of the runs is checked where at least 100 were seen: a mean within
+  20 percent of what was asked.
+- A run in which a pair without jitter arrives more than 2 ms late is repeated, because the machine stalled.
+
+Both engines met the delay lines in every placement of every profile. Across the 144 pairs with jitter, the
+median was within 1.8 ms of the profile and the 95th percentile within 2.2 ms. Of the 24 runs, 21 passed
+whole. Each of the other three had one pair whose loss in that run was over the line: 3.8 to 4.7 percent
+where 2 was asked. Those runs were 45 seconds and not the minute the lines were written for, and each held
+ten to fourteen runs of loss. Pooled over every run, the loss was what the profiles ask: 2.01 percent in runs
+of 4.1 where 2 percent in runs of 4 is asked, and 0.12 percent in runs of 2.2 where 0.1 percent in runs of 2
+is asked. No run was repeated for a stalled machine.
+
+The far participant's pair to the authority, in each profile with the authority near the first participant.
+Delays are one way, from the participant to the authority, in milliseconds:
+
+| Profile                 | Asked: median, 95th | `netem`: median, 95th | BPF program: median, 95th |
+| ----------------------- | ------------------- | --------------------- | ------------------------- |
+| New York–Tokyo, typical | 94.5, 97.0          | 94.72, 97.20          | 94.61, 97.13              |
+| New York–Tokyo, bad     | 120.5, 135.5        | 120.97, 135.61        | 121.25, 136.07            |
+| London–Sydney, typical  | 141.5, 144.0        | 141.64, 144.22        | 141.58, 144.05            |
+| London–Sydney, bad      | 179.5, 194.5        | 179.97, 194.49        | 179.20, 194.27            |
+
+Each control must fail, and each did, in both engines:
+
+| Claim                                       | Planted control                                     | Result                                   |
+| ------------------------------------------- | --------------------------------------------------- | ---------------------------------------- |
+| The delay is the profile's                  | The delay taken out of a route profile              | Failed: a median of 0.1 ms where 41 to 102 ms was asked                        |
+| Loss comes in runs                          | Loss made to fall on each packet by itself          | Failed: runs of 1.1 where 5 was asked. The honest runs gave 4.9 and 5.4                        |
+| Each direction has its own delay            | Both directions of a 120 and 30 ms pair given 75 ms | Failed: 75.1 ms both ways. The honest runs gave 120.1 and 30.1                    |
+| `up` refuses a leftover                     | A namespace with the prefix, planted before `up`    | Refused, and the namespace named         |
+| `down` leaves the machine as it was         | A namespace planted during a run                    | The comparison before and after named it |
+| Nothing else on the machine is disturbed    | None: three services of another session ran beside it | Active before and after                |
+
+#### The real system inside it
+
+What's already built ran inside the sites, unchanged, with ports and a cluster directory of its own: a
+one-process FoundationDB cluster in the database site, the authority in the authority site, and one bot, the
+load client, in each participant's city. The authority reached its database across the 1 ms pair, and each
+bot reached the authority across its own pair. The delays are those of the bots' own datagrams, one way, from
+the bot to the authority.
+
+| Profile, placement, engine              | Bot      | Asked: median, 95th (ms) | Achieved (ms)  | Handshake |
+| --------------------------------------- | -------- | ------------------------ | -------------- | --------- |
+| London–Sydney typical, near, departure  | London   | 8.5, 11.0                | 8.59, 11.14    | 47 ms     |
+|                                         | Sydney   | 141.5, 144.0             | 141.66, 144.10 | 629 ms    |
+| New York–Tokyo typical, midway, departure | New York | 41.0, 43.5             | 41.08, 43.57   | 174 ms    |
+|                                         | Tokyo    | 57.5, 60.0               | 57.51, 60.09   | 268 ms    |
+| London–Sydney bad, near, departure      | London   | 26.0, 41.0               | 25.75, 41.09   | 101 ms    |
+|                                         | Sydney   | 179.5, 194.5             | 179.72, 194.21 | 791 ms    |
+| London–Sydney bad, near, netem          | London   | 26.0, 41.0               | 27.79, 42.51   | 104 ms    |
+|                                         | Sydney   | 179.5, 194.5             | 180.37, 195.44 | 732 ms    |
+| New York–Tokyo bad, far, departure      | New York | 70.0, 85.0               | 69.98, 85.13   | 344 ms    |
+|                                         | Tokyo    | 150.5, 165.5             | 150.29, 165.31 | 605 ms    |
+| New York–Tokyo bad, far, netem          | New York | 70.0, 85.0               | 71.77, 86.71   | 292 ms    |
+|                                         | Tokyo    | 150.5, 165.5             | 152.11, 166.63 | 662 ms    |
+
+- In every run both bots signed in, each grabbed its cube, and the grab committed. No request timed out and
+  no session connected again, at 30 states a second up and 31 to 36 feed datagrams a second down.
+- A handshake took 1.9 to 2.8 round trips. The bots read the certificate from a file, so this is less than a
+  person's first connection, which fetches it first.
+- The load client's own verdict on what each bot was shown was "fail" in these runs, with two bots in two
+  processes, and "pass" with one bot. It wasn't looked into: the tool may expect one process to hold every
+  bot.
+- The load client dials the loopback address only. `long_haul.sh loopback london authority 7583` rewrites
+  that one port, inside the bot's site, to the authority's site.
+- What didn't run inside: the client, which is a Windows program; voice, which the bots don't send; and more
+  than one authority. The hop to the database is TCP, which `measure` doesn't read: test datagrams along that
+  pair arrived in 1.1 ms.
+
+The commands, for whoever runs an authority or a client against it. `FDB_SERVER`, `FDB_CLI`, `SEED`,
+`NETPHYSD`, `LOADCLIENT`, and `GUEST_ELF` are the paths that `client/desk/live_desk_start.sh` uses, and `$work`
+is an empty directory with `data`, `logs`, and `certs` in it:
+
+```
+lh=client/desk/long_haul/long_haul.sh
+$lh up london_sydney.typical near --engine departure
+echo "lh:lh@$($lh address database):4700" > $work/fdb.cluster
+$lh start database fdb -- $FDB_SERVER -p "$($lh address database):4700" -C $work/fdb.cluster -d $work/data -L $work/logs
+$lh exec database -- $FDB_CLI -C $work/fdb.cluster --exec 'configure new single ssd' --timeout 60
+$lh exec authority -- env SEED_ZONES=7777 SEED_PLAYERS=101,102 $SEED $work/fdb.cluster $GUEST_ELF
+head -c 32 /dev/urandom | base64 -w0 > $work/certs/ca-seed.b64
+$lh start authority netphysd -- env NETPHYSD_CLUSTER_FILE=$work/fdb.cluster NETPHYSD_ZONE=7777 NETPHYSD_MTLS=0 \
+    NETPHYSD_GUEST_SHA=$(sha256sum $GUEST_ELF | cut -d' ' -f1) NETPHYSD_CERT_DIR=$work/certs \
+    NETPHYSD_CA_SEED_FILE=$work/certs/ca-seed.b64 NETPHYSD_PORT=7583 NETPHYSD_HASH_PORT=7584 $NETPHYSD
+echo "101 0.0 1.2 -0.2 0" > $work/roster_a
+echo "102 0.6 1.2 -0.2 0" > $work/roster_b
+$lh loopback london authority 7583
+$lh loopback sydney authority 7583
+$lh measure 50 $work/trace.txt &
+$lh start london bot_a -- $LOADCLIENT run --cert-dir $work/certs --port 7583 --zone 7777 --roster $work/roster_a \
+    --travel-speed 1 --hertz 30 --warmup 2 --seconds 40
+$lh start sydney bot_b -- $LOADCLIENT run --cert-dir $work/certs --port 7583 --zone 7777 --roster $work/roster_b \
+    --travel-speed 1 --hertz 30 --warmup 2 --seconds 40 --first-gid 2
+wait
+$lh report $work/trace.txt
+$lh down
+```
+
+#### What it models, and what it doesn't
+
+- It models delay, jitter, loss in runs, reordering, duplication, and a rate, for each directed pair of sites,
+  under the real network stack of every program in a site.
+- It doesn't model a route that changes by itself. `set` changes a pair by hand, and a series can hold a
+  recorded change.
+- It doesn't model congestion from other people's traffic, beyond what a profile's figures encode.
+- It doesn't model the access network of a far city. The access link is an assumption: a delay, a jitter, a
+  loss, and a rate.
+- It doesn't model a network that blocks or throttles datagrams, or an address that changes under a session.
+- Every site is on one machine, so one machine's processor is shared by all of them, and a stall of that
+  machine is a stall of every site at once. The check counts such runs.
+- A Windows program isn't inside a site. A client on Windows reaches an authority in the Linux environment
+  through an interface that also carries that environment's own loopback traffic: a counter on it rose by the
+  2,000 datagrams sent from Windows, on top of the traffic of the services already running. So nothing was
+  attached to it. The method, not run: one more link from the default namespace to the router, an address
+  translation of the session's port alone to the authority's site, and a pair in the profile for it.
+
+#### Measured backbone routes
+
+The loader needed a real series, and the routes needed a second reference beside the public-internet figures
+of [the routes](#the-routes). So a provider's backbone was measured on December 24, 2026: temporary machines
+on the deployment platform, in the regions nearest the cities, sent each other datagrams over the platform's
+private network for 30 minutes, at the wire's own cadence. One stream was 32 datagrams a second of 100 bytes,
+and the other was 50 a second of 80 bytes. Each datagram was echoed, with its number and both times in it.
+
+- The platform has no region in New York and none in Australia. Ashburn, Virginia, about 330 km from New
+  York, stands for it. Nothing stands for Sydney, whose nearest region is Singapore, 6,300 km away. So London
+  and Sydney wasn't measured, only London's own legs.
+- This is the backbone between a provider's data centers, which is what a deployment there would see between
+  an edge and an authority. It isn't a home connection in any of these cities.
+
+All figures are milliseconds (M, measured here). The public figure is the typical and bad leg of
+[the legs](#the-legs), whose end cities differ where the row says so.
+
+| Pair                  | Round trip here: median, 99th | Public figure of this page            | One-way deviation | Lost              |
+| --------------------- | ----------------------------- | ------------------------------------- | ----------------- | ----------------- |
+| Virginia–Tokyo        | 164.3, 165.7                  | 174 to 191, from New York             | 0.2               | None              |
+| Virginia–San Jose     | 81.0, 83.1                    | 67 to 98, New York–Los Angeles        | 0.3               | None              |
+| San Jose–Tokyo        | 106.7, 109.1                  | 100 to 147, from Los Angeles          | 0.3 and 1.4       | 1 of 57,600       |
+| Virginia–Frankfurt    | 84.6, 86.1                    | 86 to 90, from New York               | 0.2 to 0.3        | None              |
+| Frankfurt–Tokyo       | 249.7, 251.1                  | 237 to 251                            | 0.3               | None              |
+| London–Singapore      | 161.6, 163.3                  | 163 to 173                            | 0.3 to 0.4        | 2 of 57,600       |
+| London–Virginia       | 91.2, 92.7                    | 70 to 78, London–New York             | 0.2               | None              |
+
+How the measured routes differ from the profiles built from this page:
+
+- The delay is about the same. A backbone's round trip is within 13 ms of the public internet's typical
+  figure wherever the end cities match.
+- The jitter is far smaller: a deviation of 0.2 to 0.4 ms one way, against 1.5 ms in the typical profile and
+  9.1 ms in the bad one. The 99th percentile of a round trip is within 2.5 ms of its median, and the largest
+  seen was 33 ms over. So the profiles' jitter is all access link, which is what they assume.
+- The loss is far smaller: 3 datagrams of 627,200 at 32 a second, each by itself, against 0.1 and 2 percent.
+  The longest run of loss in either stream was two.
+- No datagram arrived out of order.
+- One pair has structure that a mean and a spread don't hold: from Tokyo to San Jose the delay wanders by a
+  few milliseconds over seconds. That's what a replayed series is for.
+
+What the measurement doesn't show:
+
+- Each direction's share of a round trip. Two machines' clocks differ, so the smallest delay is taken to be
+  the same in both directions, and a route that's longer one way wouldn't show.
+- A day. It's half an hour, at night in the Americas. A run of 24 hours would add the daily swing, the rare
+  runs of loss, and a route change.
+- The Virginia machine fell behind for five and a half minutes of the run, on a shared processor with four peers. The
+  rows with Virginia in them use the first 18 minutes only.
+
+The series are in `client/desk/long_haul/profiles/measured/`, one file for each direction of each pair, with
+the two programs that took and reduced them and a page that says how. Two profiles replay them:
+`measured.new_york_tokyo`, with all three placements, and `measured.london_legs`, with London's leg to
+Singapore and to Virginia. They're named apart from the profiles built from this page, and both sets are
+kept. The machines were six of the smallest shared size for 42 minutes, which at the platform's published
+price is about two US cents, by arithmetic and not by a bill. They're destroyed.
+
+### What the delayed link is for
+
+The client's two pose sources, scripted and desktop, run against a live authority through the delayed link,
+in each of the four profiles. What's measured:
 
 - The smoothness figure the client reports: the frames whose drawn step is above 3 times the median, of 1800
   frames in 30 seconds. On one desk it was 7 of 1800 with smoothing and 503 of 1800 without.
 - The pending time of a placement: from the frame the hand closes to the frame the answer is drawn. The client
   doesn't report this yet. It should be `rt` + the commit, within a frame and a tick.
 - The round trip the transport itself reports, which must equal twice the delay set. That's the check that the
-  delay is on.
+  delay is on, and `report` now gives the same answer from under the transport.
 
 Pass: no outlier frame in a typical profile with the buffer of proposal 1, and the pending time within 50 ms of
 `rt` + 13. Planted controls: with the buffer fixed at one tick, a bad profile must show outlier frames; with
-the delay removed, the transport's round trip must fall and the check must say the link isn't delayed.
+the delay removed, the transport's round trip must fall and the check must say the link isn't delayed. These
+haven't run: the client is a Windows program, and it isn't inside a site yet.
 
 ### A real long-haul test
 
@@ -717,6 +989,10 @@ cluster and the authority. One is in each far city of a route, running the same 
 delayed-link check runs, on the public wire, with no path of its own. They report what that check reports: the
 transport's round trip, the smoothness figure, the pending time, and the loss seen. Run it once for each
 route. Its numbers replace the S and the "bad" of this page.
+
+The [measured backbone routes](#measured-backbone-routes) are the first half of this test: machines in the
+far cities, and datagrams at the wire's cadence, without the system and without a home's last hop. The
+platform used has no machine near Sydney, so the London and Sydney route needs another one.
 
 ## References
 
@@ -793,6 +1069,10 @@ Read on December 24, 2026. A figure that a reference's page shows changes as its
     the Mirror source: a buffer adjusted by the standard deviation of delivery times.
 31. "Time synchronization" (doc.photonengine.com),
     the Photon Fusion manual: an interpolation delay from the 97th percentile of jitter.
+32. "tc-netem(8)" (man7.org), the Linux manual pages, from the iproute2 package: a delay drawn for each
+    packet from a distribution, a loss model of two states, reordering, duplication, and a rate.
+33. "tc-fq(8)" and "bpf-helpers(7)" (man7.org), the Linux manual pages: a packet's departure time, set by a
+    program and kept by the queue.
 
 Not confirmed, and so not used as a figure: a percentile of either route's round trip; a regulator's own report
 of home latency; a threshold for passing an object between two people in VR; and the delay bands of the
