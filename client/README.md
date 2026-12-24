@@ -318,7 +318,8 @@ camera at the head. A flat participant on `desktop` has a body like anyone.
 
     GODOT=<the editor binary> GOLDEN=<the golden vectors> client/desk/client_checks.sh --live
 
-It runs the drawing oracle, the joint display check and the upstream tests, and with `--live`, against the desk,
+It runs the drawing oracle, the joint display check, the desktop source check (keys through the engine's input,
+mouse moves through the source's own handler) and the upstream tests, and with `--live`, against the desk,
 the flat play-through, the visibility walk, and `tests/cube_sandbox/person_session.gd`. It fails if any check
 fails or any line of any log names OpenXR. `person_session.gd` is the session of a tracked person: the person on
 scripted poses and a second participant watching, in one process. It requires:
@@ -329,6 +330,7 @@ scripted poses and a second participant watching, in one process. It requires:
 | button | a scripted press steps the joint display once | the button bound to another action: no step |
 | tracking lost | a hand that loses tracking is marked lost, is not pushed, and keeps its last pose | a source that reports the lost hand as tracked at the origin |
 | tracking jump | the person's own hand is drawn at its pose in the same frame, to 1 mm | the own hand read through the buffer other players' cubes go through: 430 mm off |
+| hand reaching far | recorded, not wanted: asked 9 m out, the hand's cube is fed 0.39 m out. The authority's behaviour today, cause not found; the case fails when it changes | |
 
 and that no XR interface is started. `client/desk/headset_session.ps1` stays for the real headset and for an
 occasional run on the stand-in runtime; it is the one look through OpenXR, not the check.
