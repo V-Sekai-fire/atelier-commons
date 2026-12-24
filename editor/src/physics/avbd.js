@@ -7,37 +7,24 @@
 // Names and arithmetic follow guests/avbd/slang/AvbdSlang/Solve.lean, the
 // same method for rigid cubes, so that one Lean source can emit both later.
 //
+// There is one path and no modes. What differs between hair, flesh and
+// contact is numbers: stiffness, bounds on a force, rest values, masses.
+// Equal input gives equal bits in any browser: the order is fixed and only
+// + - * / and sqrt are used, which every engine rounds alike.
+//
 // A term is a plain object:
 //   arity       vertices of one element
 //   vertices    Int32Array, arity per element
+//   rows        its constraint rows (row.js), the same number per element
 //   begin(body)      at the step start, before any vertex moves
 //   primal(vertex, list, from, to, system, body)
 //                    add the gradient and Hessian of the listed elements for
 //                    this vertex. An entry of `list` is element*arity + slot.
-//   dual(body)       optional: update multipliers after each sweep
-//   reset()          optional: forget the warm start
-//   state            optional: Float64Arrays that carry over to the next step
+//   dual(body)       after each sweep: update the rows
 // `system` is the lower triangle of the 3x3 block, l00 l10 l11 l20 l21 l22,
 // then rhs_linear x y z, the gradient. A Hessian added must be positive
 // semidefinite. Nothing may allocate in begin, primal or dual.
-
-export const penalty_max=1e6
-
-// One row of a constraint: unit direction n, its stiffness and its force.
-export function stamp(system,x,y,z,stiffness,force){
-  system[0]+=stiffness*x*x
-  system[1]+=stiffness*y*x;system[2]+=stiffness*y*y
-  system[3]+=stiffness*z*x;system[4]+=stiffness*z*y;system[5]+=stiffness*z*z
-  system[6]+=force*x;system[7]+=force*y;system[8]+=force*z
-}
-
-// Mass over dt^2 that a row between two vertices works against. Penalties
-// start at this and are capped at penalty_max times it, so a term behaves
-// the same for a hair and for a kilogram.
-export function inertia_of(body,a,b=a){
-  const x=body.pinned[a]?0:1/body.mass[a],y=a===b||body.pinned[b]?0:1/body.mass[b]
-  return x+y>0?1/((x+y)*body.dt*body.dt):0
-}
+const {abs,max,min}=Math
 
 // Vertices that share an element never share a colour. First fit in index
 // order gives the same colours for the same terms.
@@ -56,7 +43,7 @@ function colour_vertices(count,pinned,incidence){
     let c=0
     while(used[c]===i)c++
     colour[i]=c
-    colours=Math.max(colours,c+1)
+    colours=max(colours,c+1)
   }
   return {colour,colours}
 }
@@ -73,13 +60,15 @@ function csr(count,term){
 
 // position  flat xyz, copied. pinned  truthy where the host drives the
 // vertex: write its next place to body.target before a step.
-// alpha  share of a hard constraint's step-start error that is kept.
+// alpha  share of a hard row's step-start error that is kept.
 // gamma  decay of penalties and multipliers from one step to the next.
 // quantum  a sweep that moves no vertex this far, in metres, is the last.
 export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alpha=.9,gamma=.999,quantum=1e-7}){
   const count=mass.length,flat=()=>new Float64Array(3*count)
   const body={
-    count,alpha,gamma,dt:0,
+    count,alpha,gamma,iterations,quantum,
+    dt:0,                      // the step
+    implicit_dt:0,             // the part of it that the end forces act over
     position:Float64Array.from(position),start:Float64Array.from(position),target:Float64Array.from(position),
     inertial:flat(),velocity:flat(),previous_velocity:flat(),
     acceleration:flat(),       // gravity and other loads per mass
@@ -87,88 +76,127 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
     drag:0,                    // per second
     mass:Float64Array.from(mass),pinned:Uint8Array.from({length:count},(_,i)=>pinned[i]?1:0)
   }
-  const incidence=terms.map(term=>csr(count,term)),hard=terms.filter(term=>term.dual)
+  const {start,target,inertial,velocity,previous_velocity,acceleration,frame_velocity}=body,place=body.position
+  const incidence=terms.map(term=>csr(count,term))
   const {colour,colours}=colour_vertices(count,body.pinned,incidence)
   // Sweep order: colour by colour, index order inside a colour.
-  const order=new Int32Array(body.pinned.reduce((n,p)=>n-p,count)),colour_offsets=new Int32Array(colours+1)
+  const driven=Int32Array.from([...place.keys()].filter(i=>i<count&&body.pinned[i]))
+  const order=new Int32Array(count-driven.length),colour_offsets=new Int32Array(colours+1)
   for(let c=0,n=0;c<colours;c++){
     for(let i=0;i<count;i++)if(colour[i]===c)order[n++]=i
     colour_offsets[c+1]=n
   }
-  const system=new Float64Array(9)
+  const system=new Float64Array(9),mass_over_dt2=new Float64Array(count),reach=new Float64Array(count)
+  // Position and velocity the step departs from, and those one step back.
+  const from=flat(),older=flat(),older_velocity=flat(),last_dt=new Float64Array(1)
+  // How much of the step before a vertex uses: 1/3 makes the step second
+  // order (BDF2), which keeps a swing that backward Euler would damp away.
+  // 0 is backward Euler, for a vertex whose speed jumped: at the start, after
+  // a change of step, and after a blow. A blow takes two steps, one to reach
+  // the surface and one to lose the speed; `steady` counts the steps since.
+  const past=new Float64Array(count),steady=new Float64Array(count)
 
-  function begin_step(){
-    const {dt,position,start,target,inertial,velocity,previous_velocity,acceleration,frame_velocity,pinned}=body
-    start.set(position)
-    for(const term of terms)term.begin?.(body)
-    const keep=Math.exp(-body.drag*dt)
-    for(let i=0,o=0;i<count;i++,o+=3){
-      if(pinned[i]){
-        for(let k=o;k<o+3;k++){
-          position[k]=target[k]
-          previous_velocity[k]=velocity[k]
-          velocity[k]=(target[k]-start[k])/dt
-        }
-        continue
-      }
+  function begin_step(dt){
+    body.dt=dt;body.implicit_dt=dt*2/3
+    // Clock times leave noise in the last digits of a step; that is no change.
+    if(abs(last_dt[0]-dt)>.01*dt)steady.fill(0)
+    last_dt[0]=dt
+    start.set(place)
+    for(let t=0;t<terms.length;t++)terms[t].begin(body)
+    for(let n=0;n<driven.length;n++)for(let k=3*driven[n];k<3*driven[n]+3;k++){
+      place[k]=target[k]
+      velocity[k]=(target[k]-start[k])/dt
+    }
+    for(let n=0;n<order.length;n++){
+      const i=order[n],o=3*i
       // Adaptive warm start: begin with the share of the load that the last
       // step let act, so a supported vertex doesn't start by falling.
-      let along=0,load=0
+      let along=0,load=1e-30
       for(let k=o;k<o+3;k++){
         along+=(velocity[k]-previous_velocity[k])/dt*acceleration[k]
         load+=acceleration[k]*acceleration[k]
       }
-      const weight=load>0?Math.max(0,Math.min(1,along/load)):0
+      const weight=max(0,min(1,along/load))
+      // Drag acts at the step's end, so it adds to the inertia.
+      past[i]=steady[i]>=2?1/3:0
+      steady[i]++
+      const h=dt*(1-past[i]),resistance=1+body.drag*h
+      reach[i]=h
+      mass_over_dt2[i]=body.mass[i]*resistance/(h*h)
       for(let k=o;k<o+3;k++){
-        previous_velocity[k]=velocity[k]
-        const v=velocity[k]*keep+frame_velocity[k]*(1-keep)
-        inertial[k]=start[k]+v*dt+acceleration[k]*dt*dt
-        position[k]=start[k]+v*dt+weight*acceleration[k]*dt*dt
+        const x=start[k],v=velocity[k]
+        from[k]=x+past[i]*(x-older[k])
+        const speed=v+past[i]*(v-older_velocity[k])+frame_velocity[k]*body.drag*h
+        inertial[k]=from[k]+(speed*h+acceleration[k]*h*h)/resistance
+        place[k]=from[k]+(speed*h+weight*acceleration[k]*h*h)/resistance
+        older[k]=x;older_velocity[k]=v;previous_velocity[k]=v
       }
     }
   }
 
   // Newton's step on one vertex with every other held (Eqs. 4-6): LDL^T.
   function primal(i){
-    const o=3*i,{position,inertial}=body
-    const mass_over_dt2=body.mass[i]/(body.dt*body.dt)
-    system[0]=system[2]=system[5]=mass_over_dt2
+    const o=3*i,inertia=mass_over_dt2[i]
+    system[0]=system[2]=system[5]=inertia
     system[1]=system[3]=system[4]=0
-    for(let k=0;k<3;k++)system[6+k]=(position[o+k]-inertial[o+k])*mass_over_dt2
+    for(let k=0;k<3;k++)system[6+k]=(place[o+k]-inertial[o+k])*inertia
     for(let t=0;t<incidence.length;t++){
       const {term,offsets,list}=incidence[t]
-      if(offsets[i]<offsets[i+1])term.primal(i,list,offsets[i],offsets[i+1],system,body)
+      term.primal(i,list,offsets[i],offsets[i+1],system,body)
     }
     const D1=system[0],L21=system[1]/D1,L31=system[3]/D1
     const D2=system[2]-L21*L21*D1,L32=(system[4]-L21*L31*D1)/D2
     const D3=system[5]-L31*L31*D1-L32*L32*D2
     const y1=-system[6],y2=-system[7]-L21*y1,y3=-system[8]-L31*y1-L32*y2
     const z=y3/D3,y=y2/D2-L32*z,x=y1/D1-L21*y-L31*z
-    position[o]+=x;position[o+1]+=y;position[o+2]+=z
-    return x*x+y*y+z*z>=quantum*quantum
+    place[o]+=x;place[o+1]+=y;place[o+2]+=z
+    return x*x+y*y+z*z
+  }
+
+  // A row that began to push in this step struck its vertices: their speed
+  // jumped, so it is taken from this step alone and the past is forgotten.
+  function forget_blows(){
+    for(let t=0;t<terms.length;t++){
+      const {rows,vertices,arity}=terms[t],each=rows.count*arity/vertices.length   // rows of an element
+      for(let r=0;r<rows.count;r++)if(rows.started[r]&&rows.lambda[r]){
+        const e=arity*Math.floor(r/each)
+        for(let v=e;v<e+arity;v++)past[vertices[v]]=steady[vertices[v]]=0
+      }
+    }
   }
 
   function step(dt){
-    body.dt=dt
-    begin_step()
-    let it=0,moved=true
-    for(;it<solver.iterations&&moved;it++){
-      moved=false
-      for(let n=0;n<order.length;n++)if(primal(order[n]))moved=true
-      for(let t=0;t<hard.length;t++)hard[t].dual(body)
+    begin_step(dt)
+    let it=0,moved=Infinity
+    for(;it<body.iterations&&moved>=body.quantum*body.quantum;it++){
+      moved=0
+      for(let n=0;n<order.length;n++)moved=max(moved,primal(order[n]))
+      for(let t=0;t<terms.length;t++)terms[t].dual(body)
     }
-    const {position,start,velocity,pinned}=body
-    for(let i=0;i<count;i++)if(!pinned[i])for(let k=3*i;k<3*i+3;k++)velocity[k]=(position[k]-start[k])/dt
+    forget_blows()
+    for(let n=0;n<order.length;n++){
+      const i=order[n],share=past[i]*3
+      for(let k=3*i;k<3*i+3;k++)velocity[k]=share*(place[k]-from[k])/reach[i]+(1-share)*(place[k]-start[k])/dt
+    }
     return it
   }
 
-  // Stop at the present position and forget the warm start.
+  // Stop at the present position and forget the past.
   function reset(){
-    body.velocity.fill(0);body.previous_velocity.fill(0)
-    for(const term of terms)term.reset?.()
+    velocity.fill(0);previous_velocity.fill(0);steady.fill(0)
+    for(const {rows} of terms){rows.penalty.fill(0);rows.lambda.fill(0)}
+  }
+  // What every row did in the last step, for looking into a solve: its
+  // error, multiplier, penalty and force, term by term.
+  function readings(){
+    return terms.flatMap(({rows,vertices,arity},term)=>Array.from({length:rows.count},(_,row)=>{
+      const e=arity*Math.floor(row*vertices.length/(rows.count*arity))
+      return {term,row,vertices:[...vertices.subarray(e,e+arity)],idle:!!rows.idle[row],error:rows.error[row],
+        multiplier:rows.lambda[row],penalty:rows.penalty[row],force:rows.force[row]}
+    }))
   }
   // Everything a later step depends on, besides what the host sets.
-  const state=[body.position,body.velocity,body.previous_velocity,...terms.flatMap(term=>term.state??[])]
-  const solver={body,step,reset,state,iterations,colour,colours,colour_offsets,order}
-  return solver
+  const state=[place,velocity,previous_velocity,older,older_velocity,steady,last_dt,
+    ...terms.flatMap(({rows})=>[rows.penalty,rows.lambda])]
+  return {body,step,reset,readings,state,colour,colours,colour_offsets,order}
 }
