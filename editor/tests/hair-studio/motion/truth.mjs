@@ -35,8 +35,10 @@ function solve_banded(rows,right,band){
 // shape      flat xyz, in metres. The first `held` vertices stay there.
 // pull       spring to the shape, per unit mass (1/s2), one per vertex.
 // bending    bending stiffness per unit mass (m3/s2) at each middle vertex.
-// load       (time, vertex) => acceleration.
-export function reference({shape,held=2,pull,bending,drag,load,dt}){
+// load       (time, vertex, place) => acceleration.
+// ball       {center, radius, stiffness}: a round head that pushes a vertex out
+//            by its depth times the stiffness (1/s2).
+export function reference({shape,held=2,pull,bending,drag,load,ball,dt}){
   const count=shape.length/3,at=(p,i)=>[p[3*i],p[3*i+1],p[3*i+2]],free=count-held,n=4*free
   const rest=Array.from({length:count},(_,i)=>i?length(minus(at(shape,i),at(shape,i-1))):0)
   const bends=[]
@@ -62,13 +64,21 @@ export function reference({shape,held=2,pull,bending,drag,load,dt}){
     const past=steps?1/3:0,h=dt*(1-past),next=p.slice(),base=p.map((x,i)=>x+past*(x-older[i]))
     const speed=v.map((x,i)=>x+past*(x-older_v[i]))
     for(let pass=0;pass<300;pass++){
+      const a=Array.from({length:count},(_,i)=>load(time+dt,i,at(next,i)))
       const rows=Array.from({length:n},()=>new Float64Array(n)),right=new Float64Array(n)
       const add=(i,k,j,l,value)=>{if(i>=held&&j>=held)rows[4*(i-held)+k][4*(j-held)+l]+=value}
       const push=(i,k,value)=>{if(i>=held)right[4*(i-held)+k]-=value}
       for(let i=held;i<count;i++)for(let k=0;k<3;k++){
         const o=3*i+k,now=(next[o]-base[o])/h
-        push(i,k,(now-speed[o])/h+drag*now-load(time+dt,i)[k]+pull[i]*(next[o]-shape[o]))
+        push(i,k,(now-speed[o])/h+drag*now-a[i][k]+pull[i]*(next[o]-shape[o]))
         add(i,k,i,k,1/(h*h)+drag/h+pull[i])
+      }
+      if(ball)for(let i=held;i<count;i++){
+        const d=minus(at(next,i),ball.center),l=length(d),depth=l-ball.radius
+        if(depth<0)for(let k=0;k<3;k++){
+          push(i,k,ball.stiffness*depth*d[k]/l)
+          for(let m=0;m<3;m++)add(i,k,i,m,ball.stiffness*d[k]*d[m]/(l*l))
+        }
       }
       for(const b of bends){
         const {force,swing}=turn(b,next)

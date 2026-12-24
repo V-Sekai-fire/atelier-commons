@@ -695,6 +695,27 @@
         '';
       };
 
+      # .#strand_kernel — a trial for the editor's hair test bench: strands.c as WebAssembly, in single and in double
+      # precision. Nothing the editor ships takes it. tests/hair-studio/motion/README.md says how to run it.
+      strandKernel = pkgs.stdenvNoCC.mkDerivation {
+        pname = "strand-kernel";
+        version = "trial";
+        src = pkgs.lib.fileset.toSource {
+          root = ./editor/tests/hair-studio/motion;
+          fileset = ./editor/tests/hair-studio/motion/strands.c;
+        };
+        nativeBuildInputs = [ pkgs.llvmPackages_21.clang-unwrapped pkgs.llvmPackages_21.lld ];
+        dontConfigure = true;
+        dontFixup = true;
+        buildPhase = ''
+          for real in float double; do
+            clang --target=wasm32 -O3 -msimd128 -mbulk-memory -ffreestanding -ffp-contract=off -fno-math-errno \
+              -nostdlib -Wall -Wextra -Werror -DREAL=$real -Wl,--no-entry strands.c -o strands-$real.wasm
+          done
+        '';
+        installPhase = "install -Dm644 -t $out strands-float.wasm strands-double.wasm";
+      };
+
       # .#logic_language_diagrams — the logic language's own runner of a KHR_interactivity graph, from the same
       # pin as .#logic_language_tools: gdrel_diagrams starts a graph, selects nodes in order (--select) and says
       # which variables and glTF properties it ends with. It reads the gdrel text and the glTF file alike, so
@@ -1785,6 +1806,7 @@ EOF
         documentation_commons = documentationCommons;
         documentation_site = documentationSite;
         avbd-guest = avbdGuestDrv;
+        strand_kernel = strandKernel;
         libnetphys = libnetphysDrv;
         netphysd = netphysdDrv;
         seed = seedDrv;

@@ -144,3 +144,35 @@ test('a strand moved as one run is within 0.5 mm of the reference, and a 20% wro
   assert(right<5e-4,'worst '+right)
   assert(worst(shaken(make_runs,options,{rate:4,pulling:1.2}))>5e-4)
 })
+
+// HAIR_STRAND_KERNEL is the folder that `nix build .#strand_kernel` made.
+const folder=process.env.HAIR_STRAND_KERNEL
+if(folder)test('the kernel keeps strands on the reference and out of the head, and notices faults',async()=>{
+  const kernel=await import('./kernel.mjs')
+  const id=1,strands=4,shape=kernel.styled('long',2*Math.PI*id/strands)
+  for(const movement of Object.keys(kernel.movements)){
+    const strand=reference({shape,pull:kernel.pulls,bending:kernel.bending('long'),drag:kernel.drag,ball:kernel.ball,
+      load:kernel.load(movement,shape,id),dt:kernel.dt/8}),truth=[]
+    for(let n=0;n<8*120;n++){
+      strand.step(n*kernel.dt/8)
+      if(n%8===7)truth.push(strand.position)
+    }
+    const run=how=>{
+      const made=kernel.instantiate(folder+'/strands-float.wasm',strands,'long')
+      let far=0,depth=0
+      for(const p of truth){
+        made.step(movement,2,2,how)
+        const q=made.place(id)
+        for(let k=6;k<72;k+=3){
+          far=Math.max(far,Math.hypot(p[k]-q[k],p[k+1]-q[k+1],p[k+2]-q[k+2]))
+          depth=Math.max(depth,kernel.ball.radius-Math.hypot(...[0,1,2].map(d=>q[k+d]-kernel.ball.center[d])))
+        }
+      }
+      return {far,depth}
+    }
+    const right=run()
+    assert(right.far<5e-4&&right.depth<1e-4,movement+JSON.stringify(right))
+    assert(run({pulling:1.2}).far>5e-4,movement)
+    assert(run({contact:0}).depth>1e-3,movement)
+  }
+})
