@@ -359,6 +359,19 @@ def output_texts(directory):
     return texts
 
 
+def pdf_source(document):
+    """The Typst source of a PDF, without the marks Typst needs before a sign: beside the PDF as the renderer
+    leaves it, or beside a PDF of the same bytes in a set that DOCUMENTATION_SETS names. None if there is none."""
+    places = [document.parent] + [Path(place) for place in os.environ.get("DOCUMENTATION_SETS", "").split(":") if place]
+    for place in places:
+        twin = place / document.name
+        sources = sorted((place / "typst-source.checks").glob("*.typ"))
+        if sources and twin.is_file() and twin.read_bytes() == document.read_bytes():
+            text = "\n".join(source.read_text(errors="replace") for source in sources)
+            return re.sub(r"\\([^\w\s])", r"\1", text.replace("\u200b", ""))
+    return None
+
+
 def check_names(directory, list_file):
     names = [line.strip() for line in Path(list_file).read_text().splitlines() if line.strip() and not line.startswith("#")]
     public_file = Path(list_file).with_name("documentation_public_repositories.txt")
@@ -373,40 +386,33 @@ def check_names(directory, list_file):
     allowed = []
     findings = []
     texts = output_texts(directory)
-    # A name that the PDF breaks over two lines after a separator is read as one name.
-    joined = lambda text: re.sub(r"([-/_])[ \t]*\n[ \t]*", r"\1", text.replace("\u200b", ""))
     for where, text in texts.items():
-        text = joined(text)
-        # In a table of a PDF, the text of the next column follows a broken name on its line. The other reading
-        # of the PDF keeps each cell whole and breaks elsewhere, so a name of a PDF counts when both readings
-        # hold it.
-        other = joined(run(["pdftotext", "-raw", str(Path(directory) / where), "-"]).stdout) if where.endswith(".pdf") else None
+        # A name that the PDF breaks over two lines after a separator is read as one name.
+        text = re.sub(r"([-/_])[ \t]*\n[ \t]*", r"\1", text.replace("\u200b", ""))
+        for kind, pattern in GENERAL.items():
+            for hit in sorted(set(re.findall(pattern, text))):
+                findings.append(f"{where}: {kind}: {hit[:8]}...")
+        # In a table of a PDF a name breaks where a line of its cell ends, and the text of the next column
+        # follows it. So the names of a PDF are read in the source that Typst made it from, which holds each
+        # name whole. The other patterns are read in the PDF's own text, above.
+        if where.endswith(".pdf"):
+            source = pdf_source(Path(directory) / where)
+            if source is None:
+                findings.append(f"{where}: no Typst source to read its names in")
+                continue
+            text = source
         for allowance in allowed:
             text = text.replace(allowance, " ")
         # The full name of a public repository may hold a listed word; alone, the word is still refused.
         unlisted = public_names.sub(" ", text)
-        other_unlisted = public_names.sub(" ", other) if other is not None else unlisted
         for name in names:
-            listed = r"(?<![\w-])" + re.escape(name) + r"(?![\w-])"
-            if re.search(listed, unlisted, re.I) and re.search(listed, other_unlisted, re.I):
+            if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", unlisted, re.I):
                 findings.append(f"{where}: the listed name '{name}'")
         # A repository of a known organisation may be named only if it is on the list of public ones.
-        found = set(re.findall(repository_pattern, text, re.I))
-        if other is not None:
-            found &= set(re.findall(repository_pattern, other, re.I))
-        for organisation, repository in sorted(found):
+        for organisation, repository in sorted(set(re.findall(repository_pattern, text, re.I))):
             repository = repository.rstrip(".")
-            named = f"{organisation}/{repository}".lower()
-            # A PDF breaks a long name where a line of a table cell ends, and the rest is not the text that
-            # follows. There a name counts when a public name starts with it. The website and the EPUB of the
-            # same pages hold each name whole, and there it is on the list or it fails.
-            if where.endswith(".pdf") and any(entry.startswith(named) for entry in public):
-                continue
-            if named not in public:
+            if f"{organisation}/{repository}".lower() not in public:
                 findings.append(f"{where}: the repository '{organisation}/{repository}' is not on the list of public ones")
-        for kind, pattern in GENERAL.items():
-            for hit in sorted(set(re.findall(pattern, text))):
-                findings.append(f"{where}: {kind}: {hit[:8]}...")
     for shipped in Path(directory).rglob("*"):
         if shipped.name in (Path(list_file).name, public_file.name):
             findings.append(f"the list file itself is in the output: {shipped}")
