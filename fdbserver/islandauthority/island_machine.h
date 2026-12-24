@@ -43,6 +43,7 @@
 
 #include "fdbserver/islandauthority/island_commands.h"
 #include "fdbserver/islandauthority/island_relay.h"
+#include "fdbserver/islandauthority/party_schedule.h"
 #include "fdbserver/netphys/NetphysLease.h"
 #include "fdbserver/netphys/NetphysWire.h"
 
@@ -82,6 +83,10 @@ struct IslandMachine {
 		// claimed: the cubes the rows have a pose for, each with who controls it.
 		std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 		std::vector<uint32_t> restored_built; // claimed: which of them are builds
+		// claimed: the party as the rows have it, and the seed of its schedule
+		uint64_t party_seed = 0;
+		uint64_t party_period = 0;
+		party_schedule::Point party_point;
 		BuildCommand build_command; // build, built
 	};
 
@@ -91,7 +96,7 @@ struct IslandMachine {
 		bool built = false;
 	};
 
-	enum class ActionKind { claim, set_tick_timer, apply, build, load, commit, reply, deliver, beat, fenced };
+	enum class ActionKind { claim, set_tick_timer, apply, build, load, commit, reply, deliver, beat, announce, fenced };
 	struct Action {
 		ActionKind kind = ActionKind::beat;
 		uint64_t session = 0;
@@ -104,6 +109,12 @@ struct IslandMachine {
 		bool resend = false; // commit: these same rows were sent before and may have landed
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses; // commit: the newest pose of each cube that changed
+		// commit, when the party moved in the span: its period and point, to be written with the span. announce:
+		// the party now, and the tick of its next move.
+		bool party_moved = false;
+		uint64_t party_period = 0;
+		party_schedule::Point party_point;
+		uint64_t party_next_tick = 0;
 		uint64_t tick = 0; // deliver
 		uint64_t committed_tick = 0; // deliver
 		std::vector<CubeState> cubes; // deliver: every cube with a pose, by gid
@@ -131,6 +142,9 @@ struct IslandMachine {
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses;
 		bool sent = false;
+		bool party_moved = false;
+		uint64_t party_period = 0;
+		party_schedule::Point party_point;
 		uint64_t first_sent_at = 0; // the count of timer ticks when it was first sent
 	};
 
@@ -162,6 +176,16 @@ struct IslandMachine {
 	std::vector<uint32_t> loads_after_next_commit;
 
 	uint64_t moved = 0;
+	// The party: a point that jumps on the seeded schedule (party_schedule.h) each time the island's tick
+	// passes a multiple of the period. The period's index is the tick divided by the period, so a holder that
+	// takes the island goes on with the same party, and the period and point are written with the span in
+	// which they change.
+	uint64_t party_every_ticks = PARTY_EVERY_TICKS;
+	uint64_t party_seed = 0;
+	uint64_t party_period = 0;
+	party_schedule::Point party_point;
+	bool party_moved = false;
+	uint64_t party_counts_from = 0; // planted: the tick the period count restarts from
 	uint64_t refused = 0;
 	uint64_t held_back = 0; // pushes that arrived with the tick at the durability bound, or while quiet
 	// The player a session last acted for with success: a committed grab or take, or a push that moved a cube.
@@ -216,6 +240,18 @@ struct IslandMachine {
 				cubes[gid].built = true;
 			}
 			actions.push_back(plain(ActionKind::set_tick_timer));
+			party_seed = p_event.party_seed;
+			party_period = p_event.party_period;
+			party_point = p_event.party_point;
+			party_moved = false;
+			if (defects != nullptr && defects->party_restarts) {
+				party_period = 0;
+				party_point = party_schedule::Point{};
+				party_counts_from = tick;
+			}
+			if (defects != nullptr && defects->party_every_ticks != 0) {
+				party_every_ticks = defects->party_every_ticks;
+			}
 			actions.push_back(beat());
 			break;
 		case EventKind::tick_due:
@@ -229,10 +265,12 @@ struct IslandMachine {
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
 			if (!at_bound() && !quiet()) {
 				tick++;
+				move_party();
 				actions.push_back(deliver());
 			}
 			if (!quiet()) {
 				actions.push_back(beat());
+				actions.push_back(announce());
 			}
 			break;
 		case EventKind::build:
@@ -338,6 +376,35 @@ private:
 		action.session = p_session;
 		action.outcome = p_outcome;
 		action.gid = p_gid;
+		return action;
+	}
+	// The party's point for the period the tick is in, by each jump it has not made yet.
+	void move_party() {
+		if (defects != nullptr && defects->party_every_ticks != 0) {
+			party_every_ticks = defects->party_every_ticks; // a test's shorter period
+		}
+		uint64_t period = (tick - party_counts_from) / party_every_ticks;
+		while (party_period < period) {
+			party_period++;
+			uint64_t draw_period = party_period;
+			if (defects != nullptr && defects->party_off_schedule) {
+				draw_period += 1000; // planted: another period's draw
+			}
+			party_point = party_schedule::next_point(party_seed,
+			                                         draw_period,
+			                                         party_point,
+			                                         party_schedule::MAX_JUMP_UM,
+			                                         party_schedule::REGION_HALF_UM,
+			                                         party_schedule::MARGIN_UM);
+			party_moved = true;
+		}
+	}
+	Action announce() const {
+		Action action;
+		action.kind = ActionKind::announce;
+		action.party_period = party_period;
+		action.party_point = party_point;
+		action.party_next_tick = party_counts_from + (party_period + 1) * party_every_ticks;
 		return action;
 	}
 	Action beat() const {
@@ -472,6 +539,10 @@ private:
 			ticks_since_commit_started = 0;
 			if (!attempt.has_value()) {
 				Attempt made;
+				made.party_moved = party_moved;
+				made.party_period = party_period;
+				made.party_point = party_point;
+				party_moved = false;
 				made.first_sent_at = timer_ticks;
 				made.span.sequence = sequence + 1;
 				made.span.first_tick = committed_tick < tick ? committed_tick + 1 : tick;
@@ -491,6 +562,9 @@ private:
 			action.resend = attempt->sent;
 			action.span = attempt->span;
 			action.poses = attempt->poses;
+			action.party_moved = attempt->party_moved;
+			action.party_period = attempt->party_period;
+			action.party_point = attempt->party_point;
 			in_flight = true;
 			r_actions.push_back(std::move(action));
 			return;

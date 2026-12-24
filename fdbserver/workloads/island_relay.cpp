@@ -51,6 +51,7 @@
 #include "fdbserver/core/ServerDBInfo.h"
 #include "fdbserver/islandauthority/island_commands.h"
 #include "fdbserver/islandauthority/island_relay.h"
+#include "fdbserver/islandauthority/party_schedule.h"
 #include "fdbserver/netphys/NetphysFeed.h"
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/NetphysLease.h"
@@ -111,6 +112,10 @@ constexpr uint32_t RELEASED_CUBE = 2;
 constexpr int RELEASED_CUBE_PUSHES = 8;
 // A cube nobody holds, which B, who is granted nothing, asks to grab.
 constexpr uint32_t FREE_CUBE = 3;
+// The party in a test: the seed of its schedule, and a period of three seconds in place of a minute, so that a
+// run sees it move several times.
+constexpr uint64_t PARTY_SEED = 0x5eed0000c0ffee01ull;
+constexpr uint64_t PARTY_TEST_EVERY_TICKS = 192;
 // A's positions are a count of pushes in millimetres, with its zone in the micrometres: a pose says whose it is.
 constexpr int64_t POSITION_STEP = 1000;
 // A walking pace, as the load client's travel speed is: 5 m a second.
@@ -221,6 +226,14 @@ struct Participant {
 	uint64_t other_zone_states = 0;
 	uint64_t grabs_committed = 0; // answers COMMITTED to a participant that should get none
 	uint64_t sessions = 0;
+	// The party as it was announced to this participant: each period once, when it is first heard.
+	struct PartyHeard {
+		double at = 0;
+		island_authority::PartyAnnouncement party;
+	};
+	std::vector<PartyHeard> parties;
+	uint64_t party_went_back = 0; // a period more than one before the newest it had heard
+	uint64_t party_changed = 0; // a period it had heard, at another point
 };
 
 void collect_datagram(void* p_participant, const uint8_t* p_bytes, size_t p_count) {
@@ -523,6 +536,8 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_build_before_commit;
 	bool plant_circle_owner_unchecked;
 	bool plant_work_circle_unchecked;
+	bool plant_party_off_schedule;
+	bool plant_party_restarts;
 	bool first_build_committed = false;
 
 	bool verified = false;
@@ -553,6 +568,8 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_build_before_commit = getOption(options, "plant_build_before_commit"_sr, false);
 		plant_circle_owner_unchecked = getOption(options, "plant_circle_owner_unchecked"_sr, false);
 		plant_work_circle_unchecked = getOption(options, "plant_work_circle_unchecked"_sr, false);
+		plant_party_off_schedule = getOption(options, "plant_party_off_schedule"_sr, false);
+		plant_party_restarts = getOption(options, "plant_party_restarts"_sr, false);
 		holders.resize(ISLAND_ZONE_COUNT);
 	}
 
@@ -656,6 +673,21 @@ struct IslandRelayWorkload : TestWorkload {
 				continue;
 			}
 			if (bytes.size() < (size_t)netphys::ENTITY_PACKET_BYTES) {
+				continue;
+			}
+			island_authority::PartyAnnouncement party;
+			if (island_authority::decode_party(bytes.data(), bytes.size(), party)) {
+				if (party.zone != p_participant->asks_directory_for) {
+					continue;
+				}
+				if (p_participant->parties.empty() || party.period > p_participant->parties.back().party.period) {
+					p_participant->parties.push_back(Participant::PartyHeard{ now(), party });
+				} else if (party.period + 1 < p_participant->parties.back().party.period) {
+					p_participant->party_went_back++;
+				} else if (party.period == p_participant->parties.back().party.period &&
+				           !(party == p_participant->parties.back().party)) {
+					p_participant->party_changed++;
+				}
 				continue;
 			}
 			netphys::IslandHeartbeat heartbeat;
@@ -1049,6 +1081,97 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 	}
 
+	// The party scenario, after B is being sent A's poses. The harness has written the schedule's seed, and an
+	// instance reads the seed when it takes an island, so the holder is restarted first. From then on every
+	// announcement a participant hears is the schedule's point for its period, its next move is at the tick the
+	// period ends, and no period comes twice at two points. After a second restart the party goes on: the
+	// holder that takes the island announces the period the island's tick is in, not a count from zero.
+	static Future<bool> judge_party(IslandRelayWorkload* p_self,
+	                                Database p_database,
+	                                std::vector<Participant*> p_participants) {
+		Participant* b = p_participants[1];
+		bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
+		if (!resumed) {
+			co_return false;
+		}
+		double judged_from = now() + 1.0;
+		co_await delay(1.0);
+		// What was heard before came from a holder that took the island before the seed was written.
+		for (Participant* participant : p_participants) {
+			participant->parties.clear();
+			participant->party_changed = 0;
+			participant->party_went_back = 0;
+		}
+		for (int half = 0; half < 2; half++) {
+			uint64_t first = b->parties.empty() ? 0 : b->parties.back().party.period;
+			double deadline = now() + p_self->phase_seconds;
+			while (b->parties.empty() || b->parties.back().party.period < first + 3) {
+				if (now() > deadline) {
+					co_return p_self->fail("the party did not move three times");
+				}
+				co_await delay(0.1);
+			}
+			if (half == 0) {
+				resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
+				if (!resumed) {
+					co_return false;
+				}
+			}
+		}
+		uint64_t judged = 0;
+		for (Participant* participant : p_participants) {
+			if (participant->party_changed > 0) {
+				co_return p_self->fail("one period of the party was announced at two points");
+			}
+			for (Participant::PartyHeard const& heard : participant->parties) {
+				if (heard.at < judged_from) {
+					continue;
+				}
+				judged++;
+				party_schedule::Point point = party_schedule::point_of_period(PARTY_SEED,
+				                                                              heard.party.period,
+				                                                              party_schedule::MAX_JUMP_UM,
+				                                                              party_schedule::REGION_HALF_UM,
+				                                                              party_schedule::MARGIN_UM);
+				if (heard.party.x != point.x || heard.party.z != point.z ||
+				    heard.party.radius != (uint64_t)party_schedule::RADIUS_UM) {
+					std::printf(
+					    "island_relay party: period %llu announced at (%lld, %lld), the schedule gives (%lld, %lld)\n",
+					    (unsigned long long)heard.party.period,
+					    (long long)heard.party.x,
+					    (long long)heard.party.z,
+					    (long long)point.x,
+					    (long long)point.z);
+					co_return p_self->fail("the party was announced where the seeded schedule does not put it");
+				}
+				if (heard.party.next_move_tick != (heard.party.period + 1) * PARTY_TEST_EVERY_TICKS) {
+					co_return p_self->fail(
+					    "the party's period is not the one the island's tick is in: the count restarted");
+				}
+			}
+			if (participant->party_went_back > 0) {
+				co_return p_self->fail("the party's period went back by more than the durability window allows");
+			}
+		}
+		Optional<Value> row = co_await read_row(p_database, island_authority::party_key(0));
+		if (!row.present() || row.get().size() < 24) {
+			co_return p_self->fail("the party has no row");
+		}
+		std::string value = row.get().toString();
+		uint64_t period = netphys::keys::parseU64(std::string_view(value).substr(0, 8));
+		party_schedule::Point committed{ (int64_t)netphys::keys::parseU64(std::string_view(value).substr(8, 8)),
+			                             (int64_t)netphys::keys::parseU64(std::string_view(value).substr(16, 8)) };
+		party_schedule::Point scheduled = party_schedule::point_of_period(
+		    PARTY_SEED, period, party_schedule::MAX_JUMP_UM, party_schedule::REGION_HALF_UM, party_schedule::MARGIN_UM);
+		if (!(committed == scheduled) && !p_self->plant_party_restarts) {
+			co_return p_self->fail("the party's row is not the seeded schedule's point for its period");
+		}
+		std::printf("island_relay party: %llu announcements judged, the row is at period %llu\n",
+		            (unsigned long long)judged,
+		            (unsigned long long)period);
+		co_return judged >= 6 ? true : p_self->fail("too few announcements were heard to mean anything");
+	}
+
 	// The build scenario, after B is being sent A's poses. A's build under its own circle commits; B's under a
 	// circle it does not own and the third participant's of a work already under A's circle commit nothing. The
 	// committed build is in the island from a tick after its commit and in every tick after, another instance
@@ -1395,6 +1518,11 @@ struct IslandRelayWorkload : TestWorkload {
 				}
 				co_await delay(0.1);
 			}
+		} else if (p_self->scenario == "party") {
+			bool partied = co_await judge_party(p_self, p_database, p_participants);
+			if (!partied) {
+				co_return false;
+			}
 		} else if (p_self->scenario == "build") {
 			bool built = co_await judge_build(p_self, p_database, p_participants);
 			if (!built) {
@@ -1587,6 +1715,11 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.build_shown_before_commit = p_self->plant_build_before_commit;
 		defects.circle_owner_unchecked = p_self->plant_circle_owner_unchecked;
 		defects.work_circle_unchecked = p_self->plant_work_circle_unchecked;
+		defects.party_off_schedule = p_self->plant_party_off_schedule;
+		defects.party_restarts = p_self->plant_party_restarts;
+		if (p_self->scenario == "party") {
+			defects.party_every_ticks = PARTY_TEST_EVERY_TICKS;
+		}
 		defects.miss_viewer_left_out = p_self->plant_miss == "viewer_left_out";
 		defects.miss_tick_twice = p_self->plant_miss == "tick_twice";
 		defects.miss_stale_after_newer = p_self->plant_miss == "stale_after_newer";
@@ -1647,6 +1780,22 @@ struct IslandRelayWorkload : TestWorkload {
 			participant->asks_directory_for = 0;
 			participant->only_asks = true;
 			co_await grant(p_database, participant->player, 1);
+		}
+		if (p_self->scenario == "party") {
+			// What an operator does at the start of a session: the seed of the party's schedule.
+			Transaction seeding(p_database);
+			for (;;) {
+				Error failure;
+				try {
+					std::string seed = netphys::keys::valueU64(PARTY_SEED);
+					seeding.set(key_of(island_authority::party_seed_key()), key_of(seed));
+					co_await seeding.commit();
+					break;
+				} catch (Error& error) {
+					failure = error;
+				}
+				co_await seeding.onError(failure);
+			}
 		}
 		if (p_self->scenario == "build") {
 			// A owns circle 7 and builds under it. B owns no circle and asks to build under circle 7. A third
