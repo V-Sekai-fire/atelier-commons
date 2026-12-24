@@ -109,6 +109,9 @@ func _process(_delta: float) -> bool:
 		_person.begin()
 		_avatar = Avatar.new()
 		root.add_child(_avatar)
+		# This check is of the arm solve: the hand bone against the hand it was given. Carrying hands over to the
+		# avatar's own arm length (arm_calibration_test.gd) is left out of it.
+		_avatar.calibrate_arms = false
 		if not _avatar.setup(_path):
 			print("AVATAR_ARMS_FAIL the model did not load")
 			quit(1)

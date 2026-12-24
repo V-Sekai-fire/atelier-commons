@@ -37,6 +37,7 @@ run round_trip round_trip_test.gd
 run party_schedule party_schedule_test.gd
 run party_beacon party_beacon_test.gd
 run featuring featuring_test.gd
+run arm_calibration arm_calibration_test.gd
 run joint_display joint_display_test.gd
 run desktop_source desktop_source_test.gd
 run pointing pointing_test.gd

@@ -10,6 +10,7 @@ extends Node3D
 const VRM_EXTENSION := "res://addons/vrm/vrm_extension.gd"
 const AvatarCache := preload("avatar_cache.gd")
 const AvatarRecipe := preload("avatar_recipe.gd")
+const ArmCalibration := preload("arm_calibration.gd")
 const HEAD_BONE := "Head"
 const HAND_BONES: Array[String] = ["LeftHand", "RightHand"]
 const ARM_BONES: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightUpperArm", "RightLowerArm", "RightHand"]]
@@ -39,6 +40,12 @@ var secondary: Node3D
 var recipe := {}
 ## Nodes at the tracked hands, which the arms reach for: left, right.
 var hand_targets: Array[Node3D] = []
+## The person's arm lengths, found as they move (arm_calibration.gd), and whether hands are carried over by them to
+## this avatar's own arms. Off, the avatar's hand goes where the person's is, and its arm is straight too early or
+## too late when their proportions differ.
+var calibration := ArmCalibration.new()
+var calibrate_arms := true
+var _followed_usec := 0
 var _head_rest := Vector3.ZERO
 var _size := 0.0
 var _head_turn := Basis.IDENTITY
@@ -193,9 +200,24 @@ func follow(p_parts: Array, p_floor_height := 0.0) -> void:
 	model.global_transform = Transform3D(turn.scaled(Vector3.ONE * _size), head.pose.origin - turn * (_head_rest * _size))
 	_head_turn = head.pose.basis.orthonormalized() * FACING
 	_head_seen = true
-	for arm in hand_targets.size():
+	var now := Time.get_ticks_usec()
+	var hands: Array = [null, null]
+	for arm in 2:
 		if p_parts[arm + 1].valid:
-			hand_targets[arm].global_transform = p_parts[arm + 1].pose
+			hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
+	calibration.update(0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6, head.pose, hands, p_floor_height)
+	_followed_usec = now
+	for arm in hand_targets.size():
+		if not p_parts[arm + 1].valid:
+			continue
+		var target: Transform3D = p_parts[arm + 1].pose
+		if calibrate_arms:
+			var upper := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[arm][0])).origin
+			var lower := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[arm][1])).origin
+			var hand := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[arm][2])).origin
+			target.origin = calibration.carried_over(arm, target.origin, skeleton.global_transform * upper,
+					(upper.distance_to(lower) + lower.distance_to(hand)) * _size)
+		hand_targets[arm].global_transform = target
 
 
 ## The avatar's materials and how each is blended: "mix" materials are the ones order-independent transparency
