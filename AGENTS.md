@@ -5,7 +5,7 @@ Guidance for AI coding agents working in this repository.
 ## This repo is a fork
 
 A V-Sekai fork of Apple FoundationDB **8.0** (`V-Sekai-fire/atelier-commons`, private; the public
-`V-Sekai-fire/datasource-foundationdb-layers` it came from is archived). 8.0 dropped the
+`V-Sekai-fire/datasource-commons` it came from is archived). 8.0 dropped the
 mono actor compiler, so Flow is plain **C++20 coroutines** (`co_await`/`co_return` in ordinary `.cpp`/`.h`
 — there are no `.actor.cpp` files). Boost 1.89, protocol B080 (`0x0FDB00B080000000`), API 800.
 
