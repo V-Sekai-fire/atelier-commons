@@ -802,6 +802,7 @@
           cp -rL --no-preserve=mode ${documentationGuide}/. $out/style-guide/
           cp -rL --no-preserve=mode ${documentationCommons}/. $out/commons/
           rm -rf $out/style-guide/figures-generated.checks $out/commons/figures-generated.checks
+          rm -rf $out/style-guide/typst-source.checks $out/commons/typst-source.checks
           vendor=${parts}/standard/vendor
           cp -r --no-preserve=mode $vendor/design/dist $vendor/design/fonts $out/documents/design/
           rm -f $out/documents/design/dist/*.json $out/documents/design/fonts/*.txt
