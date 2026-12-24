@@ -212,7 +212,7 @@ Request: `{ wClass_Object, twObjectIx }`.
 
 Step by step:
 
-1. `pData.wClass_Object` must be truthy and a key of the table. The number 73 and the string `"73"` both work (it is used as an object key). Anything else (0, missing, 74, 52): the function returns without doing anything and **no acknowledgement is ever sent** (section 8, item V2).
+1. `pData.wClass_Object` must be truthy and a key of the table. The number 73 and the string `"73"` both work (it is used as an object key); the model takes the number alone (rule 8 of `README.md`). Anything else (0, missing, 74, 52): the function returns without doing anything and **no acknowledgement is ever sent** (section 8, item V2).
 2. What is read: one call `CALL <sProc>(<ip>, <persona>, <twObjectIx>, @result); SELECT @result AS result;` — the same procedure, arguments and value rules as the `:update` action of that class (section 4). `twObjectIx` missing, boolean or an object: no call, acknowledgement `{ nResult: -1, aResultSet: [] }`.
 3. If the call succeeds with `nResult == 0` (`utils.js:83-96`):
    1. `JSON.parse` the `Object` text of the first row of the first result set; take `.ObjectHead.Self.wClass` and `.ObjectHead.Self.twObjectIx`.
@@ -364,6 +364,8 @@ Value rules, for each `aData` field, tested in this order (95-114):
 | `NaN`, `Infinity` (cannot arrive in JSON) | no | — |
 
 On the first field that is not accepted: console line `ERROR: Missing PARAM for sProc: <sProc>, sParam: <field>`, `Compose` returns null, no database call, answer `{ nResult: -1, aResultSet: [] }`. Extra request fields are ignored.
+
+The adapter does not know a parameter's type, so a string reaches a numeric parameter and a number a text one, and the database converts each (`root.md` 0.3; measured in `measured.md`). The model departs here by rule 8 of `README.md`: a string for a numeric parameter, and a number for a text one, are answered as a field that is not accepted is, `{ nResult: -1, aResultSet: [] }`.
 
 The three escape functions, verbatim:
 
