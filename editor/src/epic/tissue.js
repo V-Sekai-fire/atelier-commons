@@ -10,6 +10,13 @@ import {pull} from '../physics/pull.js'
 const density=980,gravity=9.81,bulk_ratio=32,clearance=.002
 const base=9,side=8,layers=3          // vertices of a layer, of its ring, layers
 export const cage_vertices=base*layers
+// Skin, from measurements on the breast. Standing stretches it by 31% of the
+// length it has in water, and running by 46% (Norris 2020); skin is harmed
+// from about 60% on. Its modulus as worn is 39 kPa (196 women, 2024), and
+// 344 kPa where it is measured stiffest (Sutradhar and Miller 2013), taken
+// here for 60%. In between runs the curve f(s) = low s + high s^5 / 5, per
+// area of a section, with s the strain; below its own length skin is slack.
+const skin={thickness:.0016,worn:.31,low:15.6e3,high:1538e3}
 const anchor=1+side/4                 // the attached vertex above the cage
 
 // Two layers of triangular prisms. Split shared faces using vertex order
@@ -74,14 +81,39 @@ export function tissue(cages){
   const contacts=walls.flatMap((planes,c)=>planes.map(surface=>contact({surface,
     vertices:free.filter(i=>cage_of(i)===cages[c])})))
   const volumes=cages.map((_,c)=>total_volume({position,count,tetrahedra:own(c)}))
-  const solver=make_solver({iterations:5,gamma:.9,quantum:1e-6,position,mass,pinned,terms:[elastic,support,tether,...contacts,...volumes]})
+  // Edges of the outer surface pull as the skin beside them does: a strip as
+  // wide as the area of its triangles over its length.
+  const strips=new Map()
+  for(const {triangles} of volumes)for(const face of triangles){
+    if(face.every(i=>pinned[i]))continue
+    const [a,b,c]=face.map(i=>rest[i]),area=b.clone().sub(a).cross(c.clone().sub(a)).length()/2
+    for(let k=0;k<3;k++){
+      const ends=[face[k],face[(k+1)%3]].sort((i,j)=>i-j),key=ends.join()
+      if(!ends.every(i=>pinned[i]))strips.set(key,{ends,area:area+(strips.get(key)?.area??0)})
+    }
+  }
+  const edges=[...strips.values()].map(({ends,area})=>{
+    const length=rest[ends[0]].distanceTo(rest[ends[1]]),slack=length/(1+skin.worn)
+    return {ends,slack,stiffness:skin.low*skin.thickness*area/length/slack}
+  })
+  const cover=stretch({ends:edges.flatMap(e=>e.ends),rest:edges.map(e=>e.slack),stiffness:edges.map(e=>e.stiffness),
+    stiffening:skin.high/skin.low/5,lower:0})
+
+  const solver=make_solver({iterations:5,gamma:.9,quantum:1e-6,position,mass,pinned,terms:[elastic,support,tether,cover,...contacts,...volumes]})
   const {body}=solver
   const goal=Float64Array.from(position),started=new Float64Array(1)
 
   // The sculpt is the shape of a body that stands under gravity, so the tissue
   // already carries that load: a stress that turns with the body and balances
-  // gravity exactly while it is upright. What is left to act is the change in
-  // the direction of gravity. The limits likewise allow what the sculpt does.
+  // gravity and the tension of the skin exactly while it is upright. What is
+  // left to act is a change of either. The limits likewise allow what the
+  // sculpt does.
+  const carried=rest.map(()=>new Vector3(0,gravity,0))
+  edges.forEach(({ends:[a,b],slack,stiffness})=>{
+    const line=rest[b].clone().sub(rest[a]),length=line.length(),strain=(length-slack)/slack
+    line.multiplyScalar(stiffness*slack*strain*(1+cover.stiffening[0]*strain*strain*strain*strain)/length)
+    carried[a].addScaledVector(line,-1/mass[a]);carried[b].addScaledVector(line,1/mass[b])
+  })
   const room=cages.map((c,n)=>{
     const own=rest.slice(n*cage_vertices+base,(n+1)*cage_vertices),least=f=>Math.min(...own.map(f))
     return {wall:Math.min(clearance,least(p=>p.clone().sub(c.root).dot(c.normal))),
@@ -92,8 +124,8 @@ export function tissue(cages){
   // Say where the body is at the end of a step of dt.
   const v=new Vector3(),normal=new Vector3(),origin=new Vector3()
   function place(dt,q,t){
-    v.set(0,gravity,0).applyQuaternion(q)
     for(let i=0;i<count;i++){
+      v.copy(carried[i]).applyQuaternion(q)
       body.acceleration[3*i]=v.x;body.acceleration[3*i+1]=v.y-gravity;body.acceleration[3*i+2]=v.z
     }
     for(let i=0;i<count;i++){

@@ -79,7 +79,7 @@ function gluteCage(p,base,{sign,side,center,mobile},settings,bindings){
   return makeCage({apex,normal,tangent,points:mobile,sign,
     width:clamp(.076*scale+(edit.width||0)*.0005+(edit.size||0)*.00023,.05,.1),
     height:.095*scale,depth:clamp(.062*scale+growth,.036,.107),
-    lowerSupport:1550,limit:.023,
+    lowerSupport:1550,
     mu:1550*Math.pow(5,(cfg.firmness-50)/50),damping:8+.38*cfg.damping,
     support:cfg.support*.01},bindings)
 }
