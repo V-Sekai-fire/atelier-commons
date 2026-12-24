@@ -11,7 +11,7 @@ Except for the three Soft Porcelain maps, the grant excludes models, data, artwo
 | Component and scope | License or notice |
 | --- | --- |
 | NixieFX controls in `src/app/nixie/` | [NixieFX MIT license](public/licenses/NixieFX.txt) |
-| AnyHair solver in `public/hair-solver/`, plus `alembicExport.ts` and `types.ts` in `src/hair-studio/` | [Apache 2.0](public/hair-solver/LICENSE) and [DSH Studio notice](public/hair-solver/NOTICE.txt) |
+| AnyHair solver in `public/hair-solver/`, plus `alembicExport.ts`, `cardsGltfExport.ts`, `xgenExport.ts` and `types.ts` in `src/hair-studio/` | [Apache 2.0](public/hair-solver/LICENSE) and [AnyHair notice](public/hair-solver/NOTICE.txt) |
 | MediaPipe Tasks Vision and browser WebAssembly dependencies | [MediaPipe](public/licenses/MediaPipe.txt) and [native dependencies](public/licenses/Native-Web.txt) |
 | Scattering in `src/precision/` | [Separable SSS](public/licenses/SeparableSSS.txt) |
 | Bundled packages and fonts | [Dependency licenses](public/licenses/Dependencies.txt) |
