@@ -126,6 +126,20 @@ not see uncommitted changes. `fdb-sidecar`, `fdbserver-lib` and `guestrv` build 
 not have it, so the full run leaves them for last. `gates/` is out of the flake's source filesets, so editing a gate
 rebuilds nothing.
 
+## Desk commands (`desk/`)
+
+The desk's procedures are commands of the flake. `nix run .#desk -- list` names them, and `desk/README.md` says how
+to set up a new machine and what is still done by hand.
+
+```bash
+nix run .#desk -- setup --check                               # what this machine lacks; changes nothing
+nix run .#desk -- status                                      # the machine, the running gates and builds
+nix run .#desk -- land <branch> --gates <names> --check       # everything but the push; then without --check
+```
+
+Land a branch with `land`, not by hand. A procedure you had to work out becomes a command there, with its check in
+`desk/self_test.py`; the gate `desk` runs them.
+
 ## FlowRV / hidama model
 
 Minimal host, logic in the guest: `FlowRVStore.cpp` is the RISC-V (rv64imac) interpreter + a flat memory arena +
