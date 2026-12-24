@@ -1,0 +1,19 @@
+# Sources and licences {#sec-licences}
+
+## The files this guide reads {#sec-licences-files}
+
+The pages of this guide compute from and quote the files in this table. The render reads each notice and each
+licence from the file, or from the licence file that governs it, and shows it as found.
+
+{{< sources >}}
+
+## What the standard bundles {#sec-licences-bundled}
+
+The website, the EPUB and the PDF carry these files of other projects. Each came with the licence file named
+beside it.
+
+{{< assets layers/documentation/standard >}}
+
+## Licence texts {#sec-licences-texts}
+
+{{< licences >}}

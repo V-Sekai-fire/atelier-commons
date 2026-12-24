@@ -1,0 +1,62 @@
+# Pages and language {#sec-pages}
+
+## Page types {#sec-pages-page-types}
+
+A page is one of five types. Each type opens in its own way.
+
+| Type | What it holds | How it opens |
+|----|--------|--------|
+| Concept | An idea and why it is so | One paragraph that says what the idea is and who needs it |
+| Reference | Every rule, number and layout of one subject | One paragraph that says what the page specifies and who it is for |
+| Guide | The steps to do one thing | The result the reader will have, then the steps in order |
+| Limitations | What the system does not do | One sentence, then design limits and current limits apart |
+| Roadmap | Work that is planned or not done | A note that says the page is a roadmap and not part of the contract |
+
+- A page opens with what it covers and who it is for. It does not open with history. *By review.*
+- After the opening, a page lists its related pages under "For related information, see:". *By review.*
+- Status, dates and plans are only on a roadmap page. A reference page has none. *By review.*
+- A place where the system differs from its contract is on a limitations page or in a limitations section.
+  *By review.*
+
+## Language {#sec-pages-language}
+
+- Write in the present tense. *By review.*
+- Write "you" where the reader acts. Do not write "we" or "I". *By review.*
+- Give each term one meaning. Define it once, before its first use, and use the same word after that.
+  *By review.*
+- State a limit plainly, with its number and its unit. *By review.*
+- Do not name a person, and do not name internal infrastructure. Say what the thing is, not what it is
+  called. The author of a cited work and the holder of a copyright are the exceptions: an attribution passes
+  through as written. *The check `names` enforces the list of names and the general patterns.*
+
+## Headings and cross-references {#sec-pages-headings}
+
+- Use two levels of heading under the page title, and three at most. *By review.*
+- A heading is a short noun phrase in sentence case. *By review.*
+- Give each heading that another page cites an identifier, and do not change it. *The check `links` fails on
+  a link to a place that does not exist.*
+- Link to another page by its file and its identifier. In the EPUB and the PDF, the render turns the link
+  into a link inside the one document. *The checks `links` and `epub`.*
+- A page links to nothing outside the site, and loads nothing from outside. *The check `links`.*
+
+## Callouts {#sec-pages-callouts}
+
+A callout is a word in the colour of its state, with an edge of the same colour. The word says the state, so
+the callout holds in greyscale.
+
+| Callout | Use it for |
+|----|--------|
+| Note | A side condition, or a pointer to another place |
+| Warning | Something that goes wrong if the reader does not know it, and a disagreement between a page and the code |
+| Important | A rule that the reader must not miss |
+| Tip | A shorter way |
+
+::: {.callout-note}
+This is a note.
+:::
+
+::: {.callout-warning}
+This is a warning.
+:::
+
+- Use a callout seldom. Most paragraphs need none. *By review.*

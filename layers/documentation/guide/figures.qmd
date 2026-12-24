@@ -1,0 +1,70 @@
+# Figures {#sec-figures}
+
+A figure is drawn in the manner of the assembly sheet of a plastic-model kit: line drawings in one ink with
+one accent colour, parts named by a letter and a number, numbered steps in boxed panels, arrows that show
+what goes where, and a few pictograms. The drawings and the lettering are this project's own.
+
+## When a page gets a figure {#sec-figures-when}
+
+- Add a figure when it shows an order, a layout or a fit that a table shows less well. *By review.*
+- A figure states no fact that is typed into the page. Its labels, counts, sizes and order come from a
+  source file, and its caption names the file, the lines and the attribution. *By construction of the
+  figure shortcodes.*
+- A figure has alternative text that says what the drawing shows, a caption, and the table it was drawn
+  from directly under it. Nothing is told by the picture alone. *The check `epub` fails on a picture without
+  alternative text; the shortcodes stop without `alt`.*
+
+## Figure types {#sec-figures-types}
+
+### A parts runner {#sec-figures-a-parts-runner}
+
+A runner shows the members of a layout as parts, each with its part number, its name, its size and its place.
+
+{{< runner wirecpp containing=OFFSET_GID strip=OFFSET_ total="wire:ENTITY_PACKET_BYTES" letter=A title="ENTITY PACKET" alt="The entity packet drawn as nine parts on one runner. Each part is one field, with its part number, its name, its size in bytes and its first byte. The table below lists the same parts." >}}
+
+### Numbered steps {#sec-figures-numbered-steps}
+
+Steps are boxed panels read in order. Each panel shows one move between two boxes, with a number from a
+source above the arrow. On the website a reader can play the steps or go through them one at a time.
+
+{{< steps "THE SHEET BORDER|out|light:drawing.frame.border" "THE EDGE SPACE|out|light:space.page" "POINTS IN A PIXEL|out|settings:css-pixel-pt" name="steps-margin" title="THE INPUTS OF THE PAGE MARGIN" left="TOKENS" right="TEMPLATE" unit="VALUE" alt="Three numbered panels. In each, an arrow goes from a box named TOKENS to a box named TEMPLATE, with one value above the arrow. The table below lists the steps." >}}
+
+### The pictogram legend {#sec-figures-pictograms}
+
+{{< pictograms alt="Six pictograms, each with its meaning in words: repeat for each one, do not do this, mind the order or the direction, an optional part, choose one, attention. The table below lists them." >}}
+
+- Use a pictogram only with its meaning from the legend. *By review.*
+
+## SVG, Lottie and ThorVG {#sec-figures-thorvg}
+
+A figure that does not move is SVG. A figure with steps is also Lottie. ThorVG is the reference renderer: a
+figure is valid only if ThorVG draws it.
+
+- A figure is made of straight paths only. Its SVG uses the elements `svg`, `title`, `desc`, `rect` and
+  `path` with presentation attributes, and nothing else. *The check `figures` fails on any other element or
+  attribute; planted control "an SVG outside the subset ThorVG is asked to draw".*
+- Lettering is drawn as strokes, in upper case, so a figure needs no font in any renderer. *By construction.*
+- A Lottie figure uses shape layers with paths, strokes and fills, opacity keyframes, and one marker for each
+  step. It uses no expression, image, text layer or precomposition. *The check `figures` plays each Lottie
+  with ThorVG; planted control "a malformed Lottie".*
+- No two labels overlap, no leader line runs through a label, no label lies on a box, and no label leaves
+  the figure. *The render stops; planted control "two labels of a figure on each other".*
+
+{{< quote figurelib from="function Figure:check()" until="end" lang=lua >}}
+
+## Motion {#sec-figures-motion}
+
+- A figure never starts by itself. It shows its last frame, which is the whole figure, until the reader
+  presses Play. *By construction of the player.*
+- A figure plays once and stops. It does not loop. *By construction of the player.*
+- The player and the renderer are local files. The website asks no other site for them. *The check `links`.*
+- In the EPUB and the PDF, a stepped figure is its static SVG. *By construction of the figure shortcodes.*
+
+{{< quote player from="// figure_player.js" to="// who asks for less motion gets none." lang=javascript >}}
+
+## What is not solved {#sec-figures-not-solved}
+
+- There is no exploded view in an isometric projection yet. Boxes are drawn in an oblique projection.
+- Labels are in one language.
+- The design system letters a drawing in its code face. Figures use stroke lettering instead, because
+  ThorVG needs a font file loaded into each renderer to draw text.

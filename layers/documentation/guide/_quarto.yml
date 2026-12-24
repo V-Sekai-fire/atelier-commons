@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+# SPDX-License-Identifier: Apache-2.0
+project:
+  type: book
+  output-dir: _book
+
+book:
+  title: "Documentation style guide"
+  subtitle: "The rules that the documents of this repository follow, and the checks that hold them"
+  chapters:
+    - index.qmd
+    - pages.qmd
+    - source.qmd
+    - figures.qmd
+    - formats.qmd
+    - workflow.qmd
+    - licences.qmd
+
+# The shared documentation standard (layers/documentation/standard). The build copies it to
+# _extensions/docs-standard; it is not kept here.
+filters:
+  - docs-standard
+
+# Where this project is, from the repository root. The pages read their sources from that root, and only
+# the files that sources.json lists.
+source-project: layers/documentation/guide
+
+format:
+  docs-standard-html: default
+  docs-standard-epub: default
+  docs-standard-typst: default

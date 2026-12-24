@@ -1,0 +1,114 @@
+# Formats {#sec-formats}
+
+A document set is published in three formats from one list of pages: a website, an EPUB and a PDF. One
+command builds all three, and the build reads no network.
+
+## The design system as applied {#sec-formats-design-system}
+
+The colours, the type, the corners and the spaces of all three formats are the tokens of the design system.
+No stylesheet and no template of the standard holds a colour of its own. The website has two schemes, paper
+and ink (light) and observatory (dark), and one button changes between them. The PDF is paper and ink. The
+EPUB leaves paper and ink to the reading system.
+
+| What | Token | Value |
+|----|----|----|
+| Running text | `font.size.card-heading` | {{< src light:font.size.card-heading >}} |
+| Tables and the side bars | `font.size.text` | {{< src light:font.size.text >}} |
+| Code, captions and source lines | `font.size.label` | {{< src light:font.size.label >}} |
+| Page title | `font.size.big` | {{< src light:font.size.big >}} |
+| Corner of a panel | `radius.card` | {{< src light:radius.card >}} |
+| Space between parts | `space.gap` | {{< src light:space.gap >}} |
+| Narrow and wide line of a drawing | `drawing.line.narrow`, `drawing.line.wide` | {{< src light:drawing.line.narrow >}}, {{< src light:drawing.line.wide >}} |
+
+Text is set in {{< src light:font.family.sans >}} and code in {{< src light:font.family.mono >}}. Both fonts
+are local files; see [Sources and licences](licences.qmd).
+
+### Contrast {#sec-formats-contrast}
+
+The design system asks for 4.5 to 1 for text. The render computes the ratio of each pair that the standard
+uses, in both schemes, and stops if one is lower.
+
+{{< contrast light dark "ink on card: body text" "ink on app: text of the side bars" "lit on card: links" "ink on sunken: code" "mute on card: captions and source lines" "mute on sunken: the source line over a listing" "note on card: the word of a note" "warn on card: the word of a warning" "bad on card: the word of an important callout" "good on card: the word of a tip" >}}
+
+## The website {#sec-formats-website}
+
+- The page never scrolls sideways, at any width. *The check `web` measures every page at 320, 768 and 1280
+  pixels; planted control "a block of fixed width on the website".*
+- A code block wraps inside its own box and keeps its padding. Inline code may break anywhere. *The check
+  `web`.*
+- A table never grows past its column; its cells may break long words. *The check `web`.*
+- Links and pictures are relative, so the site works from a sub-path as well as from a root. *The check
+  `links`.*
+
+{{< quote stylesheet from="/* Code. A block wraps" to="main.content pre code a" lang=css >}}
+
+## The EPUB {#sec-formats-epub}
+
+- The EPUB is valid EPUB 3 with a navigation document, a language and a title page. *The check `epub`, with
+  `epubcheck`; planted control "an EPUB without its navigation document".*
+- The stylesheet fixes no width, and code wraps. *The check `epub`.*
+- Every picture has alternative text. *The check `epub`.*
+
+## The PDF {#sec-formats-pdf}
+
+Typst, which Quarto carries, makes the PDF. The paper is {{< src settings:paper >}}. The margin is the border
+of a drawing sheet plus the space at the edge of a window, because the design system has no token for the
+margin of a printed page:
+
+::: {.source-equation expr="(light:drawing.frame.border + light:space.page) * settings:css-pixel-pt" where="b=light:drawing.frame.border; p=light:space.page; k=settings:css-pixel-pt" unit="pt"}
+$$m = (b + p) \cdot k$$
+:::
+
+### Margins {#sec-formats-margins}
+
+- Nothing runs past the text block, and nothing is cut at the edge of the page. *The check `pdf` reads the
+  place of every piece of text on every page; planted controls "a 300-character token in a code box of the
+  PDF" and "a long path in a table cell of the PDF that cannot break".*
+- A figure is as wide as the text block. *By the template.*
+- A wide table gets its column widths from the page author. In a pipe table, the number of dashes under each
+  heading sets the share of the width. *By review.*
+- Inline code and paths may break after a separator. *By the template.*
+
+### Page breaks {#sec-formats-page-breaks}
+
+- No page ends with the first line of a paragraph, and no page starts with its last line. *The check `pdf`;
+  planted control "one line of a paragraph left at the bottom of a page".*
+- A heading stays with the text it introduces. *The check `pdf`.*
+- A caption or a source line stays with its figure, table, equation or listing. A short listing does not
+  break; a long one keeps its source line with its first lines. *By the template and the Lua.*
+- The head of a table repeats on each page the table runs to. *By Typst.*
+
+The check finds a paragraph that runs over a page by its text: the last line of the page does not end a
+sentence, and the next page starts in lower case. It can miss a case where both pages hold footnotes or
+tables at the break.
+
+### Code {#sec-formats-code}
+
+Code is the first case of the margin rule.
+
+- No line of a code block ends past the padding of its box, and the box is as wide as the text block. *The
+  check `pdf` tests every line of code against the box; the two planted controls for margins.*
+- A line that is longer than the measure is wrapped by the standard, not by the page author. The break comes
+  after a space or a comma. A token that is longer than a whole line is cut at the measure. *By the Lua
+  below.*
+- Each added line starts with a hanging indent and the mark {{< src settings:continuation-mark >}}. A line
+  break at that mark is not in the source. The line numbers in the source line are those of the file.
+  *By the Lua below.*
+- A listing of up to {{< src settings:unbreakable-code-lines >}} lines does not break over a page.
+  *By the Lua.*
+- Tabs are shown as four spaces. *By the Lua.*
+
+The render prints one line for each code block of the PDF: its file and lines, its longest line, the measure
+in characters, and how many lines it wrapped.
+
+{{< quote present from="function P.measure()" until="end" lang=lua >}}
+
+{{< quote present from="function P.wrapLine" until="end" lang=lua >}}
+
+## Accessibility {#sec-formats-accessibility}
+
+- Text has a contrast of 4.5 to 1 or more in both schemes. *The render; see the table above.*
+- A state is told by its word, never by colour alone. *By the callout and the tag of the design system.*
+- A value's source is reachable from the keyboard on the website: the value takes focus. *By the Lua.*
+- A figure has alternative text and its table. A stepped figure does not move until the reader asks.
+  *See [Figures](figures.qmd).*

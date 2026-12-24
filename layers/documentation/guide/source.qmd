@@ -1,0 +1,92 @@
+# Facts from source {#sec-source}
+
+A number, an offset, a size, a code listing, a table of fields or the result of a formula that a file of the
+repository holds is not typed into a page. The render takes it from the file that owns it. There are two
+accepted forms, and no other.
+
+- **Computed.** The render reads the value from the file and puts it on the page.
+- **Quoted.** The render copies the lines from the file and shows them with their path and line numbers.
+
+## The list of sources {#sec-source-the-list}
+
+A document set has one file, `sources.json`, that names every file its pages read, each by a short alias. A
+page writes the alias, never a path.
+
+{{< quote samplelist from="{" to="}" lang=json >}}
+
+- A page reads only the files that `sources.json` lists. *The render stops on any other; planted control "a
+  source that sources.json does not list".*
+- The flake builds a document set from exactly these files, so the list is also the list of what a published
+  page can show. *By construction of the package.*
+
+## A computed value {#sec-source-a-computed-value}
+
+The shortcode `src` puts one constant or one JSON value on the page. The shortcode `calc` puts the result of
+an expression on the page, and with `expect` it compares the result with a value the code holds.
+
+::: {.illustrative reason="What an author writes in a page; the rendered form is the sentence below it."}
+```markdown
+The entity packet is {{{< src wire:ENTITY_PACKET_BYTES >}}} bytes, and
+{{{< calc "wire:ENTITY_PACKET_BYTES - wirecpp:OFFSET_PAYLOAD" >}}} of them follow the payload offset.
+```
+:::
+
+The entity packet is {{< src wire:ENTITY_PACKET_BYTES >}} bytes, and
+{{< calc "wire:ENTITY_PACKET_BYTES - wirecpp:OFFSET_PAYLOAD" >}} of them follow the payload offset.
+
+- A value shows where it came from: the path, the symbol and the line. On the website the place is the title
+  of the value. In the EPUB and the PDF it is a footnote, marked with a letter so that it is not read as a
+  part of a number. *The check `same` fails if a place of the website is missing from the other two.*
+- No line number is typed in a page. The render finds it. *By review.*
+- A symbol, an anchor or a JSON path that does not exist stops the render, and the message names the page and
+  the item. *Planted controls "a symbol that no file has", "an anchor that no file has", "a JSON path that no
+  file has".*
+
+## A quoted listing {#sec-source-a-quoted-listing}
+
+The shortcode `quote` copies the lines between two anchors. An anchor is text that the file already has: the
+first line of a function or a struct, or an existing comment. Without a second anchor, the quotation ends
+where the first brace closes.
+
+{{< quote wire from="struct EntityPacket {" >}}
+
+- Quote only the lines the page needs. *By review.*
+- A fenced code block that does not come from `quote` stops the render. *Planted control "a code block typed
+  by hand".*
+- The first anchor must be on exactly one line of the file. *The render stops otherwise.*
+
+## An equation {#sec-source-an-equation}
+
+A display equation is written in a block that names the expression to compute. The render shows the formula,
+its result, and the source of each input. Where the code holds the same result, name it in `expect`: a
+difference stops the render.
+
+::: {.source-equation expr="2 * light:drawing.line.narrow" where="n=light:drawing.line.narrow" unit="px" expect="light:drawing.line.wide"}
+$$w = 2 n$$
+:::
+
+- A display equation outside such a block stops the render. *Planted control "a display equation typed by
+  hand".*
+- A result that disagrees with the value the source holds stops the render. *Planted control "a constant
+  that disagrees with the value the source holds".*
+
+## An illustrative block {#sec-source-an-illustrative-block}
+
+An example that no file holds is marked illustrative, with the reason. The reason is printed under it.
+
+- Mark a block illustrative only when no file holds its content. *By review; the render stops when the
+  reason is missing.*
+
+## Attribution passes through {#sec-source-attribution}
+
+A quotation carries the attribution of its file. The render reads it; nobody types it. It looks for the
+copyright lines and the licence statement in the head of the file, then for a `.license` file beside it, then
+for the nearest licence file above it.
+
+{{< quote library from="function M.attribution(repositoryPath)" to="local file = M.file" lang=lua >}}
+
+- Do not type a copyright line or a licence into a page. *By review.*
+- A quoted file with no notice and no licence above it stops the render. *Planted control "a quoted file
+  with no notice and no licence above it".*
+- Each document set has a page that lists every file it reads with its notice and licence as found, and the
+  licence texts. *By review; see [Sources and licences](licences.qmd).*

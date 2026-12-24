@@ -1,0 +1,25 @@
+# About this guide {.unnumbered}
+
+This guide states the rules for the documents of this repository: how a page is built, how it takes its facts
+from source, how it is drawn, and how it is published in three formats. It is for a person who writes or
+reviews a page, and for a person who starts a new document set.
+
+Each rule is written so that it can be checked. After each rule, the guide names the check of the
+documentation gate that enforces it, or says that a reviewer checks it.
+
+- [Pages and language](pages.qmd) gives the page types, the language rules, headings and callouts.
+- [Facts from source](source.qmd) gives the rule that code, numbers and equations are computed or quoted.
+- [Figures](figures.qmd) gives the figure types, the pictograms, and the rules for motion.
+- [Formats](formats.qmd) gives the design system as applied, the three formats, and the rules for margins,
+  page breaks and code.
+- [Work flow](workflow.qmd) says how to start a document set, how to run the gate, and gives two checklists.
+- [Sources and licences](licences.qmd) lists what these pages read and bundle.
+
+This guide follows its own rules. Its numbers, listings and figures come from the files of the standard
+itself, so the guide cannot say something that the tooling does not do.
+
+## How this guide is published {.unnumbered}
+
+A maintainer publishes this guide by one command, on the site that serves the project's web editor. Nothing
+is published when a commit is pushed. The published site holds the website and, beside it, the EPUB and the
+PDF.
