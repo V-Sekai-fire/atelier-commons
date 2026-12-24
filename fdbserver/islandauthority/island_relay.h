@@ -150,6 +150,9 @@ struct PlantedDefects {
 	bool relay_off = false; // no tick is delivered to anybody
 	bool holder_unchecked = false; // a push moves a cube whoever sent it
 	bool grant_check_skipped = false; // a grab commits without asking the rules whether the player may
+	bool build_shown_before_commit = false; // a build is in the island from the event that asks for it
+	bool circle_owner_unchecked = false; // a build commits under a circle whoever sends it
+	bool work_circle_unchecked = false; // a work already under one circle commits under another
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
 	uint64_t stalled_owner = 0; // the instance whose commits wait; 0 is every instance
 	bool standbys_wait = false; // no instance takes a zone, so that a test's own second holder can
@@ -178,6 +181,7 @@ inline PlantedDefects& planted_defects() {
 struct CubeSeen {
 	uint32_t gid = 0;
 	uint32_t controller = 0; // 0: nobody holds the cube
+	bool built = false; // a committed build, which is seen though nobody holds it
 	int64_t position[3] = { 0, 0, 0 };
 	bool operator==(CubeSeen const&) const = default;
 };
@@ -199,8 +203,15 @@ struct TickDelivery {
 	std::string viewer;
 	std::vector<CubeSeen> cubes;
 };
+// When a build's transaction was known to have committed, by the run loop's time.
+struct BuildCommitted {
+	uint32_t zone = 0;
+	uint32_t gid = 0;
+	double at = 0;
+};
 struct Observations {
 	bool recording = false;
+	std::vector<BuildCommitted> builds;
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
 };
