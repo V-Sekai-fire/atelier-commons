@@ -555,6 +555,7 @@ struct IslandRelayWorkload : TestWorkload {
 	double loss;
 	int burst;
 	double commit_delay_seconds;
+	int span_commit_timeout_ms;
 	std::string plant_miss;
 	bool plant_relay_off;
 	bool plant_recruitment_off;
@@ -587,6 +588,7 @@ struct IslandRelayWorkload : TestWorkload {
 		loss = getOption(options, "loss"_sr, 0.0);
 		burst = getOption(options, "burst"_sr, 1);
 		commit_delay_seconds = getOption(options, "commit_delay_seconds"_sr, 0.0);
+		span_commit_timeout_ms = getOption(options, "span_commit_timeout_ms"_sr, 0);
 		plant_miss = getOption(options, "plant_miss"_sr, ""_sr).toString();
 		plant_relay_off = getOption(options, "plant_relay_off"_sr, false);
 		plant_recruitment_off = getOption(options, "plant_recruitment_off"_sr, false);
@@ -750,7 +752,8 @@ struct IslandRelayWorkload : TestWorkload {
 				continue;
 			}
 			if (!p_participant->heard) {
-				continue; // whose state it is, and of which epoch, is not known before the session's first heartbeat
+				continue; // whose state it is, and of which epoch, is not known before the session's first
+				          // heartbeat
 			}
 			if (packet.subIndex != p_participant->asks_directory_for) {
 				p_participant->other_zone_states++;
@@ -1167,13 +1170,13 @@ struct IslandRelayWorkload : TestWorkload {
 				party_schedule::Point point = party_schedule::point_of_period(PARTY_SEED, heard.party.period);
 				if (heard.party.x != point.x || heard.party.z != point.z || heard.party.seed != PARTY_SEED ||
 				    heard.party.radius_millimetres != (uint32_t)(party_schedule::RADIUS_UM / 1000)) {
-					std::printf(
-					    "island_relay party: period %llu announced at (%lld, %lld), the schedule gives (%lld, %lld)\n",
-					    (unsigned long long)heard.party.period,
-					    (long long)heard.party.x,
-					    (long long)heard.party.z,
-					    (long long)point.x,
-					    (long long)point.z);
+					std::printf("island_relay party: period %llu announced at (%lld, %lld), the schedule gives "
+					            "(%lld, %lld)\n",
+					            (unsigned long long)heard.party.period,
+					            (long long)heard.party.x,
+					            (long long)heard.party.z,
+					            (long long)point.x,
+					            (long long)point.z);
 					co_return p_self->fail("the party was announced where the seeded schedule does not put it");
 				}
 				// The next move is at the tick the period ends. The heartbeat's tick is the newest the participant
@@ -1373,6 +1376,10 @@ struct IslandRelayWorkload : TestWorkload {
 	}
 
 	bool fail(const char* p_reason) {
+		// A span applied twice breaks whatever the run was waiting for, and is the reason whatever else is seen.
+		if (applied_twice_seen) {
+			p_reason = "the committed sequence is not the committed span's: a span was applied twice";
+		}
 		std::printf("island_relay %s: FAIL: %s\n", scenario.c_str(), p_reason);
 		TraceEvent(SevWarnAlways, "IslandRelayFailed").detail("Scenario", scenario).detail("Reason", p_reason);
 		return false;
@@ -1439,10 +1446,56 @@ struct IslandRelayWorkload : TestWorkload {
 		uint64_t first_owner = b->accepted.back().owner;
 
 		if (!p_self->plant_miss.empty()) {
-			// A planted miss shows by now. The run is judged here: found, it fails as it must; not found, it passes,
-			// and a control that passes fails the gate.
-			co_await delay(2.0);
-			VisVerdict planted = check_visibility(p_participants, p_self->holders);
+			// A planted miss shows by now. The run is judged here: found, it fails as it must; not found, it
+			// passes, and a control that passes fails the gate.
+			if (p_self->plant_miss == "unheld_cube") {
+				// The miss needs a cube with a pose that nobody holds, under the holder of this moment. A holder
+				// that took the island since A let its first cube go may not have that cube's pose, so A moves the
+				// cube and lets it go once more.
+				a->step = 0;
+				a->released_cube_pushes = 0;
+				a->saw_released_cube = false;
+				a->asked = false;
+				a->answered = false;
+				deadline = now() + p_self->phase_seconds;
+				while (a->step < 3 && now() < deadline) {
+					co_await delay(0.1);
+				}
+			}
+			// An island that waits at its durability bound shows the miss when its tick next moves, so the judge
+			// looks again until it is found or a phase has passed.
+			VisVerdict planted;
+			bool found = false;
+			double judged_by = now() + p_self->phase_seconds;
+			while (!found && now() < judged_by) {
+				co_await delay(2.0);
+				planted = check_visibility(p_participants, p_self->holders);
+				found = (p_self->plant_miss == "viewer_left_out" && planted.left_out > 0) ||
+				        (p_self->plant_miss == "tick_twice" && planted.twice > 0) ||
+				        (p_self->plant_miss == "stale_after_newer" && planted.stale > 0) ||
+				        (p_self->plant_miss == "unheld_cube" && planted.wrong > 0) ||
+				        (p_self->plant_miss == "tick_zero" && planted.tick_zero > 0);
+			}
+			if (p_self->plant_miss == "unheld_cube") {
+				// Why a miss was not found, when it was not: whether any tick had a cube nobody holds to hand out.
+				uint64_t ticks_with_unheld = 0;
+				uint64_t ticks_planted = 0;
+				for (island_authority::TickPositions const& positions : observations().positions) {
+					bool unheld = false;
+					for (island_authority::CubeSeen const& cube : positions.cubes) {
+						unheld = unheld || (cube.controller == 0 && !cube.built);
+					}
+					ticks_with_unheld += unheld ? 1 : 0;
+					ticks_planted += unheld && positions.tick % 32 < 4 && !positions.viewers.empty() ? 1 : 0;
+				}
+				std::printf(
+				    "island_relay %s: %llu ticks had a cube nobody holds, %llu of them planted with a viewer up; "
+				    "A is at step %d\n",
+				    p_self->scenario.c_str(),
+				    (unsigned long long)ticks_with_unheld,
+				    (unsigned long long)ticks_planted,
+				    a->step);
+			}
 			uint64_t seen_tick_zero = 0;
 			for (Participant* participant : p_participants) {
 				seen_tick_zero += participant->tick_zero;
@@ -1458,11 +1511,6 @@ struct IslandRelayWorkload : TestWorkload {
 			            (unsigned long long)planted.unknown,
 			            (unsigned long long)planted.tick_zero,
 			            (unsigned long long)seen_tick_zero);
-			bool found = (p_self->plant_miss == "viewer_left_out" && planted.left_out > 0) ||
-			             (p_self->plant_miss == "tick_twice" && planted.twice > 0) ||
-			             (p_self->plant_miss == "stale_after_newer" && planted.stale > 0) ||
-			             (p_self->plant_miss == "unheld_cube" && planted.wrong > 0) ||
-			             (p_self->plant_miss == "tick_zero" && planted.tick_zero > 0);
 			if (found) {
 				co_return p_self->fail("the visibility check found the planted miss");
 			}
@@ -1523,13 +1571,13 @@ struct IslandRelayWorkload : TestWorkload {
 				co_await netphys::leaseRelease(adapter, 0, SECOND_HOLDER, claim.epoch);
 			}
 			planted_defects().standbys_wait = false;
-			std::printf(
-			    "island_relay two_holders: shown %lld, committed %lld before and %lld after; sequence %llu and %llu\n",
-			    (long long)shown,
-			    (long long)position_of(before.pose),
-			    (long long)position_of(after.pose),
-			    (unsigned long long)before.sequence,
-			    (unsigned long long)after.sequence);
+			std::printf("island_relay two_holders: shown %lld, committed %lld before and %lld after; sequence %llu "
+			            "and %llu\n",
+			            (long long)shown,
+			            (long long)position_of(before.pose),
+			            (long long)position_of(after.pose),
+			            (unsigned long long)before.sequence,
+			            (unsigned long long)after.sequence);
 			if (shown <= position_of(before.pose)) {
 				co_return p_self->fail(
 				    "no motion was ahead of the rows when the lease was taken, so nothing was tried");
@@ -1729,6 +1777,21 @@ struct IslandRelayWorkload : TestWorkload {
 				co_return p_self->fail("one instance holds two zones");
 			}
 		}
+		for (std::pair<const uint32_t, island_authority::Observations::Measured> const& zone :
+		     observations().measured) {
+			island_authority::Observations::Measured const& measured = zone.second;
+			std::printf("island_relay %s: measure zone %u: %llu span commits sent, %llu timed out (%.0f%%); %llu "
+			            "tick periods, "
+			            "%llu ticks taken (time scale %.2f)\n",
+			            p_self->scenario.c_str(),
+			            zone.first,
+			            (unsigned long long)measured.commits_sent,
+			            (unsigned long long)measured.commits_timed_out,
+			            measured.commits_sent == 0 ? 0.0 : 100.0 * measured.commits_timed_out / measured.commits_sent,
+			            (unsigned long long)measured.timer_ticks,
+			            (unsigned long long)measured.ticks_taken,
+			            measured.timer_ticks == 0 ? 0.0 : (double)measured.ticks_taken / measured.timer_ticks);
+		}
 		std::printf("island_relay %s: PASS: B accepted %zu poses over %llu sessions; A pushed %llu\n",
 		            p_self->scenario.c_str(),
 		            b->accepted.size(),
@@ -1747,6 +1810,7 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.timeout_is_failure = p_self->plant_timeout_is_failure;
 		defects.grant_check_skipped = p_self->plant_grant_check_skipped;
 		defects.commit_delay_seconds = p_self->commit_delay_seconds;
+		defects.span_commit_timeout_milliseconds = p_self->span_commit_timeout_ms;
 		defects.build_shown_before_commit = p_self->plant_build_before_commit;
 		defects.circle_owner_unchecked = p_self->plant_circle_owner_unchecked;
 		defects.work_circle_unchecked = p_self->plant_work_circle_unchecked;

@@ -190,14 +190,6 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 		co_await transaction->commit();
 		co_return netphys::Unit{};
 	}
-
-	// Each attempt is bounded: a retry starts the transaction again, and its options with it.
-	Future<netphys::Unit> onError(int p_code) {
-		co_await transaction->onError(Error::fromCode(p_code));
-		int64_t milliseconds = ACTION_TIMEOUT_MILLISECONDS;
-		transaction->setOption(FDBTransactionOptions::TIMEOUT, StringRef((const uint8_t*)&milliseconds, 8));
-		co_return netphys::Unit{};
-	}
 };
 
 struct IslandShell {
@@ -215,6 +207,7 @@ struct IslandShell {
 	AsyncTrigger feed_changed;
 	uint64_t heartbeat_sent_microseconds = 0;
 	uint64_t party_sent_microseconds = 0;
+	uint64_t timer_ticks_seen = 0; // the tick periods of this holder already counted in a measurement
 	uint64_t party_seed = 0; // the seed the island's party is on, written with its row
 	Action last_tick; // the tick delivered before this one, for the planted stale delivery
 	std::map<uint64_t, std::vector<CubeSeen>> last_handed; // and what each session was handed in it
@@ -234,55 +227,24 @@ NetworkAddress edge_address() {
 	return NetworkAddress(local.ip, island_edge_port(local), true, false);
 }
 
-void bound_transaction(Transaction& r_transaction, int64_t p_milliseconds) {
-	r_transaction.setOption(FDBTransactionOptions::TIMEOUT, StringRef((const uint8_t*)&p_milliseconds, 8));
+// A transaction of the island, bounded: its result, or nothing when the time it may take has passed. The native
+// transaction has no timeout of its own (the option of that name belongs to the layer above it), so the island
+// races the transaction with the clock. A transaction that is dropped this way may still land: nothing is known of
+// it, and it is never read as failed.
+template <class T>
+Future<Optional<T>> within(Future<T> p_transaction, int64_t p_milliseconds) {
+	Optional<T> result;
+	co_await Choose()
+	    .When(p_transaction, [&result](T const& p_value) { result = p_value; })
+	    .When(delay((double)p_milliseconds / 1000.0), [](Void const&) {})
+	    .run();
+	co_return result;
 }
 
-Future<Void> claim_island(IslandShell* p_shell) {
-	Transaction transaction(p_shell->database);
-	netphys::gate::FlowTxnAdapter adapter{ &transaction };
-	if (g_network->isSimulated()) {
-		// Where this instance's edge is, for the directory: written before it holds anything, so that every
-		// instance is listed, a standby too.
-		std::string endpoint = endpoint_value(edge_address());
-		co_await netphys::nodeEndpointPublish(adapter, p_shell->owner, netphys::ByteView(endpoint));
-	}
-	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
-	uint32_t first = (uint32_t)(p_shell->owner % ISLAND_ZONE_COUNT);
-	netphys::ClaimResult claim;
-	for (;;) {
-		for (uint32_t offset = 0; offset < ISLAND_ZONE_COUNT && !claim.claimed; offset++) {
-			if (planted_defects().standbys_wait) {
-				break;
-			}
-			uint32_t zone = (first + offset) % ISLAND_ZONE_COUNT;
-			try {
-				bound_transaction(transaction, RESTORE_TIMEOUT_MILLISECONDS);
-				claim = co_await netphys::leaseClaim(
-				    adapter, zone, p_shell->owner, now_milliseconds(), LEASE_TERM_MILLISECONDS);
-				if (claim.claimed) {
-					p_shell->zone = zone;
-				}
-			} catch (Error& error) {
-				// A claim that ran out of time may have landed all the same. A later one takes the island again,
-				// at once or when that term has passed, under a new epoch.
-				if (error.code() != error_code_timed_out && error.code() != error_code_transaction_timed_out) {
-					throw;
-				}
-			}
-			transaction.reset();
-		}
-		if (claim.claimed) {
-			break;
-		}
-		co_await delay(0.5); // a standby: every zone has a holder whose lease has not passed
-	}
-	p_shell->lease_held->zone = p_shell->zone;
-	p_shell->lease_held->epoch = claim.epoch;
-	p_shell->lease_held->held = true;
-
-	// The tick the island resumes from is the last one a commit covered, and its cubes are where the rows have
-	// them: the motion the holder before had shown and not committed is gone, and nothing else is.
+// What a holder reads when it takes an island: the tick it resumes from, which is the last one a commit covered,
+// and its cubes where the rows have them. The motion the holder before had shown and not committed is gone, and
+// nothing else is.
+Future<Event> restore_island(IslandShell* p_shell) {
 	CommittedSpan span;
 	std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 	std::vector<uint32_t> restored_built;
@@ -293,7 +255,6 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	for (;;) {
 		Error failure;
 		try {
-			bound_transaction(read, RESTORE_TIMEOUT_MILLISECONDS);
 			Optional<Value> raw = co_await read.get(key_of(span_key(p_shell->zone)));
 			if (raw.present()) {
 				span = parse_span(netphys::gate::toByteString(raw.get())).value_or(CommittedSpan{});
@@ -357,32 +318,86 @@ Future<Void> claim_island(IslandShell* p_shell) {
 			co_await read.onError(failure);
 		}
 	}
+	Event event;
+	event.kind = EventKind::claimed;
+	event.zone = p_shell->zone;
+	event.committed_tick = span.last_tick;
+	event.restored = std::move(restored);
+	event.restored_built = std::move(restored_built);
+	event.party_seed = party_seed;
+	event.party_period = party_period;
+	event.party_point = party_point;
+	co_return event;
+}
+
+Future<Void> claim_island(IslandShell* p_shell) {
+	Transaction transaction(p_shell->database);
+	netphys::gate::FlowTxnAdapter adapter{ &transaction };
+	if (g_network->isSimulated()) {
+		// Where this instance's edge is, for the directory: written before it holds anything, so that every
+		// instance is listed, a standby too.
+		std::string endpoint = endpoint_value(edge_address());
+		co_await netphys::nodeEndpointPublish(adapter, p_shell->owner, netphys::ByteView(endpoint));
+	}
+	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
+	uint32_t first = (uint32_t)(p_shell->owner % ISLAND_ZONE_COUNT);
+	netphys::ClaimResult claim;
+	for (;;) {
+		for (uint32_t offset = 0; offset < ISLAND_ZONE_COUNT && !claim.claimed; offset++) {
+			if (planted_defects().standbys_wait) {
+				break;
+			}
+			uint32_t zone = (first + offset) % ISLAND_ZONE_COUNT;
+			try {
+				Optional<netphys::ClaimResult> answered = co_await within(
+				    netphys::leaseClaim(adapter, zone, p_shell->owner, now_milliseconds(), LEASE_TERM_MILLISECONDS),
+				    RESTORE_TIMEOUT_MILLISECONDS);
+				if (answered.present()) {
+					claim = answered.get();
+				}
+				if (claim.claimed) {
+					p_shell->zone = zone;
+				}
+			} catch (Error& error) {
+				// A claim that ran out of time may have landed all the same. A later one takes the island again,
+				// at once or when that term has passed, under a new epoch.
+				if (error.code() != error_code_timed_out && error.code() != error_code_transaction_timed_out) {
+					throw;
+				}
+			}
+			transaction.reset();
+		}
+		if (claim.claimed) {
+			break;
+		}
+		co_await delay(0.5); // a standby: every zone has a holder whose lease has not passed
+	}
+	p_shell->lease_held->zone = p_shell->zone;
+	p_shell->lease_held->epoch = claim.epoch;
+	p_shell->lease_held->held = true;
+
+	Optional<Event> read;
+	while (!read.present()) {
+		Optional<Event> attempt = co_await within(restore_island(p_shell), RESTORE_TIMEOUT_MILLISECONDS);
+		read = attempt;
+	}
+	Event event = read.get();
+	event.epoch = claim.epoch;
+	event.sequence = claim.tick;
+	p_shell->party_seed = event.party_seed;
 	TraceEvent("IslandAuthority_Claimed", p_shell->id)
 	    .detail("Zone", p_shell->zone)
 	    .detail("Owner", p_shell->owner)
 	    .detail("Epoch", claim.epoch)
 	    .detail("Sequence", claim.tick)
-	    .detail("Tick", span.last_tick);
-	Event event;
-	event.kind = EventKind::claimed;
-	event.epoch = claim.epoch;
-	event.zone = p_shell->zone;
-	event.sequence = claim.tick;
-	event.committed_tick = span.last_tick;
-	event.restored = std::move(restored);
-	event.restored_built = std::move(restored_built);
-	event.party_seed = party_seed;
-	p_shell->party_seed = party_seed;
-	event.party_period = party_period;
-	event.party_point = party_point;
+	    .detail("Tick", event.committed_tick);
 	p_shell->mailbox.send(event);
 }
 
 // An action's transaction. It answers COMMITTED, DENIED or CONFLICT when that is known. When it ends any other
 // way, out of time among them, it may still land, and the machine is told that nothing is known.
-Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
+Future<Event> answer_action(IslandShell* p_shell, Action p_action) {
 	Transaction transaction(p_shell->database);
-	bound_transaction(transaction, ACTION_TIMEOUT_MILLISECONDS);
 	FencedTransaction adapter;
 	adapter.transaction = &transaction;
 	adapter.lease = lease_key(p_shell->zone);
@@ -425,6 +440,21 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 	    .detail("Player", p_action.request.player)
 	    .detail("Outcome", event.outcome)
 	    .detail("Ungranted", adapter.ungranted);
+	co_return event;
+}
+
+Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
+	Optional<Event> answered = co_await within(answer_action(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	Event event;
+	if (answered.present()) {
+		event = answered.get();
+	} else {
+		event.kind = EventKind::applied;
+		event.session = p_action.session;
+		event.request = p_action.request;
+		event.gid = p_action.request.gid;
+		event.outcome = ANSWER_UNKNOWN;
+	}
 	p_shell->mailbox.send(event);
 }
 
@@ -432,11 +462,10 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 // the rules say the player owns the circle; then the build's row, the work's row and the pose. The same build
 // sent again finds its own row and is answered as committed, so an attempt that ran out of time and landed
 // all the same costs nothing.
-Future<Void> commit_build(IslandShell* p_shell, Action p_action) {
+Future<Event> build_in_transaction(IslandShell* p_shell, Action p_action) {
 	const PlantedDefects& defects = planted_defects();
 	BuildCommand const& build = p_action.build_command;
 	Transaction transaction(p_shell->database);
-	bound_transaction(transaction, ACTION_TIMEOUT_MILLISECONDS);
 	FencedTransaction adapter;
 	adapter.transaction = &transaction;
 	adapter.lease = lease_key(p_shell->zone);
@@ -501,19 +530,33 @@ Future<Void> commit_build(IslandShell* p_shell, Action p_action) {
 		co_await adapter.onError(failure.code());
 	}
 	event.fenced = adapter.fenced;
-	if (event.outcome == ANSWER_COMMITTED && observations().recording) {
-		observations().builds.push_back(BuildCommitted{ p_shell->zone, build.gid, now() });
-	}
 	TraceEvent("IslandAuthority_Build", p_shell->id)
 	    .detail("Gid", build.gid)
 	    .detail("Player", build.player)
 	    .detail("Circle", build.circle)
 	    .detail("Outcome", event.outcome)
 	    .detail("Refused", adapter.ungranted);
+	co_return event;
+}
+
+Future<Void> commit_build(IslandShell* p_shell, Action p_action) {
+	Optional<Event> answered = co_await within(build_in_transaction(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	Event event;
+	if (answered.present()) {
+		event = answered.get();
+	} else {
+		event.kind = EventKind::built;
+		event.session = p_action.session;
+		event.build_command = p_action.build_command;
+		event.outcome = ANSWER_UNKNOWN;
+	}
+	if (event.outcome == ANSWER_COMMITTED && observations().recording) {
+		observations().builds.push_back(BuildCommitted{ p_shell->zone, p_action.build_command.gid, now() });
+	}
 	p_shell->mailbox.send(event);
 }
 
-Future<Void> load_cube(IslandShell* p_shell, uint32_t p_gid) {
+Future<Event> read_cube(IslandShell* p_shell, uint32_t p_gid) {
 	Transaction transaction(p_shell->database);
 	Event event;
 	event.kind = EventKind::loaded;
@@ -521,7 +564,6 @@ Future<Void> load_cube(IslandShell* p_shell, uint32_t p_gid) {
 	for (;;) {
 		Error failure;
 		try {
-			bound_transaction(transaction, RESTORE_TIMEOUT_MILLISECONDS);
 			Optional<Value> raw = co_await transaction.get(key_of(controller_key(p_shell->zone, p_gid)));
 			event.controller =
 			    raw.present() ? (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(raw.get())) : 0;
@@ -535,7 +577,17 @@ Future<Void> load_cube(IslandShell* p_shell, uint32_t p_gid) {
 			co_await transaction.onError(failure);
 		}
 	}
-	p_shell->mailbox.send(event);
+	co_return event;
+}
+
+Future<Void> load_cube(IslandShell* p_shell, uint32_t p_gid) {
+	for (;;) {
+		Optional<Event> read = co_await within(read_cube(p_shell, p_gid), RESTORE_TIMEOUT_MILLISECONDS);
+		if (read.present()) {
+			p_shell->mailbox.send(read.get());
+			co_return;
+		}
+	}
 }
 
 // The write-behind commit. In one transaction: the lease is still this holder's at this epoch, or nothing is
@@ -552,7 +604,9 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 	for (;;) {
 		Error failure;
 		try {
-			bound_transaction(transaction, SPAN_COMMIT_TIMEOUT_MILLISECONDS);
+			if (observations().recording) {
+				observations().measured[p_shell->zone].commits_sent++;
+			}
 			if (!defects.lease_read_removed) {
 				Optional<Value> raw = co_await transaction.get(key_of(lease_key(p_shell->zone)));
 				std::optional<netphys::keys::LeaseRecord> record;
@@ -604,6 +658,10 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 			if (error.code() == error_code_actor_cancelled) {
 				throw;
 			}
+			if (observations().recording &&
+			    (error.code() == error_code_transaction_timed_out || error.code() == error_code_timed_out)) {
+				observations().measured[p_shell->zone].commits_timed_out++;
+			}
 			if (error.code() == error_code_transaction_timed_out && defects.timeout_is_failure) {
 				blind = true;
 			} else if (error.code() == error_code_not_committed || error.code() == error_code_timed_out ||
@@ -631,7 +689,15 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	       (planted_defects().stalled_owner == 0 || planted_defects().stalled_owner == p_shell->owner)) {
 		co_await delay(0.05);
 	}
-	int outcome = co_await commit_span(p_shell, p_action);
+	int64_t milliseconds = planted_defects().span_commit_timeout_milliseconds != 0
+	                           ? planted_defects().span_commit_timeout_milliseconds
+	                           : SPAN_COMMIT_TIMEOUT_MILLISECONDS;
+	Optional<int> landed = co_await within(commit_span(p_shell, p_action), milliseconds);
+	// Out of time: the commit may still land, so the span is kept as it is and sent again.
+	int outcome = landed.present() ? landed.get() : (int)netphys::LEASE_CONFLICT;
+	if (!landed.present() && observations().recording) {
+		observations().measured[p_shell->zone].commits_timed_out++;
+	}
 	if (outcome == netphys::LEASE_FENCED) {
 		p_shell->lease_held->held = false;
 		TraceEvent("IslandAuthority_Fenced", p_shell->id)
@@ -830,9 +896,16 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 		}
 		break;
 	case ActionKind::deliver:
+		if (observations().recording) {
+			observations().measured[zone].ticks_taken++;
+		}
 		deliver_tick(this, p_action);
 		break;
 	case ActionKind::beat:
+		if (observations().recording) {
+			observations().measured[zone].timer_ticks += p_action.tick - timer_ticks_seen;
+		}
+		timer_ticks_seen = p_action.tick;
 		if (feed != nullptr) {
 			feed->beatIsland(p_action.heartbeat, heartbeat_sent_microseconds, now_microseconds);
 		}
