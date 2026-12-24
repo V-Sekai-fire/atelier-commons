@@ -1,0 +1,27 @@
+# The names that no published page may carry: private repositories used as infrastructure, hosts and
+# machine references, the secret store, the binary cache. One name to a line, matched as a whole word
+# without regard to case. A line that starts with + is text that may appear as it is: an address that the
+# vendored player carries as a default it is never asked to use. gates/documentation.sh reads this file; it
+# ships in no bundle.
+atelier-omb
+omb-live
+atelier-commons
+datasource-foundationdb-layers
+hidama-netphysd
+hidama-fdb
+hidama-cube-sandbox
+hidama-logic-language
+contract-entity-packet
+contract-design-chibifire
+atelier-editor
+godot-4-8-stable
+V-Sekai-fire
+v-sekai-fire.cachix.org
+cachix
+OpenBao
+bao-fly-token
+bao-mint-github
+tailnet
+FIRE202610
+the desk
+operator
