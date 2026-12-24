@@ -58,6 +58,17 @@ the one generated scripts use.
 ## What ends the run with a failure
 
 A step that is `unexplained`; an entry of `departures` that no step needs; a planted control that passes.
+
+## Three ways to call it
+
+* `gold`: the gold script, chained and held, and the planted controls. No step may be unexplained. Every entry of
+  `departures` must be needed by a gold step, but the ones marked `generated_only`, and a marked entry that a gold
+  step does need fails the run, so the mark cannot hide an entry that has gone idle.
+* `generated <file or -> <steps> <seeds>`: generated scripts, held. A step that is unexplained is laid to the
+  entries of `findings` it shows (below, "Laying a step to a finding"). The run fails for a step no finding
+  accounts for, and for an entry marked `generated_only` that no generated step needs. The findings are open:
+  `open_findings_issue` says where they are followed.
+* with neither word, `<file or -> <steps> <seeds>`: both at once, and any unexplained step fails.
 -/
 namespace SpatialFabric.Stock
 
@@ -326,6 +337,8 @@ structure Departure where
   /-- What leaving it out changes on a stock side that has every decision made, besides the routines
   `StockRepairs.without` names for it. `none` when the routines are all of it. -/
   left_out : Option (Setup → Setup) := none
+  /-- No step of the gold script can need it: only a generated one does. -/
+  generated_only : Bool := false
 
 def assumed (setup : Setup) (change : Assumptions → Assumptions) : Setup :=
   { setup with service := { setup.service with world := { setup.service.world with
@@ -365,7 +378,8 @@ def departures : List Departure :=
      decided := "service.md 8 V2",
      left_out := some fun setup => switched setup fun service => { service with refuses_unknown_class := false } },
    { identifier := "login_key", rules := [1], reason := "login takes the key as a string alone", decided := "service.md 8 V6",
-     left_out := some fun setup => switched setup fun service => { service with key_as_string_only := false } }]
+     left_out := some fun setup => switched setup fun service => { service with key_as_string_only := false },
+     generated_only := true }]
 
 /-- The stock side as shipped, with any routines a planted control puts in place of the transcribed ones. -/
 def shipped (mistaken : List Routine) : Setup :=
@@ -456,6 +470,11 @@ structure Judged where
   verdict : Verdict
   /-- The answer as shipped has another text than the model's, and the same reading. -/
   text_differs : Bool := false
+  /-- For an unexplained step of a held script whose repaired side sends what the model sends: the cells the two
+  leave different. -/
+  left_different : Option (List String) := none
+  /-- The entries of `findings` an unexplained step is laid to. -/
+  laid_to : List String := []
 
 /-- A script with each stock side going on from its own tables. -/
 def chained (all : Sides) (steps : List Step) : List Judged :=
@@ -531,7 +550,14 @@ def held_step (all : Sides) (map : Map.Map) (step : Step) : Judged :=
     match model, stock.side with
     | some (side, _), .ok sent => stock_agrees && !(side == sent)
     | _, _ => false
-  { step, verdict, text_differs }
+  let left_different : Option (List String) :=
+    match verdict, model with
+    | .unexplained _, some (_, left) =>
+      if sends_the_same model fixed then
+        some ((state_differences fixed.database (database_of_map all.repaired.seeded left).1).map (·.1))
+      else none
+    | _, _ => none
+  { step, verdict, text_differs, left_different }
 
 def held (all : Sides) (steps : List Step) : List Judged := Id.run do
   let mut map := Map.seed
@@ -798,6 +824,83 @@ structure Finding where
   identifier : String
   what : String
   script : List Step
+  /-- The request with what shows the finding taken out of it, or nothing when the request does not show it. -/
+  cured : Step → Option Step := fun _ => none
+  /-- For a finding that is in what a step leaves and not in its request: whether a step with these cells left
+  different, and nothing else, shows it. -/
+  left : Step → List String → Bool := fun _ _ => false
+
+/-- Where the open findings are followed. The one place that names it. -/
+def open_findings_issue : String := "V-Sekai-fire/atelier-commons, issue not yet filed"
+
+def without_spaces (words : String) : String :=
+  String.ofList ((words.toList.dropWhile (· == ' ')).reverse.dropWhile (· == ' ')).reverse
+
+/-- A member that holds text, where a string is what is wanted. -/
+def takes_text (name : String) : Bool :=
+  name.startsWith "Name_" || name == "Resource_sName" || name == "Resource_sReference" || name == "sText" ||
+    name == "acToken64U_RP1"
+
+/-- A step with each member a change applies to changed, or nothing when it applies to none. -/
+def with_members (step : Step) (change : String → Json → Option Json) : Option Step :=
+  if step.data.any fun (name, held) => (change name held).isSome then
+    some { step with data := step.data.map fun (name, held) => (name, (change name held).getD held) }
+  else none
+
+/-- A whole number some double is exactly: an odd number below 2^53 times a power of two. -/
+def held_by_a_double (magnitude : Nat) : Bool := Id.run do
+  let mut odd := magnitude
+  while odd != 0 && odd % 2 == 0 do
+    odd := odd / 2
+  pure (odd < 2 ^ 53)
+
+def spaces_cure (name : String) (held : Json) : Option Json :=
+  match held with
+  | .string words =>
+    let bare := without_spaces words
+    if takes_text name || bare == words then none
+    else
+      match parse_json bare with
+      | some (.number _) => some (.string bare)
+      | _ => none
+  | _ => none
+
+def digits_cure (name : String) (held : Json) : Option Json :=
+  match held with
+  | .string words =>
+    let (negative, digits) : Bool × List Char :=
+      match words.toList with
+      | '-' :: rest => (true, rest)
+      | rest => (false, rest)
+    if takes_text name || digits.isEmpty || !digits.all Char.isDigit then none
+    else if held_by_a_double (digits.foldl (fun sum digit => 10 * sum + (digit.toNat - '0'.toNat)) 0) then none
+    else some (.string ((if negative then "-" else "") ++ "9007199254740992"))
+  | _ => none
+
+/-- The length of a name's column. -/
+def name_length : Nat := 48
+
+def length_cure (name : String) (held : Json) : Option Json :=
+  match held with
+  | .string words =>
+    if name.startsWith "Name_" && words.length > name_length &&
+        (words.toList.reverse.dropWhile (· == ' ')).length <= name_length then
+      some (.string (String.ofList (words.toList.take name_length)))
+    else none
+  | _ => none
+
+def number_name_cure (name : String) (held : Json) : Option Json :=
+  match held with
+  | .number number =>
+    if name.startsWith "Name_" || name == "Resource_sName" || name == "Resource_sReference" then
+      some (.string number.toJavaScript)
+    else none
+  | _ => none
+
+def class_cure (name : String) (held : Json) : Option Json :=
+  match name, held with
+  | "wClass_Object", .array [.number number] => some (.number number)
+  | _, _ => none
 
 def forty_seven : String := String.ofList (List.replicate 47 'n')
 
@@ -805,23 +908,28 @@ def findings : List Finding :=
   [{ identifier := "number_in_spaces",
      what := "a string with spaces round a number, sent for a number: stock takes the number, the model answers -1",
      script := [{ persona := 1, action := "RMRoot:name",
-                  data := [("twRMRootIx", .string " 1 "), ("Name_wsRMRootId", .string "Spaced")] }] },
+                  data := [("twRMRootIx", .string " 1 "), ("Name_wsRMRootId", .string "Spaced")] }],
+     cured := fun step => with_members step spaces_cure },
    { identifier := "whole_number_past_double",
      what := "a string of digits no double holds exactly, sent for a whole number: stock takes it exactly, the model reads it through a double and answers -1",
      script := [{ persona := 1, action := "RMRoot:name",
-                  data := [("twRMRootIx", .string "9223372036854775807"), ("Name_wsRMRootId", .string "Far")] }] },
+                  data := [("twRMRootIx", .string "9223372036854775807"), ("Name_wsRMRootId", .string "Far")] }],
+     cured := fun step => with_members step digits_cure },
    { identifier := "spaces_past_the_length",
      what := "a name longer than its column only by spaces at its end: stock drops the spaces and stores it, the model answers -1",
      script := [{ persona := 1, action := "RMRoot:name",
-                  data := [("twRMRootIx", .ofNat 1), ("Name_wsRMRootId", .string (forty_seven ++ "  "))] }] },
+                  data := [("twRMRootIx", .ofNat 1), ("Name_wsRMRootId", .string (forty_seven ++ "  "))] }],
+     cured := fun step => with_members step length_cure },
    { identifier := "number_for_a_name",
      what := "a number sent where a name is wanted: stock stores it as MySQL writes a double (1e21), the model as JavaScript does (1e+21)",
      script := [{ persona := 1, action := "RMRoot:name",
-                  data := [("twRMRootIx", .ofNat 1), ("Name_wsRMRootId", json_number "1e21")] }] },
+                  data := [("twRMRootIx", .ofNat 1), ("Name_wsRMRootId", json_number "1e21")] }],
+     cured := fun step => with_members step number_name_cure },
    { identifier := "class_in_an_array",
      what := "a subscribe whose class is an array of the one number: JavaScript takes it for the class and stock answers, the model answers -1",
      script := [{ persona := 0, action := "subscribe",
-                  data := [("wClass_Object", .array [.ofNat 70]), ("twObjectIx", .ofNat 1)] }] },
+                  data := [("wClass_Object", .array [.ofNat 70]), ("twObjectIx", .ofNat 1)] }],
+     cured := fun step => if step.action == "subscribe" then with_members step class_cure else none },
    { identifier := "terrestrial_index_used",
      what := "a terrestrial open refused for a rotation whose square is not finite has put its row in first: stock does not give the index back, the model does",
      script := [{ persona := 1, action := "RMRoot:rmtobject_open",
@@ -836,7 +944,61 @@ def findings : List Finding :=
                            ("Bound_dX", .ofNat 1), ("Bound_dY", .ofNat 1), ("Bound_dZ", .ofNat 1),
                            ("Properties_bLockToGround", .ofNat 0), ("Properties_bYouth", .ofNat 0),
                            ("Properties_bAdult", .ofNat 0), ("Properties_bAvatar", .ofNat 0), ("bCoord", .ofNat 0),
-                           ("dA", .null), ("dB", .null), ("dC", .null)] }] }]
+                           ("dA", .null), ("dB", .null), ("dC", .null)] }],
+     left := fun step cells => step.action.endsWith "rmtobject_open" && cells == ["RMTObject.next"] }]
+
+/-! ## Laying a step to a finding
+
+An unexplained step of a held script is laid to findings in one of two ways. Where the repaired side sends what
+the model sends, and a finding names the cells left different, it is that finding. Otherwise every finding whose
+shape the request has is cured in it, one after another, and the cured request is judged from the same map: the
+step is laid to those findings only if the cured request is no longer unexplained, or is left unexplained by
+cells a finding names. A shape alone lays nothing: a difference that stays when its supposed cause is taken out
+is not that finding. A step laid to no finding is unrecorded. -/
+
+def is_unexplained (judged : Judged) : Bool :=
+  match judged.verdict with
+  | .unexplained _ => true
+  | _ => false
+
+def laid_by_what_is_left (recorded : List Finding) (judged : Judged) : List String :=
+  match judged.left_different with
+  | some cells => (recorded.filter fun finding => finding.left judged.step cells).map (·.identifier)
+  | none => []
+
+def held_step_laid (recorded : List Finding) (all : Sides) (map : Map.Map) (step : Step) : Judged :=
+  let judged := held_step all map step
+  if !is_unexplained judged then judged
+  else
+    let by_what_is_left := laid_by_what_is_left recorded judged
+    if !by_what_is_left.isEmpty then { judged with laid_to := by_what_is_left }
+    else
+      let (cured, shown) : Step × List String :=
+        recorded.foldl (init := (step, [])) fun (current, names) finding =>
+          match finding.cured current with
+          | some next => (next, names ++ [finding.identifier])
+          | none => (current, names)
+      if shown.isEmpty then judged
+      else
+        let again := held_step all map cured
+        if !is_unexplained again then { judged with laid_to := shown }
+        else
+          let rest := laid_by_what_is_left recorded again
+          if rest.isEmpty then judged else { judged with laid_to := shown ++ rest }
+
+def held_laid (recorded : List Finding) (all : Sides) (steps : List Step) : List Judged := Id.run do
+  let mut map := Map.seed
+  let mut out : Array Judged := #[]
+  for step in steps do
+    out := out.push (held_step_laid recorded all map step)
+    match model_turn map step with
+    | some (_, after) => map := after
+    | none => pure ()
+  pure out.toList
+
+/-- A recogniser that claims every request and cures nothing. No step may be laid to it. -/
+def claims_everything : Finding :=
+  { identifier := "claims_everything", what := "a planted finding", script := [], cured := fun step => some step }
 
 structure Counts where
   equal : Nat := 0
@@ -865,7 +1027,18 @@ def unused (table : List Departure) (counts : List Counts) : List String :=
 def summary (counts : Counts) : String :=
   s!"{counts.equal} equal, {counts.departed} departure, {counts.unexplained} unexplained; of the equal, {counts.text_differs} differ in the text of an Object and not in its reading"
 
+inductive Portion where
+  | both
+  | gold
+  | generated
+  deriving BEq
+
 def main (arguments : List String) : IO UInt32 := do
+  let (mode, arguments) : Portion × List String :=
+    match arguments with
+    | "gold" :: rest => (.gold, rest)
+    | "generated" :: rest => (.generated, rest)
+    | rest => (.both, rest)
   match steps_of_text gold_text with
   | .error fault =>
     IO.eprintln s!"FAIL    {fault}"
@@ -902,26 +1075,32 @@ def main (arguments : List String) : IO UInt32 := do
       let mut place := 0
       for entry in judged do
         place := place + 1
-        IO.println s!"{label}\t{place}\t{entry.step.action}\t{entry.verdict.line}"
+        let laid := if entry.laid_to.isEmpty then "" else s!"open finding {", ".intercalate entry.laid_to}: "
+        IO.println s!"{label}\t{place}\t{entry.step.action}\t{laid}{entry.verdict.line}"
       let counts := counted judged
       IO.println s!"spatial_fabric_stock_compare: {label}: {judged.length} steps: {summary counts}"
       for (name, count) in counts.used do
         IO.println s!"spatial_fabric_stock_compare: {label}: {name}: {count} steps"
       pure counts
+    let with_gold := mode != .generated
+    let with_generated := mode != .gold
     -- Everything below is worked at once, and reported in order.
     let count := ((arguments.getD 1 "").toNat?).getD 3000
     let seeds : List Nat :=
       match (arguments.drop 2).filterMap String.toNat? with
       | [] => [1]
       | given => given
-    let scripts := seeds.map fun seed_number => (seed_number, generated gold seed_number count)
-    let chained_task := Task.spawn fun _ => chained (sides departures []) gold
-    let held_task := Task.spawn fun _ => held (sides departures []) gold
+    let scripts :=
+      if with_generated then seeds.map fun seed_number => (seed_number, generated gold seed_number count) else []
+    let chained_task := Task.spawn fun _ => if with_gold then chained (sides departures []) gold else []
+    let held_task := Task.spawn fun _ => if with_gold then held (sides departures []) gold else []
+    -- Only the generated run lays an unexplained step to a finding. With both at once every such step fails.
+    let recorded : List Finding := if mode == .generated then findings else []
     let generated_tasks := scripts.map fun (seed_number, steps, dropped) =>
-      (seed_number, steps, dropped, Task.spawn fun _ => held (sides departures []) steps)
+      (seed_number, steps, dropped, Task.spawn fun _ => held_laid recorded (sides departures []) steps)
     let server_default (setup : Setup) : Setup :=
       assumed setup fun assumptions => { assumptions with database_collation := "utf8mb4_0900_ai_ci" }
-    let controls : List (String × List Departure × Sides) :=
+    let every_control : List (String × List Departure × Sides) :=
       [("a transcription in which call_Error counts two errors for one", departures, sides departures [miscounted_error.1]),
        ("a transcription in which an event moves the counter on by two", departures, sides departures [late_counter.1]),
        ("a transcription in which the matrix cells are not exchanged", departures,
@@ -932,33 +1111,75 @@ def main (arguments : List String) : IO UInt32 := do
         sides (departures.filter (·.identifier != "root_parent")) []),
        ("a database made with the server's default collation and not the tables', under searches that name none",
         departures, sides departures ((without.lookup "search_collation").getD []) server_default)]
+    let controls := if with_gold then every_control else []
     let control_tasks := controls.map fun (name, table, all_sides) =>
       (name, table, Task.spawn fun _ => counted (held all_sides gold))
-    let gold_chained ← report "gold-chained" chained_task.get
-    let gold_held ← report "gold-held" held_task.get
+    let mut gold_counts : List Counts := []
+    let mut gold_held : Counts := {}
+    if with_gold then
+      let gold_chained ← report "gold-chained" chained_task.get
+      gold_held ← report "gold-held" held_task.get
+      gold_counts := [gold_chained, gold_held]
     -- Generated scripts.
-    let mut all : List Counts := [gold_chained, gold_held]
+    let mut generated_counts : List Counts := []
+    let mut unrecorded := 0
     let mut written := ""
     for (seed_number, steps, dropped, judged) in generated_tasks do
       let actions := (steps.map (·.action)).eraseDups.length
       let refused := (steps.filter fun step => !step.acknowledgement.startsWith "{\"nResult\":0").length
       IO.println s!"spatial_fabric_stock_compare: generated seed {seed_number}: {steps.length} steps over {actions} actions, {steps.length - refused} answered 0, {dropped} dropped because the model does not answer them"
       written := written ++ script_text seed_number steps
-      all := all ++ [← report s!"generated-{seed_number}" judged.get]
-    match arguments.head? with
-    | some path =>
-      if path != "-" then
-        IO.FS.writeFile path written
-        IO.println s!"spatial_fabric_stock_compare: generated scripts written to {path}"
-    | none => pure ()
-    if !written.isEmpty then
-      IO.println s!"spatial_fabric_stock_compare: SHA-256 of the generated scripts {sha256 written.toUTF8}"
-    if all.any fun counts => counts.unexplained > 0 then
-      IO.eprintln "FAIL    a step is unexplained"
-      failed := true
-    for name in unused departures all do
-      IO.eprintln s!"FAIL    the departure {name} is declared and no step needs it"
-      failed := true
+      generated_counts := generated_counts ++ [← report s!"generated-{seed_number}" judged.get]
+      if mode == .generated then
+        let apart := (judged.get.filter fun entry => is_unexplained entry && entry.laid_to.isEmpty).length
+        unrecorded := unrecorded + apart
+        for finding in findings do
+          let shown := (judged.get.filter fun entry => entry.laid_to.contains finding.identifier).length
+          IO.println s!"spatial_fabric_stock_compare: generated-{seed_number}: open finding {finding.identifier}: {shown} steps"
+        IO.println s!"spatial_fabric_stock_compare: generated-{seed_number}: {apart} unexplained steps laid to no recorded finding"
+    if with_generated then
+      match arguments.head? with
+      | some path =>
+        if path != "-" then
+          IO.FS.writeFile path written
+          IO.println s!"spatial_fabric_stock_compare: generated scripts written to {path}"
+      | none => pure ()
+      if !written.isEmpty then
+        IO.println s!"spatial_fabric_stock_compare: SHA-256 of the generated scripts {sha256 written.toUTF8}"
+    match mode with
+    | .both =>
+      if (gold_counts ++ generated_counts).any fun counts => counts.unexplained > 0 then
+        IO.eprintln "FAIL    a step is unexplained"
+        failed := true
+      for name in unused departures (gold_counts ++ generated_counts) do
+        IO.eprintln s!"FAIL    the departure {name} is declared and no step needs it"
+        failed := true
+    | .gold =>
+      if gold_counts.any fun counts => counts.unexplained > 0 then
+        IO.eprintln "FAIL    a gold step is unexplained"
+        failed := true
+      let idle := unused departures gold_counts
+      for entry in departures do
+        if entry.generated_only && !idle.contains entry.identifier then
+          IO.eprintln s!"FAIL    the departure {entry.identifier} is marked generated_only and a gold step needs it"
+          failed := true
+        if !entry.generated_only && idle.contains entry.identifier then
+          IO.eprintln s!"FAIL    the departure {entry.identifier} is declared and no gold step needs it"
+          failed := true
+      let marked := (departures.filter (·.generated_only)).map (·.identifier)
+      IO.println s!"spatial_fabric_stock_compare: gold: {departures.length - marked.length} departures are held to the gold script, {(departures.length - marked.length) - (idle.filter fun name => !marked.contains name).length} of them needed; left to the generated run: {marked}"
+    | .generated =>
+      if unrecorded > 0 then
+        IO.eprintln s!"FAIL    {unrecorded} unexplained steps are laid to no recorded finding"
+        failed := true
+      let idle := unused departures generated_counts
+      for entry in departures do
+        if entry.generated_only then
+          if idle.contains entry.identifier then
+            IO.eprintln s!"FAIL    the departure {entry.identifier} is marked generated_only and no generated step needs it"
+            failed := true
+          else
+            IO.println s!"spatial_fabric_stock_compare: generated: the departure {entry.identifier}, marked generated_only, is needed"
     -- Planted controls, on the gold script with every side held to the model's map.
     for (name, table, counted_task) in control_tasks do
       let counts := counted_task.get
@@ -968,18 +1189,43 @@ def main (arguments : List String) : IO UInt32 := do
       else
         IO.eprintln s!"CONTROL PASSED (it must not): {name}"
         failed := true
-    for finding in findings do
-      let judged := held (sides departures []) finding.script
-      match judged.getLast?.map (·.verdict) with
-      | some (Verdict.unexplained why) =>
-        IO.println s!"spatial_fabric_stock_compare: finding {finding.identifier}: {finding.what}: {short why}"
-      | _ =>
-        IO.eprintln s!"FAIL    the finding {finding.identifier} is no longer shown by its script"
-        failed := true
+    -- Each finding on its own script: still shown, laid to itself alone, and to nothing by a list without it or
+    -- by a recogniser that cures nothing.
+    if with_gold then
+      let all_sides := sides departures []
+      for finding in findings do
+        let last (recorded : List Finding) : Option Judged := (held_laid recorded all_sides finding.script).getLast?
+        match last findings with
+        | some judged =>
+          match judged.verdict with
+          | .unexplained why =>
+            IO.println s!"spatial_fabric_stock_compare: finding {finding.identifier}: {finding.what}: {short why}"
+            if judged.laid_to != [finding.identifier] then
+              IO.eprintln s!"FAIL    the finding {finding.identifier} is laid to {judged.laid_to} on its own script"
+              failed := true
+            let without_it := ((last (findings.filter (·.identifier != finding.identifier))).map (·.laid_to)).getD ["none"]
+            let planted := ((last [claims_everything]).map (·.laid_to)).getD ["none"]
+            if without_it.isEmpty && planted.isEmpty then
+              IO.println s!"spatial_fabric_stock_compare: control caught: the findings without {finding.identifier}, and a recogniser that cures nothing: its script is laid to no finding"
+            else
+              IO.eprintln s!"CONTROL PASSED (it must not): the script of {finding.identifier} is laid to {without_it} without it, and to {planted} by a recogniser that cures nothing"
+              failed := true
+          | _ =>
+            IO.eprintln s!"FAIL    the finding {finding.identifier} is no longer shown by its script"
+            failed := true
+        | none =>
+          IO.eprintln s!"FAIL    the finding {finding.identifier} has no script"
+          failed := true
+    IO.println s!"spatial_fabric_stock_compare: OPEN: {findings.length} findings are recorded and not settled ({open_findings_issue}): {", ".intercalate (findings.map (·.identifier))}"
+    let word : String :=
+      match mode with
+      | .both => ""
+      | .gold => "_GOLD"
+      | .generated => "_GENERATED"
     if failed then
-      IO.eprintln "SPATIAL_FABRIC_STOCK_COMPARE_FAIL"
+      IO.eprintln s!"SPATIAL_FABRIC_STOCK_COMPARE{word}_FAIL"
       return 1
-    IO.println "SPATIAL_FABRIC_STOCK_COMPARE_PASS"
+    IO.println s!"SPATIAL_FABRIC_STOCK_COMPARE{word}_PASS"
     return 0
 
 end SpatialFabric.Stock
