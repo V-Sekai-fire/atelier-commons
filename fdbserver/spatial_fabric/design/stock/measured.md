@@ -132,7 +132,10 @@ read as JavaScript reads it.
    open, whenever there is an origin to hold to its size. With an origin of NULL it is a period like any other
    and the answer is the row `Spin_dttxOrigin is NULL`. It can only arrive as a string: the stock adapter writes
    the number -2^63 as JavaScript does, `-9223372036854776000`, which is out of range for any parameter, so a
-   call that sends it as a number fails before the procedure starts.
+   call that sends it as a number fails before the procedure starts. Under rule 8 (below) the model takes no
+   string for a number, so this period now reaches none of its procedures. Steps 459, 462 and 463 are still
+   answered -1, for the string and not for the period. Step 460, the one with an origin of NULL, is answered -1
+   where the stock database gives the row.
 
 ## Newly found to be broken
 
@@ -162,13 +165,42 @@ which it did already. They are listed so that the departure is a known one.
 * **The recursive queries stop at 1000 rounds** whether or not there is a cycle. An object more than 1000 levels
   deep under the one closed would fail the close the same way. The model refuses a cycle and does not count
   levels.
-* **A string for a whole-number parameter** may have spaces at either end (`" 2"`, `"2 "` are 2), may have a
-  fraction (`"2.5"` is 3) or an exponent (`"1e0"` is 1); `"0x2"` and the empty string are refused. The model
-  takes a string that is a JSON number and no other.
-* **A string of digits past 2^53** is held exactly by the server (`"9223372036854775807"` is accepted). The
-  model reads a string through a double, so it refuses that one. What is sent back is the same either way, since
-  a client reads the number as a double.
-* **A number sent where a name is wanted** arrives as the server writes a double: 1e21 is the name `1e21`, where
-  JavaScript, and the model, write `1e+21`.
 * **A whole number with a fraction rounds a half away from zero** (2.5 is 3, -0.5 is -1), as the model has it.
 * **`ASIN` of more than 1 and `SQRT` of a negative** are NULL, with no error.
+
+## Measured, and departed from by rule 8
+
+Rule 8 of `README.md` was decided after the measurement: a value has the type JavaScript's `typeof` gives it,
+and nothing is converted. The stock database converts, as measured here. Each of these was listed above as not
+modelled, and is now a decided departure. The model answers every one of them `{"nResult":-1,"aResultSet":[]}`,
+which is what it already answered a string that writes no number, a boolean, an array and an object: a call that
+is never made.
+
+* **A string for a whole-number parameter** is converted by the server. It may have spaces at either end
+  (`" 2"`, `"2 "` are 2), a fraction (`"2.5"` is 3) or an exponent (`"1e0"` is 1); `"0x2"` and the empty string
+  are refused. The model takes no string for a number, whatever it writes.
+* **A string of digits past 2^53** is held exactly by the server (`"9223372036854775807"` is accepted). The
+  model refuses it as it refuses any string. A whole number past 2^53 can now be sent only as a JSON number,
+  which a client and the model both read as a double.
+* **A number sent where a name is wanted** arrives as the server writes a double: 1e21 is the name `1e21`. The
+  model takes no number for a name or for a resource's name or reference.
+
+Four steps of the script sent a string for a number and were answered as the stock database answers them.
+They now differ from it by this departure:
+
+| Step | Sent | The stock database | The model now |
+| --- | --- | --- | --- |
+| 46 | `subscribe` with the class `"70"` | The root's read, as `recover` | `{"nResult":-1}` |
+| 84 | `RMPObject:update` with the index `"7"` | Object 7's read | -1 |
+| 323 | `subscribe` with the class `"72"` | Object 6's read, as `recover` | `{"nResult":-1}` |
+| 460 | `RMCObject:spin` with the period `"-9223372036854775808"` and an origin of NULL | The row `Spin_dttxOrigin is NULL` | -1 |
+
+The class of a `subscribe` is the stock service's to read and not the database's (`service.md` 3.2): it uses
+the value as a key, which takes the text of a number for the number. The counts under "The result" are as they
+stood before rule 8 and were not taken again.
+
+The script has 70 steps more for this rule, 542 in all. None of the 70 was replayed on the server. They send a
+string that writes a number, one with a space before it, the empty string, a boolean, an array and an object
+where a number is wanted, and a number, a boolean and an array where a string is wanted, to an action of each
+class and to `subscribe` and `login`. Then a null and a missing member, which are answered as they were before,
+and a read of each object, which shows that nothing changed.
