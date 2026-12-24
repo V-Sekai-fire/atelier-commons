@@ -148,12 +148,21 @@ fails_check("a 300-character token in a code box of the PDF",
 fails_check("a long path in a table cell of the PDF that cannot break",
             lambda tree, project: append(values(project), "```{=typst}\n#table(columns: (1fr, 1fr, 1fr), [a], [b], text(font: \"JetBrains Mono\", \"" + "layersdocumentation" * 12 + "\"))\n```"),
             pdf_check, "outside the text block, sideways", ("pdf",))
+fails_check("a word of a table cell of the PDF drawn over the next cell",
+            lambda tree, project: append(values(project), "```{=typst}\n#table(columns: (4%, 48%, 48%), [Class], [What it is], [What it gives], [Motion], [Poses and tracked parts], [Shown at once])\n```"),
+            pdf_check, "text on other text", ("pdf",))
+fails_check("a word of a table cell of the PDF that touches the next cell",
+            lambda tree, project: append(values(project), "```{=typst}\n#table(columns: (29pt, 40%, 1fr), [Bad], [52], [a row whose word fits], [Typical], [17], [a row whose word runs up to the next column])\n```"),
+            pdf_check, "text runs into the next column", ("pdf",))
 fails_check("one line of a paragraph left at the bottom of a page",
             lambda tree, project: append(project / "sources.qmd", "```{=typst}\n#pagebreak()\n#v(1fr)\nThis paragraph starts at the bottom of a page and its sentence then goes on\n#pagebreak()\nover the page, which leaves one line behind and several lines ahead of it. " + "More words follow here. " * 30 + "\n```"),
             pdf_check, "orphan", ("pdf",))
 fails_check("a block of fixed width on the website",
             lambda tree, project: append(values(project), '```{=html}\n<div style="min-width: 2000px">a block that is given a width of two thousand pixels</div>\n```'),
             lambda output: ["web", str(output)], "the page scrolls sideways", ("html",))
+fails_check("a table of the website with a column too narrow for its word",
+            lambda tree, project: append(values(project), '```{=html}\n<table style="table-layout: fixed"><tr><td style="width: 2%; overflow-wrap: normal">Motion</td><td>Poses and tracked parts</td></tr></table>\n```'),
+            lambda output: ["web", str(output)], "text is wider than its td", ("html",))
 fails_check("a script of the site that names an address outside it",
             lambda tree, project: None,
             lambda output: ["links", str(output)], "a script names an address", ("html",),

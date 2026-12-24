@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """documentation_check.py <check> ...: the checks of gates/documentation.sh on a built document set.
 
-  pdf <file.pdf> <standard directory>      text inside the text block, code inside its box, no orphan,
-                                           no widow, no heading left at a page bottom
-  web <site directory>                     no sideways scroll and no box wider than its column at 320, 768
-                                           and 1280 pixels (needs DOCUMENTATION_BROWSER)
+  pdf <file.pdf> <standard directory>      text inside the text block, code inside its box, no text on other
+                                           text, no orphan, no widow, no heading left at a page bottom
+  web <site directory>                     no sideways scroll, no box wider than its column and no text
+                                           wider than its cell or block at 320, 768 and 1280 pixels (needs
+                                           DOCUMENTATION_BROWSER)
   epub <file.epub> [epubcheck program]     a navigation document, a language, alternative text, a
                                            stylesheet that wraps and fixes no width; epubcheck if given
   figures <directory> <svg2png> <lottie2gif>   each SVG is in the subset ThorVG draws and ThorVG draws it;
@@ -33,6 +34,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 TOLERANCE = 1.5  # points; pdftohtml gives whole points
+OVERLAP_WIDTH = 0.5  # points that two words may share sideways; a kerned pair shares less
+OVERLAP_HEIGHT = 2.5  # points that the boxes of two lines may share: a box is taller than its letters
 WIDTHS = [320, 768, 1280]
 SVG_ELEMENTS = {"svg", "title", "desc", "rect", "path"}
 SVG_ATTRIBUTES = {
@@ -104,6 +107,78 @@ def paragraphs(texts):
     return groups
 
 
+def pdf_words(path):
+    """The words of each page with their boxes, in fractions of a point."""
+    answer = run(["pdftotext", "-bbox", str(path), "-"])
+    if answer.returncode != 0:
+        sys.exit("pdftotext failed: " + answer.stderr[:200])
+    pages = []
+    for page in answer.stdout.split("<page ")[1:]:
+        words = []
+        for left, top, right, bottom, text in re.findall(
+                r'<word xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="([-\d.]+)" yMax="([-\d.]+)">(.*?)</word>', page):
+            text = html.unescape(text).strip("\u200b")
+            if text.strip():
+                words.append({"left": float(left), "top": float(top), "right": float(right),
+                              "bottom": float(bottom), "text": text})
+        pages.append(words)
+    return pages
+
+
+def overlaps(words, code_line, margin, padding, mark):
+    """Pairs of words that are on each other, and text of a table that runs over the start of the next column.
+
+    Two words that touch come out of poppler as one, so a pair of boxes does not show them. The other rows of
+    the table do: a word that follows a gap as wide as the padding of two cells starts a column, and no text
+    that starts in another column may run over that place. A line of prose starts at the margin and a cell
+    starts a padding after it, so a line at the margin ends a table."""
+    found = []
+    words = sorted(words, key=lambda word: (word["top"], word["left"]))
+    for index, one in enumerate(words):
+        for other in words[index + 1:]:
+            if other["top"] > one["bottom"] - OVERLAP_HEIGHT:
+                break
+            across = min(one["right"], other["right"]) - max(one["left"], other["left"])
+            if across <= OVERLAP_WIDTH:
+                continue
+            twice = one["text"] == other["text"] and abs(one["left"] - other["left"]) < 1 and abs(one["top"] - other["top"]) < 1
+            if not twice:
+                found.append(f"text on other text, by {across:.1f} pt: '{one['text'][:30]}' and '{other['text'][:30]}'")
+    lines = []
+    # A footnote's mark stands above its line and is no part of the row.
+    for word in sorted((word for word in words if word["bottom"] - word["top"] > mark), key=lambda word: word["bottom"]):
+        if lines and word["bottom"] - lines[-1][0]["bottom"] < 2:
+            lines[-1].append(word)
+        else:
+            lines.append([word])
+    tables = [[]]
+    for line in lines:
+        line.sort(key=lambda word: word["left"])
+        if line[0]["left"] < margin + padding - 0.1 or code_line(line):
+            tables.append([])
+        else:
+            tables[-1].append(line)
+    for table in tables:
+        starts = {}
+        for line in table:
+            for before, word in zip(line, line[1:]):
+                if word["left"] - before["right"] >= 2 * padding - 0.1 and not re.fullmatch(r"[;,.:)]+", word["text"]):
+                    starts.setdefault(round(word["left"], 1), word["text"])
+        columns = [margin + padding] + list(starts)
+        for line in table:
+            begin = None
+            for before, word in zip([None] + line, line):
+                if before is None or word["left"] - before["right"] >= padding:
+                    begin = word["left"]
+                if not any(abs(begin - column) < 0.2 for column in columns):
+                    continue
+                for left, text in starts.items():
+                    if word["left"] < left - 1 and word["right"] > left + 1:
+                        found.append(f"text runs into the next column: '{word['text'][:40]}' crosses the start of the column of '{text[:30]}'")
+                        break
+    return found
+
+
 def check_pdf(path, standard):
     standard = Path(standard)
     tokens = json.loads((standard / "vendor/design/dist/tokens.paper-and-ink.flat.json").read_text())
@@ -143,6 +218,13 @@ def check_pdf(path, standard):
                 code_lines += 1
                 if text["right"] > width - margin - inset + TOLERANCE:
                     findings.append(f"code crosses the padding of its box (ends at {text['right']:.1f} pt), {where}")
+    # The box of the code face is 1.32 of its size and that of the text face 1.3, so the height tells them apart.
+    code_height = pixels(tokens, "font.size.label", settings) * 1.32
+    code_line = lambda line: all(abs(word["bottom"] - word["top"] - code_height) < 0.05 for word in line)
+    padding = pixels(tokens, "space.row", settings)
+    mark = pixels(tokens, "font.size.label", settings) * 1.2
+    for number, words in enumerate(pdf_words(path), 1):
+        findings.extend(f"page {number}: {finding}" for finding in overlaps(words, code_line, margin, padding, mark))
     for index in range(len(pages) - 1):
         body = lambda page: [t for t in page["texts"] if "Plex" in t["family"] and t["size"] == body_size
                              and t["top"] < page["height"] - margin]
@@ -185,6 +267,16 @@ async function measure(page, width) {
     if (box.closest('.source-computed, .illustrative') && box.matches('.math.display')) return;
     const right = box.getBoundingClientRect().right;
     if (right > edge) findings.push(page + ' at ' + width + ': a ' + box.tagName.toLowerCase() + ' is wider than its column (' + Math.round(right) + ' > ' + Math.round(edge) + '): ' + box.textContent.trim().slice(0, 40));
+  });
+  // The text of a cell or a block stays inside it. The text is measured, not its box: a word that cannot
+  // break leaves the box as it is and is drawn over what is beside it.
+  doc.querySelectorAll('main td, main th, main p, main li, main h1, main h2, main h3, main h4, main h5, main h6').forEach((box) => {
+    if (box.closest('.source-figure, .math')) return;
+    const range = doc.createRange();
+    range.selectNodeContents(box);
+    const text = range.getBoundingClientRect(), own = box.getBoundingClientRect();
+    if (text.width > 0 && (text.right > own.right + 1 || (text.left < own.left - 1 && !box.matches('li'))))
+      findings.push(page + ' at ' + width + ': text is wider than its ' + box.tagName.toLowerCase() + ' (' + Math.round(text.left) + '-' + Math.round(text.right) + ' in ' + Math.round(own.left) + '-' + Math.round(own.right) + '): ' + box.textContent.trim().slice(0, 40));
   });
   doc.querySelectorAll('main pre').forEach((box) => {
     const style = frame.contentWindow.getComputedStyle(box);
