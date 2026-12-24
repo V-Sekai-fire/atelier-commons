@@ -328,6 +328,12 @@ everything else, writes included, and passes the answer back unchanged.
 This is off unless an upstream is set. With one set, requests leave the cluster for that server and for no
 other.
 
+This overlay is one case of a wider definition, which the core contract holds on its page "Overlays"
+(`layers/vsekaiCommons/design/overlays.md`). There, an overlay is a set of committed rows laid over one base,
+and an upstream origin is a base that is a service at another origin. The same rule covers the overlays of the
+world, which earlier text called strata. That page has the rules, the gates and the open choices, and this
+section doesn't repeat them.
+
 ## Trust
 
 - A published fabric is signed: an RFC 7515 signature over its JSON, with the publisher's certificate chain.
