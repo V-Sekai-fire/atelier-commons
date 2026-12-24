@@ -35,6 +35,18 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
   this cost ever gets. The budget of each ring is sized for it, so distant onlookers see the party through the
   outer halos at their aggregated budget, not as one packet each.
 
+- What runs today is narrower. A player has no position of its own: interest is computed from where the cubes
+  that the player holds are, and a session whose player holds nothing is fed everything. See
+  [interest for each session](innovations_authority.md#interest-for-each-session).
+- A splat add-on, an impostor guest, a remesh guest, and levels of detail for an avatar exist as prior art for
+  the outer halos. None is in this tree. See
+  [splats, impostors and level of detail](prior_art_engine.md#splats-impostors-and-level-of-detail).
+- Lean models of interest management exist as prior art. See
+  [the multiplayer fabric repositories](prior_art_servers.md#the-multiplayer-fabric-repositories).
+
+- The rule "enter at 50 m, keep to 52 m" is written in four places. The visibility check stands for the
+  contract. The copies in the reference game's tick lanes and view-scan kernel are the game's own.
+
 ## Why rings and not one radius
 
 A single cutoff forces a choice between seeing your neighbors in detail and seeing the world at all. The rings
@@ -44,3 +56,8 @@ and that aggregation is the geometric IR evaluated again at the ring's resolutio
 
 The vis-check is the correctness property of a social world, and the whole of the promise that nothing is
 localized.
+
+There's an argument for why the 2-meter band and dead reckoning make a quiet pair cost nothing. The band is
+the certificate of a kinetic data structure: a pair that stays inside its band raises no event, so the cost for
+each actor follows the events, not the population. It's a proof and a note, not running code. See
+[the kinetic certificate](innovations_physics_and_scale.md#the-kinetic-certificate).
