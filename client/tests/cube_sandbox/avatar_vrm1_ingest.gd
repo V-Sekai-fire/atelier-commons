@@ -3,22 +3,23 @@
 extends SceneTree
 ## A standard VRM 1.0 file becomes a scene, outside the editor, with no server, no window and no OpenXR. Run, in
 ## client/:  godot --headless --path . --script res://tests/cube_sandbox/avatar_vrm1_ingest.gd [-- --avatar=PATH]
-## The file is Seed-san, the VRM consortium's sample (tools/fetch_seed_san_avatar.gd), or the one named. What the
+## The file is Seed-san, the VRM consortium's sample (tools/fetch_vrm1_samples.gd), or the one named. What the
 ## scene must hold is taken from the file's own JSON, read here without the add-on:
 ##   structure     the model's name; a skeleton with the humanoid's head, hips and hands; as many spring bones as
 ##                 the file's springs that have joints; as many colliders as the file's, as many of them capsules,
 ##                 and the same radii
 ##   expressions   an animation for every expression the file presets; and for blink, aa and happy, played to its
 ##                 end, each blend shape the file binds is at the file's weight on the mesh, where it was 0 before
-##   constraints   as many as the file's; and the first rotation constraint acts: its source bone turned by half
-##                 a radian, its target bone turns by the constraint's weight of that
+##   constraints   as many as the file's; and the first rotation or roll constraint acts: its source bone turned
+##                 by half a radian (about the roll's axis, for a roll), its target bone turns by the constraint's
+##                 weight of that
 ##   first person  loaded for the wearer, every mesh the file marks thirdPersonOnly is off the wearer's layers and
 ##                 on a spectator's, and every mesh it marks both is on both
 ##   colliders     one of the file's own colliders, moved in the scene onto the resting tail of a spring that
 ##                 collides with it, pushes the tail out to its radius
 ## Controls: read as the client read files before, with the add-on's VRM 0.x reader alone, the same file gives
 ## none of the structure; read with the VRM 1.0 readers after the engine's own, as they are registered without
-## care, it gets no animation for any expression; with the constraints' weights at zero the target does not turn;
+## care, it gets fewer animations for the expressions, or animations with fewer tracks; with the constraints' weights at zero the target does not turn;
 ## with the add-on's colliders disabled the tail stays where it rests.
 ## Nothing is written: the collider is moved in the scene, and the scene is thrown away.
 
@@ -28,7 +29,8 @@ const SkeletonProbe := preload("res://cube_sandbox/skeleton_probe.gd")
 const CHECKED_EXPRESSIONS: Array[String] = ["blink", "aa", "happy"]
 const TURN_RADIANS := 0.5
 const COLLIDER_RADIUS_METRES := 0.05
-## The add-on's BoneNodeConstraint.ConstraintType.ROTATION.
+## The add-on's BoneNodeConstraint.ConstraintType.ROLL and ROTATION.
+const ROLL_CONSTRAINT := 2
 const ROTATION_CONSTRAINT := 3
 
 var _path := ""
@@ -58,7 +60,7 @@ func _initialize() -> void:
 	if _path.is_empty():
 		_path = AvatarCache.seed_san_path()
 	if not FileAccess.file_exists(_path):
-		print("AVATAR_SKIPPED Seed-san has not been fetched (tools/fetch_seed_san_avatar.gd) and no --avatar=<path to a VRM 1.0 file> is given")
+		print("AVATAR_SKIPPED Seed-san has not been fetched (tools/fetch_vrm1_samples.gd) and no --avatar=<path to a VRM 1.0 file> is given")
 		_path = ""
 		quit(0)
 		return
@@ -160,6 +162,14 @@ static func _structure_problems(p_found: Dictionary, p_wanted: Dictionary) -> Pa
 	return problems
 
 
+## The tracks of all a player's animations: what the expressions move.
+static func _tracks(p_player: AnimationPlayer) -> int:
+	var tracks := 0
+	for animation in p_player.get_animation_list():
+		tracks += p_player.get_animation(animation).get_track_count()
+	return tracks
+
+
 static func _animated(p_animations: PackedStringArray, p_expressions: Array) -> int:
 	var animated := 0
 	for expression: String in p_expressions:
@@ -184,16 +194,18 @@ func _expressions() -> void:
 	var late_state := GLTFState.new()
 	print("(the script errors that follow are the control's: the VRM 1.0 readers registered after the engine's own)")
 	var late_animated := -1
+	var late_tracks := 0
 	if late.append_from_file(_path, late_state, Avatar.IMPORT_GENERATE_TANGENTS | Avatar.IMPORT_USE_NAMED_SKIN_BINDS) == OK:
 		var late_scene := late.generate_scene(late_state)
 		var late_player := late_scene.find_child("AnimationPlayer", true, false) as AnimationPlayer if late_scene != null else null
 		late_animated = _animated(late_player.get_animation_list(), _wanted.expressions) if late_player != null else 0
+		late_tracks = _tracks(late_player) if late_player != null else 0
 		if late_scene != null:
 			late_scene.free()
 	for reader in late_readers:
 		GLTFDocument.unregister_gltf_document_extension(reader)
-	if late_animated == _wanted.expressions.size():
-		_problems.append("the control: readers registered after the engine's own animate every expression too")
+	if late_animated == _wanted.expressions.size() and late_tracks >= _tracks(player):
+		_problems.append("the control: readers registered after the engine's own animate every expression, with every track, too")
 	var presets: Dictionary = _json["extensions"]["VRMC_vrm"]["expressions"]["preset"]
 	var shapes_checked := 0
 	for expression in CHECKED_EXPRESSIONS:
@@ -214,8 +226,8 @@ func _expressions() -> void:
 		player.play(&"RESET")
 		player.advance(0.01)
 		player.stop()
-	_report.append("%d of %d expressions animated (readers registered late: %d); %d blend shapes of %s reach the file's weights" % [
-			animated, _wanted.expressions.size(), late_animated, shapes_checked, ", ".join(CHECKED_EXPRESSIONS)])
+	_report.append("%d of %d expressions animated with %d tracks (readers registered late: %d, with %d tracks); %d blend shapes of %s reach the file's weights" % [
+			animated, _wanted.expressions.size(), _tracks(player), late_animated, late_tracks, shapes_checked, ", ".join(CHECKED_EXPRESSIONS)])
 
 
 ## The value on the scene's mesh of the blend shape a file's morphTargetBind names.
@@ -276,14 +288,19 @@ func _process(_delta: float) -> bool:
 			if constraints.size() != _wanted.constraints:
 				_problems.append("%d node constraints, not %d" % [constraints.size(), _wanted.constraints])
 			for constraint: Resource in constraints:
-				if _constraint == null and int(constraint.get("constraint_type")) == ROTATION_CONSTRAINT and _skeleton.find_bone(constraint.get("source_bone_name")) >= 0 \
+				if _constraint == null and int(constraint.get("constraint_type")) in [ROLL_CONSTRAINT, ROTATION_CONSTRAINT] and _skeleton.find_bone(constraint.get("source_bone_name")) >= 0 \
 						and _skeleton.find_bone(constraint.get("target_bone_name")) >= 0:
 					_constraint = constraint
 			if _constraint == null:
-				_problems.append("no rotation constraint between two bones to try")
+				_problems.append("no rotation or roll constraint between two bones to try")
 			else:
 				var source := _skeleton.find_bone(_constraint.get("source_bone_name"))
-				_skeleton.set_bone_pose_rotation(source, _skeleton.get_bone_pose_rotation(source) * Quaternion(Vector3.RIGHT, TURN_RADIANS))
+				# A rotation constraint passes any turn on; a roll constraint the turn about its own axis.
+				var axis := Vector3.RIGHT
+				if int(_constraint.get("constraint_type")) == ROLL_CONSTRAINT:
+					axis = Vector3.ZERO
+					axis[int(_constraint.get("aim_or_roll_axis")) - 1] = 1.0
+				_skeleton.set_bone_pose_rotation(source, _skeleton.get_bone_pose_rotation(source) * Quaternion(axis, TURN_RADIANS))
 		10:
 			if _constraint != null:
 				var target := _skeleton.find_bone(_constraint.get("target_bone_name"))

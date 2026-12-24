@@ -94,8 +94,12 @@ func _arm_length(p_arm: int) -> float:
 	var skeleton: Skeleton3D = _avatar.skeleton
 	var bones: Array = Avatar.ARM_BONES[p_arm]
 	var size: float = skeleton.global_transform.basis.get_scale().x
-	return (skeleton.get_bone_rest(skeleton.find_bone(bones[1])).origin.length()
-			+ skeleton.get_bone_rest(skeleton.find_bone(bones[2])).origin.length()) * size
+	# Between the joints as they stand at rest, and not each bone's offset from its parent: a model may have a twist
+	# bone between the lower arm and the hand, and the hand's offset is then from that.
+	var upper := skeleton.get_bone_global_rest(skeleton.find_bone(bones[0])).origin
+	var lower := skeleton.get_bone_global_rest(skeleton.find_bone(bones[1])).origin
+	var hand := skeleton.get_bone_global_rest(skeleton.find_bone(bones[2])).origin
+	return (upper.distance_to(lower) + lower.distance_to(hand)) * size
 
 
 func _process(_delta: float) -> bool:

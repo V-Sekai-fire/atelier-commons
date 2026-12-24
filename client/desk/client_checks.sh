@@ -8,6 +8,10 @@
 #   GODOT=... GOLDEN=DIR client/desk/client_checks.sh             and the upstream tests, with the wire's golden vectors
 #   VECTORS=DIR                                                 where party_vectors.json and featured_vectors.json are, when
 #                                                               the project is not beside layers/vsekaiCommons/design
+#   VRM1=DIR                                                    the directory of the two VRM 1.0 samples: the avatar checks
+#                                                               run on each of them too
+#   RENDERED=1                                                  and the check of what the wearer's eyes are drawn, in a
+#                                                               window kept off the screen (it needs a renderer)
 #
 # A check fails when its script does, and the whole run fails when any line of any log names OpenXR: none of these
 # may touch it. The one look through OpenXR is client/desk/headset_session.ps1, and it is not part of this.
@@ -19,10 +23,13 @@ server=(--gw="https://127.0.0.1:$port/zone" --disc="http://127.0.0.1:$((port + 1
 logs="$(mktemp -d)"
 failed=0
 
+# How a check is shown: with no window, or, for the one that needs a renderer, in a window kept off the screen.
+window=(--headless)
+
 run() { # name, script, then its arguments
 	local name="$1" script="$2"
 	shift 2
-	if (cd "$client" && timeout 900 "$GODOT" --headless --path . --script "res://tests/cube_sandbox/$script" -- "$@") \
+	if (cd "$client" && timeout 900 "$GODOT" "${window[@]}" --path . --script "res://tests/cube_sandbox/$script" -- "$@") \
 		> "$logs/$name.log" 2>&1; then
 		printf 'ok    %-18s %s\n' "$name" "$(grep -aE '_PASS|_SKIPPED|checks, 0 problems' "$logs/$name.log" | tail -1 | cut -c1-110)"
 	else
@@ -50,7 +57,34 @@ run avatar avatar_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 run held_in_hand held_in_hand_test.gd ${AVATAR:+--avatar=$AVATAR}
-run avatar_vrm1_ingest avatar_vrm1_ingest.gd
+# A VRM 1.0 avatar is held to the same checks: name the directory of the consortium's two samples in VRM1
+# (tools/fetch_vrm1_samples.gd fetches them outside the tree and prints it).
+vrm1=()
+if [ -n "${VRM1:-}" ]; then
+	for sample in Seed-san VRM1_Constraint_Twist_Sample; do
+		[ -f "$VRM1/$sample.vrm" ] && vrm1+=("$sample")
+	done
+fi
+if [ "${#vrm1[@]}" -eq 0 ]; then
+	echo "skip  VRM 1.0 avatars: no sample named in VRM1"
+fi
+for sample in "${vrm1[@]}"; do
+	short="${sample%%_*}"
+	run "ingest $short" avatar_vrm1_ingest.gd --avatar="$VRM1/$sample.vrm"
+	run "avatar $short" avatar_test.gd --avatar="$VRM1/$sample.vrm"
+	run "arms $short" avatar_arms_test.gd --avatar="$VRM1/$sample.vrm"
+	run "head $short" avatar_head_test.gd --avatar="$VRM1/$sample.vrm"
+	run "held $short" held_in_hand_test.gd --avatar="$VRM1/$sample.vrm"
+done
+# What the wearer's eyes are actually drawn: it needs a renderer, so RENDERED=1 asks for it where there is one.
+if [ -n "${RENDERED:-}" ]; then
+	window=(--position 4000,3000 --resolution 640x640)
+	[ -n "${AVATAR:-}" ] && run "head rendered" avatar_head_render.gd --avatar="$AVATAR"
+	for sample in "${vrm1[@]}"; do
+		run "rendered ${sample%%_*}" avatar_head_render.gd --avatar="$VRM1/$sample.vrm"
+	done
+	window=(--headless)
+fi
 [ -n "${GOLDEN:-}" ] && run upstream cube_sandbox_test.gd --golden="$GOLDEN"
 if [ "${1:-}" = "--live" ]; then
 	run play_through play_through.gd "${server[@]}" --player=201 --watch=101:1
