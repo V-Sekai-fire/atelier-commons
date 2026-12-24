@@ -50,6 +50,7 @@ func _initialize() -> void:
 		_finish("")
 		return
 	_check_packet_golden(packet, golden.path_join("packet_golden_full.csv"))
+	_check_classes(packet)
 	_check_prop_payload_golden(packet, golden.path_join("prop_payload_golden.csv"))
 	_check_heartbeat_golden(packet, golden.path_join("heartbeat_golden.csv"))
 	_check_frame(packet)
@@ -135,6 +136,14 @@ func _check_prop_payload_golden(p_packet: Script, p_path: String) -> void:
 		_expect(p_packet.unsigned_decimal(prop.tick) == row.tick, label + ": tick")
 		var heartbeat: Dictionary = p_packet.decode_island_heartbeat(row.hex.hex_decode())
 		_expect(heartbeat.is_empty(), label + ": a prop read as a heartbeat")
+
+
+## Class 3 told a simulated participant from a player. It is retired, and a packet that carries it is dropped.
+func _check_classes(p_packet: Script) -> void:
+	for class_byte: int in [1, 2, 4, 5, 6, 7, 128]:
+		_expect(p_packet.class_of(class_byte << 24) == class_byte, "class %d: not read" % class_byte)
+	for class_byte: int in [3, 8, 127, 129, 255]:
+		_expect(p_packet.class_of(class_byte << 24) == p_packet.CLASS_UNLISTED, "class %d: not dropped" % class_byte)
 
 
 func _check_heartbeat_golden(p_packet: Script, p_path: String) -> void:

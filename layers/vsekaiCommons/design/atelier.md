@@ -33,8 +33,8 @@ cadence. See [sustainability](sustainability.md).
 ## What it uses from the Commons
 
 - The one shared world and the six verbs. See [verbs](verbs.md).
-- The entity packet and its classes: a player is an `avatar` with `tracked_part` entities, and a presence
-  that isn't a player is a `persona`. Atelier defines no class. See [entity packet](entity_packet.md).
+- The entity packet and its classes: a participant is an `avatar` with `tracked_part` entities, whether a
+  person or a script drives it. Atelier defines no class. See [entity packet](entity_packet.md).
 - The vis-check, which is halo 0. See [presence](presence.md).
 - The tick and the authority. The clients draw, and the authority decides. See [tick](tick.md).
 - The content face. A character is an `avatar` artifact. Saving a character is publishing that artifact, so

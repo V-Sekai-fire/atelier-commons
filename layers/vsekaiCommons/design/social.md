@@ -16,7 +16,7 @@ local, roles, the live feed, and the density map. Read [presence](presence.md) f
   without a commit for each tick. Only an avatar's resting place is committed, at the rate of a silent island.
 - A bot is a player. It sends tracked parts and reads its peers under the same vis-check, so bots carry the
   presence gate before any headset does. See [bots and players](bots_and_players.md) and [gate](gate.md).
-- A `persona` is a simulated presence that isn't a player, such as a guide or a performer.
+- A guide or a performer that runs from a script is a participant too, and nothing on the wire says so.
 
 ## Nameplates
 

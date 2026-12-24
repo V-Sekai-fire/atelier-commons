@@ -36,14 +36,16 @@ packet. The Lean proofs show that an unlisted byte decodes to nothing.
 | 0    | `unset`        | never a real packet (a zeroed buffer)    | 0                    |
 | 1    | `avatar`       | a player's avatar root                   | 0                    |
 | 2    | `tracked_part` | head, hands, hips of a player            | the part             |
-| 3    | `persona`      | a simulated persona that is not a player | 0                    |
+| 3    | retired        | not a class; the receiver drops it       |                      |
 | 4    | `prop`         | a moving thing with a mesh               | the part (0 = whole) |
 | 5    | `camera`       | a camera                                 | 0                    |
 | 6    | `light`        | a light                                  | 0                    |
 | 7    | `node`         | a transform with nothing to draw         | 0                    |
 | 128  | `command`      | a command that fits in one packet        | the command type     |
 
-Prior art for the `persona` class is in [planners and personas](prior_art_guests.md#planners-and-personas).
+Class 3 was `persona`, a presence that isn't a player. It told every receiver which participants are simulated,
+which breaks [one wire](bots_and_players.md#one-wire), and nothing ever sent it. A guide or a performer is an
+`avatar`, like anyone. Numbers aren't reused, so 3 stays empty.
 
 netphysd sends only `prop` and `command` today. The task `players_on_tick` of [the plan](CORE.md#the-plan) adds the
 player classes.

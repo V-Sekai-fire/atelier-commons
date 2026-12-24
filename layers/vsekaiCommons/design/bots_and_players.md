@@ -12,7 +12,7 @@ the wire, or the front door knows which it's talking to, or can find out.
 
 A bot opens the same session, and sends the same datagrams and streams, the same classes, commands, and verbs,
 at the same rates and limits. It receives the same feed for its halo. There's no bot channel, no bot message,
-no bot flag, no field that only one kind fills in, and no shortcut that writes rows from inside.
+no bot flag, no class of its own, no field that only one kind fills in, and no shortcut that writes rows from inside.
 
 ## One way of being someone
 

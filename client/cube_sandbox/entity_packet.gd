@@ -30,7 +30,7 @@ const VELOCITY_SUBSTEP_HZ := 64.0
 const CLASS_UNSET := 0
 const CLASS_AVATAR := 1
 const CLASS_TRACKED_PART := 2
-const CLASS_PERSONA := 3
+## 3 is retired: it told a simulated participant from a player. It is not a class, so the packet is dropped.
 const CLASS_PROP := 4
 const CLASS_CAMERA := 5
 const CLASS_LIGHT := 6
@@ -99,7 +99,7 @@ static func encode(p_packet: Dictionary) -> PackedByteArray:
 static func class_of(p_class_owner: int) -> int:
 	var class_byte := (p_class_owner >> 24) & 0xff
 	match class_byte:
-		CLASS_UNSET, CLASS_AVATAR, CLASS_TRACKED_PART, CLASS_PERSONA, CLASS_PROP, CLASS_CAMERA, CLASS_LIGHT, CLASS_NODE, CLASS_COMMAND:
+		CLASS_UNSET, CLASS_AVATAR, CLASS_TRACKED_PART, CLASS_PROP, CLASS_CAMERA, CLASS_LIGHT, CLASS_NODE, CLASS_COMMAND:
 			return class_byte
 	return CLASS_UNLISTED
 

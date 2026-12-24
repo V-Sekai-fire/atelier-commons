@@ -6,6 +6,8 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-24: packet class 3, `persona`, is retired. It named participants that aren't players, so it told bots
+  apart. Nothing sent it. See [classes](entity_packet.md#classes).
 - 2026-12-24: [the plan](CORE.md#the-plan) is triaged against the tree and the branches. The rows say what is on
   `main`, what runs in the simulator only, and what waits for a decision.
 - 2026-12-24: content has two classes of format. Intermediate formats are OCI artifacts in a registry, through
