@@ -802,7 +802,11 @@ change with no collider added: the swing read 4.4 mm, and 155.7 mm once the read
 drawn, so in the frame a packet came the body was drawn exactly there again, one still frame a correction. It is
 now taken from where the body would be had it gone on at its last drawn speed. `dead_reckoning_test.gd`: for a
 body found 20 mm behind where it was reckoned, no step differs from its own by more than 1.7 mm and it ends 1 µm
-from the true place; made at once, a step is 20 mm short. Not measured again against the live desk.
+from the true place; made at once, a step is 20 mm short. Against the live desk on 24 December 2026 the two
+routes' four conditions gave no frame past the newest packet, so nothing was corrected and nothing was shown.
+With 30% of packets dropped at each route's typical delay, to make corrections happen, 12 and 14 frames were
+reckoned in 45 s and the blended drawing had no still frame and no frame above three times the median step;
+with dead reckoning off the same packets gave 5 and 6 still frames.
 
 **A held thing stays in the avatar's hand.** With arms carried over, the avatar's hand is not where the person's
 is. The cube a tracked person holds is drawn as far from the avatar's hand as it truly is from their own
