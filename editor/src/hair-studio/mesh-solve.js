@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 // Each solve owns one cancellable worker. On non-isolated hosts the solver
 // runs single-threaded inside that worker, without opening another window.
+// That can take minutes for a dense mesh, so only stop a solve that hangs.
 export async function meshSolve(mesh,params,progress,signal){
   if(signal.aborted)throw Error('Solve cancelled')
-  const worker=new Worker(import.meta.env.BASE_URL+'hair-solver/solver-worker.js?v=2',{type:'module'})
+  const worker=new Worker(import.meta.env.BASE_URL+'hair-solver/solver-worker.js?v=140',{type:'module'})
   let timer,cancel
   try{
     return await new Promise((resolve,reject)=>{
@@ -12,7 +13,7 @@ export async function meshSolve(mesh,params,progress,signal){
       cancel=()=>fail('Solve cancelled')
       signal.addEventListener('abort',cancel)
       window.addEventListener('pagehide',cancel)
-      timer=setTimeout(()=>fail('Hair solve timed out. Try a simpler mesh.'),180000)
+      timer=setTimeout(()=>fail('Hair solve timed out. Try a simpler mesh.'),600000)
       worker.onmessage=({data})=>{
         if(data.type==='progress')progress(data.percent)
         if(data.type==='done')resolve(data.groom)
