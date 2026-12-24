@@ -15,6 +15,7 @@ const Schemes := preload("cube_sandbox_schemes.gd")
 const BodyCubes := preload("body_cubes.gd")
 const JointDisplay := preload("joint_display.gd")
 const Pointing := preload("pointing.gd")
+const Avatar := preload("avatar.gd")
 
 const CUBE_SIZE_METRES := 0.18
 const RECONNECT_INTERVAL_SECONDS := 0.5
@@ -57,6 +58,8 @@ var body := BodyCubes.new()
 var joints: Node3D = JointDisplay.new()
 ## What tracks the person (pose_source.gd), or null when nobody is tracked.
 var person: Node3D
+## The person's avatar (avatar.gd), or null: local, not seen by other participants.
+var avatar: Node3D
 ## The action that steps the joint display.
 var joint_step_action := &"joint_step"
 ## The engine's lasso and its point on each cube, where the engine has the module; else null and empty, and the
@@ -140,6 +143,13 @@ func set_person(p_source: Node3D) -> bool:
 		return false
 	person = p_source
 	person.action_changed.connect(_on_person_action)
+	var avatar_path: String = configuration.get("avatar", Config.DEFAULT_AVATAR)
+	if avatar == null and avatar_path != "none":
+		avatar = Avatar.new()
+		add_child(avatar)
+		if not avatar.setup(avatar_path):
+			avatar.queue_free()
+			avatar = null
 	var gids: Array = []
 	for gid_text in String(configuration.get("body", Config.DEFAULT_BODY)).split(",", false):
 		gids.append(int(gid_text))
@@ -206,6 +216,8 @@ func _sample_person(p_delta: float) -> void:
 	person.sample(p_delta, _tick_now())
 	for index in body.parts.size():
 		body.set_pose(index, person.parts[index].pose, person.parts[index].valid)
+	if avatar != null:
+		avatar.follow(person.parts, person.global_position.y)
 	joints.pointer = person.parts[POINTING_PART].pose if person.parts[POINTING_PART].valid else null
 	if held != null and _held_by_hand and person.parts[POINTING_PART].valid:
 		held.hand = person.parts[POINTING_PART].pose * _hand_offset
