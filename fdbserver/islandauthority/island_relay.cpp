@@ -23,6 +23,7 @@
 // awaited here, so the machine keeps taking pushes while one is in flight.
 
 #include "fdbclient/NativeAPI.h"
+#include "fdbrpc/fdbrpc.h"
 #include "fdbserver/islandauthority/IslandAuthority.h"
 #include "fdbserver/islandauthority/island_interest.h"
 #include "fdbserver/islandauthority/island_machine.h"
@@ -46,7 +47,9 @@
 #include "flow/flow.h"
 #include "flow/network.h"
 
+#include <cmath>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -89,6 +92,9 @@ void fill_entropy() {
 		}
 	}
 }
+
+// A viewer that sees nothing of a neighbour, or stands nowhere, has nothing here.
+using SeenAcross = std::set<std::pair<uint32_t, uint32_t>>; // by zone and gid
 
 Key key_of(std::string const& p_bytes) {
 	return Key(StringRef((const uint8_t*)p_bytes.data(), p_bytes.size()));
@@ -157,6 +163,39 @@ netphys::EntityPacket pose_of(const uint8_t* p_value) {
 	return pose;
 }
 
+std::string shown_value(IslandMachine::CubeState const& p_cube) {
+	return netphys::keys::valueU32(p_cube.controller) + std::string(1, p_cube.built ? '\1' : '\0') +
+	       pose_value(p_cube.pose);
+}
+
+// A cube of a zone, but for its gid, from what its shown row holds, as a packet such as its island delivers.
+IslandMachine::CubeState shown_cube(uint32_t p_zone, const uint8_t* p_value) {
+	IslandMachine::CubeState cube;
+	cube.controller = (uint32_t)netphys::keys::parseU64(std::string_view((const char*)p_value, 4));
+	cube.built = p_value[4] != 0;
+	cube.pose = pose_of(p_value + 5);
+	cube.pose.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | (cube.controller & 0xffffff);
+	cube.pose.subIndex = p_zone;
+	return cube;
+}
+
+// Reads the cubes a zone's shown rows have, by gid.
+std::vector<IslandMachine::CubeState> shown_cubes(uint32_t p_zone, RangeResult const& p_rows) {
+	std::vector<IslandMachine::CubeState> cubes;
+	std::string prefix = shown_prefix(p_zone);
+	for (KeyValueRef const& row : p_rows) {
+		if (row.key.size() != (int)shown_key(p_zone, 0).size() || row.value.size() < (int)SHOWN_ROW_BYTES) {
+			continue;
+		}
+		IslandMachine::CubeState cube = shown_cube(p_zone, row.value.begin());
+		for (char digit : netphys::releng::decodeTrailingElement(netphys::gate::toByteString(row.key), prefix)) {
+			cube.pose.gid = cube.pose.gid * 10 + (uint32_t)(digit - '0');
+		}
+		cubes.push_back(cube);
+	}
+	return cubes;
+}
+
 // The authority's commit of an action, fenced: the lease is read in the transaction that commits, so a holder
 // whose island was taken commits nothing. It is reported as a conflict to the code it is handed to, and as
 // `fenced` to the caller.
@@ -206,6 +245,32 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 	}
 };
 
+// A state on its way between two holders: which island and tick it is, whose lease it was shown under, and each cube
+// as its gid and what its shown row would hold.
+struct ShownState {
+	constexpr static FileIdentifier file_identifier = 4710340;
+	uint32_t zone = 0;
+	uint64_t owner = 0;
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	uint64_t committed_tick = 0;
+	std::string cubes;
+
+	template <class Ar>
+	void serialize(Ar& r_archive) {
+		serializer(r_archive, zone, owner, epoch, tick, committed_tick, cubes);
+	}
+};
+struct IslandFeed {
+	constexpr static FileIdentifier file_identifier = 4710341;
+	RequestStream<ShownState> shown;
+
+	template <class Ar>
+	void serialize(Ar& r_archive) {
+		serializer(r_archive, shown);
+	}
+};
+
 struct IslandShell {
 	Database database;
 	UID id;
@@ -230,6 +295,12 @@ struct IslandShell {
 	std::map<uint64_t, std::vector<CubeSeen>> last_handed; // and what each session was handed in it
 	// What each session that was up was handed in the last tick: the cubes it keeps out to 52 m.
 	std::map<uint64_t, std::set<uint32_t>> seen_by_session;
+
+	std::map<uint64_t, SeenAcross> seen_across_by_session; // the same, of the neighbouring islands' cubes
+	// The neighbours' states of the last ticks delivered, the newest last, for the planted late one.
+	std::deque<std::vector<IslandMachine::NeighbourLive>> live_before;
+	IslandFeed feed_in; // where the holders of neighbouring islands send
+	std::map<uint64_t, IslandFeed> feeds; // and where each of them takes it, by its id, as its row has it
 
 	// Last, so that the transactions in flight stop before what they post to is gone.
 	ActorCollection in_flight{ false };
@@ -268,6 +339,7 @@ Future<Event> restore_island(IslandShell* p_shell) {
 	CommittedSpan span;
 	std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 	std::vector<uint32_t> restored_built;
+	std::vector<IslandMachine::CubeState> restored_shown;
 	uint64_t party_seed = 0;
 	uint64_t party_period = 0;
 	party_schedule::Point party_point;
@@ -310,6 +382,11 @@ Future<Event> restore_island(IslandShell* p_shell) {
 					restored_built.push_back(parsed->build.gid);
 				}
 			}
+			std::string shown = shown_prefix(p_shell->zone);
+			std::string shown_end = netphys::releng::strinc(shown);
+			RangeResult shown_rows =
+			    co_await read.getRange(KeyRangeRef(key_of(shown), key_of(shown_end)), RESTORED_CUBES_MOST);
+			restored_shown = shown_cubes(p_shell->zone, shown_rows);
 			Optional<Value> seed = co_await read.get(key_of(party_seed_key()));
 			party_seed = seed.present() ? netphys::keys::parseU64(netphys::gate::toByteString(seed.get())) : 0;
 			Optional<Value> party = co_await read.get(key_of(party_key(p_shell->zone)));
@@ -344,10 +421,31 @@ Future<Event> restore_island(IslandShell* p_shell) {
 	event.committed_tick = span.last_tick;
 	event.restored = std::move(restored);
 	event.restored_built = std::move(restored_built);
+	event.restored_shown = std::move(restored_shown);
+	event.shown_epoch = span.shown_epoch;
 	event.party_seed = party_seed;
 	event.party_period = party_period;
 	event.party_point = party_point;
 	co_return event;
+}
+
+// Where this instance takes its neighbours' states, for their holders: written before it holds anything.
+Future<Void> publish_feed(IslandShell* p_shell) {
+	ProtocolVersion version = currentProtocolVersion();
+	version.addObjectSerializerFlag();
+	Value feed = ObjectWriter::toValue(p_shell->feed_in, IncludeVersion(version));
+	Transaction transaction(p_shell->database);
+	for (;;) {
+		Error failure;
+		try {
+			transaction.set(key_of(feed_key(p_shell->owner)), feed);
+			co_await transaction.commit();
+			co_return;
+		} catch (Error& error) {
+			failure = error;
+		}
+		co_await transaction.onError(failure);
+	}
 }
 
 Future<Void> claim_island(IslandShell* p_shell) {
@@ -359,6 +457,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 		std::string endpoint = endpoint_value(edge_address());
 		co_await netphys::nodeEndpointPublish(adapter, p_shell->owner, netphys::ByteView(endpoint));
 	}
+	co_await publish_feed(p_shell);
 	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
 	uint32_t first = (uint32_t)(p_shell->owner % ISLAND_ZONE_COUNT);
 	netphys::ClaimResult claim;
@@ -411,6 +510,85 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	    .detail("Epoch", claim.epoch)
 	    .detail("Sequence", claim.tick)
 	    .detail("Tick", event.committed_tick);
+	p_shell->mailbox.send(event);
+}
+
+// The neighbouring islands as their rows have them, all in one transaction: the span says which tick, the shown rows
+// are what was delivered at it, and the lease says who holds the island and so where a state is sent. Nothing is
+// written.
+Future<Event> read_neighbours_in_transaction(IslandShell* p_shell) {
+	Transaction transaction(p_shell->database);
+	Event event;
+	event.kind = EventKind::neighbours_read;
+	for (;;) {
+		Error failure;
+		try {
+			event.neighbours.clear();
+			double started = now();
+			for (uint32_t zone = 0; zone < ISLAND_ZONE_COUNT; zone++) {
+				if (zone == p_shell->zone) {
+					continue;
+				}
+				std::string shown = shown_prefix(zone);
+				std::string shown_end = netphys::releng::strinc(shown);
+				Future<Optional<Value>> span_row = transaction.get(key_of(span_key(zone)));
+				Future<RangeResult> shown_rows =
+				    transaction.getRange(KeyRangeRef(key_of(shown), key_of(shown_end)), RESTORED_CUBES_MOST);
+				Future<Optional<Value>> lease_row = transaction.get(key_of(lease_key(zone)));
+				Optional<Value> raw = co_await span_row;
+				Optional<Value> lease = co_await lease_row;
+				RangeResult rows = co_await shown_rows;
+				CommittedSpan span;
+				if (raw.present()) {
+					span = parse_span(netphys::gate::toByteString(raw.get())).value_or(CommittedSpan{});
+				}
+				IslandMachine::NeighbourReading reading;
+				reading.zone = zone;
+				reading.epoch = span.shown_epoch;
+				// A span of a holder that has not delivered a tick, on an island where none was ever delivered.
+				reading.tick = span.shown_epoch == 0 ? 0 : span.last_tick;
+				reading.started = started;
+				reading.cubes = shown_cubes(zone, rows);
+				std::optional<netphys::keys::LeaseRecord> record;
+				if (lease.present()) {
+					record = netphys::keys::parseLease(netphys::gate::toByteString(lease.get()));
+				}
+				if (record.has_value()) {
+					reading.lease_epoch = record->epoch;
+					if (record->owner != 0 && !p_shell->feeds.contains(record->owner)) {
+						Optional<Value> feed = co_await transaction.get(key_of(feed_key(record->owner)));
+						if (feed.present()) {
+							ObjectReader reader(feed.get().begin(), IncludeVersion());
+							IslandFeed theirs;
+							reader.deserialize(theirs);
+							p_shell->feeds[record->owner] = theirs;
+						}
+					}
+					reading.lease_owner = p_shell->feeds.contains(record->owner) ? record->owner : 0;
+				}
+				event.neighbours.push_back(std::move(reading));
+			}
+			event.outcome = ANSWER_COMMITTED;
+			co_return event;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			failure = error;
+		}
+		co_await transaction.onError(failure);
+	}
+}
+
+Future<Void> read_neighbours(IslandShell* p_shell) {
+	Optional<Event> read = co_await within(read_neighbours_in_transaction(p_shell), ACTION_TIMEOUT_MILLISECONDS);
+	Event event;
+	if (read.present()) {
+		event = read.get();
+	} else {
+		event.kind = EventKind::neighbours_read;
+		event.outcome = ANSWER_UNKNOWN;
+	}
 	p_shell->mailbox.send(event);
 }
 
@@ -1212,6 +1390,15 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 				std::string value = pose_value(pose);
 				transaction.set(key_of(pose_key(p_shell->zone, pose.gid)), key_of(value));
 			}
+			for (IslandMachine::ShownChange const& change : p_action.shown_changes) {
+				Key row = key_of(shown_key(p_shell->zone, change.gid));
+				if (change.shown) {
+					std::string value = shown_value(change.cube);
+					transaction.set(row, key_of(value));
+				} else {
+					transaction.clear(row);
+				}
+			}
 			std::string span = span_value(p_action.span);
 			transaction.set(key_of(span_key(p_shell->zone)), key_of(span));
 			std::string advanced = netphys::keys::valueU64(durable + 1);
@@ -1332,7 +1519,8 @@ void deliver_to(IslandShell* p_shell,
                 netphys::SpaceSession& r_session,
                 Action const& p_tick,
                 uint64_t p_stamp_tick,
-                std::vector<CubeSeen> const& p_handed) {
+                std::vector<CubeSeen> const& p_handed,
+                std::vector<CubeAcross> const& p_across) {
 	TickDelivery delivery;
 	delivery.zone = p_shell->zone;
 	delivery.owner = p_shell->owner;
@@ -1358,7 +1546,35 @@ void deliver_to(IslandShell* p_shell,
 		}
 		delivery.cubes.push_back(handed);
 	}
-	if (!delivery.cubes.empty()) {
+	// A neighbour's cube says its own island, and that island's tick and last committed tick.
+	for (CubeAcross const& across : p_across) {
+		for (IslandMachine::NeighbourLive const& neighbour : p_tick.live) {
+			if (neighbour.zone != across.zone) {
+				continue;
+			}
+			for (IslandMachine::CubeState const& cube : neighbour.cubes) {
+				if (cube.pose.gid != across.cube.gid) {
+					continue;
+				}
+				netphys::EntityPacket packet = cube.pose;
+				packet.hlc = stamp_of(across.tick, 0);
+				for (int axis = 0; axis < 3; axis++) {
+					packet.posUm[axis] = across.cube.position[axis];
+				}
+				for (int index = 0; index < 8; index++) {
+					packet.payload[index] = (uint8_t)(neighbour.committed_tick >> (8 * index));
+				}
+				uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+				netphys::encodeEntityPacket(packet, bytes);
+				r_session.outbox.putState(
+				    netphys::SessionOutbox::Entity{ packet.classOwner >> 24, packet.subIndex, packet.gid },
+				    bytes,
+				    sizeof bytes);
+			}
+		}
+	}
+	delivery.across = p_across;
+	if (!delivery.cubes.empty() || !delivery.across.empty()) {
 		fz_quic_datagram_ready(r_session.quic);
 	}
 	if (observations().recording) {
@@ -1366,10 +1582,70 @@ void deliver_to(IslandShell* p_shell,
 	}
 }
 
-void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
+// What a viewer is handed of the neighbouring islands in a tick. `r_seen` is what it was handed of them the tick
+// before, and becomes what it is handed now.
+std::vector<CubeAcross> across_for(IslandShell* p_shell,
+                                   Action const& p_tick,
+                                   std::optional<netphys::vischeck::Point> const& p_viewer,
+                                   SeenAcross& r_seen) {
 	const PlantedDefects& defects = planted_defects();
-	if (p_shell->feed == nullptr) {
-		return;
+	std::vector<CubeAcross> across;
+	if (defects.miss_across_left_out) {
+		return across;
+	}
+	SeenAcross now_seen;
+	for (IslandMachine::NeighbourLive const& neighbour : p_tick.live) {
+		std::vector<CubeSeen> cubes;
+		for (IslandMachine::CubeState const& cube : neighbour.cubes) {
+			cubes.push_back(seen_of(cube));
+		}
+		SeenAcross before = defects.miss_across_band_dropped ? SeenAcross{} : r_seen;
+		std::vector<CubeSeen> handed = neighbour_sees(p_viewer, neighbour.zone, cubes, before, now_seen);
+		if (defects.miss_across_beyond_kept) {
+			handed = cubes; // planted: distance is not asked
+		}
+		for (CubeSeen& cube : handed) {
+			if (defects.miss_across_two_ticks_late && p_shell->live_before.size() == 3) {
+				for (IslandMachine::NeighbourLive const& older : p_shell->live_before.front()) {
+					for (IslandMachine::CubeState const& was : older.cubes) {
+						if (older.zone == neighbour.zone && was.pose.gid == cube.gid) {
+							cube = seen_of(was); // planted: as it was two ticks before
+						}
+					}
+				}
+			}
+			across.push_back(
+			    CubeAcross{ neighbour.zone, defects.miss_across_own_tick ? p_tick.tick : neighbour.tick, cube });
+			if (defects.miss_across_twice) {
+				across.push_back(across.back());
+			}
+		}
+	}
+	r_seen = now_seen;
+	return across;
+}
+
+void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
+	const PlantedDefects& defects = planted_defects();
+	Action p_tick = p_delivered;
+	if (defects.miss_across_from_rows) {
+		p_tick.live.clear(); // planted: what the rows have, in place of what its holder sent
+		for (IslandMachine::NeighbourReading const& reading : p_tick.neighbours) {
+			IslandMachine::NeighbourLive state;
+			state.zone = reading.zone;
+			state.owner = reading.lease_owner;
+			state.epoch = reading.epoch;
+			state.tick = reading.tick;
+			state.committed_tick = reading.tick;
+			state.cubes = reading.cubes;
+			if (!state.cubes.empty()) {
+				p_tick.live.push_back(state);
+			}
+		}
+	}
+	p_shell->live_before.push_back(p_tick.live);
+	if (p_shell->live_before.size() > 3) {
+		p_shell->live_before.pop_front();
 	}
 	// A planted miss shows in four ticks of every 32.
 	bool planted_now = p_tick.tick % 32 < 4;
@@ -1385,8 +1661,33 @@ void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
 		cubes.push_back(seen_of(cube));
 	}
 	positions.cubes = cubes;
+	for (IslandMachine::NeighbourReading const& neighbour : p_tick.neighbours) {
+		NeighbourStated stated;
+		stated.zone = neighbour.zone;
+		stated.epoch = neighbour.epoch;
+		stated.tick = neighbour.tick;
+		stated.read_started = neighbour.started;
+		stated.lease_owner = neighbour.lease_owner;
+		stated.lease_epoch = neighbour.lease_epoch;
+		for (IslandMachine::NeighbourLive const& state : p_tick.live) {
+			if (state.zone == neighbour.zone) {
+				stated.live = true;
+				stated.live_epoch = state.epoch;
+				stated.live_tick = state.tick;
+			}
+		}
+		positions.neighbours.push_back(stated);
+	}
+	if (p_shell->feed == nullptr) {
+		// The edge is not open: nobody is handed the tick. It is the island's all the same, and its rows will have it.
+		if (observations().recording) {
+			observations().positions.push_back(std::move(positions));
+		}
+		return;
+	}
 	std::map<uint64_t, uint32_t> players(p_tick.players.begin(), p_tick.players.end());
 	std::map<uint64_t, std::set<uint32_t>> seen_now;
+	std::map<uint64_t, SeenAcross> seen_across_now;
 	int viewer = 0;
 	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
 	     entry != p_shell->feed->end();
@@ -1414,6 +1715,9 @@ void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
 			handed = island_sees(viewer_stands(player, cubes), cubes, seen);
 		}
 		seen_now[session] = seen;
+		SeenAcross seen_across = p_shell->seen_across_by_session[session];
+		std::vector<CubeAcross> across = across_for(p_shell, p_tick, viewer_stands(player, cubes), seen_across);
+		seen_across_now[session] = seen_across;
 		viewer++;
 		if (defects.relay_off || (defects.miss_viewer_left_out && planted_now && viewer == 1)) {
 			continue;
@@ -1425,22 +1729,108 @@ void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
 				}
 			}
 		}
-		deliver_to(p_shell, entry->second, p_tick, defects.miss_tick_zero && planted_now ? 0 : p_tick.tick, handed);
+		deliver_to(
+		    p_shell, entry->second, p_tick, defects.miss_tick_zero && planted_now ? 0 : p_tick.tick, handed, across);
 		if (defects.miss_tick_twice && planted_now) {
-			deliver_to(p_shell, entry->second, p_tick, p_tick.tick, handed);
+			deliver_to(p_shell, entry->second, p_tick, p_tick.tick, handed, across);
 		}
 		if (defects.miss_stale_after_newer && planted_now && p_shell->last_tick.tick != 0) {
 			deliver_to(
-			    p_shell, entry->second, p_shell->last_tick, p_shell->last_tick.tick, p_shell->last_handed[session]);
+			    p_shell, entry->second, p_shell->last_tick, p_shell->last_tick.tick, p_shell->last_handed[session], {});
 		}
 		p_shell->last_handed[session] = handed;
 	}
 	p_shell->seen_by_session = seen_now;
+	p_shell->seen_across_by_session = seen_across_now;
 	if (observations().recording) {
 		observations().positions.push_back(std::move(positions));
 	}
 	p_shell->last_tick = p_tick;
 	p_shell->feed->flush(netphys_flow::nowUs());
+}
+
+Future<Void> send_late(RequestStream<ShownState> p_stream, ShownState p_state, double p_seconds) {
+	co_await delay(p_seconds);
+	p_stream.send(p_state);
+}
+
+// One message to a neighbour's holder. It is sent once: a newer one replaces it, and a lost one is not missed.
+void send_shown(IslandShell* p_shell, Action const& p_action) {
+	const PlantedDefects& defects = planted_defects();
+	ShownState state;
+	state.zone = p_action.state.zone;
+	state.owner = p_action.state.owner;
+	state.epoch = p_action.state.epoch;
+	state.tick = p_action.state.tick;
+	state.committed_tick = p_action.state.committed_tick;
+	FeedMessage message;
+	for (IslandMachine::CubeState const& cube : p_action.state.cubes) {
+		state.cubes += netphys::keys::valueU32(cube.pose.gid) + shown_value(cube);
+		message.gids.push_back(cube.pose.gid);
+	}
+	bool dropped = defects.feed_outages && std::fmod(now(), 4.0) < 0.5;
+	dropped = dropped || (defects.feed_dropped > 0 && deterministicRandom()->random01() < defects.feed_dropped);
+	double late = 0;
+	if (defects.feed_delayed > 0 && deterministicRandom()->random01() < defects.feed_delayed) {
+		late = TICK_SECONDS * (1.0 + 3.0 * deterministicRandom()->random01());
+	}
+	if (observations().recording) {
+		message.zone = state.zone;
+		message.owner = state.owner;
+		message.epoch = state.epoch;
+		message.tick = state.tick;
+		message.to_zone = p_action.to.zone;
+		message.at = now();
+		message.reading_epoch = p_action.to.epoch;
+		message.reading_tick = p_action.to.tick;
+		message.held_by_test = dropped || late > 0;
+		observations().messages.push_back(std::move(message));
+	}
+	if (dropped) {
+		return;
+	}
+	RequestStream<ShownState> stream = p_shell->feeds.at(p_action.to.lease_owner).shown;
+	if (late > 0) {
+		p_shell->in_flight.add(send_late(stream, state, late));
+	} else {
+		stream.send(state);
+	}
+}
+
+// The states that the holders of neighbouring islands send, into the machine's mailbox.
+Future<Void> take_feed(IslandShell* p_shell) {
+	FutureStream<ShownState> states = p_shell->feed_in.shown.getFuture();
+	constexpr size_t CUBE_BYTES = 4 + SHOWN_ROW_BYTES;
+	for (;;) {
+		ShownState state = co_await states;
+		if (state.cubes.size() % CUBE_BYTES != 0) {
+			continue;
+		}
+		Event event;
+		event.kind = EventKind::neighbour_shown;
+		event.live.zone = state.zone;
+		event.live.owner = state.owner;
+		event.live.epoch = state.epoch;
+		event.live.tick = state.tick;
+		event.live.committed_tick = state.committed_tick;
+		FeedArrival arrival;
+		for (size_t at = 0; at < state.cubes.size(); at += CUBE_BYTES) {
+			const uint8_t* bytes = (const uint8_t*)state.cubes.data() + at;
+			IslandMachine::CubeState cube = shown_cube(state.zone, bytes + 4);
+			cube.pose.gid = (uint32_t)netphys::keys::parseU64(std::string_view((const char*)bytes, 4));
+			event.live.cubes.push_back(cube);
+			arrival.gids.push_back(cube.pose.gid);
+		}
+		if (observations().recording) {
+			arrival.to_owner = p_shell->owner;
+			arrival.zone = state.zone;
+			arrival.epoch = state.epoch;
+			arrival.tick = state.tick;
+			arrival.at = now();
+			observations().arrivals.push_back(std::move(arrival));
+		}
+		p_shell->mailbox.send(event);
+	}
 }
 
 Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
@@ -1490,6 +1880,12 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 		break;
 	case ActionKind::load:
 		in_flight.add(load_cube(this, p_action.gid));
+		break;
+	case ActionKind::send_shown:
+		send_shown(this, p_action);
+		break;
+	case ActionKind::read_neighbours:
+		in_flight.add(read_neighbours(this));
 		break;
 	case ActionKind::commit:
 		in_flight.add(commit_behind(this, p_action));
@@ -1783,6 +2179,7 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 
 	// The edge is for the simulator until a session certificate comes from somewhere that is not a constant.
 	Future<Void> edge = g_network->isSimulated() ? supervise_edge(&shell) : Never();
+	Future<Void> neighbours = take_feed(&shell);
 	Future<Void> island = spatial_fabric::run_state_machine(&machine, shell.mailbox.getFuture(), &shell);
 	Event start;
 	start.kind = EventKind::start;

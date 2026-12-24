@@ -25,8 +25,10 @@
 // cubes, so it does not move when another of them does, and it jumps only when it lets that cube go. A viewer
 // whose player controls no cube stands nowhere, and is handed every held cube and every build of the island.
 //
-// An island knows its own cubes only. A cube of another island is never handed, however near it is: that is
-// what the world's oracle finds at a boundary.
+// A cube of a neighbouring island is judged by the same distance from the same place: the viewer's own position at the
+// tick that is delivered, and the cube's at the neighbour's tick that is delivered with it. An instance has it from
+// the neighbour's holder (island_machine.h, NeighbourLive). A viewer that stands nowhere is handed no cube of a
+// neighbour.
 #ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_INTEREST_H
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_INTEREST_H
 
@@ -36,6 +38,7 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace island_authority {
@@ -78,6 +81,37 @@ inline std::vector<CubeSeen> island_sees(std::optional<netphys::vischeck::Point>
 		}
 	}
 	r_seen = now_seen;
+	return handed;
+}
+
+// Whether a cube is within halo 1 of any of the others.
+inline bool in_halo1(CubeSeen const& p_cube, std::vector<CubeSeen> const& p_others, int64_t p_radius) {
+	for (CubeSeen const& other : p_others) {
+		if (netphys::vischeck::withinUm(point_of(p_cube), point_of(other), p_radius)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The cubes of a neighbouring island that the viewer is handed, by gid. `p_seen` is what it was handed the tick
+// before, by zone and gid, and what it is handed now is added to `r_now_seen`.
+inline std::vector<CubeSeen> neighbour_sees(std::optional<netphys::vischeck::Point> const& p_viewer,
+                                            uint32_t p_zone,
+                                            std::vector<CubeSeen> const& p_cubes,
+                                            std::set<std::pair<uint32_t, uint32_t>> const& p_seen,
+                                            std::set<std::pair<uint32_t, uint32_t>>& r_now_seen) {
+	std::vector<CubeSeen> handed;
+	if (!p_viewer.has_value()) {
+		return handed;
+	}
+	for (CubeSeen const& cube : p_cubes) {
+		netphys::vischeck::Peer peer{ cube.gid, point_of(cube), 0, p_seen.contains({ p_zone, cube.gid }) };
+		if (netphys::vischeck::sees(*p_viewer, peer, 0)) {
+			handed.push_back(cube);
+			r_now_seen.insert({ p_zone, cube.gid });
+		}
+	}
 	return handed;
 }
 
