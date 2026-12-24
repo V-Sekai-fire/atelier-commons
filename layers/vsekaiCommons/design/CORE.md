@@ -275,9 +275,12 @@ not yet built" holds decisions, not a description of what runs.
 - [tick](tick.md): the tick, what it guarantees when it's late, the FoundationDB limits, its stamps, and its
   capacity.
 - [build and party](build_and_party.md): SCULPT, the build loop, the party, what it features, and the Like.
+- [the geometric IR](geometric_ir.md): a shape as its operations, the factored primitive, and baking to glTF.
 - [sustainability](sustainability.md): what is free, what is paid for, and the ladder a creation climbs.
 - [logic](logic.md): the logic language in its four forms, and scripts made in 3D.
 - [avatars and props](avatars_and_props.md): a participant's body, and the things in the world.
+- [client](client.md): the native Godot client, flat first with a VR mode, its look, and what exists today.
+- [atelier](atelier.md): the character atelier, its three parts, and the wire between the editor and its companion.
 - [inventory](inventory.md): a person's things and logic.
 - [voice](voice.md): speech and spatial audio as recruited actors.
 - [identity](identity.md): accounts, providers, and sessions.
