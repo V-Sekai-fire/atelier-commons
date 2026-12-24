@@ -46,6 +46,7 @@
 #include "flow/flow.h"
 #include "flow/network.h"
 
+#include <cstring>
 #include <map>
 #include <memory>
 #include <optional>
@@ -123,6 +124,25 @@ Future<bool> holds(netphys::gate::FlowTxnAdapter& r_rows,
 	co_return complete && !proofs.empty();
 }
 
+// One question of the rules: do the rules and facts prove predicate(first, second)?
+struct RulesQuestion {
+	std::string predicate;
+	std::string first;
+	std::string second;
+};
+
+// The one path by which an action asks the rules. The grants are rows another writer changes, so every question
+// is read in the transaction that commits the action it is asked for. Every question must be proved.
+Future<bool> rules_allow(netphys::gate::FlowTxnAdapter& r_rows, std::vector<RulesQuestion> p_questions) {
+	for (RulesQuestion const& question : p_questions) {
+		bool proved = co_await holds(r_rows, question.predicate, question.first, question.second);
+		if (!proved) {
+			co_return false;
+		}
+	}
+	co_return true;
+}
+
 netphys::EntityPacket pose_of(const uint8_t* p_value) {
 	netphys::EntityPacket pose;
 	for (int axis = 0; axis < 3; axis++) {
@@ -145,11 +165,8 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 	uint64_t owner = 0;
 	uint64_t epoch = 0;
 	bool fenced = false;
-	// A grab or a take asks the rules whether the player may: the grants are rows another writer changes, so they
-	// are read in the transaction that commits.
-	bool asks_grant = false;
-	std::string player;
-	std::string zone_text;
+	// What the action asks of the rules before it commits. An action that is refused commits nothing.
+	std::vector<RulesQuestion> questions;
 	bool ungranted = false;
 
 	Future<netphys::Unit> commit() {
@@ -162,10 +179,9 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 			fenced = true;
 			throw not_committed();
 		}
-		if (asks_grant && !planted_defects().grant_check_skipped) {
+		if (!questions.empty()) {
 			netphys::gate::FlowTxnAdapter& rows = *this;
-			bool granted = co_await holds(rows, "may_grab", player, "cube");
-			granted = granted && co_await holds(rows, "member", player, zone_text);
+			bool granted = co_await rules_allow(rows, questions);
 			if (!granted) {
 				ungranted = true;
 				throw not_committed();
@@ -267,6 +283,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	// them: the motion the holder before had shown and not committed is gone, and nothing else is.
 	CommittedSpan span;
 	std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
+	std::vector<uint32_t> restored_built;
 	Transaction read(p_shell->database);
 	for (;;) {
 		Error failure;
@@ -296,6 +313,17 @@ Future<Void> claim_island(IslandShell* p_shell) {
 				                 : 0;
 				cube.second.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | (cube.first & 0xffffff);
 			}
+			restored_built.clear();
+			std::string builds = builds_prefix(p_shell->zone);
+			std::string builds_end = netphys::releng::strinc(builds);
+			RangeResult built =
+			    co_await read.getRange(KeyRangeRef(key_of(builds), key_of(builds_end)), RESTORED_CUBES_MOST);
+			for (KeyValueRef const& row : built) {
+				std::optional<BuildRow> parsed = parse_build_row(netphys::gate::toByteString(row.value));
+				if (parsed.has_value()) {
+					restored_built.push_back(parsed->build.gid);
+				}
+			}
 			break;
 		} catch (Error& error) {
 			failure = error;
@@ -319,6 +347,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	event.sequence = claim.tick;
 	event.committed_tick = span.last_tick;
 	event.restored = std::move(restored);
+	event.restored_built = std::move(restored_built);
 	p_shell->mailbox.send(event);
 }
 
@@ -332,9 +361,12 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 	adapter.lease = lease_key(p_shell->zone);
 	adapter.owner = p_shell->owner;
 	adapter.epoch = p_action.epoch;
-	adapter.asks_grant = p_action.request.action == netphys::OP_GRAB || p_action.request.action == netphys::OP_TAKE;
-	adapter.player = std::to_string(p_action.request.player);
-	adapter.zone_text = std::to_string(p_shell->zone);
+	bool takes = p_action.request.action == netphys::OP_GRAB || p_action.request.action == netphys::OP_TAKE;
+	if (takes && !planted_defects().grant_check_skipped) {
+		std::string player = std::to_string(p_action.request.player);
+		adapter.questions.push_back(RulesQuestion{ "may_grab", player, "cube" });
+		adapter.questions.push_back(RulesQuestion{ "member", player, std::to_string(p_shell->zone) });
+	}
 	netphys::CubeAuthority committed;
 	Event event;
 	event.kind = EventKind::applied;
@@ -366,6 +398,91 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 	    .detail("Player", p_action.request.player)
 	    .detail("Outcome", event.outcome)
 	    .detail("Ungranted", adapter.ungranted);
+	p_shell->mailbox.send(event);
+}
+
+// A build's transaction. In it: the lease is this holder's; the place is free; the work is under no other circle;
+// the rules say the player owns the circle; then the build's row, the work's row and the pose. The same build
+// sent again finds its own row and is answered as committed, so an attempt that ran out of time and landed
+// all the same costs nothing.
+Future<Void> commit_build(IslandShell* p_shell, Action p_action) {
+	const PlantedDefects& defects = planted_defects();
+	BuildCommand const& build = p_action.build_command;
+	Transaction transaction(p_shell->database);
+	bound_transaction(transaction, ACTION_TIMEOUT_MILLISECONDS);
+	FencedTransaction adapter;
+	adapter.transaction = &transaction;
+	adapter.lease = lease_key(p_shell->zone);
+	adapter.owner = p_shell->owner;
+	adapter.epoch = p_action.epoch;
+	if (!defects.circle_owner_unchecked) {
+		adapter.questions.push_back(
+		    RulesQuestion{ "circle_owner", std::to_string(build.player), std::to_string(build.circle) });
+	}
+	std::string row = build_row(build, p_action.tick);
+	netphys::EntityPacket pose;
+	pose.gid = build.gid;
+	for (int axis = 0; axis < 3; axis++) {
+		pose.posUm[axis] = build.position[axis];
+	}
+	Event event;
+	event.kind = EventKind::built;
+	event.session = p_action.session;
+	event.build_command = build;
+	event.outcome = ANSWER_UNKNOWN;
+	for (;;) {
+		Error failure;
+		try {
+			Optional<Value> placed = co_await transaction.get(key_of(build_key(p_shell->zone, build.gid)));
+			if (placed.present()) {
+				bool same = placed.get().size() >= (int)BUILD_RUN_BYTES &&
+				            std::memcmp(placed.get().begin(), row.data(), BUILD_RUN_BYTES) == 0;
+				event.outcome = same ? ANSWER_COMMITTED : (int)netphys::OUT_DENIED;
+				break;
+			}
+			Optional<Value> held = co_await transaction.get(key_of(controller_key(p_shell->zone, build.gid)));
+			Optional<Value> work = co_await transaction.get(key_of(work_key(build.content)));
+			bool other_circle = work.present() && (uint32_t)netphys::keys::parseU64(
+			                                          netphys::gate::toByteString(work.get())) != build.circle;
+			if (held.present() || (other_circle && !defects.work_circle_unchecked)) {
+				event.outcome = netphys::OUT_DENIED;
+				break;
+			}
+			transaction.set(key_of(build_key(p_shell->zone, build.gid)), key_of(row));
+			if (!work.present()) {
+				std::string circle = netphys::keys::valueU32(build.circle);
+				transaction.set(key_of(work_key(build.content)), key_of(circle));
+			}
+			std::string placed_at = pose_value(pose);
+			transaction.set(key_of(pose_key(p_shell->zone, build.gid)), key_of(placed_at));
+			co_await adapter.commit();
+			event.outcome = ANSWER_COMMITTED;
+			break;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			if (error.code() == error_code_not_committed) {
+				event.outcome = adapter.ungranted ? (int)netphys::OUT_DENIED : ANSWER_CONFLICT;
+				break;
+			}
+			if (error.code() == error_code_transaction_timed_out || error.code() == error_code_timed_out) {
+				break; // it may still land: nothing is known
+			}
+			failure = error;
+		}
+		co_await adapter.onError(failure.code());
+	}
+	event.fenced = adapter.fenced;
+	if (event.outcome == ANSWER_COMMITTED && observations().recording) {
+		observations().builds.push_back(BuildCommitted{ p_shell->zone, build.gid, now() });
+	}
+	TraceEvent("IslandAuthority_Build", p_shell->id)
+	    .detail("Gid", build.gid)
+	    .detail("Player", build.player)
+	    .detail("Circle", build.circle)
+	    .detail("Outcome", event.outcome)
+	    .detail("Refused", adapter.ungranted);
 	p_shell->mailbox.send(event);
 }
 
@@ -500,6 +617,7 @@ CubeSeen seen_of(IslandMachine::CubeState const& p_cube) {
 	CubeSeen seen;
 	seen.gid = p_cube.pose.gid;
 	seen.controller = p_cube.controller;
+	seen.built = p_cube.built;
 	for (int axis = 0; axis < 3; axis++) {
 		seen.position[axis] = p_cube.pose.posUm[axis];
 	}
@@ -595,7 +713,7 @@ void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
 		}
 		if (defects.miss_unheld_cube && planted_now) {
 			for (CubeSeen const& cube : cubes) {
-				if (cube.controller == 0) {
+				if (cube.controller == 0 && !cube.built) {
 					handed.push_back(cube);
 				}
 			}
@@ -623,6 +741,9 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 	switch (p_action.kind) {
 	case ActionKind::claim:
 		in_flight.add(claim_island(this));
+		break;
+	case ActionKind::build:
+		in_flight.add(commit_build(this, p_action));
 		break;
 	case ActionKind::apply:
 		in_flight.add(apply_action(this, p_action));
@@ -679,7 +800,12 @@ void service_edge(IslandShell* p_shell) {
 	for (netphys::SessionDatagram const& datagram : datagrams) {
 		Event event;
 		event.session = ((uint64_t)datagram.session->ip << 16) | datagram.session->port;
-		if (datagram.bytes.size() >= (size_t)netphys::ENTITY_PACKET_BYTES) {
+		if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_BUILD) {
+			if (!decode_build(datagram.bytes.data(), datagram.bytes.size(), event.build_command)) {
+				continue;
+			}
+			event.kind = EventKind::build;
+		} else if (datagram.bytes.size() >= (size_t)netphys::ENTITY_PACKET_BYTES) {
 			if (!netphys::decodeEntityPacket(datagram.bytes.data(), event.packet)) {
 				continue;
 			}

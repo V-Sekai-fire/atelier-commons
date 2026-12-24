@@ -23,7 +23,7 @@
 //
 // A viewer stands at the cube with the lowest gid that its player controls. It does not stand between its
 // cubes, so it does not move when another of them does, and it jumps only when it lets that cube go. A viewer
-// whose player controls no cube stands nowhere, and is handed every cube of the island that somebody holds.
+// whose player controls no cube stands nowhere, and is handed every held cube and every build of the island.
 //
 // An island knows its own cubes only. A cube of another island is never handed, however near it is: that is
 // what the world's oracle finds at a boundary.
@@ -56,15 +56,15 @@ inline std::optional<netphys::vischeck::Point> viewer_stands(uint32_t p_player, 
 	return std::nullopt;
 }
 
-// The held cubes of the island that the viewer is handed, by gid. `r_seen` is what it was handed the tick
-// before, and becomes what it is handed now.
+// The held cubes and the builds of the island that the viewer is handed, by gid. `r_seen` is what it was handed the
+// tick before, and becomes what it is handed now.
 inline std::vector<CubeSeen> island_sees(std::optional<netphys::vischeck::Point> const& p_viewer,
                                          std::vector<CubeSeen> const& p_cubes,
                                          std::set<uint32_t>& r_seen) {
 	std::vector<CubeSeen> handed;
 	std::set<uint32_t> now_seen;
 	for (CubeSeen const& cube : p_cubes) {
-		if (cube.controller == 0) {
+		if (cube.controller == 0 && !cube.built) {
 			continue;
 		}
 		bool sees = true;
