@@ -226,6 +226,7 @@ struct Participant {
 	Future<Void> receiver;
 	double connected_at = 0;
 	double last_heard = 0;
+	uint64_t tick_heard = 0; // the island tick of the newest heartbeat
 	double retry_at = 0;
 	bool heard = false; // a heartbeat has come on this session, so its states can be told from an older holder's
 	bool misdirected = false; // the instance it reached beats for another zone: the directory was behind
@@ -259,6 +260,7 @@ struct Participant {
 	// The party as it was announced to this participant: each period once, when it is first heard.
 	struct PartyHeard {
 		double at = 0;
+		uint64_t island_tick = 0; // the tick of the newest heartbeat heard then
 		island_authority::PartyAnnouncement party;
 	};
 	std::vector<PartyHeard> parties;
@@ -711,11 +713,14 @@ struct IslandRelayWorkload : TestWorkload {
 					continue;
 				}
 				if (p_participant->parties.empty() || party.period > p_participant->parties.back().party.period) {
-					p_participant->parties.push_back(Participant::PartyHeard{ now(), party });
+					p_participant->parties.push_back(
+					    Participant::PartyHeard{ now(), p_participant->tick_heard, party });
 				} else if (party.period + 1 < p_participant->parties.back().party.period) {
 					p_participant->party_went_back++;
 				} else if (party.period == p_participant->parties.back().party.period &&
-				           !(party == p_participant->parties.back().party)) {
+				           (party.x != p_participant->parties.back().party.x ||
+				            party.z != p_participant->parties.back().party.z ||
+				            party.seed != p_participant->parties.back().party.seed)) {
 					p_participant->party_changed++;
 				}
 				continue;
@@ -731,6 +736,7 @@ struct IslandRelayWorkload : TestWorkload {
 				p_participant->last_heard = now();
 				p_participant->heartbeats++;
 				p_participant->owner_heard = heartbeat.owner;
+				p_participant->tick_heard = heartbeat.tick;
 				p_participant->heard = true;
 				if (heartbeat.epoch > p_participant->epoch_seen) {
 					p_participant->epoch_seen = heartbeat.epoch;
@@ -1158,13 +1164,9 @@ struct IslandRelayWorkload : TestWorkload {
 					continue;
 				}
 				judged++;
-				party_schedule::Point point = party_schedule::point_of_period(PARTY_SEED,
-				                                                              heard.party.period,
-				                                                              party_schedule::MAX_JUMP_UM,
-				                                                              party_schedule::REGION_HALF_UM,
-				                                                              party_schedule::MARGIN_UM);
-				if (heard.party.x != point.x || heard.party.z != point.z ||
-				    heard.party.radius != (uint64_t)party_schedule::RADIUS_UM) {
+				party_schedule::Point point = party_schedule::point_of_period(PARTY_SEED, heard.party.period);
+				if (heard.party.x != point.x || heard.party.z != point.z || heard.party.seed != PARTY_SEED ||
+				    heard.party.radius_millimetres != (uint32_t)(party_schedule::RADIUS_UM / 1000)) {
 					std::printf(
 					    "island_relay party: period %llu announced at (%lld, %lld), the schedule gives (%lld, %lld)\n",
 					    (unsigned long long)heard.party.period,
@@ -1174,7 +1176,11 @@ struct IslandRelayWorkload : TestWorkload {
 					    (long long)point.z);
 					co_return p_self->fail("the party was announced where the seeded schedule does not put it");
 				}
-				if (heard.party.next_move_tick != (heard.party.period + 1) * PARTY_TEST_EVERY_TICKS) {
+				// The next move is at the tick the period ends. The heartbeat's tick is the newest the participant
+				// had heard, a few ticks before the announcement's own.
+				int64_t next_move = (int64_t)heard.island_tick + heard.party.ticks_to_next_move;
+				int64_t period_ends = (int64_t)((heard.party.period + 1) * PARTY_TEST_EVERY_TICKS);
+				if (next_move < period_ends - 48 || next_move > period_ends + 48) {
 					co_return p_self->fail(
 					    "the party's period is not the one the island's tick is in: the count restarted");
 				}
@@ -1191,8 +1197,7 @@ struct IslandRelayWorkload : TestWorkload {
 		uint64_t period = netphys::keys::parseU64(std::string_view(value).substr(0, 8));
 		party_schedule::Point committed{ (int64_t)netphys::keys::parseU64(std::string_view(value).substr(8, 8)),
 			                             (int64_t)netphys::keys::parseU64(std::string_view(value).substr(16, 8)) };
-		party_schedule::Point scheduled = party_schedule::point_of_period(
-		    PARTY_SEED, period, party_schedule::MAX_JUMP_UM, party_schedule::REGION_HALF_UM, party_schedule::MARGIN_UM);
+		party_schedule::Point scheduled = party_schedule::point_of_period(PARTY_SEED, period);
 		if (!(committed == scheduled) && !p_self->plant_party_restarts) {
 			co_return p_self->fail("the party's row is not the seeded schedule's point for its period");
 		}
