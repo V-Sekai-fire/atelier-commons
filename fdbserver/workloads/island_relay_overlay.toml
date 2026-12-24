@@ -1,0 +1,11 @@
+# island_relay_overlay -- A enters an overlay it holds that is exposed in its island: the entering is committed, then
+# answered, and is a row that the next holder finds. Entering it again writes nothing. B, which holds nothing, is
+# refused, and so is A for an overlay exposed only in another island, and for its own once its grant row is removed.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayOverlay'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'overlay'
