@@ -28,6 +28,15 @@ for(let layer=0;layer<2;layer++)for(let j=0;j<side;j++){
   indices.push([a,i,k,k+base],[a,i,i+base,k+base],[a,a+base,i+base,k+base])
 }
 
+// The free outside of a cage: faces of one tetrahedron only.
+const faces=new Map()
+for(const ids of indices)for(let k=0;k<4;k++){
+  const face=ids.filter((_,j)=>j!==k).sort((a,b)=>a-b),key=face.join()
+  if(faces.has(key))faces.delete(key)
+  else faces.set(key,face)
+}
+export const cage_faces=[...faces.values()].filter(face=>face.some(i=>i>=base))
+
 // A plane carried by the moving body. The depth that the body's own movement
 // adds within a step counts as movement, not as an old error.
 function carried_plane(){
@@ -84,8 +93,7 @@ export function tissue(cages){
   // Edges of the outer surface pull as the skin beside them does: a strip as
   // wide as the area of its triangles over its length.
   const strips=new Map()
-  for(const {triangles} of volumes)for(const face of triangles){
-    if(face.every(i=>pinned[i]))continue
+  for(const face of cages.flatMap((_,c)=>cage_faces.map(ids=>ids.map(i=>i+c*cage_vertices)))){
     const [a,b,c]=face.map(i=>rest[i]),area=b.clone().sub(a).cross(c.clone().sub(a)).length()/2
     for(let k=0;k<3;k++){
       const ends=[face[k],face[(k+1)%3]].sort((i,j)=>i-j),key=ends.join()

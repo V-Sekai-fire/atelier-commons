@@ -43,7 +43,7 @@ function patches(body){
       const base=rear*smooth(crease-30,crease+60,y)*smooth(1060,911,y)
       const edge=base*smooth(0,58,x)*smooth(crease,crease+57,y)
       const u=(x-93)/89,h=(y-865)/110
-      if(edge>0)mobile.push({i,edge,u,h})
+      if(edge>0)mobile.push({i,edge})
       const d=u*u+h*h+((z+105)/90)**2
       if(d<best){best=d;center=i}
       const outer=side*smooth(640,785,y)*smooth(990,840,y)
@@ -76,7 +76,7 @@ function gluteCage(p,base,{sign,side,center,mobile},settings,bindings){
   const tangent=new Vector3(-normal.z*sign,0,.22).normalize()
   const scale=clamp(Math.abs(base[center])/.08,.8,1.24)
   const growth=base[center+2]-apex.z
-  return makeCage({apex,normal,tangent,points:mobile,sign,
+  return makeCage({apex,normal,tangent,points:mobile,positions:p,sign,
     width:clamp(.076*scale+(edit.width||0)*.0005+(edit.size||0)*.00023,.05,.1),
     height:.095*scale,depth:clamp(.062*scale+growth,.036,.107),
     lowerSupport:1550,
