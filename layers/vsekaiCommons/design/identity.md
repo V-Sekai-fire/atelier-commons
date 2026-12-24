@@ -16,17 +16,17 @@ there's one way of being someone, and a bot uses it too.
 
 ## Creators: the circle and the creator name
 
-> Decided. Nothing is built: no row holds a circle or a creator name.
+> Decided, except where a line says it's a reading or open. Nothing is built: no row holds a circle or a
+> creator name.
 
 The decision, in its own words: "creators are defined by pen-name (creator circle) and by creator name. This is
 like Japanese doujinshi culture."
 
 - A work is published under a circle and credits a creator name. The circle is the pen-name that the work comes
   out under. The creator name is the name of the one who made it.
-- What follows here is a reading of that sentence, to be confirmed. A circle may be one person or a group. A
-  person may publish under more than one circle. Neither name is the account or the sign-in identity, which
-  stays private. An account can hold several creator names and circles. What the world and other people see on
-  a build is the circle and the creator name, never the provider identity.
+- What follows here is a reading of that sentence, to be confirmed. Neither name is the account or the sign-in
+  identity, which stays private. What the world and other people see on a build is the circle and the creator
+  name, never the provider identity.
 - One owner. A circle is a group of creators with one owner, who is its representative. Only the owner
   publishes under the circle's name, and members contribute through the owner. A circle may be one person.
 - One work, one circle. The same content is published under one circle only. A collaboration picks one circle
