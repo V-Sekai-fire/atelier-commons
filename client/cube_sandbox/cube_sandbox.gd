@@ -14,6 +14,7 @@ const Discovery := preload("cube_sandbox_discovery.gd")
 const Schemes := preload("cube_sandbox_schemes.gd")
 const BodyCubes := preload("body_cubes.gd")
 const JointDisplay := preload("joint_display.gd")
+const Pointing := preload("pointing.gd")
 
 const CUBE_SIZE_METRES := 0.18
 const RECONNECT_INTERVAL_SECONDS := 0.5
@@ -25,6 +26,9 @@ const FEED_SILENCE_SECONDS := 3.0
 ## Another player's held cubes are drawn this far behind their newest packet (cube_feed.gd smoothed_pose): about
 ## four packets at the 30 a second a holder is fed at, which covers the unevenness measured in client/README.md.
 const SMOOTHING_DELAY_SECONDS := 0.125
+## The hand that points and grabs, and the least score a cube must have to be what it points at.
+const POINTING_PART := 2
+const POINTING_LEAST_SCORE := 1.0
 ## The page's opening view and light, in the canonical frame (the page's Babylon values with Z negated).
 const CAMERA_POSITION := Vector3(1.03, 3.01, 3.84)
 const CAMERA_TARGET := Vector3(0, 0.9, 0)
@@ -56,6 +60,12 @@ var joints: Node3D = JointDisplay.new()
 var person: Node3D
 ## The action that steps the joint display.
 var joint_step_action := &"joint_step"
+## What a hand can point at: every cube, by the lasso's score (pointing.gd).
+var pointing: RefCounted = Pointing.new_database()
+var _points := {}
+## While the person's hand holds the cube: where the cube is in the hand's own frame.
+var _held_by_hand := false
+var _hand_offset := Vector3.ZERO
 ## The cube the pointer holds, or null.
 var held: RefCounted
 var _push_tick := -1
@@ -140,6 +150,44 @@ func set_person(p_source: Node3D) -> bool:
 func _on_person_action(p_action: StringName, p_pressed: bool) -> void:
 	if p_pressed and p_action == joint_step_action:
 		joints.cycle_mode()
+	elif p_action == &"grab":
+		if p_pressed:
+			_grab_with_hand()
+		elif _held_by_hand:
+			_release()
+
+
+## The cube the person's hand points at, or "" when it points at none: free cubes only, never the person's own body.
+func pointed_cube() -> String:
+	if person == null or not person.parts[POINTING_PART].valid:
+		return ""
+	for cube_key: String in _points:
+		var point: RefCounted = _points[cube_key]
+		var cube: Dictionary = feed.cubes.get(cube_key, {})
+		point.snapping_enabled = not cube.is_empty() and _holder_of(cube_key) == 0 and body.part_of(cube.zone, cube.gid) == null
+	var best: Array = pointing.calc_top_two_snapping_power(person.parts[POINTING_PART].pose, null, 0.0, 0.0, false,
+			POINTING_LEAST_SCORE)
+	return "" if best[0] == null else String(best[0].origin.get_meta("cube_key"))
+
+
+## Grabs the cube the hand points at; it then goes where the hand goes, as it lay in the hand at the grab.
+func _grab_with_hand() -> void:
+	if _phase != Phase.UP or held != null:
+		return
+	var cube_key := pointed_cube()
+	if cube_key.is_empty():
+		return
+	var cube: Dictionary = feed.cubes[cube_key]
+	var node: Node3D = _cubes[cube_key]
+	var hand: Transform3D = person.parts[POINTING_PART].pose
+	held = CubeHold.new().setup(cube.zone, cube.gid, node.global_position, node.global_position, -hand.basis.z,
+			cube.rotation_codes)
+	_held_by_hand = true
+	_hand_offset = hand.affine_inverse() * node.global_position
+	_releasing.erase(cube.gid)
+	_hand_at_last_push = held.hand
+	_push_tick = -1
+	transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
 
 
 ## Reads the person's poses and actions for this frame, whether or not a session is up.
@@ -149,6 +197,9 @@ func _sample_person(p_delta: float) -> void:
 	person.sample(p_delta, _tick_now())
 	for index in body.parts.size():
 		body.set_pose(index, person.parts[index].pose, person.parts[index].valid)
+	joints.pointer = person.parts[POINTING_PART].pose if person.parts[POINTING_PART].valid else null
+	if held != null and _held_by_hand and person.parts[POINTING_PART].valid:
+		held.hand = person.parts[POINTING_PART].pose * _hand_offset
 
 
 ## One push a tick for each tracked part of the body.
@@ -317,6 +368,7 @@ func _release() -> void:
 	transport.send_datagram(CubeHold.request(CubeHold.OP_RELEASE, held.zone, held.gid, player))
 	_releasing[held.gid] = [held.zone, CubeHold.RELEASE_RETRIES, CubeHold.RELEASE_RETRY_SECONDS]
 	held = null
+	_held_by_hand = false
 
 
 func _receive_reply(p_reply: Dictionary) -> void:
@@ -328,6 +380,7 @@ func _receive_reply(p_reply: Dictionary) -> void:
 			held.committed = true
 		else:
 			held = null # the authority did not give us the cube: back to the feed
+			_held_by_hand = false
 	elif _releasing.has(p_reply.gid):
 		_releasing.erase(p_reply.gid)
 
@@ -440,7 +493,12 @@ func _new_cube(p_cube: Dictionary) -> MeshInstance3D:
 	node.material_override = StandardMaterial3D.new()
 	node.set_meta("zone", p_cube.zone)
 	node.set_meta("gid", p_cube.gid)
+	node.set_meta("cube_key", CubeFeed.key(p_cube.zone, p_cube.gid))
 	_cube_parent.add_child(node)
+	var point := Pointing.PointOfInterest.new()
+	point.size = CUBE_SIZE_METRES
+	point.register_point(pointing, node)
+	_points[CubeFeed.key(p_cube.zone, p_cube.gid)] = point
 	_paint_cubes()
 	return node
 

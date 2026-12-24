@@ -48,6 +48,14 @@ func set_pose(p_index: int, p_pose: Transform3D, p_tracked: bool) -> void:
 		parts[p_index].pose = p_pose.orthonormalized()
 
 
+## The part whose cube is (p_zone, p_gid), held yet or not, or null.
+func part_of(p_zone: int, p_gid: int) -> Part:
+	for part in parts:
+		if part.hold.gid == p_gid and part.hold.zone == p_zone:
+			return part
+	return null
+
+
 ## The part that is the cube (p_zone, p_gid) and is held for this player, or null.
 func part_holding(p_zone: int, p_gid: int) -> Part:
 	for part in parts:

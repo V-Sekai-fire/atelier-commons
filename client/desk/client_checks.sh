@@ -32,6 +32,7 @@ run() { # name, script, then its arguments
 run drawing_oracle drawing_oracle_test.gd
 run joint_display joint_display_test.gd
 run desktop_source desktop_source_test.gd
+run pointing pointing_test.gd
 [ -n "${GOLDEN:-}" ] && run upstream cube_sandbox_test.gd --golden="$GOLDEN"
 if [ "${1:-}" = "--live" ]; then
 	run play_through play_through.gd "${server[@]}" --player=201 --watch=101:1
