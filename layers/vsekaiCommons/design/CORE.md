@@ -260,13 +260,32 @@ These tasks aren't started and aren't expected before then: `players_on_tick`, `
 
 A session in a real headset needs only the headset awake. It hasn't been run.
 
+These items come from the earlier burn-down of the Commons layer. They aren't rows of the table, and none was
+checked as closed, so they're carried as open:
+
+- The reference game under `layers/vsekaiCommons/game/` has no client-facing QUIC port: a demultiplexer of
+  server connections, with reliable and unreliable datagram lanes.
+- A player's authority doesn't yet move between copies as its key crosses a range boundary while its session
+  stays pinned. The codec of the simulation row landed; the atomic move of the Morton key under the owner lease,
+  and the input queue, didn't.
+- The cause of the wall at about 1,000 commits a second isn't measured. What remains is a harness pinned to
+  cores, ruling out the bot's limit on open files and FoundationDB's ratekeeper, and then the player ramp.
+- There are two files named `core.json`: the reference game's, at 20 ticks a second, and this contract's. Code
+  reads each as "the contract". One should say that it's a game's numbers.
+- A change to a persisted schema should ship a migration in the relational logic language. The first exercise
+  is a version byte on the entity row, which has none.
+
+Two items of that burn-down were replaced. The client project exists and meets the authority (`client_flat`).
+Hiding a recovery by dead reckoning in the client was replaced by the tick page's rule that time stops at the
+bound. See [A database stall](tick.md#a-database-stall).
+
 ## Pages
 
 Each page has one subject, and says at its top what it covers and what to read first. A page marked "Decided,
 not yet built" holds decisions, not a description of what runs.
 
 - [verbs](verbs.md): the closed set the core is made of, and the six verbs.
-- [world](world.md): the one world, its overlays, and the migration path.
+- [world](world.md): the one world, how it starts, its overlays, and the migration path.
 - [overlays](overlays.md): the one definition of an overlay, for the world's strata and for a map laid over
   another.
 - [moving](moving.md): the authority's movement, overlays, going to a friend, and where a player starts.
@@ -285,7 +304,7 @@ not yet built" holds decisions, not a description of what runs.
 - [atelier](atelier.md): the character atelier, its three parts, and the wire between the editor and its companion.
 - [inventory](inventory.md): a person's things and logic.
 - [voice](voice.md): speech and spatial audio as recruited actors.
-- [identity](identity.md): accounts, providers, and sessions.
+- [identity](identity.md): accounts, providers, sessions, and a creator's circle and creator name.
 - [directory](directory.md): the map as the directory of worlds, and zones.
 - [front door](front_door.md): the landing site, the portals, and the certificates.
 - [interop](interop.md): glTF, VRChat in and out, and files.

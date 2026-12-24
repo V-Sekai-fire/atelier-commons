@@ -24,7 +24,7 @@ Two judges stand in for players and for correctness: a driver that plays the pro
 ## What the gate checks
 
 - The vis-check differential runs the host's area of interest against a reference oracle: 50 meters to enter,
-  52 to leave, peers on an under-layer included. It's modelled on an exhaustive check that every player sees
+  52 to leave, peers on another overlay included. It's modelled on an exhaustive check that every player sees
   every player it must. Its planted misses must fail, so a checker that sees nothing is exposed. It also gates
   the motion basis: extrapolation of looped keyframes ships only if the vis-check passes bit-exactly.
 - The determinism gate runs every simulator change twice for each seed, across seeds, with faults injected
@@ -57,8 +57,8 @@ seeds are eight different situations, not repeats. Success is written before the
 
 - For the relay, the eight are: both peers inside 50 meters; walking in across 50 meters; walking out past 52
   meters; moving back and forth inside the 2-meter band; crossing the edge of a Morton tile; a peer on another
-  layer; the party's crowd in one halo; and a jump to a friend.
-- Each level also runs its planted defects: no 2-meter band, distance counted for each layer, parts that never
+  overlay; the party's crowd in one halo; and a jump to a friend.
+- Each level also runs its planted defects: no 2-meter band, distance counted for each overlay, parts that never
   expire, a forged player id that is accepted, and no speed limit. A level counts only when every defect is
   found on 8 of 8.
 - The levels run in order: the relay in simulation, then the relay on a real network with loss and reordering,
