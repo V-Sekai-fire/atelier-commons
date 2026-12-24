@@ -49,7 +49,7 @@ test('a chain let go sideways hangs straight, each link carrying the weight belo
   const run=iterations=>{
     const {solver,term}=chain(Array.from({length:count},(_,i)=>[i*length,0,0]),length,[0],{iterations})
     const result=settle(solver,Array.from({length:count},(_,i)=>[0,-i*length,0]))
-    return {...result,force:term.lambda.reduce((m,v,i)=>Math.max(m,Math.abs(v/((count-1-i)*.002*gravity)-1)),0)}
+    return {...result,force:term.rows.lambda.reduce((m,v,i)=>Math.max(m,Math.abs(v/((count-1-i)*.002*gravity)-1)),0)}
   }
   const few=run(10),many=run(40)
   t.diagnostic(JSON.stringify({few,many}))
@@ -66,7 +66,7 @@ test('a chain held at both ends settles on the exact discrete catenary',t=>{
   // Planted: without the dual update no multiplier holds the length.
   const {solver,term}=chain(start,length,[0,links],{iterations:40})
   const broken=make_solver({position:start.flat(),mass:new Array(links+1).fill(.002),pinned:start.map((_,i)=>i%links===0),
-    terms:[{...term,dual:null}],iterations:40})
+    terms:[{...term,dual(){}}],iterations:40})
   broken.body.acceleration.set(solver.body.acceleration)
   const planted=settle(broken,exact)
   t.diagnostic(JSON.stringify({few,many,planted}))
