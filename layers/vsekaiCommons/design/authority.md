@@ -1195,7 +1195,7 @@ than the lease's margin already is.
 Everything on this page about the role has run in the simulator and nowhere else. It is on a branch that isn't
 merged, it has never exchanged a packet with the client, and the desk that people use runs the present
 program. This section is the shortest honest path from there to a desk where the client's authority is the
-role. Its first step has been run once, and is held back: see
+role. Its first step has been run, on a branch that is held back: see
 [what a real network showed](#the-first-step-run-what-a-real-network-showed). Nothing else is started.
 
 What the client asks of its authority today, from its one-command start: a session at a URL on a UDP port, a
@@ -1267,10 +1267,10 @@ the server process does about a UDP port when it runs as a real cluster's worker
 ### The first step, run: what a real network showed
 
 The first step was built and run on December 24, 2026: the role's edge opened on a real UDP port of a
-one-process cluster, and the headless client grabbed a cube through it. It is not on the branch. With
-FoundationDB's UDP socket as it is, the server corrupts its own memory on every datagram it receives, and the
-repair is in a file of FoundationDB's that this tree doesn't carry. What was built is held back until that is
-decided. Everything below was measured, on a development build made from this branch.
+one-process cluster, and the headless client grabbed a cube through it. With FoundationDB's UDP socket as it
+is, the server corrupts its own memory on every datagram it receives, and the repair is in a file of
+FoundationDB's. This branch holds the step and the repair together, and is held back until carrying that
+file is decided. Everything below was measured, on a development build made from this branch.
 
 What the step is, as built:
 
@@ -1282,8 +1282,8 @@ What the step is, as built:
   are written under a directory the environment names (`ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY`), for a client
   to read.
 - The gate is a script that starts the cluster on ports of its own in a scratch directory under the home
-  directory, and stops and removes it whatever happens. It refuses the ports of a desk in use. It is held
-  back with the rest.
+  directory, and stops and removes it whatever happens. It refuses the ports of a desk in use. It is
+  `gates/scripts/island_edge_real.sh`.
 
 What the gate asks, and what it got once the socket was repaired in a private build, five runs of five:
 
@@ -1309,8 +1309,9 @@ What the real network showed that the simulator didn't, each as it was found:
   skip list, in the session library, in the database client. Most runs died. The repair is one line,
   moving the endpoint with the rest. With it, five runs of five pass and the memory checker reports
   nothing. **This is what the step needs that isn't the guard, the certificate, or the time and random
-  sources, and it isn't done:** the file is FoundationDB's, and this tree would have to carry its own copy of
-  it. The Flow build of the present program receives through the same socket and has the same fault.
+  sources:** the file is FoundationDB's, and this branch carries its own copy of it with that line. See
+  [what landing the repair is](#what-landing-the-repair-is). The Flow build of the present program receives
+  through the same socket and has the same fault.
 - **The time for certificates.** Under the simulator the session library is given a fixed time, a constant.
   On a real network it is given the wall clock once, when the edge starts, as the present program does. A
   certificate's validity is judged against that moment for as long as the edge runs, so an edge that runs
@@ -1334,6 +1335,88 @@ What the real network showed that the simulator didn't, each as it was found:
 - **Nothing else needed changing.** The session library's timers, the naming of an IPv4 peer, the one lane
   of transactions, and the request's identity all ran as they do under the simulator. No holder was fenced
   and no action ended with its outcome unknown.
+
+### The socket fault, as it could be reported to FoundationDB
+
+This is written to be sent to the upstream project. It hasn't been sent anywhere.
+
+**What is wrong.** On a real network, `UDPSocket::receiveFrom` in `flow/Net2.cpp` hands the operating system a
+place to write the sender's address that it has already freed. Every datagram received through it writes
+into freed memory and then reads the address back from it. It is in the 8.0.1 release.
+
+**Where.** The class `ReadPromise` in `flow/Net2.cpp` carries the completion of a UDP read or write. It has a
+member `std::shared_ptr<udp::endpoint> endpoint`, which owns the place the sender's address goes. Its move
+constructor moves the promise and copies the two error fields, and leaves `endpoint` out:
+
+    ReadPromise(ReadPromise&& other) : p(std::move(other.p)), errContext(other.errContext), errID(other.errID) {}
+
+`receiveFrom` makes the endpoint, keeps a plain pointer to it, and moves the `ReadPromise` into
+`async_receive_from` as its handler:
+
+    ReadPromise p("N2_UDPReadFromError", id);
+    p.getEndpoint() = std::make_shared<udp::endpoint>();
+    auto endpoint = p.getEndpoint().get();
+    auto res = p.getFuture();
+    socket.async_receive_from(boost::asio::mutable_buffer(begin, end - begin), *endpoint, std::move(p));
+
+The handler that was moved has no endpoint. The local `p` still owns it and frees it when `receiveFrom`
+returns, which is before any datagram has come.
+
+**What the operating system then does.** When a datagram arrives, `recvfrom` writes the sender's address, 16
+or 28 bytes, into the freed block. The continuation in `receiveFrom` then reads the port and the address out
+of the same freed block to fill in the caller's `NetworkAddress`. Whatever has been given that memory since
+is overwritten. In a server process the damage shows up somewhere else a moment later: in three runs it was a
+null node in the resolver's skip list, a bad address pointer in a QUIC library, and a bad pointer in the
+client's read-version batcher.
+
+**Why it hasn't been seen.** The simulator's network has its own UDP socket and never runs this code, and
+little of FoundationDB itself receives UDP on a real network.
+
+**How to reproduce it.** In any process on a real network (`Net2`): make a UDP socket with
+`INetworkConnections::net()->createUDPSocket()`, bind it, and await
+`socket->receiveFrom(begin, end, &sender)` in a loop while another program sends it datagrams. Under a memory
+checker the first datagram gives an invalid write inside `recvfrom`, to an address inside a block freed by
+`ReadPromise::~ReadPromise()` called from `UDPSocket::receiveFrom`, and then invalid reads in the
+continuation. Without a memory checker the process fails later and somewhere else.
+
+**The repair.** One line: move the endpoint with the rest.
+
+    ReadPromise(ReadPromise&& other)
+      : p(std::move(other.p)), errContext(other.errContext), errID(other.errID), endpoint(std::move(other.endpoint)) {}
+
+With it the handler owns the endpoint until the read completes, and the continuation, which runs inside the
+handler's call, reads it while it is still owned.
+
+### What landing the repair is
+
+It is one commit, and it is on this branch only.
+
+- **The mechanism.** This repository is an overlay. `flake.nix` fetches FoundationDB's tree at the pinned
+  release (`upstreamFdbSource`) and copies this repository's files over it (`mkFdbSource`: the fileset
+  `fdbFileset` becomes `overlaySource`, laid over the fetched tree). A file here at a path that FoundationDB
+  also has takes its place. Nothing lists such files by name: `flake.nix` and `nix-dev.md` give their number,
+  seventeen before this one, and the list is whatever tracked file has a path that the fetched tree has too.
+  So carrying the repair is adding `flow/Net2.cpp` here, as FoundationDB's file with the one line changed,
+  and making the seventeen eighteen in those two places.
+- **What rebuilds.** `flow` is under everything. Of the flake's outputs that were evaluated with and without
+  the file, the table says which change. Each that changes is a build from the start, with the flake's
+  compiler: the server alone is about a thousand translation units in one derivation, and on this desk a
+  cold build of it is hours. The binary cache holds none of them until they are built once and uploaded.
+
+  | Output | With the repaired file |
+  | --- | --- |
+  | `libfdb_c`, `fdb-runtime`, `fdb-runtime-asan`, `fdbserver`, `fdbserver-lib` | Changes |
+  | `netphysd`, `libnetphys`, `netphys-tools`, `netphysd-flow`, `netphysd-flow-sim`, `seed` | Changes |
+  | `netphys-wtclient`, `netphys-loadclient`, `netphys-gate`, `spatial_fabric_tools` | Changes |
+  | `libfdb_c-windows`, `fdbserver-windows`, `netphysd-windows` | Changes |
+  | `avbd-guest`, `blake3_known_answers`, `documentation_site`, `atelier` | The same |
+
+  Nineteen of the 23 outputs evaluated change, which is every one that is built from FoundationDB's tree.
+- **The check that fails without it.** `gates/scripts/island_edge_real.sh memory` runs the server under a
+  memory checker (Valgrind's memcheck, 3.27) with the edge open, has a client refused twice, and fails if
+  the checker reports any error. It takes about two minutes on this desk: 100 s without the repair, where it
+  fails on the invalid write at the first datagram, and 99 s with it, where it reports no error. It is the
+  only place in the gates where the server receives a datagram on a real socket.
 
 ## Open point: the lease's clock
 
