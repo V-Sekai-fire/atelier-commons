@@ -1,7 +1,8 @@
 # Verbs
 
 This page covers the closed set the core is made of and its six verbs. Read [CORE.md](CORE.md) first. The build
-verb has its own page, [build and party](build_and_party.md).
+verb has its own page, [build and party](build_and_party.md), and so does what `LAYER` switches,
+[overlays](overlays.md).
 
 ## Overview
 
@@ -21,7 +22,7 @@ gate can judge, because a gate tells correct from wrong only where correct is pi
 | Verb      | What it does                                                                                          |
 | --------- | ----------------------------------------------------------------------------------------------------- |
 | `MOVE`    | The client sends a direction, never a position. The authority integrates it and clamps it to `V_MAX`. |
-| `LAYER`   | Switches the stratum you're on, where the world allows it. A locked stratum refuses.                  |
+| `LAYER`   | Switches the overlay you're on, where the world allows it. A locked overlay refuses.                  |
 | `USE`     | Interacts with a prop or fixture—grab, drag, or press—through the physics guest.                      |
 | `SCULPT`  | Builds: commits a geometric-IR term to the one world. This is the central verb.                       |
 | `COMMAND` | Carries a class-128 command: a heartbeat, an admin action, or a product action.                       |
@@ -40,7 +41,7 @@ once acknowledged. See [Motion and actions](tick.md#motion-and-actions).
 | Verb      | Class                                                                                  | What its acknowledgment means                                                           |
 | --------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `MOVE`    | Motion                                                                                 | There's none. The client sees the result in the next tick's motion                      |
-| `LAYER`   | Action                                                                                 | The switch is committed, and a restored world places the player on the new stratum      |
+| `LAYER`   | Action                                                                                 | The switch is committed, and a restored world places the player on the new overlay      |
 | `USE`     | Taking hold, letting go, and a press are actions. The motion of a held thing is motion | The hold, release, or press is committed. The motion of the held thing has none         |
 | `SCULPT`  | Action                                                                                 | The build is committed. Everyone sees it from the tick after the commit, and it's saved |
 | `COMMAND` | An admin or product command is an action. The heartbeat is an announcement             | The command is committed. The heartbeat has none                                        |

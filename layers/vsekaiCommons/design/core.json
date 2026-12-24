@@ -64,7 +64,7 @@
     "hysteresis": "keep-buffer at each ring boundary, as halo0_keep_m is to halo0_m"
   },
   "event": {
-    "_comment": "The party: the seeded, moving crowd-magnet (build_and_party.md -> The party). One at a time, in the reachable default stratum. A session-start seed drives splitmix64; every every_ticks ticks (60 seconds: 1920 at world.tick_hz 32, it was 3840 at 64) the point jumps max_jump_m, reflected margin_m off the region edge, radius radius_m. Deterministic, and announced as a class-128 command. It is the worst case the vis budget and the migration path must survive.",
+    "_comment": "The party: the seeded, moving crowd-magnet (build_and_party.md -> The party). One at a time, in the default overlay, which everyone can reach (overlays.md -> The directory and islands); the key below is still named stratum. A session-start seed drives splitmix64; every every_ticks ticks (60 seconds: 1920 at world.tick_hz 32, it was 3840 at 64) the point jumps max_jump_m, reflected margin_m off the region edge, radius radius_m. Deterministic, and announced as a class-128 command. It is the worst case the vis budget and the migration path must survive.",
     "seed": "revealed at session start",
     "generator": "splitmix64",
     "every_ticks": 1920,
@@ -75,7 +75,7 @@
     "announce": "class-128 command"
   },
   "strata": {
-    "_comment": "Points of interest and layers a player is on, one at a time (world.md -> Strata and layers). Visibility crosses layers.",
+    "_comment": "The overlays a player is on, one at a time (overlays.md -> The definition). Sight crosses overlays. The keys keep their old names, strata and layers, until a rename is approved (overlays.md -> Names that would change).",
     "layers_per_player": 1,
     "aoi_crosses_layers": true
   },

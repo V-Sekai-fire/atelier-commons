@@ -75,8 +75,8 @@ The party turns being together into an event. It's the moving crowd that breaks 
 into islands: one island must hold a dense crowd and then hand it on. Without the party, capacity is an
 abstraction. With it, the design has something to fail against.
 
-- There's one party at a time, and everyone can reach it. It's in the reachable default stratum, so a person in
-  a headset or at a desk can get there. The live feed points the way.
+- There's one party at a time, and everyone can reach it. It's in the default overlay, which everyone holds, so a
+  person in a headset or at a desk can get there. See [overlays](overlays.md#the-directory-and-islands). The live feed points the way.
 - It moves on a seeded schedule. A seed revealed at the start of the session drives `splitmix64`. Every
   `every_ticks` (1920 ticks, which is 60 seconds), the point jumps `max_jump_m` from the last, reflected into
   the reachable region, at radius `radius_m`. See `event` in [`core.json`](core.json). Because the schedule
@@ -88,7 +88,7 @@ abstraction. With it, the design has something to fail against.
 - The crowd migrates with it. When the crowd takes an island past its budget,
   [the migration path](world.md#the-migration-path) hands the island to another node. So the hot island changes
   through the session, and one core doesn't carry the crowd for all of it.
-- The product decides what the party is: a concert, a premiere, or a build jam. Smaller parties for one stratum
+- The product decides what the party is: a concert, a premiere, or a build jam. Smaller parties for one overlay
   may also appear.
 - It's the top of the content lifecycle. The product's earlier design said: "The most-Liked, demand-validated
   creations graduate from a personal build into the featured, scheduled, world-wide event everyone converges

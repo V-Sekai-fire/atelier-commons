@@ -19,7 +19,8 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
 - Halo 0 was 64 updates a second when the tick was 64. That isn't a whole number of ticks at 32, so halo 0 is
   now every tick, 32 a second. The outer halos keep their rates, each of which is a whole number of ticks.
 - Halo 0 is the vis-check. A player sees everyone within 50 meters at the full rate and nobody beyond 52
-  meters. The 2-meter buffer prevents flicker. Peers on an under-layer are included.
+  meters. The 2-meter buffer prevents flicker. Peers on another overlay are included. See
+  [overlays](overlays.md#the-rules).
 - The host's answer must equal the reference oracle exactly. The gate plants misses that the check must catch.
 - An outer halo costs its budget, not its radius. The entity count of a shell grows with the cube of its
   radius, so the geometric IR aggregates each ring to a fixed representation count.

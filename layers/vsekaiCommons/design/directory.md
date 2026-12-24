@@ -14,6 +14,8 @@ design is in [`fdbserver/spatial_fabric/design/CORE.md`](../../../fdbserver/spat
   reference. It joins the zone that the object names.
 - A listing of an avatar, a world, or a prop is a map object whose resource reference is a content address.
   See [content format](content_format.md).
+- An overlay would be a map object too. This is proposed, not decided. See
+  [overlays](overlays.md#the-directory-and-islands).
 
 ## Gates
 

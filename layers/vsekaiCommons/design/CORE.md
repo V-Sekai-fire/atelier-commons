@@ -266,7 +266,9 @@ Each page has one subject, and says at its top what it covers and what to read f
 not yet built" holds decisions, not a description of what runs.
 
 - [verbs](verbs.md): the closed set the core is made of, and the six verbs.
-- [world](world.md): the one world, strata and layers, and the migration path.
+- [world](world.md): the one world, its overlays, and the migration path.
+- [overlays](overlays.md): the one definition of an overlay, for the world's strata and for a map laid over
+  another.
 - [presence](presence.md): what every player sees, the halos, and the visibility check.
 - [tick](tick.md): the tick, what it guarantees when it's late, the FoundationDB limits, its stamps, and its
   capacity.

@@ -25,18 +25,20 @@ Read [CORE.md](CORE.md) first.
   written for 64 ticks a second and wait on a commit in every tick, so an island in play measures 28 to 38 a
   second, unevenly, under load. Nothing runs at 20. See [The rate](tick.md#the-rate).
 
-## Strata and layers
+## Overlays
 
-A player is on exactly one stratum at a time and starts on a default one. A stratum is whatever the product
-makes it: a plaza, a stage, or a workshop.
+The world is a stack of overlays, which earlier text called strata. The definition, the rules and the open
+choices are on one page, [overlays](overlays.md). This section holds only what is particular to the world.
 
+- A player is on exactly one overlay at a time and starts on the default overlay, which is everywhere. An
+  overlay is whatever the product makes it: a plaza, a stage, or a workshop.
 - There's no terrain grid. The world is the built, committed state, so you can go where something was built.
-- To switch strata, use `LAYER`. The switch is valid when the target stratum is exposed where the player is and
-  the player holds it. Asking for the stratum you're on does nothing.
-- Product content opens a locked stratum. A core operation alone never does.
-- Visibility crosses strata. The vis-check uses world-space distance, so a player sees a peer on an under-layer
+- To change overlay, use `LAYER`. It's valid when the target is exposed where the player is and the player
+  holds it. Product content opens a locked overlay, and a core operation alone never does.
+- Sight crosses overlays. The vis-check uses world-space distance, so a player sees a peer on any overlay
   within halo 0.
-- Membership is committed state, so a re-stepped or migrated world places everyone identically.
+- Which overlay a player is on is committed state, so a re-stepped or migrated world places everyone
+  identically.
 
 ## The migration path
 
