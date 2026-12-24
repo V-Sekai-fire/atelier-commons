@@ -101,6 +101,8 @@
           # The Atelier editor and its companion: a web application. Only the editor outputs below
           # read it, by path; no FoundationDB build step does.
           ./editor
+          # The BLAKE3 header and its known-answer check: only .#blake3_known_answers reads them, by path.
+          ./contrib/blake3
         ])
       );
       # Apple's tree at 8.0.1, the release this fork is based on and the base of every source below.
@@ -609,6 +611,31 @@
         '';
         installPhase = ''
           install -Dm755 -t $out/bin gdrel_to_json vkrc vkr_native
+        '';
+      };
+
+      # .#blake3_known_answers — contrib/blake3/blake3.h against the BLAKE3 reference repository's known answers
+      # (contrib/blake3/test/test_vectors.json), for gates/no_fnv.sh to run. The build also links the header as a
+      # freestanding rv64imac guest, with the map guest's compiler, to show it needs no C++ standard library.
+      blake3KnownAnswers = pkgs.stdenv.mkDerivation {
+        pname = "blake3-known-answers";
+        version = "9ffd906";
+        src = pkgs.lib.fileset.toSource {
+          root = ./.;
+          fileset = ./contrib/blake3;
+        };
+        nativeBuildInputs = [ pkgs.llvmPackages_21.clang-unwrapped pkgs.llvmPackages_21.lld ];
+        dontConfigure = true;
+        buildPhase = ''
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -I . contrib/blake3/test/blake3_known_answers.cpp \
+            -o blake3_known_answers
+          clang --target=riscv64 -march=rv64imac -mabi=lp64 -ffreestanding -fno-builtin -nostdlib -nostartfiles \
+            -static -fuse-ld=lld -O2 -Wall -Wextra -Werror -x c++ -std=c++20 -fno-exceptions -fno-rtti -nostdinc++ \
+            -I . contrib/blake3/test/freestanding_guest.cpp -o blake3_freestanding_guest.elf
+        '';
+        installPhase = ''
+          install -Dm755 -t $out/bin blake3_known_answers
+          install -Dm644 -t $out/share/blake3 contrib/blake3/test/test_vectors.json blake3_freestanding_guest.elf
         '';
       };
 
@@ -1511,6 +1538,7 @@ EOF
         # Plan I layer outputs (sketch; see the derivations in the let block).
         godot-engine-source = godotEngineSource;
         logic_language_tools = logicLanguageTools;
+        blake3_known_answers = blake3KnownAnswers;
         avbd-guest = avbdGuestDrv;
         libnetphys = libnetphysDrv;
         netphysd = netphysdDrv;
