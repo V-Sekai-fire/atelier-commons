@@ -55,6 +55,8 @@ constexpr uint64_t QUIET_AFTER_TICKS = 144;
 // Actions that wait for the island's one transaction (action_queue.count_max). One more is refused as a
 // conflict, which a client retries.
 constexpr size_t PENDING_ACTIONS_MOST = 64;
+// The party jumps every minute (core.json event.every_ticks, 1920 at 32 ticks a second: 3840 at this role's 64).
+constexpr uint64_t PARTY_EVERY_TICKS = 3840;
 
 // Every transaction of the island states how long it may take. A transaction that runs out of time may still
 // land, so running out is never read as a failure: see commit_span and apply_action.
@@ -153,6 +155,9 @@ struct PlantedDefects {
 	bool build_shown_before_commit = false; // a build is in the island from the event that asks for it
 	bool circle_owner_unchecked = false; // a build commits under a circle whoever sends it
 	bool work_circle_unchecked = false; // a work already under one circle commits under another
+	uint64_t party_every_ticks = 0; // not a defect: a test's shorter period, so that a run sees several jumps
+	bool party_off_schedule = false; // the party jumps by another period's draw
+	bool party_restarts = false; // a holder that takes the island counts the party's periods from zero
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
 	uint64_t stalled_owner = 0; // the instance whose commits wait; 0 is every instance
 	bool standbys_wait = false; // no instance takes a zone, so that a test's own second holder can

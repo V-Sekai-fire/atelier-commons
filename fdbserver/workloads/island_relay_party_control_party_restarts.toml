@@ -1,0 +1,11 @@
+# Planted control for island_relay_party: an instance that takes the island counts the party's periods from zero.
+# This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayPartyControlPartyRestarts'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'party'
+    plant_party_restarts = true
