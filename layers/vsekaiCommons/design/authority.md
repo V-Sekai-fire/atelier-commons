@@ -621,10 +621,55 @@ The role doesn't select anything yet. The rows it writes are what the rule reads
 period, a Like's build and period), and the test selects from them once. Selecting each period, writing what
 was featured, and announcing it with the party are not built.
 
+### Entering an overlay
+
+Entering is the verb that [overlays](overlays.md) calls `LAYER`: one act with one question, asked of the rules
+on the one path every action uses. No wire had it, so the command is a proposal, with numbers that aren't
+reserved: type `0x7f03`, a run of 12 bytes, little-endian: zone u32, player u32, overlay u32. Overlay 0 is the
+default overlay.
+
+It is decided in one transaction, fenced by the lease like any action:
+
+- The participant's row is read. It is the tuple (`on`, player) and holds the overlay and the island tick at
+  which it was entered. With no row a participant is on the default overlay. A participant is on one overlay
+  at a time, so the row is the participant's and not an island's.
+- If the row already names the overlay, the answer is that it is entered, and nothing is written.
+- Otherwise the rules are asked two things, in this transaction, from rows: `holds(player, overlay)`, and
+  `exposed(overlay, zone)` for the island the participant is on. Nothing is asked for the default overlay,
+  which is everywhere and which everyone holds. If either isn't proved the entering is refused and nothing is
+  written.
+- Then the row is written, and the participant is answered after the commit.
+
+"Where the participant is" is the island it is on. The rules have no finer place than that yet.
+
+| Gate | Planted control |
+| --- | --- |
+| A holds an overlay that is exposed in its island. It asks to enter, is answered, and its row names the overlay when the answer comes | None of its own: the row is read at the answer |
+| A asks again for the overlay it is on. It is answered as entered, and its row is the same, tick and all | None |
+| B holds nothing. It is refused, and has no row | The question whether the participant holds the overlay isn't asked: B enters, and the run fails |
+| A holds a second overlay that is exposed only in another island. It is refused, and its row doesn't change | None |
+| Zone 0's holder is restarted. The instance that takes the island finds A on its overlay, and A enters the default overlay | None |
+| A's grant row for the overlay is removed. A, which was on that overlay a moment before, is refused | None: this is the control "grant row removed" as a gate of its own |
+| A participant that is granted nothing asks to grab a cube nobody holds: nothing is committed | In move 1's controls: the rule check is skipped and the grab commits |
+
+The score on December 24, 2026, on a development build and not through the gate runner: the scenario passes
+2 of 2 runs, each with one `Unseed` on both runs, and its control fails by the workload's verdict. With it
+the whole suite passes on one build: the move 1 level 8 of 8 with its four runs beside it, the same-role level
+6 of 6, the game loop's level 6 of 6, the five planted misses each found in 8 of 8, and each of the 22
+controls failing.
+
+What isn't built, and what is open:
+
+- Being on an overlay changes nothing else yet. A build doesn't belong to the overlay its maker is on, and an
+  overlay isn't a part of any key but the membership row's.
+- The answer to an entering names the overlay in the place where an answer names a cube, and carries no
+  identity. Entering is safe to ask twice: the second finds the row.
+- The player is the number the client writes, as everywhere here until a session is more than an address.
+- A locked overlay is one that nobody is granted. Nothing here opens one.
+
 ### Not built
 
-- The party doesn't feature anything yet: see above. Entering an overlay comes next, on the one path to the
-  rules.
+- The party doesn't feature anything yet: see above.
 - A build is one thing at a position. It carries no shape and no behaviour.
 
 ## What a participant is told
