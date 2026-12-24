@@ -1,0 +1,13 @@
+# Planted control for island_relay_contend: a holder that cannot commit, or is fenced, goes on delivering. Its
+# participants are handed ticks by an instance that no longer holds the island. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayContendControlRelayWithoutLease'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'contend'
+    zones = 2
+    plant_relay_without_lease = true
+    phase_seconds = 40.0

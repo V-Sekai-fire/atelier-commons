@@ -29,7 +29,7 @@
  *
  * Success is defined before the run and all three conditions must hold:
  *   1. an IslandAuthority interface is present in ServerDBInfo (dbInfo->get().islandAuthority.present());
- *   2. zone 0's lease is held by the recruited role (the lease owner id is the role's node id, and not
+ *   2. zone 0's lease is held by a recruited instance of the role (its owner has an endpoint row, and is not
  *      the released/unowned owner LEASE_OWNER_NOBODY); and
  *   3. zone 0's durable tick advanced over the run (an end read strictly greater than a start read).
  *
@@ -67,6 +67,7 @@ struct IslandAuthorityGateWorkload : TestWorkload {
 	struct Observation {
 		bool leasePresent = false;
 		uint64_t owner = 0;
+		bool ownerListed = false; // the owner has an endpoint row, which only a recruited instance writes
 		uint64_t tick = 0;
 	};
 
@@ -102,6 +103,11 @@ struct IslandAuthorityGateWorkload : TestWorkload {
 				Observation observation;
 				observation.leasePresent = leaseRecord.has_value();
 				observation.owner = leaseRecord.has_value() ? leaseRecord->owner : 0;
+				if (observation.owner != 0) {
+					std::optional<netphys::ByteString> endpoint =
+					    co_await adapter.get(netphys::keys::nodeKey(observation.owner));
+					observation.ownerListed = endpoint.has_value();
+				}
 				observation.tick = stateRaw.has_value() ? netphys::keys::parseU64(*stateRaw) : 0;
 				co_return observation;
 			} catch (Error& error) {
@@ -158,7 +164,7 @@ struct IslandAuthorityGateWorkload : TestWorkload {
 			lastExpectedOwner = self->dbInfo->get().islandAuthority.get().leaseOwnerId();
 			lastObservation = co_await observe(cx, self->zone);
 			ownerHeld = lastObservation.leasePresent && lastObservation.owner != netphys::LEASE_OWNER_NOBODY &&
-			            lastObservation.owner == lastExpectedOwner;
+			            lastObservation.ownerListed;
 			tickAdvanced = lastObservation.tick > startTick;
 			if (ownerHeld && tickAdvanced) {
 				break;

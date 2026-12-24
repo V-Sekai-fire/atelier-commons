@@ -40,6 +40,7 @@ namespace island_authority {
 // The lease the island holds, kept outside the island's own frame so that the role can release it after that
 // frame is cancelled.
 struct IslandLeaseHeld : ReferenceCounted<IslandLeaseHeld> {
+	uint32_t zone = 0;
 	uint64_t owner = 0;
 	uint64_t epoch = 0;
 	bool held = false; // the lease is still ours at `epoch`, so a release means something

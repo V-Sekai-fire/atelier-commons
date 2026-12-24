@@ -10,6 +10,10 @@ step -a "Nine situations: two runs a seed with one Unseed, and the level out of 
 bash gates/scripts/island_relay_sim.sh pass
 STEP
 
+step -a "Several instances of the role: three scenarios on two seeds each, and the level out of 6" <<'STEP'
+bash gates/scripts/island_relay_sim.sh roles
+STEP
+
 step -a "Each planted control fails by the workload's verdict" <<'STEP'
 bash gates/scripts/island_relay_sim.sh controls
 STEP
