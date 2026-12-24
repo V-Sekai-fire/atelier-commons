@@ -74,7 +74,7 @@ is from it. The first slice of the build loop is the task `build_and_party` of [
 Before proposing to build something, read [the inventory](innovations.md).
 
 The plan fits on one sheet. Rewrite it when a task lands; don't add to it. It's current as of December 24, 2026,
-at about 04:40 UTC.
+at about 18:00 UTC.
 
 Funding for this work ends on December 25, 2026. What isn't reached by then stays in the table below with its
 gate and its control, so the table is the handover.
@@ -94,8 +94,8 @@ three parts:
 
 - An island in play ticks 28 to 38 times a second under load, and unevenly. The contract's tick is 32 a
   second, with physics in two substeps of 1/64 second; 64 isn't the target and nothing runs at 20. See
-  [The rate](tick.md#the-rate). The tick's rate, the tick redesign, and the transaction timeouts are contract
-  only: no authority behaves that way yet.
+  [The rate](tick.md#the-rate). On `main` the tick's rate, the tick redesign, and the
+  transaction timeouts are contract only. The recruited role on `authority-on-role` runs them, in the simulator.
 - The wire carries props and commands only: the classes `CLASS_PROP` and `CLASS_COMMAND`, and the operations
   GRAB, TAKE, STATE, and RELEASE. No player is on the tick, so a participant is the cubes it holds.
 - Each session receives only the cubes in its player's halo 0. The feed gate and the visibility gate run on a
@@ -104,8 +104,11 @@ three parts:
   stand-in runtime, with head and hands as three held cubes. A person in a real headset hasn't been tried.
 - Pointing is a plain cone pick, with a seam for the engine's C++ lasso. A pose-source layer lets every client
   check run with no OpenXR, and a joint display shows bone roll and rotation.
-- Other participants are drawn through an interpolation buffer that is checked against an oracle. The jumps
-  that remain come from the uneven tick and from held-cube packets that carry tick 0.
+- Other participants are drawn through a buffer that follows the measured jitter, and past their newest sample
+  by the contract's own dead reckoning. The jumps that remain come from the uneven tick and from held-cube
+  packets that carry tick 0.
+- A person can place a cube, and sees a party beacon, Likes, and what is featured. The last three are local
+  previews: no authority on `main` announces or keeps them.
 - The engine builds are outside this repository, as Windows editor builds on three branches of
   `V-Sekai-fire/godot-4-8-stable`: `engine/transport-speech-lasso`,
   `engine/transport-speech-lasso-transparency-raster-only`, and
@@ -113,7 +116,7 @@ three parts:
   speech, the C++ lasso, order-independent transparency, and tapered capsule shapes. Each is checked. The
   binaries aren't published as packages, and spatial audio is in no build.
 - The documents have their tooling, a style guide, and a gate, and the contract pages build as a book as they
-  are. The combined bundle passes its dry check and hasn't been deployed.
+  are. The combined bundle is published, and the web editor's launcher links to it.
 - There's no voice, no account on `main`, no inventory, and no script made in the world. One script is gated
   in three of the four forms, and nothing lowers a glTF interactivity graph to a guest.
 
@@ -145,6 +148,25 @@ in the order of what that person gains next:
    `8f63bfc62dd12d242f7c77944191725e4086785f`; VRChat avatars in and content out; scripts that reach outside.
 
 The second participant is a bot, then a second person in the flat client, then a second headset.
+
+### Triage, December 24
+
+What a person can do today, flat or through the stand-in: see a bot, wear an avatar, and grab, carry, and place
+a cube that a second participant sees. The authoritative game loop runs in the simulator only.
+
+What separates that from the goal, in order:
+
+1. The role has never met the client. On a real port it needs a one-line repair to a FoundationDB socket file,
+   which is prepared on the branch `authority-real-edge` and waits for a decision. Then the client needs
+   sessions, and the role needs a starting scene and the physics, which is the large part.
+2. Other participants are three cubes: `players_on_tick`, then `body_on_tick`.
+3. No person has been in a real headset. That needs a person.
+4. The engine build has no pinned source, and its packages aren't published. That needs a permission on the
+   hosting account.
+5. Sign-in is built only against a scripted provider, on an unmerged branch.
+
+The order to land in: #21 once every gate has run on it, then #40, and #43 once `roles_together` passes. Until
+the role meets the client, no more contract pages.
 
 ### Analysis
 
@@ -196,20 +218,20 @@ after. A cut task keeps its row.
 | `stand_ins` | A scripted head and hands for OpenXR, a scripted second client, a scripted sign-in provider | The session check runs with no person present | With the script stopped, the check reports no participant | Landed: a stand-in OpenXR runtime and a scripted second client. The scripted provider isn't on `main` |
 | `live_desk` | A cluster, the authority, a seeded zone, and a bot on one desk | The feed gate passes against it | An ungranted player commits nothing | Landed |
 | `client_flat` | The client in `client/`, on the engine build it already works with, flat | The play-through connects, grabs, and sees the bot's cube move | With the relay stopped, the client says so | Landed |
-| `map_merge` | The map host's integration and typed arguments, merged | Its suites and its contract gate pass on the merged head | Each suite's planted control | Taken: draft pull request #21. The map host has 58 actions, checked against a real database outside the tree, the stock transcription and comparison, and typed arguments. The gate runner hasn't run on its head |
+| `map_merge` | The map host's integration and typed arguments, merged | Its suites and its contract gate pass on the merged head | Each suite's planted control | Taken: draft pull request #21, which merges into `main` without a conflict. 58 actions, the stock transcription and comparison, and typed arguments. Waits for a run of every gate on its head |
 | `headset_bot` | The client in OpenXR with a bot; head and hands as three held cubes; driven by the scripted stand-in and recorded | The recording shows the bot, and the bot's feed holds the three cubes | With the bot stopped, the check reports no peer | Landed through the stand-in runtime. A person in a real headset hasn't been tried |
 | `engine_build` | One engine build with speech, spatial audio, and the lasso | The flat play-through passes on it | With the relay stopped, the client says so | Landed outside this repository, on three branches of `V-Sekai-fire/godot-4-8-stable`. Not published as packages. Spatial audio is in no build |
-| `vrm_local` | A VRM on the player, with spring bones and capsule colliders, that follows head and hands | Head and hand bones are within the stated distance of the scripted poses | With tracking unbound, the check fails | Taken; it was draft pull request #44. On `main`: a VRM loads, is sized to the person, its arms are solved, springs are added at load, and the wearer's own head is hidden from the wearer. Capsule colliders aren't built, no gate runs its checks, and other participants still see three cubes. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms) |
-| `tapered_capsule_collider` | Avatar colliders as tapered capsules, carried by a glTF extension that is being designed | A file with the extension validates and reads back the same shapes, and a spring bone stops at the collider | With the collider removed, the bone passes through | Taken. The primitive and its wire code `0x05` exist in [geometry codes](geometry_codes.md). No file of this tree generates or reads one as a collider. See [tapered capsules](innovations_client_and_editor.md#tapered-capsules) |
+| `vrm_local` | A VRM on the player, with spring bones and capsule colliders, that follows head and hands | Head and hand bones are within the stated distance of the scripted poses | With tracking unbound, the check fails | Landed. A VRM 0.x or 1.0 file is taken into a scene and nothing is written back to VRM. Sized to the person, arms solved, springs, colliders on the head and arms, and the wearer's own head hidden. Its checks are run by hand: no gate runs them. Other participants still see three cubes. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms) |
+| `tapered_capsule_collider` | Avatar colliders as tapered capsules, carried by a glTF extension that is being designed | A file with the extension validates and reads back the same shapes, and a spring bone stops at the collider | With the collider removed, the bone passes through | Cut as a file extension: only standard VRM is read, and none is written. The client makes tapered colliders on the wearer at load, in the scene only |
 | `no_fnv` | A scan that fails on FNV, against an allowlist that only shrinks; BLAKE3 in the tree, checked against the reference known answers | The scan finds no FNV name or constant beyond the allowlist, and the header gives every known answer | A planted FNV use is caught; one changed bit in an expected digest is accepted | Landed: the gate and BLAKE3. 87 lines of FNV in 26 files remain, and draft pull request #41 replaces two more sites. See [hashing](hashing.md) |
 | `actor_scan` | The thread scan extended to `fdbserver/netphys/` and the load client | The scan reports only what the audit lists | A planted thread is caught | Taken: draft pull request #43 |
 | `interfaces` | Numbers reserved once, and each seam fixed in its page. Not counted as progress | Every reserved number is in `core.json` and in one page | A number reserved twice is reported | Ready |
 | `pointing` | The lasso, and a 3D hit mapped to a 2D point on a panel; a nearest-target pick if the build is late | A pointer aimed a few degrees off selects the intended target; a panel hit gives the expected point | With the lasso off, a near-miss selects the wrong target; a flipped axis | Landed as a plain cone pick, with a seam for the engine's C++ lasso, whose three cases pass on the custom engine |
-| `authority_on_role` | The tick, leases, interest, and relay as actors on the recruited island-authority role, one responsibility at a time | The feed and visibility gates pass on the role; one seed gives one `Unseed` with faults on; a killed role is recruited again | With recruitment off, sessions don't resume | Taken: draft pull request #43. One instance of the role relays held cubes and passes the visibility check for each viewer in each tick, in 8 of 8 situations, with planted misses found in 8 of 8. Not landed before `roles_together` |
-| `roles_together` | Several instances of the same role at once: two zones on different processes, two instances contending for one zone, each killed in turn | The visibility check equals the world's oracle across islands, and one seed gives one `Unseed` | A planted miss in each situation | Taken. Several instances are built and run on the branch `authority-on-role`, at `6e11885`: two zones, contention, and each killed in turn. Visibility across islands and random kills aren't done. Mandatory before `authority_on_role` counts as landed. See [several instances of the role](innovations_authority.md#several-instances-of-the-role) and [one order across hubs](innovations_map_host.md#one-order-across-hubs) |
+| `authority_on_role` | The tick, leases, interest, and relay as actors on the recruited island-authority role, one responsibility at a time | The feed and visibility gates pass on the role; one seed gives one `Unseed` with faults on; a killed role is recruited again | With recruitment off, sessions don't resume | Taken: draft pull request #43, in the simulator only. The relay, the contract's tick numbers, enforced timeouts, build, party, Like, entering an overlay, and sessions. The guest, the physics, and a starting scene aren't on the role, and it has never met the client |
+| `roles_together` | Several instances of the same role at once: two zones on different processes, two instances contending for one zone, each killed in turn | The visibility check equals the world's oracle across islands, and one seed gives one `Unseed` | A planted miss in each situation | Taken on `authority-on-role`. Two zones, contention, and each holder killed in turn pass 6 of 6. Visibility across islands and the simulator's own kills are in work. Mandatory before `authority_on_role` counts as landed. See [several instances of the role](innovations_authority.md#several-instances-of-the-role) and [one order across hubs](innovations_map_host.md#one-order-across-hubs) |
 | `bots_as_actors` | The load bots as participants on the public wire, as actors | Committed state and every feed are the same whether inputs come from a client or a script | A bot-only field, a bot-only route, and a branch on kind are each caught | Ready after `actor_audit` |
 | `players_on_tick` | `avatar`, `tracked_part`, and MOVE in the authority and the client | The vis-check equals the oracle, and one seed gives one `Unseed` | A position sent by a client; a planted miss | Not started on the present program, and the role relays held cubes only; after `interfaces`, `authority_on_role`. The access check it must ask exists; see [Who may do it](verbs.md#who-may-do-it) |
-| `smoothness` | Other participants drawn through an interpolation buffer of three ticks, on a tick that is even at 32 a second | The drawn positions are within the stated distance of the oracle's | With the buffer off, the check fails | Taken. Landed: the client side. The authority side goes with `authority_on_role`: the tick is uneven, at 28 to 38 a second under load, and held-cube packets carry tick 0. The client's buffer is 125 ms, tuned against that tick, and isn't counted in ticks yet. Dead reckoning is ported and gated on the authority's side and isn't in the client. See [motion samples](innovations_authority.md#motion-samples-and-the-position-predictor) |
+| `smoothness` | Other participants drawn through an interpolation buffer of three ticks, on a tick that is even at 32 a second | The drawn positions are within the stated distance of the oracle's | With the buffer off, the check fails | Taken. Landed: the client side, with a buffer that follows the jitter from a floor of three ticks, and dead reckoning that matches every golden vector. The authority side goes with `authority_on_role`. See [motion samples](innovations_authority.md#motion-samples-and-the-position-predictor) |
 | `speech_actor` | The speech actor on a recruited role, hosting the voice guest and forwarding within halo 0 | A speaker's frames reach exactly the listeners the oracle names; a killed role is recruited again | With interest off, a far listener hears; with recruitment off, voice stays down | Not started; after `interfaces`, `study_guests` |
 | `four_forms` | One script in GuestRV, gdrel, glTF interactivity, and shrubbery | The script answers the same questions in each form | A swapped edge in the graph; a dropped rule in gdrel; a changed instruction in the guest | Taken. Landed: one script gated in three forms (gdrel, glTF interactivity, shrubbery). The GuestRV form is not built. See [logic](logic.md) |
 | `accounts` | Accounts, sessions, the device grant, and the VRoid Hub flow as machines in the map host, against a scripted provider | No valid token, no commit; a device code expires; two providers end on one account | A forged token; a stopped clock; a second account is made | Taken: draft pull request #40. Sessions, map login by session token, and the device grant, with three hubs tested together in the simulator. No sign-in through a real provider |
@@ -217,8 +239,8 @@ after. A cut task keeps its row.
 | `documents_rewrite` | The pages in Quarto, with figures, checks, and a style guide | Every page renders as web, EPUB, and PDF, and the name scan is clean | A planted person's name is reported | Landed as tooling, a style guide, and a gate (`gates/documentation.sh`). The contract pages are built as a book as they are |
 | `body_on_tick` | The VRM body seen by the bot and by a second participant | Each peer's feed holds the avatar and its parts within the stated distance of the oracle | A planted miss | Not started; after `players_on_tick`, `vrm_local` |
 | `voice_heard` | A participant hears another, placed at the speaker's head | The frame is heard by the oracle's listeners within the stated delay | With interest off, a far listener hears | Not started; after `speech_actor`, `engine_build`, `players_on_tick` |
-| `build_and_party` | A build committed in its tick; the party follows the building | The build is in every halo-0 feed in its tick; the party's next point is where building happened | With the commit dropped, no feed shows the build | Taken: thinnest slice in work: one build committed and seen, and the party following it. No build command and no party announcer is on `main` |
-| `second_person_flat` | A second person in the flat client | Each of two clients sees the other move | With the relay stopped, the client says so | Not started as a person. A scripted second client exists; after `players_on_tick` |
+| `build_and_party` | A build committed in its tick; the party follows the building | The build is in every halo-0 feed in its tick; the party's next point is where building happened | With the commit dropped, no feed shows the build | Taken. In the simulator, on `authority-on-role`: a build committed and seen, the seeded party, the Like, and the featured choice as a function that nothing announces yet. On `main`: placing, and local previews of the rest |
+| `second_person_flat` | A second person in the flat client | Each of two clients sees the other move | With the relay stopped, the client says so | Taken. Two flat clients hand a cube over, one of them driven by keys and mouse. No second person has tried it, and each sees the other as three cubes |
 | `directory` | Zones as map objects; the client reads the map and joins the zone it names | The client joins the zone the map names | A map object that names no zone is refused | Not started; after `accounts`, `map_merge` |
 | `front_door` | Landing page and documentation, user portal, staff portal; the certificate hash, rotated inside 14 days | The listener serves the hash of the certificate in use, which is under 14 days old | A certificate past 14 days fails the check | Not started beyond the documentation bundle; after `accounts`, `map_merge` |
 | `outside_port` | Scripts reach outside through outbox and inbox rows and one granted port | An outbox row leaves through the granted port, once | Without the grant, nothing leaves | Not started; after `four_forms` |
@@ -229,12 +251,12 @@ after. A cut task keeps its row.
 | `world_import` | One glTF scene with its script in as a world, and out again | The file validates against the pinned schemas and round-trips | A file that breaks a schema is accepted | Not started; after `build_and_party`, `four_forms` |
 | `vrchat_in` | A VRChat-style avatar or package brought in and worn | It arrives as an inventory entry and is seen by a peer | A tampered package is accepted | Not started; after `body_on_tick`, `study_guests` |
 | `sign_in_real` | One real sign-in with both providers on one account | The authority accepts the session | A forged token | Not started; after `accounts`, `front_door` |
-| `deploy` | The front door on the public deployment | The editor's files are byte-identical; one command rolls back | A changed editor file passes the dry check | Ready after `front_door`. The combined documentation bundle passes its dry check and hasn't been deployed |
+| `deploy` | The front door on the public deployment | The editor's files are byte-identical; one command rolls back | A changed editor file passes the dry check | Taken. The documents are deployed beside the editor, with a command that rolls back. The portals aren't started |
 | `vrchat_out` | One avatar or prop out in a form that uploads. Nothing is uploaded by this work | The exported file passes the target's own checks | An entry whose terms forbid export is exported | Not started; after `world_import`, `study_guests` |
 | `second_headset` | Two people in headsets | A look by hand, recorded | None: it isn't a gate and isn't averaged into a rate | Not started; after `second_person_flat`, a second device |
-| `publish_documents` | The style guide and these pages published with the front door | The name scan is clean on what is published | A planted person's name is reported | Ready after `deploy`. Nothing is published |
-| `write_behind` | Motion written behind in coalesced spans, one commit in flight for each island and every commit fenced by the lease; actions acknowledged after their commit; bounded catch-up, then slower time | In the simulator with faults on, the eight situations of "stays right when late" hold, no transaction outlives its stated timeout, and one seed gives one `Unseed` | Each situation's planted defect: coalescing off, skip-ahead, an early acknowledgment, an unbounded window, no lease read, no sequence check, a widened retry, a timeout taken as a failure, parts written over the rows | Not started as code. Its contract is on the [tick](tick.md) page; after `authority_on_role` |
-| `distance` | The contract holds when participants are an ocean apart: New York with Tokyo, and London with Sydney. The relay's situations run again with a far participant, the client's checks run through a delayed link, and one test runs on real routes | In the simulator, with each route's typical and bad delay, jitter, and loss between a participant and the authority: the visibility verdict is unchanged, the pose error is within speed times the delay and the buffer, no action is acknowledged before its commit, nothing times out that shouldn't, and one seed gives one `Unseed`. On a delayed link: no outlier frame of 1800 at a typical delay, and a placement is pending for the round trip and the commit | An interpolation buffer too small for the jitter shows outlier frames; a wait set below the round trip times out; with the delay removed, the check says the link isn't delayed | Ready: the budget, the proposals, and the checks are on the [distance](distance.md) page, and nothing is measured at distance. The delayed-link check can start on what is on `main`. The simulator's level comes after `authority_on_role`. The real routes need three rented machines |
+| `publish_documents` | The style guide and these pages published with the front door | The name scan is clean on what is published | A planted person's name is reported | Landed. The style guide and these pages are published, and the gate scans what is published |
+| `write_behind` | Motion written behind in coalesced spans, one commit in flight for each island and every commit fenced by the lease; actions acknowledged after their commit; bounded catch-up, then slower time | In the simulator with faults on, the eight situations of "stays right when late" hold, no transaction outlives its stated timeout, and one seed gives one `Unseed` | Each situation's planted defect: coalescing off, skip-ahead, an early acknowledgment, an unbounded window, no lease read, no sequence check, a widened retry, a timeout taken as a failure, parts written over the rows | Taken as part of `authority_on_role`: spans written behind and fenced by the lease, in the simulator. The guest's step isn't on it |
+| `distance` | The contract holds when participants are an ocean apart: New York with Tokyo, and London with Sydney. The relay's situations run again with a far participant, the client's checks run through a delayed link, and one test runs on real routes | In the simulator, with each route's typical and bad delay, jitter, and loss between a participant and the authority: the visibility verdict is unchanged, the pose error is within speed times the delay and the buffer, no action is acknowledged before its commit, nothing times out that shouldn't, and one seed gives one `Unseed`. On a delayed link: no outlier frame of 1800 at a typical delay, and a placement is pending for the round trip and the commit | An interpolation buffer too small for the jitter shows outlier frames; a wait set below the round trip times out; with the delay removed, the check says the link isn't delayed | Taken. Landed: the budget, a harness that runs the real programs over both routes' delays, and half an hour measured between six cities. Neither New York nor Sydney was measured. The simulator's level is in work |
 | `presence_gate` | Pass the full presence gate | Bots see the oracle's peers every tick, on 8 of 8 seeds a level | Each planted defect is found on 8 of 8 | Not started; after `players_on_tick` |
 | `character_publish` | Author and publish a character | The artifact round-trips by digest | A tampered chunk fails its verification | Not started; after `inventory_store` |
 | `character_wear` | Wear the character in the world | Its player sees it in the headset, and so does a peer | An artifact that fails to verify isn't drawn | Not started; after `character_publish`, `body_on_tick` |
@@ -249,16 +271,14 @@ gate and print the table for a pull request, run `nix run .#gates`. A pull reque
 needs the `editor` gate. A headset can't be driven by a gate, so the session itself is a look, by hand or by
 the scripted stand-in, and what nobody could judge is written down as not judged.
 
-When funding ends on December 25, 2026, four tasks are in work, each on a draft pull request: `map_merge`
-(#21), `accounts` (#40), `authority_on_role` (#43), and `vrm_local` (#44). `roles_together` goes with the
-third and must pass before it counts as landed. `tapered_capsule_collider` goes with the fourth.
-`build_and_party` is in work too, as its thinnest slice: one build committed and seen, and the party following
-it. It's [the game loop](#the-game-loop), so it's taken ahead of the tasks its row once waited for.
+When funding ends on December 25, 2026, three tasks are in work, each on a draft pull request: `map_merge`
+(#21), `accounts` (#40), which is built on #21, and `authority_on_role` (#43). `roles_together`,
+`write_behind`, and the authority's half of `build_and_party` go with the third. `roles_together` must pass
+before the third counts as landed.
 
-These tasks aren't started and aren't expected before then: `players_on_tick`, `write_behind` as code,
-`body_on_tick`, `speech_actor`, `voice_heard`, `reverb_actor`, `inventory_store`, `inventory_in_hand`,
+These tasks aren't started and aren't expected before then: `players_on_tick`, `body_on_tick`, `speech_actor`, `voice_heard`, `reverb_actor`, `inventory_store`, `inventory_in_hand`,
 `script_in_3d`, `world_import`, `outside_port`, `directory`, `front_door` beyond the documentation bundle,
-`sign_in_real`, `second_person_flat` as a person, `second_headset`, `vrchat_in`, `vrchat_out`, `presence_gate`,
+`sign_in_real`, `second_headset`, `vrchat_in`, `vrchat_out`, `presence_gate`,
 `character_publish`, and `character_wear`. Each keeps its row, with its gate and its control.
 
 A session in a real headset needs only the headset awake. It hasn't been run.

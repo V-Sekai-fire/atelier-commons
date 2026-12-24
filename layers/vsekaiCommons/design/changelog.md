@@ -6,6 +6,8 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-24: [the plan](CORE.md#the-plan) is triaged against the tree and the branches. The rows say what is on
+  `main`, what runs in the simulator only, and what waits for a decision.
 - 2026-12-24: content has two classes of format. Intermediate formats are OCI artifacts in a registry, through
   ORAS. Delivery formats are objects fetched by a plain GET from object storage with the S3 interface. A
   delivery object can always be made again from the registry's record. See
