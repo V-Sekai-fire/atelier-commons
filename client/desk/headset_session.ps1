@@ -19,7 +19,7 @@ param(
 	[int]$Seconds = 40,
 	[string]$Engine = "$env:LOCALAPPDATA\atelier-client\engine\v0.0.0-20261208040009-1437b1cd6e5a\godot.windows.editor.double.x86_64.console.exe",
 	[string]$PilotRuntime = "$env:LOCALAPPDATA\atelier-client\xr-pilot\oxrsys-runtime.json",
-	[string]$Poses = 'res://desk/poses/head_turn_and_hands.csv',
+	[string]$Poses = 'res://desk/poses/head_turn_and_hands.poses',
 	[string]$Capture = "$env:USERPROFILE\Desktop\artemis-test",
 	[int]$Port = 7483,
 	[int]$Zone = 7777,

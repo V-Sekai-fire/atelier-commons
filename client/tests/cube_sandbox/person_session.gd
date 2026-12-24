@@ -67,7 +67,7 @@ func _initialize() -> void:
 	_watcher = _new_client(WATCHER)
 	# [name, the poses, seconds, a planted defect or ""]
 	_cases = [
-		["follow", "file:res://desk/poses/head_turn_and_hands.csv", 8.0, ""],
+		["follow", "file:res://desk/poses/head_turn_and_hands.poses", 8.0, ""],
 		["follow, control: a still person", "generator:still", 6.0, "still"],
 		["button", "generator:button_held", 5.0, ""],
 		["button, planted: bound to another action", "generator:button_held", 5.0, "wrong action"],

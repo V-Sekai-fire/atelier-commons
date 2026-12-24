@@ -30,6 +30,8 @@ func begin() -> bool:
 		return false
 	name = "Person"
 	add_child(camera)
+	# Near enough to see the hands, far enough that the avatar's own head is not in the view.
+	camera.near = 0.15
 	camera.current = true
 	return true
 

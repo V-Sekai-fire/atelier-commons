@@ -5,7 +5,7 @@ extends SceneTree
 ## the OXRSys OpenXR runtime: the stand-in for a person when the client runs in OpenXR with nobody wearing
 ## anything. The lines go to standard output, so pipe them into the pilot. Run, in client/:
 ##   godot --headless --path . --script res://tests/cube_sandbox/pilot_poses.gd --
-##     --poses=res://desk/poses/head_turn_and_hands.csv --seconds=40 [--frames=DIR] [--frame-seconds=1]
+##     --poses=res://desk/poses/head_turn_and_hands.poses --seconds=40 [--frames=DIR] [--frame-seconds=1]
 ##     | xr-pilot --agent
 ## It writes head and hand lines at POSES_HERTZ and `state` once a second; with --frames it asks for the left eye
 ## as DIR/eye_NNN.png every --frame-seconds. The pilot answers each line with one line of JSON.
