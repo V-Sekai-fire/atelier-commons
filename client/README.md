@@ -753,33 +753,38 @@ run on scripted poses only, not on a person.
 
 ## Colliders: the tapered capsule
 
-`client/design/tapered_capsule_collider.md` is the design; this is what is built. The client's copy of the VRM
-add-on has six changes of its own, each touching only the add-on's files so that it can be offered to the add-on
-as it stands (none has been sent):
+`client/design/tapered_capsule_collider.md` is the design. The project reads and writes standard VRM only. An
+extension that put a tapered collider into a VRM file was built here and is withdrawn: no code reads or writes
+it, and nothing of the client's own goes into a VRM file. What is left:
 
-1. A capsule collider took its place along its axis as a distance and used it as a share: right only for a
-   capsule one metre long.
-2. It took that place from the bone's head, where the VRM specification collides the joint's tail.
-3. `vrm_tapered_capsule.gd`: the tapered capsule as a function of numbers, and the reading and writing of the
-   extension `VSEKAI_springBone_tapered_collider`.
-4. A collider resource with a tail radius makes a tapered collider.
-5. The VRM 1.0 reader takes the extension.
-6. The VRM 1.0 writer writes it.
+- The client's copy of the VRM add-on differs from the add-on at `dfadba0` by two lines of
+  `vrm_collider.gd`, the two fixes below, and by two icon `.import` files the engine rewrote when the add-on
+  was brought in. A capsule collider took its place along its axis as a distance and used it as a share, right
+  only for a capsule one metre long; and it took that place from the bone's head, where the VRM specification
+  collides the joint's tail. Each fix can be offered to the add-on as it stands; neither has been sent.
+- `cube_sandbox/tapered_capsule.gd` is the tapered capsule as a function of numbers, and
+  `cube_sandbox/tapered_collider.gd` a collider resource that extends the add-on's and answers with a tapered
+  runtime collider. They are for the colliders the client makes itself when an avatar is loaded. The tail radius
+  is not a stored property: a collider saved as a resource has one radius.
 
 - `tests/cube_sandbox/vrm_capsule_test.gd`: on capsules 0.2 m, 1 m and 2 m long a tail inside the capsule is
-  pushed out, six tenths along and at the far end from the bone's head. Before the first change it failed on the
+  pushed out, six tenths along and at the far end from the bone's head. Before the first fix it failed on the
   0.2 m and 2 m capsules, and before the second on all three; the two earlier formulas are kept in the check as
   its controls.
-- `tests/cube_sandbox/vrm_tapered_capsule_test.gd`: the nearest sphere agrees with a slow search over 10,000
+- `tests/cube_sandbox/tapered_capsule_test.gd`: the nearest sphere agrees with a slow search over 10,000
   spheres to under 0.00001 mm (the slope left out: 19.3 mm); a pushed point is never inside (pushed by the
   smaller radius: 72.1 mm inside); with equal radii it is the add-on's capsule exactly (its earlier formula:
-  47.3 mm off); a collider written as JSON and read again has its radii and axis; without the extension it is a
-  capsule of the larger radius; a height 0.1 mm off is refused with a warning and one 0.001 mm off is taken. The
-  slow search caught a wrong sign in the first writing of the function, 90 mm off.
+  47.3 mm off); a collider with a tail radius, saved and loaded, has one radius and the saved text does not name
+  the other. The slow search caught a wrong sign in the first writing of the function, 90 mm off.
 - `tests/cube_sandbox/avatar_test.gd`, on Mire: the left hand's collider is made tapered, 10 mm at the wrist and
   90 mm at its far end, and held so that a spring's tail is 50.0 mm inside the wide end with the colliders off;
-  with them on the tail is 31.3 mm outside; with the narrow radius at both ends, the control, it is 50.0 mm
+  with them on the tail is 31 to 34 mm outside; with the narrow radius at both ends, the control, it is 50.0 mm
   inside again.
+
+**What the client does to a VRM, and what it does not.** It reads a VRM file through the add-on and writes none.
+Three things are added in memory when an avatar is loaded and are in no file: the springs given to Mire's chains
+(`avatar_recipe.gd`), the wearer's colliders below, and the split of the meshes that hides the wearer's own head
+(asked of the add-on's reader by its own options). Avatars of other participants are not sent or shown at all.
 
 **The wearer's own colliders.** The avatar gives its springs a capsule on the head and on each upper arm, forearm
 and hand, of 0.0515, 0.033, 0.026 and 0.019 of the person's stature. They are the mean radii of those parts in
