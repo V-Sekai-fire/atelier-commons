@@ -2,113 +2,69 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
 ## What a pointer means: of the things that can be pointed at, the one a hand's ray is taken to aim at, and, on a
-## flat panel in the world, the pixel under the ray. The interface is the lasso's (V-Sekai/interaction_system
-## lassodb.gd, MIT): points of interest in a database, and calc_top_two_snapping_power over a pointer's transform,
-## with the same score, so the engine's C++ LassoDB can stand in where a build has it (new_database). The score
-## weighs how near the ray a point is by angle, how near it is by distance, and its size, so a near thing a few
-## degrees off beats a far thing dead ahead.
+## flat panel in the world, the pixel under the ray.
+##
+## The lasso is the engine's C++ module (LassoDB, LassoPoint). Where the engine has it, the client calls it as it
+## is (engine_*, below) and does nothing of its own. Where the engine has none, cone_pick stands in: the target
+## at the smallest angle from the ray, inside a narrow cone and within reach. It is a temporary stand-in and has
+## none of the lasso's snapping: no score, no staying with a target, no locking. Aim must be more exact with it.
 
-const ENGINE_CLASS := "LassoDB"
-
-
-class PointOfInterest extends RefCounted:
-	var snapping_power := 1.0
-	var snapping_enabled := true
-	var snap_locked := true
-	## Within this of the ray, in metres, the point counts as hit and scores ten times as well.
-	var size := 0.3
-	var last_snap_score := 0.0
-	var db: WeakRef
-	var origin: Node3D
-
-	func register_point(p_db: RefCounted, p_origin: Node) -> void:
-		origin = p_origin as Node3D
-		if origin == null:
-			return
-		db = weakref(p_db)
-		p_db.add_point(self)
-
-	func unregister_point() -> void:
-		var database: RefCounted = db.get_ref() if db != null else null
-		if database != null:
-			database.remove_point(self)
-
-	func get_origin_pos() -> Vector3:
-		return origin.global_position if origin != null else Vector3.ZERO
-
-	func is_valid_origin() -> bool:
-		return origin != null and is_instance_valid(origin) and origin.is_visible_in_tree() and snapping_enabled
-
-	func is_matching_origin(p_origin: Node) -> bool:
-		return origin == p_origin
+const ENGINE_DATABASE := "LassoDB"
+const ENGINE_POINT := "LassoPoint"
+## cone_pick: a target counts when it is within this angle of the ray and no farther than this.
+const CONE_RADIANS := deg_to_rad(6.0)
+const REACH_METRES := 6.0
+## What the client passes the engine's lasso for snap_max_power_increase and snap_increase_amount. Not tuned: no
+## engine with the module has run the client yet.
+const ENGINE_SNAP_MAX_POWER_INCREASE := 1.0
+const ENGINE_SNAP_INCREASE_AMOUNT := 1.0
 
 
-var point_set := {}
-
-
-## The engine's lasso database where this build has one, else this script's.
-static func new_database() -> RefCounted:
-	if ClassDB.class_exists(ENGINE_CLASS) and ClassDB.can_instantiate(ENGINE_CLASS):
-		return ClassDB.instantiate(ENGINE_CLASS)
-	return (load("res://cube_sandbox/pointing.gd") as GDScript).new()
-
-
-func add_point(p_point: PointOfInterest) -> void:
-	if p_point != null:
-		point_set[p_point] = true
-
-
-func remove_point(p_point: PointOfInterest) -> void:
-	point_set.erase(p_point)
-
-
-## A point's score for a pointer at p_source, which aims along its own -Z.
-static func snapping_score(p_source: Transform3D, p_point: PointOfInterest) -> float:
-	var local := p_source.affine_inverse() * p_point.get_origin_pos()
-	var off_ray := Vector2(local.x, local.y).length()
-	var angle := local.angle_to(Vector3.FORWARD)
-	return p_point.snapping_power / (1.0 + local.length()) / ((0.01 if off_ray <= p_point.size else 0.1) + angle)
-
-
-## The best and second best points for the pointer, as [first, second], either null. The point of p_current_snap
-## scores more, by p_snap_increase_amount squared times p_snap_max_power_increase, and with p_snap_lock it is
-## kept whatever else scores.
-func calc_top_two_snapping_power(p_source: Transform3D, p_current_snap: Node, p_snap_max_power_increase: float,
-		p_snap_increase_amount: float, p_snap_lock: bool, p_min_snap_score: float) -> Array:
-	var first: PointOfInterest
-	var second: PointOfInterest
-	for point: PointOfInterest in point_set:
-		if not point.is_valid_origin():
-			continue
-		var score := snapping_score(p_source, point)
-		if point.is_matching_origin(p_current_snap):
-			score += score * pow(p_snap_increase_amount, 2.0) * p_snap_max_power_increase
-			if point.snap_locked and p_snap_lock:
-				point.last_snap_score = score
-				return [point, null]
-		point.last_snap_score = score
-		if score < p_min_snap_score:
-			continue
-		if first == null or first.last_snap_score < score:
-			second = first
-			first = point
-		elif second == null or second.last_snap_score < score:
-			second = point
-	return [first, second]
-
-
-## The point nearest the ray by angle alone: what a plain pick does, kept to show what the score is for.
-func nearest_by_angle(p_source: Transform3D) -> PointOfInterest:
-	var best: PointOfInterest
+## The index of the place in p_places that a pointer at p_source, aiming along its own -Z, points at: the one at
+## the smallest angle from the ray among those inside the cone and within reach, the nearer one when two are at
+## the same angle; -1 when there is none.
+static func cone_pick(p_source: Transform3D, p_places: Array, p_cone_radians := CONE_RADIANS, p_reach_metres := REACH_METRES) -> int:
+	var best := -1
 	var best_angle := INF
-	for point: PointOfInterest in point_set:
-		if not point.is_valid_origin():
+	var best_distance := INF
+	for index in p_places.size():
+		var local: Vector3 = p_source.affine_inverse() * (p_places[index] as Vector3)
+		var distance := local.length()
+		var angle := local.angle_to(Vector3.FORWARD)
+		if angle > p_cone_radians or distance > p_reach_metres:
 			continue
-		var angle := (p_source.affine_inverse() * point.get_origin_pos()).angle_to(Vector3.FORWARD)
-		if angle < best_angle:
+		if angle < best_angle - 1e-9 or (absf(angle - best_angle) <= 1e-9 and distance < best_distance):
+			best = index
 			best_angle = angle
-			best = point
+			best_distance = distance
 	return best
+
+
+static func engine_has_lasso() -> bool:
+	return ClassDB.class_exists(ENGINE_DATABASE) and ClassDB.class_exists(ENGINE_POINT)
+
+
+## A LassoDB of the engine.
+static func engine_database() -> RefCounted:
+	return ClassDB.instantiate(ENGINE_DATABASE)
+
+
+## A LassoPoint of the engine on p_origin, registered in p_database.
+static func engine_point(p_database: RefCounted, p_origin: Node3D, p_size: float) -> RefCounted:
+	var point: RefCounted = ClassDB.instantiate(ENGINE_POINT)
+	point.call("set_size", p_size)
+	point.call("register_point", p_database, p_origin)
+	return point
+
+
+## The node the engine's lasso picks for a pointer at p_source, or null: the origin of the first of
+## LassoDB.calc_top_two_snapping_power(source, current_snap, snap_max_power_increase, snap_increase_amount, snap_lock).
+static func engine_pick(p_database: RefCounted, p_source: Transform3D, p_current_snap: Node, p_snap_lock: bool) -> Node:
+	var top: Array = p_database.call("calc_top_two_snapping_power", p_source, p_current_snap, ENGINE_SNAP_MAX_POWER_INCREASE,
+			ENGINE_SNAP_INCREASE_AMOUNT, p_snap_lock)
+	if top.is_empty() or top[0] == null:
+		return null
+	return (top[0] as RefCounted).call("get_origin")
 
 
 ## The pixel of a flat panel under a pointer's ray, or null when the ray misses it. The panel is p_size metres,

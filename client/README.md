@@ -339,19 +339,28 @@ occasional run on the stand-in runtime; it is the one look through OpenXR, not t
 
 ## Pointing
 
-`cube_sandbox/pointing.gd` decides what a hand's ray is taken to aim at. Its interface and its score are the
-lasso's (`V-Sekai/interaction_system`, `lassodb.gd`, MIT): points of interest in a database, and
-`calc_top_two_snapping_power` over the pointer's transform. The score weighs the angle off the ray, the distance
-and the point's size, so a cube within reach a few degrees off the ray is chosen over something far behind it
-that happens to lie nearer the ray. Where a later engine build has the C++ `LassoDB`, `new_database()` returns
-that instead; no build has had it yet, so that path has not run. `panel_pixel` gives the pixel of a flat panel
-under the ray.
+The lasso is the engine's C++ module (`LassoDB`, `LassoPoint`). Where the engine the client runs on has it,
+`cube_sandbox/pointing.gd` calls it as its header declares it (`LassoPoint.register_point(database, origin)`,
+`LassoDB.calc_top_two_snapping_power(source, current_snap, snap_max_power_increase, snap_increase_amount,
+snap_lock)`) and adds nothing of its own. No engine build the client has run on has had the module, so that path
+has not run.
+
+Until one does, a **temporary stand-in** chooses what a hand points at, `cone_pick`: the target at the smallest
+angle from the hand's ray, among those within 6 degrees of the ray and within 6 m, and the nearer one when two are
+at the same angle. It has none of the lasso's snapping: no score, no staying with a target, no locking, so aim
+must be more exact with it. It is used only when the engine has no `LassoDB`.
 
 The person's right hand points, and the `grab` action grabs the cube it points at (`G` on the desktop source, the
-grip on a controller); the cube then goes where the hand goes. The mouse still drags cubes as before.
+grip on a controller); the cube then goes where the hand goes. The mouse still drags cubes as before. The joint
+display's label uses the same pick, with a cone of 4 degrees. `panel_pixel` gives the pixel of a flat panel under
+the ray; it was written here, from the geometry, and is not taken from another project.
 
-`tests/cube_sandbox/pointing_test.gd`, with no server: aimed 3 degrees off each of five cubes half a metre apart,
-to either side, 10 of 10 aims pick the intended cube; a far decoy 1 degree off the ray does not take the pick
-from the near cube 3 degrees off; a panel's four corners and centre map to their pixels. Its controls, which must
-fail: a plain pick by angle alone chooses the decoy, and a panel with its vertical axis flipped maps 1 of 5
-points. The live case is `point and grab` in `person_session.gd`.
+`tests/cube_sandbox/pointing_test.gd`, with no server: aimed 3 degrees off each of five cubes half a metre apart
+(about 18 degrees between neighbours), to either side, 10 of 10 aims pick the intended cube; aimed between two
+cubes inside the cone it picks the nearer in angle, which is what it is defined to do; of two on one ray it picks
+the nearer; 8 degrees off, beyond reach, or behind the hand it picks nothing; a panel's four corners and centre
+map to their pixels. Its planted controls: a pick that ignores the cone picks the cube behind the hand, and a
+panel with its vertical axis flipped maps 1 of 5 points. The lasso's own cases are skipped, with a line saying so,
+unless the engine has `LassoDB`: 3 degrees off among five close targets picks the intended one; the current
+target is kept under a small wobble; a locked target stays. The live case is `point and grab` in
+`person_session.gd`.

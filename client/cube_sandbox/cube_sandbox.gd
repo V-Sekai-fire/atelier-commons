@@ -26,9 +26,8 @@ const FEED_SILENCE_SECONDS := 3.0
 ## Another player's held cubes are drawn this far behind their newest packet (cube_feed.gd smoothed_pose): about
 ## four packets at the 30 a second a holder is fed at, which covers the unevenness measured in client/README.md.
 const SMOOTHING_DELAY_SECONDS := 0.125
-## The hand that points and grabs, and the least score a cube must have to be what it points at.
+## The hand that points and grabs.
 const POINTING_PART := 2
-const POINTING_LEAST_SCORE := 1.0
 ## The page's opening view and light, in the canonical frame (the page's Babylon values with Z negated).
 const CAMERA_POSITION := Vector3(1.03, 3.01, 3.84)
 const CAMERA_TARGET := Vector3(0, 0.9, 0)
@@ -60,9 +59,10 @@ var joints: Node3D = JointDisplay.new()
 var person: Node3D
 ## The action that steps the joint display.
 var joint_step_action := &"joint_step"
-## What a hand can point at: every cube, by the lasso's score (pointing.gd).
-var pointing: RefCounted = Pointing.new_database()
-var _points := {}
+## The engine's lasso and its point on each cube, where the engine has the module; else null and empty, and the
+## stand-in cone pick chooses (pointing.gd).
+var lasso: RefCounted = Pointing.engine_database() if Pointing.engine_has_lasso() else null
+var _lasso_points := {}
 ## While the person's hand holds the cube: where the cube is in the hand's own frame.
 var _held_by_hand := false
 var _hand_offset := Vector3.ZERO
@@ -161,13 +161,22 @@ func _on_person_action(p_action: StringName, p_pressed: bool) -> void:
 func pointed_cube() -> String:
 	if person == null or not person.parts[POINTING_PART].valid:
 		return ""
-	for cube_key: String in _points:
-		var point: RefCounted = _points[cube_key]
+	var hand: Transform3D = person.parts[POINTING_PART].pose
+	var keys: Array[String] = []
+	var places: Array = []
+	for cube_key: String in _cubes:
 		var cube: Dictionary = feed.cubes.get(cube_key, {})
-		point.snapping_enabled = not cube.is_empty() and _holder_of(cube_key) == 0 and body.part_of(cube.zone, cube.gid) == null
-	var best: Array = pointing.calc_top_two_snapping_power(person.parts[POINTING_PART].pose, null, 0.0, 0.0, false,
-			POINTING_LEAST_SCORE)
-	return "" if best[0] == null else String(best[0].origin.get_meta("cube_key"))
+		var free: bool = not cube.is_empty() and _holder_of(cube_key) == 0 and body.part_of(cube.zone, cube.gid) == null
+		if lasso != null:
+			(_lasso_points[cube_key] as RefCounted).call("enable_snapping", free)
+		elif free:
+			keys.append(cube_key)
+			places.append((_cubes[cube_key] as Node3D).global_position)
+	if lasso != null:
+		var node := Pointing.engine_pick(lasso, hand, null, false)
+		return "" if node == null else String(node.get_meta("cube_key"))
+	var picked := Pointing.cone_pick(hand, places)
+	return "" if picked < 0 else keys[picked]
 
 
 ## Grabs the cube the hand points at; it then goes where the hand goes, as it lay in the hand at the grab.
@@ -495,10 +504,8 @@ func _new_cube(p_cube: Dictionary) -> MeshInstance3D:
 	node.set_meta("gid", p_cube.gid)
 	node.set_meta("cube_key", CubeFeed.key(p_cube.zone, p_cube.gid))
 	_cube_parent.add_child(node)
-	var point := Pointing.PointOfInterest.new()
-	point.size = CUBE_SIZE_METRES
-	point.register_point(pointing, node)
-	_points[CubeFeed.key(p_cube.zone, p_cube.gid)] = point
+	if lasso != null:
+		_lasso_points[CubeFeed.key(p_cube.zone, p_cube.gid)] = Pointing.engine_point(lasso, node, CUBE_SIZE_METRES)
 	_paint_cubes()
 	return node
 

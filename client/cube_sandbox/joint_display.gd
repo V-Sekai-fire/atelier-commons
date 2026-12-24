@@ -13,6 +13,8 @@ extends Node3D
 ## It draws every Skeleton3D that enters the tree, and the joints handed to set_loose_joints (a tracked head and
 ## hands have no bones between them: they get tripods alone).
 
+const Pointing := preload("pointing.gd")
+
 enum Mode { OFF, BONES, BONES_AND_AXES, FULL }
 
 ## The octahedron's widest ring, as fractions of the bone's length: where along it, and how far out.
@@ -33,7 +35,7 @@ const ARC_STEP_RADIANS := deg_to_rad(7.5)
 ## Fixed, whatever the scheme: X red, Y green, Z blue, in shades that hold on a dark and on a light background.
 ## The ends differ too, for an eye that cannot tell red from green: X ends in a cone, Y in a cube, Z in a ball.
 const AXIS_COLORS: Array[Color] = [Color("#e5484d"), Color("#3fa34d"), Color("#3e7bfa")]
-## A joint is the one pointed at when it is the nearest the pointer's ray by angle, within this.
+## A joint is the one pointed at when it is the nearest the pointer's ray by angle, within this cone.
 const POINTED_RADIANS := deg_to_rad(4.0)
 
 var mode := Mode.OFF:
@@ -54,6 +56,8 @@ var _label := Label3D.new()
 ## Joints with no skeleton: Array of Transform3D, in the world.
 var _loose_joints: Array[Transform3D] = []
 var _skeletons: Array[Skeleton3D] = []
+## skeleton -> its bones' poses as of its last update, modifiers included.
+var _updated_poses := {}
 var _mesh := ImmediateMesh.new()
 var _material := StandardMaterial3D.new()
 var _instance := MeshInstance3D.new()
@@ -92,6 +96,23 @@ func _ready() -> void:
 func _on_node_added(p_node: Node) -> void:
 	if p_node is Skeleton3D and not _skeletons.has(p_node):
 		_skeletons.append(p_node)
+		(p_node as Skeleton3D).skeleton_updated.connect(_on_skeleton_updated.bind(p_node))
+
+
+## What skeleton modifiers do to the bones (arms solved, springs swung) lasts only while the skeleton updates, so
+## the poses are taken then: read later, the bones are as they were before the modifiers.
+func _on_skeleton_updated(p_skeleton: Skeleton3D) -> void:
+	if mode == Mode.OFF:
+		return
+	var poses: Array[Transform3D] = []
+	for bone in p_skeleton.get_bone_count():
+		poses.append(p_skeleton.get_bone_global_pose(bone))
+	_updated_poses[p_skeleton.get_instance_id()] = poses
+
+
+func _bone_pose(p_skeleton: Skeleton3D, p_bone: int) -> Transform3D:
+	var poses: Array = _updated_poses.get(p_skeleton.get_instance_id(), [])
+	return poses[p_bone] if p_bone < poses.size() else p_skeleton.get_bone_global_pose(p_bone)
 
 
 func cycle_mode() -> void:
@@ -105,16 +126,14 @@ func set_loose_joints(p_joints: Array[Transform3D]) -> void:
 
 # ---- the geometry, as plain functions a check can read -----------------------------------------------------
 
-## Of p_joints, each [name, place in the world], the one p_pointer points at, or [] when it points at none.
+## Of p_joints, each [name, place in the world], the one p_pointer points at, or [] when it points at none: the
+## client's cone pick (pointing.gd), with the joints' own, narrower cone.
 static func pointed_joint(p_joints: Array, p_pointer: Transform3D) -> Array:
-	var best: Array = []
-	var best_angle := POINTED_RADIANS
+	var places: Array = []
 	for joint: Array in p_joints:
-		var angle := (p_pointer.affine_inverse() * (joint[1] as Vector3)).angle_to(Vector3.FORWARD)
-		if angle <= best_angle:
-			best_angle = angle
-			best = joint
-	return best
+		places.append(joint[1])
+	var picked: int = Pointing.cone_pick(p_pointer, places, POINTED_RADIANS)
+	return [] if picked < 0 else p_joints[picked]
 
 
 ## The joint's own axis least along the bone, squared to it: the bone's secondary axis, in the joint's frame.
@@ -290,9 +309,9 @@ func _draw_tripod(p_origin: Vector3, p_arms: Array[Vector3]) -> void:
 func _draw_skeleton(p_skeleton: Skeleton3D) -> void:
 	var world := p_skeleton.global_transform
 	for bone in p_skeleton.get_bone_count():
-		var joint := world * p_skeleton.get_bone_global_pose(bone)
+		var joint := world * _bone_pose(p_skeleton, bone)
 		var parent_bone := p_skeleton.get_bone_parent(bone)
-		var parent := world if parent_bone < 0 else world * p_skeleton.get_bone_global_pose(parent_bone)
+		var parent := world if parent_bone < 0 else world * _bone_pose(p_skeleton, parent_bone)
 		var longest := 0.0
 		for child in p_skeleton.get_bone_children(bone):
 			var child_place := p_skeleton.get_bone_rest(child).origin
@@ -328,7 +347,7 @@ func rebuild() -> int:
 		for skeleton in _skeletons:
 			if skeleton.is_inside_tree() and skeleton.is_visible_in_tree():
 				for bone in skeleton.get_bone_count():
-					candidates.append([skeleton.get_bone_name(bone), (skeleton.global_transform * skeleton.get_bone_global_pose(bone)).origin])
+					candidates.append([skeleton.get_bone_name(bone), (skeleton.global_transform * _bone_pose(skeleton, bone)).origin])
 		named = pointed_joint(candidates, pointer)
 	_label.visible = not named.is_empty()
 	if not named.is_empty():
