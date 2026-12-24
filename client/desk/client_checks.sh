@@ -91,6 +91,7 @@ if [ "${1:-}" = "--live" ]; then
 	run person_session person_session.gd "${server[@]}"
 	run placement placement.gd "${server[@]}"
 	run like_session like_session.gd "${server[@]}"
+	run flat_person flat_person.gd "${server[@]}" --party-seed=7
 	run visibility_walk visibility_walk.gd "${server[@]}"
 fi
 if grep -ail 'openxr' "$logs"/*.log > /dev/null; then

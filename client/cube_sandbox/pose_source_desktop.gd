@@ -3,13 +3,17 @@
 extends "pose_source.gd"
 ## A person at a desk: the mouse and keyboard move a head and two hands, so everything a headset does can be used
 ## flat, and a flat participant has a body. Hold the right mouse button and move to look; W A S D walk; Q and E
-## raise the left and the right hand; R and F push both hands forward and back; G grabs; B steps the joint display.
+## raise the left and the right hand; R and F push both hands forward and back; G grabs what the right hand points
+## at, which is what the middle of the view is on, and letting G go lets go (slowly: a placement); L gives a Like to
+## the build pointed at; B steps the joint display.
 
 const HEAD_HEIGHT := 1.6
 const WALK_METRES_PER_SECOND := 1.5
 const LOOK_RADIANS_PER_PIXEL := 0.004
 const HAND_REST: Array[Vector3] = [Vector3(-0.25, -0.45, -0.4), Vector3(0.25, -0.45, -0.4)]
 const RAISED_METRES := 0.4
+const LOOK_METRES := 6.0
+const FLOOR_AIM_HEIGHT := 0.09
 
 var camera := Camera3D.new()
 var _place := Vector3.ZERO
@@ -47,10 +51,18 @@ func sample(p_delta: float, p_tick: int) -> void:
 	_reach = clampf(_reach + (float(Input.is_key_pressed(KEY_R)) - float(Input.is_key_pressed(KEY_F))) * p_delta, 0.0, 0.5)
 	var head := Transform3D(turn * Basis(Vector3.RIGHT, _pitch), _place + Vector3.UP * HEAD_HEIGHT)
 	_set_part(HEAD, head, true)
+	# Each hand points at what the person is looking at: where the middle of their view meets the floor (at the
+	# height of a cube lying on it), or LOOK_METRES ahead when it meets no floor that near. A hand that pointed
+	# level, as it first did, could not point at anything lying on the floor.
+	var look := -head.basis.z
+	var looked_at := head.origin + look * LOOK_METRES
+	if look.y < -0.01 and (head.origin.y - FLOOR_AIM_HEIGHT) / -look.y < LOOK_METRES:
+		looked_at = head.origin + look * ((head.origin.y - FLOOR_AIM_HEIGHT) / -look.y)
 	for hand in 2:
 		var raised := Input.is_key_pressed(KEY_Q if hand == 0 else KEY_E)
 		var offset := HAND_REST[hand] + Vector3(0.0, RAISED_METRES if raised else 0.0, -_reach)
-		_set_part(hand + 1, Transform3D(turn, head.origin + turn * offset), true)
+		var hand_at := head.origin + turn * offset
+		_set_part(hand + 1, Transform3D(Basis.looking_at(looked_at - hand_at, Vector3.UP), hand_at), true)
 	_set_action(ACTION_GRAB, Input.is_key_pressed(KEY_G))
 	_set_action(ACTION_JOINT_STEP, Input.is_key_pressed(KEY_B))
 	_set_action(ACTION_LIKE, Input.is_key_pressed(KEY_L))
