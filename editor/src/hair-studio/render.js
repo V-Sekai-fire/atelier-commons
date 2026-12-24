@@ -186,6 +186,14 @@ export function strands(base,styled,s,field,fibers=children(base,styled,s),conta
   const emptyOffsets=new T.DataTexture(new Uint8Array(4),1,1)
   emptySlots.needsUpdate=emptyOffsets.needsUpdate=true
   let directory
+  // Where each strand has gone with the skin it grows on, or null at rest.
+  function useSkin(data){
+    uniforms.onSkin.value=!!data
+    if(!data)return
+    const map=uniforms.skinMove.value??=new T.DataTexture(data,600,data.length/2400,T.RGBAFormat,T.FloatType)
+    map.image.data=data
+    map.needsUpdate=true
+  }
   function useSurface(field){
     volume.image.data=field.data
     volume.needsUpdate=true
@@ -232,6 +240,8 @@ export function strands(base,styled,s,field,fibers=children(base,styled,s),conta
   Object.assign(uniforms,detailUniforms())
   uniforms.spanIndices={value:emptySlots}
   uniforms.moving={value:false}
+  uniforms.skinMove={value:null}
+  uniforms.onSkin={value:false}
   uniforms.hairCover={value:new T.Vector4()}
   if(canShare){
     uniforms.centers={value:null}
@@ -255,7 +265,8 @@ export function strands(base,styled,s,field,fibers=children(base,styled,s),conta
       attribute vec4 strand;
       #endif
       #endif
-      uniform bool moving;
+      uniform bool moving,onSkin;
+      uniform highp sampler2D skinMove;
       uniform sampler2D motion,skinRadius,offsets,rootLengths;
       uniform bool hasGuideWidths;
       uniform int offsetMode;
@@ -345,18 +356,30 @@ export function strands(base,styled,s,field,fibers=children(base,styled,s),conta
           d=a1-prevMove;
           #endif
         }
+        if(onSkin){
+          #ifdef FINE_STRANDS
+          int f=strandId;
+          #else
+          int f=sampleId/24;
+          #endif
+          ivec2 at=ivec2(f%200*3,f/200);
+          vec4 q=texelFetch(skinMove,at+ivec2(2,0),0);
+          vec3 r=p-texelFetch(skinMove,at,0).xyz;
+          p=texelFetch(skinMove,at+ivec2(1,0),0).xyz+r+2.*cross(q.xyz,cross(q.xyz,r)+q.w*r);
+          d+=2.*cross(q.xyz,cross(q.xyz,axis+d)+q.w*(axis+d));
+        }
         #ifdef FINE_STRANDS
-        if(offsetMode==0&&station>0.)p=drape(p);
+        if(offsetMode==0&&station>0.&&!onSkin)p=drape(p);
         #else
         if(offsetMode==1||offsetMode==2){
           int id=sampleId;
           if(offsetMode==2)id=int(texelFetch(slotMap,ivec2(id%1024,id/1024),0).r)-1;
           if(id>=0)p+=(floor(texelFetch(offsets,ivec2(id%1024,id/1024),0).xyz*255.+.5)-128.)*.001;
-        }else if(offsetMode==0&&j>0)p=drape(p);
+        }else if(offsetMode==0&&j>0&&!onSkin)p=drape(p);
         float station=float(j);
         float t=station/23.;
         #endif
-        vec4 mv=modelViewMatrix*vec4(outsideSkin(p,station),1.);
+        vec4 mv=modelViewMatrix*vec4(onSkin?p:outsideSkin(p,station),1.);
         vec3 T=normalize(mat3(modelViewMatrix)*(axis+d)+vec3(1.e-8));
         vec3 V=isOrthographic?vec3(0.,0.,1.):normalize(-mv.xyz);
         vec3 lateral=normalize(cross(T,V)+vec3(1.e-8));
@@ -569,7 +592,7 @@ export function strands(base,styled,s,field,fibers=children(base,styled,s),conta
     uniforms.moving.value=motion.version!==restVersion
     // The instanced strip itself has no useful world bounds. Only use
     // fitted centrelines for a resting groom, never a swinging or baked one.
-    if(fine&&viewport&&camera?.userData?.previewScale&&camera.userData.studioViewport&&!playback&&!uniforms.moving.value&&
+    if(fine&&viewport&&camera?.userData?.previewScale&&camera.userData.studioViewport&&!playback&&!uniforms.moving.value&&!uniforms.onSkin.value&&
        !uniforms.offsetMode.value&&mesh.geometry.isInstancedBufferGeometry){
       bounds??=mesh.geometry.boundingBox.clone().expandByScalar(.055)
       projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld)
@@ -684,13 +707,14 @@ export function strands(base,styled,s,field,fibers=children(base,styled,s),conta
     uniforms.accent.value.set(look.shade==='clay'||look.shade==='rig'?'#aaa8ae':opt.accent??defaultAccent)
     uniforms.finish.value.set(.0000021*opt.width,opt.gloss*.01,opt.roots*.01,opt.tips*.025)
   }
-  return {fibers,mesh,guides,motion,resetMotion,paint,update,useContact,useSurface,prepareOrder,suspend,resume,withPortraitOrder,
+  return {fibers,mesh,guides,motion,resetMotion,paint,update,useContact,useSurface,useSkin,prepareOrder,suspend,resume,withPortraitOrder,
     get orderStats(){return lookahead?.stats},
     get canReduce(){return canReduce(order)},
     get reduced(){return reduced},
     get refining(){return !!preview?.order.transition.pending},
     get suspended(){return !order},dispose(){
     useContact()
+    uniforms.skinMove.value?.dispose()
     volume.dispose();emptySlots.dispose();emptyOffsets.dispose()
     mesh.removeFromParent();guides.removeFromParent();motion.dispose();skin.dispose();material.dispose();suspend();lineGeom.dispose();lineMat.dispose()
   }}

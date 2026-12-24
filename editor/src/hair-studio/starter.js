@@ -4,14 +4,12 @@
 import {hairline} from '../portrait/scalp.js'
 import {smooth} from '../portrait/surface.js'
 
-const {sin,cos,PI,hypot,min,max,sign,sqrt,asin,atan2}=Math
-// Half axes of the scalp, in metres from the center of the head.
-const head=[.09,.111,.105]
+const {sin,cos,PI,hypot,min,max,sign,sqrt,asin,atan2,abs}=Math
 const rings=28,sides=8
 export const starters={
-  short:{label:'Short',length:.075,locks:320,width:.0095,lift:.006,wave:0},
-  bob:{label:'Bob',length:.19,locks:260,width:.0115,lift:.007,wave:.0015},
-  waves:{label:'Long waves',length:.42,locks:260,width:.012,lift:.009,wave:.015},
+  short:{label:'Short',length:.075,cut:-1,locks:320,width:.0095,lift:.006,wave:0},
+  bob:{label:'Bob',length:.3,cut:-.105,locks:260,width:.0115,lift:.007,wave:.0015},
+  waves:{label:'Long waves',length:.42,cut:-.3,locks:260,width:.012,lift:.009,wave:.015},
   beard:{label:'Beard',facial:true}
 }
 // The scalp stops at the hairline. Only its upper part carries roots.
@@ -23,69 +21,93 @@ function roots(count){
     const r=sqrt(1-y*y),x=r*sin(golden*i),z=r*cos(golden*i)
     if(asin(y)>hairline(atan2(x,z),false))list.push([x,y,z])
   }
-  return list
-}
-function comb(root,i,style){
-  const lift=style.lift*(.55+.9*((i*.618)%1)),axes=head.map(v=>v+lift)
-  const p=root.map((v,d)=>v*(head[d]+.002)),line=[],step=style.length*(.86+.14*sin(i*7.3))/(rings-1)
-  const side=sign(p[0]-.012)||1
-  for(let j=0;j<rings;j++){
-    const t=j/(rings-1),roll=style.wave*sin(t*style.length*42+atan2(p[0],p[2])*2)*smooth(.15,.5,t)
-    line.push([p[0]+roll*cos(i),p[1],p[2]+roll*sin(i)])
-    // Fall under gravity, parted at the front so that the face stays clear.
-    const front=smooth(.01,.08,p[2]),v=[side*(.25+1.1*front),-1,-.5*front-.1]
-    const n=p.map((x,d)=>x/axes[d]**2),l=hypot(...n)
-    const inside=hypot(...p.map((x,d)=>x/axes[d]))
-    const facing=(v[0]*n[0]+v[1]*n[1]+v[2]*n[2])/l
-    if(p[1]>-.02)for(let d=0;d<3;d++)v[d]-=facing*n[d]/l
-    else{v[0]=0;v[2]=0}
-    const speed=hypot(...v)
-    for(let d=0;d<3;d++)p[d]+=v[d]/speed*step
-    const now=hypot(...p.map((x,d)=>x/axes[d]))
-    if(p[1]>-.02&&(now<1||inside>.999))for(let d=0;d<3;d++)p[d]*=1+(1/now-1)*min(1,.25+t*4)
+  // Close locks around the crown, where hair leaves in every direction.
+  for(let i=0;i<72;i++){
+    const r=.28*sqrt((i+.3)/72),x=r*cos(golden*i),y=r*sin(golden*i)
+    list.push(unit(crown.map((v,d)=>v+(d===0?x:d===1?-y*crown[2]:y*crown[1]))))
   }
-  return line
+  return list
 }
 const unit=v=>{const l=hypot(...v)||1;return v.map(x=>x/l)}
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
-// Half axes of the face and its center, by height above the head center.
-const face=[[-.11,.045,.072,-.001],[-.1,.044,.086,.011],[-.09,.052,.093,.01],[-.068,.062,.099,.001],[-.04,.07,.102,-.004],[0,.074,.102,-.006]]
-function faceAt(y){
-  let i=0
-  while(i<face.length-2&&face[i+1][0]<y)i++
-  const [a,b]=[face[i],face[i+1]],t=min(1,max(0,(y-a[0])/(b[0]-a[0])))
-  return [1,2,3].map(d=>a[d]+(b[d]-a[d])*t)
+// Hair turns out from the crown and falls. Over the forehead it ends in a fringe
+// above the brows, and beside the face it hangs clear of the eyes.
+const crown=[0,sin(1.2),-cos(1.2)]
+function comb(root,i,style,radius){
+  const lift=style.lift*(.55+.9*((i*.618)%1)),length=style.length*(.86+.14*sin(i*7.3)),fine=96
+  let p=root.map(v=>v*.05)
+  const path=[],on=h=>{
+    const r=hypot(...p),e=asin(p[1]/r),skin=.001*radius(atan2(p[0],p[2]),e)+h
+    if(e>-.2||r<skin)p=p.map(x=>x/r*skin)
+  }
+  for(let j=0;j<=fine;j++){
+    const t=j/fine,h=.002+lift*smooth(0,.3,t)
+    on(h)
+    const n=unit(p),e=asin(n[1]),angle=abs(atan2(p[0],p[2]))
+    if(j>8&&p[1]<style.cut)break
+    if(j>8&&e<.2-1.5*smooth(.62,1,angle))break
+    path.push(p.slice())
+    // Away from the crown with a slight turn, and straight down lower on the head.
+    const c=n[0]*crown[0]+n[1]*crown[1]+n[2]*crown[2],turn=cross(n,crown)
+    const away=unit(n.map((x,d)=>x*c-crown[d]+.35*turn[d])),fall=smooth(.5,-.1,e)
+    const v=unit(e<-.2?[0,-1,0]:away.map((x,d)=>x*(1-fall)+fall*(d===1?-1:0)))
+    p=p.map((x,d)=>x+v[d]*length/fine)
+  }
+  const last=path.length-1
+  return Array.from({length:rings},(_,j)=>{
+    const f=j/(rings-1)*last,k=min(last-1,Math.floor(f)),t=j/(rings-1)
+    const q=path[k].map((x,d)=>x+(path[k+1][d]-x)*(f-k))
+    const roll=style.wave*sin(t*length*42+atan2(q[0],q[2])*2)*smooth(.02,-.06,q[1])
+    return [q[0]+roll*cos(i),q[1],q[2]+roll*sin(i)]
+  })
 }
-// One open sheet around the jaw, highest above the skin at the chin. The solver
-// roots a beard under such a sheet. In a closed shell it leaves the chin bare.
-function beard(positions,indices){
-  const cols=49,rows=15
+// The beard is one open sheet around the mouth, from under the nose over the jaw
+// to the end of the sideburns. The solver keeps a hole of that shape clear. Each
+// row is a place at its inner edge and one at its outer edge, from the middle of
+// the upper lip to the middle of the chin: angles round from the front and up
+// from the center, on the skin of the template head.
+const edges=[
+  [0,-.465,0,-.41],[.08,-.47,.1,-.41],[.16,-.495,.25,-.43],[.235,-.54,.48,-.47],[.28,-.585,.8,-.34],[.297,-.62,1.13,.04],
+  [.3,-.64,1.27,.04],[.29,-.66,1.26,-.45],[.27,-.675,1.16,-.7],[.23,-.685,.85,-.93],[.13,-.68,.42,-.96],[0,-.678,0,-.96]]
+function beard(radius,positions,indices){
+  const last=edges.length-1,fine=5,cols=2*last*fine,rows=17
+  // The left half mirrors the right one.
+  const at=i=>{
+    const k=(i+2*last)%(2*last)
+    return k>last?edges[2*last-k].map((v,d)=>d%2?v:-v):edges[k]
+  }
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
-    const u=2*i/(cols-1)-1,v=j/(rows-1),angle=u*1.4,k=j*cols+i
-    const top=-.058+.046*u*u,y=top+(-.106-top)*v
-    const [x,z,middle]=faceAt(y),edge=sqrt(max(0,1-u**4))*sin(PI*(.12+.76*v))
-    const out=.002+edge*(.004+.009*v)
-    positions.push((x+out)*sin(angle),y-.006*v*edge,middle+(z+out)*cos(angle))
-    if(j<rows-1&&i<cols-1)indices.push(k,k+cols,k+1,k+1,k+cols,k+cols+1)
+    const f=Math.floor(i/fine),t=i/fine-f,v=j/(rows-1),k=j*cols
+    const [a,b,c,d]=[-1,0,1,2].map(n=>at(f+n))
+    const p=b.map((_,n)=>.5*(2*b[n]+(c[n]-a[n])*t+(2*a[n]-5*b[n]+4*c[n]-d[n])*t*t+(3*b[n]-a[n]-3*c[n]+d[n])*t**3))
+    const angle=p[0]+(p[2]-p[0])*v,up=p[1]+(p[3]-p[1])*v
+    const r=.001*radius(angle,up)+.002+.013*sin(PI*(.1+.8*v))
+    positions.push(r*cos(up)*sin(angle),r*sin(up),r*cos(up)*cos(angle))
+    const n=(i+1)%cols
+    if(j<rows-1)indices.push(k+i,k+cols+i,k+n,k+n,k+cols+i,k+cols+n)
   }
 }
-export function starter(name){
+// Shapes are modelled on the skin of the template head and carried from there onto
+// the character. The scalp is under the ears. The cheeks are over the mouth.
+export function starter(name,scalp,{radius,carry}){
   const style=starters[name]
   if(!style)throw Error('Choose a starting shape.')
-  const positions=[],indices=[]
-  if(style.facial)beard(positions,indices)
-  else locks(style,positions,indices)
+  const modelled=[],indices=[]
+  if(style.facial)beard(radius,modelled,indices)
+  else locks(style,scalp,modelled,indices)
+  const center=[0,1.61,.01]
+  const positions=carry(Float32Array.from(modelled,(v,i)=>v+center[i%3])).map((v,i)=>v-center[i%3])
   const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
   positions.forEach((v,i)=>{lo[i%3]=min(lo[i%3],v);hi[i%3]=max(hi[i%3],v)})
   // Undo the automatic size and centering, so that a starter lands where it was modelled.
   const mm=v=>Math.round(1000*v)
   const fit={scale:Math.round((hi[0]-lo[0])/.22*100),x:mm((lo[0]+hi[0])/2),y:mm(hi[1]+1.61-1.737),z:mm((lo[2]+hi[2])/2+.01)}
   if(style.facial)fit.facial=true
-  return {positions:new Float32Array(positions),indices:new Uint32Array(indices),fit}
+  return {positions,indices:new Uint32Array(indices),fit}
 }
-function locks(style,positions,indices){
+function locks(style,radius,positions,indices){
   for(const [i,root] of roots(style.locks).entries()){
-    const line=comb(root,i,style),first=positions.length/3
+    const line=comb(root,i,style,radius),first=positions.length/3
     line.forEach((p,j)=>{
       const a=line[max(0,j-1)],b=line[min(rings-1,j+1)],along=unit(b.map((x,d)=>x-a[d]))
       const across=unit(cross(along,unit([p[0],p[1]>0?p[1]:0,p[2]]))),up=cross(across,along)

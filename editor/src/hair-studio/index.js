@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
 import {scalpRadius} from '../portrait/scalp.js'
+import {seat} from './seat.js'
+import {skinFollow} from './skin-follow.js'
 import {scalpField} from './scalp-field.js'
 import {surfaceFit} from './fit-surface.js'
 import * as T from 'three'
@@ -31,7 +33,9 @@ export function hairStudio(body,parent){
   const root=new T.Group()
   root.name='Hair Studio'
   parent.add(root)
-  let bind,project,base,asset,key,shapeKey,source,view,current,physics,request,model,look,colliders,canShow,lastHead
+  const projectors=[]
+  let followFace
+  let bind,base,asset,key,shapeKey,source,view,current,physics,request,model,look,colliders,canShow,lastHead
   let contact,scalp,fitKey,stats,liveTime=null,liveField,liveUpdate,live
   let shakeWorker
   let mode='Hybrid',preferred,lastGroom,playing,brushing=false,shakeToken=0
@@ -44,7 +48,13 @@ export function hairStudio(body,parent){
     else if(!model.hairPlayback&&wantsLocks()&&(restart||look.groom.wind))shake(false)
     api.render?.()
   })
-  const wantsLocks=()=>!brushing&&(mode==='Hybrid'||mode==='Locks')
+  const wantsLocks=()=>!brushing&&!look?.groom?.fit?.facial&&(mode==='Hybrid'||mode==='Locks')
+  // Fewer strands than were solved are taken evenly from all of them.
+  function strandRoots(){
+    const count=view.fibers.ids.length,out=new Float32Array(3*count),total=base.links.length
+    for(let i=0;i<count;i++)out.set(base.fibers.subarray(Math.floor(i*total/count)*3*N).subarray(0,3),3*i)
+    return out
+  }
   const ensureLocks=options=>session.ensure(options)
   function surfaces(m){
     const layers=[{positions:m.positions,index:body.triangles,anchor:body.anchor}]
@@ -232,6 +242,14 @@ export function hairStudio(body,parent){
     const old=parent.quaternion.clone()
     const previous=lastHead
     lastHead=old
+    // A beard has no swing of its own. It goes where the face takes it.
+    if(s.fit?.facial&&view&&!s.pending&&(m.hairPlayback||m.preview&&playing===m.preview)){
+      material(true)
+      view.useContact()
+      view.useSkin((followFace??=skinFollow(body,strandRoots(),base.src,view.fibers.ids,base.head))(m.head))
+      return
+    }
+    view?.useSkin(null)
     if(m.preview&&playing===m.preview&&view){
       material(true)
       applyMotion(playing)
@@ -319,7 +337,8 @@ export function hairStudio(body,parent){
       base=s.cut==='custom'?{...asset,cut:s.cut}:{...preset(s.cut),cut:s.cut}
       const roots=new Float32Array(base.src.length/N)
       for(let k=0;k<roots.length;k+=3)roots.set(base.src.subarray(k*N,k*N+3),k)
-      bind=(project??=projector(body,true,true))(roots)
+      const project=projectors[+!!s.fit?.facial]??=projector(body,true,true,!!s.fit?.facial)
+      bind=project(roots)
       base.roots=roots
       if(base.fibers){
         const points=new Float32Array(base.fibers.length/N)
@@ -342,6 +361,7 @@ export function hairStudio(body,parent){
     const field=contact&&signature===fitKey?contact:contactField(layers??surfaces(m),matrix.clone().invert())
     if(!edited&&identical(contact?.data,field.data)){fitKey=signature;return}
     base.bindFibers?.(base.fiberRoots,head)
+    base.head=head;followFace=null
     if(base.strandOnly&&(base.endHeight!==s.endHeight||base.tipVariation!==s.tipVariation)){
       // The cut never moves a root, so existing scalp bindings stay valid.
       base={...base,...cutSource(asset,s),endHeight:s.endHeight,tipVariation:s.tipVariation}
@@ -430,6 +450,8 @@ export function hairStudio(body,parent){
       else if(model&&look.hair==='studio'&&!look.groom?.pending)fit(model,look.groom)
     },
     get scalpRadius(){return radius??=scalpRadius(body)},
+    // The character's head without its expression, for hair that is made on it.
+    seat(facial){return seat(body,model?.rest?.head??model?.head,facial)},
     get contact(){return contact},get scalp(){return scalp},get stats(){return stats},
     get source(){return source},get view(){return view},get asset(){return asset},
     get styled(){return current},get base(){return base},get colliders(){return colliders},
