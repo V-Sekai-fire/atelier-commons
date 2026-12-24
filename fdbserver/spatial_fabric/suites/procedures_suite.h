@@ -43,7 +43,9 @@
 // sine), `identity_inverse` (the guest is the build that works no inverse matrix and keeps the identity for
 // one; the test file names that guest), `stale_inverse` (the guest is the build whose transform writes an
 // object's new matrix and leaves the inverse of the old one; the test file names that guest),
-// `logout_keeps_persona` (a session that logs out stays who it was).
+// `coerced_string` (the guest is the build that takes a string that writes a number for the number, as the stock
+// database does; the test file names that guest), `logout_keeps_persona` (a session that logs out stays who it
+// was).
 #ifndef FDBSERVER_SPATIAL_FABRIC_SUITES_PROCEDURES_SUITE_H
 #define FDBSERVER_SPATIAL_FABRIC_SUITES_PROCEDURES_SUITE_H
 

@@ -78,7 +78,8 @@ An action is one transaction: an answer other than success leaves the map as it 
 | 3 | A search from a place is refused, with -1, when one object it would measure to has a matrix with no origin: the stock mode makes the division by zero an error | `terrestrial.md` 2.9; `search.md` 3.2 |
 | 3 | A physical object that is above itself cannot be closed: the call is refused, with -1 | `physical.md` 8 U2 |
 | 3 | A celestial open refused for its colour has used the index it would have been given | `celestial.md` 2.2 |
-| 3 | A period that is the most negative whole number is refused, with -1, where there is an origin to hold to its size | `celestial.md` 3.2 |
+| 8 | A string given for a number, and a number given for a text, are refused with -1: nothing is converted | `service.md` 4.3; `root.md` 0.3 |
+| 8 | `subscribe` takes the class as a number alone, not as its text | `service.md` 3.2 |
 | 4 | A parcel holding only physical objects, an attachment point holding nothing, a terrestrial type from 0 to 11, finite coordinates: not enforced | `terrestrial.md` D.3 items 10 to 13 |
 
 Rule 2 was not applied where the vendor's pages disagree among themselves and the stock files settle on the
@@ -150,7 +151,8 @@ structure Variant where
   close_of_cycle_refused : Bool := true
   failed_open_consumes_index : Bool := true
   search_refuses_no_origin : Bool := true
-  refuses_most_negative_period : Bool := true
+  numeric_string_taken_as_number : Bool := false
+  number_taken_as_text : Bool := false
   transform_writes_inverse : Bool := true
   login_sends_token : Bool := true
   failed_login_ends_session : Bool := false
@@ -204,24 +206,26 @@ def convertNumber (kind : Kind) (number : Double) : Option Value :=
   | .text limit => if number.toJavaScript.length ≤ limit then some (.text number.toJavaScript) else none
 
 /-- One member as one parameter. `none` is a call that is not made or that the database refuses before the
-procedure runs; both are answered -1 with no result set, so they are not told apart. A number, a string and
-`null` are accepted; a missing member, a boolean, an array and an object are not. A number too large for a
-single is refused by the database. -/
+procedure runs; both are answered -1 with no result set, so they are not told apart. A member is of the type
+JavaScript's `typeof` gives it and nothing is converted: a number is taken for a number, a string for a text,
+and `null` for either. A string for a number, a number for a text, a missing member, a boolean, an array and an
+object are not taken. A number too large for a single is refused by the database. -/
 def convert (variant : Variant) (kind : Kind) : Json → Option Value
   | .null => some .null
   | .number number =>
     match kind with
     | .single => if variant.properties_rounded_to_single then convertNumber kind number else some (.real number)
     -- The service sends a number as JavaScript writes it, and it writes the double -2^63 as
-    -- -9223372036854776000, which no parameter holds. The same number sent as a string is held (measured).
+    -- -9223372036854776000, which no parameter holds (measured).
     | .bigInteger => if number.rounded ≤ -9223372036854775808 then none else convertNumber kind number
+    | .text _ => if variant.number_taken_as_text then convertNumber kind number else none
     | _ => convertNumber kind number
   | .string text =>
     match kind with
     | .text limit =>
       let stored := if variant.doublesApostrophes then text.replace "'" "''" else text
       if stored.length ≤ limit then some (.text stored) else none
-    | _ => (Double.ofDecimal text).bind (convertNumber kind)
+    | _ => if variant.numeric_string_taken_as_number then (Double.ofDecimal text).bind (convertNumber kind) else none
   | _ => none
 
 /-- The parameters of one call, by name, or `none` when the answer is -1. -/
@@ -811,13 +815,9 @@ def period_failures (name : String) (period : Option Int) : List Failure :=
   | none => [(21, name ++ " is NULL")]
   | some value => failing (value == 0) 21 (name ++ " is invalid")
 
-/-- The one period that has no size: the database cannot take the absolute value of the most negative whole
-number it holds, and refuses the call when it is asked to, which is whenever there is an origin to compare with
-it (`celestial.md` 3.2, measured). -/
-def size_unworkable (variant : Variant) (period origin : Option Int) : Bool :=
-  variant.refuses_most_negative_period && origin.isSome && period == some (-9223372036854775808)
-
-/-- An origin lies from zero to the size of the period. With no period it is not compared. -/
+/-- An origin lies from zero to the size of the period. With no period it is not compared. The one period that
+has no size, the most negative whole number the database holds, reaches no procedure: `convert` refuses it as a
+number, and a string is no number. -/
 def origin_failures (name : String) (period origin : Option Int) : List Failure :=
   match origin, period with
   | none, _ => [(21, name ++ " is NULL")]
@@ -1105,11 +1105,9 @@ def celestial_spin (variant : Variant) (map : Map) (persona : Int) (data : List 
     ([("Spin_dttxPeriod", .bigInteger), ("Spin_dttxOrigin", .bigInteger)] ++ doubles position_names) 19
     (fun object values =>
       let period := integerOf values "Spin_dttxPeriod"
-      if size_unworkable variant period (integerOf values "Spin_dttxOrigin") then none
-      else
-        some (placement_class_failures object ++ period_failures "Spin_dttxPeriod" period ++
-          origin_failures "Spin_dttxOrigin" period (integerOf values "Spin_dttxOrigin") ++
-          missing_failures position_names values))
+      some (placement_class_failures object ++ period_failures "Spin_dttxPeriod" period ++
+        origin_failures "Spin_dttxOrigin" period (integerOf values "Spin_dttxOrigin") ++
+        missing_failures position_names values))
     (fun values object =>
       { leaving_orbit variant object with period := (integerOf values "Spin_dttxPeriod").getD 0,
                                           origin := (integerOf values "Spin_dttxOrigin").getD 0,
@@ -1131,8 +1129,7 @@ def celestial_orbit (variant : Variant) (map : Map) (persona : Int) (data : List
         positive_failures "Orbit_dA" (realOf values "Orbit_dA") ++
         positive_failures "Orbit_dB" (realOf values "Orbit_dB") ++
         missing_failures (orbit_precession_names ++ orbit_axis_names) values
-      if size_unworkable variant period (integerOf values "Orbit_dttxOrigin") then none
-      else if !failures.isEmpty then some failures
+      if !failures.isEmpty then some failures
       else
         (axis_outside (real values "Orbit_Axis_dX") (real values "Orbit_Axis_dY")).map fun outside =>
           failing outside 21 "Orbit_Axis is invalid")
@@ -1256,9 +1253,7 @@ def celestial_open (variant : Variant) (map : Map) (persona : Int) (data : List 
       let failures :=
         if value_failures.isEmpty && variant.checks_placement_on_open then new_placement_failures values
         else value_failures
-      if size_unworkable variant (integerOf values "Orbit_Spin_dttxPeriod") (integerOf values "Orbit_Spin_dttxOrigin") then
-        notRun map
-      else if !failures.isEmpty then refused variant map failures
+      if !failures.isEmpty then refused variant map failures
       else if color_whole (real values "Properties_fColor") > color_limit then
         notRun (if variant.failed_open_consumes_index then
                   { map with next_celestial_index := map.next_celestial_index + 1 }
@@ -2144,13 +2139,14 @@ def unanswerable (map : Map) : Outcome :=
   { map, result := -1, acknowledgement := (Json.object [("nResult", .ofInt (-1))]).render, events := [] }
 
 /-- `subscribe` runs the class's `update` with `twObjectIx` as its index. On success the result sets go out as
-`recover` and the acknowledgement is empty; on failure the acknowledgement is the procedure's. The class may be
-the number or its text. Which objects a session is subscribed to is the session's, not the map's. -/
+`recover` and the acknowledgement is empty; on failure the acknowledgement is the procedure's. The class is a
+number: the stock text uses it as a key, which takes its text as well, and the model does not. Which objects a
+session is subscribed to is the session's, not the map's. -/
 def subscribe (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
   let key :=
     match lastMember data "wClass_Object" with
     | some (.number value) => value.toJavaScript
-    | some (.string value) => value
+    | some (.string value) => if variant.numeric_string_taken_as_number then value else ""
     | _ => ""
   let renamed (parameter : String) : List (String × Json) :=
     match lastMember data "twObjectIx" with
