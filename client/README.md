@@ -381,23 +381,18 @@ wobble toward its neighbour; a locked target stays when the hand aims at another
 
 ## The avatar
 
-A tracked person wears one VRM, loaded from a file when the client runs (`cube_sandbox/avatar.gd`):
-`--avatar=<path to a .vrm>`, or `--avatar=none`. Without the argument it is `avatars/Godette_vrm_v4.vrm`.
+A tracked person can wear one VRM, loaded from a file when the client runs (`cube_sandbox/avatar.gd`):
+`--avatar=<path to a .vrm>`. **No sample avatar is in the tree**, so without the argument a person is the three
+cubes. Any `.vrm` is loaded from a path outside the tree.
 
 - The loader is the VRM addon of `V-Sekai-fire/godot-vrm` at `dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2`, vendored
   as `addons/vrm` and `addons/Godot-MToon-Shader` with their `LICENSE` files (MIT). The shader addon's path is
-  kept, because the materials the importer makes name it.
-- `avatars/Godette_vrm_v4.vrm` and `avatars/AliciaSolid_vrm-0.51.vrm` are the two samples of that repository
-  (`vrm_samples/`, same commit), byte for byte, with `avatars/LICENSE_SAMPLES.txt`, the notice that sits with them
-  there. Each sample's own terms are in that file beside it and govern it. The samples are for local use in the
-  client: nothing that is published or deployed from this tree includes `client/`.
+  kept, because the materials the importer makes name it. None of that repository's sample models is here.
 - The avatar is sized once to the person (its head at rest as high as theirs when first seen), stands under
   their head, turned the way they face, and its head bone takes the head's whole turn. The addon steps the
-  model's spring bones (Godette has 8, the other sample 18). The joint display draws its skeleton, springs
-  included, as the skeleton's modifiers leave it.
+  model's spring bones. The joint display draws its skeleton, springs included.
 - Each arm reaches for its tracked hand through the engine's `TwoBoneIK3D`, from the upper arm to the hand, with
   the elbow drawn down and back. The hands keep the model's rest turn; the tracked hand's turn is not applied yet.
-  Capsules on the head and hands for the springs to collide with are the next step.
 - Two things the solver needs, found the hard way. `TwoBoneIK3D` does nothing for a chain with no pole node, so
   each arm has one. And after the importer has made the skeleton, the skeleton's record of where its bones are
   is out of date (every bone as if it had no rest turn), so a bone posed later is placed from a wrong parent
@@ -405,14 +400,19 @@ A tracked person wears one VRM, loaded from a file when the client runs (`cube_s
   work them out afresh.
 - What a skeleton's modifiers do (arms solved, springs swung) is in the bones only while the skeleton updates.
   `cube_sandbox/skeleton_probe.gd`, a modifier that changes nothing and runs last, is how the checks read it.
-- Hair transparency is looked at on `AliciaSolid_vrm-0.51.vrm`. Its alpha-blended ("mix") materials are
-  `Alicia_hair_trans`, `Alicia_hair_trans_zwrite`, `Alicia_face_mastuge` (the lashes) and `Alicia_other_zwrite`;
-  none of its materials is alpha-scissor, and the rest, `Alicia_hair` among them, are opaque. Godette has no
-  alpha-blended material (`Face`, `Body`, `Backpack` opaque; `GodotLogo` alpha-scissor).
-  `tests/cube_sandbox/avatar_capture.gd` saves the head and hair from the front and the side, and says whether
-  the engine has `rendering/oit/enabled`. The client turns that setting on when it loads an avatar, where the
-  engine has it; the engine the client runs on today has not, so this has not run, and it is not known whether
-  the engine takes the setting after it has started.
+- Where the engine has the setting `rendering/oit/enabled`, the client turns it on when it loads an avatar, so
+  that alpha-blended hair is blended whatever its order. `tests/cube_sandbox/avatar_capture.gd` saves pictures of
+  an avatar's head and hair and says whether the engine has the setting.
+- Capsules on the tracked head and hands, for the springs to collide with, are not built yet.
+
+**The avatars meant for the client are Maro and Mire, and neither can be loaded yet.** They are
+`chibifire-stages/character-marocchino` (at `dcd38ff7f6f2ea10a584dca383a6b7c3fab27d36`) and
+`chibifire-stages/character-mille-mire-feuille` (at `ee77c5b1198b441bf261fe27e85dd2f86e1781ff`), each with its
+author's licence and credit files in that repository. Neither repository holds a `.vrm` or a glTF file: Maro is
+there as `.blend`, `.fbx` with separate textures, and USD; Mire as `.blend`, a Unity package, and USD. The
+engine's FBX reader loads `Marocchino.fbx` as a plain skeleton of 137 bones, with `Head`, `LeftHand` and
+`RightHand` and the hair's bone chains, but with no spring-bone or collider data and no textures in the file.
+Until one of them exists as a VRM, the avatar checks are skipped unless a path is given.
 
 **Other participants do not see the avatar.** It is local. What another participant sees of a person is still
 three held cubes. For others to see an avatar the wire needs, per player: which avatar, as the content address
@@ -420,15 +420,11 @@ of its file, so a client can fetch it and know it has the same one; and the trac
 (head, left hand, right hand: pose, whether tracked, and the tick), in place of three cubes that only happen to be
 held.
 
-`tests/cube_sandbox/avatar_test.gd`, with no server: the model loads and has `Head`, `LeftHand` and `RightHand`;
-the head bone is 0.0 mm from the person's head; the joint display draws the skeleton; a hair spring's tail swings
-in the head's frame when the person is shaken side to side (85 mm on Godette, 59 mm on the other sample) and
-0.0 mm when they stand. Its control: with the springs not stepped the shaken tail moves 0.0 mm, so the swing
-check fails. The checks run it on both samples.
-
-`tests/cube_sandbox/avatar_arms_test.gd`, with no server, plays the person through all eight pose generators and
-judges every frame of each arm: a hand within the arm's reach has the hand bone on it (at most 0.0 mm off, on
-both samples); a hand out of reach has the arm straight (100.0% of its length) and pointing at it (0.00 degrees
-off), which a flipped arm would not. Most frames are out of reach: the generators' hands are placed for a
-person's arms, and both samples' arms are shorter for their height. Its control: with the left and right hands
-swapped, a hand in reach is 0.5 to 0.6 m from its own hand, and the check fails.
+`tests/cube_sandbox/avatar_test.gd` and `tests/cube_sandbox/avatar_arms_test.gd` take `-- --avatar=<path>`;
+`client_checks.sh` passes them the path in `AVATAR`. With no path they print `AVATAR_SKIPPED` and pass. Given
+one, the first requires that the model loads with `Head`, `LeftHand` and `RightHand`, that the head bone is on
+the person's head, that the joint display draws the skeleton, and that a spring's tail swings in the head's frame
+when the person is shaken and is still when they stand; its control is the springs not stepped, where the tail
+must not swing. The second plays the person through all eight pose generators and judges every frame of each
+arm: a hand within reach has the hand bone on it, to 10 mm; a hand out of reach has the arm straight, to 97% of
+its length, and pointing at it, to 3 degrees; its control is the two hands swapped, which must fail.
