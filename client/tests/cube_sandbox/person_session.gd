@@ -31,6 +31,9 @@ const TURN_METRES_PER_RADIAN := 0.2
 const FOLLOW_METRES := 0.3
 ## The person's own hand is drawn within this of its pose.
 const OWN_HAND_METRES := 0.001
+## hand reaching far: once the hand is asked this far out, its cube is still fed less than this far out.
+const FAR_ASKED_METRES := 5.0
+const FAR_WENT_MOST_METRES := 1.0
 
 
 ## The planted source: a hand that lost tracking is reported tracked, at the person's origin.
@@ -74,6 +77,7 @@ func _initialize() -> void:
 		["tracking lost, planted: lost is tracked at the origin", "generator:tracking_lost", 7.0, "origin when lost"],
 		["tracking jump", "generator:tracking_jump", 5.0, ""],
 		["tracking jump, planted: own hand through the remote buffer", "generator:tracking_jump", 5.0, "own hand buffered"],
+		["hand reaching far", "generator:hand_reaching_far", 9.0, ""],
 	]
 	_connect_started_ms = Time.get_ticks_msec()
 
@@ -210,6 +214,13 @@ func _judge_case() -> void:
 		passed = _lost_frames > 0 and _lost_kept
 		detail = "lost for %d frames, %s" % [_lost_frames, "marked lost and kept in place" if _lost_kept
 				else "NOT marked lost or moved (the pose went to %s)" % _source.parts[1].pose.origin]
+	elif name.begins_with("hand reaching far"):
+		# The authority's behaviour today, cause not found: the hand's cube does not follow a hand that goes far.
+		var asked: float = _source.parts[1].pose.origin.x - (_person.PERSON_ORIGIN.x + PoseGenerators.LEFT_REST.x)
+		var went: float = ((_last_seen[BODY_KEYS[1]][0] as Vector3).x if _last_seen.has(BODY_KEYS[1]) else INF) \
+				- (_person.PERSON_ORIGIN.x + PoseGenerators.LEFT_REST.x)
+		passed = asked > FAR_ASKED_METRES and went < FAR_WENT_MOST_METRES
+		detail = "the left hand was asked %.2f m out and its cube is fed %.2f m out (the authority's behaviour today, cause not found)" % [asked, went]
 	elif name.begins_with("tracking jump"):
 		passed = _own_hand_worst <= OWN_HAND_METRES
 		detail = "the own hand was drawn at most %.1f mm from its pose" % (_own_hand_worst * 1000.0)
