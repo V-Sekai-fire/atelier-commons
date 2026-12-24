@@ -366,6 +366,7 @@
         ./fdbserver/workloads/FlowRVStoreQuery.toml
         ./fdbserver/workloads/FlowRVStoreRebac.toml
         ./fdbserver/workloads/NetphysFlowTxn.h
+        ./fdbserver/workloads/NetphysFlowEdge.h
         ./fdbserver/workloads/NetphysServer.cpp
         ./fdbserver/workloads/NetphysServer.toml
         ./fdbserver/workloads/RelEngine.cpp
@@ -520,6 +521,7 @@
         fileset = pkgs.lib.fileset.unions [
           ./fdbserver/netphys
           ./fdbserver/workloads/NetphysFlowTxn.h
+          ./fdbserver/workloads/NetphysFlowEdge.h
         ];
       };
 
