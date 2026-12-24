@@ -360,9 +360,9 @@ static const struct field* find_field(const char* name) {
 
 /* ---- from a member to a procedure's parameter ---------------------------------------------------------- */
 
-/* The type of a procedure's parameter. A number, a string and null are taken for any of them, as the database
- * takes them: a string for a number is read as a number, a number for an integer is rounded, a half going away
- * from zero, and a number for a text is its text. What does not fit the type makes the request unusable. */
+/* The type of a procedure's parameter. A member is of the type JavaScript's `typeof` gives it and nothing is
+ * converted: a number is taken for a number, a string for a text, and null for either. A number for an integer
+ * is rounded, a half going away from zero. What does not fit the type makes the request unusable. */
 enum { KIND_BIG_INTEGER, KIND_SMALL_INTEGER, KIND_TINY_INTEGER, KIND_DOUBLE, KIND_SINGLE, KIND_TEXT };
 
 struct parameter {
@@ -381,7 +381,7 @@ struct value {
 
 static int request_unusable;
 
-/* The one whole number the database holds and cannot take the absolute value of. */
+/* The one whole number the database holds that the stock service cannot send it as a number. */
 static const i64 MOST_NEGATIVE = (i64)((u64)1 << 63);
 
 /* The nearest integer to a double. 0 when it is outside a signed 64-bit integer. */
@@ -415,6 +415,7 @@ static int round_double(u64 bits, i64* rounded) {
 	return 1;
 }
 
+#ifdef MAP_GUEST_PLANT_COERCED_STRING
 static u64 digits_at(const char* text, u64 length, u64 from) {
 	u64 count = 0;
 	while (from + count < length && text[from + count] >= '0' && text[from + count] <= '9') {
@@ -456,6 +457,7 @@ static int is_decimal(const char* text, u64 length) {
 	}
 	return offset == length;
 }
+#endif
 
 static u64 count_characters(const char* bytes, u64 length) {
 	u64 characters = 0;
@@ -466,9 +468,6 @@ static u64 count_characters(const char* bytes, u64 length) {
 	}
 	return characters;
 }
-
-static char number_texts[1024];
-static u64 number_texts_used;
 
 /* The single nearest a double, as the double it widens to. 0 when it is too large for a single. */
 static int to_single(u64 bits, u64* single) {
@@ -496,33 +495,27 @@ static int convert(const struct parameter* parameter, struct value* value) {
 		return 1;
 	}
 	if (parameter->kind == KIND_TEXT) {
-		if (entry->kind == FIELD_STRING) {
-			value->text = entry->text;
-			value->text_length = entry->text_length;
-		} else {
-			if (sizeof(number_texts) - number_texts_used < 40) {
-				return 0;
-			}
-			char* written = number_texts + number_texts_used;
-			i64 length = host_call(CALL_FORMAT, (i64)entry->bits, (i64)written, 40, 0, 0);
-			if (length < 0 || length > 40) {
-				return 0;
-			}
-			number_texts_used += (u64)length;
-			value->text = written;
-			value->text_length = (u64)length;
+		if (entry->kind != FIELD_STRING) {
+			return 0;
 		}
+		value->text = entry->text;
+		value->text_length = entry->text_length;
 		return count_characters(value->text, value->text_length) <= parameter->limit;
 	}
-	/* A string for a number is read as the double it writes, by the host. */
 	u64 bits = entry->bits;
 	if (entry->kind == FIELD_STRING) {
+#ifdef MAP_GUEST_PLANT_COERCED_STRING
+		/* The planted defect: a string that writes a number is read as that number, as the stock database
+		 * reads it. */
 		u8 read[8];
 		if (!is_decimal(entry->text, entry->text_length) ||
 		    host_call(CALL_NUMBER, (i64)entry->text, (i64)entry->text_length, (i64)read, 0, 0) != 0) {
 			return 0;
 		}
 		bits = read_number(read, 8);
+#else
+		return 0;
+#endif
 	}
 	if (parameter->kind == KIND_DOUBLE) {
 		value->bits = bits;
@@ -537,8 +530,8 @@ static int convert(const struct parameter* parameter, struct value* value) {
 		return 0;
 	}
 	/* The stock service sends a number as JavaScript writes it, and it writes the double -2^63 as
-	 * -9223372036854776000, which no parameter holds. The same number sent as a string is held. */
-	if (entry->kind != FIELD_STRING && rounded == MOST_NEGATIVE) {
+	 * -9223372036854776000, which no parameter holds. So no integer here is ever the most negative one. */
+	if (rounded == MOST_NEGATIVE) {
 		return 0;
 	}
 	if (parameter->kind == KIND_SMALL_INTEGER && (rounded < -32768 || rounded > 32767)) {
@@ -3075,14 +3068,10 @@ static void check_period(const struct value* period, const char* parameter) {
 	}
 }
 
-/* An origin lies from zero to the size of the period. With no period it is not compared. The most negative
- * period has no size: the database refuses the whole call when it is asked for it, which is whenever there is
- * an origin to compare. */
+/* An origin lies from zero to the size of the period. With no period it is not compared. */
 static void check_origin(const struct value* origin, const struct value* period, const char* parameter) {
 	if (origin->is_null) {
 		add_error(21, parameter, " is NULL");
-	} else if (!period->is_null && period->integer == MOST_NEGATIVE) {
-		request_unusable = 1;
 	} else if (!period->is_null) {
 		u64 size = period->integer < 0 ? (u64)0 - (u64)period->integer : (u64)period->integer;
 		if (origin->integer < 0 || (u64)origin->integer > size) {
