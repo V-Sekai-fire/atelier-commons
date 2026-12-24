@@ -1,0 +1,10 @@
+# Sources and licences
+
+These documents compute from and quote the files of the repository that this page lists. The render reads
+each notice and each licence from the file, or from the licence file that governs it, and shows it as found.
+
+{{< sources >}}
+
+## Licence texts
+
+{{< licences >}}

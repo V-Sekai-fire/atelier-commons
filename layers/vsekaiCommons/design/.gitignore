@@ -1,0 +1,7 @@
+/.quarto/
+/_book/
+/_extensions/
+/figures-generated/
+/_quarto.yml
+/*.qmd
+!/sources_and_licences.qmd

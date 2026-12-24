@@ -1,0 +1,5 @@
+{
+  "_comment": "What the render does with a code block or a display equation typed by hand on each page: report lists it at the end of the page, fail stops the render. Every page starts on report. Move a page to fail, under pages by its .qmd name, when it takes its listings and numbers from source with the shortcodes of layers/documentation/standard.",
+  "default": "report",
+  "pages": {}
+}
