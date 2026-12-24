@@ -22,6 +22,10 @@ const OFFSET_SUB_INDEX := 52
 const OFFSET_ROTATION := 56
 
 const MICROMETRES_PER_METRE := 1000000.0
+## The unit of a velocity code is the physics substep of 1/64 s, not the island tick: the contract says so
+## (layers/vsekaiCommons/design/tick.md and entity_packet.md), and V_MAX_UM_PER_TICK keeps an older name. At the
+## contract's 32 ticks a second one island tick is two of these. No message carries the unit, so it is a constant.
+const VELOCITY_SUBSTEP_HZ := 64.0
 
 const CLASS_UNSET := 0
 const CLASS_AVATAR := 1

@@ -32,6 +32,11 @@ run() { # name, script, then its arguments
 run drawing_oracle drawing_oracle_test.gd
 run motion_predict motion_predict_test.gd
 run dead_reckoning dead_reckoning_test.gd
+run jitter_buffer jitter_buffer_test.gd
+run round_trip round_trip_test.gd
+run party_schedule party_schedule_test.gd
+run party_beacon party_beacon_test.gd
+run featuring featuring_test.gd
 run joint_display joint_display_test.gd
 run desktop_source desktop_source_test.gd
 run pointing pointing_test.gd
@@ -43,6 +48,8 @@ run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 if [ "${1:-}" = "--live" ]; then
 	run play_through play_through.gd "${server[@]}" --player=201 --watch=101:1
 	run person_session person_session.gd "${server[@]}"
+	run placement placement.gd "${server[@]}"
+	run like_session like_session.gd "${server[@]}"
 	run visibility_walk visibility_walk.gd "${server[@]}"
 fi
 if grep -ail 'openxr' "$logs"/*.log > /dev/null; then

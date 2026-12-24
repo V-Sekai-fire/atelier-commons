@@ -19,6 +19,8 @@ var _peer: Object
 var delay_seconds := 0.0
 var jitter_seconds := 0.0
 var loss := 0.0
+## This many of the next datagrams sent are lost, whatever else: for a check that loses one request.
+var lose_next_sent := 0
 var _random := RandomNumberGenerator.new()
 ## Held datagrams as [release usec, bytes], each way.
 var _arriving: Array = []
@@ -124,6 +126,9 @@ func _take_from_peer() -> Array[PackedByteArray]:
 func send_datagram(p_bytes: PackedByteArray) -> Error:
 	if _peer == null:
 		return ERR_UNCONFIGURED
+	if lose_next_sent > 0:
+		lose_next_sent -= 1
+		return OK
 	if _impaired():
 		_hold(_leaving, p_bytes)
 		return OK

@@ -16,6 +16,7 @@ const PART_NAMES: Array[String] = ["head", "left_hand", "right_hand"]
 ## The actions the client uses.
 const ACTION_GRAB := &"grab"
 const ACTION_JOINT_STEP := &"joint_step"
+const ACTION_LIKE := &"like"
 
 
 class Part extends RefCounted:

@@ -185,7 +185,7 @@ func _observe() -> void:
 	if node != null and _person.body.parts[2].hold.committed and second >= 2:
 		var drawn := node.position
 		if _cases[_case][3] == "own hand buffered":
-			var buffered: Variant = _person.feed.smoothed_pose(BODY_KEYS[2], Time.get_ticks_usec(), _person.SMOOTHING_DELAY_SECONDS)
+			var buffered: Variant = _person.feed.smoothed_pose(BODY_KEYS[2], Time.get_ticks_usec(), _person.feed.buffer.delay_seconds)
 			if buffered != null:
 				drawn = (buffered as Transform3D).origin
 		_own_hand_worst = maxf(_own_hand_worst, drawn.distance_to(_source.parts[2].pose.origin))

@@ -7,7 +7,9 @@ extends "pose_source.gd"
 
 const XrRig := preload("xr_rig.gd")
 ## The controller buttons behind the client's actions, as the engine's default action map names them.
-const BUTTONS := { &"by_button": [LEFT_HAND, ACTION_JOINT_STEP], &"grip_click": [-1, ACTION_GRAB] }
+const BUTTONS := {
+	&"by_button": [LEFT_HAND, ACTION_JOINT_STEP], &"grip_click": [-1, ACTION_GRAB], &"ax_button": [RIGHT_HAND, ACTION_LIKE],
+}
 
 var rig: XROrigin3D
 

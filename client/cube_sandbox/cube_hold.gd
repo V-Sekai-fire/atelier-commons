@@ -14,14 +14,11 @@ const OP_RELEASE := 3
 const OP_RESET := 4
 const OUTCOME_COMMITTED := 0
 const REQUEST_SIZE := 13
+## How often this client pushes what it holds, a second.
 const TICK_HZ := 64
-## Full scale of a velocity code: 500000 µm a tick (net/entity-packet.mjs V_MAX_UM_PER_TICK).
+## Full scale of a velocity code: 500000 µm a physics substep (net/entity-packet.mjs V_MAX_UM_PER_TICK).
 const VELOCITY_MAX_MICROMETRES_PER_TICK := 500000.0
 const RELEASE_RETRIES := 3
-const RELEASE_RETRY_SECONDS := 0.5
-## A grab the authority has not answered is asked again this often. The answer takes a round trip and a commit:
-## 372 ms at the worst the design counts on (layers/vsekaiCommons/design/distance.md), so one interval covers it.
-const GRAB_RESEND_SECONDS := 0.5
 
 var zone := 0
 var gid := 0
@@ -76,7 +73,7 @@ static func reply(p_bytes: PackedByteArray) -> Dictionary:
 
 ## A m/s velocity as an Int16 per-axis code.
 static func velocity_code(p_metres_per_second: float) -> int:
-	var code := roundi(p_metres_per_second / TICK_HZ * EntityPacket.MICROMETRES_PER_METRE
+	var code := roundi(p_metres_per_second / EntityPacket.VELOCITY_SUBSTEP_HZ * EntityPacket.MICROMETRES_PER_METRE
 			/ VELOCITY_MAX_MICROMETRES_PER_TICK * 32767.0)
 	return clampi(code, -32768, 32767)
 

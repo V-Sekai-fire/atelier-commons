@@ -9,15 +9,11 @@ const EntityPacket := preload("entity_packet.gd")
 
 const HISTORY_SIZE := 32
 const MotionPredict := preload("motion_predict.gd")
-## The unit of a velocity code is the physics substep of 1/64 s, not the island tick: the contract says so
-## (layers/vsekaiCommons/design/tick.md and entity_packet.md), and V_MAX_UM_PER_TICK keeps an older name. At the
-## contract's 32 ticks a second one island tick is two of these. No message carries the unit, so it is a constant.
-const VELOCITY_SUBSTEP_HZ := 64.0
+const JitterBuffer := preload("jitter_buffer.gd")
+const VELOCITY_SUBSTEP_HZ := EntityPacket.VELOCITY_SUBSTEP_HZ
 ## Dead reckoning covers the gap between samples, not a missing authority: no farther than this many substeps (a quarter of a
 ## second) past the newest.
 const DEAD_RECKONING_SUBSTEPS_MOST := 16
-## Without a heartbeat for this long, the authority's time has stopped for this client and bodies stop with it.
-const AUTHORITY_SILENT_SECONDS := 0.25
 
 ## "zone:gid" -> {zone, gid, position_micrometres, rotation_codes, owner, tick, hlc}
 var cubes := {}
@@ -28,8 +24,23 @@ var history := {}
 var last_heartbeat := {}
 ## When the last heartbeat arrived whose tick was later than the one before it.
 var heartbeat_advanced_usec := 0
+## zone -> the newest tick its heartbeats have stated, and whether the newest heartbeat stated that the island's time
+## has stopped: it repeated the tick of the one before. The heartbeat is to carry a time scale
+## (layers/vsekaiCommons/design/commands.md, Commands to come); until it does, a repeated tick is how it says so.
+## Late or lost packets say nothing about the authority's time: a body past its newest sample is dead-reckoned to
+## the horizon and held there.
+var _heartbeat_tick := {}
+var time_stopped := {}
+## Heartbeats taken, and those of them that repeated a tick.
+var heartbeats_taken := 0
+var heartbeats_repeated := 0
+## Zero or more: the earlier rule, under which a body also stopped once no heartbeat with a later tick had come for
+## this long. A control: an ordinary gap in arrivals froze bodies under it.
+var silence_stops_seconds := -1.0
 ## Off, a body past its newest sample holds that pose: what the drawing was before dead reckoning.
 var dead_reckoning := true
+## How far behind its newest packet a held cube is drawn, from the waits between its packets.
+var buffer := JitterBuffer.new()
 ## cube key -> [newest sample's arrival, whole lag, displacement at it, displacement a tick later], in metres.
 var _reckoned := {}
 var _arrival_usec := 0
@@ -62,6 +73,15 @@ func _receive_packet(p_bytes: PackedByteArray) -> void:
 				if last_heartbeat.is_empty() or EntityPacket.unsigned_less(last_heartbeat.tick, heartbeat.tick):
 					heartbeat_advanced_usec = _arrival_usec
 				last_heartbeat = heartbeat
+				heartbeats_taken += 1
+				var stated: int = _heartbeat_tick.get(heartbeat.zone, -1)
+				if not _heartbeat_tick.has(heartbeat.zone) or EntityPacket.unsigned_less(stated, heartbeat.tick):
+					_heartbeat_tick[heartbeat.zone] = heartbeat.tick
+					time_stopped[heartbeat.zone] = false
+				elif stated == heartbeat.tick:
+					time_stopped[heartbeat.zone] = true
+					heartbeats_repeated += 1
+				# A tick behind the newest is a datagram out of order and says nothing.
 		_:
 			_receive_state(p_bytes)
 
@@ -94,6 +114,8 @@ func _receive_state(p_bytes: PackedByteArray) -> void:
 		history.erase(cube_key)
 		return
 	var poses: Array = history.get(cube_key, [])
+	if not poses.is_empty():
+		buffer.note_wait((_arrival_usec - poses[poses.size() - 1][0]) / 1e6)
 	poses.append([_arrival_usec, EntityPacket.position_metres(packet.position_micrometres),
 			EntityPacket.rotation_basis(packet.rotation_codes).get_rotation_quaternion(), packet.velocity_codes])
 	if poses.size() > HISTORY_SIZE:
@@ -128,10 +150,12 @@ func smoothed_pose(p_cube_key: String, p_now_usec: int, p_delay_seconds: float) 
 
 ## How far a body has gone since its newest sample, by the contract's dead reckoning from its last three velocity
 ## codes (motion_predict.gd): nothing at the sample itself, so it joins the interpolation with no jump; a straight
-## line between whole ticks; no farther than DEAD_RECKONING_SUBSTEPS_MOST; and nothing once the authority's time has
-## stopped.
+## line between whole ticks; no farther than DEAD_RECKONING_SUBSTEPS_MOST, where it is held; and nothing once a
+## heartbeat has stated that the island's time has stopped.
 func _reckoned_metres(p_cube_key: String, p_poses: Array, p_at_usec: int, p_now_usec: int) -> Vector3:
-	if not dead_reckoning or (p_now_usec - heartbeat_advanced_usec) > int(AUTHORITY_SILENT_SECONDS * 1e6):
+	if not dead_reckoning or time_stopped.get(int(p_cube_key.get_slice(":", 0)), false):
+		return Vector3.ZERO
+	if silence_stops_seconds >= 0.0 and (p_now_usec - heartbeat_advanced_usec) > int(silence_stops_seconds * 1e6):
 		return Vector3.ZERO
 	var newest: Array = p_poses[p_poses.size() - 1]
 	var ticks := minf((p_at_usec - newest[0]) * VELOCITY_SUBSTEP_HZ / 1e6, DEAD_RECKONING_SUBSTEPS_MOST)
@@ -158,3 +182,5 @@ func forget_ticks() -> void:
 		cube.tick = 0
 		cube.hlc = 0
 	history.clear()
+	_heartbeat_tick.clear()
+	time_stopped.clear()

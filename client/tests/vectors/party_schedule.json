@@ -1,0 +1,585 @@
+{
+	"what": "The party's seeded schedule: the point of a period from the seed, the period and the point before it. Provisional: no authority announces a party yet. The rule is stated in client/cube_sandbox/party_schedule.gd; these were written by another program from that statement. Seeds are decimal strings because they are 64 bits. Points are [x, z] in micrometres.",
+	"splitmix64": [
+		{
+			"seed": "0",
+			"outputs": [
+				"16294208416658607535",
+				"7960286522194355700",
+				"487617019471545679"
+			]
+		}
+	],
+	"vectors": [
+		{
+			"seed": "0",
+			"period": 0,
+			"previous": [
+				0,
+				0
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-696865235,
+				-214012849
+			],
+			"reflected": false
+		},
+		{
+			"seed": "0",
+			"period": 1,
+			"previous": [
+				-696865235,
+				-214012849
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-456008004,
+				-652176979
+			],
+			"reflected": false
+		},
+		{
+			"seed": "0",
+			"period": 2,
+			"previous": [
+				-456008004,
+				-652176979
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-871821506,
+				-870155708
+			],
+			"reflected": true
+		},
+		{
+			"seed": "0",
+			"period": 3,
+			"previous": [
+				-871821506,
+				-870155708
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-614515517,
+				-501132685
+			],
+			"reflected": true
+		},
+		{
+			"seed": "0",
+			"period": 4,
+			"previous": [
+				-614515517,
+				-501132685
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-180476675,
+				-749346891
+			],
+			"reflected": false
+		},
+		{
+			"seed": "0",
+			"period": 5,
+			"previous": [
+				-180476675,
+				-749346891
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-48467623,
+				-267088014
+			],
+			"reflected": false
+		},
+		{
+			"seed": "0",
+			"period": 6,
+			"previous": [
+				-48467623,
+				-267088014
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				416476154,
+				-451009994
+			],
+			"reflected": false
+		},
+		{
+			"seed": "1",
+			"period": 0,
+			"previous": [
+				0,
+				0
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-402704427,
+				811757259
+			],
+			"reflected": false
+		},
+		{
+			"seed": "1",
+			"period": 1,
+			"previous": [
+				-402704427,
+				811757259
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-878625447,
+				658462796
+			],
+			"reflected": false
+		},
+		{
+			"seed": "1",
+			"period": 2,
+			"previous": [
+				-878625447,
+				658462796
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-378672739,
+				665340907
+			],
+			"reflected": false
+		},
+		{
+			"seed": "1",
+			"period": 3,
+			"previous": [
+				-378672739,
+				665340907
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-791536845,
+				852624995
+			],
+			"reflected": true
+		},
+		{
+			"seed": "1",
+			"period": 4,
+			"previous": [
+				-791536845,
+				852624995
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-567226295,
+				712194127
+			],
+			"reflected": true
+		},
+		{
+			"seed": "1",
+			"period": 5,
+			"previous": [
+				-567226295,
+				712194127
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-840927978,
+				777230697
+			],
+			"reflected": true
+		},
+		{
+			"seed": "1",
+			"period": 6,
+			"previous": [
+				-840927978,
+				777230697
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-605833431,
+				668901386
+			],
+			"reflected": true
+		},
+		{
+			"seed": "81985529216486895",
+			"period": 0,
+			"previous": [
+				0,
+				0
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				586104031,
+				-494022315
+			],
+			"reflected": false
+		},
+		{
+			"seed": "81985529216486895",
+			"period": 1,
+			"previous": [
+				586104031,
+				-494022315
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				812508960,
+				-792164014
+			],
+			"reflected": true
+		},
+		{
+			"seed": "81985529216486895",
+			"period": 2,
+			"previous": [
+				812508960,
+				-792164014
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				558193130,
+				-535837431
+			],
+			"reflected": true
+		},
+		{
+			"seed": "81985529216486895",
+			"period": 3,
+			"previous": [
+				558193130,
+				-535837431
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				162654937,
+				-841696144
+			],
+			"reflected": false
+		},
+		{
+			"seed": "81985529216486895",
+			"period": 4,
+			"previous": [
+				162654937,
+				-841696144
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				504633107,
+				-476934666
+			],
+			"reflected": false
+		},
+		{
+			"seed": "81985529216486895",
+			"period": 5,
+			"previous": [
+				504633107,
+				-476934666
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				398052995,
+				11573975
+			],
+			"reflected": false
+		},
+		{
+			"seed": "81985529216486895",
+			"period": 6,
+			"previous": [
+				398052995,
+				11573975
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				677219160,
+				426382677
+			],
+			"reflected": false
+		},
+		{
+			"seed": "18446744073709551615",
+			"period": 0,
+			"previous": [
+				0,
+				0
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				3573008,
+				-831290807
+			],
+			"reflected": false
+		},
+		{
+			"seed": "18446744073709551615",
+			"period": 1,
+			"previous": [
+				3573008,
+				-831290807
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-343417197,
+				-471293844
+			],
+			"reflected": false
+		},
+		{
+			"seed": "18446744073709551615",
+			"period": 2,
+			"previous": [
+				-343417197,
+				-471293844
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-798055085,
+				-679390922
+			],
+			"reflected": false
+		},
+		{
+			"seed": "18446744073709551615",
+			"period": 3,
+			"previous": [
+				-798055085,
+				-679390922
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-585290814,
+				-844204721
+			],
+			"reflected": true
+		},
+		{
+			"seed": "18446744073709551615",
+			"period": 4,
+			"previous": [
+				-585290814,
+				-844204721
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-759128302,
+				-638180304
+			],
+			"reflected": true
+		},
+		{
+			"seed": "18446744073709551615",
+			"period": 5,
+			"previous": [
+				-759128302,
+				-638180304
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-365643787,
+				-853323442
+			],
+			"reflected": true
+		},
+		{
+			"seed": "18446744073709551615",
+			"period": 6,
+			"previous": [
+				-365643787,
+				-853323442
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-511072902,
+				-468293474
+			],
+			"reflected": true
+		},
+		{
+			"seed": "20261223",
+			"period": 0,
+			"previous": [
+				0,
+				0
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-179365459,
+				-241045062
+			],
+			"reflected": false
+		},
+		{
+			"seed": "20261223",
+			"period": 1,
+			"previous": [
+				-179365459,
+				-241045062
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				319238908,
+				-278377206
+			],
+			"reflected": false
+		},
+		{
+			"seed": "20261223",
+			"period": 2,
+			"previous": [
+				319238908,
+				-278377206
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				-158581585,
+				-131110161
+			],
+			"reflected": false
+		},
+		{
+			"seed": "20261223",
+			"period": 3,
+			"previous": [
+				-158581585,
+				-131110161
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				340980325,
+				-152036482
+			],
+			"reflected": false
+		},
+		{
+			"seed": "20261223",
+			"period": 4,
+			"previous": [
+				340980325,
+				-152036482
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				760470157,
+				120044936
+			],
+			"reflected": false
+		},
+		{
+			"seed": "20261223",
+			"period": 5,
+			"previous": [
+				760470157,
+				120044936
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				734099548,
+				619349046
+			],
+			"reflected": false
+		},
+		{
+			"seed": "20261223",
+			"period": 6,
+			"previous": [
+				734099548,
+				619349046
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 900000000,
+			"point": [
+				782626602,
+				207334568
+			],
+			"reflected": true
+		},
+		{
+			"seed": "7",
+			"period": 1,
+			"previous": [
+				100000000,
+				-100000000
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 150000000,
+			"point": [
+				103780267,
+				9345571
+			],
+			"reflected": true
+		},
+		{
+			"seed": "7",
+			"period": 2,
+			"previous": [
+				100000000,
+				-100000000
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 150000000,
+			"point": [
+				66323233,
+				-19604166
+			],
+			"reflected": true
+		},
+		{
+			"seed": "7",
+			"period": 3,
+			"previous": [
+				100000000,
+				-100000000
+			],
+			"jump_micrometres": 500000000,
+			"bound_micrometres": 150000000,
+			"point": [
+				-106890464,
+				94923692
+			],
+			"reflected": true
+		}
+	]
+}

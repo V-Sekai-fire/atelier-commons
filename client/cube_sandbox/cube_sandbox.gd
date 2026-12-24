@@ -10,6 +10,10 @@ const Config := preload("cube_sandbox_config.gd")
 const Transport := preload("cube_sandbox_transport.gd")
 const CubeFeed := preload("cube_feed.gd")
 const CubeHold := preload("cube_hold.gd")
+const RoundTrip := preload("round_trip.gd")
+const PartyBeacon := preload("party_beacon.gd")
+const PartySchedule := preload("party_schedule.gd")
+const Likes := preload("likes.gd")
 const Discovery := preload("cube_sandbox_discovery.gd")
 const Schemes := preload("cube_sandbox_schemes.gd")
 const BodyCubes := preload("body_cubes.gd")
@@ -24,14 +28,21 @@ const DISCOVERY_TIMEOUT_SECONDS := 2.5
 ## The authority sends each island's heartbeat every tick, so a session this long without a datagram has lost it,
 ## whatever the transport still believes.
 const FEED_SILENCE_SECONDS := 3.0
-## Another player's held cubes are drawn this far behind their newest packet (cube_feed.gd smoothed_pose): about
-## four packets at the 30 a second a holder is fed at, which covers the unevenness measured in client/README.md.
-const SMOOTHING_DELAY_SECONDS := 0.125
 ## How a cube this person let go of comes to the authority's place for it (_settled).
 const RECONCILE_SECONDS := 0.25
 const RECONCILE_SNAP_METRES := 0.5
 ## A cube grabbed here and not yet acknowledged is drawn this see-through.
 const PENDING_ALPHA := 0.45
+## Letting go with the hand slower than this is a placement: the cube is put down at rest where the hand is. Faster
+## is a throw, and no placement.
+const PLACE_SPEED_MOST_METRES_PER_SECOND := 0.25
+## A placement is recorded once the authority has fed the cube in one place for this long.
+const PLACE_REST_SECONDS := 0.25
+## The authority at this desk counts 64 ticks a second where the contract counts 32 (layers/vsekaiCommons/design/
+## tick.md), so the party's period is read off its heartbeat at two of its ticks to one.
+const AUTHORITY_TICKS_PER_CONTRACT_TICK := 2
+## The engine's lasso is taken at its word only this near the hand's aim.
+const LASSO_ANGLE_MOST_DEGREES := 45.0
 ## The hand that points and grabs.
 const POINTING_PART := 2
 ## The page's opening view and light, in the canonical frame (the page's Babylon values with Z negated).
@@ -87,9 +98,32 @@ var _hand_at_last_push := Vector3.ZERO
 ## Holds let go whose RELEASE is not yet answered: gid -> [zone, retries left, seconds to the next].
 var _releasing := {}
 var _retry_seconds := 0.0
-var _grab_retry_seconds := 0.5
+## How long the authority's answers take, and so how long to wait before asking again (round_trip.gd).
+var round_trip := RoundTrip.new()
+var _grab_retry_seconds := 0.0
+var _grab_sent_usec := 0
+var _grab_resends := 0
+## gid -> until when a refusal is taken for the late answer to a release of that cube, not for the answer to a grab
+## of it since: an answer names the cube and not the request, and the answer to a release sent twice can come after
+## the next grab has gone. Set only when a release is sent again: the holder's first release is not refused. A grab that is truly refused is refused again when it is next asked.
+var _release_answer_until_usec := {}
+## Builds and their Likes, kept here while no authority keeps them (likes.gd).
+var likes := Likes.new()
 ## cube key -> [where the hand left it, when], for cubes this person has just let go of.
 var _settling := {}
+## Placements the authority has confirmed, oldest first: {zone, gid, commit_counter, tick, position_micrometres,
+## pending_milliseconds, answered_milliseconds, echoed_milliseconds, circle, creator_name}. A placement is confirmed
+## when the authority has answered its release as committed and has fed the cube back as nobody's and at rest; until
+## then it is pending, drawn see-through, and not here. Of the three times, answered is the authority's answer,
+## echoed the first sight of the cube as nobody's, and pending the whole, the wait for rest included.
+var placements: Array[Dictionary] = []
+## cube key -> {started_usec, acknowledged}, for placements not yet confirmed.
+var pending_placements := {}
+## The pen-name a build is published under and the name of the one who made it: what is shown on a placement.
+## The party's beacon, when a seed was given at launch (party-seed); null otherwise.
+var party: PartyBeacon
+var circle := ""
+var creator_name := ""
 var _feed_silent_seconds := 0.0
 var _frame_seconds := 0.0
 var _cubes := {}
@@ -120,6 +154,19 @@ func _ready() -> void:
 		player = configuration.player
 	smoothing = configuration.smooth
 	own_from_feed = configuration.own_from_feed
+	round_trip.fixed_seconds = configuration.resend_ms / 1000.0
+	if not configuration.party_seed.is_empty():
+		party = PartyBeacon.new()
+		party.seed_value = configuration.party_seed.to_int()
+		add_child(party)
+	if not configuration.circle.is_empty():
+		circle = configuration.circle
+	if not configuration.creator_name.is_empty():
+		creator_name = configuration.creator_name
+	feed.buffer.fixed_seconds = configuration.buffer_ms / 1000.0
+	feed.buffer.floor_ticks = configuration.buffer_floor_ticks
+	feed.buffer.ceiling_ticks = configuration.buffer_ceiling_ticks
+	feed.buffer.percentile = configuration.buffer_percentile / 100.0
 	feed.dead_reckoning = configuration.dead_reckoning
 	joints.mode = clampi(int(configuration.get("joints", 0)), 0, JointDisplay.Mode.size() - 1)
 	transport = Transport.new()
@@ -184,6 +231,8 @@ func set_person(p_source: Node3D) -> bool:
 func _on_person_action(p_action: StringName, p_pressed: bool) -> void:
 	if p_pressed and p_action == joint_step_action:
 		joints.cycle_mode()
+	elif p_pressed and p_action == &"like":
+		like_cube(pointed_cube())
 	elif p_action == &"grab":
 		if p_pressed:
 			_grab_with_hand()
@@ -208,7 +257,11 @@ func pointed_cube() -> String:
 			places.append((_cubes[cube_key] as Node3D).global_position)
 	if lasso != null:
 		var node := Pointing.engine_pick(lasso, hand, null, false)
-		return "" if node == null else String(node.get_meta("cube_key"))
+		# The lasso snaps to the strongest target however far off the aim it is, and a cube lying beside the hand is
+		# strong: what is behind the hand is not pointed at.
+		if node == null or (-hand.basis.z).angle_to((node as Node3D).global_position - hand.origin) > deg_to_rad(LASSO_ANGLE_MOST_DEGREES):
+			return ""
+		return String(node.get_meta("cube_key"))
 	var picked := Pointing.cone_pick(hand, places)
 	return "" if picked < 0 else keys[picked]
 
@@ -230,6 +283,9 @@ func _grab_with_hand() -> void:
 	_releasing.erase(cube.gid)
 	_hand_at_last_push = held.hand
 	_push_tick = -1
+	_grab_sent_usec = Time.get_ticks_usec()
+	_grab_resends = 0
+	_grab_retry_seconds = round_trip.resend_after(0)
 	transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
 	_paint_cubes()
 
@@ -335,6 +391,7 @@ func _wait_and_retry() -> void:
 
 func _process(p_delta: float) -> void:
 	_frame_seconds = p_delta
+	feed.buffer.advance(p_delta)
 	_sample_person(p_delta)
 	match _phase:
 		Phase.DISCOVERING:
@@ -351,8 +408,10 @@ func _process(p_delta: float) -> void:
 					_open_session(PackedStringArray())
 	_retry_grab(p_delta)
 	_retry_releases(p_delta)
+	_confirm_placements()
 	_draw_cubes()
 	_show_loose_joints()
+	_show_party()
 	_update_interface(p_delta)
 
 
@@ -403,6 +462,9 @@ func _grab_at(p_screen: Vector2) -> void:
 	_releasing.erase(cube.gid)
 	_hand_at_last_push = held.hand
 	_push_tick = -1
+	_grab_sent_usec = Time.get_ticks_usec()
+	_grab_resends = 0
+	_grab_retry_seconds = round_trip.resend_after(0)
 	transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
 	_paint_cubes()
 
@@ -412,12 +474,16 @@ func _release() -> void:
 	if held == null:
 		return
 	if held.committed and _phase == Phase.UP:
+		if held.velocity.length() <= PLACE_SPEED_MOST_METRES_PER_SECOND:
+			held.velocity = Vector3.ZERO
+			pending_placements["%d:%d" % [held.zone, held.gid]] = { started_usec = Time.get_ticks_usec(), acknowledged = false }
 		transport.send_datagram(held.push(player, _tick_now() + 1))
 	transport.send_datagram(CubeHold.request(CubeHold.OP_RELEASE, held.zone, held.gid, player))
-	_releasing[held.gid] = [held.zone, CubeHold.RELEASE_RETRIES, CubeHold.RELEASE_RETRY_SECONDS]
+	_releasing[held.gid] = [held.zone, CubeHold.RELEASE_RETRIES, round_trip.resend_after(0), Time.get_ticks_usec(), 0]
 	_settling["%d:%d" % [held.zone, held.gid]] = [held.hand, Time.get_ticks_usec()]
 	held = null
 	_held_by_hand = false
+	_paint_cubes()
 
 
 func _receive_reply(p_reply: Dictionary) -> void:
@@ -425,6 +491,10 @@ func _receive_reply(p_reply: Dictionary) -> void:
 		return
 	_last_outcome = "gid %d %s" % [p_reply.gid, "committed" if p_reply.outcome == CubeHold.OUTCOME_COMMITTED else "refused"]
 	if held != null and p_reply.gid == held.gid and _releasing.get(p_reply.gid) == null:
+		if p_reply.outcome != CubeHold.OUTCOME_COMMITTED and Time.get_ticks_usec() < int(_release_answer_until_usec.get(p_reply.gid, 0)):
+			return
+		if _grab_resends == 0:
+			round_trip.note((Time.get_ticks_usec() - _grab_sent_usec) / 1e6)
 		if p_reply.outcome == CubeHold.OUTCOME_COMMITTED:
 			held.committed = true
 			_paint_cubes()
@@ -433,17 +503,107 @@ func _receive_reply(p_reply: Dictionary) -> void:
 			held = null # the authority did not give us the cube: back to the feed
 			_held_by_hand = false
 	elif _releasing.has(p_reply.gid):
+		if _releasing[p_reply.gid][4] == 0:
+			round_trip.note((Time.get_ticks_usec() - _releasing[p_reply.gid][3]) / 1e6)
+		var cube_key := "%d:%d" % [_releasing[p_reply.gid][0], p_reply.gid]
+		if pending_placements.has(cube_key):
+			if p_reply.outcome == CubeHold.OUTCOME_COMMITTED:
+				pending_placements[cube_key].acknowledged = true
+				pending_placements[cube_key].answered_usec = Time.get_ticks_usec()
+			else:
+				pending_placements.erase(cube_key)
+				_paint_cubes()
 		_releasing.erase(p_reply.gid)
 
 
-## A grab whose request or answer was lost is asked again, until the authority answers.
+## The beacon follows the island's tick as its heartbeat states it; the arrow is at the left wrist of a tracked
+## person, and low in front of the camera otherwise.
+func _show_party() -> void:
+	if party == null or feed.last_heartbeat.is_empty():
+		return
+	var camera: Camera3D = $Camera
+	var wrist := camera.global_position - camera.global_basis.z * 0.6 - camera.global_basis.y * 0.2
+	if person != null and person.parts[1].valid:
+		wrist = (person.parts[1].pose as Transform3D).origin + Vector3.UP * 0.1
+	party.featured_lines = likes.featured_lines(party.seed_value, party_period())
+	party.update(int(feed.last_heartbeat.tick) / AUTHORITY_TICKS_PER_CONTRACT_TICK, wrist)
+
+
+## Records each pending placement the authority has answered and fed back as nobody's cube. One that another player
+## took first is no placement.
+func _confirm_placements() -> void:
+	for cube_key: String in pending_placements.keys():
+		var cube: Dictionary = feed.cubes.get(cube_key, {})
+		if cube.is_empty() or not pending_placements[cube_key].acknowledged:
+			continue
+		if cube.owner == player:
+			continue
+		if cube.owner == 0:
+			# It is put down once it has stopped: the same place, to a millimetre, for PLACE_REST_SECONDS.
+			var pending: Dictionary = pending_placements[cube_key]
+			var at := EntityPacket.position_metres(cube.position_micrometres)
+			if not pending.has("at") or at.distance_to(pending.at) > 0.001:
+				if not pending.has("at"):
+					pending.echoed_usec = Time.get_ticks_usec()
+				pending.at = at
+				pending.at_since_usec = Time.get_ticks_usec()
+			if Time.get_ticks_usec() - int(pending.at_since_usec) < int(PLACE_REST_SECONDS * 1e6):
+				continue
+			placements.append({
+				zone = cube.zone, gid = cube.gid, commit_counter = cube.hlc, tick = cube.tick,
+				position_micrometres = cube.position_micrometres,
+				pending_milliseconds = (Time.get_ticks_usec() - pending_placements[cube_key].started_usec) / 1e3,
+				answered_milliseconds = (pending_placements[cube_key].answered_usec - pending_placements[cube_key].started_usec) / 1e3,
+				echoed_milliseconds = (int(pending.echoed_usec) - int(pending.started_usec)) / 1e3,
+				circle = circle, creator_name = creator_name,
+			})
+			likes.add_build(placements[placements.size() - 1], party_period())
+		pending_placements.erase(cube_key)
+		_paint_cubes()
+
+
+## What is shown on a build: who made it, as "circle / creator name" and never an account, and its Likes. No message
+## carries either yet, so a client shows only what its own likes.gd holds.
+func _caption_build(p_cube_key: String, p_node: Node3D) -> void:
+	var build_key := likes.build_on(p_cube_key)
+	var label: Label3D = p_node.get_node_or_null("MadeBy")
+	if build_key.is_empty():
+		if label != null:
+			label.free()
+		return
+	if label == null:
+		label = Label3D.new()
+		label.name = "MadeBy"
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.pixel_size = 0.0012
+		label.position = Vector3.UP * CUBE_SIZE_METRES
+		p_node.add_child(label)
+	label.text = likes.caption(build_key)
+
+
+## The party's period now, by the island's heartbeat; 0 before one has come.
+func party_period() -> int:
+	if feed.last_heartbeat.is_empty():
+		return 0
+	return PartySchedule.period_of_tick(int(feed.last_heartbeat.tick) / AUTHORITY_TICKS_PER_CONTRACT_TICK)
+
+
+## This person gives a Like to the build standing on a cube. A cube with no confirmed build on it, a pending
+## placement among them, has nothing to Like.
+func like_cube(p_cube_key: String) -> Likes.Outcome:
+	return likes.give(p_cube_key, player, party_period())
+
+
+## A grab whose request or answer was lost is asked again, until the authority answers: after about the time an
+## answer takes, and twice as long each time after. Asking twice is safe: the authority writes the same holder again
+## and answers committed, and the hold starts again from where the cube then is.
 func _retry_grab(p_delta: float) -> void:
 	if held == null or held.committed or _phase != Phase.UP:
-		_grab_retry_seconds = CubeHold.GRAB_RESEND_SECONDS
 		return
 	_grab_retry_seconds -= p_delta
 	if _grab_retry_seconds <= 0.0:
-		_grab_retry_seconds = CubeHold.GRAB_RESEND_SECONDS
+		_grab_resends += 1
+		_grab_retry_seconds = round_trip.resend_after(_grab_resends)
 		transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
 
 
@@ -453,11 +613,16 @@ func _retry_releases(p_delta: float) -> void:
 		entry[2] -= p_delta
 		if entry[2] > 0.0:
 			continue
+		# A placement is asked for until the authority answers: it is pending for as long as that takes.
+		if _phase == Phase.UP and pending_placements.has("%d:%d" % [entry[0], gid]):
+			entry[1] = 1
 		if entry[1] <= 0 or _phase != Phase.UP:
 			_releasing.erase(gid)
 			continue
 		entry[1] -= 1
-		entry[2] = CubeHold.RELEASE_RETRY_SECONDS
+		entry[4] += 1
+		entry[2] = round_trip.resend_after(entry[4])
+		_release_answer_until_usec[gid] = Time.get_ticks_usec() + int(round_trip.resend_after(0) * 1e6)
 		transport.send_datagram(CubeHold.request(CubeHold.OP_RELEASE, entry[0], gid, player))
 
 
@@ -517,6 +682,9 @@ func _draw_cubes() -> void:
 		if node == null:
 			node = _new_cube(cube)
 			_cubes[cube_key] = node
+		if cube.owner != 0:
+			likes.taken_up(cube_key, cube.hlc) # taken up again: what was placed no longer stands here
+		_caption_build(cube_key, node)
 		var position := EntityPacket.position_metres(cube.position_micrometres)
 		if held != null and held.gid == cube.gid and held.zone == cube.zone and not own_from_feed:
 			# What this person holds is where their hand is, at once: it does not wait for the authority, whose
@@ -530,7 +698,7 @@ func _draw_cubes() -> void:
 			node.transform = part.pose
 			continue
 		if smoothing and cube.owner != 0 and cube.owner != player:
-			var smoothed: Variant = feed.smoothed_pose(cube_key, Time.get_ticks_usec(), SMOOTHING_DELAY_SECONDS)
+			var smoothed: Variant = feed.smoothed_pose(cube_key, Time.get_ticks_usec(), feed.buffer.delay_seconds)
 			if smoothed != null:
 				node.transform = smoothed
 				continue
@@ -608,8 +776,8 @@ func _paint_cubes() -> void:
 			material.albedo_color = Color(grey, 0.55)
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.emission = grey * 0.1
-		elif held != null and not held.committed and cube_key == "%d:%d" % [held.zone, held.gid]:
-			# Pending: grabbed here, not yet acknowledged by the authority.
+		elif pending_placements.has(cube_key) or (held != null and not held.committed and cube_key == "%d:%d" % [held.zone, held.gid]):
+			# Pending: grabbed or placed here, not yet acknowledged by the authority.
 			material.albedo_color = Color(base, PENDING_ALPHA)
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.emission = base * 0.14

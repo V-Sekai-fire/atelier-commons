@@ -7,7 +7,7 @@ extends SceneTree
 ##     --gw=... --disc=... --zone=7777 --player=202 [--seconds=30] [--smooth=0] [--outlier=3]
 ## For every cube another player holds it records, per packet taken, the time since the one before (to a frame,
 ## since datagrams are taken once a frame) and the authority's commits on the cube in between (its hlc; held cubes carry no tick); per frame, how far the drawn cube moved. It also
-## counts the island's heartbeat ticks. Frames run at FRAMES_PER_SECOND. It prints one SMOOTHNESS line per cube and
+## counts the island's heartbeat ticks, and the frames drawn past the cube's newest packet, where dead reckoning carries it. Frames run at FRAMES_PER_SECOND. It prints one SMOOTHNESS line per cube and
 ## SMOOTHNESS_PASS when no drawn step is above --outlier times the median step, else SMOOTHNESS_FAIL.
 
 const SCENE_PATH := "res://cube_sandbox/cube_sandbox.tscn"
@@ -20,6 +20,7 @@ var _outlier := 3.0
 var _started_usec := 0
 var _last_frame_usec := 0
 var _frame_milliseconds: Array[float] = []
+var _buffer_milliseconds: Array[float] = []
 ## cube key -> {owner, tick, at_usec, drawn: Vector3, arrival_milliseconds: [], tick_gaps: [], steps: []}
 var _cubes := {}
 var _first_heartbeat := {}
@@ -41,6 +42,41 @@ func _initialize() -> void:
 	_started_usec = Time.get_ticks_usec()
 
 
+## The same packets drawn other ways, to compare like with like: [name, delay in seconds or -1 for the delay the
+## buffer follows, dead reckoning].
+const VARIANTS: Array = [
+	["3 ticks, dead reckoning on", 0.09375, true], ["3 ticks, dead reckoning off", 0.09375, false],
+	["followed delay, dead reckoning on", -1.0, true], ["followed delay, dead reckoning off", -1.0, false],
+	["125 ms, dead reckoning off (as it was)", 0.125, false],
+]
+
+
+static func _new_variants() -> Array:
+	var variants: Array = []
+	for variant in VARIANTS:
+		variants.append({ drawn = null, steps = [], past = 0 })
+	return variants
+
+
+func _step_variants(p_entry: Dictionary, p_cube_key: String, p_now: int) -> void:
+	var feed: RefCounted = _scene.feed
+	var as_set: bool = feed.dead_reckoning
+	var poses: Array = feed.history.get(p_cube_key, [])
+	for index in VARIANTS.size():
+		var delay: float = feed.buffer.delay_seconds if VARIANTS[index][1] < 0.0 else VARIANTS[index][1]
+		feed.dead_reckoning = VARIANTS[index][2]
+		var pose: Variant = feed.smoothed_pose(p_cube_key, p_now, delay)
+		var variant: Dictionary = p_entry.variants[index]
+		if pose != null:
+			if variant.drawn != null:
+				variant.steps.append((pose as Transform3D).origin.distance_to(variant.drawn) * 1000.0 * (1000.0 / FRAMES_PER_SECOND)
+						/ maxf(_frame_milliseconds[_frame_milliseconds.size() - 1], 1.0))
+			variant.drawn = (pose as Transform3D).origin
+		if not poses.is_empty() and poses[poses.size() - 1][0] < p_now - int(delay * 1e6):
+			variant.past += 1
+	feed.dead_reckoning = as_set
+
+
 static func _percentile(p_values: Array, p_fraction: float) -> float:
 	if p_values.is_empty():
 		return 0.0
@@ -56,6 +92,7 @@ func _process(_delta: float) -> bool:
 		_last_frame_usec = now
 		return false
 	_frame_milliseconds.append((now - _last_frame_usec) / 1e3)
+	_buffer_milliseconds.append(_scene.feed.buffer.delay_seconds * 1e3)
 	_last_frame_usec = now
 	var heartbeat: Dictionary = _scene.feed.last_heartbeat
 	if not heartbeat.is_empty():
@@ -71,7 +108,7 @@ func _process(_delta: float) -> bool:
 		var entry: Dictionary = _cubes.get(cube_key, {})
 		if entry.is_empty() or entry.owner != cube.owner:
 			_cubes[cube_key] = { owner = cube.owner, tick = cube.hlc, at_usec = now, drawn = node.position,
-					arrival_milliseconds = [], tick_gaps = [], steps = [] }
+					arrival_milliseconds = [], tick_gaps = [], steps = [], past = 0, variants = _new_variants() }
 			continue
 		if cube.hlc != entry.tick:
 			entry.arrival_milliseconds.append((now - entry.at_usec) / 1e3)
@@ -82,6 +119,10 @@ func _process(_delta: float) -> bool:
 		entry.steps.append(node.position.distance_to(entry.drawn) * 1000.0 * (1000.0 / FRAMES_PER_SECOND)
 				/ maxf(_frame_milliseconds[_frame_milliseconds.size() - 1], 1.0))
 		entry.drawn = node.position
+		_step_variants(entry, cube_key, now)
+		var poses: Array = _scene.feed.history.get(cube_key, [])
+		if not poses.is_empty() and poses[poses.size() - 1][0] < now - int(_scene.feed.buffer.delay_seconds * 1e6):
+			entry.past += 1
 	if elapsed < WARM_SECONDS + _seconds:
 		return false
 	_report()
@@ -95,6 +136,9 @@ func _report() -> void:
 	print("SMOOTHNESS authority %.1f ticks/s; frame ms median %.1f p95 %.1f p99 %.1f max %.1f" % [tick_rate,
 			_percentile(_frame_milliseconds, 0.5), _percentile(_frame_milliseconds, 0.95),
 			_percentile(_frame_milliseconds, 0.99), _percentile(_frame_milliseconds, 1.0)])
+	print("SMOOTHNESS heartbeats: %d taken, %d repeated a tick" % [_scene.feed.heartbeats_taken, _scene.feed.heartbeats_repeated])
+	print("SMOOTHNESS drawn behind by ms: least %.1f median %.1f most %.1f; dead reckoning %s" % [_percentile(_buffer_milliseconds, 0.0),
+			_percentile(_buffer_milliseconds, 0.5), _percentile(_buffer_milliseconds, 1.0), "on" if _scene.feed.dead_reckoning else "off"])
 	var passed := not _cubes.is_empty()
 	for cube_key: String in _cubes:
 		var entry: Dictionary = _cubes[cube_key]
@@ -110,12 +154,24 @@ func _report() -> void:
 			passed = false
 		print(("SMOOTHNESS cube %s player %d: %d packets; arrival ms median %.1f p95 %.1f p99 %.1f max %.1f; "
 				+ "commits between packets median %.0f p95 %.0f p99 %.0f max %.0f; drawn step mm median %.2f p99 %.2f max %.2f; "
-				+ "%d of %d frames above %.0fx the median, %d frames still") % [cube_key, entry.owner,
+				+ "%d of %d frames above %.0fx the median, %d frames still, %d past the newest packet") % [cube_key, entry.owner,
 				entry.arrival_milliseconds.size(), _percentile(entry.arrival_milliseconds, 0.5),
 				_percentile(entry.arrival_milliseconds, 0.95), _percentile(entry.arrival_milliseconds, 0.99),
 				_percentile(entry.arrival_milliseconds, 1.0), _percentile(entry.tick_gaps, 0.5),
 				_percentile(entry.tick_gaps, 0.95), _percentile(entry.tick_gaps, 0.99), _percentile(entry.tick_gaps, 1.0),
 				median_step, _percentile(entry.steps, 0.99), _percentile(entry.steps, 1.0), outliers, entry.steps.size(),
-				_outlier, still])
+				_outlier, still, entry.past])
+		for index in VARIANTS.size():
+			var steps: Array = entry.variants[index].steps
+			var median := _percentile(steps, 0.5)
+			var above := 0
+			var stopped := 0
+			for step: float in steps:
+				if step > _outlier * median:
+					above += 1
+				if step < 1e-6:
+					stopped += 1
+			print("SMOOTHNESS   %s: %d of %d frames above %.0fx the median, %d still, %d past the newest packet, largest step %.1f mm" % [
+					VARIANTS[index][0], above, steps.size(), _outlier, stopped, entry.variants[index].past, _percentile(steps, 1.0)])
 	print("SMOOTHNESS_PASS" if passed else "SMOOTHNESS_FAIL")
 	quit(0 if passed else 1)

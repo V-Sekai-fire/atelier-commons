@@ -53,4 +53,5 @@ func sample(p_delta: float, p_tick: int) -> void:
 		_set_part(hand + 1, Transform3D(turn, head.origin + turn * offset), true)
 	_set_action(ACTION_GRAB, Input.is_key_pressed(KEY_G))
 	_set_action(ACTION_JOINT_STEP, Input.is_key_pressed(KEY_B))
+	_set_action(ACTION_LIKE, Input.is_key_pressed(KEY_L))
 	camera.global_transform = parts[HEAD].pose

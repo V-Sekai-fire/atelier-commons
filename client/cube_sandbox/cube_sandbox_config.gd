@@ -54,6 +54,20 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		net_delay_ms = float(parameters.get("net-delay-ms", "0")),
 		net_jitter_ms = float(parameters.get("net-jitter-ms", "0")),
 		net_loss_percent = float(parameters.get("net-loss-percent", "0")),
+		# How far behind its newest packet another participant is drawn (jitter_buffer.gd): buffer-ms fixes it;
+		# without it the delay follows the waits measured, between the floor and the ceiling.
+		buffer_ms = float(parameters.get("buffer-ms", "-1")),
+		buffer_floor_ticks = float(parameters.get("buffer-floor-ticks", "3")),
+		buffer_ceiling_ticks = float(parameters.get("buffer-ceiling-ticks", "8")),
+		buffer_percentile = float(parameters.get("buffer-percentile", "97")),
+		# Who makes what this person places: the pen-name it is published under and the name of the one who made it.
+		circle = parameters.get("circle", ""),
+		creator_name = parameters.get("creator-name", ""),
+		# resend-ms fixes how long a grab or a release waits for its answer before it is asked again; without it the
+		# wait follows the time answers take (round_trip.gd).
+		resend_ms = float(parameters.get("resend-ms", "-1")),
+		# party-seed=<n> shows the party's beacon from that seed: a local preview, since no authority announces one.
+		party_seed = parameters.get("party-seed", ""),
 		# own-from-feed=1 draws the cube this person holds where the authority last said: a control.
 		own_from_feed = parameters.get("own-from-feed", "0") == "1",
 		# smooth=0 draws other players' held cubes at each packet as it comes, with no interpolation.
