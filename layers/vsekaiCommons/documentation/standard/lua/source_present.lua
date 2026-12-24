@@ -246,6 +246,51 @@ end
 
 -- The EPUB and the PDF are one document, so a link to another page of the book becomes a link to that
 -- page's first heading. A page whose heading has no identifier is named in plain text.
+--
+-- Two pages can have a heading of the same name. In the one document the second gets a number after its
+-- identifier, so a link to it by the name its page gives it would land on the first. Where the title of a page
+-- has the identifier "page-" and the name of its file, a link is looked up among the headings of that page.
+local function headingsByPage(doc)
+	local pages, current = {}, nil
+	for _, block in ipairs(doc.blocks) do
+		if block.t == "Header" then
+			local name = block.identifier:match("^page%-(.+)$")
+			if name then
+				current = {}
+				pages[name] = current
+			elseif current then
+				current[block.identifier] = block.identifier
+				local base = block.identifier:match("^(.-)%-%d+$")
+				if base and not current[base] then
+					current[base] = block.identifier
+				end
+			end
+		end
+	end
+	return pages
+end
+
+local function sectionLinks(doc)
+	local pages, current = headingsByPage(doc), nil
+	for index, block in ipairs(doc.blocks) do
+		if block.t == "Header" then
+			current = block.identifier:match("^page%-(.+)$") or current
+		end
+		doc.blocks[index] = block:walk({
+			Link = function(link)
+				local page, anchor = link.target:match("^([%w_%-%.]*)#(.+)$")
+				local name = page and (page == "" and current or page:match("^(.*)%.qmd$"))
+				local place = name and pages[name] and pages[name][anchor]
+				if place then
+					link.target = "#" .. place
+					return link
+				end
+			end,
+		})
+	end
+	return doc
+end
+
 local function pageLink(link)
 	local page, anchor = link.target:match("^([%w_%-%.]+%.qmd)#?(.*)$")
 	if not page then
@@ -305,7 +350,7 @@ end
 
 function P.present(doc)
 	if not (quarto.doc.is_format("html") and not quarto.doc.is_format("epub")) then
-		doc = doc:walk({ Link = pageLink })
+		doc = sectionLinks(doc):walk({ Link = pageLink })
 	end
 	-- The edition line: the build gives it from the commit of the source, so two builds of one commit
 	-- carry the same line. The PDF shows it on its title page.

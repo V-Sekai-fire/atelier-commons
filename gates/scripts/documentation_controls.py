@@ -95,7 +95,8 @@ def stops_render(name, change, words, formats=("html",)):
     change(tree, tree / PROJECT)
     code, log, _ = render(name, tree, formats)
     line = next(
-        (l for l in log.splitlines() if l.startswith("ERROR source:")), "no error line"
+        (row for row in log.splitlines() if row.startswith("ERROR source:")),
+        "no error line",
     )
     record(name, code != 0 and words in log, line)
 
@@ -114,13 +115,22 @@ def fails_check(name, change, check, words, formats, after=None):
         CHECK + check(output), capture_output=True, text=True, check=False
     )
     finding = next(
-        (l for l in answer.stdout.splitlines() if words in l), "no such finding"
+        (row for row in answer.stdout.splitlines() if words in row), "no such finding"
     )
     record(name, answer.returncode != 0 and words in answer.stdout, finding)
 
 
-values = lambda project: project / "values.qmd"
-figures = lambda project: project / "figures.qmd"
+def values(project):
+    return project / "values.qmd"
+
+
+def figures(project):
+    return project / "figures.qmd"
+
+
+def pdf_check(output):
+    return ["pdf", str(next(output.glob("*.pdf"))), str(STANDARD)]
+
 
 # ---- the render stops ----------------------------------------------------------------------------------
 stops_render(
@@ -225,7 +235,6 @@ record(
 )
 
 # ---- a check fails ---------------------------------------------------------------------------------------
-pdf_check = lambda output: ["pdf", str(next(output.glob("*.pdf"))), str(STANDARD)]
 TOKEN = "x" * 300
 fails_check(
     "a 300-character token in a code box of the PDF",
@@ -478,12 +487,15 @@ def bad_figures(output):
     (directory / "planted.light.json").write_text('{"v": "5.7.0", "layers": [')
 
 
-figure_check = lambda output: [
-    "figures",
-    str(output / "figures-generated.checks"),
-    os.environ["SVG2PNG"],
-    os.environ["LOTTIE2GIF"],
-]
+def figure_check(output):
+    return [
+        "figures",
+        str(output / "figures-generated.checks"),
+        os.environ["SVG2PNG"],
+        os.environ["LOTTIE2GIF"],
+    ]
+
+
 fails_check(
     "an SVG outside the subset ThorVG is asked to draw",
     lambda tree, project: None,

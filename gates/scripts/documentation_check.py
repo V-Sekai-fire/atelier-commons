@@ -15,6 +15,8 @@
   same <output directory>                  every source place of the website is in the EPUB and the PDF
   anchors <directory of Markdown pages>    every link to a heading resolves as the book names the heading
                                            and as the hosting site does
+  landings <document set> <directory of Markdown pages>   in the EPUB and the PDF, every link to a heading
+                                           lands on the page its author named
   links <site directory>                   every local link and picture resolves inside the site, and the text
                                            links out only to a listed public repository, to a place that
                                            documentation_links.tsv records, or to a listed third-party home
@@ -32,6 +34,7 @@ import tempfile
 import threading
 import xml.etree.ElementTree as ElementTree
 import zipfile
+from collections import Counter
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -295,9 +298,12 @@ def check_pdf(path, standard):
                     )
     # The box of the code face is 1.32 of its size and that of the text face 1.3, so the height tells them apart.
     code_height = pixels(tokens, "font.size.label", settings) * 1.32
-    code_line = lambda line: all(
-        abs(word["bottom"] - word["top"] - code_height) < 0.05 for word in line
-    )
+
+    def code_line(line):
+        return all(
+            abs(word["bottom"] - word["top"] - code_height) < 0.05 for word in line
+        )
+
     padding = pixels(tokens, "space.row", settings)
     mark = pixels(tokens, "font.size.label", settings) * 1.2
     for number, words in enumerate(pdf_words(path), 1):
@@ -306,13 +312,16 @@ def check_pdf(path, standard):
             for finding in overlaps(words, code_line, margin, padding, mark)
         )
     for index in range(len(pages) - 1):
-        body = lambda page: [
-            t
-            for t in page["texts"]
-            if "Plex" in t["family"]
-            and t["size"] == body_size
-            and t["top"] < page["height"] - margin
-        ]
+
+        def body(page):
+            return [
+                t
+                for t in page["texts"]
+                if "Plex" in t["family"]
+                and t["size"] == body_size
+                and t["top"] < page["height"] - margin
+            ]
+
         last_groups, first_groups = paragraphs(body(pages[index])), paragraphs(
             body(pages[index + 1])
         )
@@ -707,7 +716,10 @@ def check_names(directory, list_file):
 
 def check_same(directory, values="required"):
     texts = output_texts(directory)
-    squeeze = lambda text: re.sub(r"\s+|\u200b", "", text)
+
+    def squeeze(text):
+        return re.sub(r"\s+|\u200b", "", text)
+
     places = set()
     for page in Path(directory).rglob("*.html"):
         for title in re.findall(
@@ -799,6 +811,73 @@ def check_anchors(directory):
     print(
         f"anchors: {count} links to headings in {len(identifiers)} pages, each under two rules"
     )
+    fail(findings)
+
+
+# ---- landings ----------------------------------------------------------------------------------------
+
+
+def landings_of(parts, link, place):
+    """How often each page links into each page. A part is a stretch of a bound document; a page starts at the
+    identifier of its title."""
+    page, where, found = "", {}, []
+    for part in parts:
+        for hit in re.finditer(place + "|" + link, part, re.M):
+            name = hit.group("place")
+            if name:
+                if name.startswith("page-"):
+                    page = name[len("page-") :]
+                where.setdefault(name, page)
+            elif not hit.group("link").startswith("page-"):
+                found.append((page, hit.group("link")))
+    return Counter((source, where.get(target, "nowhere")) for source, target in found)
+
+
+def check_landings(directory, design):
+    directory, findings = Path(directory), []
+    wanted = Counter()
+    for page in Path(design).glob("*.md"):
+        if "_list_" in page.name:
+            continue  # the PDF leaves the lists out
+        text = re.sub(r"```.*?```", "", page.read_text(), flags=re.S)
+        addresses = dict(re.findall(r"^\[([^\]]+)\]: (\S*#\S+)$", text, re.M))
+        targets = re.findall(r"\]\(((?:[A-Za-z0-9_]+\.md)?#[^)\s]+)\)", text)
+        for words, name in re.findall(r"\[([^\[\]]+)\]\[([^\[\]]*)\]", text):
+            targets += (
+                [addresses[name or words]] if (name or words) in addresses else []
+            )
+        for target in targets:
+            if not target.startswith("http"):
+                file = target.split("#")[0] or page.name
+                names = [
+                    "index" if name == "CORE.md" else name[: -len(".md")]
+                    for name in (page.name, file)
+                ]
+                wanted[tuple(names)] += 1
+    bound = {}
+    for source in directory.glob("typst-source.checks/*.typ"):
+        bound["PDF"] = landings_of(
+            [source.read_text()], r"#link\(<(?P<link>[^>]+)>\)", r"^<(?P<place>[^>]+)>$"
+        )
+    for book in directory.glob("*.epub"):
+        with zipfile.ZipFile(book) as archive:
+            chapters = [
+                archive.read(name).decode()
+                for name in sorted(archive.namelist())
+                if re.search(r"/ch\d+\.xhtml$", name)
+            ]
+        bound["EPUB"] = landings_of(
+            chapters, r'href="[^"#:]*#(?P<link>[^"]+)"', r'\sid="(?P<place>[^"]+)"'
+        )
+    for name, found in bound.items():
+        for pair in sorted((found - wanted) | (wanted - found)):
+            if "_list_" not in pair[0]:
+                findings.append(
+                    f"{name}: {pair[0]} lands on {pair[1]} {found[pair]} times, and its page asks for it {wanted[pair]} times"
+                )
+    if not bound:
+        findings.append("no EPUB and no PDF source to read")
+    print(f"landings: {sum(wanted.values())} links to headings, in {', '.join(bound)}")
     fail(findings)
 
 
@@ -974,6 +1053,7 @@ CHECKS = {
     "same": check_same,
     "links": check_links,
     "anchors": check_anchors,
+    "landings": check_landings,
 }
 
 if __name__ == "__main__":

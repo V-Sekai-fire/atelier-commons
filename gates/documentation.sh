@@ -2,9 +2,29 @@
 # documentation -- the documentation standard: its sample set and the style guide as website, EPUB and PDF built in the sandbox, seven checks on each, then every planted control (a cold run fetches Quarto and Chromium)
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+# What takes seconds comes first, and a fault there stops the gate before anything is built.
+step -a "Links of the inventory and the prior-art pages: as recorded, and the planted controls" <<'STEP'
+bash gates/scripts/documentation_links.sh "$WORK"
+STEP
+
+# A page is read in the book and, as Markdown, on the hosting site, and the two name a heading by different
+# rules. A link to a heading must be right under both.
+step -a "Heading links of the contract pages: right in the book and on the hosting site, and the planted control" <<'STEP'
+python3 gates/scripts/documentation_check.py anchors layers/vsekaiCommons/design
+cp -r layers/vsekaiCommons/design "$WORK/anchors"
+printf '\n## 9. A planted heading\n\nSee [the planted heading](#a-planted-heading).\n' >>"$WORK/anchors/world.md"
+if python3 gates/scripts/documentation_check.py anchors "$WORK/anchors" >"$WORK/anchors.log" 2>&1; then
+  echo "NOT CAUGHT  a link that is right in the book only"
+  exit 1
+fi
+echo "caught  a link that is right in the book only: $(grep 'hosting site' "$WORK/anchors.log" | head -1)"
+STEP
+
 step "No browser of this gate can reach a keyring" <<'STEP'
 bash gates/scripts/documentation_browser.sh --lint
 STEP
+
+if [ "${#GATE_FAILED[@]}" -gt 0 ]; then exit 1; fi
 
 step "Build the sample set and the style guide in the sandbox (.#documentation_sample, .#documentation_guide)" <<'STEP'
 nix build --print-build-logs --max-jobs 4 '.#documentation_sample' -o result-documentation-sample
@@ -28,21 +48,18 @@ nix build --print-build-logs --max-jobs 4 '.#documentation_commons' -o result-do
 DOCUMENTATION_VALUES=optional bash gates/scripts/documentation_checks.sh result-documentation-commons
 STEP
 
-# A page is read in the book and, as Markdown, on the hosting site, and the two name a heading by different
-# rules. A link to a heading must be right under both.
-step -a "Heading links of the contract pages: right in the book and on the hosting site, and the planted control" <<'STEP'
-python3 gates/scripts/documentation_check.py anchors layers/vsekaiCommons/design
-cp -r layers/vsekaiCommons/design "$WORK/anchors"
-printf '\n## 9. A planted heading\n\nSee [the planted heading](#a-planted-heading).\n' >>"$WORK/anchors/world.md"
-if python3 gates/scripts/documentation_check.py anchors "$WORK/anchors" >"$WORK/anchors.log" 2>&1; then
-  echo "NOT CAUGHT  a link that is right in the book only"
+# The EPUB and the PDF hold all pages in one text, where two pages can have a heading of the same name.
+step -a "Heading links in the EPUB and the PDF: each lands on the page its author named, and the planted control" <<'STEP'
+check=(python3 gates/scripts/documentation_check.py landings)
+"${check[@]}" result-documentation-commons layers/vsekaiCommons/design
+mkdir -p "$WORK/landings"
+cp -rL --no-preserve=mode result-documentation-commons/typst-source.checks "$WORK/landings/"
+sed -i -E 's/#link\(<gates-[0-9]+>\)/#link(<gates>)/' "$WORK"/landings/typst-source.checks/*.typ
+if "${check[@]}" "$WORK/landings" layers/vsekaiCommons/design >"$WORK/landings.log" 2>&1; then
+  echo "NOT CAUGHT  a link that lands on another page's heading of the same name"
   exit 1
 fi
-echo "caught  a link that is right in the book only: $(grep 'hosting site' "$WORK/anchors.log" | head -1)"
-STEP
-
-step -a "Links of the inventory and the prior-art pages: as recorded, and the planted controls" <<'STEP'
-bash gates/scripts/documentation_links.sh "$WORK"
+echo "caught  a link that lands on another page's heading of the same name: $(grep ' lands ' "$WORK/landings.log" | head -1)"
 STEP
 
 step -a "Planted controls: each fault in a copy of the sample set must be caught" <<'STEP'
