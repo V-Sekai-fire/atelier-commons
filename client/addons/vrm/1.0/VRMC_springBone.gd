@@ -328,12 +328,7 @@ func _export_post(state: GLTFState):
 	var json_colliders: Array = []
 	for collider in colliders:
 		var shape: Dictionary = {}
-		var collider_extensions: Dictionary = {}
-		if collider.is_capsule and collider.radius_tail >= 0.0:
-			var tapered: Dictionary = vrm_tapered_capsule.to_collider_shape(collider.offset, collider.tail, collider.radius, collider.radius_tail)
-			shape = tapered["shape"]
-			collider_extensions = tapered.get("extensions", {})
-		elif collider.is_capsule:
+		if collider.is_capsule:
 			shape = {
 				"capsule":
 				{
@@ -359,11 +354,7 @@ func _export_post(state: GLTFState):
 		if node_idx == -1:
 			push_warning("Unable to find spring bone collider node " + str(collider.node_path) + "/" + str(collider.bone))
 			continue
-		var json_collider: Dictionary = {"node": node_idx, "shape": shape}
-		if not collider_extensions.is_empty():
-			json_collider["extensions"] = collider_extensions
-			state.add_used_extension(vrm_tapered_capsule.EXTENSION_NAME, false)
-		json_colliders.push_back(json_collider)
+		json_colliders.push_back({"node": node_idx, "shape": shape})
 	sbone_extension["colliders"] = json_colliders
 
 	var json_collider_groups: Array = []
