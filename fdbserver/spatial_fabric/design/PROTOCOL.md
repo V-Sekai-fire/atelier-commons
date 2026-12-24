@@ -499,7 +499,10 @@ unknown is retried, and the retry finds the row and returns its answer instead o
 
 ## The overlay
 
-A map with an upstream origin routes each request by one test.
+A map with an upstream origin routes each request by one test. The test is the rule of the core contract's
+page "Overlays" (`layers/vsekaiCommons/design/overlays.md`), for the case where the base is a service at
+another origin. That page proposes how the index base goes on for a stack of more than two, and nothing in
+this section changes until it's decided.
 
 | Request            | The map holds it when                                         | Otherwise                                  |
 | ------------------ | ------------------------------------------------------------- | ------------------------------------------ |
