@@ -162,6 +162,12 @@ Every effect is one of two classes. [Verbs](verbs.md) says which verb is which.
 - Each committed action is appended to the island's action log under a versionstamped key, so the order of
   actions is the order of their commits. A committed action is an input to the next tick the island steps.
 
+Dead reckoning already exists on the authority's side. A motion sample's velocity codes and a whole-number
+position predictor are ported and gated, and the authority tracks a holding hand so that a client's pushes can
+be thinned. The client uses none of it: it interpolates between the samples it receives. A port to the client
+isn't on `main`. See [motion samples](innovations_authority.md#motion-samples-and-the-position-predictor) and
+[hand tracking](innovations_authority.md#hand-tracking).
+
 ## Write-behind commits
 
 > Decided, not yet built.
@@ -177,6 +183,11 @@ Motion is committed behind the simulation, not once for each tick.
 - An island sends at most `commits_per_second_max` (32) span commits a second, whatever its tick rate. With
   the tick at 32, that's at most one for each tick. The cap is a number of its own: it doesn't rise when the
   tick does. A silent island sends one a second.
+
+The reference game has a worked design for committing many actors without one large transaction: blocks cut
+by Morton code, each committed in its own transaction, with a crossing player kept in the source block until
+the destination's commit is confirmed. It's built and in no gate. See
+[block-coloured commits](innovations_physics_and_scale.md#block-coloured-commits).
 
 ## The durability window
 
@@ -305,6 +316,10 @@ An island is restorable from its rows at any committed tick. See [The world](wor
   the motion it was shown after that tick.
 - Moving an island on purpose is the same path with nothing lost: the old holder commits its last span and
   then transfers the lease.
+
+A guest has already been moved between two interpreters through committed rows: one advances 64 frames, and
+a fresh one resumes from the rows and reaches 128. It's gated, though the gate doesn't run its planted control.
+See [the migrating guest](innovations_interpreter_and_logic.md#the-engines-main-loop-as-a-migrating-guest).
 
 ## The situations the rules are checked against
 
@@ -466,3 +481,7 @@ written for a period of 1/64 second with one physics step in it. None ticks at 3
 
 Because the program writes its expiry from the wall clock and the role from the run loop, the two must not
 contend for one zone until the lease is measured as [The lease under a stall](#the-lease-under-a-stall) says.
+
+Of these, the program stands today. The role stands once the tick, the leases, interest, and the relay have
+moved to it. A quiet world is slowed at two levels, and both stand: sleep inside the physics guest, and the
+silent island's slower tick.
