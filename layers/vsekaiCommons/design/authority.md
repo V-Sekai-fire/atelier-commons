@@ -79,8 +79,8 @@ one seed print the same `Unseed`, and a planted control fails.
 | Move | What goes to the role | State |
 | --- | --- | --- |
 | 0 | The lease, and a fenced commit for one zone | Landed |
-| 1 | The edge, and the relay of held cubes with no guest: sessions come up on the role; GRAB, TAKE, and RELEASE ask the rules, are committed, and are then answered; a holder's motion is delivered at its tick and written behind | One instance passes its gate. Not done until `roles_together` passes |
-| `roles_together` | Several instances of the role at once, judged by the visibility check against the world's oracle. See [below](#several-instances-of-the-role-judged-by-the-visibility-check) | Not built. It comes before move 2 |
+| 1 | The edge, and the relay of held cubes with no guest: sessions come up on the role; GRAB, TAKE, and RELEASE ask the rules, are committed, and are then answered; a holder's motion is delivered at its tick and written behind | Passes its gate with three instances recruited. Not done until `roles_together` passes |
+| `roles_together` | Several instances of the role at once, judged by the visibility check against the world's oracle. See [below](#several-instances-of-the-role-judged-by-the-visibility-check) | The same-role level is built and passes. The world's oracle at a boundary is not exercised yet |
 | 2 | Interest: each session is sent only what is in its player's halo | Ready after `roles_together` |
 | 3 | The tick with the guest: the resident world, its step, and its digest | Ready after move 2 |
 | 4 | Several zones, scene rows, hold lapse, and silent islands | Ready after move 3 |
@@ -143,8 +143,8 @@ What the role keeps in rows for a zone:
 
 What move 1 leaves out, and where it goes:
 
-- Every viewer in the zone is handed every held cube. Interest is move 2, and the oracle's set becomes the
-  halo-0 set of [presence](presence.md).
+- Interest is built within an island and not exercised at its lines: no run puts a cube near 50 m or 52 m of
+  a viewer. That, and the halo across islands, are the rest of move 2 and of `roles_together`.
 - A role that takes an island reads its cubes back from the rows, up to 1000 in one read, and delivers each
   held cube where the rows have it. A world with more cubes needs the read cut into pages, which comes with
   the guest's world in move 3.
@@ -155,7 +155,7 @@ What move 1 leaves out, and where it goes:
   constant in the test, and a real edge needs a certificate that isn't. That is move 5.
 - A participant finds the role's address from the cluster's own record of its roles, which stands in for the
   directory. Every participant uses the same stand-in. That is move 5 too.
-- The role holds one zone, zone 0.
+- An instance holds one zone of a list of two. See [several instances](#several-instances-of-the-role-judged-by-the-visibility-check).
 
 ### The gates of move 1
 
@@ -238,8 +238,8 @@ Two things the first runs taught, both kept as rules of the test:
   the RELEASE that followed, and the release was never sent. The participant now takes a reply only after the
   step's own request has gone. The wire can't tell the two apart; a request identity in the reply would.
 
-This score is for one instance and one island's oracle. It doesn't meet
-[the requirement below](#several-instances-of-the-role-judged-by-the-visibility-check), so move 1 isn't done.
+This score was for one instance. [Several instances](#several-instances-of-the-role-judged-by-the-visibility-check)
+are judged below, and until the world's oracle passes at a boundary, move 1 isn't done.
 
 ## Two defects of the present program that the role doesn't repeat
 
@@ -277,65 +277,100 @@ instances is a later step.
 
 ## Several instances of the role, judged by the visibility check
 
-This is required before move 1 counts as done, and it isn't met yet. It is the task `roles_together`.
+This is the task `roles_together`. Its first part is built: several instances of the same role at once, each
+island judged by its own oracle. Its second part isn't: the world's oracle across islands.
 
-What move 1 proves today is one instance: one recruited role, one zone, one process. That isn't enough. The
-requirement is several instances of the same role at once, judged by the visibility check against the world's
-oracle, not one island's:
+### What is built
 
-1. Two zones, each held by its own instance on a different process and machine.
-2. Two instances that want the same zone: one holds the lease and acts, the other stands by and takes the
-   island when the lease lapses. At no tick does a participant receive states from both. The loser's late
-   commit fails on the lease read.
-3. Each instance killed in turn, then both, and recruited again, with the other island delivering its ticks
-   without a gap.
-4. For every viewer and every tick, what the instances together hand a viewer equals `sees` computed over the
-   positions of every island: world-space distance, enter at 50 m, keep to 52 m, across layers. See
-   [presence](presence.md) and [the world](world.md).
-5. One seed gives one `Unseed`, with the simulator's own kills and partitions left on for some seeds.
+- **An instance takes any free zone.** The role has a short list of zones, two today. An instance asks for the
+  lease of each in turn, starting from one chosen by its own id, and holds the first it gets. An instance that
+  finds none stands by and asks again every half second, so a zone whose holder is gone is taken when its lease
+  has passed. The zone isn't a field of the recruitment request.
+- **The cluster controller recruits three instances,** each on a worker of its own: the one the server record
+  names, and two more. It recruits again when one dies. A worker that registers with an instance is neither
+  halted for not being the named one nor put in its place.
+- **Each instance writes its endpoint row** when it starts, in the shape the present program writes. The
+  directory's stand-in reads a zone's lease for its owner and that owner's endpoint row for the address.
+- **A session is told which island it reached by the heartbeat's zone.** An address can pass from an instance
+  that held one zone to an instance that holds another. A participant that hears a heartbeat for a zone it
+  didn't ask for leaves and asks the directory again.
+- **A request that names another zone is refused** with the wire's error answer. The role doesn't send the
+  present wire's redirect yet.
+- **Within an island, a viewer is handed the cubes it sees:** halo 0 from where it stands, in at 50 m and kept
+  to 52 m. A viewer stands at the cube with the lowest gid that its player controls, so it doesn't move when
+  another of its cubes does. A viewer whose player controls no cube is handed every held cube of the island.
+  This is built and judged in every run, but no run yet puts a cube near the 50 m and 52 m lines.
 
-What exists toward it:
+### What is judged, and the score
 
-- The second holder of one zone is tested, but the second holder is the test's harness, not a second instance
-  of the role.
-- The role holds zone 0, a constant. The cluster controller recruits one instance.
-- Interest is "everyone in the zone", so the oracle of move 1 is one island's.
+The level is three scenarios, each on two seeds, each run twice to one `Unseed`. Each island's participants
+stand a kilometre from the other island's, so no viewer is within the halo of another island's cube.
 
-What the world's oracle will find, said before it is built: a viewer deep inside its own island passes; a
-viewer within 50 m of a peer on another island fails, because an instance knows only its own island's
-positions. Pushes route by zone and cube, merge is off, and a held cube doesn't touch another island's cubes.
-That failing level is the frontier, and the test isn't to be shaped to avoid it.
+| Scenario | What it shows |
+| --- | --- |
+| Two zones | Two instances each hold a zone on different processes, and a third stands by. Each zone's participants are handed their own island's ticks. Each zone's rows hold only its own cube's poses, and no instance holds two zones. A participant that names zone 1 to zone 0's holder has nothing committed |
+| Contend | Zone 0's holder can't commit. It goes quiet before its lease can pass, an instance that stood by takes the island, and the first holder's late commit is fenced. No tick is delivered by the first holder after the second has the island |
+| Kill each | Zone 0's holder is restarted while zone 1 delivers, then zone 1's while zone 0 delivers, then both. Another instance takes each island and goes on from the last tick the rows have, at most the durability window behind the last tick delivered |
 
-The steps, smallest first:
+The score on December 24, 2026, on a development build and not through the gate runner: **6 of 6 runs**, each
+with one `Unseed` on both runs. The planted control of the contend scenario, a holder that goes on delivering
+without its lease, fails as it must. The move 1 level still stands at 8 of 8 with three instances recruited in
+every run, its five planted misses are each found in 8 of 8, and its eight controls each fail.
 
-1. An instance takes any zone of a short list whose lease is free, in place of the constant. The cluster
-   controller recruits more than one instance, each on its own worker. The zone isn't a field of the
-   recruitment request, so the widely included headers don't change, and a standby is an instance that found
-   no free zone and keeps asking.
-2. An instance writes its endpoint row when it takes a zone, and a participant asks the directory stand-in
-   for the owner of a zone. A request that names a zone the instance doesn't hold is answered with a
-   redirect, as the present wire does.
-3. The visibility check takes a zone with each record and computes the oracle over all of them. The eight
-   situations: both viewers deep inside one island; viewer and peer on different islands 10 m apart; a peer
-   walking across the boundary toward the viewer; a peer walking away past 52 m; the viewer crossing the
-   boundary; two instances contending for the viewer's island during a partition; the peer's instance killed;
-   the viewer's instance killed. The planted misses: a cross-island peer inside 50 m left out; a peer beyond
-   52 m kept; one peer delivered by two instances in one tick; a state from an instance that doesn't hold the
-   lease; interest computed per island; the per-layer control.
-4. The cheapest way for an instance to learn of peers on a neighbouring island: each instance already commits
-   the newest pose of every cube that moved, in spans. A neighbour reads the poses in its boundary band from
-   those rows in its own tick and delivers them. The cost is freshness: a peer across the line is seen from
-   committed positions, so it lags by the neighbour's uncommitted span, up to the durability window of 250 ms
-   plus one read. Sending motion directly between instances removes the lag and is a second step. The ghost
-   and merge code (`NetphysMerge.h`, `NetphysLease.h`) already decides when two islands should become one and
-   replays an island's operations on a standby; it doesn't feed one island's positions into another's feed.
-5. A third kind of role joins the same cluster when accounts land: a participant signs in on the map host,
-   and the island authority on another process accepts its session. The test's harness starts participants
-   from a list and finds each role through the directory stand-in, so a sign-in step goes before the
-   participant's first request. That step is written here and not built.
+The visibility check gained three assertions for this: no tick is delivered by an instance after the rows have
+named another holder for longer than a state takes to arrive; a new holder's first tick is no later than one
+past the old holder's last and no more than the durability window before it; and no participant accepts a
+state from an instance that no longer holds the island.
 
-The edge and the island are one role today. Splitting them into two recruited roles that talk through request
-streams, so that an edge can die without the island restarting, is more than half a day and isn't started.
+What the runs taught:
+
+- Restarting one holder's process can cost the other island its holder. A restart that takes the transaction
+  system with it stalls every commit, the other island's lease passes, and a standby takes it. The island
+  resumes from its rows under a new holder; no tick is skipped by tick stamp, but its participants wait out the
+  silence.
+- The simulator's own kills (`Attrition`) are switched off in every run. The runs restart processes
+  themselves, at chosen moments. No run tolerates the simulator's kills yet, and none has been tried with
+  them.
+
+### What isn't built
+
+- **The world's oracle at an island's boundary.** The check already computes what a viewer sees over every
+  island's positions, and counts a cube of another island that the viewer sees and wasn't handed. No scenario
+  puts two islands' participants within 50 m of each other yet. When one does, it will fail: an instance knows
+  its own island's cubes only. That failing level is the frontier. Its eight situations: both viewers deep
+  inside one island; viewer and peer on different islands 10 m apart; a peer walking toward the viewer across
+  the boundary; a peer walking away past 52 m; the viewer moving toward the boundary; two instances contending
+  for the viewer's island; the peer's instance killed; the viewer's instance killed.
+- **An island has no place.** A cube belongs to the zone it was grabbed in, wherever it is. So a session can't
+  cross from one island to another by moving, and "the boundary" is only where two islands' cubes come near.
+- **The planted misses of the world's oracle:** a peer of another island inside 50 m left out, which is the
+  present behaviour and needs no planting; a peer beyond 52 m kept, which the role can plant and no test file
+  asks for yet; one peer delivered by two instances, which can't happen while no instance delivers another's
+  cubes; interest computed for each island alone, which is again the present behaviour; and the per-layer
+  control, which waits for cubes to have a layer.
+- **The smallest step toward passing at a boundary.** Each instance already commits the newest pose of every
+  cube that moved, in spans. A neighbour reads the poses near it from those rows in its own tick and hands them
+  to its viewers. The cost is freshness: a cube of another island is seen where the rows have it, so it lags by
+  the neighbour's uncommitted span, up to the durability window of 250 ms, plus one read. Sending motion from
+  instance to instance removes the lag and is a second step. The ghost and merge code (`NetphysMerge.h`,
+  `NetphysLease.h`) decides when two islands should become one and replays an island's operations on a standby;
+  it doesn't feed one island's positions into another's feed.
+- **The simulator's own kills and partitions left on** for some seeds.
+- **A third kind of role.** When accounts land, a participant signs in on the map host and the island
+  authority on another process accepts its session. The harness starts participants from a list and finds each
+  instance through the directory's stand-in, so a sign-in step goes before a participant's first request. It is
+  written here and not built.
+- **The edge and the island as two roles.** They are one role. Splitting them, so that an edge can die without
+  the island restarting, is more than half a day and isn't started.
+- **More instances than three after a controller changes.** A controller that takes over doesn't know the
+  instances the one before recruited. It recruits its own, and a worker that already hosts one answers with
+  it; the others live on unwatched.
+
+### The row proposed for the queue
+
+| Task | What it is | Gate | Planted control, which must fail | State |
+| --- | --- | --- | --- | --- |
+| `roles_together` | Several instances of the island authority at once: two zones each with its own holder on different processes, instances contending for one zone, each holder killed in turn; then the visibility check against the world's oracle across islands | The same-role level of `island_relay` passes on every run with one `Unseed`; for every viewer and tick, what the instances together hand a viewer equals `sees` over every island's positions, in 8 of 8 situations | A holder that goes on delivering without its lease; the lease read removed from the commit; a peer beyond 52 m kept; a peer inside 50 m left out; interest computed for each island alone | Taken. The same-role level is built; the world's oracle is computed and no scenario exercises a boundary yet |
 
 ## Open point: the lease's clock
 
