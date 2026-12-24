@@ -332,22 +332,20 @@ Future<Void> claim_island(IslandShell* p_shell) {
 			Optional<Value> seed = co_await read.get(key_of(party_seed_key()));
 			party_seed = seed.present() ? netphys::keys::parseU64(netphys::gate::toByteString(seed.get())) : 0;
 			Optional<Value> party = co_await read.get(key_of(party_key(p_shell->zone)));
+			bool on_this_seed = false;
 			if (party.present() && party.get().size() >= 24) {
 				std::string value = netphys::gate::toByteString(party.get());
 				party_period = netphys::keys::parseU64(std::string_view(value).substr(0, 8));
 				party_point.x = (int64_t)netphys::keys::parseU64(std::string_view(value).substr(8, 8));
 				party_point.z = (int64_t)netphys::keys::parseU64(std::string_view(value).substr(16, 8));
-				// A point that was reached under another seed is not on this seed's schedule: the period stands,
-				// and the point is this seed's for it.
 				uint64_t seed_of_row =
 				    value.size() >= 32 ? netphys::keys::parseU64(std::string_view(value).substr(24, 8)) : 0;
-				if (seed_of_row != party_seed) {
-					party_point = party_schedule::point_of_period(party_seed,
-					                                              party_period,
-					                                              party_schedule::MAX_JUMP_UM,
-					                                              party_schedule::REGION_HALF_UM,
-					                                              party_schedule::MARGIN_UM);
-				}
+				on_this_seed = seed_of_row == party_seed;
+			}
+			// With no row the party is at period 0. A point that was reached under another seed is not on this
+			// seed's schedule: the period stands, and the point is this seed's for it.
+			if (!on_this_seed) {
+				party_point = party_schedule::point_of_period(party_seed, party_period);
 			}
 			break;
 		} catch (Error& error) {
@@ -811,8 +809,10 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 			party.period = p_action.party_period;
 			party.x = p_action.party_point.x;
 			party.z = p_action.party_point.z;
-			party.radius = (uint64_t)party_schedule::RADIUS_UM;
-			party.next_move_tick = p_action.party_next_tick;
+			party.seed = party_seed;
+			party.radius_millimetres = (uint32_t)(party_schedule::RADIUS_UM / 1000);
+			party.ticks_to_next_move =
+			    p_action.party_next_tick > p_action.tick ? (uint32_t)(p_action.party_next_tick - p_action.tick) : 0;
 			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 			encode_party(party, bytes);
 			for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end();
