@@ -128,6 +128,13 @@ notes: |-
                   social.md,
                   moving.md,
                   sustainability.md, overlays.md).
+                  The catalogue of prior art in the other public repositories is
+                  prior_art.md, with its area pages (prior_art_engine.md,
+                  prior_art_avatars.md, prior_art_guests.md,
+                  prior_art_physics.md, prior_art_servers.md,
+                  prior_art_world.md) and its lists
+                  (prior_art_list_v_sekai_fire.md, prior_art_list_v_sekai.md,
+                  prior_art_list_v_sekai_archive.md, prior_art_list_others.md).
   - PROTOCOL.md - the front page of the wire: the conventions that hold
                   everywhere, then one line for each wire page (transport.md,
                   entity_packet.md, commands.md, guest_calls.md,
