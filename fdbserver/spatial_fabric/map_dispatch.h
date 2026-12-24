@@ -684,7 +684,7 @@ inline bool login_answer(MapHub* hub, const std::string& argument, bool has_argu
 }
 
 // The read that `subscribe` runs: the `update` of the class the request names, with the request's `twObjectIx`
-// as its index. The class may be the number or its text. False when it names none of the four classes. On a
+// as its index. The class is a number, and its text is none. False when it names none of the four classes. On a
 // map that stands alone the reads of a celestial and a terrestrial object go to the guest under names of the
 // host's own. Over an upstream origin they go by their stock names, and the overlay's rule sends each to
 // whichever holds its object.
@@ -717,9 +717,7 @@ inline bool subscribe_read(const std::string& data, bool has_upstream, std::stri
 		}
 	}
 	std::string key;
-	if (object_class != nullptr && object_class->IsString()) {
-		key = std::string(object_class->GetString(), object_class->GetStringLength());
-	} else if (object_class != nullptr && object_class->IsNumber() && std::isfinite(object_class->GetDouble())) {
+	if (object_class != nullptr && object_class->IsNumber() && std::isfinite(object_class->GetDouble())) {
 		key = format_js_number(object_class->GetDouble());
 	}
 	for (const ClassRead& read : reads) {
