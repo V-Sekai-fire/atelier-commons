@@ -53,7 +53,7 @@ What the loop leads to:
   moves on. Where it stands comes from a seed, so no build can tune where the crowd will be. What it features
   comes from the loop: builds graduate from a personal build into the event that everyone converges on, drawn
   by their recent Likes, with a place kept for work that was never featured. The leader isn't always the one
-  promoted. See [What the party features](build_and_party.md#what-the-party-features). The authority announces
+  promoted. See [What the party features](party.md#what-the-party-features). The authority announces
   the party as a command.
 - The next production. A creation climbs only as far as its Likes carry it. See
   [sustainability](sustainability.md).
@@ -274,7 +274,8 @@ not yet built" holds decisions, not a description of what runs.
 - [social](social.md): seeing everyone nearby, nameplates, local talk, roles, the live feed, and the density map.
 - [tick](tick.md): the tick, what it guarantees when it's late, the FoundationDB limits, its stamps, and its
   capacity.
-- [build and party](build_and_party.md): SCULPT, the build loop, the party, what it features, and the Like.
+- [build and party](build_and_party.md): SCULPT, the build loop, the party's schedule, and the Like.
+- [party](party.md): the party as an event, what it features, and two proposals.
 - [the geometric IR](geometric_ir.md): a shape as its operations, the factored primitive, and baking to glTF.
 - [sustainability](sustainability.md): what is free, what is paid for, and the ladder a creation climbs.
 - [logic](logic.md): the logic language in its four forms, and scripts made in 3D.

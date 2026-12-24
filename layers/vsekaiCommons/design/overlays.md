@@ -108,7 +108,7 @@ field for an overlay today. See [Open choices](#open-choices).
   islands as its crowd needs. Moving an island moves no overlay, and entering an overlay moves no island.
 - The party is in the default overlay. Everyone holds the default overlay and it's exposed everywhere, and
   this is what "reachable" means. A smaller party for one overlay is in that overlay. See
-  [build and party](build_and_party.md#the-party-as-an-event).
+  [party](party.md#the-party-as-an-event).
 - Another party's map can be the base and ours the overlay. The reverse needs nothing from us: their overlay
   reaches our map as any client does.
 

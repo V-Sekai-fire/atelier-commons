@@ -41,7 +41,7 @@ The table and the paragraph above are the product's earlier design, in its words
 creations" and "only as far as the Likes carry it" promote whoever leads already. The leader can't always be
 the one promoted: new work needs to be seen before it can earn a Like, and people at different tiers are to be
 treated equitably, each compared with their peers. The rule proposed for the party is in
-[What the party features](build_and_party.md#what-the-party-features). No such rule is written yet for the
+[What the party features](party.md#what-the-party-features). No such rule is written yet for the
 curated release or for merchandise.
 
 The ladder is climbed by works and by the circles that publish them. A curated release and merchandise credit
