@@ -245,13 +245,29 @@ local function pageLink(link)
 	return link
 end
 
+-- A code block of the website and the EPUB: one element for each line of the source, so the stylesheet
+-- can hang the rows a narrow screen wraps a line into and mark each of them. The mark is drawn by the
+-- stylesheet, not written in the page, so a copy of the block is the text of the source.
+local function escape(text)
+	return (text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+local function lineCode(block)
+	local lines = {}
+	for line in (block.text .. "\n"):gmatch("([^\n]*)\n") do
+		lines[#lines + 1] = '<span class="line">' .. escape(line) .. "</span>"
+	end
+	local language = block.classes[1] and (' data-language="' .. escape(block.classes[1]) .. '"') or ""
+	return pandoc.RawBlock("html", '<pre class="docs-code"' .. language .. "><code>" .. table.concat(lines) .. "</code></pre>")
+end
+
 -- What a shortcode gives the page. Quarto expands a shortcode that makes blocks after the filters of the
 -- standard have run, so each shortcode sets its own part for the PDF here.
 function P.finish(block)
 	if quarto.doc.is_format("typst") then
 		return pdfBlocks({ block })
 	end
-	return pandoc.Blocks({ block })
+	return pandoc.Blocks({ block }):walk({ CodeBlock = lineCode })
 end
 
 function P.present(doc)
@@ -274,7 +290,9 @@ function P.present(doc)
 		})
 		doc.blocks = pandoc.Blocks(pdfBlocks(doc.blocks))
 	elseif quarto.doc.is_format("epub") then
-		doc.blocks = pandoc.Blocks(epubBlocks(doc.blocks))
+		doc.blocks = pandoc.Blocks(epubBlocks(doc.blocks)):walk({ CodeBlock = lineCode })
+	else
+		doc.blocks = doc.blocks:walk({ CodeBlock = lineCode })
 	end
 	return doc
 end

@@ -100,3 +100,12 @@ main.content { overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   main.content table { table-layout: fixed; }
 }
+
+/* A wrapped code line. Each line of the source is one block. The rows it wraps into hang under its first
+   row, and each added row carries the continuation mark, which the stylesheet draws: a copy of the block is
+   the text of the source. The mark is the one the PDF uses (settings.json, continuation-mark). */
+main.content pre.docs-code { line-height: 1.5; }
+main.content pre.docs-code > code { display: block; }
+main.content pre.docs-code .line { display: block; position: relative; min-height: 1.5em; padding-left: 4ch; text-indent: -4ch; }
+main.content pre.docs-code .line::before { content: "\00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A "; white-space: pre; position: absolute; left: 0; top: 1.5em; height: calc(100% - 1.5em); overflow: hidden; text-indent: 0; line-height: 1.5; color: var(--color-mute); user-select: none; }
+.source-quoted > .source-caption + pre.docs-code { border-top-left-radius: 0; border-top-right-radius: 0; }

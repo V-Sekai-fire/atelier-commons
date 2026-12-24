@@ -164,7 +164,29 @@ fails_check("a link to a page that does not exist",
 fails_check("an address outside the site",
             lambda tree, project: append(values(project), '```{=html}\n<img src="https://example.invalid/picture.png" alt="an outside picture">\n```'),
             lambda output: ["links", str(output)], "an outside address", ("html",))
-for name, words in (("the name of a private repository on a page", "hidama-netphysd"),
+fails_check("a wrapped code line on the website without its continuation mark",
+            lambda tree, project: append(values(project), '```{=html}\n<style>main.content pre.docs-code .line::before { content: none; }</style>\n```'),
+            lambda output: ["web", str(output)], "no continuation mark", ("html",))
+
+
+def strip_mark(output):
+    book = next(output.glob("*.epub"))
+    stripped = book.with_suffix(".stripped")
+    with zipfile.ZipFile(book) as source, zipfile.ZipFile(stripped, "w") as target:
+        for item in source.infolist():
+            data = source.read(item.filename)
+            if item.filename.endswith(".css"):
+                data = data.replace(b"pre.docs-code .line::before", b"pre.docs-code .line-off::before")
+            target.writestr(item, data)
+    stripped.replace(book)
+
+
+fails_check("an EPUB whose stylesheet has lost the continuation mark", lambda tree, project: None,
+            lambda output: ["epub", str(next(output.glob("*.epub")))], "no continuation mark", ("epub",), after=strip_mark)
+fails_check("a repository that is not on the list of public ones",
+            lambda tree, project: append(values(project), "A planted line names V-Sekai-fire/hidama-planted-thing here."),
+            lambda output: ["names", str(output), NAMES], "is not on the list of public ones", ("html",))
+for name, words in (("the name of a private repository on a page", "contract-design-chibifire"),
                     ("the name of a machine reference on a page", "atelier-omb"),
                     ("an e-mail address on a page", "someone@example.invalid")):
     fails_check(name, lambda tree, project, words=words: append(values(project), "A planted line names " + words + " here."),

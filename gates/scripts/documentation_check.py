@@ -187,6 +187,15 @@ async function measure(page, width) {
   doc.querySelectorAll('main pre').forEach((box) => {
     const style = frame.contentWindow.getComputedStyle(box);
     if (parseFloat(style.paddingLeft) < 1 || parseFloat(style.paddingRight) < 1) findings.push(page + ' at ' + width + ': a code block has no padding');
+    // A line that wraps hangs under its first row and each added row shows the continuation mark.
+    const lines = box.querySelectorAll('.line');
+    if (!lines.length) findings.push(page + ' at ' + width + ': a code block has no line elements: ' + box.textContent.trim().slice(0, 40));
+    lines.forEach((line) => {
+      const own = frame.contentWindow.getComputedStyle(line), mark = frame.contentWindow.getComputedStyle(line, '::before');
+      const wrapped = line.getBoundingClientRect().height > parseFloat(own.lineHeight) * 1.5;
+      if (wrapped && (mark.content.indexOf('\u00bb') < 0 || parseFloat(own.textIndent) >= 0 || parseFloat(mark.height) < 1))
+        findings.push(page + ' at ' + width + ': a wrapped code line has no continuation mark or no hanging indent: ' + line.textContent.trim().slice(0, 40));
+    });
   });
   frame.remove();
 }
@@ -230,6 +239,8 @@ def check_web(site):
         sys.exit("the browser gave no measurement: " + answer.stderr[-300:])
     result = json.loads(html.unescape(found.group(1)))
     print(f"web: {len(pages)} pages at {WIDTHS}: {result['measured']} measurements")
+    if not pages:
+        result["findings"].append("the site has no page")
     fail(result["findings"])
 
 
@@ -251,6 +262,8 @@ def check_epub(path, epubcheck=None):
         css = "".join(book.read(n).decode() for n in names if n.endswith(".css"))
         if "pre-wrap" not in css:
             findings.append("the stylesheet does not wrap code")
+        if not re.search(r"pre\.docs-code \.line::before \{[^}]*content: \"\\00BB", css) or "text-indent: -" not in css:
+            findings.append("the stylesheet gives a wrapped code line no continuation mark or no hanging indent")
         for fixed in re.findall(r"(?<![-\w])width:\s*\d+(?:px|pt|cm|mm|in)", css):
             findings.append("the stylesheet fixes a width: " + fixed)
         for name in names:
@@ -346,16 +359,22 @@ def output_texts(directory):
 
 def check_names(directory, list_file):
     names = [line.strip() for line in Path(list_file).read_text().splitlines() if line.strip() and not line.startswith("#")]
-    allowed = [line[1:].strip() for line in names if line.startswith("+")]
-    names = [line for line in names if not line.startswith("+")]
+    public = {line.split()[1].lower() for line in names if line.startswith("public ")}
+    names = [line for line in names if not line.startswith("public ")]
+    allowed = []
     findings = []
     texts = output_texts(directory)
     for where, text in texts.items():
+        text = text.replace("\u200b", "")
         for allowance in allowed:
             text = text.replace(allowance, " ")
         for name in names:
             if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", text, re.I):
                 findings.append(f"{where}: the listed name '{name}'")
+        # A repository of the organisation may be named only if it is on a public line of the list.
+        for repository in sorted(set(re.findall(r"V-Sekai-fire/\u200b?([\w.-]+)", text))):
+            if repository.rstrip(".").lower() not in public:
+                findings.append(f"{where}: the repository '{repository}' is not on the list of public ones")
         for kind, pattern in GENERAL.items():
             for hit in sorted(set(re.findall(pattern, text))):
                 findings.append(f"{where}: {kind}: {hit[:8]}...")

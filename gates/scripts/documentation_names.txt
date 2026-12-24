@@ -1,21 +1,30 @@
-# The names that no published page may carry: private repositories used as infrastructure, hosts and
-# machine references, the secret store, the binary cache. One name to a line, matched as a whole word
-# without regard to case. A line that starts with + is text that may appear as it is: an address that the
-# vendored player carries as a default it is never asked to use. gates/documentation.sh reads this file; it
-# ships in no bundle.
-atelier-omb
-omb-live
+# What a published page may and may not name. gates/documentation.sh reads this file; it ships in no bundle.
+#
+# A line "public <name> <date>" allows a repository of the organisation that answered as public to an
+# anonymous request on that date. A page may name the organisation, and a repository as
+# V-Sekai-fire/<name> only if that name is on a public line: any other repository name after the
+# organisation fails, however much it looks like the others.
+#
+# Every other line is a name that no page may carry: a private repository, a host or machine reference, the
+# secret store, the binary cache. It is matched as a whole word without regard to case.
+public hidama-cube-sandbox 2026-12-24
+public contract-entity-packet 2026-12-24
+public godot-4-8-stable 2026-12-24
+public hidama-netphysd 2026-12-24
+public hidama-fdb 2026-12-24
+public hidama-logic-language 2026-12-24
+public interactor-voice-guest 2026-12-24
+public interactor-avbd-guest 2026-12-24
+public contract-zone-backend 2026-12-24
+public entities-godot 2026-12-24
+public godot-vrm 2026-12-24
+public interactor-scene-bake-guest 2026-12-24
+public udon2godot 2026-12-24
 atelier-commons
-datasource-foundationdb-layers
-hidama-netphysd
-hidama-fdb
-hidama-cube-sandbox
-hidama-logic-language
-contract-entity-packet
 contract-design-chibifire
 atelier-editor
-godot-4-8-stable
-V-Sekai-fire
+atelier-omb
+omb-live
 v-sekai-fire.cachix.org
 cachix
 OpenBao
