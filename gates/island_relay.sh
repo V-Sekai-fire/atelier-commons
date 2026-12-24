@@ -47,6 +47,13 @@ for planted in no_kept_slot no_sit_out no_circle_limit one_scale likes_ignored l
 done
 STEP
 
+# The steps after this one keep each simulation's result and use it again for the same program, test file, seed and
+# flags. A server rebuilt to other bytes means a full run. A rebase that touches no source of the server gives the same
+# store path and so the same bytes, and then only the drawn runs are simulated. The test files are among those sources.
+step "Simulation results are kept and used again, and a wrong one in the store is caught" <<'STEP'
+bash gates/scripts/simulation_store_test.sh
+STEP
+
 step "Build the simulation server (.#fdbserver)" <<'STEP'
 nix build --print-build-logs '.#fdbserver' -o result-fdbserver
 STEP
