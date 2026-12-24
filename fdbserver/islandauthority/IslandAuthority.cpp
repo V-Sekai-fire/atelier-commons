@@ -49,7 +49,7 @@ namespace {
 Future<Void> releaseIslandLease(Database database, Reference<island_authority::IslandLeaseHeld> state) {
 	Transaction transaction(database);
 	netphys::gate::FlowTxnAdapter adapter{ &transaction };
-	co_await netphys::leaseRelease(adapter, island_authority::ISLAND_ZONE, state->owner, state->epoch);
+	co_await netphys::leaseRelease(adapter, state->zone, state->owner, state->epoch);
 	state->held = false;
 }
 
