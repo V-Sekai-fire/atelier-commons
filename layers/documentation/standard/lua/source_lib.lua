@@ -571,7 +571,7 @@ end
 -- The lines from the one line that holds `from` to the next line that holds `to`. Without `to`, the range
 -- ends where the first brace at or after the `from` line closes. The anchors are text the file already
 -- has; an anchor that is missing, or `from` found more than once, is an error.
-function M.range(repositoryPath, from, to)
+function M.range(repositoryPath, from, to, untilLine)
 	local file = M.file(repositoryPath)
 	local first = nil
 	for number, line in ipairs(file.lines) do
@@ -584,6 +584,15 @@ function M.range(repositoryPath, from, to)
 	end
 	if not first then
 		M.fail("no anchor '" .. from .. "' in " .. repositoryPath)
+	end
+	if untilLine then
+		-- For a language without braces: the next line that is exactly this text, such as "end".
+		for number = first + 1, #file.lines do
+			if file.lines[number]:gsub("^%s+", ""):gsub("%s+$", "") == untilLine then
+				return first, number
+			end
+		end
+		M.fail("no line '" .. untilLine .. "' after line " .. first .. " of " .. repositoryPath)
 	end
 	if to then
 		for number = first, #file.lines do

@@ -197,7 +197,37 @@ local function epubBlocks(blocks)
 	return out
 end
 
+-- The EPUB and the PDF are one document, so a link to another page of the book becomes a link to that
+-- page's first heading. A page whose heading has no identifier is named in plain text.
+local function pageLink(link)
+	local page, anchor = link.target:match("^([%w_%-%.]+%.qmd)#?(.*)$")
+	if not page then
+		return nil
+	end
+	if anchor == "" then
+		local handle = io.open(pandoc.path.join({ quarto.project.directory, page }), "rb")
+		local body = handle and handle:read("a") or ""
+		if handle then
+			handle:close()
+		end
+		anchor = body:match("\n?#%s[^\n]-{#([%w_%-]+)") or ""
+	end
+	if anchor == "" then
+		return link.content
+	end
+	link.target = "#" .. anchor
+	return link
+end
+
 function P.present(doc)
+	if not (quarto.doc.is_format("html") and not quarto.doc.is_format("epub")) then
+		doc = doc:walk({ Link = pageLink })
+	end
+	-- The edition line: the build gives it from the commit of the source, so two builds of one commit
+	-- carry the same line. The PDF shows it on its title page.
+	if doc.meta.edition and not quarto.doc.is_format("typst") then
+		doc.blocks:insert(pandoc.Div({ pandoc.Para({ pandoc.Str(pandoc.utils.stringify(doc.meta.edition)) }) }, pandoc.Attr("", { "edition" })))
+	end
 	if quarto.doc.is_format("typst") then
 		doc.blocks = pandoc.Blocks(pdfBlocks(doc.blocks))
 	elseif quarto.doc.is_format("epub") then

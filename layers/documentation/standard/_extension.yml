@@ -29,6 +29,7 @@ contributes:
       include-after-body:
         - theme/scheme-switch.html
       code-overflow: wrap
+      html-math-method: mathml
       code-copy: false
       toc: true
       toc-depth: 3

@@ -82,6 +82,8 @@
     fill: colour("color.ink"),
     lang: lang,
     costs: (orphan: 100%, widow: 100%),
+    // A word is never broken with a hyphen: a symbol or a path must read as the source writes it.
+    hyphenate: false,
   )
   set par(justify: false, leading: (number("font.leading.lede") - 0.7) * 1em, spacing: px("space.gap"))
   set heading(numbering: section-numbering)
@@ -98,13 +100,18 @@
 
   // Code. A block keeps its padding on every side and stays inside the text block. The Lua wraps the
   // lines of a block to the measure before Typst sees them; inline code may break after a separator.
-  show raw: set text(font: mono, size: px("font.size.label"))
+  // The lines are set here one by one, so no other rule puts a second box inside this one. Ligatures are
+  // off: two hyphens stay two hyphens.
+  show raw: set text(font: mono, size: px("font.size.label"), ligatures: false, features: (calt: 0, liga: 0))
   show raw.where(block: true): it => block(
     width: 100%,
     fill: colour("color.sunken"),
     radius: px("radius.control"),
     inset: px("space.button-x"),
-    it,
+    {
+      set par(justify: false, leading: 0.6em, spacing: 0.6em)
+      it.lines.join(linebreak())
+    },
   )
   show raw.where(block: false): it => {
     show regex("[/_.:\\-]"): separator => separator + sym.zws
@@ -122,7 +129,7 @@
   show figure.caption: set text(size: px("font.size.label"), fill: colour("color.mute"))
   set footnote(numbering: "a")
   set footnote.entry(separator: line(length: 30%, stroke: px("border.width") + colour("color.rule")))
-  show footnote.entry: set text(font: mono, size: px("font.size.label"), fill: colour("color.mute"))
+  show footnote.entry: set text(size: px("font.size.hint"), fill: colour("color.mute"))
   show image: set image(width: 100%)
 
   // The title page.

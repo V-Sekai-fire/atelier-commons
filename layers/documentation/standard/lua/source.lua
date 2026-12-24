@@ -92,7 +92,7 @@ local function quote(args, kwargs, meta)
 	lib.meta = meta
 	local repositoryPath = lib.path(text(args[1]) or lib.fail("quote needs a source"))
 	local from = text(kwargs["from"]) or lib.fail("quote needs from=")
-	local first, last = lib.range(repositoryPath, from, text(kwargs["to"]))
+	local first, last = lib.range(repositoryPath, from, text(kwargs["to"]), text(kwargs["until"]))
 	local attributes = { path = repositoryPath, first = tostring(first), last = tostring(last) }
 	local language = text(kwargs["lang"]) or "cpp"
 	local block = pandoc.CodeBlock(
@@ -289,7 +289,95 @@ local function matches(args, kwargs, meta)
 	)
 end
 
+-- ---- contrast -------------------------------------------------------------------------------------------
+
+local function luminance(hex)
+	local function channel(two)
+		local value = tonumber(two, 16) / 255
+		return value <= 0.03928 and value / 12.92 or ((value + 0.055) / 1.055) ^ 2.4
+	end
+	local red, green, blue = hex:match("^#(%x%x)(%x%x)(%x%x)$")
+	return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+end
+
+-- The WCAG 2 contrast ratio of each pair "text on ground" in each scheme, from the token files. A pair
+-- under the least ratio stops the render.
+--   {{< contrast light-alias dark-alias "ink on card: body text" ... least=4.5 >}}
+local function contrast(args, kwargs, meta)
+	lib.meta = meta
+	local least = tonumber(text(kwargs["least"]) or "4.5")
+	local schemes = { { "Paper and ink", text(args[1]) }, { "Observatory", text(args[2]) } }
+	local rows = {}
+	for index = 3, #args do
+		local front, ground, use = text(args[index]):match("^(%S+) on (%S+): (.+)$")
+		if not front then
+			lib.fail("a contrast pair is 'text on ground: what it is used for'")
+		end
+		local row = { cell({ pandoc.Str(use) }), cell({ pandoc.Code(front), pandoc.Str(" on "), pandoc.Code(ground) }) }
+		for _, scheme in ipairs(schemes) do
+			local one = lib.reference(scheme[2] .. ":color." .. front)
+			local other = lib.reference(scheme[2] .. ":color." .. ground)
+			local light, dark = luminance(one.value), luminance(other.value)
+			local ratio = (math.max(light, dark) + 0.05) / (math.min(light, dark) + 0.05)
+			if ratio < least then
+				lib.fail(string.format("contrast of %s on %s in %s is %.2f, under %.1f", front, ground, scheme[1], ratio, least))
+			end
+			row[#row + 1] = cell({ pandoc.Str(string.format("%.2f", ratio)) })
+		end
+		rows[#rows + 1] = row
+	end
+	local first = lib.path(schemes[1][2])
+	return pandoc.Div({
+		pandoc.utils.from_simple_table(pandoc.SimpleTable({}, { pandoc.AlignDefault, pandoc.AlignDefault, pandoc.AlignDefault, pandoc.AlignDefault },
+			{ 0.4, 0.3, 0.15, 0.15 },
+			{ cell({ pandoc.Str("Used for") }), cell({ pandoc.Str("Pair") }), cell({ pandoc.Str("Paper and ink") }), cell({ pandoc.Str("Observatory") }) }, rows)),
+		lib.caption({ pandoc.Str("Source: " .. first .. " and " .. lib.path(schemes[2][2]) .. ", the color tokens. " ..
+			lib.attributionText(first) .. " Every ratio is at least " .. least .. " to 1, or the render stops.") }),
+	}, pandoc.Attr("", { "source-table" }))
+end
+
+-- ---- bundled assets -------------------------------------------------------------------------------------
+
+-- Each asset the standard bundles that is not ours, with the licence file that came with it and the
+-- copyright lines of that file, read from the file.
+--   {{< assets layers/documentation/standard >}}
+local function assets(args, kwargs, meta)
+	lib.meta = meta
+	local standard = text(args[1]) or lib.fail("assets needs the path of the standard")
+	local list = quarto.json.decode(lib.file(standard .. "/vendor/assets.json").text)
+	local names = {}
+	for name in pairs(list) do
+		if name ~= "_comment" then
+			names[#names + 1] = name
+		end
+	end
+	table.sort(names)
+	local rows = {}
+	for _, name in ipairs(names) do
+		local licenceFile = standard .. "/" .. list[name]
+		local notices = {}
+		local first = nil
+		for _, line in ipairs(lib.file(licenceFile).lines) do
+			first = first or (line:match("%S") and line:gsub("^%s+", "") or nil)
+			if line:match("^%s*Copyright") and #notices < 4 then
+				notices[#notices + 1] = (line:gsub("^%s+", ""))
+			end
+		end
+		rows[#rows + 1] = {
+			cell({ pandoc.Code(name) }), cell({ pandoc.Str(table.concat(notices, "; ")) }),
+			cell({ pandoc.Str(first or ""), pandoc.Str(" ("), pandoc.Code(list[name]), pandoc.Str(")") }),
+		}
+	end
+	return pandoc.Div({
+		pandoc.utils.from_simple_table(pandoc.SimpleTable({}, { pandoc.AlignDefault, pandoc.AlignDefault, pandoc.AlignDefault }, { 0.35, 0.35, 0.3 },
+			{ cell({ pandoc.Str("Asset") }), cell({ pandoc.Str("Notice, as found") }), cell({ pandoc.Str("Licence, as found") }) }, rows)),
+		lib.caption({ pandoc.Str("Source: " .. standard .. "/vendor/assets.json and the licence files it names.") }),
+	}, pandoc.Attr("", { "source-table" }))
+end
+
 return {
+	["contrast"] = contrast,
+	["assets"] = assets,
 	["src"] = src,
 	["calc"] = calc,
 	["quote"] = quote,

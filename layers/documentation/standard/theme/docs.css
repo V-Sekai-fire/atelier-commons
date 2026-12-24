@@ -13,7 +13,6 @@
   --bs-body-font-family: var(--font-family-sans);
   --bs-font-monospace: var(--font-family-mono);
 }
-html, body { overflow-x: hidden; }
 body, #quarto-header, #quarto-sidebar, #quarto-margin-sidebar, .sidebar, .navbar, .nav-footer, .quarto-secondary-nav { background: var(--color-app); color: var(--color-ink); }
 #quarto-sidebar, #quarto-margin-sidebar, .sidebar nav[role=doc-toc] { font-size: var(--font-size-text); }
 .sidebar a, .sidebar-item a, .sidebar nav[role=doc-toc] ul > li > a, .nav-footer a, .navbar a, .sidebar-title a, .quarto-secondary-nav * { color: var(--color-ink-2); }

@@ -21,7 +21,7 @@ follow. The paper of the PDF is {{< src settings:paper >}}.
 
 A listing with long lines is wrapped to the measure in the PDF and inside its own box on the website:
 
-{{< quote present from="function P.wrapLine" >}}
+{{< quote present from="function P.wrapLine" until="end" lang=lua >}}
 
 A listing that is longer than one page keeps its caption with its first lines:
 
@@ -47,4 +47,13 @@ $$s = n \cdot 2^{16} + t$$
 ```markdown
 The packet is {{{< src wire:ENTITY_PACKET_BYTES >}}} bytes.
 ```
+:::
+
+## An equation that the source also holds {#sec-values-a-checked-equation}
+
+In a drawing, the wide line is two narrow lines. The design system holds both widths, so the render computes
+one from the other and compares:
+
+::: {.source-equation expr="2 * tokens:drawing.line.narrow" where="n=tokens:drawing.line.narrow" unit="px" expect="tokens:drawing.line.wide"}
+$$w = 2 n$$
 :::
