@@ -43,6 +43,8 @@ packet. The Lean proofs show that an unlisted byte decodes to nothing.
 | 7    | `node`         | a transform with nothing to draw         | 0                    |
 | 128  | `command`      | a command that fits in one packet        | the command type     |
 
+Prior art for the `persona` class is in [planners and personas](prior_art_guests.md#planners-and-personas).
+
 netphysd sends only `prop` and `command` today. The task `players_on_tick` of [the plan](CORE.md#the-plan) adds the
 player classes.
 
@@ -80,3 +82,6 @@ kernel dead-reckons in the decoder and doesn't change the wire: `Predict.lean` i
 acknowledged snapshots of `vel`, and `PredictRot.lean` is a spherical Makima with CORDIC over `rot`. It lets
 the authority send fewer frames. The encoder, the decoder, and the emitters for C, Python, and JavaScript all
 read the one file of offsets.
+
+The packet has four ports: the authority's, the reference game's, the client's, and the editor's. The Lean
+specification stands over all of them, through its golden vectors.

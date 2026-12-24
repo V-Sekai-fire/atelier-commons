@@ -42,6 +42,14 @@ interface, so a level can't pass by a path that a person doesn't have.
 | A scan finds no branch on kind                                                             | A planted branch on kind         |
 | Two recorded sessions with the same inputs differ on the wire only by timing within the stated bounds | A planted bot-only field |
 
+The second gate's method already exists for another wire. The map host's gate holds its AsyncAPI document to
+its code by action name in both directions, with a planted control. It doesn't check the document's schemas
+against the answers the code gives. See [the wire as an AsyncAPI document](innovations_map_host.md#the-wire-as-an-asyncapi-document).
+
+A driver of OpenXR with no person in the headset exists as prior art, and the stand-in session uses it. See
+[interaction](prior_art_avatars.md#interaction). Planners and personas exist as prior art for a bot that acts
+like someone. See [planners and personas](prior_art_guests.md#planners-and-personas).
+
 ## Limit
 
 This page is about the interface and what the system does. Whether a person who watches a bot can tell that it
