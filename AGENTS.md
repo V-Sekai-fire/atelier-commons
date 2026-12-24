@@ -152,7 +152,9 @@ commits each tick under an island lease. What a change there has to keep in mind
   on its commit (`commitStagedTick` runs to completion), and islands tick one after another. A tick that runs
   late is never made up. Measured off-live on 2026-12-07: an island in play takes 4–13 ms to step and
   12–14 ms to commit, so it runs at about 30–40 ticks/s (V-Sekai-fire/hidama-netphysd#74). The lever is
-  overlapping tick N's commit with tick N+1's step, not more CPU.
+  overlapping tick N's commit with tick N+1's step, not more CPU. That is the present program. The contract's
+  tick is now 32 a second, with physics in two substeps of 1/64 s (`layers/vsekaiCommons/design/tick.md`, "The
+  rate"); no program ticks at it yet.
 - **Edits to `NetphysCore.h` rebuild a lot.** The fdbserver workload `NetphysServer.cpp` includes it, so a
   change there rebuilds far more than netphysd. Put a
   netphysd-only constant in `netphysd_main.cpp` or a new header.
