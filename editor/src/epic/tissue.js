@@ -175,6 +175,10 @@ export function tissue(cages){
     }
     return out
   }
+  // Steps a second: 64 in the period of a cage's own swing, a layer of its
+  // depth in shear, so that a small stiff body is as exact as a large soft
+  // one. Not under 420, for the skin and for blows.
+  const rate=Math.max(420,...cages.map(c=>16*Math.sqrt(c.mu/density)/c.depth))
   function stats(){
     return cages.map((_,c)=>{
       let volume=0,current=0,minJ=Infinity
@@ -186,5 +190,5 @@ export function tissue(cages){
       return {mass:volume*density,volumeRatio:current/volume,minJ,elements:indices.length}
     })
   }
-  return {place,step,reset,offsets,stats,solver,state:[...solver.state,started]}
+  return {place,step,reset,offsets,stats,rate,solver,state:[...solver.state,started]}
 }

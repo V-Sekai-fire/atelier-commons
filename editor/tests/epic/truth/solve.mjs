@@ -213,6 +213,7 @@ export function build(substeps,record){
       t.copy(root).applyQuaternion(q).negate().add(s.fromArray(frame.joints))
       if(started)for(let j=1;j<=substeps;j++,moved=true)
         w.step(1/60/substeps,r.slerpQuaternions(lastQ,q,j/substeps),s.lerpVectors(lastT,t,j/substeps),cages[0].damping,!moved)
+      else w.settle(q,t,1/60/substeps)
       started=true
       lastQ.copy(q);lastT.copy(t)
       const all=cages.map((_,n)=>w.offsets(n))
