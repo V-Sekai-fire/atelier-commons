@@ -9,68 +9,69 @@ import {make_rows,begin_row,row_force,dual_row,inertia_of,stamp} from './row.js'
 // J is linear in the place of any one vertex, so the vertex Hessian
 //   V (mu |g|^2 I + bulk s s^T),  g the shape gradient, s = dJ/dx,
 // is exact and positive definite: nothing to project.
+//
+// Both parts need only the edges from the vertex and numbers fixed at rest:
+//   mu part  V mu sum_j (g . g_j) (x_j - x)
+//   bulk part  s = w (b - a) x (c - a) over the opposite face a b c,
+//              J = s . (x - a)
 export function neo_hookean({position,tetrahedra,mu,bulk}){
   const vertices=Int32Array.from(tetrahedra.flat()),count=vertices.length/4
-  const gradients=new Float64Array(3*vertices.length),volume=new Float64Array(count)
+  const volume=new Float64Array(count)
   const moduli=v=>typeof v==='number'?new Float64Array(count).fill(v):Float64Array.from(v)
   const mus=moduli(mu),bulks=moduli(bulk)
-  // Columns x, y, z of F, their cofactors u, v, w, and J.
-  const f=new Float64Array(18)
+  const at=i=>[0,1,2].map(k=>position[3*i+k]),minus=(m,n)=>m.map((v,k)=>v-n[k])
+  const dot=(m,n)=>m[0]*n[0]+m[1]*n[1]+m[2]*n[2]
+  const cross=(m,n)=>[m[1]*n[2]-m[2]*n[1],m[2]*n[0]-m[0]*n[2],m[0]*n[1]-m[1]*n[0]]
+  // Per corner: the face opposite, and w, V g . g_a, V g . g_b, V g . g_c.
+  const faces=new Int32Array(12*count),constants=new Float64Array(16*count)
   for(let e=0;e<count;e++){
-    const p=k=>[0,1,2].map(d=>position[3*vertices[4*e+k]+d]),o=p(0)
-    const [a,b,c]=[1,2,3].map(k=>p(k).map((v,d)=>v-o[d]))
-    const cross=(m,n)=>[m[1]*n[2]-m[2]*n[1],m[2]*n[0]-m[0]*n[2],m[0]*n[1]-m[1]*n[0]]
-    const rows=[cross(b,c),cross(c,a),cross(a,b)]
-    const det=a[0]*rows[0][0]+a[1]*rows[0][1]+a[2]*rows[0][2]
-    if(Math.abs(det)<1e-11)throw Error('Degenerate tissue element')
-    volume[e]=Math.abs(det)/6
-    for(let d=0;d<3;d++){
-      for(let k=0;k<3;k++){
-        gradients[12*e+3*(k+1)+d]=rows[k][d]/det
-        gradients[12*e+d]-=rows[k][d]/det
-      }
+    const ids=[...vertices.subarray(4*e,4*e+4)]
+    const corners=ids.map((i,n)=>{
+      const face=ids.filter((_,m)=>m!==n),[pa,pb,pc]=face.map(at)
+      const normal=cross(minus(pb,pa),minus(pc,pa)),determinant=dot(normal,minus(at(i),pa))
+      if(Math.abs(determinant)<1e-11)throw Error('Degenerate tissue element')
+      volume[e]=Math.abs(determinant)/6
+      return {face,w:1/determinant,g:normal.map(v=>v/determinant)}
+    })
+    corners.forEach(({face,w,g},n)=>{
+      const k=4*e+n
+      face.forEach((i,m)=>{faces[3*k+m]=3*i})
+      constants.set([w,...face.map(i=>volume[e]*dot(g,corners[ids.indexOf(i)].g))],4*k)
+    })
+  }
+  function primal(vertex,list,from,to,system,{position:p}){
+    const x=p[3*vertex],y=p[3*vertex+1],z=p[3*vertex+2]
+    let diagonal=0,force_x=0,force_y=0,force_z=0
+    for(let n=from;n<to;n++){
+      const k=list[n],e=k>>2,a=faces[3*k],b=faces[3*k+1],c=faces[3*k+2]
+      const ax=p[a]-x,ay=p[a+1]-y,az=p[a+2]-z
+      const bx=p[b]-x,by=p[b+1]-y,bz=p[b+2]-z
+      const cx=p[c]-x,cy=p[c+1]-y,cz=p[c+2]-z
+      const mu=mus[e],ka=mu*constants[4*k+1],kb=mu*constants[4*k+2],kc=mu*constants[4*k+3]
+      diagonal-=ka+kb+kc
+      force_x+=ka*ax+kb*bx+kc*cx;force_y+=ka*ay+kb*by+kc*cy;force_z+=ka*az+kb*bz+kc*cz
+      const w=constants[4*k],ux=bx-ax,uy=by-ay,uz=bz-az,vx=cx-ax,vy=cy-ay,vz=cz-az
+      const sx=w*(uy*vz-uz*vy),sy=w*(uz*vx-ux*vz),sz=w*(ux*vy-uy*vx)
+      const J=-(sx*ax+sy*ay+sz*az),bulk=bulks[e]*volume[e]
+      stamp(system,sx,sy,sz,bulk,bulk*(J-1)-mu*volume[e])
     }
+    system[0]+=diagonal;system[2]+=diagonal;system[5]+=diagonal
+    system[6]+=force_x;system[7]+=force_y;system[8]+=force_z
   }
-  function deform(e,p){
-    const k=4*e,g=12*e,o=3*vertices[k],a=3*vertices[k+1],b=3*vertices[k+2],c=3*vertices[k+3]
-    const ox=p[o],oy=p[o+1],oz=p[o+2]
-    const ax=p[a]-ox,ay=p[a+1]-oy,az=p[a+2]-oz
-    const bx=p[b]-ox,by=p[b+1]-oy,bz=p[b+2]-oz
-    const cx=p[c]-ox,cy=p[c+1]-oy,cz=p[c+2]-oz
-    let l=gradients[g+3],m=gradients[g+6],n=gradients[g+9]
-    const x0=ax*l+bx*m+cx*n,x1=ay*l+by*m+cy*n,x2=az*l+bz*m+cz*n
-    l=gradients[g+4];m=gradients[g+7];n=gradients[g+10]
-    const y0=ax*l+bx*m+cx*n,y1=ay*l+by*m+cy*n,y2=az*l+bz*m+cz*n
-    l=gradients[g+5];m=gradients[g+8];n=gradients[g+11]
-    const z0=ax*l+bx*m+cx*n,z1=ay*l+by*m+cy*n,z2=az*l+bz*m+cz*n
-    f[0]=x0;f[1]=x1;f[2]=x2;f[3]=y0;f[4]=y1;f[5]=y2;f[6]=z0;f[7]=z1;f[8]=z2
-    const u0=y1*z2-y2*z1,u1=y2*z0-y0*z2,u2=y0*z1-y1*z0
-    f[9]=u0;f[10]=u1;f[11]=u2
-    f[12]=z1*x2-z2*x1;f[13]=z2*x0-z0*x2;f[14]=z0*x1-z1*x0
-    f[15]=x1*y2-x2*y1;f[16]=x2*y0-x0*y2;f[17]=x0*y1-x1*y0
-    return x0*u0+x1*u1+x2*u2
+  function determinant(e,p){
+    const k=4*e,[a,b,c]=[0,1,2].map(m=>[0,1,2].map(d=>p[faces[3*k+m]+d]))
+    return constants[4*k]*dot(cross(minus(b,a),minus(c,a)),minus([0,1,2].map(d=>p[3*vertices[k]+d]),a))
   }
-  function primal(vertex,list,from,to,system,body){
-    for(let k=from;k<to;k++){
-      const e=list[k]>>2,g=3*list[k],V=volume[e],mu=mus[e]*V,bulk=bulks[e]*V
-      const J=deform(e,body.position)
-      const a=gradients[g],b=gradients[g+1],c=gradients[g+2],K=mu*(a*a+b*b+c*c)
-      system[0]+=K;system[2]+=K;system[5]+=K
-      system[6]+=mu*(f[0]*a+f[3]*b+f[6]*c)
-      system[7]+=mu*(f[1]*a+f[4]*b+f[7]*c)
-      system[8]+=mu*(f[2]*a+f[5]*b+f[8]*c)
-      stamp(system,f[9]*a+f[12]*b+f[15]*c,f[10]*a+f[13]*b+f[16]*c,f[11]*a+f[14]*b+f[17]*c,
-        bulk,bulk*(J-1)-mu)
-    }
-  }
-  const determinant=(e,position)=>deform(e,position)
-  function energy(position){
+  // V |F|^2 is minus the sum over the edges i j of V g_i . g_j |x_i - x_j|^2.
+  function energy(p){
     let sum=0
     for(let e=0;e<count;e++){
-      const J=deform(e,position),h=J-1-mus[e]/bulks[e]
-      let I=0
-      for(let k=0;k<9;k++)I+=f[k]*f[k]
-      sum+=volume[e]*(mus[e]*I+bulks[e]*h*h)/2
+      const h=determinant(e,p)-1-mus[e]/bulks[e]
+      sum+=volume[e]*bulks[e]*h*h/2
+      for(let k=4*e;k<4*e+4;k++)for(let m=0;m<3;m++){
+        const o=3*vertices[k],q=faces[3*k+m],x=p[o]-p[q],y=p[o+1]-p[q+1],z=p[o+2]-p[q+2]
+        sum-=mus[e]*constants[4*k+1+m]*(x*x+y*y+z*z)/4
+      }
     }
     return sum
   }

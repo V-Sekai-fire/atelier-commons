@@ -107,10 +107,9 @@ test('volume holds under load, and an element turned inside out rights itself',t
   assert.ok(Math.abs(held)<1e-3&&Math.abs(planted)>.05)
 })
 
-// Known limit: both at once, a 10 m/s blow on a bar that a one-second step
-// has stretched to 13 times its length, diverges. soft-body.js starts anew
-// after 0.15 s, so its steps never come near.
-test('a one-second step or a 10 m/s blow is recovered from, and runs repeat bit for bit',()=>{
+// The hard pulls an editor can give: a stall steps once over a whole second
+// and stretches the bar to 13 times its length, a yank throws every vertex.
+test('a one-second step or a 10 m/s blow is recovered from, and runs repeat bit for bit',t=>{
   const play=(stall,push)=>{
     const b=body()
     for(let i=0;i<b.mass.length;i++)b.solver.body.acceleration[3*i+1]=-9.81
@@ -120,11 +119,26 @@ test('a one-second step or a 10 m/s blow is recovered from, and runs repeat bit 
     run(b.solver,360);run(b.solver,200,1/90)
     return b
   }
-  for(const [stall,push] of [[1,0],[1/180,10]]){
-    const b=play(stall,push)
-    const reach=Math.max(...b.solver.body.position.map(Math.abs)),worst=smallest(b)
-    assert.ok(reach<.2&&worst>.8,JSON.stringify({stall,push,reach,worst}))
+  const recovery=(stall,push,top_speed=10)=>{
+    const b=body()
+    for(let i=0;i<b.mass.length;i++)b.solver.body.acceleration[3*i+1]=-9.81
+    b.solver.body.top_speed=top_speed
+    run(b.solver,30);b.solver.step(stall)
+    b.solver.body.velocity.fill(push,12)
+    b.solver.body.drag=6
+    let steps=0
+    for(let i=1;i<=540;i++){
+      b.solver.step(1/180)
+      const reach=Math.max(...b.solver.body.position.map(Math.abs))
+      if(!(reach<.2&&smallest(b)>.5))steps=i
+    }
+    return steps/180
   }
+  const seconds=[[1,0],[1/180,10],[1,10],[1,30],[1,-20],[1,60],[1/180,60],[1/180,100]].map(([s,p])=>recovery(s,p))
+  t.diagnostic('seconds to recover '+seconds.map(v=>v.toFixed(2)).join(' '))
+  assert.ok(Math.max(...seconds)<1.5)
+  // Planted: without the top speed the same yank runs away.
+  assert.equal(recovery(1,60,Infinity),3)
   const a=play(1/180,10),b=play(1/180,10)
   assert.deepEqual(a.solver.state,b.solver.state)
   // A saved state goes on exactly like the original.
