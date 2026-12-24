@@ -835,7 +835,7 @@ structure Finding where
   left : Step → List String → Bool := fun _ _ => false
 
 /-- Where the open findings are followed. The one place that names it. -/
-def open_findings_issue : String := "V-Sekai-fire/atelier-commons, issue not yet filed"
+def open_findings_issue : String := "V-Sekai-fire/atelier-commons, issue 37"
 
 /-- A step with each member a change applies to changed, or nothing when it applies to none. -/
 def with_members (step : Step) (change : String → Json → Option Json) : Option Step :=
