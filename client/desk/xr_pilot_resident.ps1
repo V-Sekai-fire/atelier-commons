@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
-# xr_pilot_resident.ps1 -- XR Pilot kept warm and resident: one `xr-pilot --agent`, started once, restarted if it
-# exits, with its window parked off the screen, taking its line protocol from the named pipe
+# xr_pilot_resident.ps1 -- an XR Pilot that takes scripted poses: one `xr-pilot --agent` of the installed XR Pilot,
+# restarted if it exits, with its window parked off the screen, taking its line protocol from the named pipe
 # \\.\pipe\atelier-xr-pilot. XR Pilot is the headset of the OXRSys OpenXR runtime; a client whose own process has
 # XR_RUNTIME_JSON set to OXRSys finds the resident pilot connected within seconds, with no pilot to start.
 #
 #   xr_pilot_resident.ps1 start        start the supervisor (does nothing when it already runs)
 #   xr_pilot_resident.ps1 status       RESIDENT with the process ids, or NOT RESIDENT (exit 1)
 #   xr_pilot_resident.ps1 stop         stop the supervisor and its pilot, and nothing else
+#                                      (a pilot started from the tray is another process: never stopped here)
 #   ... | xr_pilot_resident.ps1 send   pass lines of the pilot's protocol from standard input to the pilot
 #   xr_pilot_resident.ps1 register     start it at this user's logon: one file in the user's Startup folder
 #   xr_pilot_resident.ps1 unregister   remove that file
@@ -15,7 +16,8 @@
 param(
 	[Parameter(Position = 0)] [ValidateSet('start', 'status', 'stop', 'send', 'register', 'unregister', 'supervise')]
 	[string]$Command = 'status',
-	[string]$Pilot = "$env:LOCALAPPDATA\atelier-client\xr-pilot\extracted\LocalApp\Programs\XR Pilot\bin\xr-pilot.exe",
+	# The installed XR Pilot. A desk without one can name an unpacked copy.
+	[string]$Pilot = "$env:LOCALAPPDATA\Programs\XR Pilot\bin\xr-pilot.exe",
 	[string]$State = "$env:LOCALAPPDATA\atelier-client\xr-pilot"
 )
 $ErrorActionPreference = 'Stop'
@@ -48,6 +50,11 @@ switch ($Command) {
 		$ids = Get-Resident
 		if ($null -eq $ids) { Write-Output 'NOT RESIDENT'; exit 1 }
 		Write-Output "RESIDENT supervisor=$($ids[0]) shell=$($ids[1]) pipe=\\.\pipe\$pipe_name log=$log_file"
+		# Other pilots on the desk (an installed tray and its window) are reported and never touched.
+		$own = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($ids[1]) AND Name='xr-pilot.exe'" | ForEach-Object { $_.ProcessId })
+		foreach ($other in @(Get-Process -Name 'xr-pilot' -ErrorAction SilentlyContinue | Where-Object { $own -notcontains $_.Id })) {
+			Write-Output "another XR Pilot runs beside it: process $($other.Id), started $($other.StartTime.ToString('HH:mm:ss'))"
+		}
 		exit 0
 	}
 	'start' {

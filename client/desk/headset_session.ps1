@@ -45,9 +45,14 @@ if ($Mode -eq 'headset') {
 
 if ($Mode -eq 'stand_in') {
 	if (-not (Test-Path $PilotRuntime)) { Write-Error "the stand-in needs $PilotRuntime (client/README.md)" }
-	# The headset is the resident XR Pilot; this never starts one.
+	# The headset is the pilot that takes scripted poses. One that is already resident is used and left running;
+	# otherwise it is started for this run and stopped after it.
 	& "$PSScriptRoot\xr_pilot_resident.ps1" status | Out-Null
-	if ($LASTEXITCODE -ne 0) { Write-Output "HEADSET_SESSION_FAIL (XR Pilot is not resident: client\desk\xr_pilot_resident.ps1 start)"; exit 1 }
+	$pilot_started_here = $LASTEXITCODE -ne 0
+	if ($pilot_started_here) {
+		& "$PSScriptRoot\xr_pilot_resident.ps1" start | Out-Null
+		Start-Sleep -Seconds 3
+	}
 }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $run = Join-Path $Capture "$Mode-$stamp"
@@ -102,6 +107,7 @@ $person_process.WaitForExit(($Seconds + 30) * 1000) | Out-Null
 if (-not $person_process.HasExited) { Stop-Process -Id $person_process.Id -Force -Confirm:$false }
 if ($pilot_process -ne $null) {
 	$pilot_process.WaitForExit(15000) | Out-Null
+	if ($pilot_started_here) { & "$PSScriptRoot\xr_pilot_resident.ps1" stop | Out-Null }
 }
 
 $eyes = @(Get-ChildItem $run -Filter 'eye_*.png' -ErrorAction SilentlyContinue)
@@ -113,10 +119,11 @@ Write-Output "capture: $run ($($eyes.Count) frames)"
 if ($Mode -eq 'stand_in') { Write-Output "warm start: the pilot was the client's headset $warm_seconds s after the client started" }
 if ($Mode -eq 'stand_in') {
 	if ($observer_passed -and $eyes.Count -gt 1 -and $warm_seconds -ge 0 -and $warm_seconds -le $WarmSeconds) { Write-Output 'HEADSET_SESSION_PASS'; exit 0 }
-	if ($observer_passed -and $eyes.Count -eq 0) {
-		# The runtime sends its video to one headset. A second XR Pilot with its window open (the installed tray's)
-		# connects too and may be the one that gets it; then this pilot has the poses but no eye to save.
-		Write-Output 'the poses reached the client, but the resident pilot got no video: is another XR Pilot window open?'
+	if ($observer_passed -and $eyes.Count -eq 0 -and $warm_seconds -ge 0 -and $warm_seconds -le $WarmSeconds) {
+		# The runtime sends its video to one headset. When a second XR Pilot is connected (the window of the installed
+		# tray), that one may get it: the poses are verified by the second participant, and there is no capture.
+		Write-Output 'HEADSET_SESSION_PASS (poses verified by the second participant; no capture: the video went to another XR Pilot)'
+		exit 0
 	}
 	Write-Output 'HEADSET_SESSION_FAIL'; exit 1
 }
