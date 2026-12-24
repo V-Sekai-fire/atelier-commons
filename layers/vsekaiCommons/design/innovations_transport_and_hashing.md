@@ -21,7 +21,7 @@ entry. Nothing was run for it.
 - **Used by:** [transport](transport.md); every task with a client in it.
 - **Easy to forget because:** it is under `contrib/`, which both style gates skip, and the engine's own HTTP/3 module
   is a separate implementation in another repository.
-- **Related:** [Socket.IO on two carriers](innovations_map_host.md#socketio-on-two-carriers).
+- **Related:** [Socket.IO on two carriers](innovations_map_host.md#socket.io-on-two-carriers).
 
 ### The vendored protocol libraries
 
