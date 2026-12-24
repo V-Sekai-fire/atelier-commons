@@ -9,6 +9,8 @@ This page covers the limits the design sets on itself, and the limits of what ru
   isn't valid: it's dropped, rejected, or decoded to nothing. Numbering is append-only. There's no open
   extension range to fill, which is the inverse of a platform that hands you a range of codes to define.
 - Nothing is localized. There's no shard, instance, or per-player copy of the world. The vis-check enforces it.
+  So one authority serves people on every continent, and someone is always far from it. See
+  [Where the authority runs](distance.md#where-the-authority-runs).
 - The system is deterministic by construction. Every FoundationDB read is key-ordered, and every container
   that's iterated is a `std::vector`. One iteration over an `unordered_map` breaks `Unseed` and fails the gate.
 - Engine packages and guest packages are intermediate artifacts, kept in a registry through ORAS. A client

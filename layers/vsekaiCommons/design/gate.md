@@ -45,6 +45,7 @@ Two judges stand in for players and for correctness: a driver that plays the pro
 | Migration   | Node A reports 64, and node B resumes to 128                                      |
 | Presence    | Bots see exactly the oracle's peers every tick, on 8 of 8 seeds a level           |
 | Late        | The eight situations of "stays right when late" hold; each planted defect fails   |
+| Distance    | The relay's eight situations hold with a far participant; each planted defect fails |
 | Build       | The nix development shell builds; format, tidy, and netphys pass                  |
 
 ## The presence gate
@@ -78,6 +79,25 @@ crowd arrives at an island, takes it past its budget, and is handed to a fresh n
 measurement that a desk can run.
 
 To run every gate of this repository, see [Follow-up](CORE.md#follow-up) in the plan.
+
+## At distance
+
+> Decided, not yet built. No check has run with a delay between a participant and the authority.
+
+The level "at distance" is the relay's eight situations again, with one participant near the authority and one
+an ocean away. It has four profiles of one-way delay, jitter, and loss: New York–Tokyo and London–Sydney, each
+typical and bad. The delay is a harness delay under the transport, for each participant and in both
+directions, because the simulator's own datagram delay is 0 to 2 ms and has no knob. See
+[In the simulator](distance.md#in-the-simulator) for the profiles and the reasons.
+
+- Success, written before the run: the visibility verdict is the same as with no delay; the pose error at the
+  viewer is within the mover's speed times the delay and the buffer; no action is acknowledged before its
+  commit; nothing times out that doesn't time out with no delay; and one seed gives one `Unseed`.
+- Its planted defects: an interpolation buffer too small for the jitter, a request's wait below the round
+  trip, an acknowledgment before the commit, and a delay applied in one direction only. A profile counts only
+  when every defect is found in all eight situations.
+- The levels run in the same order as the presence gate's: the simulator, then the client through a delayed
+  link on one machine, and then real routes. See [How it's checked](distance.md#how-its-checked).
 
 ## Stays right when late
 

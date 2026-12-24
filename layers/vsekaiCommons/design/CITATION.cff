@@ -87,6 +87,13 @@ references:
     conference:
       name: "International Conference on Learning Representations (ICLR)"
     url: "https://arxiv.org/abs/2309.15505"
+  - type: standard
+    title: "ITU-T Recommendation G.114: One-way transmission time"
+    abstract: "The mouth-to-ear delays the voice budget is held to: 150 ms, about 225 ms and 400 ms (distance.md, What a person can tolerate)."
+    authors:
+      - name: "International Telecommunication Union"
+    year: 2003
+    url: "https://www.itu.int/rec/dologin_pub.asp?lang=e&id=T-REC-G.114-200305-I!!PDF-E&type=items"
 notes: |-
   Sources and verification (this file replaces the former PROVENANCE.md).
 
@@ -120,7 +127,7 @@ notes: |-
                   inventory.md, voice.md, identity.md, directory.md,
                   front_door.md, interop.md, outside.md, bots_and_players.md,
                   gate.md, limits.md, design_notes.md, changelog.md,
-                  lockstep.md,
+                  lockstep.md, distance.md,
                   party.md,
                   geometric_ir.md,
                   atelier.md,
