@@ -282,13 +282,25 @@ local function lineCode(block)
 	return pandoc.RawBlock("html", '<pre class="docs-code"' .. language .. "><code>" .. table.concat(lines) .. "</code></pre>")
 end
 
+-- A short name in a table of the website is marked, and the stylesheet keeps it whole.
+local function shortCode(tab)
+	return tab:walk({
+		Code = function(code)
+			if utf8.len(code.text) <= settings["whole-code-characters"] then
+				code.classes:insert("short-code")
+				return code
+			end
+		end,
+	})
+end
+
 -- What a shortcode gives the page. Quarto expands a shortcode that makes blocks after the filters of the
 -- standard have run, so each shortcode sets its own part for the PDF here.
 function P.finish(block)
 	if quarto.doc.is_format("typst") then
 		return pdfBlocks({ block })
 	end
-	return pandoc.Blocks({ block }):walk({ CodeBlock = lineCode })
+	return pandoc.Blocks({ block }):walk({ CodeBlock = lineCode, Table = shortCode })
 end
 
 function P.present(doc)
@@ -313,7 +325,7 @@ function P.present(doc)
 	elseif quarto.doc.is_format("epub") then
 		doc.blocks = pandoc.Blocks(epubBlocks(doc.blocks)):walk({ CodeBlock = lineCode })
 	else
-		doc.blocks = doc.blocks:walk({ CodeBlock = lineCode })
+		doc.blocks = doc.blocks:walk({ CodeBlock = lineCode, Table = shortCode })
 	end
 	return doc
 end

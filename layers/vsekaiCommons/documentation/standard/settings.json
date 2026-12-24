@@ -7,5 +7,6 @@
   "mono-advance-em": 0.6,
   "continuation-mark": "\u00bb",
   "continuation-indent": 4,
-  "unbreakable-code-lines": 30
+  "unbreakable-code-lines": 30,
+  "whole-code-characters": 12
 }

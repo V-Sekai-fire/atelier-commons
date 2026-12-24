@@ -44,7 +44,11 @@ main.content pre code a { display: none; }
 
 /* Tables: rules between rows, a muted head; a table never grows past the panel. */
 main.content table { width: 100%; max-width: 100%; table-layout: auto; border-collapse: collapse; margin: var(--space-gap) 0; border: 0; font-size: var(--font-size-text); }
-main.content td, main.content th { height: auto; padding: var(--space-row) var(--space-card-x) var(--space-row) 0; border: 0; border-bottom: var(--border-width) solid var(--color-rule); vertical-align: top; overflow-wrap: anywhere; color: var(--color-ink); background: none; }
+main.content td, main.content th { height: auto; padding: var(--space-row) var(--space-card-x) var(--space-row) 0; border: 0; border-bottom: var(--border-width) solid var(--color-rule); vertical-align: top; overflow-wrap: break-word; color: var(--color-ink); background: none; }
+/* A column is as wide as its longest word, whatever share the page gives it. A path or a long name may break
+   anywhere, so it does not widen its column; a short name is whole. */
+main.content td code, main.content th code { overflow-wrap: anywhere; }
+main.content td code.short-code, main.content th code.short-code { white-space: nowrap; }
 main.content th { font-weight: var(--font-weight-regular); font-size: var(--font-size-label); color: var(--color-mute); }
 main.content td p, main.content td li { font-size: var(--font-size-text); line-height: var(--font-leading-text); margin: 0; }
 .table > :not(caption) > * > * { background: none; box-shadow: none; color: inherit; }
@@ -97,8 +101,16 @@ main.content figcaption, .figure-caption { font-size: var(--font-size-label); co
 /* A long word, a path or a name may break anywhere, and on a narrow screen a table shares its width
    evenly, so no page scrolls sideways. */
 main.content { overflow-wrap: anywhere; }
+@media (max-width: 1000px) {
+  main.content td, main.content th { padding-right: var(--space-row); }
+  main.content td:last-child, main.content th:last-child { padding-right: 0; }
+  main.content td code, main.content th code { padding-left: 0; padding-right: 0; }
+  main.content .source-table td, main.content .source-list td, main.content .source-figure td { overflow-wrap: anywhere; }
+}
 @media (max-width: 600px) {
   main.content table { table-layout: fixed; }
+  main.content td, main.content th { overflow-wrap: anywhere; }
+  main.content td code.short-code, main.content th code.short-code { white-space: normal; }
   /* The shares that a page gives its columns are for a wide page. Here they leave a column no room for a letter. */
   main.content col { width: auto !important; }
 }
