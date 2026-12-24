@@ -1,50 +1,28 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-import {inertia_of,penalty_max} from './avbd.js'
+import {make_rows,begin_row,row_force,dual_row,inertia_of} from './row.js'
 
-// Pull vertices towards places of their own: tissue on its support, a hair on
-// its styled shape, a tendon on its bone. Finite stiffness is N/m; Infinity
-// is a weld held by a multiplier. `target` is flat xyz per listed vertex and
-// may move between steps. size: the length scale that the ramp works in.
-export function pull({vertices:ids,target,stiffness=Infinity,ramp=10,size=.01}){
+// Pull vertices towards places of their own, three rows each along x, y, z:
+// tissue on its support, a hair on its styled shape, a tendon on its bone.
+// `target` is flat xyz per listed vertex and may move between steps.
+export function pull({vertices:ids,target,stiffness=Infinity,size=.01}){
   const vertices=Int32Array.from(ids),count=vertices.length,goal=Float64Array.from(target)
   const stiffnesses=typeof stiffness==='number'?new Float64Array(count).fill(stiffness):Float64Array.from(stiffness)
-  const hard=stiffnesses.includes(Infinity)
-  const penalty=new Float64Array(count),lambda=new Float64Array(3*count),kept=new Float64Array(3*count)
-  const inertia=new Float64Array(count)
+  const rows=make_rows(3*count)
   function begin(body){
-    for(let e=0;e<count;e++){
-      if(stiffnesses[e]!==Infinity)continue
-      inertia[e]=inertia_of(body,vertices[e])
-      penalty[e]=Math.min(inertia[e]*penalty_max,Math.max(inertia[e],penalty[e]*body.gamma))
-      for(let k=0;k<3;k++){
-        lambda[3*e+k]*=body.alpha*body.gamma
-        kept[3*e+k]=body.alpha*(body.position[3*vertices[e]+k]-goal[3*e+k])
-      }
-    }
+    for(let e=0;e<count;e++)for(let k=0;k<3;k++)
+      begin_row(rows,3*e+k,body,inertia_of(body,vertices[e]),stiffnesses[e],size,
+        body.position[3*vertices[e]+k]-goal[3*e+k],Infinity)
   }
   function primal(vertex,list,from,to,system,body){
-    for(let n=from;n<to;n++){
-      const e=list[n],weld=stiffnesses[e]===Infinity,K=weld?penalty[e]:stiffnesses[e]
-      system[0]+=K;system[2]+=K;system[5]+=K
-      for(let k=0;k<3;k++){
-        const value=body.position[3*vertex+k]-goal[3*e+k]
-        system[6+k]+=weld?K*(value-kept[3*e+k])+lambda[3*e+k]:K*value
-      }
+    for(let n=from;n<to;n++)for(let k=0;k<3;k++){
+      const r=3*list[n]+k
+      system[k===0?0:k===1?2:5]+=rows.penalty[r]
+      system[6+k]+=row_force(rows,r,body.position[3*vertex+k]-goal[r])
     }
   }
   function dual(body){
-    for(let e=0;e<count;e++){
-      if(stiffnesses[e]!==Infinity)continue
-      let worst=0
-      for(let k=0;k<3;k++){
-        const value=body.position[3*vertices[e]+k]-goal[3*e+k]-kept[3*e+k]
-        lambda[3*e+k]+=penalty[e]*value
-        worst=Math.max(worst,Math.abs(value))
-      }
-      penalty[e]=Math.min(inertia[e]*penalty_max,penalty[e]+ramp*inertia[e]/size*worst)
-    }
+    for(let r=0;r<rows.count;r++)dual_row(rows,r,body.position[3*vertices[Math.floor(r/3)]+r%3]-goal[r])
   }
-  return {arity:1,vertices,begin,primal,...(hard&&{dual}),state:[penalty,lambda],
-    reset(){penalty.fill(0);lambda.fill(0)},target:goal,stiffness:stiffnesses}
+  return {arity:1,vertices,rows,begin,primal,dual,target:goal,stiffness:stiffnesses}
 }

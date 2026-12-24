@@ -18,12 +18,13 @@ test('a free vertex falls and a pulled one hangs at its spring length or its wel
   const spring=pull({vertices:[1],target:[1,0,0],stiffness:5}),weld=pull({vertices:[2],target:[2,0,0]})
   const solver=drop([0,0,0, 1,0,0, 2,.03,0],[spring,weld]),p=solver.body.position
   run(solver,120)
-  assert.ok(Math.abs(p[1]+.5*gravity*(1+dt))<1e-9,'implicit Euler in free fall')
+  // One second. The first two steps have no past and add g dt^2/2 each.
+  assert.ok(Math.abs(p[1]+.5*gravity)<1.5*gravity*dt*dt,'free fall')
   solver.body.drag=8
   run(solver,1200)
   assert.ok(Math.abs(p[4]+.01*gravity/5)<1e-5)
   assert.ok(Math.hypot(p[6]-2,p[7],p[8])<1e-5)
-  assert.ok(Math.abs(weld.state[1][1]+.01*gravity)<1e-3*.01*gravity,'the weld carries the weight')
+  assert.ok(Math.abs(weld.rows.lambda[1]+.01*gravity)<1e-3*.01*gravity,'the weld carries the weight')
 })
 
 test('on a slope friction holds below its angle, and slides at the exact rate above it',t=>{
@@ -32,7 +33,7 @@ test('on a slope friction holds below its angle, and slides at the exact rate ab
     const solver=drop([0,0,0],[contact({vertices:[0],surface,friction})]),p=solver.body.position
     run(solver,120)
     return {travel:p[0]*Math.cos(a)-p[1]*Math.sin(a),depth:p[0]*Math.sin(a)+p[1]*Math.cos(a),
-      exact:.5*gravity*(1+dt)*(Math.sin(a)-friction*Math.cos(a))}
+      exact:.5*gravity*(Math.sin(a)-friction*Math.cos(a))}
   }
   const held=slide(20,.5),sliding=slide(40,.5),smooth=slide(40,0)
   t.diagnostic(JSON.stringify({held,sliding,smooth}))
@@ -48,7 +49,7 @@ test('a vertex on a smooth ball leaves it where cos = 2/3',t=>{
   let left=0
   for(let i=0;i<4000&&!left;i++){
     solver.step(1/2000)
-    if(!term.lambda[0])left=p[1]/Math.hypot(p[0],p[1])
+    if(!term.rows.lambda[0])left=p[1]/Math.hypot(p[0],p[1])
   }
   const exact=2/3*Math.cos(start)
   t.diagnostic(JSON.stringify({left,exact}))
