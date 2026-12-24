@@ -1,0 +1,60 @@
+# Identity
+
+> Decided, not yet built.
+
+This page covers accounts, sign-in providers, and sessions. Read [bots and players](bots_and_players.md) first:
+there's one way of being someone, and a bot uses it too.
+
+## What is decided
+
+- There's one system. The account service is part of the map host, in `fdbserver/spatial_fabric/`. No second
+  service runs beside it.
+- It's written as actors. Each stateful part is a state machine with a mailbox, supervised and restarted, with
+  its state in FoundationDB rows.
+- One account can hold several providers. The first two are GitHub and VRoid Hub.
+- An account can have no e-mail address. No placeholder address is made up for a provider that gives none.
+
+## The machines
+
+| Machine                 | What it does                                                                |
+| ----------------------- | --------------------------------------------------------------------------- |
+| Session                 | Holds a signed-in session. Without a valid token, a session commits nothing. |
+| Device grant            | Shows a code that the person enters elsewhere. This suits a headset.        |
+| Authorization-code flow | Waits for the browser, exchanges the code, and ends done or expired.        |
+| Native-app flow         | The client opens a browser and receives a one-time code on a local port.    |
+
+A call to a provider goes out through the TLS client path the map host already has.
+
+## The providers
+
+- GitHub signs in by the device grant. The callback path is `/api/v1/login/github/callback`.
+- VRoid Hub signs in by the native-app flow. The callback path is `/api/v1/login/native/vroid/callback`. The
+  provider is `hub.vroid.com`, with the header `X-Api-Version: 11` and the scope `default`. The account is read
+  from `/api/account`.
+- In the native-app flow, the client receives a one-time code and exchanges it with the service. The
+  provider's access token never crosses the local port in a URL.
+- After sign-in with VRoid Hub, the client can list and download the person's avatars. They arrive as entries
+  in the [inventory](inventory.md).
+
+## Prior art
+
+The specification to port from is `V-Sekai-fire/contract-zone-backend` (MIT license) and pull request 122 of
+`V-Sekai/uro`. Their source is read, not run.
+
+## Order
+
+Each flow is usable when it lands: a session with a fixed test account, then GitHub, then VRoid Hub, then
+several providers on one account, then the zone registry and the listings of [directory](directory.md).
+Passkeys and identity proofs come after sign-in works.
+
+## Gates
+
+The provider is played by a scripted actor in the simulator. A sign-in with a real provider is run once, when
+its credentials are present. If they aren't, the plan records the flow as built and gated, but not exercised.
+
+| Gate                                                           | Planted control, which must fail |
+| -------------------------------------------------------------- | -------------------------------- |
+| A session without a valid token commits nothing                | A forged token                   |
+| A device code expires                                          | A stopped clock                  |
+| Two providers end on one account                               | A second account is made         |
+| A killed role is recruited again; a sign-in resumes or fails cleanly, and never doubles | Recruitment off |

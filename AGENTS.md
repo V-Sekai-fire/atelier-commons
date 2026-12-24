@@ -22,7 +22,7 @@ On top of upstream the fork carries only **additive** content:
 - `contrib/fz/` — a vendored sans-io QUIC/HTTP-3 stack (picoquic on FoundationDB's OpenSSL, plus the
   mbedTLS glue netphysd's metrics client still uses) for the WebTransport edge.
 - `layers/` — the V-Sekai layer libraries, built apart from fdbserver: `vsekaiCommons/design/` (the core
-  contract — two documents: CORE, which opens with the plan on one sheet, and PROTOCOL), `morton/` (C generated from the `lean/` specs, which
+  contract — a set of one-subject pages with two front pages: CORE, which opens with the plan on one sheet, and PROTOCOL), `morton/` (C generated from the `lean/` specs, which
   the `morton-regen` job regenerates and compares), `tidecaller/`, `tidepool/`, `tidecore/`, `udp/`,
   `tickpool/`, `wire/`, `fdblayer/`, `containers/`, `pubsub/`, `taskbucket/`, `json/`,
   `compressedColumn/`, `bulkload/`.

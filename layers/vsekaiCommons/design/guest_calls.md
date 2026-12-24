@@ -1,0 +1,40 @@
+# Guest calls
+
+This page covers the guest call interface: the closed set of calls between a guest and its host. Read
+[PROTOCOL.md](PROTOCOL.md) first. The numbers are `abi` in [`core.json`](core.json).
+
+## The ECALL ABI
+
+The guest talks to the host through a small, fixed ECALL application binary interface (ABI) over the
+FoundationDB Tuple layer. For the operation table, see
+[The GuestRV ECALL ABI](#the-guestrv-ecall-abi). For the numbers, see `abi` in
+[`core.json`](core.json).
+
+- The operations are fixed, and the guest logic isn't. A guest is an ordinary `rv64imac` ELF that reads tuple
+  keys, decides, and commits. The host runs no game logic.
+- From guest to host, the guest sets tuple bytes (op 30), commits them under an owner-key lease (op 32),
+  reports a result (op 1), and exits (op 93). The commit is the only way state becomes durable.
+- From host to guest, the host returns tuple bytes (op 31) and key-ordered range queries, so the guest sees the
+  same bytes in the same order on every node.
+
+## The GuestRV ECALL ABI
+
+The guest is an ordinary `rv64imac` ELF. It reads and writes tuple bytes and commits through a closed set of
+operations.
+
+| Op   | Direction     | Name        | What it does                                                                  |
+| ---- | ------------- | ----------- | ----------------------------------------------------------------------------- |
+| `30` | Guest to host | `BYTE_SET`  | Stages tuple bytes at a key in the guest's working set.                       |
+| `32` | Guest to host | `COMMIT`    | Commits the staged bytes under the owner-key lease. A node without it can't.  |
+| `1`  | Guest to host | `REPORT`    | Reports a result to the host.                                                 |
+| `93` | Guest to host | `EXIT`      | Exits the guest.                                                              |
+| `31` | Host to guest | `BYTE_GET`  | Returns the tuple bytes at a key.                                             |
+| —    | Host to guest | range query | Returns a key-ordered range of tuple entries, which is the same on every node. |
+
+Keys are tuples, for example `("godot", "mainloop", <entity>, <field>)`. The `encodeTuple` function fixes the
+byte layout, so a fresh interpreter on another node decodes identical bytes.
+
+The host calls a `logic` guest each tick with the pair `[dt, t]`, where `t` is the time in seconds since the
+start and `dt` is 1/64. Two items are open. The first is how the phase clock advances so that a looped entity
+keeps playing while it's quiet and a re-stepped guest agrees (spike 5048). The second is the resident tick
+hypercall, which isn't in the table yet.

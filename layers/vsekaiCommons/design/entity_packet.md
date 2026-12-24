@@ -1,0 +1,62 @@
+# Entity packet
+
+This page covers the fixed 100-byte message, its classes, and its rotation. Read [PROTOCOL.md](PROTOCOL.md)
+first. The layout of a command and the heartbeat are in [commands](commands.md).
+
+## The entity packet
+
+The entity packet is the fixed application message. It's 100 bytes and all-integral, with no floating-point
+values, so Lean models it exactly. It has no version field.
+
+| Bytes | Field         | Type      | Meaning                                                       |
+| ----- | ------------- | --------- | ------------------------------------------------------------- |
+| 0–3   | `gid`         | u32       | entity id                                                     |
+| 4–27  | `pos`         | 3 × Int64 | absolute position, micrometers                                |
+| 28–33 | `vel`         | 3 × Int16 | velocity, scaled against `V_MAX_UM_PER_TICK` = 500000 µm/tick |
+| 34–39 | `accel`       | 3 × Int16 | acceleration, scaled against `A_MAX` = 2 × V_MAX (µm/tick²)   |
+| 40–47 | `hlc`         | u64       | the island clock stamp (48 bits ms + 16 bits counter)         |
+| 48–51 | `class_owner` | u32       | top byte = class, low 24 bits = owner                         |
+| 52–55 | `sub_index`   | u32       | per-class sub-index                                           |
+| 56–61 | `rot`         | 3 × Int16 | orientation, swing-twist (below)                              |
+| 62–97 | `payload`     | 36 bytes  | per-class payload                                             |
+| 98–99 | reserved      | 2 bytes   | senders write zero, receivers ignore                          |
+
+### Classes
+
+The class is the top byte of `class_owner`. A byte that isn't listed isn't a class, and the receiver drops the
+packet.
+
+| Byte | Class          | What it is                               | `sub_index`          |
+| ---- | -------------- | ---------------------------------------- | -------------------- |
+| 0    | `unset`        | never a real packet (a zeroed buffer)    | 0                    |
+| 1    | `avatar`       | a player's avatar root                   | 0                    |
+| 2    | `tracked_part` | head, hands, hips of a player            | the part             |
+| 3    | `persona`      | a simulated persona that is not a player | 0                    |
+| 4    | `prop`         | a moving thing with a mesh               | the part (0 = whole) |
+| 5    | `camera`       | a camera                                 | 0                    |
+| 6    | `light`        | a light                                  | 0                    |
+| 7    | `node`         | a transform with nothing to draw         | 0                    |
+| 128  | `command`      | a command that fits in one packet        | the command type     |
+
+netphysd sends only `prop` and `command` today. The task `players_on_tick` of [the plan](CORE.md#the-plan) adds the
+player classes.
+
+### Rotation
+
+The `rot` field is a swing-twist decomposition of the orientation. It holds swing_x and swing_z, a rotation
+vector in the plane at `32767` codes per π, and a twist about Y, which is circular at `65536` codes per 2π. The
+wire frame is right-handed: X is right, Y is up, and −Z is forward. Another engine's convention maps in through
+a signed permutation named `Frame`.
+
+### Heartbeat and prop payload
+
+- The payload of a prop holds only what changes each tick: `ang_vel` (3 × Int16 at byte 62, at 1024 codes per
+  radian per second) and `tick` (u64 at byte 68). On a STATE frame from the authority, `tick` is the island
+  stamp. On a push from a client, it's the client's own tick, at 64 a second. A sender with no stamp writes 0,
+  and the receiver orders its frames by arrival.
+
+### Golden tests
+
+`EntityPacket/Codec.lean` names each offset once. The file `packet_golden*.csv` holds 64 known packets, and the
+differentials in `VERIFY.md` keep the C codec, the Python codec, and the engine in agreement. The prediction
+kernel (`Predict.lean`, `PredictRot.lean`) dead-reckons in the decoder and doesn't change the wire.

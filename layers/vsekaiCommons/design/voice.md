@@ -1,0 +1,54 @@
+# Voice
+
+> Decided, not yet built.
+
+This page covers speech between participants and spatial audio. Read [presence](presence.md) first, for halo 0,
+and then [wire transport](transport.md).
+
+## What is decided
+
+- A voice frame is an Opus frame, sent as an unreliable datagram. Voice is never sent in order on a stream.
+- Both parts are actors on recruited roles. Neither is a feature of the client alone, and neither is a service
+  beside the cluster.
+- The server owns each source's position and the traced reverb. The client does the last step, from that
+  description to two ears, because that step must follow the head within a frame.
+
+## The speech actor
+
+The speech actor takes each session's voice frames, decides who hears whom from halo 0, and forwards the
+frames. It's a state machine with a mailbox, on the role that owns the datagram sessions.
+
+- It keeps no audio. Membership and mutes are committed rows, so an actor that restarts comes back identical.
+- The codec and the voice logic run as a guest that the actor hosts. The prior art is
+  `V-Sekai-fire/interactor-voice-guest` (MIT license): Opus encoding and decoding as a RISC-V guest.
+
+## The spatial audio actor
+
+The spatial audio actor owns what must be the same for everyone. For each zone, it holds the traced reverb of
+the built geometry, and each source's position on the tick. It publishes them to listeners as an ambisonic
+description. It runs beside the island authority that holds the zone's lease.
+
+- The reverb is traced again when a build commits.
+- A long trace is cut into steps that yield. There's no thread pool.
+
+## The engine
+
+The client's engine build carries the `dev/speech` and `dev/spatial-audio` branches of
+`V-Sekai-fire/godot-4-8-stable`. Until that build passes the same play-through, the client stays on the engine
+build it has.
+
+## Order
+
+1. Voice forwarded within halo 0, before voice placed in space.
+2. The direct path, placed at the speaker's head and head-tracked, before traced reverb.
+
+On the WebSocket fallback of [front door](front_door.md), voice arrives late and in order. The client says
+plainly when it's on the fallback.
+
+## Gates
+
+| Gate                                                                         | Planted control, which must fail      |
+| ---------------------------------------------------------------------------- | ------------------------------------- |
+| A speaker's frames reach exactly the listeners the oracle names              | With interest off, a far listener hears |
+| A killed role is recruited again, and voice resumes                          | With recruitment off, it doesn't      |
+| The reverb description is a function of the committed geometry and the seed  | A build that the tracer ignores       |
