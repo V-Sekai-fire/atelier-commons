@@ -121,6 +121,9 @@ struct IslandMachine {
 		BuildCommand build_command; // build
 		// deliver: the player each session acts for, which is who the session's viewer is
 		std::vector<std::pair<uint64_t, uint32_t>> players;
+		// beat: counts of this holder, for a check that the next span is never kept back past the bound
+		uint64_t spans_waited = 0;
+		uint64_t idle_at_bound = 0;
 	};
 
 	struct Cube {
@@ -167,6 +170,11 @@ struct IslandMachine {
 	bool in_flight = false;
 	bool committed_last = false; // the transaction before this one was a span's commit
 	std::optional<Attempt> attempt;
+	// The last span commit took longer than the durability window, from its first send to its landing.
+	bool last_commit_slow = false;
+	uint64_t span_waited_ticks = 0; // tick periods the next span has been kept back
+	uint64_t spans_waited = 0;
+	uint64_t idle_at_bound = 0; // tick periods at the bound with nothing in the lane
 	std::map<uint32_t, Cube> cubes;
 	std::deque<PendingAction> pending_actions;
 	std::deque<uint32_t> pending_loads;
@@ -210,6 +218,23 @@ struct IslandMachine {
 	bool lawless() const { return defects != nullptr && defects->relay_without_lease; }
 	bool quiet() const { return ticks_since_commit >= QUIET_AFTER_TICKS && !lawless(); }
 	bool at_bound() const { return tick >= committed_tick + DURABILITY_WINDOW_TICKS && !lawless(); }
+	// After a commit that took longer than the durability window, the next span is sent when the tick reaches
+	// the bound and not at once. Sent at once it covers only the ticks up to where the tick stood while the last
+	// commit was in flight, about half the window; sent at the bound it covers the whole window, so a slow
+	// database is asked for half as many commits for the same ticks. It costs two things, both inside what the
+	// contract allows: a shown tick waits up to one window longer for its commit, and the lease is renewed up to
+	// one window later, which is inside its margin. A holder that would go quiet within a window does not wait.
+	bool waits_for_bound() const {
+		if (attempt.has_value() || !last_commit_slow || lawless() ||
+		    (defects != nullptr && defects->spans_sent_at_once)) {
+			return false;
+		}
+		if (defects != nullptr && defects->span_held_past_bound) {
+			return span_waited_ticks < 3 * DURABILITY_WINDOW_TICKS; // planted: the bound does not end the wait
+		}
+		return !at_bound() && span_waited_ticks < DURABILITY_WINDOW_TICKS &&
+		       ticks_since_commit + DURABILITY_WINDOW_TICKS < QUIET_AFTER_TICKS;
+	}
 
 	std::vector<Action> handle_event(const Event& p_event) {
 		std::vector<Action> actions;
@@ -271,6 +296,13 @@ struct IslandMachine {
 			if (!quiet()) {
 				actions.push_back(beat());
 				actions.push_back(announce());
+			}
+			if (waits_for_bound()) {
+				span_waited_ticks++;
+			}
+			start_next(actions);
+			if (at_bound() && !quiet() && !in_flight) {
+				idle_at_bound++;
 			}
 			break;
 		case EventKind::build:
@@ -344,6 +376,8 @@ struct IslandMachine {
 				sequence = attempt->span.sequence;
 				committed_tick = attempt->span.last_tick;
 				ticks_since_commit = timer_ticks - attempt->first_sent_at;
+				last_commit_slow = ticks_since_commit > DURABILITY_WINDOW_TICKS;
+				span_waited_ticks = 0;
 				attempt.reset();
 				// Two commits, not one: the first to be reported may be an attempt that landed before the action began.
 				for (uint32_t gid : loads_after_next_commit) {
@@ -413,6 +447,8 @@ private:
 		action.heartbeat.tick = tick;
 		action.heartbeat.durableTick = committed_tick;
 		action.tick = timer_ticks; // for a measurement: the tick periods this holder has seen
+		action.spans_waited = spans_waited;
+		action.idle_at_bound = idle_at_bound;
 		return action;
 	}
 	Action deliver() const {
@@ -535,7 +571,8 @@ private:
 		}
 		// A commit and an action take turns, so that slow commits do not keep an action waiting for ever.
 		bool others_wait = !pending_actions.empty() || !pending_loads.empty();
-		if (ticks_since_commit_started >= TICKS_BETWEEN_COMMITS && !(committed_last && others_wait)) {
+		if (ticks_since_commit_started >= TICKS_BETWEEN_COMMITS && !(committed_last && others_wait) &&
+		    !waits_for_bound()) {
 			committed_last = true;
 			ticks_since_commit_started = 0;
 			if (!attempt.has_value()) {
@@ -545,6 +582,7 @@ private:
 				made.party_point = party_point;
 				party_moved = false;
 				made.first_sent_at = timer_ticks;
+				spans_waited += span_waited_ticks > 0 ? 1 : 0;
 				made.span.sequence = sequence + 1;
 				made.span.first_tick = committed_tick < tick ? committed_tick + 1 : tick;
 				made.span.last_tick = tick;

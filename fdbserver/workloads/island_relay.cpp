@@ -112,6 +112,8 @@ constexpr uint64_t SECOND_HOLDER = 0x5ec0d401de7;
 constexpr uint32_t HELD_CUBE = 1;
 constexpr uint32_t RELEASED_CUBE = 2;
 constexpr int RELEASED_CUBE_PUSHES = 8;
+// A tick timer that fires late delivers its tick late: what a delivered tick may add to the age of its renewal.
+constexpr int RENEWAL_SLACK_MILLISECONDS = 100;
 // A cube nobody holds, which B, who is granted nothing, asks to grab.
 constexpr uint32_t FREE_CUBE = 3;
 // The party in a test: the seed of its schedule, and a period of three seconds in place of a minute, so that a
@@ -566,6 +568,9 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_timeout_is_failure;
 	bool plant_grant_check_skipped;
 	bool plant_relay_without_lease;
+	bool plant_span_held_past_bound;
+	bool wants_spans_waited;
+	bool spans_sent_at_once;
 	bool plant_build_before_commit;
 	bool plant_circle_owner_unchecked;
 	bool plant_work_circle_unchecked;
@@ -599,6 +604,9 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_timeout_is_failure = getOption(options, "plant_timeout_is_failure"_sr, false);
 		plant_grant_check_skipped = getOption(options, "plant_grant_check_skipped"_sr, false);
 		plant_relay_without_lease = getOption(options, "plant_relay_without_lease"_sr, false);
+		plant_span_held_past_bound = getOption(options, "plant_span_held_past_bound"_sr, false);
+		wants_spans_waited = getOption(options, "wants_spans_waited"_sr, false);
+		spans_sent_at_once = getOption(options, "spans_sent_at_once"_sr, false);
 		plant_build_before_commit = getOption(options, "plant_build_before_commit"_sr, false);
 		plant_circle_owner_unchecked = getOption(options, "plant_circle_owner_unchecked"_sr, false);
 		plant_work_circle_unchecked = getOption(options, "plant_work_circle_unchecked"_sr, false);
@@ -1448,26 +1456,25 @@ struct IslandRelayWorkload : TestWorkload {
 		if (!p_self->plant_miss.empty()) {
 			// A planted miss shows by now. The run is judged here: found, it fails as it must; not found, it
 			// passes, and a control that passes fails the gate.
-			if (p_self->plant_miss == "unheld_cube") {
-				// The miss needs a cube with a pose that nobody holds, under the holder of this moment. A holder
-				// that took the island since A let its first cube go may not have that cube's pose, so A moves the
-				// cube and lets it go once more.
-				a->step = 0;
-				a->released_cube_pushes = 0;
-				a->saw_released_cube = false;
-				a->asked = false;
-				a->answered = false;
-				deadline = now() + p_self->phase_seconds;
-				while (a->step < 3 && now() < deadline) {
-					co_await delay(0.1);
-				}
-			}
 			// An island that waits at its durability bound shows the miss when its tick next moves, so the judge
 			// looks again until it is found or a phase has passed.
 			VisVerdict planted;
 			bool found = false;
 			double judged_by = now() + p_self->phase_seconds;
 			while (!found && now() < judged_by) {
+				if (p_self->plant_miss == "unheld_cube") {
+					// The miss needs a cube with a pose that nobody holds, under the holder of this moment. A release
+					// can be committed while the pose that was shown never is, and the next holder then has the cube
+					// with no pose. So A moves the cube and lets it go again each time the miss is looked for.
+					a->step = 0;
+					a->released_cube_pushes = 0;
+					a->saw_released_cube = false;
+					a->asked = false;
+					a->answered = false;
+					while (a->step < 3 && now() < judged_by) {
+						co_await delay(0.1);
+					}
+				}
 				co_await delay(2.0);
 				planted = check_visibility(p_participants, p_self->holders);
 				found = (p_self->plant_miss == "viewer_left_out" && planted.left_out > 0) ||
@@ -1748,6 +1755,48 @@ struct IslandRelayWorkload : TestWorkload {
 				co_return p_self->fail("a pose was stamped further past its committed tick than the durability window");
 			}
 		}
+		// The next span is never kept back once the tick is at the bound, and no tick is delivered on a lease
+		// with less than its margin left: the newest renewal a delivered tick stands on was sent at most the
+		// lease's term less its margin before, with the tick periods a timer may run late.
+		uint64_t spans_waited = 0;
+		uint64_t idle_at_bound = 0;
+		for (std::pair<const uint32_t, island_authority::Observations::Measured> const& zone :
+		     observations().measured) {
+			spans_waited += zone.second.spans_waited;
+			idle_at_bound += zone.second.idle_at_bound;
+		}
+		double oldest_renewal = 0;
+		size_t renewal = 0;
+		std::map<std::pair<uint32_t, uint64_t>, double> renewed_at; // by zone and epoch: the newest landed send
+		for (island_authority::TickPositions const& positions : observations().positions) {
+			while (renewal < observations().renewals.size() &&
+			       observations().renewals[renewal].landed_at <= positions.at) {
+				island_authority::Observations::Renewal const& landed = observations().renewals[renewal];
+				renewed_at[{ landed.zone, landed.epoch }] = landed.sent_at;
+				renewal++;
+			}
+			std::map<std::pair<uint32_t, uint64_t>, double>::iterator found =
+			    renewed_at.find({ positions.zone, positions.epoch });
+			if (found != renewed_at.end()) {
+				oldest_renewal = std::max(oldest_renewal, positions.at - found->second);
+			}
+		}
+		std::printf("island_relay %s: bound: %llu spans waited for the bound, %llu tick periods idle at the bound; "
+		            "the renewal under a delivered tick was at most %.0f ms old\n",
+		            p_self->scenario.c_str(),
+		            (unsigned long long)spans_waited,
+		            (unsigned long long)idle_at_bound,
+		            oldest_renewal * 1000.0);
+		if (idle_at_bound > 0) {
+			co_return p_self->fail("a span was kept back after the tick had reached the durability bound");
+		}
+		if (oldest_renewal * 1000.0 > island_authority::LEASE_TERM_MILLISECONDS -
+		                                  island_authority::LEASE_MARGIN_MILLISECONDS + RENEWAL_SLACK_MILLISECONDS) {
+			co_return p_self->fail("a tick was delivered on a lease with less than its margin left");
+		}
+		if (p_self->wants_spans_waited && spans_waited == 0) {
+			co_return p_self->fail("no span waited for the bound after a commit slower than the window");
+		}
 		// The one that joined late may have asked the directory while it still named a holder that was gone.
 		deadline = now() + p_self->phase_seconds;
 		while (p_self->late_joiner && p_participants.back()->accepted_of_held_cube == 0 && now() < deadline) {
@@ -1833,6 +1882,8 @@ struct IslandRelayWorkload : TestWorkload {
 		if (p_self->scenario == "party") {
 			defects.party_every_ticks = PARTY_TEST_EVERY_TICKS;
 		}
+		defects.span_held_past_bound = p_self->plant_span_held_past_bound;
+		defects.spans_sent_at_once = p_self->spans_sent_at_once;
 		defects.miss_viewer_left_out = p_self->plant_miss == "viewer_left_out";
 		defects.miss_tick_twice = p_self->plant_miss == "tick_twice";
 		defects.miss_stale_after_newer = p_self->plant_miss == "stale_after_newer";

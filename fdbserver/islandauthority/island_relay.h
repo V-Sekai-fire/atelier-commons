@@ -163,8 +163,10 @@ struct PlantedDefects {
 	bool work_circle_unchecked = false; // a work already under one circle commits under another
 	uint64_t party_every_ticks = 0; // not a defect: a test's shorter period, so that a run sees several jumps
 	int64_t span_commit_timeout_milliseconds = 0; // not a defect: a comparison run's timeout in place of the contract's
+	bool spans_sent_at_once = false; // not a defect: a comparison run without the wait for the bound
 	bool party_off_schedule = false; // the party jumps by another period's draw
 	bool party_restarts = false; // a holder that takes the island counts the party's periods from zero
+	bool span_held_past_bound = false; // the next span is kept back after the tick has reached the bound
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
 	uint64_t stalled_owner = 0; // the instance whose commits wait; 0 is every instance
 	bool standbys_wait = false; // no instance takes a zone, so that a test's own second holder can
@@ -237,8 +239,19 @@ struct Observations {
 		double commit_seconds = 0;
 		double action_seconds = 0;
 		double read_seconds = 0;
+		uint64_t spans_waited = 0; // spans kept back for the bound after a slow commit
+		uint64_t idle_at_bound = 0; // tick periods at the bound with nothing in the island's lane
 	};
 	std::map<uint32_t, Measured> measured;
+	// A span commit that landed: when its rows were first sent, which is when its lease renewal counts from.
+	struct Renewal {
+		uint32_t zone = 0;
+		uint64_t owner = 0;
+		uint64_t epoch = 0;
+		double sent_at = 0;
+		double landed_at = 0;
+	};
+	std::vector<Renewal> renewals;
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
 };

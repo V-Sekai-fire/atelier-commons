@@ -1,0 +1,12 @@
+# island_relay, another situation: every write-behind commit takes longer than the durability window. After such a
+# commit the next span waits for the tick to reach the bound, and never longer; the verdict is the same.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelaySlowWindow'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 0.3
+    wants_spans_waited = true
