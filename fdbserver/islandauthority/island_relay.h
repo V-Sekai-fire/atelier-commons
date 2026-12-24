@@ -40,32 +40,37 @@ constexpr uint32_t ISLAND_ZONE_COUNT = 2;
 // The zone a test of one island uses.
 constexpr uint32_t ISLAND_ZONE = 0;
 
-// The tick's numbers, as layers/vsekaiCommons/design/core.json gives them under `tick`.
-constexpr double TICK_SECONDS = 1.0 / 64.0;
+// The contract's numbers, each as layers/vsekaiCommons/design/core.json gives it, and each checked against that file
+// by gates/scripts/check_island_numbers.py: a number here that is not the contract's fails the gate. The name in a
+// comment's brackets is the number's place in core.json.
+constexpr uint64_t TICK_HZ = 32; // [world.tick_hz]
+constexpr double TICK_SECONDS = 1.0 / TICK_HZ;
 // The island's tick never runs further than this past the last committed tick, so this much motion is the most a
-// failover loses (durability_window_ticks, 250 ms).
-constexpr uint64_t DURABILITY_WINDOW_TICKS = 16;
-// A write-behind commit starts no sooner than this many ticks after the last one started (commits_per_second_max).
-constexpr uint64_t TICKS_BETWEEN_COMMITS = 2;
-// How soon a dead holder's island may be taken (lease.term_ms). A commit renews it.
-constexpr uint64_t LEASE_TERM_MILLISECONDS = 3000;
-// With no commit for the term less its margin (lease.margin_ms, 750 ms) the holder says nothing that claims
-// authority: a second holder may be near.
-constexpr uint64_t QUIET_AFTER_TICKS = 144;
-// Actions that wait for the island's one transaction (action_queue.count_max). One more is refused as a
-// conflict, which a client retries.
-constexpr size_t PENDING_ACTIONS_MOST = 64;
-// The party jumps every minute (core.json event.every_ticks, 1920 at 32 ticks a second: 3840 at this role's 64).
-constexpr uint64_t PARTY_EVERY_TICKS = 3840;
+// failover loses: 250 ms.
+constexpr uint64_t DURABILITY_WINDOW_TICKS = 8; // [tick.durability_window_ticks]
+// The most write-behind commits an island starts in a second. At 32 ticks a second that is one a tick.
+constexpr uint64_t COMMITS_PER_SECOND_MOST = 32; // [tick.commits_per_second_max]
+constexpr uint64_t TICKS_BETWEEN_COMMITS = TICK_HZ / COMMITS_PER_SECOND_MOST;
+// How soon a dead holder's island may be taken. A commit renews it.
+constexpr uint64_t LEASE_TERM_MILLISECONDS = 3000; // [tick.lease.term_ms]
+// With no commit for the term less its margin the holder says nothing that claims authority: a second holder may
+// be near.
+constexpr uint64_t LEASE_MARGIN_MILLISECONDS = 750; // [tick.lease.margin_ms]
+constexpr uint64_t QUIET_AFTER_TICKS = (LEASE_TERM_MILLISECONDS - LEASE_MARGIN_MILLISECONDS) * TICK_HZ / 1000;
+// Actions that wait for the island's one transaction. One more is refused as a conflict, which a client retries.
+constexpr size_t PENDING_ACTIONS_MOST = 64; // [tick.action_queue.count_max]
+// The party jumps every minute.
+constexpr uint64_t PARTY_EVERY_TICKS = 1920; // [event.every_ticks]
 
 // Every transaction of the island states how long it may take. A transaction that runs out of time may still
 // land, so running out is never read as a failure: see commit_span and apply_action.
-// A span's commit gives up before the lease's margin, so that a stalled one is abandoned before the lease can pass.
-constexpr int64_t SPAN_COMMIT_TIMEOUT_MILLISECONDS = 500;
-// An action waits no longer than it may wait in the queue (action_queue.age_max_ms).
-constexpr int64_t ACTION_TIMEOUT_MILLISECONDS = 2000;
+// A span's commit gives up inside the durability window and the lease's margin, so that a stalled one is abandoned
+// before the lease can pass.
+constexpr int64_t SPAN_COMMIT_TIMEOUT_MILLISECONDS = 200; // [tick.timeouts.span_commit_ms]
+// An action waits no longer than it may wait in the queue.
+constexpr int64_t ACTION_TIMEOUT_MILLISECONDS = 2000; // [tick.timeouts.action_ms]
 // Taking an island, and reading back a cube, may use all that a transaction can live.
-constexpr int64_t RESTORE_TIMEOUT_MILLISECONDS = 5000;
+constexpr int64_t RESTORE_TIMEOUT_MILLISECONDS = 5000; // [tick.timeouts.restore_read_ms]
 
 // A relayed cube's stamp: the island tick, and its place among the cubes relayed in that tick.
 constexpr uint64_t stamp_of(uint64_t p_tick, uint64_t p_place) {
