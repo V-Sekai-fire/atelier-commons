@@ -17,7 +17,12 @@
 param(
 	[ValidateSet('headset', 'stand_in', 'flat')] [string]$Mode = 'headset',
 	[int]$Seconds = 40,
-	[string]$Engine = "$env:LOCALAPPDATA\atelier-client\engine\v0.0.0-20261208040009-1437b1cd6e5a\godot.windows.editor.double.x86_64.console.exe",
+	# The custom engine build where the desk has it, else the release the client was first made with.
+	[string]$Engine = $(if (Test-Path "$env:USERPROFILE\Desktop\artemis-test\engine\godot.windows.editor.double.x86_64.console.exe") {
+			"$env:USERPROFILE\Desktop\artemis-test\engine\godot.windows.editor.double.x86_64.console.exe"
+		} else {
+			"$env:LOCALAPPDATA\atelier-client\engine\v0.0.0-20261208040009-1437b1cd6e5a\godot.windows.editor.double.x86_64.console.exe"
+		}),
 	[string]$PilotRuntime = "$env:LOCALAPPDATA\atelier-client\xr-pilot\oxrsys-runtime.json",
 	[string]$Poses = 'res://desk/poses/head_turn_and_hands.poses',
 	[string]$Capture = "$env:USERPROFILE\Desktop\artemis-test",
