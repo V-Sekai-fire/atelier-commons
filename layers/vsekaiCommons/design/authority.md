@@ -1394,10 +1394,13 @@ It is one commit, and it is on this branch only.
 - **The mechanism.** This repository is an overlay. `flake.nix` fetches FoundationDB's tree at the pinned
   release (`upstreamFdbSource`) and copies this repository's files over it (`mkFdbSource`: the fileset
   `fdbFileset` becomes `overlaySource`, laid over the fetched tree). A file here at a path that FoundationDB
-  also has takes its place. Nothing lists such files by name: `flake.nix` and `nix-dev.md` give their number,
-  seventeen before this one, and the list is whatever tracked file has a path that the fetched tree has too.
-  So carrying the repair is adding `flow/Net2.cpp` here, as FoundationDB's file with the one line changed,
-  and making the seventeen eighteen in those two places.
+  also has takes its place. `gates/scripts/upstream_overlay.tsv` lists every such path and says whether
+  the file here differs from FoundationDB's, and the gate `upstream_overlay` fails when that list and the
+  tree disagree. The list was made by comparing each path with the pinned tree: 27 files differ in content,
+  this one among them, 2 differ only in their line ends, and 3 are the same byte for byte. `flake.nix` and
+  `nix-dev.md` used to give a number, seventeen, which nothing checked and which wasn't right. So carrying the
+  repair is adding `flow/Net2.cpp` here, as FoundationDB's file with the one line changed, and its line in
+  the list.
 - **What rebuilds.** `flow` is under everything. Of the flake's outputs that were evaluated with and without
   the file, the table says which change. Each that changes is a build from the start, with the flake's
   compiler: the server alone is about a thousand translation units in one derivation, and on this desk a
