@@ -1,6 +1,6 @@
 # World
 
-This page covers the one shared world, its strata and layers, and how a world moves from one node to another.
+This page covers the one shared world, its overlays, and how a world moves from one node to another.
 Read [CORE.md](CORE.md) first.
 
 ## The world
