@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-import {settleBreasts} from './breast-physics.js'
+import {makeBreastCages} from './breast-physics.js'
 import {clamp,smooth} from '../math/mesh.js'
 
 export const breastControls=[
@@ -89,7 +89,7 @@ export function shapeBreasts(data,rest,input,bindings){
   for(const {side,center,sign,points} of patches(data)){
     if(!settings[side])continue
     const {size=0,projection=0,width=0,roundness=0,upper=0,lower=0,lift=0,spacing=0}=settings[side]
-    const gravity=physics?0:settings[side].gravity||0
+    const gravity=settings[side].gravity||0
     const cx=p[center],cy=p[center+1]
     for(const pt of points){
       const {i,edge,rim}=pt
@@ -106,6 +106,6 @@ export function shapeBreasts(data,rest,input,bindings){
       p[i+2]+=.001*edge*(depth < -12 ? -12+7*Math.tanh((depth+12)/7) : depth)
     }
   }
-  const breastCages=physics?settleBreasts(p,patches(data),settings,rest.positions,bindings):null
+  const breastCages=physics?makeBreastCages(p,patches(data),settings,rest.positions,bindings):null
   return {...rest,positions:p,breastCages}
 }

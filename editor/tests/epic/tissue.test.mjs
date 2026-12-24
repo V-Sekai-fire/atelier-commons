@@ -7,6 +7,7 @@ import {calculate,project} from '../../src/app/models.js'
 import {normalizeProject} from '../../src/app/storage.js'
 import {breastMotion} from '../../src/epic/breast-physics.js'
 import {physicsSettings} from '../../src/epic/breasts.js'
+import {Quaternion,Vector3} from 'three'
 import {loadClip} from '../../src/motion/clip.js'
 import {animateIdentity} from '../../src/motion/frame.js'
 import {exportBodyDNA,importBodyDNA} from '../../src/dna/index.js'
@@ -19,13 +20,21 @@ function setup(config={},size=35,key='asian'){
   return s
 }
 
-test('Gravity changes equilibrium, added volume increases mass, support reduces deflection',()=>{
+const tilted=(m,angle)=>{
+  const sim=breastMotion(b,m.rest),positions=m.restPositions.slice(),rotations=m.rest.rotations.slice(),k=4*spine
+  const q=new Quaternion().setFromAxisAngle(new Vector3(1,0,0),angle).multiply(new Quaternion().fromArray(rotations,k))
+  q.toArray(rotations,k)
+  sim.apply({positions,joints:m.rest.joints,rotations})
+  return Math.hypot(...[0,1,2].map(i=>positions[center+i]-m.restPositions[center+i]))
+}
+test('Soft tissue keeps the upright sculpt, and sags when tipped by its mass, firmness and support',()=>{
   const original=calculate(b,setup(false)),m=calculate(b,setup())
-  const a=m.restPositions,y=center+1
-  assert.equal(a[center],original.restPositions[center])
-  assert.ok(original.restPositions[y]-a[y]>.006)
-  assert.ok(calculate(b,setup({firmness:90})).restPositions[y]>a[y])
-  assert.ok(calculate(b,setup({support:90})).restPositions[y]>a[y])
+  assert.deepEqual(m.restPositions,original.restPositions)
+  assert.ok(tilted(m,0)<1e-7)
+  const sag=tilted(m,-Math.PI/2)
+  assert.ok(sag>.006,'sag '+sag)
+  assert.ok(tilted(calculate(b,setup({firmness:90})),-Math.PI/2)<sag)
+  assert.ok(tilted(calculate(b,setup({support:90})),-Math.PI/2)<sag)
   const big=breastMotion(b,m.rest).stats()[0],small=breastMotion(b,calculate(b,setup({},5)).rest).stats()[0]
   assert.ok(big.mass>small.mass)
   assert.deepEqual(m.restJoints,original.restJoints)

@@ -42,7 +42,18 @@ export function world(cages){
   }
   const walls=free.flatMap((i,k)=>[0,1,2].map(kind=>({i,kind,impulse:0})))
   const planes=cages.map(()=>[[0,0,0,0],[0,0,0,0],[0,0,0,0]])
+  // How far past the usual limits the sculpt itself reaches, per plane.
+  const allowed=cages.map(()=>[.002,.002,Infinity])
   const F=new Float64Array(9),P=new Float64Array(9),C=new Float64Array(9)
+
+  for(const i of free){
+    const n=Math.floor(i/nodes),c=cages[n],from_root=sub(rest[i],c.root.toArray())
+    allowed[n][0]=Math.min(allowed[n][0],dot(from_root,c.normal.toArray()))
+    allowed[n][1]=Math.min(allowed[n][1],c.sign*rest[i][0])
+    allowed[n][2]=Math.min(allowed[n][2],-1.14*c.height,from_root[1])
+  }
+  // Stress at rest: per kilogram it lifts by one g along the body's own up.
+  const lift=[0,9.81,0]
 
   function deformation(e){
     const {ids,inverse}=e,o=3*ids[0]
@@ -83,7 +94,8 @@ export function world(cages){
       }
       l=Math.sqrt(l)
       if(l>slack[n])for(let k=0;k<3;k++)force[o+k]-=620*m*(l-slack[n])*(x[o+k]-x[a+k])/l
-      force[o+1]-=m*cage(i).gravity
+      for(let k=0;k<3;k++)force[o+k]+=m*lift[k]
+      force[o+1]-=m*9.81
     }
   }
   function project(limit){
@@ -124,13 +136,14 @@ export function world(cages){
   }
   const t3=new Vector3(),n3=new Vector3(),o3=new Vector3()
   function place(q,t){
+    n3.set(0,9.81,0).applyQuaternion(q).toArray(lift)
     rest.forEach((p,i)=>t3.fromArray(p).applyQuaternion(q).add(t).toArray(goal,3*i))
     cages.forEach((c,n)=>{
       o3.copy(c.root).applyQuaternion(q).add(t)
       const set=(k,d)=>{const w=planes[n][k];w[0]=n3.x;w[1]=n3.y;w[2]=n3.z;w[3]=d}
-      n3.copy(c.normal).applyQuaternion(q);set(0,n3.dot(o3)+.002)
-      n3.set(c.sign,0,0).applyQuaternion(q);set(1,n3.dot(t)+.002)
-      n3.set(0,1,0).applyQuaternion(q);set(2,n3.dot(o3)-1.14*c.height)
+      n3.copy(c.normal).applyQuaternion(q);set(0,n3.dot(o3)+allowed[n][0])
+      n3.set(c.sign,0,0).applyQuaternion(q);set(1,n3.dot(t)+allowed[n][1])
+      n3.set(0,1,0).applyQuaternion(q);set(2,n3.dot(o3)+allowed[n][2])
     })
   }
   const before=new Float64Array(3*count),old_goal=new Float64Array(3*count)
@@ -172,18 +185,10 @@ export function world(cages){
 // The same calls as soft-body.js. `substeps` explicit steps per 1/60 s
 // frame; the joint moves in a straight line between frames, as it does live.
 export function build(substeps,record){
-  const settled=new Map()
-  function settleCages(p,cages){
-    const w=world(cages),q=new Quaternion(),zero=new Vector3()
-    const speed=w.settle(q,zero,1/60/substeps)
-    settled.set(cages,{x:w.x.slice(),speed})
-    cages.forEach((c,n)=>{c.upright=w.offsets(n);transfer(c,p,c.upright,q,true)})
-    return cages
-  }
   function cageMotion(body,rest,cages){
     const w=world(cages),root=new Vector3().fromArray(rest.joints),lastQ=new Quaternion(),lastT=new Vector3()
     const q=new Quaternion(),t=new Vector3(),r=new Quaternion(),s=new Vector3()
-    w.x.set(settled.get(cages).x);w.place(q,t)
+    w.place(q,t)
     let started=false
     function apply(frame){
       q.fromArray(frame.rotations)
@@ -194,9 +199,9 @@ export function build(substeps,record){
       lastQ.copy(q);lastT.copy(t)
       const all=cages.map((_,n)=>w.offsets(n))
       record?.(all)
-      cages.forEach((c,n)=>transfer(c,frame.positions,all[n],q,false))
+      cages.forEach((c,n)=>transfer(c,frame.positions,all[n]))
     }
     return {apply,stats:()=>[]}
   }
-  return {settleCages,cageMotion}
+  return {cageMotion}
 }
