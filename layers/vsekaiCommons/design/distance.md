@@ -229,7 +229,7 @@ whole delay only when everyone is in one room.
   300 ms line protects.
 - The bad condition has 30 ms of jitter. A buffer of three ticks covers one lost packet and 31.25 ms of
   lateness, so it's at its edge, and a wireless hop's 99th percentile empties it. See
-  [the buffer](#the-interpolation-buffer-follows-the-measured-jitter).
+  [the buffer](#proposal-1-the-interpolation-buffer-follows-the-measured-jitter).
 
 ### Hearing
 
@@ -241,7 +241,7 @@ one way before a frame is even encoded.
   about 74 ms before they see the mouth or the hand that goes with it. Nothing in the contract says whether the
   two should be aligned.
 - When the authority is off the path, voice relayed through it pays the detour: 243 ms through Frankfurt
-  against 165 to 170 ms on the path. See [voice by the nearest path](#voice-takes-the-shortest-path).
+  against 165 to 170 ms on the path. See [voice by the nearest path](#proposal-5-voice-takes-the-shortest-path).
 
 ### Your own hand and body
 
@@ -269,7 +269,7 @@ feels immediate.
 - Today's client sends GRAB until the authority commits it and pushes poses only after that. On one desk the
   wait is a frame or two. At distance it's a third of a second in which the object doesn't follow the hand.
 - Whether a pending object follows the hand before its commit is an open choice. See
-  [the held object](#a-held-object-is-drawn-in-the-hand-that-holds-it).
+  [the held object](#proposal-3-a-held-object-is-drawn-in-the-hand-that-holds-it).
 
 ### Handing an object across the ocean
 
@@ -280,7 +280,7 @@ The total is 367 to 718 ms against a line of 200 ms.
 It works as a deliberate exchange: A holds the object still, B takes it, and both see the result as pending
 until it commits. A thrown object is drawn (a) late to the receiver, 1.2 to 1.7 m behind at 5 m/s, and a take
 in flight is decided by where the authority has it, not by where the receiver sees it. No proposal here makes
-a catch work. The pages should say so: see [the list for `core.json`](#what-would-touch-core.json).
+a catch work. The pages should say so: see [the list for `core.json`](#what-would-touch-the-core-numbers).
 
 ### A Like, entering an overlay, and signing in
 
@@ -413,7 +413,7 @@ For yourself, the client isn't guessing: it knows its own inputs.
 
 Each is a proposal with its open choice. None is applied.
 
-### 1. The interpolation buffer follows the measured jitter
+### Proposal 1: the interpolation buffer follows the measured jitter
 
 Today `tick.interpolation_buffer_ticks` is a fixed 3. The proposal: it becomes the floor, and a client's
 buffer is the floor or one tick plus a high percentile of the lateness it measures, whichever is larger, up to
@@ -425,7 +425,7 @@ from the standard deviation of arrival times and from the 97th percentile of jit
 - Cost: a larger buffer is more of (a). At the bad condition, 30 ms of jitter makes the buffer 4 ticks, and
   London–Sydney goes from 346 to 377 ms.
 
-### 2. The client runs the dead reckoning that the tree already has
+### Proposal 2: the client runs the dead reckoning that the tree already has
 
 Port the kernel of `netphys_motion_sample.h` into the client, bit for bit, and use it as
 [above](#how-it-works-with-the-interpolation-buffer). No new scheme.
@@ -433,7 +433,7 @@ Port the kernel of `netphys_motion_sample.h` into the client, bit for bit, and u
 - Open: whether the client's port is script or a native extension. Either must give every vector.
 - Open: the correction's length (proposed: one buffer length).
 
-### 3. A held object is drawn in the hand that holds it
+### Proposal 3: a held object is drawn in the hand that holds it
 
 The holder's client draws the object in its hand and reconciles on the authority's echo.
 
@@ -443,7 +443,7 @@ The holder's client draws the object in its hand and reconciles on the authority
   until the commit.
 - Not proposed: any acknowledgment before the commit. The authority's answer is unchanged.
 
-### 4. Your own body is moved at once and reconciled
+### Proposal 4: your own body is moved at once and reconciled
 
 The client applies its own `MOVE` by the authority's rule and reconciles as
 [above](#your-own-body-and-what-you-hold). The contract says so beside the rule that the head and hands are
@@ -452,7 +452,7 @@ never delayed.
 - Open: the tolerance under which a difference is ignored (proposed: the dead reckoning's rounding, a few
   micrometers, so that agreement is exact or it's a correction).
 
-### 5. Voice takes the shortest path
+### Proposal 5: voice takes the shortest path
 
 Voice is decided as an actor on the role that owns the datagram sessions. Where that role is the island's
 authority and the authority is off the path between two people, voice pays the detour: 243 ms against 165 to
@@ -464,7 +464,7 @@ authority and the authority is off the path between two people, voice pays the d
   this proposal changes nothing until there are more.
 - Open: whether sight and sound are aligned. Voice leads the picture by about 74 ms.
 
-### 6. Every timeout names its hop
+### Proposal 6: every timeout names its hop
 
 No number changes. Each of `tick.timeouts`, `tick.lease`, and `tick.action_queue` says that it's measured at
 the authority, on the hop to the database. Two numbers are added, because nothing states them:
@@ -478,7 +478,7 @@ the authority, on the hop to the database. Two numbers are added, because nothin
   send is harmless, but the wait should follow the measured round trip. Proposed: the transport's smoothed
   round trip plus `tick.action_queue.age_max_ms`.
 
-### 7. Clock and stamps
+### Proposal 7: clock and stamps
 
 A far client must place what it receives on the island's clock, and place what it sends on it too.
 
@@ -492,7 +492,7 @@ A far client must place what it receives on the island's clock, and place what i
   as the buffer's).
 - No clock is compared across machines. The island's tick and the client's own tick are counts.
 
-### 8. A stated outer bound
+### Proposal 8: a stated outer bound
 
 The contract names the largest round trip between a client and an authority at which it still promises
 presence. Beyond it, the client says the link is too far for presence, and the person can still watch.
@@ -555,7 +555,7 @@ What it means here: two regions buy survival of a region's loss, not nearness. A
 active region. The second region, if there is one, is where they run after a failover, and where the far half
 of the world becomes the near half for as long as it lasts.
 
-## What would touch `core.json`
+## What would touch the core numbers
 
 Nothing here has changed the file. These are the changes the proposals would make, for a decision:
 

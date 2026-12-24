@@ -195,7 +195,7 @@ Nothing was run for this page.
 
 ## Carriers and order
 
-### Socket.IO on two carriers
+### One session on two carriers
 
 - **What it is:** One session machine for the Engine.IO and Socket.IO protocols, driven by either a WebSocket or
   WebTransport datagrams.
@@ -222,7 +222,7 @@ Nothing was run for this page.
 - **Evidence:** No listener on a real port serves this carrier.
 - **Used by:** [transport](transport.md).
 - **Easy to forget because:** Not applicable.
-- **Related:** [Socket.IO on two carriers](#socket.io-on-two-carriers).
+- **Related:** [one session on two carriers](#one-session-on-two-carriers).
 
 ### The listener on a real port, with TLS
 
