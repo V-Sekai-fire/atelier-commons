@@ -230,6 +230,13 @@ struct Observations {
 		uint64_t commits_timed_out = 0;
 		uint64_t timer_ticks = 0; // tick periods that passed
 		uint64_t ticks_taken = 0; // of them, those in which the island's tick advanced
+		// Where the island's one lane of transactions went, and how long a span commit attempt took from its send
+		// to its result or to being cut off.
+		uint64_t commit_attempts = 0;
+		uint64_t commits_longer_than[4] = { 0, 0, 0, 0 }; // than 100, 250, 500 and 1000 ms
+		double commit_seconds = 0;
+		double action_seconds = 0;
+		double read_seconds = 0;
 	};
 	std::map<uint32_t, Measured> measured;
 	std::vector<TickPositions> positions;
