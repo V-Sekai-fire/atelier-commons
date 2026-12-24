@@ -32,11 +32,11 @@ NATTEN has no Windows build. Its one function that the pipeline needs, `na2d`, i
 | --- | --- |
 | `FlexGEMM.patch` | [FlexGEMM](https://github.com/JeffreyXiang/FlexGEMM) `6dd94a859c26ee8246888502eada3dd8ad85532e` |
 | `o-voxel.patch` | [TRELLIS.2](https://github.com/microsoft/TRELLIS.2) `75fbf0183001ed9876c8dbb35de6b68552ee08bd` |
-| `pipeline.patch` | the `pg-pipe` pipeline of the Pixal3D guest work: `pipeline/generate.py` and `pixi.toml` |
+| `pipeline.patch` | [interactor-pixal3d-guest](https://github.com/V-Sekai-fire/interactor-pixal3d-guest/tree/dev/vendor-pixal3d-ggml), branch `dev/vendor-pixal3d-ggml`, `6a25c0843aeff754eb00b0982f652b427ee02cf1`: `pipeline/generate.py` and `pixi.toml` |
 
 [CuMesh](https://github.com/JeffreyXiang/CuMesh) `12289e1062f0603f2f0d0771b02e1395d247f26f` builds unchanged, with its submodules.
 
-The built wheels are not in the repository. They were made on the Windows desk in `work\pixal3d-win\wheels`:
+The built wheels are in `wheels/built`. They hold paths of the computer that built them, so build them again before publishing them:
 
 ```
 c0f262f9c4e194b95cee3de92f43fb8693f6dcdb216ce892d1995f3e6fc04b81  cumesh-0.0.1-cp312-cp312-win_amd64.whl
@@ -49,7 +49,7 @@ The scripts expect that folder layout under `%USERPROFILE%\work`, with a portabl
 ## What is left
 
 1. **Check each wheel against Linux.** Only the whole generation has been compared. Run the same inputs through FlexGEMM, CuMesh and o_voxel on both systems.
-2. **Publish the wheels** beside the Linux ones in `ifire/pixal3d-cuda-wheels`, with build notes and checksums.
+2. **Build the wheels again** without paths of the computer in them, and publish them beside the Linux ones in `ifire/pixal3d-cuda-wheels`, with build notes and checksums.
 3. **Give the Lean kernel a home.** It is here only while parked. `contract-ggml-rd` holds similar kernels and is the suggestion; the owner has not decided.
 4. **Add it to Hair Studio** as a Companion package: files pinned at their publishers, its own Python environment, a job that is submitted and polled, a setup step for computers with an NVIDIA GPU, and notices.
 
@@ -60,7 +60,7 @@ Either of these happens:
 - the owner names the repository for the Lean kernel, which unblocks step 3, or
 - the owner asks for 3D hair in Hair Studio.
 
-Start with step 1. It needs only the desk's two systems.
+Start with step 1. It needs Linux and Windows, each with an NVIDIA GPU.
 
 ## Not known yet
 
@@ -70,4 +70,4 @@ Start with step 1. It needs only the desk's two systems.
 
 ## Licenses
 
-The code here is MIT. Pixal3D's weights are MIT. The DINOv3 encoder it uses carries its publisher's own license, to be passed through with a notice when this ships.
+The code here is MIT. The wheels are other people's work: FlexGEMM and CuMesh (Jianfeng Xiang) and o_voxel (Microsoft) are MIT. CuMesh includes cubvh (kiui, MIT) and xatlas, and o_voxel is built with Eigen. The o_voxel wheel has no license file of its own; its license is the one of TRELLIS.2. Pixal3D's weights are MIT. The DINOv3 encoder it uses carries its publisher's own license, to be passed through with a notice when this ships.
