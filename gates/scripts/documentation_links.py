@@ -3,8 +3,12 @@
 
   resolve <clones directory>   reads the network. Finds where a reader can open each thing the pages name, writes
                                documentation_links.tsv beside this file, and marks up the pages from it
-  apply                        marks up the pages from documentation_links.tsv. No network
-  check [design directory]     the gate. No network. A page must be what apply makes of it, a link that says
+  refresh [design directory]   after a rebase or a change to a linked file. No network, some seconds. Marks a link
+                               "same" or "earlier" again from the recorded blobs, looks a new file or folder up in
+                               the recorded list of the public repository, documentation_links_continued.tsv, and
+                               writes the record and the pages. Exits 1, and writes nothing, if a page names
+                               something new that only resolve can look for
+  check [design directory]     the gate. No network. A page must be what refresh makes of it, a link that says
                                "same" must have the blob of the file in this tree, and a line must hold its symbol
   verify <clones directory>    reads the network. Every recorded link must answer without a sign-in with the
                                recorded contents. Run it before a deploy
@@ -36,6 +40,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 DESIGN = ROOT / "layers/vsekaiCommons/design"
 DATA = Path(os.environ.get("DOCUMENTATION_LINKS") or HERE / "documentation_links.tsv")
+CONTINUED_FILES = HERE / "documentation_links_continued.tsv"
 HOMES = HERE / "documentation_third_party_homes.tsv"
 PUBLIC = HERE / "documentation_public_repositories.txt"
 
@@ -60,6 +65,7 @@ CARRIED_FROM = [
 ]
 READ_UNTIL = "2026-12-24T00:00:00Z"  # the prior-art pages were read on the day before
 MARK = " (earlier version)"
+REFRESH = "python3 gates/scripts/documentation_links.py refresh"
 STATES = [
     "built and gated",
     "built and ungated",
@@ -108,6 +114,10 @@ def tree(where, commit="HEAD"):
 def blob_of(path):
     data = path.read_bytes()
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def address(repository, commit, path, folder):
+    return f"{HOST}{repository}/{'tree' if folder else 'blob'}/{commit}/{quote(path)}"
 
 
 def quote(path):
@@ -166,6 +176,7 @@ class Links:
                 row = dict(zip(COLUMNS, line.split("\t") + [""] * 5))
                 self.rows[row["key"]] = row
         self.network = Network(Path(clones), self) if clones else None
+        self.offline = None
         self.files = set(git("ls-files", "-z").stdout.split("\0")) - {""}
         self.folders = {
             str(parent) for path in self.files for parent in Path(path).parents
@@ -173,10 +184,13 @@ class Links:
 
     def find(self, key, resolve):
         if key not in self.rows:
-            if not self.network:
+            found = (resolve(self.network) if self.network else None) or (
+                self.offline and self.offline.find(key)
+            )
+            if not found:
                 self.unknown.add(key)
                 return None
-            kind, url, blob, line = resolve()
+            kind, url, blob, line = found
             self.rows[key] = {
                 "key": key,
                 "kind": kind,
@@ -196,23 +210,23 @@ class Links:
         path = path.rstrip("/")
         if path not in self.files and path not in self.folders:
             return None
-        return self.find("path " + path, lambda: self.network.path(path))
+        return self.find("path " + path, lambda network: network.path(path))
 
     def symbol(self, path, symbol):
         return self.find(
             f"symbol {path.rstrip('/')} {symbol}",
-            lambda: self.network.symbol(path.rstrip("/"), symbol),
+            lambda network: network.symbol(path.rstrip("/"), symbol),
         )
 
     def commit(self, commit):
         return self.find(
-            "commit " + commit, lambda: self.network.commit(CONTINUED, commit)
+            "commit " + commit, lambda network: network.commit(CONTINUED, commit)
         )
 
     def place(self, repository, name):
         full = self.public.get(repository.lower())
         return full and self.find(
-            f"place {full} {name}", lambda: self.network.place(full, name)
+            f"place {full} {name}", lambda network: network.place(full, name)
         )
 
     def write(self):
@@ -227,6 +241,50 @@ class Links:
             for key in sorted(self.used)
         ]
         DATA.write_text("\n".join(head + rows) + "\n")
+
+
+class Offline:
+    """The files of the public repository that this tree continues. It is archived, so the list doesn't change. A
+    path that is not on it can still be in another public repository; resolve looks there."""
+
+    def __init__(self, links):
+        self.links = links
+        head, *rows = CONTINUED_FILES.read_text().splitlines()
+        self.commit = head.split()[-1]
+        self.entries = dict(row.split("\t") for row in rows)
+
+    def find(self, key):
+        kind, path, *symbol = key.split(" ")
+        if kind == "path":
+            blob = self.entries.get(path)
+            if not blob:
+                return "absent", "", "", ""
+            url = address(CONTINUED, self.commit, path, path in self.links.folders)
+            return "same" if own_identifier(path) == blob else "earlier", url, blob, ""
+        row = self.links.rows.get("path " + path)
+        if kind == "symbol" and row and row["kind"] == "same" and symbol:
+            return line_of_symbol(
+                row, (ROOT / path).read_text(errors="replace"), symbol[0]
+            )
+        return None
+
+    @staticmethod
+    def write(commit, entries):
+        rows = [f"{path}\t{blob}" for path, blob in sorted(entries.items())]
+        head = f"# documentation_links.py resolve wrote this: the files and folders of {CONTINUED} at commit {commit}"
+        CONTINUED_FILES.write_text("\n".join([head] + rows) + "\n")
+
+
+def line_of_symbol(row, text, symbol):
+    line = definition_line(text, symbol)
+    if not line:
+        return "absent", "", "", ""
+    return (
+        row["kind"],
+        f"{row['url']}#L{line}",
+        row["blob"],
+        " ".join(text.splitlines()[line - 1].split())[:200],
+    )
 
 
 class Network:
@@ -292,11 +350,6 @@ class Network:
         ).group(1)
         return self.clone(UPSTREAM, commit)
 
-    def address(self, repository, commit, path, folder):
-        return (
-            f"{HOST}{repository}/{'tree' if folder else 'blob'}/{commit}/{quote(path)}"
-        )
-
     def path(self, path):
         own = self.here.get(path)
         folder = path in self.links.folders
@@ -304,13 +357,13 @@ class Network:
         if path in files:
             return (
                 "same" if files[path] == own else "earlier",
-                self.address(CONTINUED, commit, path, folder),
+                address(CONTINUED, commit, path, folder),
                 files[path],
                 "",
             )
         _, commit, files = self.upstream()
         if files.get(path) == own:
-            return "carried", self.address(UPSTREAM, commit, path, folder), own, ""
+            return "carried", address(UPSTREAM, commit, path, folder), own, ""
         for repository in CARRIED_FROM:
             _, commit, files = self.clone(repository)
             matches = sorted(
@@ -324,7 +377,7 @@ class Network:
             if matches and Path(matches[0]).name == Path(path).name:
                 return (
                     "carried",
-                    self.address(repository, commit, matches[0], folder),
+                    address(repository, commit, matches[0], folder),
                     own,
                     "",
                 )
@@ -346,15 +399,7 @@ class Network:
             if row["kind"] != "earlier"
             else self.text(row["url"])
         )
-        line = definition_line(text, symbol)
-        if not line:
-            return "absent", "", "", ""
-        return (
-            row["kind"],
-            f"{row['url']}#L{line}",
-            row["blob"],
-            " ".join(text.splitlines()[line - 1].split())[:200],
-        )
+        return line_of_symbol(row, text, symbol)
 
     def commit(self, repository, commit):
         where, _, _ = self.clone(repository)
@@ -410,7 +455,7 @@ class Network:
             folder = any(other.startswith(path + "/") for other in files)
             return (
                 "place",
-                self.address(repository, commit, path, folder),
+                address(repository, commit, path, folder),
                 files[path],
                 "",
             )
@@ -771,6 +816,62 @@ def counts(links):
     return ", ".join(f"{kind}: {number}" for kind, number in sorted(found.items()))
 
 
+def own_identifier(path):
+    """The blob of a file as it is here, or the tree of a folder as it was committed."""
+    if (ROOT / path).is_file():
+        return blob_of(ROOT / path)
+    return git("rev-parse", "-q", "--verify", f"HEAD:{path}").stdout.strip()
+
+
+def kind_now(key, row):
+    """What a recorded link to a file or a folder is today: the place it leads to doesn't change, but the file
+    here does. A copy in a repository that this tree does not continue is linked only while it is the same."""
+    if row["kind"] not in ("same", "earlier", "carried"):
+        return row["kind"]
+    if own_identifier(key.split(" ")[1]) == row["blob"]:
+        return "carried" if row["kind"] == "carried" else "same"
+    return "absent" if row["kind"] == "carried" else "earlier"
+
+
+def refresh(design):
+    links, changed = Links(), []
+    links.offline = Offline(links)
+    for key, row in sorted(links.rows.items()):
+        kind = kind_now(key, row)
+        if kind != row["kind"]:
+            changed.append(f"{key}: {row['kind']} -> {kind}")
+            row["kind"] = kind
+            if kind == "absent":
+                row["url"] = row["blob"] = row["line"] = ""
+    recorded = set(links.rows)
+    texts = marked(design, links)
+    changed += [
+        f"{key}: new, {links.rows[key]['kind']}"
+        for key in sorted(links.used - recorded)
+    ]
+    changed += [f"{key}: no page uses it" for key in sorted(recorded - links.used)]
+    for line in changed:
+        print("  " + line)
+    if links.unknown:
+        # Nothing is written: a page with half of its links would hide what is missing.
+        for key in sorted(links.unknown):
+            print(f"  new, and only resolve can look for it: {key}")
+        print(
+            "nothing written: run documentation_links.py resolve <a directory for clones>"
+        )
+        return 1
+    written = [page.name for page, text in texts.items() if page.read_text() != text]
+    for page, text in texts.items():
+        if page.name in written:
+            page.write_text(text)
+    if changed:
+        links.write()
+    print(
+        f"refresh: {len(changed)} recorded links changed, {len(written)} pages written"
+    )
+    return 0
+
+
 def allowed_addresses():
     """The addresses that a published page may link to besides the front page of a public repository."""
     known = (
@@ -809,7 +910,7 @@ def check(design):
         ):
             if here != there:
                 findings.append(
-                    f"{page.name}:{number}: not as documentation_links.py writes it: '{here.strip()[:70]}' should be '{there.strip()[:70]}'"
+                    f"{page.name}:{number}: not as documentation_links.py writes it (run {REFRESH}): '{here.strip()[:70]}' should be '{there.strip()[:70]}'"
                 )
                 break
     listed = sorted(design.glob("prior_art_list_*.md"))
@@ -830,17 +931,11 @@ def check(design):
         if wrong:
             findings.append(f"{key}: {wrong}: {row['url'][:90]}")
         kind, _, rest = key.partition(" ")
-        if kind in ("path", "symbol") and row["kind"] in ("same", "carried"):
-            path = rest.split(" ")[0]
-            own = (
-                blob_of(ROOT / path)
-                if (ROOT / path).is_file()
-                else git("rev-parse", f"HEAD:{path}").stdout.strip()
+        if kind in ("path", "symbol") and kind_now(key, row) != row["kind"]:
+            now = "is the same" if row["kind"] == "earlier" else "is another one"
+            findings.append(
+                f"{key}: recorded as {row['kind']}, and the file here {now}: run {REFRESH}"
             )
-            if own != row["blob"]:
-                findings.append(
-                    f"{key}: recorded as {row['kind']}, and the file here is another one: run documentation_links.py resolve"
-                )
         if kind == "symbol":
             path, symbol = rest.split(" ", 1)
             name = re.split(r"::|\.", symbol)[-1]
@@ -852,7 +947,9 @@ def check(design):
             if not re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", line):
                 findings.append(f"{key}: the line it links to does not hold the name")
     for key in sorted(links.unknown):
-        findings.append(f"nobody has looked for a public place of: {key}")
+        findings.append(
+            f"nobody has looked for a public place of: {key}: run {REFRESH}, which says whether resolve is needed"
+        )
     print(
         f"inventory links: {len(pages(design))} pages and {len(listed)} lists; {counts(links)}"
     )
@@ -958,14 +1055,13 @@ def main():
         for page, text in marked(DESIGN, links).items():
             page.write_text(text)
         links.write()
+        _, commit, entries = links.network.clone(CONTINUED)
+        Offline.write(commit, entries)
         print(counts(links))
         return 0
-    if command == "apply":
-        for page, text in marked(DESIGN, Links()).items():
-            page.write_text(text)
-        return 0
-    if command == "check":
-        return check(Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else DESIGN)
+    if command in ("check", "refresh"):
+        design = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else DESIGN
+        return check(design) if command == "check" else refresh(design)
     if command == "verify" and len(sys.argv) == 3:
         return verify(sys.argv[2])
     sys.exit(__doc__)

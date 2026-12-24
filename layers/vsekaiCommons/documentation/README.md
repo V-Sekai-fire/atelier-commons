@@ -16,15 +16,23 @@ nix run .#gates -- documentation    # every check, then every planted control
 ## Links out of the pages
 
 The inventory (`innovations*.md`) and the prior-art pages link each name to where a reader can open it. A program
-writes the links; an author writes the name as plain code text. After a change to one of those pages, or to a file
-that one of them links to as the same:
+writes the links; an author writes the name as plain code text. After a rebase, or a change to a file that a page links
+to, run this from a clean checkout and commit what it writes:
+
+```bash
+python3 gates/scripts/documentation_links.py refresh    # some seconds, no network
+```
+
+It marks each link again as the same file or as an earlier version of it, and settles files that are new here. If a
+page names something it can't look for, such as a new commit or a branch of another repository, it says so, writes
+nothing and exits 1; then, and before a deploy:
 
 ```bash
 python3 gates/scripts/documentation_links.py resolve <a directory for clones>   # reads the network, without a sign-in
 python3 gates/scripts/documentation_links.py verify <the same directory>        # before a deploy: every link answers
 ```
 
-The first writes `gates/scripts/documentation_links.tsv`, which the gate checks without the network. A link to a file
+The programs write `gates/scripts/documentation_links.tsv`, which the gate checks without the network. A link to a file
 names a full commit. This repository is never linked: a path of it links to the public repository that it continues,
 or stays plain text. The home of a third-party project is a line of
 `gates/scripts/documentation_third_party_homes.tsv`, with the file of this tree that gives it.

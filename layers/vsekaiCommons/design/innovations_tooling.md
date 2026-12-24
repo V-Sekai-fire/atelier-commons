@@ -137,7 +137,7 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 
 - **What it is:** The database's run loop, coroutines and client exported as a package that a program outside the tree
   links, and the server exported as a library so a simulation workload can be built apart from it. Each has a probe.
-- **Where:** [`packaging/fdb-runtime/`], [`packaging/fdbserver-lib/`].
+- **Where:** [`packaging/fdb-runtime/`] (earlier version), [`packaging/fdbserver-lib/`].
 - **State:** [built and gated][states]. Gates [`fdb-runtime`][gates], [`fdb-runtime-asan`][gates] and [`fdbserver-lib`][gates].
 - **Evidence:** Not applicable.
 - **Used by:** the tasks [`authority_on_role`][plan] and [`speech_actor`][plan]: a new role or program starts from these.
