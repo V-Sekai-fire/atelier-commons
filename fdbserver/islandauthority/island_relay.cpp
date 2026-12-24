@@ -168,6 +168,8 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 	// What the action asks of the rules before it commits. An action that is refused commits nothing.
 	std::vector<RulesQuestion> questions;
 	bool ungranted = false;
+	// Rows written with the action, in its transaction.
+	std::vector<std::pair<std::string, std::string>> rows;
 
 	Future<netphys::Unit> commit() {
 		Optional<Value> raw = co_await transaction->get(key_of(lease));
@@ -186,6 +188,9 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 				ungranted = true;
 				throw not_committed();
 			}
+		}
+		for (std::pair<std::string, std::string> const& row : rows) {
+			transaction->set(key_of(row.first), key_of(row.second));
 		}
 		co_await transaction->commit();
 		co_return netphys::Unit{};
@@ -406,6 +411,9 @@ Future<Event> answer_action(IslandShell* p_shell, Action p_action) {
 	adapter.lease = lease_key(p_shell->zone);
 	adapter.owner = p_shell->owner;
 	adapter.epoch = p_action.epoch;
+	for (netphys::EntityPacket const& pose : p_action.poses) {
+		adapter.rows.push_back({ pose_key(p_shell->zone, pose.gid), pose_value(pose) });
+	}
 	bool takes = p_action.request.action == netphys::OP_GRAB || p_action.request.action == netphys::OP_TAKE;
 	if (takes && !planted_defects().grant_check_skipped) {
 		std::string player = std::to_string(p_action.request.player);
@@ -418,6 +426,29 @@ Future<Event> answer_action(IslandShell* p_shell, Action p_action) {
 	event.session = p_action.session;
 	event.request = p_action.request;
 	event.gid = p_action.request.gid;
+	event.identified = p_action.identified;
+	event.request_identity = p_action.request_identity;
+	if (p_action.identified) {
+		std::string request = request_key(p_shell->zone, p_action.request.player, p_action.request_identity);
+		bool committed_before = false;
+		for (;;) {
+			Error failure;
+			try {
+				Optional<Value> row = co_await transaction.get(key_of(request));
+				committed_before = row.present();
+				break;
+			} catch (Error& error) {
+				failure = error;
+			}
+			co_await transaction.onError(failure);
+		}
+		if (committed_before) {
+			event.outcome = ANSWER_COMMITTED;
+			event.repeated = true;
+			co_return event;
+		}
+		adapter.rows.push_back({ request, std::string(1, '\x01') });
+	}
 	try {
 		event.outcome = co_await netphys::rebacApply(adapter,
 		                                             p_shell->zone,
@@ -434,6 +465,23 @@ Future<Event> answer_action(IslandShell* p_shell, Action p_action) {
 	}
 	if (adapter.ungranted) {
 		event.outcome = netphys::OUT_DENIED;
+	}
+	// A release of a cube that nobody holds changes nothing and is answered as done: whoever asks wanted the cube
+	// let go, and it is. A release is refused only when another holds the cube. The hold has no term here yet; when
+	// it has one, a release that comes after the term is this case.
+	if (event.outcome == netphys::OUT_DENIED && p_action.request.action == netphys::OP_RELEASE &&
+	    !planted_defects().free_release_refused) {
+		try {
+			Optional<Value> holder = co_await transaction.get(key_of(controller_key(p_shell->zone, event.gid)));
+			if (!holder.present() || netphys::keys::parseU64(netphys::gate::toByteString(holder.get())) == 0) {
+				event.outcome = ANSWER_COMMITTED;
+				event.repeated = true;
+			}
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+		}
 	}
 	event.controller = committed.owner;
 	event.fenced = adapter.fenced;
@@ -460,6 +508,8 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 		event.session = p_action.session;
 		event.request = p_action.request;
 		event.gid = p_action.request.gid;
+		event.identified = p_action.identified;
+		event.request_identity = p_action.request_identity;
 		event.outcome = ANSWER_UNKNOWN;
 	}
 	p_shell->mailbox.send(event);
@@ -614,6 +664,9 @@ Future<Void> load_cube(IslandShell* p_shell, uint32_t p_gid) {
 // again, and the sequence read tells a late landing from none.
 Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 	const PlantedDefects& defects = planted_defects();
+	if (defects.commit_delay_seconds > 0 && defects.commit_delay_within_timeout) {
+		co_await delay(defects.commit_delay_seconds);
+	}
 	Transaction transaction(p_shell->database);
 	bool unknown_result = false;
 	bool blind = false; // planted: write whatever the sequence is
@@ -701,7 +754,7 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	if (!p_action.resend) {
 		p_shell->span_first_sent = now();
 	}
-	if (planted_defects().commit_delay_seconds > 0) {
+	if (planted_defects().commit_delay_seconds > 0 && !planted_defects().commit_delay_within_timeout) {
 		co_await delay(planted_defects().commit_delay_seconds);
 	}
 	while (planted_defects().commits_stalled &&
@@ -808,6 +861,7 @@ void deliver_tick(IslandShell* p_shell, Action const& p_tick) {
 	positions.owner = p_shell->owner;
 	positions.epoch = p_tick.epoch;
 	positions.tick = p_tick.tick;
+	positions.committed_tick = p_tick.committed_tick;
 	std::vector<CubeSeen> cubes;
 	for (IslandMachine::CubeState const& cube : p_tick.cubes) {
 		cubes.push_back(seen_of(cube));
@@ -888,13 +942,25 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 		break;
 	case ActionKind::reply:
 		if (feed != nullptr) {
-			uint8_t bytes[netphys::WIRE_REPLY_BYTES];
+			uint8_t bytes[IDENTIFIED_REPLY_BYTES];
 			netphys::encodeReply((uint8_t)p_action.outcome, p_action.gid, bytes);
+			put_identity(p_action.request_identity, bytes + netphys::WIRE_REPLY_BYTES);
+			bool identified = p_action.identified && !planted_defects().replies_unidentified;
+			size_t size = identified ? IDENTIFIED_REPLY_BYTES : (size_t)netphys::WIRE_REPLY_BYTES;
 			for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end();
 			     ++entry) {
 				uint64_t session = ((uint64_t)entry->second.ip << 16) | entry->second.port;
 				if (session == p_action.session) {
-					feed->sendTo(entry->second, bytes, sizeof bytes, now_microseconds);
+					feed->sendTo(entry->second, bytes, size, now_microseconds);
+					if (observations().recording) {
+						observations().answers.push_back(Observations::Answer{
+						    edge->peer_names.address(entry->second.ip, entry->second.port).toString(),
+						    p_action.gid,
+						    p_action.answers,
+						    p_action.outcome,
+						    identified,
+						    p_action.request_identity });
+					}
 				}
 			}
 		}
@@ -986,6 +1052,10 @@ void service_edge(IslandShell* p_shell) {
 		} else if (datagram.bytes.size() >= (size_t)netphys::WIRE_REQUEST_BYTES) {
 			if (!netphys::decodeRequest(datagram.bytes.data(), event.request)) {
 				continue;
+			}
+			if (datagram.bytes.size() == IDENTIFIED_REQUEST_BYTES) {
+				event.identified = true;
+				event.request_identity = identity_at(datagram.bytes.data() + netphys::WIRE_REQUEST_BYTES);
 			}
 			event.kind = EventKind::request;
 		} else {

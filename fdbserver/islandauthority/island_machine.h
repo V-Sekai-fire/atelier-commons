@@ -88,6 +88,10 @@ struct IslandMachine {
 		uint64_t party_period = 0;
 		party_schedule::Point party_point;
 		BuildCommand build_command; // build, built
+		// request, applied: the identity the request carried, when it carried one
+		bool identified = false;
+		uint32_t request_identity = 0;
+		bool repeated = false; // applied: the request had committed before, and nothing was applied
 	};
 
 	struct CubeState {
@@ -119,6 +123,9 @@ struct IslandMachine {
 		uint64_t committed_tick = 0; // deliver
 		std::vector<CubeState> cubes; // deliver: every cube with a pose, by gid
 		BuildCommand build_command; // build
+		bool identified = false; // apply, reply: the request carried an identity, which its answer repeats
+		uint32_t request_identity = 0;
+		uint8_t answers = 0; // reply: the action of the request it answers, for a check
 		// deliver: the player each session acts for, which is who the session's viewer is
 		std::vector<std::pair<uint64_t, uint32_t>> players;
 		// beat: counts of this holder, for a check that the next span is never kept back past the bound
@@ -133,12 +140,15 @@ struct IslandMachine {
 		bool posed = false;
 		bool built = false; // a committed build: it is seen like a held cube, though nobody holds it
 		bool dirty = false;
+		bool releasing = false; // its release is in its transaction: the pose that goes with it is the place
 		netphys::EntityPacket pose;
 	};
 	struct PendingAction {
 		uint64_t session = 0;
 		netphys::WireRequest request;
 		bool is_build = false;
+		bool identified = false;
+		uint32_t request_identity = 0;
 		BuildCommand build_command;
 	};
 	struct Attempt {
@@ -216,7 +226,11 @@ struct IslandMachine {
 	}
 
 	bool lawless() const { return defects != nullptr && defects->relay_without_lease; }
-	bool quiet() const { return ticks_since_commit >= QUIET_AFTER_TICKS && !lawless(); }
+	bool quiet() const {
+		// planted: the holder speaks until the lease's whole term has passed, and not its term less its margin
+		uint64_t late = defects != nullptr && defects->quiet_late ? LEASE_MARGIN_MILLISECONDS * TICK_HZ / 1000 : 0;
+		return ticks_since_commit >= QUIET_AFTER_TICKS + late && !lawless();
+	}
 	bool at_bound() const { return tick >= committed_tick + DURABILITY_WINDOW_TICKS && !lawless(); }
 	// After a commit that took longer than the durability window, the next span is sent when the tick reaches
 	// the bound and not at once. Sent at once it covers only the ticks up to where the tick stood while the last
@@ -332,8 +346,18 @@ struct IslandMachine {
 			break;
 		case EventKind::applied:
 			in_flight = false;
+			if (cubes[p_event.gid].releasing) {
+				cubes[p_event.gid].releasing = false;
+				if (p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
+					cubes[p_event.gid].dirty = false;
+				}
+			}
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
+				break;
+			}
+			if (p_event.repeated) {
+				actions.push_back(answer(p_event, ANSWER_COMMITTED));
 				break;
 			}
 			if (p_event.outcome == ANSWER_UNKNOWN) {
@@ -341,7 +365,7 @@ struct IslandMachine {
 				cube.known = false;
 				cube.loading = true;
 				loads_after_commit.push_back(p_event.gid);
-				actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.gid));
+				actions.push_back(answer(p_event, ANSWER_CONFLICT));
 				break;
 			}
 			if (p_event.outcome == ANSWER_COMMITTED) {
@@ -352,7 +376,7 @@ struct IslandMachine {
 					player_of_session[p_event.session] = p_event.request.player;
 				}
 			}
-			actions.push_back(reply(p_event.session, p_event.outcome, p_event.gid));
+			actions.push_back(answer(p_event, p_event.outcome));
 			break;
 		case EventKind::loaded: {
 			in_flight = false;
@@ -410,6 +434,14 @@ private:
 		action.session = p_session;
 		action.outcome = p_outcome;
 		action.gid = p_gid;
+		return action;
+	}
+	// The answer to a request, which repeats the identity the request carried.
+	static Action answer(const Event& p_event, int p_outcome) {
+		Action action = reply(p_event.session, p_outcome, p_event.request.gid);
+		action.identified = p_event.identified;
+		action.request_identity = p_event.request_identity;
+		action.answers = p_event.request.action;
 		return action;
 	}
 	// The party's point for the period the tick is in, by each jump it has not made yet.
@@ -514,16 +546,18 @@ private:
 
 	void take_request(const Event& p_event, std::vector<Action>& r_actions) {
 		if (p_event.request.zone != zone) {
-			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.request.gid));
+			r_actions.push_back(answer(p_event, ANSWER_ERROR));
 			return;
 		}
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.request.gid));
+			r_actions.push_back(answer(p_event, ANSWER_CONFLICT));
 			return;
 		}
 		PendingAction pending;
 		pending.session = p_event.session;
 		pending.request = p_event.request;
+		pending.identified = p_event.identified;
+		pending.request_identity = p_event.request_identity;
 		pending_actions.push_back(pending);
 	}
 
@@ -541,6 +575,9 @@ private:
 			return;
 		}
 		Cube& cube = cubes[pushed.gid];
+		if (cube.releasing) {
+			return; // the release in flight names the place
+		}
 		if (!cube.known) {
 			if (!cube.loading) {
 				cube.loading = true;
@@ -571,6 +608,15 @@ private:
 		}
 		// A commit and an action take turns, so that slow commits do not keep an action waiting for ever.
 		bool others_wait = !pending_actions.empty() || !pending_loads.empty();
+		// A release is committed with the pose its cube has, so that a cube that was let go has a committed place
+		// and that place is where it was shown. A span that was sent and is not known to have landed could land
+		// after the release and put an older pose over it, so a release waits for that span, and the span does not
+		// wait its turn behind the release.
+		bool release_waits = !pending_actions.empty() && !pending_actions.front().is_build &&
+		                     pending_actions.front().request.action == netphys::OP_RELEASE && attempt.has_value();
+		if (release_waits && pending_loads.empty()) {
+			others_wait = false;
+		}
 		if (ticks_since_commit_started >= TICKS_BETWEEN_COMMITS && !(committed_last && others_wait) &&
 		    !waits_for_bound()) {
 			committed_last = true;
@@ -620,11 +666,21 @@ private:
 			r_actions.push_back(std::move(action));
 			return;
 		}
-		if (!pending_actions.empty()) {
+		if (!pending_actions.empty() && !release_waits) {
 			Action action;
 			action.kind = pending_actions.front().is_build ? ActionKind::build : ActionKind::apply;
 			action.session = pending_actions.front().session;
 			action.request = pending_actions.front().request;
+			action.identified = pending_actions.front().identified;
+			action.request_identity = pending_actions.front().request_identity;
+			if (!pending_actions.front().is_build && action.request.action == netphys::OP_RELEASE) {
+				Cube& cube = cubes[action.request.gid];
+				bool planted = defects != nullptr && defects->release_without_pose;
+				if (cube.known && cube.posed && cube.controller == action.request.player && !planted) {
+					cube.releasing = true;
+					action.poses.push_back(cube.pose);
+				}
+			}
 			action.build_command = pending_actions.front().build_command;
 			action.tick = tick;
 			action.epoch = epoch;

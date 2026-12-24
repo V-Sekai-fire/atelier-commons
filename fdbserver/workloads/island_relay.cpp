@@ -112,8 +112,15 @@ constexpr uint64_t SECOND_HOLDER = 0x5ec0d401de7;
 constexpr uint32_t HELD_CUBE = 1;
 constexpr uint32_t RELEASED_CUBE = 2;
 constexpr int RELEASED_CUBE_PUSHES = 8;
+// The answer DENIED, as the authority numbers its answers.
+constexpr uint8_t ANSWER_DENIED = 1;
+// How long the run watches an island whose database is slower than a span commit's timeout.
+constexpr double STALL_SECONDS = 30.0;
 // A tick timer that fires late delivers its tick late: what a delivered tick may add to the age of its renewal.
 constexpr int RENEWAL_SLACK_MILLISECONDS = 100;
+constexpr double RENEWAL_AGE_MOST_MILLISECONDS = island_authority::LEASE_TERM_MILLISECONDS -
+                                                 island_authority::LEASE_MARGIN_MILLISECONDS +
+                                                 RENEWAL_SLACK_MILLISECONDS;
 // A cube nobody holds, which B, who is granted nothing, asks to grab.
 constexpr uint32_t FREE_CUBE = 3;
 // The party in a test: the seed of its schedule, and a period of three seconds in place of a minute, so that a
@@ -258,6 +265,28 @@ struct Participant {
 	uint64_t tick_zero = 0;
 	uint64_t other_zone_states = 0;
 	uint64_t grabs_committed = 0; // answers COMMITTED to a participant that should get none
+	uint64_t refused = 0; // answers that were not COMMITTED
+	// A request carries an identity, the same when it is sent again, and an answer is taken only when it repeats
+	// the identity of the request this step sent. The intruder sends none, as a client of before does.
+	bool identifies = true;
+	uint32_t request_identity = 0;
+	uint32_t grab_identity = 0; // of the grab of the cube it lets go
+	uint8_t asked_action = 0;
+	bool grab_sent_again = false; // in the step that lets the cube go
+	const bool* requests_paused = nullptr; // an intruder asks for nothing while this is true
+	bool released_again = false; // it has asked a second time, as a new request, to let go the cube it let go
+	uint64_t free_releases_refused = 0;
+	struct Acknowledged {
+		std::string viewer;
+		uint32_t gid = 0;
+		uint8_t action = 0;
+		bool identified = false;
+		uint32_t identity = 0;
+	};
+	std::vector<Acknowledged> acknowledged;
+	uint64_t answers_of_earlier_requests = 0; // COMMITTED, for this step's cube, and not this step's request
+	std::vector<std::pair<double, uint32_t>> releases_acknowledged; // when, and of which cube
+	size_t releases_read = 0;
 	uint64_t sessions = 0;
 	// The party as it was announced to this participant: each period once, when it is first heard.
 	struct PartyHeard {
@@ -571,6 +600,24 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_span_held_past_bound;
 	bool wants_spans_waited;
 	bool spans_sent_at_once;
+	bool plant_release_without_pose;
+	bool plant_quiet_late;
+	bool plant_replies_unidentified;
+	bool plant_free_release_refused;
+	bool commit_delay_within_timeout;
+	bool expect_stall;
+	bool requests_paused = false; // the intruders ask for nothing for a while
+	bool stall_may_last;
+	// A release that was acknowledged, and the cube's committed pose as it was read then.
+	struct ReleaseRow {
+		uint32_t zone = 0;
+		uint32_t gid = 0;
+		double acknowledged_at = 0;
+		bool present = false;
+		int64_t position[3] = { 0, 0, 0 };
+		bool still_held = false; // the rows had the cube under the one who let it go
+	};
+	std::vector<ReleaseRow> release_rows;
 	bool plant_build_before_commit;
 	bool plant_circle_owner_unchecked;
 	bool plant_work_circle_unchecked;
@@ -607,6 +654,13 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_span_held_past_bound = getOption(options, "plant_span_held_past_bound"_sr, false);
 		wants_spans_waited = getOption(options, "wants_spans_waited"_sr, false);
 		spans_sent_at_once = getOption(options, "spans_sent_at_once"_sr, false);
+		plant_release_without_pose = getOption(options, "plant_release_without_pose"_sr, false);
+		plant_quiet_late = getOption(options, "plant_quiet_late"_sr, false);
+		plant_replies_unidentified = getOption(options, "plant_replies_unidentified"_sr, false);
+		plant_free_release_refused = getOption(options, "plant_free_release_refused"_sr, false);
+		commit_delay_within_timeout = getOption(options, "commit_delay_within_timeout"_sr, false);
+		expect_stall = getOption(options, "expect_stall"_sr, false);
+		stall_may_last = getOption(options, "stall_may_last"_sr, false);
 		plant_build_before_commit = getOption(options, "plant_build_before_commit"_sr, false);
 		plant_circle_owner_unchecked = getOption(options, "plant_circle_owner_unchecked"_sr, false);
 		plant_work_circle_unchecked = getOption(options, "plant_work_circle_unchecked"_sr, false);
@@ -687,19 +741,30 @@ struct IslandRelayWorkload : TestWorkload {
 
 	static void take_arrived(Participant* p_participant) {
 		for (std::vector<uint8_t> const& bytes : p_participant->arrived) {
-			if (bytes.size() == (size_t)netphys::WIRE_REPLY_BYTES) {
+			bool identified = bytes.size() == island_authority::IDENTIFIED_REPLY_BYTES;
+			if (bytes.size() == (size_t)netphys::WIRE_REPLY_BYTES || identified) {
 				uint8_t outcome = 0;
 				uint32_t gid = 0;
 				if (!netphys::decodeReply(bytes.data(), outcome, gid)) {
 					continue;
 				}
+				uint32_t identity =
+				    identified ? island_authority::identity_at(bytes.data() + netphys::WIRE_REPLY_BYTES) : 0;
 				if (p_participant->build_gid != 0 && gid == p_participant->build_gid) {
 					if (outcome <= 1 && p_participant->build_answer < 0) {
 						p_participant->build_answer = outcome;
 					}
 					continue;
 				}
+				if (outcome == ANSWER_DENIED && identified && identity == p_participant->request_identity &&
+				    p_participant->step == 2 && p_participant->released_again && p_participant->asked) {
+					// The second release was refused. It is counted, and the script goes on as if it were answered.
+					p_participant->free_releases_refused++;
+					p_participant->answered = true;
+					continue;
+				}
 				if (outcome != 0) {
+					p_participant->refused++;
 					continue;
 				}
 				if (p_participant->intrudes || p_participant->only_asks) {
@@ -709,7 +774,18 @@ struct IslandRelayWorkload : TestWorkload {
 				// A reply names a cube and not the request it answers, so one that comes before this step asked
 				// answers an earlier step's request.
 				uint32_t cube = p_participant->step <= 2 ? p_participant->released_cube : p_participant->held_cube;
-				if (gid == cube && p_participant->asked) {
+				if (gid == cube && identified && identity != p_participant->request_identity) {
+					p_participant->answers_of_earlier_requests++;
+				}
+				if (gid == cube && p_participant->asked &&
+				    (!identified || identity == p_participant->request_identity)) {
+					if (!p_participant->answered) {
+						p_participant->acknowledged.push_back(Participant::Acknowledged{
+						    p_participant->viewer, gid, p_participant->asked_action, identified, identity });
+					}
+					if (p_participant->step == 2 && !p_participant->answered) {
+						p_participant->releases_acknowledged.push_back({ now(), gid });
+					}
 					p_participant->answered = true;
 				}
 				continue;
@@ -804,19 +880,34 @@ struct IslandRelayWorkload : TestWorkload {
 		p_participant->arrived.clear();
 	}
 
+	static void send_identified(Participant* p_participant,
+	                            netphys::WireRequest const& p_request,
+	                            uint32_t p_identity) {
+		uint8_t bytes[island_authority::IDENTIFIED_REQUEST_BYTES];
+		netphys::encodeRequest(p_request, bytes);
+		island_authority::put_identity(p_identity, bytes + netphys::WIRE_REQUEST_BYTES);
+		fz_quic_send_datagram(
+		    p_participant->quic, bytes, p_participant->identifies ? sizeof bytes : (size_t)netphys::WIRE_REQUEST_BYTES);
+	}
+
 	static bool send_request(Participant* p_participant, uint8_t p_action, uint32_t p_gid) {
 		double at = now();
 		if (at < p_participant->next_request) {
 			return false;
 		}
+		if (!p_participant->asked) {
+			p_participant->request_identity++;
+			if (p_action == netphys::OP_GRAB && p_gid == p_participant->released_cube) {
+				p_participant->grab_identity = p_participant->request_identity;
+			}
+		}
+		p_participant->asked_action = p_action;
 		netphys::WireRequest request;
 		request.action = p_action;
 		request.zone = p_participant->zone;
 		request.gid = p_gid;
 		request.player = p_participant->player;
-		uint8_t bytes[netphys::WIRE_REQUEST_BYTES];
-		netphys::encodeRequest(request, bytes);
-		fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes);
+		send_identified(p_participant, request, p_participant->request_identity);
 		p_participant->asked = true;
 		p_participant->answered = false;
 		p_participant->next_request = at + 0.5;
@@ -889,6 +980,9 @@ struct IslandRelayWorkload : TestWorkload {
 			return;
 		}
 		if (p_participant->intrudes || p_participant->only_asks) {
+			if (p_participant->requests_paused != nullptr && *p_participant->requests_paused) {
+				return;
+			}
 			if (send_request(p_participant, netphys::OP_GRAB, p_participant->intrudes ? FREE_CUBE : HELD_CUBE)) {
 				return;
 			}
@@ -935,12 +1029,33 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			break;
 		case 2:
-			if (p_participant->answered) {
+			if (p_participant->answered && !p_participant->released_again && p_participant->identifies) {
+				// Once more, as a new request: nobody holds the cube now, and the answer is still that it is let go.
+				p_participant->released_again = true;
 				p_participant->answered = false;
 				p_participant->asked = false;
 				p_participant->next_request = 0;
+			} else if (p_participant->answered) {
+				p_participant->answered = false;
+				p_participant->asked = false;
+				p_participant->next_request = 0;
+				p_participant->grab_sent_again = false;
+				p_participant->released_again = false;
 				p_participant->step = 3;
 			} else {
+				if (!p_participant->asked && !p_participant->grab_sent_again && at >= p_participant->next_request &&
+				    p_participant->grab_identity != 0) {
+					// The grab once more, a tick before the release, as a request sent again that comes late: its
+					// answer is not the release's.
+					p_participant->grab_sent_again = true;
+					p_participant->next_request = at + island_authority::TICK_SECONDS;
+					netphys::WireRequest again;
+					again.action = netphys::OP_GRAB;
+					again.zone = p_participant->zone;
+					again.gid = p_participant->released_cube;
+					again.player = p_participant->player;
+					send_identified(p_participant, again, p_participant->grab_identity);
+				}
 				send_request(p_participant, netphys::OP_RELEASE, p_participant->released_cube);
 			}
 			break;
@@ -1056,6 +1171,68 @@ struct IslandRelayWorkload : TestWorkload {
 	// whether a zone's committed sequence is ever not its committed span's. A span applied twice leaves the
 	// sequence one past the span's until the holder is fenced by it and another takes the island, so the rows
 	// are read all through the run and not only at its end.
+	// Reads a cube's committed pose as soon as its release is acknowledged. Nothing moves the cube between the
+	// release and the next grab, so the row read then is the place the release left it at.
+	static Future<Void> watch_releases(IslandRelayWorkload* p_self,
+	                                   Database p_database,
+	                                   std::vector<Participant*> p_participants) {
+		for (;;) {
+			for (Participant* participant : p_participants) {
+				while (participant->releases_read < participant->releases_acknowledged.size()) {
+					std::pair<double, uint32_t> acknowledged =
+					    participant->releases_acknowledged[participant->releases_read++];
+					ReleaseRow row;
+					row.zone = participant->zone;
+					row.gid = acknowledged.second;
+					row.acknowledged_at = acknowledged.first;
+					Transaction transaction(p_database);
+					for (;;) {
+						Error failure;
+						try {
+							Optional<Value> controller =
+							    co_await transaction.get(key_of(island_authority::controller_key(row.zone, row.gid)));
+							row.still_held = controller.present() &&
+							                 (uint32_t)netphys::keys::parseU64(
+							                     netphys::gate::toByteString(controller.get())) == participant->player;
+							Optional<Value> raw =
+							    co_await transaction.get(key_of(island_authority::pose_key(row.zone, row.gid)));
+							if (raw.present() && raw.get().size() >= 24) {
+								row.present = true;
+								for (int axis = 0; axis < 3; axis++) {
+									uint64_t position = 0;
+									for (int index = 0; index < 8; index++) {
+										position |= (uint64_t)raw.get()[axis * 8 + index] << (8 * index);
+									}
+									row.position[axis] = (int64_t)position;
+								}
+							}
+							break;
+						} catch (Error& error) {
+							failure = error;
+						}
+						co_await transaction.onError(failure);
+					}
+					p_self->release_rows.push_back(row);
+				}
+			}
+			co_await delay(0.05);
+		}
+	}
+
+	static Future<uint32_t> read_controller(Database p_database, uint32_t p_zone, uint32_t p_gid) {
+		Transaction transaction(p_database);
+		for (;;) {
+			Error failure;
+			try {
+				Optional<Value> raw = co_await transaction.get(key_of(island_authority::controller_key(p_zone, p_gid)));
+				co_return raw.present() ? (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(raw.get())) : 0;
+			} catch (Error& error) {
+				failure = error;
+			}
+			co_await transaction.onError(failure);
+		}
+	}
+
 	static Future<Void> watch_rows(IslandRelayWorkload* p_self, Database p_database) {
 		for (;;) {
 			for (uint32_t zone = 0; zone < ISLAND_ZONE_COUNT; zone++) {
@@ -1383,10 +1560,43 @@ struct IslandRelayWorkload : TestWorkload {
 		return count;
 	}
 
+	// The age of the newest landed renewal under a delivered tick, at its most: a renewal counts from when its
+	// rows were first sent.
+	static double oldest_renewal_milliseconds() {
+		double oldest_renewal = 0;
+		size_t renewal = 0;
+		std::map<std::pair<uint32_t, uint64_t>, double> renewed_at; // by zone and epoch: the newest landed send
+		for (island_authority::TickPositions const& positions : observations().positions) {
+			while (renewal < observations().renewals.size() &&
+			       observations().renewals[renewal].landed_at <= positions.at) {
+				island_authority::Observations::Renewal const& landed = observations().renewals[renewal];
+				renewed_at[{ landed.zone, landed.epoch }] = landed.sent_at;
+				renewal++;
+			}
+			std::map<std::pair<uint32_t, uint64_t>, double>::iterator found =
+			    renewed_at.find({ positions.zone, positions.epoch });
+			if (found != renewed_at.end()) {
+				oldest_renewal = std::max(oldest_renewal, positions.at - found->second);
+			}
+		}
+		return oldest_renewal * 1000.0;
+	}
+
+	// Ticks that were delivered further past the last committed tick than the durability window.
+	static uint64_t ticks_past_the_bound() {
+		uint64_t past = 0;
+		for (island_authority::TickPositions const& positions : observations().positions) {
+			past += positions.tick > positions.committed_tick + island_authority::DURABILITY_WINDOW_TICKS ? 1 : 0;
+		}
+		return past;
+	}
+
 	bool fail(const char* p_reason) {
 		// A span applied twice breaks whatever the run was waiting for, and is the reason whatever else is seen.
 		if (applied_twice_seen) {
 			p_reason = "the committed sequence is not the committed span's: a span was applied twice";
+		} else if (oldest_renewal_milliseconds() > RENEWAL_AGE_MOST_MILLISECONDS) {
+			p_reason = "a tick was delivered on a lease with less than its margin left";
 		}
 		std::printf("island_relay %s: FAIL: %s\n", scenario.c_str(), p_reason);
 		TraceEvent(SevWarnAlways, "IslandRelayFailed").detail("Scenario", scenario).detail("Reason", p_reason);
@@ -1428,6 +1638,73 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 	}
 
+	// What is expected of an island whose database is slower than a span commit's timeout. It is not that B is
+	// sent A's poses. It is that nothing is acknowledged that the rows do not have, that no tick goes past the
+	// durability bound, that no participant is handed anything the oracle does not give it, and that requests are
+	// refused. With p_landed_before not negative, no span commit may have landed since that many had. The reason
+	// it is broken, or nothing.
+	static Future<const char*> judge_stall(IslandRelayWorkload* p_self,
+	                                       Database p_database,
+	                                       std::vector<Participant*> p_participants,
+	                                       int64_t p_landed_before) {
+		uint64_t refused = 0;
+		uint64_t not_in_rows = 0;
+		uint64_t past_the_window = 0;
+		for (Participant* participant : p_participants) {
+			refused += participant->refused;
+			past_the_window += participant->past_the_window;
+		}
+		uint64_t past_the_bound = ticks_past_the_bound();
+		for (int zone = 0; zone < p_self->zones; zone++) {
+			Participant* mover = p_participants[2 * zone];
+			int step = mover->step;
+			bool let_go = step >= 3 || (step == 2 && mover->released_again); // its release was answered
+			uint32_t released = co_await read_controller(p_database, mover->zone, mover->released_cube);
+			uint32_t held = co_await read_controller(p_database, mover->zone, mover->held_cube);
+			if (mover->step != step || let_go != (step >= 3 || (step == 2 && mover->released_again))) {
+				continue; // it was answered while the rows were read
+			}
+			// By the step the mover was at before the rows were read: what it was told is committed.
+			if (mover->releases_first && step >= 1 && !let_go && released != mover->player) {
+				not_in_rows++;
+			}
+			if (mover->releases_first && let_go && released == mover->player) {
+				not_in_rows++;
+			}
+			if (step >= 4 && held != mover->player) {
+				not_in_rows++;
+			}
+		}
+		VisVerdict verdict = check_visibility(p_participants, p_self->holders);
+		std::printf("island_relay %s: stall: %zu span commits landed, %llu requests refused, %llu acknowledged "
+		            "and not in the rows, %llu ticks past the bound, %llu poses past the window, %llu misses of the "
+		            "visibility check in %llu viewer-ticks\n",
+		            p_self->scenario.c_str(),
+		            observations().renewals.size() - (size_t)std::max<int64_t>(p_landed_before, 0),
+		            (unsigned long long)refused,
+		            (unsigned long long)not_in_rows,
+		            (unsigned long long)past_the_bound,
+		            (unsigned long long)past_the_window,
+		            (unsigned long long)verdict.misses_within(),
+		            (unsigned long long)verdict.viewer_ticks);
+		if (p_landed_before >= 0 && observations().renewals.size() != (size_t)p_landed_before) {
+			co_return "a span commit landed while the database was slower than its timeout";
+		}
+		if (not_in_rows > 0) {
+			co_return "an action was acknowledged that the rows do not have";
+		}
+		if (past_the_bound > 0 || past_the_window > 0) {
+			co_return "a tick was delivered past the durability bound";
+		}
+		if (verdict.misses_within() > 0) {
+			co_return "the visibility check failed while the island was stalled";
+		}
+		if (refused == 0) {
+			co_return "no request was refused while nothing could be committed";
+		}
+		co_return nullptr;
+	}
+
 	static Future<bool> judge(IslandRelayWorkload* p_self,
 	                          Database p_database,
 	                          std::vector<Participant*> p_participants) {
@@ -1435,6 +1712,20 @@ struct IslandRelayWorkload : TestWorkload {
 		Participant* a = p_participants[0];
 		Participant* b = p_participants[1];
 		Future<Void> watching = watch_rows(p_self, p_database);
+		Future<Void> watching_releases = watch_releases(p_self, p_database, p_participants);
+
+		if (p_self->expect_stall) {
+			// The database is made slower than a span commit's timeout, so no span lands, and then lets go.
+			// A commit that was on its way when the database slowed may still land in the first moment.
+			co_await delay(1.0);
+			int64_t landed_before = (int64_t)observations().renewals.size();
+			co_await delay(STALL_SECONDS);
+			const char* broken = co_await judge_stall(p_self, p_database, p_participants, landed_before);
+			if (broken != nullptr) {
+				co_return p_self->fail(broken);
+			}
+			planted_defects().commit_delay_seconds = 0; // the database recovers, and B is to be sent A's poses
+		}
 
 		// Phase 1, in every scenario: in each zone, B is sent what A pushes.
 		double deadline = now() + 60.0 + p_self->phase_seconds;
@@ -1445,6 +1736,18 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			if (all) {
 				break;
+			}
+			if (now() > deadline && p_self->stall_may_last) {
+				// The simulator's own database may stay slower than the timeout for the whole run. That is an
+				// outcome this run expects, and it is judged as a stall and not as a relay.
+				const char* broken = co_await judge_stall(p_self, p_database, p_participants, -1);
+				if (broken != nullptr) {
+					co_return p_self->fail(broken);
+				}
+				std::printf("island_relay %s: PASS: the expected outcome, a database slower than the span commit's "
+				            "timeout for the whole run: the island stalled and broke no rule\n",
+				            p_self->scenario.c_str());
+				co_return true;
 			}
 			if (now() > deadline) {
 				co_return p_self->fail("B was not sent A's poses");
@@ -1541,6 +1844,9 @@ struct IslandRelayWorkload : TestWorkload {
 			// The harness is the second holder here, so the instances that stand by are told to wait.
 			planted_defects().standbys_wait = true;
 			planted_defects().stalled_owner = first_owner;
+			// Nobody asks for anything meanwhile: an action reads the lease too, and one that found the lease taken
+			// would end the first holder before its span commit could show what this scenario is about.
+			p_self->requests_paused = true;
 			planted_defects().commits_stalled = true;
 			netphys::ClaimResult claim;
 			deadline = now() + p_self->phase_seconds;
@@ -1578,6 +1884,7 @@ struct IslandRelayWorkload : TestWorkload {
 				co_await netphys::leaseRelease(adapter, 0, SECOND_HOLDER, claim.epoch);
 			}
 			planted_defects().standbys_wait = false;
+			p_self->requests_paused = false;
 			std::printf("island_relay two_holders: shown %lld, committed %lld before and %lld after; sequence %llu "
 			            "and %llu\n",
 			            (long long)shown,
@@ -1585,13 +1892,13 @@ struct IslandRelayWorkload : TestWorkload {
 			            (long long)position_of(after.pose),
 			            (unsigned long long)before.sequence,
 			            (unsigned long long)after.sequence);
-			if (shown <= position_of(before.pose)) {
-				co_return p_self->fail(
-				    "no motion was ahead of the rows when the lease was taken, so nothing was tried");
-			}
 			if (after.pose != before.pose || after.sequence != before.sequence ||
 			    after.span.sequence != before.span.sequence) {
 				co_return p_self->fail("the first holder's late commit changed rows");
+			}
+			if (shown <= position_of(before.pose)) {
+				co_return p_self->fail(
+				    "no motion was ahead of the rows when the lease was taken, so nothing was tried");
 			}
 			if (after.lease_owner != SECOND_HOLDER) {
 				co_return p_self->fail("the second holder lost the lease it was renewing");
@@ -1765,37 +2072,108 @@ struct IslandRelayWorkload : TestWorkload {
 			spans_waited += zone.second.spans_waited;
 			idle_at_bound += zone.second.idle_at_bound;
 		}
-		double oldest_renewal = 0;
-		size_t renewal = 0;
-		std::map<std::pair<uint32_t, uint64_t>, double> renewed_at; // by zone and epoch: the newest landed send
-		for (island_authority::TickPositions const& positions : observations().positions) {
-			while (renewal < observations().renewals.size() &&
-			       observations().renewals[renewal].landed_at <= positions.at) {
-				island_authority::Observations::Renewal const& landed = observations().renewals[renewal];
-				renewed_at[{ landed.zone, landed.epoch }] = landed.sent_at;
-				renewal++;
-			}
-			std::map<std::pair<uint32_t, uint64_t>, double>::iterator found =
-			    renewed_at.find({ positions.zone, positions.epoch });
-			if (found != renewed_at.end()) {
-				oldest_renewal = std::max(oldest_renewal, positions.at - found->second);
-			}
-		}
+		double oldest_renewal = oldest_renewal_milliseconds() / 1000.0;
 		std::printf("island_relay %s: bound: %llu spans waited for the bound, %llu tick periods idle at the bound; "
 		            "the renewal under a delivered tick was at most %.0f ms old\n",
 		            p_self->scenario.c_str(),
 		            (unsigned long long)spans_waited,
 		            (unsigned long long)idle_at_bound,
 		            oldest_renewal * 1000.0);
+		if (ticks_past_the_bound() > 0) {
+			co_return p_self->fail("a tick was delivered past the durability bound");
+		}
 		if (idle_at_bound > 0) {
 			co_return p_self->fail("a span was kept back after the tick had reached the durability bound");
 		}
-		if (oldest_renewal * 1000.0 > island_authority::LEASE_TERM_MILLISECONDS -
-		                                  island_authority::LEASE_MARGIN_MILLISECONDS + RENEWAL_SLACK_MILLISECONDS) {
+		if (oldest_renewal * 1000.0 > RENEWAL_AGE_MOST_MILLISECONDS) {
 			co_return p_self->fail("a tick was delivered on a lease with less than its margin left");
 		}
 		if (p_self->wants_spans_waited && spans_waited == 0) {
 			co_return p_self->fail("no span waited for the bound after a commit slower than the window");
+		}
+		// An answer a participant took for its request's is the answer to that request: by the identity the
+		// answer repeated, or, for an answer with none, by its place among the answers sent for that cube.
+		uint64_t answers_taken = 0;
+		uint64_t answers_of_another = 0;
+		uint64_t answers_set_aside = 0;
+		uint64_t answers_unmatched = 0;
+		for (Participant* participant : p_participants) {
+			answers_set_aside += participant->answers_of_earlier_requests;
+			for (Participant::Acknowledged const& taken : participant->acknowledged) {
+				if (!taken.identified) {
+					continue; // nothing ties it to the answer that was sent; what the rows had when it came is judged
+				}
+				answers_unmatched++;
+				for (island_authority::Observations::Answer const& sent : observations().answers) {
+					if (sent.viewer != taken.viewer || sent.gid != taken.gid || !sent.identified ||
+					    sent.identity != taken.identity) {
+						continue;
+					}
+					answers_taken++;
+					answers_unmatched--;
+					answers_of_another += sent.action != taken.action ? 1 : 0;
+					break;
+				}
+			}
+		}
+		// A cube that was let go has a committed pose, and it is where the cube was shown when it was let go.
+		uint64_t releases_checked = 0;
+		uint64_t releases_misplaced = 0;
+		uint64_t releases_not_committed = 0;
+		for (ReleaseRow const& row : p_self->release_rows) {
+			if (row.still_held) {
+				releases_not_committed++;
+				continue;
+			}
+			if (!row.present) {
+				releases_checked++;
+				releases_misplaced++;
+				continue;
+			}
+			bool judged = false;
+			for (island_authority::TickPositions const& positions : observations().positions) {
+				if (judged || positions.at <= row.acknowledged_at || positions.zone != row.zone) {
+					continue;
+				}
+				for (island_authority::CubeSeen const& cube : positions.cubes) {
+					if (cube.gid != row.gid) {
+						continue;
+					}
+					judged = true; // the first tick after: let go still, or taken again and not to be judged
+					if (cube.controller == 0) {
+						releases_checked++;
+						releases_misplaced += cube.position[0] != row.position[0] ||
+						                              cube.position[1] != row.position[1] ||
+						                              cube.position[2] != row.position[2]
+						                          ? 1
+						                          : 0;
+					}
+				}
+			}
+		}
+		std::printf("island_relay %s: answers: %llu taken, %llu of another request, %llu not found among those sent, "
+		            "%llu of earlier requests set aside; releases: %llu judged, %llu "
+		            "with no committed pose where the cube was shown\n",
+		            p_self->scenario.c_str(),
+		            (unsigned long long)answers_taken,
+		            (unsigned long long)answers_of_another,
+		            (unsigned long long)answers_unmatched,
+		            (unsigned long long)answers_set_aside,
+		            (unsigned long long)releases_checked,
+		            (unsigned long long)releases_misplaced);
+		for (Participant* participant : p_participants) {
+			if (participant->free_releases_refused > 0) {
+				co_return p_self->fail("a release of a cube that nobody holds was refused");
+			}
+		}
+		if (releases_not_committed > 0) {
+			co_return p_self->fail("a release was acknowledged before it was committed");
+		}
+		if (answers_of_another > 0 || answers_unmatched > 0) {
+			co_return p_self->fail("an answer to one request was taken for the answer to another");
+		}
+		if (releases_misplaced > 0) {
+			co_return p_self->fail("a release was acknowledged and the cube has no committed pose where it was shown");
 		}
 		// The one that joined late may have asked the directory while it still named a holder that was gone.
 		deadline = now() + p_self->phase_seconds;
@@ -1884,6 +2262,11 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 		defects.span_held_past_bound = p_self->plant_span_held_past_bound;
 		defects.spans_sent_at_once = p_self->spans_sent_at_once;
+		defects.release_without_pose = p_self->plant_release_without_pose;
+		defects.quiet_late = p_self->plant_quiet_late;
+		defects.replies_unidentified = p_self->plant_replies_unidentified;
+		defects.free_release_refused = p_self->plant_free_release_refused;
+		defects.commit_delay_within_timeout = p_self->commit_delay_within_timeout;
 		defects.miss_viewer_left_out = p_self->plant_miss == "viewer_left_out";
 		defects.miss_tick_twice = p_self->plant_miss == "tick_twice";
 		defects.miss_stale_after_newer = p_self->plant_miss == "stale_after_newer";
@@ -1928,6 +2311,8 @@ struct IslandRelayWorkload : TestWorkload {
 				participant->loss = p_self->loss;
 				participant->moves_cubes = which == 0;
 				participant->intrudes = which == 1;
+				participant->identifies = which != 1;
+				participant->requests_paused = &p_self->requests_paused;
 			}
 			participants[2 * zone]->without_grab = p_self->plant_unheld_position;
 			participants[2 * zone]->pushes_a_tick = p_self->burst;

@@ -1,0 +1,13 @@
+# Planted control for island_relay: a release commits without the pose its cube was shown at, and commits are slow,
+# so the cube's committed pose is older than where it was let go, or is not there. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlReleaseWithoutPose'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 1.0
+    span_commit_timeout_ms = 5000
+    plant_release_without_pose = true
