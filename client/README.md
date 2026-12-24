@@ -24,6 +24,15 @@ or download them from that release's page. The scripts below expect them in
 - `godot.windows.template_release.double.x86_64.exe`: the export template. It has WebTransport but no OpenXR and
   no glTF, so an exported build is flat only.
 
+**The engine to use now** is a custom build: Godot 4.8-stable with the transport module, speech and the C++ lasso
+(`LassoDB`, `LassoPoint`), double precision, Vulkan. For now it is a file on the desk,
+`%USERPROFILE%\Desktop\artemis-test\engine\godot.windows.editor.double.x86_64.exe` (and `.console.exe`), with a
+`BUILD-INFO.txt` beside it that names the engine tree and the branches merged; a pinned source for it is to come.
+Every check of `client_checks.sh` passes on it as on the release, and on it the lasso's own cases run instead of
+being skipped. `headset_session.ps1` uses it when it is there and the release otherwise; `-Engine` names another.
+`client_checks.sh` takes the engine in `GODOT`. An import cache made by one engine is not for the other: use a
+checkout for each, or delete `client/.godot` when changing.
+
 The engine in `.#godot-engine-source` is a different one, with no WebTransport; the client does not build on it.
 
 ## The desk: an authority with a bot
@@ -346,8 +355,8 @@ occasional run on the stand-in runtime; it is the one look through OpenXR, not t
 The lasso is the engine's C++ module (`LassoDB`, `LassoPoint`). Where the engine the client runs on has it,
 `cube_sandbox/pointing.gd` calls it as its header declares it (`LassoPoint.register_point(database, origin)`,
 `LassoDB.calc_top_two_snapping_power(source, current_snap, snap_max_power_increase, snap_increase_amount,
-snap_lock)`) and adds nothing of its own. No engine build the client has run on has had the module, so that path
-has not run.
+snap_lock)`) and adds nothing of its own. On the custom engine build this is what chooses, and the stand-in below
+is not used; `pointing_test.gd` asserts that.
 
 Until one does, a **temporary stand-in** chooses what a hand points at, `cone_pick`: the target at the smallest
 angle from the hand's ray, among those within 6 degrees of the ray and within 6 m, and the nearer one when two are
@@ -365,8 +374,9 @@ cubes inside the cone it picks the nearer in angle, which is what it is defined 
 the nearer; 8 degrees off, beyond reach, or behind the hand it picks nothing; a panel's four corners and centre
 map to their pixels. Its planted controls: a pick that ignores the cone picks the cube behind the hand, and a
 panel with its vertical axis flipped maps 1 of 5 points. The lasso's own cases are skipped, with a line saying so,
-unless the engine has `LassoDB`: 3 degrees off among five close targets picks the intended one; the current
-target is kept under a small wobble; a locked target stays. The live case is `point and grab` in
+unless the engine has `LassoDB`. On the custom engine build they run, through the same seam, and pass: 3 degrees
+off among five close targets, 10 of 10 aims pick the intended one; the current target is kept under a small
+wobble toward its neighbour; a locked target stays when the hand aims at another. The live case is `point and grab` in
 `person_session.gd`.
 
 ## The avatar
