@@ -2,14 +2,13 @@
 # island_relay -- the recruited island authority relays a held cube, judged by the visibility check per viewer and per tick in eight situations, with fenced write-behind commits, and planted controls and misses (a cold build is long)
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# The party's schedule is a pure function that a client computes too. Its cases are a file both read.
+# The party's schedule is a pure function that a client computes too. Its cases are one file that both read, written
+# by a second program from the statement of the rule.
 step "The party's vectors are what the schedule gives, and two planted schedules are not" <<'STEP'
 ${CXX:-c++} -std=c++20 -I. gates/scripts/party_vectors.cpp -o "$WORK/party_vectors"
-"$WORK/party_vectors" check layers/vsekaiCommons/design/party_vectors.json
-"$WORK/party_vectors" write "$WORK/written.json"
-cmp "$WORK/written.json" layers/vsekaiCommons/design/party_vectors.json
+"$WORK/party_vectors" layers/vsekaiCommons/design/party_vectors.json
 for planted in no_reflection restarted; do
-	if "$WORK/party_vectors" check layers/vsekaiCommons/design/party_vectors.json "$planted"; then
+	if "$WORK/party_vectors" layers/vsekaiCommons/design/party_vectors.json "$planted"; then
 		echo "control: the vectors hold for a schedule with $planted"
 		exit 1
 	fi

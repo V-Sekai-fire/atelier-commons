@@ -246,7 +246,7 @@ struct IslandMachine {
 			party_moved = false;
 			if (defects != nullptr && defects->party_restarts) {
 				party_period = 0;
-				party_point = party_schedule::Point{};
+				party_point = party_schedule::point_of_period(party_seed, 0);
 				party_counts_from = tick;
 			}
 			if (defects != nullptr && defects->party_every_ticks != 0) {
@@ -390,12 +390,8 @@ private:
 			if (defects != nullptr && defects->party_off_schedule) {
 				draw_period += 1000; // planted: another period's draw
 			}
-			party_point = party_schedule::next_point(party_seed,
-			                                         draw_period,
-			                                         party_point,
-			                                         party_schedule::MAX_JUMP_UM,
-			                                         party_schedule::REGION_HALF_UM,
-			                                         party_schedule::MARGIN_UM);
+			party_point = party_schedule::step(
+			    party_seed, draw_period, party_point, party_schedule::MAX_JUMP_UM, party_schedule::BOUND_UM);
 			party_moved = true;
 		}
 	}
@@ -405,6 +401,7 @@ private:
 		action.party_period = party_period;
 		action.party_point = party_point;
 		action.party_next_tick = party_counts_from + (party_period + 1) * party_every_ticks;
+		action.tick = tick;
 		return action;
 	}
 	Action beat() const {
