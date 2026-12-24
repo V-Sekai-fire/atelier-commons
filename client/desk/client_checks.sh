@@ -36,6 +36,7 @@ run pointing pointing_test.gd
 # The avatar checks need a .vrm, and none is in the tree: name one in AVATAR, or they say they are skipped.
 run avatar avatar_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}
+run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 [ -n "${GOLDEN:-}" ] && run upstream cube_sandbox_test.gd --golden="$GOLDEN"
 if [ "${1:-}" = "--live" ]; then
 	run play_through play_through.gd "${server[@]}" --player=201 --watch=101:1

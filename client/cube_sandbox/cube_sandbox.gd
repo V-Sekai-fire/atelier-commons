@@ -60,6 +60,9 @@ var joints: Node3D = JointDisplay.new()
 var person: Node3D
 ## The person's avatar (avatar.gd), or null: local, not seen by other participants.
 var avatar: Node3D
+## Off, a tracked person wears no avatar whatever is named: for checks that are not about avatars, where loading
+## one only takes time.
+@export var wear_avatar := true
 ## The action that steps the joint display.
 var joint_step_action := &"joint_step"
 ## The engine's lasso and its point on each cube, where the engine has the module; else null and empty, and the
@@ -144,12 +147,17 @@ func set_person(p_source: Node3D) -> bool:
 	person = p_source
 	person.action_changed.connect(_on_person_action)
 	var avatar_path: String = configuration.get("avatar", "none")
-	if avatar == null and avatar_path != "none":
+	if avatar == null and wear_avatar and avatar_path != "none":
 		avatar = Avatar.new()
 		add_child(avatar)
 		if not avatar.setup(avatar_path):
 			avatar.queue_free()
 			avatar = null
+	# The wearer's eyes do not draw their own head; every other camera does not draw the headless copy.
+	var eyes: Camera3D = person.eye_camera()
+	if eyes != null:
+		eyes.cull_mask = Avatar.eye_cull_mask(eyes.cull_mask)
+	($Camera as Camera3D).cull_mask = Avatar.spectator_cull_mask(($Camera as Camera3D).cull_mask)
 	var gids: Array = []
 	for gid_text in String(configuration.get("body", Config.DEFAULT_BODY)).split(",", false):
 		gids.append(int(gid_text))

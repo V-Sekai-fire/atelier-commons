@@ -36,6 +36,10 @@ func begin() -> bool:
 	return true
 
 
+func eye_camera() -> Camera3D:
+	return camera
+
+
 func sample(p_delta: float, p_tick: int) -> void:
 	super(p_delta, p_tick)
 	seconds += p_delta

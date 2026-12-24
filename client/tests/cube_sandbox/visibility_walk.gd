@@ -82,6 +82,7 @@ func _new_client(p_player: int) -> Node:
 	var scene: Node = (load(SCENE_PATH) as PackedScene).instantiate()
 	viewport.add_child(scene)
 	scene.set("player", p_player)
+	scene.set("wear_avatar", false)
 	return scene
 
 

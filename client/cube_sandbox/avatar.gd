@@ -17,6 +17,14 @@ const ARM_BONES: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightU
 const ELBOW_POLE := Vector3(0.0, -0.35, -0.45)
 ## A VRM faces +Z and a person faces -Z.
 const FACING := Basis(Vector3.UP, PI)
+## The wearer's own avatar is made twice over by the addon: its meshes as they are, for anyone looking at the
+## wearer, and copies with the head, face and hair taken out, for the wearer's own eyes, plus a copy that only
+## casts the head's shadow (the addon's BothLayersWithShadow, 4). The two are told apart by render layer: layer 11
+## for the wearer's eyes and layer 12 for everyone else's. The client draws everything else on layer 1.
+const HEAD_WHOLE := 0
+const HEAD_HIDDEN_FROM_WEARER := 4
+const FIRST_PERSON_LAYERS := 1 << 10
+const THIRD_PERSON_LAYERS := 1 << 11
 ## SkeletonModifier3D.SECONDARY_DIRECTION_CUSTOM.
 const SECONDARY_DIRECTION_CUSTOM := 7
 ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
@@ -37,18 +45,33 @@ var _head_turn := Basis.IDENTITY
 var _head_seen := false
 
 
-## The scene of a .vrm or .glb file, or null.
-static func load_model(p_path: String) -> Node3D:
+## The scene of a .vrm or .glb file, or null. p_head_hiding is the addon's vrm_constants.HeadHidingSetting; without
+## it the addon makes the whole model, for a third person to look at.
+static func load_model(p_path: String, p_head_hiding := HEAD_WHOLE) -> Node3D:
 	var document := GLTFDocument.new()
 	var extension: GLTFDocumentExtension = (load(VRM_EXTENSION) as GDScript).new()
 	document.register_gltf_document_extension(extension, true)
 	var state := GLTFState.new()
+	if p_head_hiding != HEAD_WHOLE:
+		state.set_additional_data(&"vrm/head_hiding_method", p_head_hiding)
+		state.set_additional_data(&"vrm/first_person_layers", FIRST_PERSON_LAYERS)
+		state.set_additional_data(&"vrm/third_person_layers", THIRD_PERSON_LAYERS)
 	# 8: generate tangents, which meshes with blend shapes need.
 	var scene: Node3D = null
 	if document.append_from_file(p_path, state, 8) == OK:
 		scene = document.generate_scene(state) as Node3D
 	document.unregister_gltf_document_extension(extension)
 	return scene
+
+
+## What a camera at the wearer's eyes draws: everything but the meshes made for others to look at.
+static func eye_cull_mask(p_mask: int) -> int:
+	return p_mask & ~THIRD_PERSON_LAYERS
+
+
+## What any other camera draws (a spectator's, a mirror's): everything but the meshes made for the wearer's eyes.
+static func spectator_cull_mask(p_mask: int) -> int:
+	return p_mask & ~FIRST_PERSON_LAYERS
 
 
 ## Turns order-independent transparency on where the engine has it. False where it has not.
@@ -60,8 +83,9 @@ static func use_order_independent_transparency() -> bool:
 
 
 ## Loads the avatar and rigs it to follow a person. False, with the reason printed, when the file is no humanoid.
-func setup(p_path: String) -> bool:
-	model = load_model(p_path)
+## p_head_hiding: HEAD_HIDDEN_FROM_WEARER for the avatar the person at this client wears.
+func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
+	model = load_model(p_path, p_head_hiding)
 	if model == null:
 		print("cube sandbox: cannot load the avatar %s" % p_path)
 		return false

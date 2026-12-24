@@ -34,6 +34,10 @@ func _unhandled_input(p_event: InputEvent) -> void:
 		_pitch = clampf(_pitch - motion.relative.y * LOOK_RADIANS_PER_PIXEL, -1.4, 1.4)
 
 
+func eye_camera() -> Camera3D:
+	return camera
+
+
 func sample(p_delta: float, p_tick: int) -> void:
 	super(p_delta, p_tick)
 	var turn := Basis(Vector3.UP, _yaw)

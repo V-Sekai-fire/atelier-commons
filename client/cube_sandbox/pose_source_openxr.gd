@@ -30,6 +30,10 @@ func _on_button(p_name: String, p_part: int, p_pressed: bool) -> void:
 		_set_action(bound[1], p_pressed)
 
 
+func eye_camera() -> Camera3D:
+	return rig.head if rig != null else null
+
+
 func sample(p_delta: float, p_tick: int) -> void:
 	super(p_delta, p_tick)
 	for part in PART_NAMES.size():

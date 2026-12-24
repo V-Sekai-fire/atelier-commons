@@ -44,6 +44,11 @@ func sample(_p_delta: float, p_tick: int) -> void:
 	_tick = p_tick
 
 
+## The camera at the person's eyes, or null when the source has none.
+func eye_camera() -> Camera3D:
+	return null
+
+
 func is_down(p_action: StringName) -> bool:
 	return actions.get(p_action, false)
 
