@@ -17,6 +17,9 @@ const CUBE_SIZE_METRES := 0.18
 const RECONNECT_INTERVAL_SECONDS := 0.5
 ## A hung discovery endpoint must not hold the connect on "connecting" for ever.
 const DISCOVERY_TIMEOUT_SECONDS := 2.5
+## The authority sends each island's heartbeat every tick, so a session this long without a datagram has lost it,
+## whatever the transport still believes.
+const FEED_SILENCE_SECONDS := 3.0
 ## The page's opening view and light, in the canonical frame (the page's Babylon values with Z negated).
 const CAMERA_POSITION := Vector3(1.03, 3.01, 3.84)
 const CAMERA_TARGET := Vector3(0, 0.9, 0)
@@ -43,6 +46,7 @@ var _hand_at_last_push := Vector3.ZERO
 ## Holds let go whose RELEASE is not yet answered: gid -> [zone, retries left, seconds to the next].
 var _releasing := {}
 var _retry_seconds := 0.0
+var _feed_silent_seconds := 0.0
 var _cubes := {}
 var _cube_mesh := BoxMesh.new()
 
@@ -66,6 +70,8 @@ func _ready() -> void:
 	if not autostart:
 		return
 	configuration = Config.from_page()
+	if configuration.player != 0:
+		player = configuration.player
 	transport = Transport.new()
 	if configuration.url.is_empty():
 		_show(Config.SERVER_MISSING_MESSAGE)
@@ -98,7 +104,8 @@ func _show(p_text: String) -> void:
 		"":
 			_hud.set_banner("", "")
 		"Asking discovery for the certificate…", "Connecting…":
-			if _attempt <= 1:
+			# After a session was up, the banner keeps saying it was lost until the next one is.
+			if _attempt <= 1 and not (_was_up and _attempt == 1):
 				_hud.set_banner("connecting", "Connecting to the netphys server…")
 		"Reconnecting…":
 			_hud.set_banner("error", ("Server unreachable — the world lives on the netphys server, so the scene is frozen "
@@ -159,6 +166,7 @@ func _process(p_delta: float) -> void:
 		Phase.DISCOVERING:
 			_poll_discovery(p_delta)
 		Phase.CONNECTING, Phase.UP:
+			_feed_silent_seconds += p_delta
 			_poll_session()
 		Phase.WAITING:
 			_retry_seconds -= p_delta
@@ -280,15 +288,19 @@ func _poll_session() -> void:
 				_phase = Phase.UP
 				_attempt = 0
 				_was_up = true
+				_feed_silent_seconds = 0.0
 				feed.forget_ticks()
 				_show("")
 				_paint_cubes()
 			for datagram in transport.take_datagrams():
+				_feed_silent_seconds = 0.0
 				if datagram.size() == EntityPacket.REPLY_SIZE:
 					_receive_reply(CubeHold.reply(datagram))
 				else:
 					feed.receive_datagram(datagram)
 			_push_held()
+			if _feed_silent_seconds > FEED_SILENCE_SECONDS:
+				_wait_and_retry()
 		Transport.Status.CONNECTING:
 			pass
 		_:

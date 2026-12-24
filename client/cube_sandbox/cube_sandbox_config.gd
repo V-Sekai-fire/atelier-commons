@@ -2,7 +2,7 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
 ## Where the cube sandbox connects, read as hidama's page reads it (spike/5020-cube-sandbox/net/config.mjs):
-## ?gw=<session url>&disc=<discovery url>&cert=<base64url sha-256>&zone=<n>. Query parameters win over the
+## ?gw=<session url>&disc=<discovery url>&cert=<base64url sha-256>&zone=<n>&player=<n>. Query parameters win over the
 ## server host the publish writes into the page's hidama-server meta tag (on desktop, the hidama/server_host
 ## project setting). No host and no query: no server.
 
@@ -30,11 +30,14 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 	var host := p_server_host.strip_edges()
 	var default_url := func(p_path: String) -> String: return "" if host.is_empty() else "https://%s%s" % [host, p_path]
 	var zone_text: String = parameters.get("zone", "")
+	var player_text: String = parameters.get("player", "")
 	return {
 		url = parameters.get("gw", default_url.call(SESSION_PATH)),
 		discovery_url = parameters.get("disc", default_url.call(DISCOVERY_PATH)),
 		certificate_hash = parameters.get("cert", ""),
 		zone = int(zone_text) & 0xffffffff if zone_text.is_valid_int() else DEFAULT_ZONE,
+		# The player this client acts for, where the authority grants by player; 0: a random one.
+		player = int(player_text) & 0xffffff if player_text.is_valid_int() else 0,
 	}
 
 
