@@ -1,0 +1,16 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 6 on a seed whose simulated database stays slower than a span commit's timeout. The run is judged as a
+# stalled island when it is one: no motion is claimed that the rows can't follow, and nothing is said to be done that
+# isn't. It says nothing of the boundary; the seed in the level does.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryContendSlowDatabase'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'contend'
+    zones = 2
+    zone_apart_metres = 10.0
+    stall_may_last = true

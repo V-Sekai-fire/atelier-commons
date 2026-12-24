@@ -50,6 +50,14 @@ step -a "Several instances of the role: three scenarios on two seeds each, and t
 bash gates/scripts/island_relay_sim.sh roles
 STEP
 
+step -a "At an island's boundary: nine situations judged by the world's oracle, and the level out of 9" <<'STEP'
+bash gates/scripts/island_relay_sim.sh boundary
+STEP
+
+step -a "With the simulator's own kills: six runs, each twice to one Unseed" <<'STEP'
+bash gates/scripts/island_relay_sim.sh kills
+STEP
+
 step -a "The game loop: a build and its Likes, the party, and entering an overlay, each on two seeds" <<'STEP'
 bash gates/scripts/island_relay_sim.sh game
 STEP
@@ -60,4 +68,8 @@ STEP
 
 step -a "Each planted miss of the visibility check is found in each of the 8 situations" <<'STEP'
 bash gates/scripts/island_relay_sim.sh misses
+STEP
+
+step -a "Each planted miss across islands is found in each situation where it can show" <<'STEP'
+bash gates/scripts/island_relay_sim.sh across
 STEP

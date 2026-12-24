@@ -58,6 +58,14 @@ constexpr uint64_t LEASE_TERM_MILLISECONDS = 3000; // [tick.lease.term_ms]
 // be near.
 constexpr uint64_t LEASE_MARGIN_MILLISECONDS = 750; // [tick.lease.margin_ms]
 constexpr uint64_t QUIET_AFTER_TICKS = (LEASE_TERM_MILLISECONDS - LEASE_MARGIN_MILLISECONDS) * TICK_HZ / 1000;
+// Halo 1 is halo 0's radius times the falloff of the rings, and is read from the committed rows of a neighbouring
+// island every second tick. It says who is coming: what either island has within it of the other is what the live
+// exchange for halo 0 is about.
+constexpr int64_t HALO1_MICROMETRES = 50000000ll * 4; // vis.halo0_m times vis.radius_factor
+constexpr uint64_t HALO1_EVERY_TICKS = 2; // [vis.halo1_every_ticks]
+// A neighbour's state is held this long after it last came, and is then dropped: as long as motion may be shown
+// ahead of the rows.
+constexpr uint64_t NEIGHBOUR_HELD_TICKS = DURABILITY_WINDOW_TICKS;
 // Actions that wait for the island's one transaction. One more is refused as a conflict, which a client retries.
 constexpr size_t PENDING_ACTIONS_MOST = 64; // [tick.action_queue.count_max]
 // How often a holder with nothing else to do removes requests' rows that are past their age.
@@ -114,11 +122,14 @@ inline Optional<NetworkAddress> parse_endpoint(std::string const& p_value) {
 	return NetworkAddress::parseOptional(p_value.substr(0, discovery));
 }
 
-// The span a write-behind commit covered, beside the committed sequence it advanced.
+// The span a write-behind commit covered, beside the committed sequence it advanced. `shown_epoch` is the epoch of
+// the holder that delivered `last_tick`: a holder that commits before its first tick renews its lease, and the rows
+// still show the island as the holder before it had it. With the epoch, the tick names one delivered state.
 struct CommittedSpan {
 	uint64_t sequence = 0;
 	uint64_t first_tick = 0;
 	uint64_t last_tick = 0;
+	uint64_t shown_epoch = 0;
 };
 
 inline std::string lease_key(uint32_t p_zone) {
@@ -142,7 +153,7 @@ inline std::string controller_key(uint32_t p_zone, uint32_t p_gid) {
 
 inline std::string span_value(CommittedSpan const& p_span) {
 	return netphys::keys::valueU64(p_span.sequence) + netphys::keys::valueU64(p_span.first_tick) +
-	       netphys::keys::valueU64(p_span.last_tick);
+	       netphys::keys::valueU64(p_span.last_tick) + netphys::keys::valueU64(p_span.shown_epoch);
 }
 inline std::optional<CommittedSpan> parse_span(std::string_view p_value) {
 	if (p_value.size() < 24) {
@@ -150,7 +161,8 @@ inline std::optional<CommittedSpan> parse_span(std::string_view p_value) {
 	}
 	return CommittedSpan{ netphys::keys::parseU64(p_value.substr(0, 8)),
 		                  netphys::keys::parseU64(p_value.substr(8, 8)),
-		                  netphys::keys::parseU64(p_value.substr(16, 8)) };
+		                  netphys::keys::parseU64(p_value.substr(16, 8)),
+		                  p_value.size() < 32 ? 0 : netphys::keys::parseU64(p_value.substr(24, 8)) };
 }
 
 // Defects a simulation plants to prove that a gate can fail, and the slowness it plants to prove that a gate
@@ -202,6 +214,22 @@ struct PlantedDefects {
 	bool miss_unheld_cube = false; // a cube nobody holds is delivered
 	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0
 	bool miss_beyond_kept = false; // a viewer is handed every held cube, however far
+	// Planted misses across islands, each on every tick.
+	bool miss_across_left_out = false; // interest is computed for each island alone
+	bool miss_across_beyond_kept = false; // a neighbour's cubes are handed however far
+	bool miss_across_band_dropped = false; // a neighbour's cube is let go at 50 m and not kept to 52 m
+	bool miss_across_twice = false; // a neighbour's cube is handed twice in a tick, as by two instances
+	bool miss_across_two_ticks_late = false; // a neighbour's state is that of two ticks before, stamped as on time
+	bool miss_across_own_tick = false; // a neighbour's cubes are stamped with this island's tick
+	bool miss_across_from_rows = false; // halo 0 is taken from the neighbour's committed rows and not from its holder
+	bool miss_across_feed_late = false; // the live exchange opens at 50 m and not at halo 1
+	bool miss_across_arrival_order = false; // a neighbour's states are applied as they arrive, the last one winning
+	bool miss_across_held_on = false; // the state of a neighbour that has gone silent is held for ever
+	bool deposed_accepted = false; // a state is taken from an instance that the rows say lost the island
+	// Not defects: what a test does to the messages between instances.
+	double feed_dropped = 0; // the share that is lost
+	double feed_delayed = 0; // the share that comes one to four ticks late
+	bool feed_outages = false; // nothing comes through for half a second in every four
 };
 inline PlantedDefects& planted_defects() {
 	static PlantedDefects defects;
@@ -217,6 +245,49 @@ struct CubeSeen {
 	int64_t position[3] = { 0, 0, 0 };
 	bool operator==(CubeSeen const&) const = default;
 };
+// What a tick was delivered with of a neighbouring island: the reading of its committed rows that says who is in
+// halo 1 (which of its ticks that is, when the reading began, and whose the lease is), and the live state its viewers
+// are handed, when there is one.
+struct NeighbourStated {
+	uint32_t zone = 0;
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	double read_started = 0;
+	uint64_t lease_owner = 0;
+	uint64_t lease_epoch = 0;
+	bool live = false;
+	uint64_t live_epoch = 0;
+	uint64_t live_tick = 0;
+};
+// A message of a holder to the holder of a neighbouring island, as it was sent, with the reading that said who is
+// near; and as it came.
+struct FeedMessage {
+	uint32_t zone = 0;
+	uint64_t owner = 0;
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	uint32_t to_zone = 0;
+	double at = 0;
+	uint64_t reading_epoch = 0;
+	uint64_t reading_tick = 0;
+	std::vector<uint32_t> gids;
+	bool held_by_test = false; // the test dropped it or made it late
+};
+struct FeedArrival {
+	uint64_t to_owner = 0;
+	uint32_t zone = 0;
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	double at = 0;
+	std::vector<uint32_t> gids;
+};
+// A cube of a neighbouring island as a viewer was handed it, with the neighbour's tick it was stamped with.
+struct CubeAcross {
+	uint32_t zone = 0;
+	uint64_t tick = 0;
+	CubeSeen cube;
+	bool operator==(CubeAcross const&) const = default;
+};
 struct TickPositions {
 	double at = 0; // the run loop's time when the tick was delivered
 	uint64_t committed_tick = 0; // the last tick a commit covered, as the holder knew it then
@@ -227,6 +298,7 @@ struct TickPositions {
 	std::vector<CubeSeen> cubes; // every cube the island has a pose for, by gid
 	std::vector<std::string> viewers; // every session that was up, by address
 	std::vector<uint32_t> viewer_players; // and the player each acts for, or 0
+	std::vector<NeighbourStated> neighbours; // by zone
 };
 struct TickDelivery {
 	uint32_t zone = 0;
@@ -235,6 +307,7 @@ struct TickDelivery {
 	uint64_t tick = 0;
 	std::string viewer;
 	std::vector<CubeSeen> cubes;
+	std::vector<CubeAcross> across; // by zone and gid
 };
 // When a build's transaction was known to have committed, by the run loop's time.
 struct BuildCommitted {
@@ -288,6 +361,8 @@ struct Observations {
 	std::vector<Renewal> renewals;
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
+	std::vector<FeedMessage> messages;
+	std::vector<FeedArrival> arrivals;
 };
 inline Observations& observations() {
 	static Observations observed;
