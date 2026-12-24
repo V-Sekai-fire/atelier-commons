@@ -83,7 +83,7 @@ export function cageMotion(body,rest,cages,joint){
       dir=0
     }else if(dt>1e-6){
       dir=Math.sign(elapsed)
-      const count=Math.max(1,Math.ceil(dt*300-1e-2))
+      const count=Math.max(1,Math.ceil(dt*system.rate-1e-2))
       for(let j=1;j<=count;j++){
         rotation.slerpQuaternions(lastQ,q,j/count)
         translation.lerpVectors(lastT,t,j/count)
