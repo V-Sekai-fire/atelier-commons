@@ -81,7 +81,8 @@ packet.
 | 7    | `node`         | a transform with nothing to draw         | 0                    |
 | 128  | `command`      | a command that fits in one packet        | the command type     |
 
-netphysd sends only `prop` and `command` today. Step 3 of [the plan](CORE.md#the-plan) adds the player classes.
+netphysd sends only `prop` and `command` today. The task `players_on_tick` of [the plan](CORE.md#the-plan) adds the
+player classes.
 
 A `command` has no position, velocity, acceleration, or rotation. Its data is bytes 4–39 followed by bytes
 56–97, read as one run of 78 bytes. The low 16 bits of `sub_index` are the command type, and the high 16 bits
