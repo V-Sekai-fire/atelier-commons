@@ -459,11 +459,15 @@
       tidepoolFire = pkgs.stdenv.mkDerivation {
         pname = "tidepool-fire";
         version = "0.1.0";
-        # One layer: the V-Sekai Commons contract (design/), the rows in FoundationDB (fdb/), the
-        # Morton key space (morton/) and the game on them (game/).
+        # One layer: the rows in FoundationDB (fdb/), the Morton key space (morton/) and the game on them
+        # (game/). The contract's documents (design/) are not a source of the build: no CMake file reads them,
+        # so a change to a page does not rebuild the game.
         src = pkgs.lib.fileset.toSource {
           root = ./.;
-          fileset = pkgs.lib.fileset.difference ./layers/vsekaiCommons ./layers/vsekaiCommons/morton/lean;
+          fileset = pkgs.lib.fileset.difference ./layers/vsekaiCommons (pkgs.lib.fileset.unions [
+            ./layers/vsekaiCommons/morton/lean
+            ./layers/vsekaiCommons/design
+          ]);
         };
         cmakeDir = "../layers/vsekaiCommons/game";
         nativeBuildInputs = [ pkgs.cmake pkgs.ninja ];
@@ -704,6 +708,80 @@
       };
       # .#json_schema_validator — a Python with jsonschema, for gates/scripts/check_interactivity_schema.py.
       jsonSchemaValidator = pkgs.python3.withPackages (python: [ python.jsonschema ]);
+
+      # .#thorvg_tools — ThorVG 1.1.4, the reference renderer of the documents' figures, with the two programs
+      # gates/documentation.sh runs: tvg-svg2png and tvg-lottie2gif. nixpkgs has no ThorVG. The website plays a
+      # stepped figure with the web canvas of the same release, kept under layers/documentation/standard/vendor.
+      thorvgTools = pkgs.stdenv.mkDerivation {
+        pname = "thorvg-tools";
+        version = "1.1.4";
+        src = pkgs.fetchFromGitHub {
+          owner = "thorvg";
+          repo = "thorvg";
+          rev = "v1.1.4";
+          hash = "sha256-ddj4HnZS2VSWXEmbQpvTBjILKOV9FBmKLRg7QWktZJw=";
+        };
+        nativeBuildInputs = [ pkgs.meson pkgs.ninja pkgs.pkg-config ];
+        mesonFlags = [
+          "-Dtools=svg2png,lottie2gif"
+          "-Dsavers=gif"
+          "-Dloaders=svg,lottie,png"
+          "-Dengines=cpu"
+          "-Dthreads=false"
+        ];
+      };
+
+      # A document set as a website, an EPUB and a PDF, built by layers/documentation/standard/render.sh in the
+      # sandbox, so the render provably reads no network. The source is exactly the project, the standard, and
+      # the files the project's sources.json lists: that list is what a page can read, and a change to one of
+      # those files rebuilds the documents. The root licence is upstream's, as for every other source here.
+      # The edition line is the date of the commit, so two builds of one commit are the same bytes.
+      documentationEdition =
+        let stamp = self.lastModifiedDate or "19700101000000";
+        in "${builtins.substring 0 4 stamp}-${builtins.substring 4 2 stamp}-${builtins.substring 6 2 stamp}";
+      documentationSet = { pname, project, extraFiles ? [ ] }:
+        let
+          listed = builtins.attrValues (builtins.fromJSON (builtins.readFile (./. + "/${project}/sources.json")));
+        in
+        pkgs.stdenv.mkDerivation {
+          inherit pname;
+          version = "1.0.0";
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions (
+              [ (./. + "/${project}") ./layers/documentation/standard ./layers/documentation/LICENSE ]
+              ++ map (path: ./. + "/${path}") listed
+              ++ extraFiles
+            );
+          };
+          nativeBuildInputs = [ pkgs.quarto ];
+          dontConfigure = true;
+          buildPhase = ''
+            export HOME=$TMPDIR XDG_CACHE_HOME=$TMPDIR/cache XDG_DATA_HOME=$TMPDIR/data
+            ROOT_LICENSE=${upstreamFdbSource}/LICENSE bash layers/documentation/standard/render.sh . ${project} $out \
+              -M edition:"Edition of ${documentationEdition}"
+          '';
+          dontInstall = true;
+          dontFixup = true;
+          passthru.rootLicence = "${upstreamFdbSource}/LICENSE";
+        };
+      documentationSample = documentationSet {
+        pname = "documentation-sample";
+        project = "layers/documentation/sample";
+      };
+      documentationGuide = documentationSet {
+        pname = "documentation-guide";
+        project = "layers/documentation/guide";
+      };
+      # The contract's Markdown pages as they are on main, made a book by the directory's prepare.sh.
+      documentationCommons = documentationSet {
+        pname = "documentation-commons";
+        project = "layers/vsekaiCommons/design";
+      };
+      # What the steps of gates/documentation.sh run in: the renderer and the programs of the checks.
+      documentationShell = pkgs.mkShell {
+        packages = [ pkgs.quarto pkgs.poppler-utils pkgs.epubcheck pkgs.chromium pkgs.python3 thorvgTools ];
+      };
 
       # .#avbd-guest — the resident physics guest ELF (cube.elf, V-Sekai-fire/interactor-avbd-guest) that netphysd,
       # resident_proof and flowrv_differential drive, pinned to a release asset by its sha256.
@@ -1609,6 +1687,11 @@ EOF
         logic_language_diagrams = logicLanguageDiagrams;
         khronos_interactivity_schema = khronosInteractivitySchema;
         json_schema_validator = jsonSchemaValidator;
+
+        thorvg_tools = thorvgTools;
+        documentation_sample = documentationSample;
+        documentation_guide = documentationGuide;
+        documentation_commons = documentationCommons;
         avbd-guest = avbdGuestDrv;
         libnetphys = libnetphysDrv;
         netphysd = netphysdDrv;
@@ -1671,6 +1754,7 @@ EOF
         tidy = tidyShell;
         morton-lean = mortonLeanShell;
         netphys-flow = netphysFlowShell;
+        documentation = documentationShell;
       };
 
       # What `nix run .#gates -- --push` uploads: programs and libraries, never a source tree. The cache is public.

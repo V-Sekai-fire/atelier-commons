@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# documentation -- the documentation standard: its sample set and the style guide as website, EPUB and PDF built in the sandbox, seven checks on each, then every planted control (a cold run fetches Quarto and Chromium)
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+step "No browser of this gate can reach a keyring" <<'STEP'
+bash gates/scripts/documentation_browser.sh --lint
+STEP
+
+step "Build the sample set and the style guide in the sandbox (.#documentation_sample, .#documentation_guide)" <<'STEP'
+nix build --print-build-logs --max-jobs 4 '.#documentation_sample' -o result-documentation-sample
+nix build --print-build-logs --max-jobs 4 '.#documentation_guide' -o result-documentation-guide
+STEP
+
+GATE_SHELL=".#documentation"
+
+step -a "Sample set: pdf, web, epub, figures, names, same, links" <<'STEP'
+bash gates/scripts/documentation_checks.sh result-documentation-sample
+STEP
+
+step -a "Style guide: pdf, web, epub, figures, names, same, links" <<'STEP'
+bash gates/scripts/documentation_checks.sh result-documentation-guide
+STEP
+
+# The contract's pages are plain Markdown from main, made a book as they are. Their findings are printed
+# and do not fail the gate until the pages adopt the standard; a page with no value from source is allowed.
+step -a -n "Contract pages as they are on main: the same checks, reported" <<'STEP'
+nix build --print-build-logs --max-jobs 4 '.#documentation_commons' -o result-documentation-commons
+DOCUMENTATION_VALUES=optional bash gates/scripts/documentation_checks.sh result-documentation-commons
+STEP
+
+step -a "Planted controls: each fault in a copy of the sample set must be caught" <<'STEP'
+. gates/scripts/documentation_browser.sh
+ROOT_LICENSE="$(nix eval --raw '.#documentation_sample.rootLicence')"
+SVG2PNG="$(command -v tvg-svg2png)"
+LOTTIE2GIF="$(command -v tvg-lottie2gif)"
+export ROOT_LICENSE SVG2PNG LOTTIE2GIF
+python3 gates/scripts/documentation_controls.py "$ROOT" layers/documentation/sample "$WORK/controls"
+STEP
+
+GATE_SHELL=""
+
+step -a "A second build of the style guide gives the same bytes" <<'STEP'
+nix build --rebuild --max-jobs 4 '.#documentation_guide' --no-link
+STEP
+
+step -a "A change to the documents changes no program, and its planted control" <<'STEP'
+bash gates/scripts/documentation_filesets.sh "$ROOT" "$WORK"
+STEP
