@@ -39,13 +39,16 @@ from unittest import mock
 import common
 import desk
 import error
+import fetch
 import flight
 import gate_groups
 import github
 import land
+import live_desk
 import setup
 import status
 import store_proof
+import triage
 from common import Parser, run
 from error import Advice, Error, Refused
 from flight import Check, Result, passed
@@ -1053,6 +1056,138 @@ class StoreProofTest(Scratch):
 
 
 # A check that cannot fail is not a check: with each of these broken, its test has to fail.
+class FetchTest(Repository):
+    def test_it_moves_the_refs_of_origin_and_nothing_else(self):
+        commit = self.move_main()
+        before = self.git("status", "--porcelain", "--branch")
+        host = land.Host(str(self.host_folder), dict)
+        lines = fetch.fetch(host, self.work, ["main"])
+        self.assertEqual(self.git("rev-parse", "refs/remotes/origin/main"), commit)
+        self.assertIn("Move main", lines[0])
+        self.assertEqual(self.git("status", "--porcelain", "--branch"), before)
+        with self.assertRaises(Refused) as caught:
+            fetch.fetch(host, self.work, ["absent"])
+        self.assertIs(caught.exception.error, Error.ERR_DOES_NOT_EXIST)
+
+
+class TriageTest(unittest.TestCase):
+    def test_a_pull_request_is_not_an_issue(self):
+        one = {
+            "number": 7,
+            "updated_at": "2026-12-01T00:00:00Z",
+            "comments": 2,
+            "title": "A real issue",
+        }
+        rows = triage.issue_rows([one, {**one, "number": 8, "pull_request": {}}])
+        self.assertEqual(rows, [["#7", "2026-12-01", 2, "A real issue"]])
+
+    def pull(self, mergeable, state):
+        head = {"ref": "branch", "sha": "a" * 40}
+        counts = {"commits": 1, "changed_files": 2, "title": "One"}
+        return {
+            "number": 1,
+            "draft": False,
+            "mergeable": mergeable,
+            "mergeable_state": state,
+            "head": head,
+        } | counts
+
+    def test_mergeability(self):
+        for mergeable, state, wanted in (
+            (True, "clean", "yes"),
+            (True, "behind", "yes, behind"),
+            (False, "dirty", "no"),
+            (None, "unknown", "GitHub has not said"),
+        ):
+            self.assertEqual(triage.pull_row(self.pull(mergeable, state))[2], wanted)
+
+    def test_it_asks_again_until_github_has_said(self):
+        hub = mock.Mock()
+        hub.call.side_effect = [self.pull(None, "unknown"), self.pull(True, "clean")]
+        self.assertTrue(triage.one_pull(hub, 1, pause=0)["mergeable"])
+        self.assertEqual(hub.call.call_count, 2)
+
+
+class LiveDeskTest(Scratch):
+    def states(self, state):
+        return dict.fromkeys(live_desk.UNITS, state)
+
+    def call(self, before, after, *words, answers=True):
+        found = [self.states(before), self.states(after)]
+        started = []
+
+        def wrap(command, folder):
+            started.append(Path(command[1]).name)
+            return Error.OK
+
+        discovery = passed() if answers else Result(Error.ERR_CANT_CONNECT, "no answer")
+        with (
+            mock.patch.object(live_desk, "states", side_effect=found),
+            mock.patch.object(live_desk, "script", lambda name: Path(name)),
+            mock.patch.object(live_desk, "checkout", lambda: self.folder),
+            mock.patch.object(live_desk, "wrap", wrap),
+            mock.patch.object(live_desk, "discovery", lambda: discovery),
+            mock.patch.object(flight.time, "sleep"),
+        ):
+            try:
+                ended, _ = quiet(live_desk.live_desk, list(words))
+            except Refused as refusal:
+                ended = refusal.error
+        return ended, started
+
+    def test_up_and_down(self):
+        self.assertEqual(
+            self.call("inactive", "active", "up"), (Error.OK, ["live_desk_start.sh"])
+        )
+        self.assertEqual(
+            self.call("active", "inactive", "down"), (Error.OK, ["live_desk_stop.sh"])
+        )
+
+    def test_a_desk_that_runs_is_left_alone(self):
+        self.assertEqual(
+            self.call("active", "active", "up"), (Error.ERR_ALREADY_IN_USE, [])
+        )
+
+    def test_check_starts_and_stops_nothing(self):
+        self.assertEqual(
+            self.call("inactive", "active", "up", "--check"),
+            (Error.ERR_UNCONFIGURED, []),
+        )
+        self.assertEqual(
+            self.call("active", "inactive", "down", "--check"),
+            (Error.ERR_UNCONFIGURED, []),
+        )
+
+    def test_one_that_did_not_come_up_or_go_down(self):
+        self.assertIs(self.call("inactive", "failed", "up")[0], Error.ERR_UNAVAILABLE)
+        self.assertIs(
+            self.call("inactive", "active", "up", answers=False)[0],
+            Error.ERR_CANT_CONNECT,
+        )
+        self.assertIs(
+            self.call("active", "active", "down")[0], Error.ERR_ALREADY_IN_USE
+        )
+
+    def test_the_units_are_those_of_the_script(self):
+        path = Path(__file__).parent.parent / "client/desk/live_desk_stop.sh"
+        if not path.is_file():
+            self.skipTest("the desk alone is here, and not the checkout")
+        for unit in live_desk.UNITS:
+            self.assertIn(unit.removeprefix("atelier-live-desk-"), path.read_text())
+
+    def test_line_ends_that_bash_refuses(self):
+        (self.folder / "client/desk").mkdir(parents=True)
+        (self.folder / "client/desk/one.sh").write_bytes(b"echo\r\n")
+        with mock.patch.object(live_desk, "checkout", lambda: self.folder):
+            for name, member in (
+                ("one.sh", Error.ERR_FILE_CORRUPT),
+                ("two.sh", Error.ERR_FILE_NOT_FOUND),
+            ):
+                with self.assertRaises(Refused) as caught:
+                    live_desk.script(name)
+                self.assertIs(caught.exception.error, member)
+
+
 MUTATIONS = [
     (
         "the runner takes every result as passed",

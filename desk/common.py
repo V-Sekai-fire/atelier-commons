@@ -123,7 +123,7 @@ def output(command: list, **options) -> str:
 def machine_program(name: str) -> str | None:
     return shutil.which(
         name,
-        path=f"{CALLER_PATH}:{Path.home()}/.local/bin:/nix/var/nix/profiles/default/bin:/run/wrappers/bin:/usr/bin",
+        path=f"{CALLER_PATH}:{Path.home()}/.local/bin:/nix/var/nix/profiles/default/bin:/run/wrappers/bin:/usr/bin:/usr/sbin",
     )
 
 

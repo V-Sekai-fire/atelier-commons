@@ -32,7 +32,7 @@ import sys
 
 from error import Error, Refused
 
-# Command -> its module, and what it does in one line. `changes` says that it has a --check.
+# Command -> its module, or a function in one, and what it does in one line. The last says that it has a --check.
 COMMANDS = {
     "setup": (
         "setup",
@@ -49,11 +49,33 @@ COMMANDS = {
         "run the gates of a commit in groups side by side, and read them as one table",
         True,
     ),
+    "fetch": (
+        "fetch",
+        "bring GitHub's branches into this checkout's origin/ refs",
+        False,
+    ),
     "land": (
         "land",
         "rebase a branch onto main, check it, gate it, push it, and prove that main is what was gated",
         True,
     ),
+    "live-desk": (
+        "live_desk.live_desk",
+        "start, stop or look at the live desk: a cluster, the authority and a bot",
+        True,
+    ),
+    "skeleton": (
+        "live_desk.skeleton",
+        "the live desk and two participants in the client, with a verdict",
+        True,
+    ),
+    "long-haul": (
+        "live_desk.long_haul",
+        "sites an ocean apart, simulated on one desk",
+        True,
+    ),
+    "issues": ("triage.issues", "the open issues", False),
+    "pulls": ("triage.pulls", "the open pull requests, and whether each merges", False),
     "self-test": (
         "self_test",
         "every command's offline checks, and the faults planted for them",
@@ -80,7 +102,8 @@ def main(words: list[str]) -> Error:
     if words[0] not in COMMANDS:
         print(listing())
         raise Refused(Error.ERR_METHOD_NOT_FOUND, f"there is no command {words[0]}")
-    return importlib.import_module(COMMANDS[words[0]][0]).main(words[1:])
+    module, _, function = COMMANDS[words[0]][0].partition(".")
+    return getattr(importlib.import_module(module), function or "main")(words[1:])
 
 
 def ended(words: list[str]) -> Error:

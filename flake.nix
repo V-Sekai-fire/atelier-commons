@@ -1943,7 +1943,7 @@ EOF
         desk = {
           type = "app";
           program = "${deskProgram}/bin/desk";
-          meta.description = "Run a procedure of the desk: set a machine up, run gates side by side, land a branch";
+          meta.description = "Run a procedure of the desk: set a machine up, run gates, land a branch";
         };
       };
 
