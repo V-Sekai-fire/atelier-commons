@@ -22,10 +22,9 @@ On top of upstream the fork carries only **additive** content:
 - `contrib/fz/` — a vendored sans-io QUIC/HTTP-3 stack (picoquic on FoundationDB's OpenSSL, plus the
   mbedTLS glue netphysd's metrics client still uses) for the WebTransport edge.
 - `layers/` — the V-Sekai layer libraries, built apart from fdbserver: `vsekaiCommons/design/` (the core
-  contract — a set of one-subject pages with two front pages: CORE, which opens with the plan on one sheet, and PROTOCOL), `morton/` (C generated from the `lean/` specs, which
-  the `morton-regen` job regenerates and compares), `tidecaller/`, `tidepool/`, `tidecore/`, `udp/`,
-  `tickpool/`, `wire/`, `fdblayer/`, `containers/`, `pubsub/`, `taskbucket/`, `json/`,
-  `compressedColumn/`, `bulkload/`.
+  contract — a set of one-subject pages with two front pages: CORE, which opens with the plan on one sheet, and PROTOCOL), `vsekaiCommons/morton/` (C generated from the `lean/` specs, which
+  the `morton-regen` job regenerates and compares), `vsekaiCommons/fdb/`, `vsekaiCommons/logic/`, and under
+  `vsekaiCommons/game/` the reference game: `tidepool/`, `tidecore/`, `udp/`, `tickpool/`, `wire/`, `json/`.
 - `layers/documentation/` — the documentation standard, Apache-2.0: `standard/` (the Lua that takes a page's
   values, listings and figures from source with path, line and attribution, the design system's styles, the Typst
   template, `render.sh`), `guide/` (the style guide: the rules and the check that enforces each), `sample/` (the
@@ -72,9 +71,9 @@ derivation (coroutine `-fcoroutines`), pinning boost 1.89.0 / fmt 11.1.4 / msgpa
 nix build --extra-experimental-features 'nix-command flakes' .#libfdb_c   # == .#default == .#foundationdb
 ```
 
-All three outputs are the same derivation and produce `lib/libfdb_c.so` only. The flake has **no
-`fdbserver` output** — build the simulation server with cmake/ninja (`ninja fdbserver`, see the Build
-section below). Either build is a long gcc-16 compile; run it as a systemd user oneshot, not in the
+All three outputs are the same derivation and produce `lib/libfdb_c.so` only. The flake also has an
+`fdbserver` output (`.#fdbserver` == `.#fdbcli` == `.#fdb-tools`, one build with `bin/fdbserver` and `bin/fdbcli`); the
+simulation server can also be built with cmake/ninja (`ninja fdbserver`, see the Build section below). Either build is a long gcc-16 compile; run it as a systemd user oneshot, not in the
 foreground (see the `service-oneshot-jobs` skill).
 
 ## Determinism gate (done = BUGGIFY-green, not link-green)
