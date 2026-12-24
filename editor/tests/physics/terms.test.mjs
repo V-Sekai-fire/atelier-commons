@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+// SPDX-License-Identifier: MIT
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {make_solver} from '../../src/physics/avbd.js'
+import {pull} from '../../src/physics/pull.js'
+import {contact,plane,ellipsoid} from '../../src/physics/contact.js'
+
+const gravity=9.81,dt=1/120
+function drop(position,terms,options){
+  const solver=make_solver({position,mass:new Array(position.length/3).fill(.01),terms,...options})
+  for(let i=1;i<position.length;i+=3)solver.body.acceleration[i]=-gravity
+  return solver
+}
+const run=(solver,steps)=>{for(let i=0;i<steps;i++)solver.step(dt)}
+
+test('a free vertex falls and a pulled one hangs at its spring length or its weld',()=>{
+  const spring=pull({vertices:[1],target:[1,0,0],stiffness:5}),weld=pull({vertices:[2],target:[2,0,0]})
+  const solver=drop([0,0,0, 1,0,0, 2,.03,0],[spring,weld]),p=solver.body.position
+  run(solver,120)
+  assert.ok(Math.abs(p[1]+.5*gravity*(1+dt))<1e-9,'implicit Euler in free fall')
+  solver.body.drag=8
+  run(solver,1200)
+  assert.ok(Math.abs(p[4]+.01*gravity/5)<1e-5)
+  assert.ok(Math.hypot(p[6]-2,p[7],p[8])<1e-5)
+  assert.ok(Math.abs(weld.state[1][1]+.01*gravity)<1e-3*.01*gravity,'the weld carries the weight')
+})
+
+test('on a slope friction holds below its angle, and slides at the exact rate above it',t=>{
+  const slide=(degrees,friction)=>{
+    const a=degrees*Math.PI/180,surface=plane([Math.sin(a),Math.cos(a),0])
+    const solver=drop([0,0,0],[contact({vertices:[0],surface,friction})]),p=solver.body.position
+    run(solver,120)
+    return {travel:p[0]*Math.cos(a)-p[1]*Math.sin(a),depth:p[0]*Math.sin(a)+p[1]*Math.cos(a),
+      exact:.5*gravity*(1+dt)*(Math.sin(a)-friction*Math.cos(a))}
+  }
+  const held=slide(20,.5),sliding=slide(40,.5),smooth=slide(40,0)
+  t.diagnostic(JSON.stringify({held,sliding,smooth}))
+  assert.ok(Math.abs(held.travel)<2e-4)
+  for(const s of [sliding,smooth])assert.ok(Math.abs(s.travel/s.exact-1)<.02)
+  for(const s of [held,sliding,smooth])assert.ok(Math.abs(s.depth)<2e-4)
+})
+
+test('a vertex on a smooth ball leaves it where cos = 2/3',t=>{
+  const radius=.1,start=.05,term=contact({vertices:[0],surface:ellipsoid([0,0,0],[radius,radius,radius])})
+  const solver=drop([radius*Math.sin(start),radius*Math.cos(start),0],
+    [term]),p=solver.body.position
+  let left=0
+  for(let i=0;i<4000&&!left;i++){
+    solver.step(1/2000)
+    if(!term.lambda[0])left=p[1]/Math.hypot(p[0],p[1])
+  }
+  const exact=2/3*Math.cos(start)
+  t.diagnostic(JSON.stringify({left,exact}))
+  assert.ok(Math.abs(left-exact)<.03)
+})
+
+test('a fast vertex does not pass through, and a moving floor carries what rests on it',()=>{
+  const surface=plane(),solver=drop([0,.5,0],[contact({vertices:[0],surface,friction:.8})]),p=solver.body.position
+  solver.body.velocity[1]=-200
+  solver.step(dt)
+  assert.ok(p[1]>-1e-3,'depth '+p[1])
+  run(solver,120)
+  assert.ok(Math.abs(p[1])<1e-6,'at rest after the blow '+p[1])
+  const before=p[0]
+  surface.velocity[0]=.3
+  run(solver,120)
+  assert.ok(Math.abs(p[0]-before-.3)<.01)
+  // Planted: the same drop with no contact goes straight through.
+  const open=drop([0,.5,0],[])
+  open.body.velocity[1]=-200
+  open.step(dt)
+  assert.ok(open.body.position[1]<-1)
+})
