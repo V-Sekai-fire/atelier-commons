@@ -432,6 +432,9 @@ def check_links(site, mode="local"):
             count += 1
             path, _, anchor = target.partition("#")
             served_root = os.environ.get("DOCUMENTATION_SITE_ROOT")
+            if target == "/" and served_root and page == Path(served_root).resolve() / "documents" / "index.html":
+                # The landing page alone names the front page of the site, which the editor's build brings.
+                continue
             if path.startswith("/") and served_root:
                 # A path from the root of the served site, as a 404 page must write its links.
                 resolved = (Path(served_root) / path.lstrip("/")).resolve()
