@@ -27,8 +27,8 @@ const Tapered := preload("res://cube_sandbox/tapered_capsule.gd")
 const WRIST_RADIUS_METRES := 0.01
 const FAR_RADIUS_METRES := 0.09
 const FAR_END_FROM_TAIL := Vector3(0.04, 0.0, 0.0)
-## The collider moves a tail that lies 50 mm inside its wide end at least this far outward.
-const PUSHED_LEAST_METRES := 0.03
+## A tail this near the collider's surface or beyond is out of it.
+const OUTSIDE_METRES := -0.003
 ## In the skeleton's own units, from the left shoulder at rest.
 const REACH_METRES := 0.5
 
@@ -47,6 +47,8 @@ var _tail_bone := -1
 ## one on the longest bone. A tail on a bone shorter than the collider is wide cannot be pushed out of it, since it
 ## stays at its bone's length from a head that is inside too.
 var _reach_bone := -1
+## The joint that tail hangs from: the spring bone whose turning moves it.
+var _reach_joint := -1
 var _tail_rest_in_head := Vector3.ZERO
 ## The most the tail moved in the head's frame: standing, shaken, and shaken with the springs not stepped.
 var _moved := { "still": 0.0, "shake": 0.0, "shake, springs off": 0.0 }
@@ -103,13 +105,23 @@ func _taper_left_hand(p_far_metres: float) -> void:
 	hand.set("radius_tail", p_far_metres / scale if p_far_metres >= 0.0 else -1.0)
 
 
-## The watched tail against the left hand's collider as tapered, whatever the collider is at the moment.
+## The held-over tail against the left hand's collider as tapered, whatever the collider is at the moment, in
+## metres. Read where the springs are stepped: the add-on's own record of the tail and of the collider's two ends,
+## in the frame it steps them in. Read from the finished skeleton instead, the tail and the hand are those of the
+## end of the frame, and on a model whose constraints turn bones the two readings are not of one moment.
 func _tail_from_left_hand() -> float:
-	var hand: Resource = _avatar.colliders[3]
-	var bone: Transform3D = _updated[_avatar.skeleton.find_bone("LeftHand")]
-	var sphere: Array = Tapered.nearest_sphere(bone * (hand.get("offset") as Vector3), bone * (hand.get("tail") as Vector3),
-			WRIST_RADIUS_METRES, FAR_RADIUS_METRES, _bone_place(_reach_bone))
-	return _bone_place(_reach_bone).distance_to(sphere[0]) - float(sphere[1])
+	var scale: float = _avatar.skeleton.global_transform.basis.get_scale().x
+	var ends: Array = []
+	for runtime: RefCounted in _avatar.secondary.get("colliders_internal"):
+		if runtime.get("collider") == _avatar.colliders[3] and ends.is_empty():
+			ends = [runtime.get("position"), runtime.get("tail_position")]
+	for spring: RefCounted in _avatar.secondary.get("spring_bones_internal"):
+		for verlet: RefCounted in spring.get("verlets"):
+			if int(verlet.get("bone_idx")) == _reach_joint and not ends.is_empty():
+				var tail: Vector3 = verlet.get("current_tail")
+				var sphere: Array = Tapered.nearest_sphere(ends[0], ends[1], WRIST_RADIUS_METRES / scale, FAR_RADIUS_METRES / scale, tail)
+				return (tail.distance_to(sphere[0]) - float(sphere[1])) * scale
+	return -INF
 
 
 func _next(p_phase: String) -> void:
@@ -235,6 +247,7 @@ func _judge_rig() -> void:
 			if length > longest:
 				longest = length
 				_reach_bone = bone
+				_reach_joint = before
 	_expect(_tail_bone >= 0, "no spring has a tail to watch")
 	if _tail_bone >= 0:
 		_tail_rest_in_head = _tail_in_head()
@@ -262,9 +275,7 @@ func _finish() -> bool:
 	var kept_out: float = _from_collider["taper"]
 	var one_radius: float = _from_collider["taper, one radius"]
 	_expect(inside < -0.01, "the collider check did not put the tail inside the tapered collider (%.1f mm)" % (inside * 1000.0))
-	# Pushed outward by the collider. On most models that is out of it; where one of the model's own colliders holds
-	# the tail from the other side, it is as far out as the two allow.
-	_expect(kept_out - inside > PUSHED_LEAST_METRES, "the tapered collider moved the tail %.1f mm outward" % ((kept_out - inside) * 1000.0))
+	_expect(kept_out > OUTSIDE_METRES, "the tapered collider left the tail %.1f mm inside it" % (-kept_out * 1000.0))
 	_expect(one_radius < -0.01, "the control: a collider of the narrow radius at both ends kept the tail out of the wide end (%.1f mm)" % (one_radius * 1000.0))
 	print("AVATAR the tail against the left hand's tapered collider: %.1f mm with the colliders off, %.1f mm with them on; with the narrow radius at both ends %.1f mm -> %s" % [
 			inside * 1000.0, kept_out * 1000.0, one_radius * 1000.0, "caught" if one_radius < -0.01 else "NOT CAUGHT"])
