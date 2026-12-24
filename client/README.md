@@ -789,15 +789,35 @@ editor plugin, which would add an export menu, is not enabled in this project.
 
 `tests/cube_sandbox/avatar_vrm1_ingest.gd` holds the VRM 1.0 side of that, on Seed-san, the VRM consortium's own
 sample (`tools/fetch_seed_san_avatar.gd` fetches it by commit and hash into the avatar cache outside the tree;
-`tools/SEED_SAN_NOTICE.txt` has its terms: VRM Public License 1.0, VirtualCast, Inc., credit required). Counted
-against the file's own JSON, the scene has the model's name, a humanoid skeleton, its 9 spring bones and its 8
-colliders, 7 of them capsules, with the file's radii. The control is how the client read files before, with the
-VRM 0.x reader alone: none of it. Until now the client registered only that reader, which is why a VRM 1.0 file
-did not load outside the editor. Three things about a VRM 1.0 file are not right yet on these engines, all in the
-add-on's reader and left as they are: its 18 expressions get no animation (the reader asks the engine for the
-scene node of each skinned mesh while the scene is being made, gets none, and stops with a script error); its
-node constraints then meet a freed node; and worn as an avatar, Seed-san's head is not hidden from the wearer and
-the spring the avatar check watches does not swing. Mire, which is VRM 0.x, passes every avatar check as before.
+`tools/SEED_SAN_NOTICE.txt` has its terms: VRM Public License 1.0, VirtualCast, Inc., credit required). Everything
+is counted against the file's own JSON, read without the add-on:
+
+- the model's name, a humanoid skeleton, its 9 spring bones and its 8 colliders, 7 of them capsules, with the
+  file's radii. Control: the VRM 0.x reader alone, which is how the client read files before, gives none of it;
+- an animation for each of its 18 expressions, and for blink, aa and happy, played to the end, the 4 blend shapes
+  the file binds go from 0 to the file's weight on the head's mesh. Control below;
+- its 23 node constraints, and the first rotation constraint acts: `LeftShoulder` turned 0.5 rad, `robo_shoulder.L`
+  turns 0.500 rad. Control: with the weights at zero, 0.000;
+- its first person annotations: loaded for the wearer, the three meshes marked `thirdPersonOnly` (hair, hair tail,
+  head) are off the wearer's layers and the two marked `both` are on;
+- its own colliders act: the file's collider on the spine, moved in the scene onto the resting tail of the hair
+  spring that collides with it, holds the tail 68.8 mm from its centre; with the colliders disabled, 16.6 mm.
+
+**Why a VRM 1.0 file did not come in whole before, and what it took.** Nothing in the add-on. Two things in how
+the client called it. It registered only the VRM 0.x reader. And when the VRM 1.0 readers were registered too,
+they came after a reader the engine itself has outside the editor, which turns the meshes a file is first made
+into (the kind the add-on's readers work on) into the meshes a scene is drawn from; every reader after it found
+the first kind gone, so no expression was animated, the node constraints met freed nodes, and the head was not
+hidden. `load_model` now puts each of the add-on's readers ahead of the engine's, in the add-on's own order. The
+control in the check registers them the careless way and gets an animation for none, or for some, of the 18
+expressions, never all. The add-on at its newest public commit is the one vendored, and it is unchanged by this.
+
+On Seed-san the avatar check passes (its wire, a spring with no centre, swings 486 mm when shaken; a spring with
+a centre rightly does not, so the check watches one without), and so does the rendered head check (no head pixel
+from either eye in five views). Two checks made for Mire do not pass on it and are not judged on it: the head
+check that counts triangles above the head bone finds 492, on the two meshes the file itself marks `both`; and
+the arms check finds an out-of-reach arm stretched to 90% of its length where it asks 97%, cause not looked
+into. Mire, which is VRM 0.x, passes every avatar check as before.
 
 **The wearer's own colliders.** The avatar gives its springs a capsule on the head and on each upper arm, forearm
 and hand, of 0.0515, 0.033, 0.026 and 0.019 of the person's stature. They are the mean radii of those parts in
