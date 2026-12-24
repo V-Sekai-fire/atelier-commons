@@ -9,6 +9,7 @@ extends SceneTree
 ## a flipped arm would not. The control: with the left and right targets swapped, the reached check must fail.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
+const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
 const SkeletonProbe := preload("res://cube_sandbox/skeleton_probe.gd")
 const Scripted := preload("res://cube_sandbox/pose_source_scripted.gd")
 const PoseGenerators := preload("res://cube_sandbox/pose_generators.gd")
@@ -168,11 +169,14 @@ func _finish() -> bool:
 	return true
 
 
-## No avatar is in the tree, so without --avatar= there is nothing to check: said aloud, and not a failure.
+## Without --avatar= the avatar is Mire from the cache outside the tree; when that has not been fetched there is
+## nothing to check: said aloud, and not a failure.
 func _skip_without_avatar() -> void:
 	if _path.is_empty():
+		_path = AvatarCache.default_avatar()
+	if _path == "none":
 		_skipped = true
-		print("AVATAR_SKIPPED no sample avatar is in the tree; give --avatar=<path to a .vrm> to run this")
+		print("AVATAR_SKIPPED Mire has not been fetched (tools/fetch_mire_avatar.gd) and no --avatar=<path to a .vrm> is given")
 		quit(0)
 
 

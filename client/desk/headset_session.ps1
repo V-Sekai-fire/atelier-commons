@@ -17,12 +17,14 @@
 param(
 	[ValidateSet('headset', 'stand_in', 'flat')] [string]$Mode = 'headset',
 	[int]$Seconds = 40,
-	# The custom engine build where the desk has it, else the release the client was first made with.
-	[string]$Engine = $(if (Test-Path "$env:USERPROFILE\Desktop\artemis-test\engine\godot.windows.editor.double.x86_64.console.exe") {
-			"$env:USERPROFILE\Desktop\artemis-test\engine\godot.windows.editor.double.x86_64.console.exe"
-		} else {
-			"$env:LOCALAPPDATA\atelier-client\engine\v0.0.0-20261208040009-1437b1cd6e5a\godot.windows.editor.double.x86_64.console.exe"
-		}),
+	# The newest custom engine build the desk has, else the release the client was first made with.
+	[string]$Engine = $(
+		$found = $null
+		foreach ($candidate in @("$env:USERPROFILE\Desktop\artemis-test\engine\transparency-capsules-2", "$env:USERPROFILE\Desktop\artemis-test\engine\transparency-capsules",
+				"$env:USERPROFILE\Desktop\artemis-test\engine", "$env:LOCALAPPDATA\atelier-client\engine\v0.0.0-20261208040009-1437b1cd6e5a")) {
+			if ($null -eq $found -and (Test-Path "$candidate\godot.windows.editor.double.x86_64.console.exe")) { $found = "$candidate\godot.windows.editor.double.x86_64.console.exe" }
+		}
+		$found),
 	[string]$PilotRuntime = "$env:LOCALAPPDATA\atelier-client\xr-pilot\oxrsys-runtime.json",
 	[string]$Poses = 'res://desk/poses/head_turn_and_hands.poses',
 	[string]$Capture = "$env:USERPROFILE\Desktop\artemis-test",

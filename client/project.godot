@@ -21,3 +21,8 @@ server_host=""
 openxr/enabled=false
 openxr/startup_alert=false
 shaders/enabled=true
+
+[physics]
+
+; Tapered capsule shapes taper only under Jolt. The client has no physics body yet, so nothing else depends on this.
+3d/physics_engine="Jolt Physics"

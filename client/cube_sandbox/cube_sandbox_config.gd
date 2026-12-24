@@ -8,8 +8,7 @@ extends RefCounted
 
 const DEFAULT_ZONE := 7777
 const DEFAULT_BODY := "14,15,16"
-## No sample avatar is in the tree: a person is three cubes unless --avatar= names a .vrm.
-const DEFAULT_AVATAR := "none"
+const AvatarCache := preload("avatar_cache.gd")
 const SESSION_PATH := "/zone"
 const DISCOVERY_PATH := "/cert-hash"
 const SERVER_MISSING_MESSAGE := "No server address is set. Add ?gw=<session url> and ?disc=<discovery url> to the page address."
@@ -48,7 +47,7 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		# joints=0..3: the joint display to start in (off, bones, bones and axes, full).
 		joints = int(parameters.get("joints", "0")),
 		# The .vrm a tracked person wears, or "none".
-		avatar = parameters.get("avatar", DEFAULT_AVATAR),
+		avatar = parameters.get("avatar", AvatarCache.default_avatar()),
 		# smooth=0 draws other players' held cubes at each packet as it comes, with no interpolation.
 		smooth = parameters.get("smooth", "1") != "0",
 	}

@@ -7,6 +7,7 @@ extends SceneTree
 ## Saves DIR/<model>_front.png and DIR/<model>_side.png, and says whether the engine has rendering/oit/enabled.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
+const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
 const Puppet := preload("puppet_pose_source.gd")
 const HEAD := Vector3(0.0, 1.6, 0.0)
 ## Where the camera stands for each picture, about the head. The person faces -Z.
@@ -82,11 +83,14 @@ func _process(_delta: float) -> bool:
 	return false
 
 
-## No avatar is in the tree, so without --avatar= there is nothing to check: said aloud, and not a failure.
+## Without --avatar= the avatar is Mire from the cache outside the tree; when that has not been fetched there is
+## nothing to check: said aloud, and not a failure.
 func _skip_without_avatar() -> void:
 	if _path.is_empty():
+		_path = AvatarCache.default_avatar()
+	if _path == "none":
 		_skipped = true
-		print("AVATAR_SKIPPED no sample avatar is in the tree; give --avatar=<path to a .vrm> to run this")
+		print("AVATAR_SKIPPED Mire has not been fetched (tools/fetch_mire_avatar.gd) and no --avatar=<path to a .vrm> is given")
 		quit(0)
 
 

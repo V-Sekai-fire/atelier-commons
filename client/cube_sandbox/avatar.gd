@@ -8,6 +8,8 @@ extends Node3D
 ## not see it.
 
 const VRM_EXTENSION := "res://addons/vrm/vrm_extension.gd"
+const AvatarCache := preload("avatar_cache.gd")
+const AvatarRecipe := preload("avatar_recipe.gd")
 const HEAD_BONE := "Head"
 const HAND_BONES: Array[String] = ["LeftHand", "RightHand"]
 const ARM_BONES: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightUpperArm", "RightLowerArm", "RightHand"]]
@@ -25,6 +27,8 @@ var model: Node3D
 var skeleton: Skeleton3D
 ## The addon's spring bone node (vrm_secondary.gd), or null for a model with no springs.
 var secondary: Node3D
+## What the recipe added to the model on loading, or empty.
+var recipe := {}
 ## Nodes at the tracked hands, which the arms reach for: left, right.
 var hand_targets: Array[Node3D] = []
 var _head_rest := Vector3.ZERO
@@ -63,9 +67,12 @@ func setup(p_path: String) -> bool:
 		return false
 	name = "Avatar"
 	use_order_independent_transparency()
-	add_child(model)
 	skeleton = model.find_child("GeneralSkeleton", true, false) as Skeleton3D
 	secondary = model.find_child("secondary", true, false) as Node3D
+	# Mire's own file has chains and no springs: the client adds them as it loads it (avatar_recipe.gd).
+	if skeleton != null and p_path == AvatarCache.mire_path():
+		recipe = AvatarRecipe.apply(model, skeleton, secondary)
+	add_child(model)
 	if skeleton == null or skeleton.find_bone(HEAD_BONE) < 0 or skeleton.find_bone(HAND_BONES[0]) < 0 \
 			or skeleton.find_bone(HAND_BONES[1]) < 0:
 		print("cube sandbox: the avatar %s has no humanoid head and hands" % p_path)

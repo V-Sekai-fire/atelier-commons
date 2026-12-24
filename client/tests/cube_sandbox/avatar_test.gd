@@ -8,6 +8,7 @@ extends SceneTree
 ## The control: with the springs not stepped, the shaken tail does not swing, so the swing check must fail.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
+const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
 const SkeletonProbe := preload("res://cube_sandbox/skeleton_probe.gd")
 const Puppet := preload("puppet_pose_source.gd")
 const JointDisplay := preload("res://cube_sandbox/joint_display.gd")
@@ -24,6 +25,7 @@ var _frames := 0
 var _phase_frame := 0
 var _phase := "settle"
 var _problems := PackedStringArray()
+var _no_springs := false
 var _tail_bone := -1
 var _tail_rest_in_head := Vector3.ZERO
 ## The most the tail moved in the head's frame: standing, shaken, and shaken with the springs not stepped.
@@ -96,6 +98,10 @@ func _process(_delta: float) -> bool:
 			_pose(HEAD)
 			if _phase_frame == 90:
 				_judge_rig()
+				if _no_springs:
+					print("AVATAR_FAIL %s" % "; ".join(_problems))
+					quit(1)
+					return true
 				_next("still")
 		"still", "calm":
 			_pose(HEAD)
@@ -125,8 +131,13 @@ func _judge_rig() -> void:
 	var drawn: int = _display.rebuild()
 	_expect(drawn > skeleton.get_bone_count(), "the joint display drew %d lines and triangles for %d bones" % [drawn,
 			skeleton.get_bone_count()])
-	var springs: Array = _avatar.secondary.get("spring_bones") if _avatar.secondary != null else []
-	_expect(not springs.is_empty(), "the model has no spring bones")
+	var springs: Array = []
+	if _avatar.secondary != null and _avatar.secondary.get("spring_bones") != null:
+		springs = _avatar.secondary.get("spring_bones")
+	if springs.is_empty():
+		# Nothing to swing: said, and the run ends here.
+		_problems.append("the model has no spring bones")
+		_no_springs = true
 	# The tail watched: the last joint of the first spring. A spring names its joints root first; "" ends the list.
 	for spring: Resource in springs:
 		var joints: PackedStringArray = spring.get("joint_nodes")
@@ -146,6 +157,9 @@ func _judge_rig() -> void:
 	for blend: Array in _avatar.material_blends():
 		kinds[blend[1]] = kinds.get(blend[1], PackedStringArray()) + PackedStringArray([blend[0]])
 	print("AVATAR materials: %s" % [kinds])
+	if not (_avatar.recipe as Dictionary).is_empty():
+		print("AVATAR added on loading: springs on %d chains; hair texture %.1f%% soft alpha -> %s" % [(_avatar.recipe.springs as PackedStringArray).size(),
+				_avatar.recipe.hair_soft_alpha * 100.0, "alpha-blended" if _avatar.recipe.hair_blended else "left opaque"])
 
 
 func _finish() -> bool:
@@ -161,11 +175,14 @@ func _finish() -> bool:
 	return true
 
 
-## No avatar is in the tree, so without --avatar= there is nothing to check: said aloud, and not a failure.
+## Without --avatar= the avatar is Mire from the cache outside the tree; when that has not been fetched there is
+## nothing to check: said aloud, and not a failure.
 func _skip_without_avatar() -> void:
 	if _path.is_empty():
+		_path = AvatarCache.default_avatar()
+	if _path == "none":
 		_skipped = true
-		print("AVATAR_SKIPPED no sample avatar is in the tree; give --avatar=<path to a .vrm> to run this")
+		print("AVATAR_SKIPPED Mire has not been fetched (tools/fetch_mire_avatar.gd) and no --avatar=<path to a .vrm> is given")
 		quit(0)
 
 

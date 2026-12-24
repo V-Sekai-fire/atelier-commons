@@ -143,7 +143,7 @@ func set_person(p_source: Node3D) -> bool:
 		return false
 	person = p_source
 	person.action_changed.connect(_on_person_action)
-	var avatar_path: String = configuration.get("avatar", Config.DEFAULT_AVATAR)
+	var avatar_path: String = configuration.get("avatar", "none")
 	if avatar == null and avatar_path != "none":
 		avatar = Avatar.new()
 		add_child(avatar)
