@@ -24,7 +24,7 @@ translation units plus the final link. `build/` and `result*` are gitignored.
 
 ## The checkout is the overlay
 
-The repository carries the V-Sekai files and the seventeen upstream files the fork modifies; Apple's
+The repository carries the V-Sekai files and the eighteen upstream files the fork modifies; Apple's
 tree at the pinned release is fetched by `flake.nix` (`upstreamFdbSource`) and laid over them at build
 time. So `flow/`, `fdbrpc/`, `fdbclient/`, fdbserver's core subsystems and `tests/` are absent from a
 fresh clone, and `cmake -S .` has nothing to add until they are there.
