@@ -91,12 +91,12 @@ Entering is asked of the one rules question that every action uses. What is buil
 
 ## Identifiers
 
-| Where                 | How a clash is prevented                                                    | State    |
-| --------------------- | --------------------------------------------------------------------------- | -------- |
-| The map host          | Its own indexes start at 2^40, above anything the base has given out        | Built    |
-| Two maps in a cluster | Each has its own key prefix                                                 | Built    |
-| The world             | The overlay is a part of the key of each row, beside the zone               | Proposed |
-| A stack of three      | Level _n_ of a stack starts its indexes at _n_ × 2^40                       | Proposed |
+| Where                 | How a clash is prevented                                              | State          |
+| --------------------- | --------------------------------------------------------------------- | -------------- |
+| The map host          | Its own indexes start at 2^40, above anything the base has given out  | Built          |
+| Two maps in a cluster | Each has its own key prefix                                           | Built          |
+| The world             | The overlay is a part of the key of each row, beside the zone         | Proposed       |
+| A stack of three      | Level _n_ of a stack starts its indexes at _n_ × 2^40                 | Proposed       |
 
 The map host needs a range because the stock wire has one flat index for each class, and a client must be
 able to read it exactly. The world's wire names a thing by a zone and a number, each of 32 bits, and has no
