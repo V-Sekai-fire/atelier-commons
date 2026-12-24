@@ -203,7 +203,8 @@ fails_check("a malformed Lottie", lambda tree, project: None,
 
 def drop_place(output):
     page = output / "values.html"
-    page.write_text(page.read_text().replace('class="source-value" title="', 'class="source-value" title="planted/no_such_file.h, NO_SUCH, line 1; ', 1))
+    planted = re.sub(r'(class="source-value"[^>]*title=")', r"\1planted/no_such_file.h, NO_SUCH, line 1; ", page.read_text(), count=1)
+    page.write_text(planted)
 
 
 fails_check("a value on the website that the PDF and the EPUB do not show", lambda tree, project: None,

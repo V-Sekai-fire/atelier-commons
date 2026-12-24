@@ -35,7 +35,7 @@ main.content a { color: var(--color-lit); overflow-wrap: anywhere; }
 
 /* Code. A block wraps inside its own box and keeps its padding; inline code may break anywhere. */
 main.content code, main.content pre { font-family: var(--font-family-mono); font-size: var(--font-size-label); color: var(--color-ink); background: none; }
-main.content :not(pre) > code { background: var(--color-sunken); border-radius: var(--radius-small); padding: 0 3px; overflow-wrap: anywhere; word-break: break-word; }
+main.content :not(pre) > code { background: var(--color-sunken); border-radius: var(--radius-small); padding: 0 3px; white-space: normal; overflow-wrap: anywhere; word-break: break-all; }
 main.content div.sourceCode, main.content pre { background: var(--color-sunken); border: 0; border-radius: var(--radius-control); margin: 0; max-width: 100%; }
 main.content pre { padding: var(--space-button-x); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: visible; }
 main.content pre > code { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -93,3 +93,10 @@ main.content figcaption, .figure-caption { font-size: var(--font-size-label); co
 }
 .figure-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .figure-controls { display: flex; align-items: center; gap: var(--space-row); margin: var(--space-row) 0; max-width: none; }
+
+/* A long word, a path or a name may break anywhere, and on a narrow screen a table shares its width
+   evenly, so no page scrolls sideways. */
+main.content { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  main.content table { table-layout: fixed; }
+}

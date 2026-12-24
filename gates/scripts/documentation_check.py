@@ -132,7 +132,10 @@ def check_pdf(path, standard):
                 findings.append(f"outside the text block, sideways ({text['left']:.1f} to {text['right']:.1f} pt), {where}")
             elif not folio and (text["top"] < margin - reach or text["bottom"] > height - margin + reach):
                 findings.append(f"outside the text block, up or down, {where}")
-            mono = "JetBrains" in text["family"]
+            # A line of a code box holds code only. Inline code shares its line with the text face.
+            mono = "JetBrains" in text["family"] and not any(
+                "JetBrains" not in other["family"] and abs(other["top"] - text["top"]) < text["size"] * 0.6
+                and other["text"].strip() for other in page["texts"])
             if mono and text["left"] >= margin + inset - TOLERANCE:
                 code_lines += 1
                 if text["right"] > width - margin - inset + TOLERANCE:
@@ -365,7 +368,7 @@ def check_names(directory, list_file):
 # ---- same --------------------------------------------------------------------------------------------
 
 
-def check_same(directory):
+def check_same(directory, values="required"):
     texts = output_texts(directory)
     squeeze = lambda text: re.sub(r"\s+|\u200b", "", text)
     places = set()
@@ -383,7 +386,7 @@ def check_same(directory):
             if squeeze(place) not in text:
                 findings.append(f"{where} does not show the source place: {place}")
     print(f"same: {len(places)} source places of the website looked for in {sorted(others)}")
-    if not places:
+    if not places and values == "required":
         findings.append("the website shows no source place")
     fail(findings)
 
