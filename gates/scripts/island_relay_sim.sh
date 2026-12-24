@@ -4,18 +4,24 @@
 # pass      Nine situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
 #           the workload's PASS line and no Severity 40 event; a situation passes when both runs pass and end
 #           on one Unseed. The first eight are the level "a viewer is handed what the oracle says it sees".
+# roles     Several instances of the role at once: two zones each with its own holder, a holder that cannot commit
+#           and an instance that takes its island, and each holder's process restarted in turn. Three scenarios,
+#           each on two seeds, each run twice to one Unseed.
 # controls  Each planted control file runs once and must end in the workload's own FAIL line, with its reason.
 # misses    Each planted miss of the visibility check runs in each of the eight situations and must be found there.
 #
 # $ROOT and $WORK are the gate's. $FDBSERVER names another server binary, for a run outside the gates, and $JOBS
 # how many simulations run at once (2).
 set -euo pipefail
-parts="${*:-pass controls misses}"
+parts="${*:-pass roles controls misses}"
 server="${FDBSERVER:-$ROOT/result-fdbserver/bin/fdbserver}"
 tests="$ROOT/fdbserver/workloads"
 runs="$WORK/island_relay"
 mkdir -p "$runs"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
+# Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
+more="island_relay_timed_out:9"
+same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 misses="viewer_left_out tick_twice stale_after_newer unheld_cube tick_zero"
 fail=0
 
@@ -34,9 +40,16 @@ export runs server
 list="$runs/list"
 : > "$list"
 case " $parts " in *" pass "*)
-	for entry in $situations island_relay_timed_out:9; do
+	for entry in $situations $more; do
 		for run in a b; do
 			echo "${entry%%:*}-$run $tests/${entry%%:*}.toml ${entry##*:}" >> "$list"
+		done
+	done ;;
+esac
+case " $parts " in *" roles "*)
+	for entry in $same_role; do
+		for run in a b; do
+			echo "${entry%%:*}-${entry##*:}-$run $tests/${entry%%:*}.toml ${entry##*:}" >> "$list"
 		done
 	done ;;
 esac
@@ -72,7 +85,7 @@ failed_by() {
 
 case " $parts " in *" pass "*)
 	level=0
-	for entry in $situations island_relay_timed_out:9; do
+	for entry in $situations $more; do
 		name="${entry%%:*}"
 		good=1
 		for run in a b; do
@@ -99,16 +112,43 @@ case " $parts " in *" pass "*)
 	[ "$level" = 8 ] || fail=1 ;;
 esac
 
+case " $parts " in *" roles "*)
+	level=0
+	for entry in $same_role; do
+		name="${entry%%:*}-${entry##*:}"
+		good=1
+		for run in a b; do
+			if ! passed "$name-$run"; then
+				echo "FAIL: ${entry%%:*} seed ${entry##*:} run $run"
+				grep -E '^island_relay ' "$runs/$name-$run/out.log" | cut -c1-240 || true
+				tail -3 "$runs/$name-$run/out.log" | cut -c1-240
+				good=0
+			fi
+		done
+		if [ -s "$runs/$name-a/unseed" ] && cmp -s "$runs/$name-a/unseed" "$runs/$name-b/unseed"; then
+			echo "${entry%%:*} seed ${entry##*:}: $(cat "$runs/$name-a/unseed") on both runs"
+		else
+			echo "FAIL: ${entry%%:*} seed ${entry##*:}: Unseed missing or different between the two runs"
+			good=0
+		fi
+		grep -E '^island_relay [a-z_]+: (vis|PASS|kill_each)' "$runs/$name-a/out.log" | cut -c1-260 || true
+		level=$((level + good))
+		[ "$good" = 1 ] || fail=1
+	done
+	echo "LEVEL several instances of the role, each island judged by its own oracle: $level of 6 runs" ;;
+esac
+
 reason_of() {
 	case "$1" in
 	*relay_off) echo "B was not sent A's poses" ;;
-	*recruitment_off) echo "B was sent nothing by a role recruited after the restart" ;;
+	*recruitment_off) echo "B was sent nothing by an instance that took the island after the restart" ;;
 	*unheld_position) echo "B was not sent A's poses" ;;
 	*holder_unchecked) echo "the visibility check|was relayed|does not own" ;;
 	*grant_check_skipped) echo "granted nothing|has a holder" ;;
 	*lease_read_removed) echo "late commit changed rows" ;;
 	*sequence_check_removed) echo "applied twice" ;;
 	*timeout_is_failure) echo "applied twice" ;;
+	*relay_without_lease) echo "no longer held the island|after another had taken its island" ;;
 	*) echo "no reason is listed for this control" ;;
 	esac
 }
