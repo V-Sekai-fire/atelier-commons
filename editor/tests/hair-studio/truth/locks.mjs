@@ -81,3 +81,23 @@ export function recovery(fibers,lines,stride=72,step=5){
   return {distance:[pick(distances,.5),pick(distances,.95)],angle:[pick(angles,.5),pick(angles,.95)],
     covered:covered.reduce((n,x)=>n+x,0)/count}
 }
+// The same mesh as an OBJ file, whose reader gives every triangle vertices of its own.
+export function objText(){
+  const {positions,indices}=knownLocks(),lines=[]
+  for(let i=0;i<positions.length;i+=3)lines.push('v '+Array.from(positions.subarray(i,i+3),x=>x.toFixed(5)).join(' '))
+  for(let i=0;i<indices.length;i+=3)lines.push('f '+Array.from(indices.subarray(i,i+3),x=>x+1).join(' '))
+  return lines.join('\n')
+}
+// Head hair may not grow from the face: below the brow and forward of the
+// ears. Nor may much of it be fragments, under 30 mm on locks of 240 and up.
+export function strays(fibers,stride=72){
+  let face=0,short=0
+  for(let i=0;i<fibers.length;i+=stride){
+    let length=0
+    for(let k=i+3;k<i+stride;k+=3)length+=hypot(fibers[k]-fibers[k-3],fibers[k+1]-fibers[k-2],fibers[k+2]-fibers[k-1])
+    if(length<.03)short++
+    if(fibers[i+1]<1.6&&fibers[i+2]>.02)face++
+  }
+  return {face,short:short*stride/fibers.length}
+}
+export const tidy=({face,short})=>face===0&&short<.1

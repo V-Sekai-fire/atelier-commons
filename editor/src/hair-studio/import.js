@@ -238,9 +238,29 @@ export function finishSolve(s,curves){
   return {...rest,...finish,pending:false,density:curves.links.length,edits:[]}
 }
 
+// Join vertices at exactly the same place. An OBJ file, or a seam in a GLB,
+// repeats them, and the solver follows locks only across shared vertices.
+export function weld(positions,indices){
+  const count=positions.length/3,bits=new Uint32Array(Float32Array.from(positions,v=>v+0).buffer)
+  let size=16
+  while(size<2*count)size*=2
+  const slots=new Int32Array(size).fill(-1),ids=new Uint32Array(count),kept=[]
+  for(let i=0;i<count;i++){
+    const k=3*i,x=bits[k],y=bits[k+1],z=bits[k+2]
+    let h=Math.imul(x^Math.imul(y^Math.imul(z^z>>>15,0x2c1b3c6d)>>>12,0x297a2d39)>>>15,0x9e3779b1)
+    for(h=(h^h>>>16)&size-1;;h=h+1&size-1){
+      const other=slots[h]
+      if(other<0){slots[h]=i;ids[i]=kept.length;kept.push(i);break}
+      if(bits[3*other]===x&&bits[3*other+1]===y&&bits[3*other+2]===z){ids[i]=ids[other];break}
+    }
+  }
+  const joined=new Float32Array(3*kept.length)
+  kept.forEach((from,to)=>{for(let d=0;d<3;d++)joined[3*to+d]=positions[3*from+d]})
+  return {positions:joined,indices:Int32Array.from(indices,i=>ids[i])}
+}
 // The solver works Z up, facing -Y, with the origin at the head center.
 export function solverMesh(geo,flowMap,baseColorLinear=[.16,.08,.05]){
-  const positions=geo.attributes.position.array.slice(),indices=new Int32Array(geo.index.array)
+  const {positions,indices}=weld(geo.attributes.position.array,geo.index.array)
   for(let i=0;i<positions.length;i+=3){
     const y=positions[i+1];positions[i+1]=-positions[i+2];positions[i+2]=y-1.61
   }

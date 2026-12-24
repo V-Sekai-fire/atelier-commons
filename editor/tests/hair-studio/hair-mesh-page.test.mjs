@@ -8,14 +8,8 @@ import assert from 'node:assert/strict'
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {unzipSync} from 'fflate'
-import {knownLocks} from './truth/locks.mjs'
+import {objText,strays,tidy} from './truth/locks.mjs'
 
-function objText(){
-  const {positions,indices}=knownLocks(),lines=[]
-  for(let i=0;i<positions.length;i+=3)lines.push('v '+Array.from(positions.subarray(i,i+3),x=>x.toFixed(5)).join(' '))
-  for(let i=0;i<indices.length;i+=3)lines.push('f '+Array.from(indices.subarray(i,i+3),x=>x+1).join(' '))
-  return lines.join('\n')
-}
 if(process.env.HAIR_BROWSER==='1')test('make, edit, save, reopen and export hair from a mesh, then the older way',{timeout:1800000},async t=>{
   const {chromium}=await import('playwright-core')
   const {start}=await import('./page/serve.mjs')
@@ -56,6 +50,8 @@ if(process.env.HAIR_BROWSER==='1')test('make, edit, save, reopen and export hair
   await page.getByLabel('Wig up axis').selectOption('y')
   await shot('2-fit')
   await grow()
+  const found=strays(Float32Array.from(await page.evaluate(()=>Array.from(lab.studio.asset.fibers))))
+  assert(tidy(found),JSON.stringify(found))
   await shot('3-review')
   await press('Apply hairstyle')
   await press('Edit hairstyle')
