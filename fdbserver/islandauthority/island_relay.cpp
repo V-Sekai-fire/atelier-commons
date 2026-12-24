@@ -214,6 +214,8 @@ struct IslandShell {
 	std::unique_ptr<netphys::SpaceFeed> feed;
 	AsyncTrigger feed_changed;
 	uint64_t heartbeat_sent_microseconds = 0;
+	uint64_t party_sent_microseconds = 0;
+	uint64_t party_seed = 0; // the seed the island's party is on, written with its row
 	Action last_tick; // the tick delivered before this one, for the planted stale delivery
 	std::map<uint64_t, std::vector<CubeSeen>> last_handed; // and what each session was handed in it
 	// What each session that was up was handed in the last tick: the cubes it keeps out to 52 m.
@@ -284,6 +286,9 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	CommittedSpan span;
 	std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 	std::vector<uint32_t> restored_built;
+	uint64_t party_seed = 0;
+	uint64_t party_period = 0;
+	party_schedule::Point party_point;
 	Transaction read(p_shell->database);
 	for (;;) {
 		Error failure;
@@ -324,6 +329,26 @@ Future<Void> claim_island(IslandShell* p_shell) {
 					restored_built.push_back(parsed->build.gid);
 				}
 			}
+			Optional<Value> seed = co_await read.get(key_of(party_seed_key()));
+			party_seed = seed.present() ? netphys::keys::parseU64(netphys::gate::toByteString(seed.get())) : 0;
+			Optional<Value> party = co_await read.get(key_of(party_key(p_shell->zone)));
+			if (party.present() && party.get().size() >= 24) {
+				std::string value = netphys::gate::toByteString(party.get());
+				party_period = netphys::keys::parseU64(std::string_view(value).substr(0, 8));
+				party_point.x = (int64_t)netphys::keys::parseU64(std::string_view(value).substr(8, 8));
+				party_point.z = (int64_t)netphys::keys::parseU64(std::string_view(value).substr(16, 8));
+				// A point that was reached under another seed is not on this seed's schedule: the period stands,
+				// and the point is this seed's for it.
+				uint64_t seed_of_row =
+				    value.size() >= 32 ? netphys::keys::parseU64(std::string_view(value).substr(24, 8)) : 0;
+				if (seed_of_row != party_seed) {
+					party_point = party_schedule::point_of_period(party_seed,
+					                                              party_period,
+					                                              party_schedule::MAX_JUMP_UM,
+					                                              party_schedule::REGION_HALF_UM,
+					                                              party_schedule::MARGIN_UM);
+				}
+			}
 			break;
 		} catch (Error& error) {
 			failure = error;
@@ -348,6 +373,10 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	event.committed_tick = span.last_tick;
 	event.restored = std::move(restored);
 	event.restored_built = std::move(restored_built);
+	event.party_seed = party_seed;
+	p_shell->party_seed = party_seed;
+	event.party_period = party_period;
+	event.party_point = party_point;
 	p_shell->mailbox.send(event);
 }
 
@@ -552,6 +581,11 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 			std::string span = span_value(p_action.span);
 			transaction.set(key_of(span_key(p_shell->zone)), key_of(span));
 			std::string advanced = netphys::keys::valueU64(durable + 1);
+			if (p_action.party_moved) {
+				std::string party = party_value(
+				    p_action.party_period, p_action.party_point.x, p_action.party_point.z, p_shell->party_seed);
+				transaction.set(key_of(party_key(p_shell->zone)), key_of(party));
+			}
 			transaction.set(key_of(sequence_key(p_shell->zone)), key_of(advanced));
 			if (!defects.lease_read_removed) {
 				std::string renewed = netphys::keys::leaseValue(
@@ -765,6 +799,34 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 					feed->sendTo(entry->second, bytes, sizeof bytes, now_microseconds);
 				}
 			}
+		}
+		break;
+	case ActionKind::announce:
+		// As the heartbeat goes: to every session that is up, at most once in a heartbeat's period, and the newest
+		// replaces one that has not left yet.
+		if (feed != nullptr && (party_sent_microseconds == 0 ||
+		                        now_microseconds - party_sent_microseconds >= netphys::ISLAND_HEARTBEAT_PERIOD_US)) {
+			PartyAnnouncement party;
+			party.zone = zone;
+			party.period = p_action.party_period;
+			party.x = p_action.party_point.x;
+			party.z = p_action.party_point.z;
+			party.radius = (uint64_t)party_schedule::RADIUS_UM;
+			party.next_move_tick = p_action.party_next_tick;
+			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+			encode_party(party, bytes);
+			for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end();
+			     ++entry) {
+				if (fz_quic_session(entry->second.quic) == FZ_WT_UP) {
+					entry->second.outbox.putState(
+					    netphys::SessionOutbox::Entity{ netphys::CLASS_COMMAND, zone, COMMAND_PARTY },
+					    bytes,
+					    sizeof bytes);
+					fz_quic_datagram_ready(entry->second.quic);
+				}
+			}
+			party_sent_microseconds = now_microseconds;
+			feed->flush(now_microseconds);
 		}
 		break;
 	case ActionKind::deliver:
