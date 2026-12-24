@@ -462,3 +462,44 @@ the wearer's cull mask draws 0 triangles above the head bone and 37,578 of the b
 head triangles; the shadow-only mesh holds the same 11,036; and every skinned mesh, the headless copies
 included, follows the avatar's one skeleton, so the springs move them all. Its controls, both caught: the avatar
 loaded whole shows the wearer 11,036 head triangles, and so does a camera whose cull mask is not set.
+
+## At a distance: dead reckoning
+
+Between samples a body is drawn inside the interpolation buffer; when no later sample has come it is
+dead-reckoned from its newest sample's velocity codes, starting from the sample itself, so there is no jump
+between the two (`cube_feed.gd` `_reckoned_metres`). The dead reckoning is the contract's, not the client's own:
+`cube_sandbox/motion_predict.gd` is `EntityPacket/Predict.lean` of `V-Sekai-fire/contract-entity-packet`, as
+`fdbserver/netphys/netphys_motion_sample.h` has it in C, line for line and in whole numbers. The kernel needs 128
+bits, which the script language has not, so `cube_sandbox/wide_int.gd` gives it wider whole numbers. It goes no
+farther than 16 ticks past the newest sample, and it covers delay and loss only: when no heartbeat with a later
+tick has come for 0.25 s, the authority's time has stopped and bodies stop with it.
+
+- `tests/cube_sandbox/motion_predict_test.gd`: all 512 rows of the contract's `predict_golden.csv`
+  (`tests/vectors/`, with where it is from) come out exactly. Its controls: rounding the last division down gets
+  356 of 512, and holding the last pose gets 5. A prediction takes about 1.4 ms on these rows, whose lags reach
+  255 ticks; the feed predicts once a tick for each body and axis, not once a frame.
+- `tests/cube_sandbox/dead_reckoning_test.gd`: 12 ticks past its newest sample a cube is 0 µm from the contract's
+  place; it stops at 16 ticks; with the heartbeat stopped it does not move; the control, holding the last pose, is
+  366,222 µm off.
+
+Measured on 23 December 2026 against the live desk (authority at 42 to 46 ticks a second), with the client's own
+delay, jitter and loss options, each way, 30 s at 60 frames a second, the bot's cube seen by a flat client:
+
+| One way, jitter, loss | Dead reckoning | Frames of 1800 above 3 times the median step | Frames still | Longest arrival gap |
+| --- | --- | --- | --- | --- |
+| 0 ms, 0 ms, 0% | on | 0 | 0 | 67 ms |
+| 0 ms, 0 ms, 0% | off | 1 | 0 | 117 ms |
+| 100 ms, 10 ms, 1% | on | 6 | 7 | 367 ms |
+| 100 ms, 10 ms, 1% | off | 1 | 0 | 134 ms |
+| 150 ms, 10 ms, 1% | on | 1 | 0 | 84 ms |
+| 150 ms, 10 ms, 1% | off | 0 | 0 | 100 ms |
+
+At these conditions the 125 ms buffer already covers the jitter and the loss, so dead reckoning hardly shows:
+the counts are 0 to 6 of 1800 either way, and the run with 6 had one gap of 367 ms, longer than the buffer and
+the 16 ticks together. It will matter with a shorter buffer: the contract's is three ticks, 94 ms at 32 ticks a
+second, and the client's is still 125 ms.
+
+A carried cube, as the authority feeds it back, trails the hand by 0.05 m with no added delay, 0.11 m at 100 ms
+one way and 0.13 to 0.14 m at 150 ms (a hand going round a 0.25 m circle every 4 s). A grab whose request or
+answer is lost is now asked again every half second until the authority answers: at 1% loss a grab was otherwise
+sometimes never committed.
