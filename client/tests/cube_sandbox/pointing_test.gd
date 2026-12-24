@@ -81,6 +81,11 @@ func _process(_delta: float) -> bool:
 			panel * Vector3(0.6, 0.0, 0.0), Vector3.UP)) == null, "a ray past the panel's edge hit it")
 	print("POINTING cone pick: %d of 10 aims 3 degrees off picked the cube; ignoring the cone picks the cube behind the hand: %s; panel points right: %d of 5, with the axis flipped: %d of 5" % [
 			picked, planted_caught, right, flipped_right])
+	# Where the engine has the lasso the client uses it, and the stand-in is not what chooses.
+	var scene: Node = (load("res://cube_sandbox/cube_sandbox.tscn") as PackedScene).instantiate()
+	scene.set("autostart", false)
+	_expect((scene.get("lasso") != null) == Pointing.engine_has_lasso(), "the client's scene does not use the engine's lasso exactly when the engine has one")
+	scene.free()
 	if Pointing.engine_has_lasso():
 		_check_engine_lasso(places)
 	else:

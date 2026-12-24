@@ -18,6 +18,9 @@ const PEER := 202
 ## The authority carries a held cube toward the hand at its own pace, about a metre a second, so every distance
 ## reported is between the places the cubes were fed back from, not the places asked for.
 const ARRIVED_METRES := 0.4
+## The feed going silent for FED_SILENCE_SECONDS and coming back with the peer within this of where it was is a
+## stall of the feed.
+const STALL_METRES := 0.3
 const STEP_SECONDS_MOST := 240.0
 const FED_SILENCE_SECONDS := 0.75
 const TOLERANCE_METRES := 1.5
@@ -35,6 +38,7 @@ const STEPS: Array = [
 	["peer comes in to 47 m", 47.0, 0.0, PARK_SECONDS],
 	["peer goes out to 51 m and parks (seen before, so kept)", 51.0, 0.0, PARK_SECONDS],
 	["peer walks out to 56 m and parks", 56.0, 0.0, PARK_SECONDS],
+	["peer comes home, so the cube is left where the next run finds it", 1.0, 0.0, 0.0],
 ]
 
 var _viewer: Node
@@ -57,6 +61,7 @@ var _fed_while_parked := 0.0
 var _parked_seconds := 0.0
 var _problems := PackedStringArray()
 var _last_frame_ms := 0
+var _stalls := 0
 
 
 func _initialize() -> void:
@@ -155,22 +160,30 @@ func _process(_delta: float) -> bool:
 			if _seconds_in_phase() >= STEPS[_step][3]:
 				_report_step()
 				if _step + 1 >= STEPS.size():
+					_peer.call("_release")
 					return _finish(_problems)
 				_next_step()
 	return false
 
 
 func _grab_for_peer() -> void:
+	# The free cube nearest the camera, as a pointer would press on it.
 	var camera: Camera3D = _peer.get_node("Camera")
+	var best_key := ""
+	var best_distance := 8.0
 	for cube_key: String in _peer.feed.cubes:
 		var cube: Dictionary = _peer.feed.cubes[cube_key]
-		if cube.owner != 0 or cube.gid >= 14:
-			continue
-		_peer.call("_grab_at", camera.unproject_position((_peer.cube_nodes()[cube_key] as Node3D).global_position))
-		if _peer.held != null:
-			_peer_key = "%d:%d" % [_peer.held.zone, _peer.held.gid]
-			_enter("commit")
-			return
+		var distance := camera.global_position.distance_to((_peer.cube_nodes()[cube_key] as Node3D).global_position)
+		if cube.owner == 0 and cube.gid < 14 and distance < best_distance:
+			best_distance = distance
+			best_key = cube_key
+	if not best_key.is_empty():
+		_peer.call("_grab_at", camera.unproject_position((_peer.cube_nodes()[best_key] as Node3D).global_position))
+	if _peer.held != null:
+		_peer_key = "%d:%d" % [_peer.held.zone, _peer.held.gid]
+		_enter("commit")
+	elif _seconds_in_phase() > 20.0:
+		_finish(["no free cube within 8 m of the camera for the peer to grab (restart the desk: live_desk_stop.sh, live_desk_start.sh)"])
 
 
 func _fed_place(p_cube_key: String) -> Vector3:
@@ -207,6 +220,17 @@ func _expect(p_condition: bool, p_what: String) -> void:
 
 
 func _report_step() -> void:
+	# A silence that ends where it began is the feed stalling, not the halo dropping the peer: counted apart.
+	var stalls := 0
+	var index := 0
+	while index + 1 < _changes.size():
+		if not _changes[index][0] and _changes[index + 1][0] and (_changes[index][1] as Vector3).distance_to(_changes[index + 1][1]) < STALL_METRES:
+			_changes.remove_at(index)
+			_changes.remove_at(index)
+			stalls += 1
+		else:
+			index += 1
+	_stalls += stalls
 	var texts := PackedStringArray()
 	for change: Array in _changes:
 		texts.append("%s with the peer %.1f m from the head, %.1f m from the left hand" % [
@@ -239,7 +263,7 @@ func _report_step() -> void:
 
 func _finish(p_problems: PackedStringArray) -> bool:
 	if p_problems.is_empty():
-		print("VISIBILITY_PASS the feed dropped and regained the peer at the halo's distances")
+		print("VISIBILITY_PASS the feed dropped and regained the peer at the halo's distances; the feed stalled %d times for more than %.2f s" % [_stalls, FED_SILENCE_SECONDS])
 	else:
 		print("VISIBILITY_FAIL %s" % "; ".join(p_problems))
 	quit(0 if p_problems.is_empty() else 1)
