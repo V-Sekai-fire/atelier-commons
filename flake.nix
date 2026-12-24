@@ -103,6 +103,9 @@
           ./editor
           # The BLAKE3 header and its known-answer check: only .#blake3_known_answers reads them, by path.
           ./contrib/blake3
+          # The cube sandbox client: a Godot project and its desk scripts. No build step reads it; the engine it
+          # runs on is fetched at .#client-engine-windows.
+          ./client
         ])
       );
       # Apple's tree at 8.0.1, the release this fork is based on and the base of every source below.
@@ -581,6 +584,37 @@
         rev = "780382cd0c1f1ab873a8af5a150882c0aba754ee";
         hash = "sha256-oYo+zfOx/h6B2wCokUokWrGW+FLzy7Jag6nnv+wdmuA=";
       };
+
+      # .#client-engine-windows — the engine build client/ runs on: the Windows editor and export template of the
+      # V-Sekai-fire/entities-godot release (MIT) the cube sandbox client is exported with, double precision,
+      # with WebTransportPeer and HTTP3Client. The editor has every default module, OpenXR among them; the
+      # template has not, so a headset session runs the project on the editor binary. Each console wrapper
+      # starts the program named as itself without ".console", so the four keep their names.
+      clientEngineRelease = "v0.0.0-20261208040009-1437b1cd6e5a";
+      clientEngineFile =
+        name: hash:
+        pkgs.fetchurl {
+          url = "https://github.com/V-Sekai-fire/entities-godot/releases/download/${clientEngineRelease}/${name}";
+          inherit hash;
+        };
+      clientEngineWindows = pkgs.linkFarm "client-engine-windows-${clientEngineRelease}" [
+        {
+          name = "godot.windows.editor.double.x86_64.exe";
+          path = clientEngineFile "godot.windows.editor.double.x86_64.exe" "sha256-WmGOB5oOYKRc5OoG+l/8pHuLMVdDQu5dWv0xvUEMrUg=";
+        }
+        {
+          name = "godot.windows.editor.double.x86_64.console.exe";
+          path = clientEngineFile "godot.windows.editor.double.x86_64.console.exe" "sha256-oXVxxSoR8Jyrxu90FJFqWck+oLS5J9xIchqSdcDe+RI=";
+        }
+        {
+          name = "godot.windows.template_release.double.x86_64.exe";
+          path = clientEngineFile "godot.windows.template_release.double.x86_64.exe" "sha256-NpbJjgPMprJNtDEEHR5ZG1ZfF5LIE5qUbyjlWoNg4bg=";
+        }
+        {
+          name = "godot.windows.template_release.double.x86_64.console.exe";
+          path = clientEngineFile "godot.windows.template_release.double.x86_64.console.exe" "sha256-tFVW93E7Apwl9JkX4hnA3OD2cWF3tl4zrE+j422drkA=";
+        }
+      ];
 
       # .#logic_language_tools — the logic language's own compiler and kernel (V-Sekai-fire/hidama-logic-language,
       # relations/): gdrel_to_json reads a program in its GDScript surface, vkrc compiles it, vkr_native runs it on
@@ -1569,6 +1603,7 @@ EOF
         netphysd-flow-sim = netphysFlowSim;
         # Plan I layer outputs (sketch; see the derivations in the let block).
         godot-engine-source = godotEngineSource;
+        client-engine-windows = clientEngineWindows;
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         logic_language_diagrams = logicLanguageDiagrams;
