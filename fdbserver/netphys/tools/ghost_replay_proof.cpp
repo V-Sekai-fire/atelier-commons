@@ -9,6 +9,8 @@
 // It needs no FDB, no fz and no MuJoCo guest: the real-guest determinism is proved by resident_proof;
 // what is NEW here is that op-log replay + a one-shot tick jump reproduces the owner's trajectory. No
 // flow, no network: a pure, self-contained gate. Links nothing.
+#include "contrib/blake3/blake3.h"
+
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -69,17 +71,18 @@ std::vector<Body> step(std::vector<Body> world, std::vector<WorldOp> const& ops)
 }
 
 // A cheap order-sensitive digest over the whole world (every body's pos+vel), so a mismatch anywhere is
-// a different 64-bit value. FNV-1a over the little-endian body bytes.
+// a different 64-bit value. BLAKE3 over each body's pos and vel as 8 little-endian bytes each.
 uint64_t digest(std::vector<Body> const& world) {
-	uint64_t h = 1469598103934665603ull;
+	blake3::Ctx hasher;
 	for (Body const& b : world) {
 		uint64_t words[2] = { (uint64_t)b.pos, (uint64_t)b.vel };
-		const uint8_t* bytes = (const uint8_t*)words;
-		for (size_t i = 0; i < sizeof words; i++) {
-			h = (h ^ bytes[i]) * 1099511628211ull;
+		uint8_t bytes[sizeof words];
+		for (size_t i = 0; i < sizeof bytes; i++) {
+			bytes[i] = (uint8_t)(words[i / 8] >> (8 * (i % 8)));
 		}
+		hasher.update(bytes, sizeof bytes);
 	}
-	return h;
+	return hasher.digest_u64();
 }
 
 std::vector<Body> genesis() {
