@@ -134,7 +134,8 @@ notes: |-
                   client.md,
                   social.md,
                   moving.md,
-                  sustainability.md, overlays.md).
+                  sustainability.md, overlays.md,
+                  innovations.md and its innovations_*.md pages).
                   The catalogue of prior art in the other public repositories is
                   prior_art.md, with its area pages (prior_art_engine.md,
                   prior_art_avatars.md, prior_art_guests.md,
