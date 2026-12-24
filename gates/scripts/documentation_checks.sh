@@ -3,7 +3,7 @@
 # every one run even when an earlier one fails. Runs in the flake's documentation shell.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-set="$(cd "$1" && pwd)"
+set="$(cd "$1" && pwd -P)"
 . "$here/documentation_browser.sh"
 check=(python3 "$here/documentation_check.py")
 failed=0

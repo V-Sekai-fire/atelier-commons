@@ -94,7 +94,7 @@ local function quote(args, kwargs, meta)
 	local repositoryPath = lib.path(text(args[1]) or lib.fail("quote needs a source"))
 	local from = text(kwargs["from"]) or lib.fail("quote needs from=")
 	local first, last = lib.range(repositoryPath, from, text(kwargs["to"]), text(kwargs["until"]))
-	local attributes = { path = repositoryPath, first = tostring(first), last = tostring(last) }
+	local attributes = { { "path", repositoryPath }, { "first", tostring(first) }, { "last", tostring(last) } }
 	local language = text(kwargs["lang"]) or "cpp"
 	local block = pandoc.CodeBlock(
 		lib.text(repositoryPath, first, last),
@@ -178,7 +178,7 @@ local function licences(args, kwargs, meta)
 		if isText and not seen[licenceFile] then
 			seen[licenceFile] = true
 			local last = #lib.file(licenceFile).lines
-			local attributes = { path = licenceFile, first = "1", last = tostring(last) }
+			local attributes = { { "path", licenceFile }, { "first", "1" }, { "last", tostring(last) } }
 			blocks:extend(present.finish(pandoc.Div({
 				lib.caption({ place(licenceFile, lib.lines(1, last)) }),
 				pandoc.CodeBlock(lib.text(licenceFile, 1, last), pandoc.Attr("", { "text", "source-quote" }, attributes)),

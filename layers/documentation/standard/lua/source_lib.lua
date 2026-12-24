@@ -768,7 +768,9 @@ function M.valueLink(text, inputs, note)
 		places[#places + 1] = M.where(found)
 	end
 	local title = table.concat(places, "; ") .. (note or "")
-	return pandoc.Span({ pandoc.Str(text) }, pandoc.Attr("", { "source-value" }, { title = title, tabindex = "0" }))
+	-- The attributes are given in order: a Lua table would give them in a different order from one build
+	-- to the next, and two builds of one commit must be the same bytes.
+	return pandoc.Span({ pandoc.Str(text) }, pandoc.Attr("", { "source-value" }, { { "title", title }, { "tabindex", "0" } }))
 end
 
 -- The place itself as text, for captions and source lines.

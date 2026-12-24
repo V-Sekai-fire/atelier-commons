@@ -758,8 +758,11 @@
           dontConfigure = true;
           buildPhase = ''
             export HOME=$TMPDIR XDG_CACHE_HOME=$TMPDIR/cache XDG_DATA_HOME=$TMPDIR/data
+            # The date in the PDF and the EPUB is the commit's, and the EPUB's identifier is fixed, so a
+            # second build gives the same bytes.
+            export SOURCE_DATE_EPOCH=${toString (self.lastModified or 0)}
             ROOT_LICENSE=${upstreamFdbSource}/LICENSE bash layers/documentation/standard/render.sh . ${project} $out \
-              -M edition:"Edition of ${documentationEdition}"
+              -M edition:"Edition of ${documentationEdition}" -M identifier:"${pname}-${documentationEdition}"
           '';
           dontInstall = true;
           dontFixup = true;

@@ -6,7 +6,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-bundle="$(cd "$1" && pwd)"
+bundle="$(cd "$1" && pwd -P)"
 work="$2"
 check=(python3 "$here/documentation_check.py")
 
@@ -70,7 +70,7 @@ control() {
 	local name="$1"
 	shift
 	rm -rf "$work/bundle-control"
-	cp -r "$bundle" "$work/bundle-control"
+	cp -rL "$bundle" "$work/bundle-control"
 	chmod -R u+w "$work/bundle-control"
 	(cd "$work/bundle-control" && "$@")
 	if inspect "$work/bundle-control" >"$work/bundle-control.log" 2>&1; then
