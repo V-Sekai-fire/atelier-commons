@@ -59,6 +59,16 @@ COMMANDS = {
         "rebase a branch onto main, check it, gate it, push it, and prove that main is what was gated",
         True,
     ),
+    "release": (
+        "release",
+        "publish a folder of programs as a GitHub release, with checksums and licences",
+        True,
+    ),
+    "documents": (
+        "documents",
+        "gate, scan and deploy the documents, check the live pages, or roll back",
+        True,
+    ),
     "live-desk": (
         "live_desk.live_desk",
         "start, stop or look at the live desk: a cluster, the authority and a bot",

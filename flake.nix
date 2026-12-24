@@ -1666,7 +1666,8 @@ EOF
         makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/desk" \
           --run 'export DESK_CALLER_PATH="''${DESK_CALLER_PATH:-$PATH}"' \
           --set PATH ${pkgs.lib.makeBinPath (with pkgs; [
-            bash bpftrace coreutils findutils git gnugrep gnused gnutar gzip prek procps sccache systemd valkey
+            bash bpftrace coreutils findutils git gnugrep gnused gnutar gzip poppler-utils prek procps sccache
+            systemd valkey nixpkgs-editor.legacyPackages.${system}.flyctl
           ])} \
           --set DESK_COMPILER ${pkgs.stdenv.cc}/bin \
           --set DESK_HOOK_PATH ${pkgs.lib.makeBinPath (with pkgs; [ bash clangFormat19 coreutils git prek python311 uv ])} \
@@ -1943,7 +1944,7 @@ EOF
         desk = {
           type = "app";
           program = "${deskProgram}/bin/desk";
-          meta.description = "Run a procedure of the desk: set a machine up, run gates, land a branch";
+          meta.description = "Run a procedure of the desk: set a machine up, run gates, land a branch, publish";
         };
       };
 

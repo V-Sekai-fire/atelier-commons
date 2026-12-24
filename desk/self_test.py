@@ -33,11 +33,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 import common
 import desk
+import documents
 import error
 import fetch
 import flight
@@ -45,6 +47,7 @@ import gate_groups
 import github
 import land
 import live_desk
+import release
 import setup
 import status
 import store_proof
@@ -1108,6 +1111,332 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(hub.call.call_count, 2)
 
 
+class ReleaseTest(Scratch):
+    COMMIT = "2f0795f5b226" + "0" * 28
+    WHEN = "2026-12-24T04:12:38Z"
+
+    def setUp(self):
+        super().setUp()
+        self.build = self.folder / "build"
+        (self.build / "licences/inner").mkdir(parents=True)
+        (self.build / "licences/inner/LICENSE").write_text("MIT\n")
+        (self.build / "licences/COPYING").write_text("BSD\n")
+        (self.build / "program.exe").write_bytes(b"MZ\0\0program")
+        (self.build / "BUILD-INFO.txt").write_text(f"engine tree: {self.COMMIT}\n")
+
+    def lay_out(self, name="out"):
+        into = self.folder / name
+        into.mkdir()
+        return into, release.lay_out(self.build, "thing", self.WHEN, into)
+
+    def test_the_tag(self):
+        self.assertEqual(
+            release.tag_of(self.COMMIT, self.WHEN), "v0.0.0-20261224041238-2f0795f5b226"
+        )
+        self.assertEqual(
+            release.tag_of(self.COMMIT, "2026-12-24T05:12:38+01:00")[7:21],
+            "20261224041238",
+        )
+
+    def test_the_same_input_gives_the_same_bytes(self):
+        _, first = self.lay_out("first")
+        for path in self.build.rglob("*"):
+            os.utime(path, (1, 1))
+        _, second = self.lay_out("second")
+        self.assertEqual(first, second)
+        self.assertEqual(
+            sorted(first),
+            [
+                "program.exe",
+                "thing.build-info.txt",
+                "thing.licences.tar.gz",
+                "thing.sha256",
+            ],
+        )
+
+    def test_the_list_of_checksums_holds(self):
+        into, _ = self.lay_out()
+        self.assertEqual(
+            run(["sha256sum", "--quiet", "-c", "thing.sha256"], folder=into).stdout, ""
+        )
+
+    def test_the_archive_has_no_owner_and_one_time(self):
+        into, _ = self.lay_out()
+        lines = run(
+            ["tar", "--utc", "--full-time", "-tvzf", into / "thing.licences.tar.gz"]
+        ).stdout.splitlines()
+        self.assertEqual(len(lines), 4)
+        for line in lines:
+            self.assertIn(" 0/0 ", line)
+            self.assertIn("2026-12-24 04:12:38", line)
+
+    def test_a_folder_that_is_not_whole(self):
+        self.assertIs(release.folder_is_whole(self.build).error, Error.OK)
+        (self.build / "BUILD-INFO.txt").unlink()
+        shutil.rmtree(self.build / "licences")
+        said = release.folder_is_whole(self.build)
+        self.assertIs(said.error, Error.ERR_FILE_MISSING_DEPENDENCIES)
+        self.assertIn("BUILD-INFO.txt", said.detail)
+        self.assertIn("licences", said.detail)
+        self.assertIs(
+            release.folder_is_whole(self.folder / "absent").error,
+            Error.ERR_FILE_NOT_FOUND,
+        )
+
+    def test_a_file_that_is_too_large(self):
+        with (self.build / "large.bin").open("wb") as handle:
+            handle.truncate(release.LARGEST)
+        self.assertIs(
+            release.folder_is_whole(self.build).error, Error.ERR_PARAMETER_RANGE_ERROR
+        )
+
+    def test_a_note_of_another_commit(self):
+        said = release.note_names_commit(self.build, "b" * 40)
+        self.assertIs(said.error, Error.ERR_INVALID_DATA)
+
+    def test_something_private(self):
+        self.assertIs(release.nothing_private(self.build).error, Error.OK)
+        (self.build / "licences/notes.txt").write_text(TOKEN)
+        (self.build / "program.exe").write_bytes(b"MZ\0" + str(Path.home()).encode())
+        said = release.nothing_private(self.build)
+        self.assertIs(said.error, Error.ERR_INVALID_DATA)
+        self.assertIn("notes.txt holds", said.detail)
+        self.assertIn("program.exe names", said.detail)
+        self.assertNotIn(TOKEN, said.detail)
+
+    def test_a_tag_that_is_there(self):
+        hub = mock.Mock()
+        for answers in ([[{"tag_name": "v1"}]], [[], [{"ref": "refs/tags/v1"}]]):
+            hub.call.side_effect = answers
+            self.assertIs(
+                release.tag_is_free(hub, "v1").error, Error.ERR_ALREADY_EXISTS
+            )
+        hub.call.side_effect = [[], [{"ref": "refs/tags/v10"}]]
+        self.assertIs(release.tag_is_free(hub, "v1").error, Error.OK)
+
+    def test_another_organisation_is_refused_before_anything(self):
+        words = [
+            str(self.build),
+            "--repository",
+            "Elsewhere/thing",
+            "--commit",
+            self.COMMIT,
+            "--name",
+            "thing",
+        ]
+        with mock.patch.object(
+            release, "github_token", side_effect=AssertionError("it asked for a token")
+        ):
+            with self.assertRaises(Refused) as caught:
+                release.main(words)
+        self.assertIs(caught.exception.error, Error.ERR_UNAUTHORIZED)
+
+    def publish(self, host_differs=False, download_differs=False, more=()):
+        calls, uploaded = [], {}
+        test = self
+
+        class Hub:
+            repository, token = "V-Sekai-fire/thing", "none"
+
+            def __init__(self, *_):
+                pass
+
+            def call(self, method, path, body=None):
+                calls.append((method, path, body))
+                if method == "GET" and path == "":
+                    return {"private": False}
+                if path.startswith("/git/commits/"):
+                    return {"committer": {"date": test.WHEN}}
+                if path == "/releases/5" and method == "GET":
+                    wrong = "0" * 64
+                    sums = [
+                        (name, wrong if host_differs else digest)
+                        for name, digest in uploaded.items()
+                    ]
+                    return {
+                        "assets": [
+                            {"name": name, "digest": f"sha256:{digest}"}
+                            for name, digest in sums
+                        ]
+                    }
+                return {"id": 5} if method != "GET" else []
+
+        def upload(hub, number, path):
+            uploaded[path.name] = release.sha256(path)
+
+        def download(hub, number, name, public, tag):
+            return "1" * 64 if download_differs else uploaded[name]
+
+        words = [
+            str(self.build),
+            "--repository",
+            "V-Sekai-fire/thing",
+            "--commit",
+            self.COMMIT,
+            "--name",
+            "thing",
+        ]
+        with (
+            mock.patch.object(release, "GitHub", Hub),
+            mock.patch.object(release, "github_token", lambda: "none"),
+            mock.patch.object(release, "upload", upload),
+            mock.patch.object(release, "download_sum", download),
+        ):
+            try:
+                ended, said = quiet(release.main, [*words, *more])
+            except Refused as refusal:
+                ended, said = refusal.error, str(refusal)
+        return (
+            ended,
+            said,
+            [(method, body) for method, _, body in calls if method != "GET"],
+        )
+
+    def test_publish(self):
+        ended, said, changes = self.publish()
+        self.assertIs(ended, Error.OK)
+        self.assertEqual([method for method, _ in changes], ["POST", "PATCH"])
+        self.assertTrue(changes[0][1]["draft"])
+        self.assertEqual(changes[1][1], {"draft": False})
+        self.assertIn('hash = "sha256-', said)
+
+    def test_check_changes_nothing(self):
+        ended, _, changes = self.publish(more=["--check"])
+        self.assertIs(ended, Error.ERR_UNCONFIGURED)
+        self.assertEqual(changes, [])
+
+    def test_a_draft_that_differs_is_not_published(self):
+        ended, said, changes = self.publish(host_differs=True)
+        self.assertIs(ended, Error.ERR_FILE_CORRUPT)
+        self.assertEqual([method for method, _ in changes], ["POST"])
+        self.assertIn("not public", said)
+
+    def test_a_download_that_differs(self):
+        self.assertIs(self.publish(download_differs=True)[0], Error.ERR_FILE_CORRUPT)
+
+
+class DocumentsTest(Scratch):
+    FOUND = [
+        {"Version": 45, "ImageRef": "r/a:three", "Status": "complete", "CreatedAt": ""},
+        {"Version": 44, "ImageRef": "r/a:three", "Status": "complete", "CreatedAt": ""},
+        {"Version": 43, "ImageRef": "r/a:two", "Status": "complete", "CreatedAt": ""},
+        {"Version": 42, "ImageRef": "r/a:one", "Status": "complete", "CreatedAt": ""},
+    ]
+    RECORD = """| Date | Commit | Release | Image |
+| ---- | ------ | ------- | ----- |
+| 2026-12-24 | `d6f4ec9` | v43     | `registry.fly.io/anime-atelier:deployment-B` |
+| 2026-12-24 | `7265b01` | v42     | `registry.fly.io/anime-atelier:deployment-A` |
+
+To put release v42 back, run this:
+(cd editor && flyctl -- deploy --image registry.fly.io/anime-atelier:deployment-A)
+"""
+
+    def test_the_release_to_go_back_to(self):
+        self.assertEqual(
+            documents.target(self.FOUND, {"r/a:three"}, None)["Version"], 43
+        )
+        self.assertEqual(
+            documents.target(self.FOUND, {"r/a:three"}, "v42")["Version"], 42
+        )
+        for wanted, member in (
+            ("v9", Error.ERR_DOES_NOT_EXIST),
+            ("v44", Error.ERR_ALREADY_EXISTS),
+        ):
+            with self.assertRaises(Refused) as caught:
+                documents.target(self.FOUND, {"r/a:three"}, wanted)
+            self.assertIs(caught.exception.error, member)
+
+    def test_a_release_that_failed_is_not_gone_back_to(self):
+        bad = {
+            "Version": 46,
+            "ImageRef": "r/a:bad",
+            "Status": "failed",
+            "CreatedAt": "",
+        }
+        with mock.patch.object(
+            documents, "flyctl", return_value=json.dumps([bad, *self.FOUND])
+        ):
+            self.assertEqual(documents.releases("none")[0]["Version"], 45)
+
+    def test_scan(self):
+        (self.folder / "index.html").write_text("<p>nothing here, 10.5 and 1.10.2</p>")
+        self.assertIs(documents.scan(self.folder).error, Error.OK)
+        planted = {
+            "a token or a key": TOKEN,
+            "a home folder": HOME_PATH,
+            "a private host": "desk.tail1234" + ".ts.net",
+            "a private address": "at 100.64" + ".1.2",
+            "a mail address": "somebody" + "@example.org",
+        }
+        self.assertEqual(planted.keys(), documents.PRIVATE.keys())
+        for what, text in planted.items():
+            with self.subTest(what):
+                with zipfile.ZipFile(self.folder / "book.epub", "w") as book:
+                    book.writestr("page.xhtml", f"<p>{text}</p>")
+                said = documents.scan(self.folder)
+                self.assertIs(said.error, Error.ERR_INVALID_DATA)
+                self.assertIn(f"book.epub: page.xhtml holds {what}", said.detail)
+                self.assertNotIn(TOKEN, said.detail)
+
+    def test_an_empty_bundle_does_not_pass(self):
+        self.assertIsNot(documents.scan(self.folder).error, Error.OK)
+        self.assertIsNot(
+            documents.live_is(self.folder, lambda address: b"").error, Error.OK
+        )
+
+    def test_live(self):
+        (self.folder / "commons").mkdir()
+        (self.folder / "commons/index.html").write_text("new")
+        served = {f"{documents.SITE}/commons/index.html": b"new"}
+        self.assertIs(
+            documents.live_is(self.folder, served.__getitem__).error, Error.OK
+        )
+        served = {f"{documents.SITE}/commons/index.html": b"old"}
+        said = documents.live_is(self.folder, served.__getitem__)
+        self.assertIs(said.error, Error.ERR_INVALID_DATA)
+        self.assertIn("commons/index.html", said.detail)
+
+    def test_the_row_and_the_way_back(self):
+        image = "registry.fly.io/anime-atelier:deployment-C"
+        text = documents.record(self.RECORD, 44, image, "c" * 40, "2026-12-25")
+        self.assertIn(
+            f"| 2026-12-25 | `ccccccc` | v44     | `{image}` |\n| 2026-12-24 | `d6f4ec9`",
+            text,
+        )
+        self.assertIn("To put release v43 back", text)
+        self.assertIn("--image registry.fly.io/anime-atelier:deployment-B)", text)
+        with self.assertRaises(Refused) as caught:
+            documents.record(text, 44, image, "c" * 40, "2026-12-25")
+        self.assertIs(caught.exception.error, Error.ERR_ALREADY_EXISTS)
+        with self.assertRaises(Refused):
+            documents.record("no table", 44, image, "c" * 40, "2026-12-25")
+
+    def test_a_deploy_that_fails_and_its_log(self):
+        log = self.folder / "logs/deploy.log"
+        words = ["bash", "-c", f"echo {TOKEN}; echo the end; false"]
+        with self.assertRaises(Refused) as caught:
+            quiet(documents.deploy, self.folder, {}, words, log)
+        self.assertIs(caught.exception.error, Error.ERR_SCRIPT_FAILED)
+        self.assertIn("the end", str(caught.exception))
+        self.assertNotIn(TOKEN, log.read_text() + str(caught.exception))
+
+    def test_rollback_check_deploys_nothing(self):
+        (self.folder / "editor").mkdir()
+        (self.folder / "editor/fly.toml").touch()
+        with (
+            mock.patch.object(documents, "fly_token", return_value="none"),
+            mock.patch.object(documents, "releases", return_value=self.FOUND),
+            mock.patch.object(documents, "live_images", return_value={"r/a:three"}),
+            mock.patch.object(
+                documents, "deploy", side_effect=AssertionError("it deployed")
+            ),
+        ):
+            with self.assertRaises(Refused) as caught:
+                quiet(documents.roll_back, None, True, self.folder)
+        self.assertIs(caught.exception.error, Error.ERR_UNCONFIGURED)
+        self.assertIn("r/a:two (v43)", str(caught.exception))
+
+
 class LiveDeskTest(Scratch):
     def states(self, state):
         return dict.fromkeys(live_desk.UNITS, state)
@@ -1246,6 +1575,34 @@ MUTATIONS = [
         store_proof,
         "builds_survived",
         lambda before, after: passed(),
+    ),
+    (
+        "a draft is published without its checksums compared",
+        "ReleaseTest.test_a_draft_that_differs_is_not_published",
+        release,
+        "differing",
+        lambda ours, theirs: passed(),
+    ),
+    (
+        "a tag that is there is taken as free",
+        "ReleaseTest.test_a_tag_that_is_there",
+        release,
+        "tag_is_free",
+        lambda hub, tag: passed(),
+    ),
+    (
+        "the live pages are not compared",
+        "DocumentsTest.test_live",
+        documents,
+        "live_is",
+        lambda folder, get: passed(),
+    ),
+    (
+        "the scan of the bundle finds nothing",
+        "DocumentsTest.test_scan",
+        documents,
+        "scan",
+        lambda folder: passed(),
     ),
 ]
 
