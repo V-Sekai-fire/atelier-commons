@@ -1791,6 +1791,20 @@ struct IslandRelayWorkload : TestWorkload {
 			            (unsigned long long)measured.timer_ticks,
 			            (unsigned long long)measured.ticks_taken,
 			            measured.timer_ticks == 0 ? 0.0 : (double)measured.ticks_taken / measured.timer_ticks);
+			std::printf(
+			    "island_relay %s: lane zone %u: %llu attempts; longer than 100 ms %llu, 250 ms %llu, 500 ms %llu, "
+			    "1 s %llu; seconds in span commits %.1f, actions %.1f, reads %.1f, held %.1f\n",
+			    p_self->scenario.c_str(),
+			    zone.first,
+			    (unsigned long long)measured.commit_attempts,
+			    (unsigned long long)measured.commits_longer_than[0],
+			    (unsigned long long)measured.commits_longer_than[1],
+			    (unsigned long long)measured.commits_longer_than[2],
+			    (unsigned long long)measured.commits_longer_than[3],
+			    measured.commit_seconds,
+			    measured.action_seconds,
+			    measured.read_seconds,
+			    measured.timer_ticks * island_authority::TICK_SECONDS);
 		}
 		std::printf("island_relay %s: PASS: B accepted %zu poses over %llu sessions; A pushed %llu\n",
 		            p_self->scenario.c_str(),

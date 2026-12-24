@@ -444,7 +444,11 @@ Future<Event> answer_action(IslandShell* p_shell, Action p_action) {
 }
 
 Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
+	double started = now();
 	Optional<Event> answered = co_await within(answer_action(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	if (observations().recording) {
+		observations().measured[p_shell->zone].action_seconds += now() - started;
+	}
 	Event event;
 	if (answered.present()) {
 		event = answered.get();
@@ -540,7 +544,11 @@ Future<Event> build_in_transaction(IslandShell* p_shell, Action p_action) {
 }
 
 Future<Void> commit_build(IslandShell* p_shell, Action p_action) {
+	double started = now();
 	Optional<Event> answered = co_await within(build_in_transaction(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
+	if (observations().recording) {
+		observations().measured[p_shell->zone].action_seconds += now() - started;
+	}
 	Event event;
 	if (answered.present()) {
 		event = answered.get();
@@ -581,8 +589,13 @@ Future<Event> read_cube(IslandShell* p_shell, uint32_t p_gid) {
 }
 
 Future<Void> load_cube(IslandShell* p_shell, uint32_t p_gid) {
+	double started = now();
 	for (;;) {
 		Optional<Event> read = co_await within(read_cube(p_shell, p_gid), RESTORE_TIMEOUT_MILLISECONDS);
+		if (observations().recording) {
+			observations().measured[p_shell->zone].read_seconds += now() - started;
+			started = now();
+		}
 		if (read.present()) {
 			p_shell->mailbox.send(read.get());
 			co_return;
@@ -692,7 +705,18 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	int64_t milliseconds = planted_defects().span_commit_timeout_milliseconds != 0
 	                           ? planted_defects().span_commit_timeout_milliseconds
 	                           : SPAN_COMMIT_TIMEOUT_MILLISECONDS;
+	double started = now();
 	Optional<int> landed = co_await within(commit_span(p_shell, p_action), milliseconds);
+	if (observations().recording) {
+		Observations::Measured& measured = observations().measured[p_shell->zone];
+		double took = now() - started;
+		measured.commit_attempts++;
+		measured.commit_seconds += took;
+		const double longer_than[4] = { 0.1, 0.25, 0.5, 1.0 };
+		for (int index = 0; index < 4; index++) {
+			measured.commits_longer_than[index] += took > longer_than[index] ? 1 : 0;
+		}
+	}
 	// Out of time: the commit may still land, so the span is kept as it is and sent again.
 	int outcome = landed.present() ? landed.get() : (int)netphys::LEASE_CONFLICT;
 	if (!landed.present() && observations().recording) {
