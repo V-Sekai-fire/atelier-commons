@@ -45,8 +45,34 @@
       # Shared by the hermetic derivation AND the `nix develop` shell so a shell-driven build
       # configures with byte-identical flags — same Release build, no -ffast-math/-ffp-contract=fast —
       # keeping a dev-built fdbserver determinism-equivalent to the `nix build` gate binary.
+      # Boost as FoundationDB's CompileBoost.cmake builds it (the same release, libraries, options and flags), once
+      # for every output instead of again inside each. sccache can't cover it: b2 doesn't take a launcher. The
+      # sanitizer builds don't use it, because CompileBoost compiles Boost with the sanitizer for them.
+      boostStatic = pkgs.stdenv.mkDerivation {
+        pname = "boost-static";
+        version = "1.89.0";
+        src = boostTar;
+        nativeBuildInputs = [ pkgs.which ];
+        buildInputs = [ pkgs.zlib ];
+        # bootstrap.sh calls build.sh, whose shebang is /usr/bin/env sh; the sandbox has none.
+        postPatch = ''
+          find . -name "*.sh" -exec sed -i "1s|/usr/bin/env sh|/bin/sh|" {} +
+        '';
+        dontConfigure = true;
+        buildPhase = ''
+          runHook preBuild
+          ./bootstrap.sh --with-toolset=gcc \
+            --with-libraries=context,filesystem,iostreams,serialization,program_options,url
+          echo "using gcc : : $CXX : <cxxflags>-fvisibility=hidden <cxxflags>-fPIC <cxxflags>-std=c++17 <cxxflags>--no-warnings ;" > user-config.jam
+          ./b2 -j"$NIX_BUILD_CORES" link=static -s NO_BZIP2=1 -s NO_LZMA=1 -s NO_ZSTD=1 --disable-icu \
+            --prefix="$out" --user-config=user-config.jam install
+          runHook postBuild
+        '';
+        dontInstall = true; # b2 installs in buildPhase
+      };
       fdbCmakeFlags = [
         "-DCMAKE_BUILD_TYPE=Release"
+        "-DBOOST_ROOT=${boostStatic}"
         "-DWITH_ROCKSDB=OFF" # avoids the rocksdb 11.1.2 ExternalProject; unused by libfdb_c
         "-DWITH_SWIFT=OFF"
         "-DBUILD_TESTING=OFF"
@@ -258,8 +284,8 @@
           # (the wheel target itself is never built — only lib/libfdb_c.so is).
           (python3.withPackages (ps: [ ps.jinja2 ps.markupsafe ps.build ps.wheel ps.setuptools ]))
         ];
-        # No boost/fmt/msgpack here on purpose: letting find_package fail routes each to the patched
-        # local-tarball fetch, so versions match 8.0's exact pins (boost 1.89.0 / fmt 11.1.4 / msgpack 3.3.0).
+        # No fmt/msgpack here on purpose: letting find_package fail routes each to the patched local-tarball
+        # fetch, so versions match 8.0's exact pins (fmt 11.1.4 / msgpack 3.3.0). Boost 1.89.0 is boostStatic.
         buildInputs = with pkgs; [ openssl lz4 zlib jemalloc ];
 
         # dotnet, offline + writable home (vexillographer runs during the build)
@@ -280,6 +306,13 @@
           # CMake does a sphinx venv + pip install (network). Gate the subdir out; docs aren't built here.
           substituteInPlace CMakeLists.txt \
             --replace-fail 'if(WITH_DOCUMENTATION)' 'if(FALSE)'
+          # Boost's package asks for zlib with its streams, and CompileBoost's own target doesn't. Nothing here
+          # reads zlib through Boost, so without this every program would load libz for nothing.
+          substituteInPlace cmake/CompileBoost.cmake \
+            --replace-fail 'message(STATUS "Found Boost: ''${Boost_DIR}")' 'message(STATUS "Found Boost: ''${Boost_DIR}")
+            get_target_property(iostreams_links Boost::iostreams INTERFACE_LINK_LIBRARIES)
+            list(REMOVE_ITEM iostreams_links z)
+            set_target_properties(Boost::iostreams PROPERTIES INTERFACE_LINK_LIBRARIES "''${iostreams_links}")'
           # boost's bootstrap calls ./tools/build/src/engine/build.sh, whose shebang is
           # `#!/usr/bin/env sh`; the nix sandbox has no /usr/bin/env, so the kernel reports "not found".
           # Add an ExternalProject PATCH_COMMAND that rewrites the extracted scripts' shebangs to /bin/sh.
