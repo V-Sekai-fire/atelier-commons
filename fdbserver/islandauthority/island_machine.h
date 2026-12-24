@@ -187,7 +187,7 @@ struct IslandMachine {
 	bool party_moved = false;
 	uint64_t party_counts_from = 0; // planted: the tick the period count restarts from
 	uint64_t refused = 0;
-	uint64_t held_back = 0; // pushes that arrived with the tick at the durability bound, or while quiet
+	uint64_t held_back = 0; // pushes that arrived while the island was not held, or was quiet
 	// The player a session last acted for with success: a committed grab or take, or a push that moved a cube.
 	std::map<uint64_t, uint32_t> player_of_session;
 
@@ -496,7 +496,10 @@ private:
 		if ((pushed.classOwner >> 24) != netphys::CLASS_PROP || (pushed.subIndex != zone && pushed.subIndex != 0)) {
 			return;
 		}
-		if (state != State::held || quiet() || at_bound()) {
+		// A push that comes while the tick waits at the durability bound still moves the cube: the tick that is
+		// delivered when a commit lands has the newest pose. The bound is on ticks not committed, not on pushes, so
+		// an island whose commits are slow runs slow and does not go deaf.
+		if (state != State::held || quiet()) {
 			held_back++;
 			return;
 		}
@@ -523,8 +526,8 @@ private:
 		moved++;
 	}
 
-	// The island's one transaction: the write-behind commit when it is due, then an action, then the read of a
-	// cube this holder does not know.
+	// The island's one transaction: the write-behind commit when it is due, then the read of a cube this holder
+	// does not know, then an action.
 	void start_next(std::vector<Action>& r_actions) {
 		if (state != State::held || in_flight) {
 			return;
@@ -567,6 +570,17 @@ private:
 			return;
 		}
 		committed_last = false;
+		// The read of a cube goes before an action. There is at most one for each cube nobody here knows yet, and
+		// until it is done every push for that cube is dropped; a stream of requests must not keep it waiting.
+		if (!pending_loads.empty()) {
+			Action action;
+			action.kind = ActionKind::load;
+			action.gid = pending_loads.front();
+			pending_loads.pop_front();
+			in_flight = true;
+			r_actions.push_back(std::move(action));
+			return;
+		}
 		if (!pending_actions.empty()) {
 			Action action;
 			action.kind = pending_actions.front().is_build ? ActionKind::build : ActionKind::apply;
@@ -579,14 +593,6 @@ private:
 			in_flight = true;
 			r_actions.push_back(std::move(action));
 			return;
-		}
-		if (!pending_loads.empty()) {
-			Action action;
-			action.kind = ActionKind::load;
-			action.gid = pending_loads.front();
-			pending_loads.pop_front();
-			in_flight = true;
-			r_actions.push_back(std::move(action));
 		}
 	}
 };

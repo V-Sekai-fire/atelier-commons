@@ -117,7 +117,7 @@ constexpr uint32_t FREE_CUBE = 3;
 // The party in a test: the seed of its schedule, and a period of three seconds in place of a minute, so that a
 // run sees it move several times.
 constexpr uint64_t PARTY_SEED = 0x5eed0000c0ffee01ull;
-constexpr uint64_t PARTY_TEST_EVERY_TICKS = 192;
+constexpr uint64_t PARTY_TEST_EVERY_TICKS = 96;
 // A's positions are a count of pushes in millimetres, with its zone in the micrometres: a pose says whose it is.
 constexpr int64_t POSITION_STEP = 1000;
 // A walking pace, as the load client's travel speed is: 5 m a second.
@@ -709,7 +709,7 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			island_authority::PartyAnnouncement party;
 			if (island_authority::decode_party(bytes.data(), bytes.size(), party)) {
-				if (party.zone != p_participant->asks_directory_for) {
+				if (party.zone != p_participant->asks_directory_for || !p_participant->heard) {
 					continue;
 				}
 				if (p_participant->parties.empty() || party.period > p_participant->parties.back().party.period) {
@@ -1180,7 +1180,7 @@ struct IslandRelayWorkload : TestWorkload {
 				// had heard, a few ticks before the announcement's own.
 				int64_t next_move = (int64_t)heard.island_tick + heard.party.ticks_to_next_move;
 				int64_t period_ends = (int64_t)((heard.party.period + 1) * PARTY_TEST_EVERY_TICKS);
-				if (next_move < period_ends - 48 || next_move > period_ends + 48) {
+				if (next_move < period_ends - 24 || next_move > period_ends + 24) {
 					co_return p_self->fail(
 					    "the party's period is not the one the island's tick is in: the count restarted");
 				}
@@ -1880,6 +1880,8 @@ struct IslandRelayWorkload : TestWorkload {
 		// gone would be recruited again and would write a lease, so recruitment stops here.
 		const_cast<ServerKnobs*>(SERVER_KNOBS)->ISLAND_AUTHORITY_ENABLED = false;
 		planted_defects() = island_authority::PlantedDefects{};
+		// And no instance that stood by takes the island the clearing frees.
+		planted_defects().standbys_wait = true;
 		observations() = island_authority::Observations{};
 		TraceEvent("IslandRelayResult")
 		    .detail("Scenario", p_self->scenario)
