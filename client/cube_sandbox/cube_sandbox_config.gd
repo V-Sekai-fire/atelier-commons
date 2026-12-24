@@ -2,7 +2,7 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
 ## Where the cube sandbox connects, read as hidama's page reads it (spike/5020-cube-sandbox/net/config.mjs):
-## ?gw=<session url>&disc=<discovery url>&cert=<base64url sha-256>&zone=<n>&player=<n>&body=<gid,gid,gid>&poses=<file>. Query parameters win over the
+## ?gw=<session url>&disc=<discovery url>&cert=<base64url sha-256>&zone=<n>&player=<n>&body=<gid,gid,gid>&poses=<source>. Query parameters win over the
 ## server host the publish writes into the page's hidama-server meta tag (on desktop, the hidama/server_host
 ## project setting). No host and no query: no server.
 
@@ -39,12 +39,10 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		zone = int(zone_text) & 0xffffffff if zone_text.is_valid_int() else DEFAULT_ZONE,
 		# The player this client acts for, where the authority grants by player; 0: a random one.
 		player = int(player_text) & 0xffffff if player_text.is_valid_int() else 0,
-		# The cubes that are this person's head, left hand and right hand (body_cubes.gd), and a pose file that
-		# stands in for the headset (pose_track.gd).
+		# The cubes that are this person's head, left hand and right hand (body_cubes.gd), and what tracks the
+		# person (pose_source.gd): openxr, file:<path>, generator:<name> or desktop.
 		body = parameters.get("body", DEFAULT_BODY),
 		poses = parameters.get("poses", ""),
-		# xr=1: the person is tracked by OpenXR (the engine must be run with --xr-mode on).
-		xr = parameters.get("xr", "0") == "1",
 		# joints=0..3: the joint display to start in (off, bones, bones and axes, full).
 		joints = int(parameters.get("joints", "0")),
 		# smooth=0 draws other players' held cubes at each packet as it comes, with no interpolation.

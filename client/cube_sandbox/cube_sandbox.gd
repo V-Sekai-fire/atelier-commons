@@ -13,7 +13,6 @@ const CubeHold := preload("cube_hold.gd")
 const Discovery := preload("cube_sandbox_discovery.gd")
 const Schemes := preload("cube_sandbox_schemes.gd")
 const BodyCubes := preload("body_cubes.gd")
-const XrRig := preload("xr_rig.gd")
 const JointDisplay := preload("joint_display.gd")
 
 const CUBE_SIZE_METRES := 0.18
@@ -53,7 +52,10 @@ var player := randi() & 0xffffff
 var body := BodyCubes.new()
 ## Bones and joint axes (joint_display.gd): J steps through off, bones, bones and axes, full; K draws it in front.
 var joints: Node3D = JointDisplay.new()
-var _rig: XROrigin3D
+## What tracks the person (pose_source.gd), or null when nobody is tracked.
+var person: Node3D
+## The action that steps the joint display.
+var joint_step_action := &"joint_step"
 ## The cube the pointer holds, or null.
 var held: RefCounted
 var _push_tick := -1
@@ -102,37 +104,57 @@ func _ready() -> void:
 	_begin_attempt()
 
 
-## Puts the person in the scene when a headset (the engine run with --xr-mode on) or a pose file tracks one.
+## Puts the person in the scene, tracked by what --poses names: openxr (a headset; the engine must be run with
+## --xr-mode on), file:<path>, generator:<name> or desktop. A bare path is a file. Nothing but openxr touches OpenXR.
 func _start_person() -> void:
 	var poses: String = configuration.get("poses", "")
-	# --xr=1 goes with the engine's own --xr-mode on, which a script cannot see.
-	var xr_asked: bool = configuration.get("xr", false)
-	if poses.is_empty() and not xr_asked:
+	if poses.is_empty():
 		return
-	_rig = XrRig.new()
-	_rig.position = PERSON_ORIGIN
-	add_child(_rig)
-	if not (_rig.play_poses(poses) if not poses.is_empty() else _rig.start_openxr()):
-		_rig.queue_free()
-		_rig = null
-		return
+	var source: Node3D
+	match poses:
+		"openxr":
+			source = (load("res://cube_sandbox/pose_source_openxr.gd") as GDScript).new()
+		"desktop":
+			source = (load("res://cube_sandbox/pose_source_desktop.gd") as GDScript).new()
+		_:
+			source = (load("res://cube_sandbox/pose_source_scripted.gd") as GDScript).new().setup(poses)
+	set_person(source)
+
+
+## The person's head, hands and actions come from p_source (pose_source.gd) from now on. False when it cannot start.
+func set_person(p_source: Node3D) -> bool:
+	p_source.position = PERSON_ORIGIN
+	add_child(p_source)
+	if not p_source.begin():
+		p_source.queue_free()
+		return false
+	person = p_source
+	person.action_changed.connect(_on_person_action)
 	var gids: Array = []
-	for gid_text in String(configuration.get("body", "")).split(",", false):
+	for gid_text in String(configuration.get("body", Config.DEFAULT_BODY)).split(",", false):
 		gids.append(int(gid_text))
 	body.setup(int(configuration.get("zone", Config.DEFAULT_ZONE)), gids)
-	# In a headset the left controller's upper button steps the joint display.
-	_rig.hands[0].button_pressed.connect(func(p_name: String) -> void:
-		if p_name == "by_button":
-			joints.cycle_mode())
+	return true
+
+
+func _on_person_action(p_action: StringName, p_pressed: bool) -> void:
+	if p_pressed and p_action == joint_step_action:
+		joints.cycle_mode()
+
+
+## Reads the person's poses and actions for this frame, whether or not a session is up.
+func _sample_person(p_delta: float) -> void:
+	if person == null:
+		return
+	person.sample(p_delta, _tick_now())
+	for index in body.parts.size():
+		body.set_pose(index, person.parts[index].pose, person.parts[index].valid)
 
 
 ## One push a tick for each tracked part of the body.
 func _push_body(p_delta: float) -> void:
-	if _rig == null:
-		return
-	for index in body.parts.size():
-		body.set_pose(index, _rig.part_transform(index), _rig.is_tracked(index))
-	body.process(p_delta, transport, player, _tick_now())
+	if person != null:
+		body.process(p_delta, transport, player, _tick_now())
 
 
 ## Starts on a given transport, skipping discovery.
@@ -216,6 +238,7 @@ func _wait_and_retry() -> void:
 
 func _process(p_delta: float) -> void:
 	_frame_seconds = p_delta
+	_sample_person(p_delta)
 	match _phase:
 		Phase.DISCOVERING:
 			_poll_discovery(p_delta)

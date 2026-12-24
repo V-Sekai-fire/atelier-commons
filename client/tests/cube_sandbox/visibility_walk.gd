@@ -11,7 +11,7 @@ extends SceneTree
 ## TOLERANCE_METRES. Prints one VISIBILITY line per step, then VISIBILITY_PASS or VISIBILITY_FAIL.
 
 const SCENE_PATH := "res://cube_sandbox/cube_sandbox.tscn"
-const XrRig := preload("res://cube_sandbox/xr_rig.gd")
+const Puppet := preload("puppet_pose_source.gd")
 const EntityPacket := preload("res://cube_sandbox/entity_packet.gd")
 const VIEWER := 203
 const PEER := 202
@@ -39,7 +39,7 @@ const STEPS: Array = [
 
 var _viewer: Node
 var _peer: Node
-var _trackers: Array[XRPositionalTracker] = []
+var _puppet: Node3D
 var _phase := "connect"
 var _phase_started_ms := 0
 var _step := -1
@@ -62,15 +62,10 @@ var _last_frame_ms := 0
 func _initialize() -> void:
 	_viewer = _new_client(VIEWER)
 	_peer = _new_client(PEER)
-	# The viewer's body: the scene's own rig and body cubes, with this script as the headset.
-	var rig := XrRig.new()
-	rig.position = Vector3.ZERO
-	_viewer.add_child(rig)
-	rig.play_poses("res://desk/poses/head_turn_and_hands.csv")
-	rig.set_process(false)
-	_trackers = rig.get("_played")
-	_viewer.set("_rig", rig)
-	_viewer.body.setup(7777, [14, 15, 16])
+	# The viewer's body: the scene's own body cubes, with this script moving the person.
+	_puppet = Puppet.new()
+	_viewer.set_person(_puppet)
+	_puppet.position = Vector3.ZERO
 	_phase_started_ms = Time.get_ticks_msec()
 	_last_frame_ms = _phase_started_ms
 
@@ -99,8 +94,7 @@ func _pose_viewer() -> void:
 	var poses: Array[Vector3] = [HEAD + wiggle, HEAD + HAND_OFFSETS[0] + Vector3(_hand_reach, 0.0, 0.0) + wiggle,
 			HEAD + HAND_OFFSETS[1] + wiggle]
 	for index in 3:
-		_trackers[index].set_pose(&"default" if index == 0 else &"grip", Transform3D(Basis.IDENTITY, poses[index]),
-				Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+		_puppet.poses[index] = Transform3D(Basis.IDENTITY, poses[index])
 
 
 func _pose_peer() -> void:
