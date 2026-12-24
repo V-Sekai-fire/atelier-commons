@@ -55,8 +55,7 @@ export function transfer(c,p,delta){
     for(let j=0;j<pt.weights.length;j++){
       d.addScaledVector(delta[L+j],pt.weights[j])
     }
-    const limit=c.limit??.033
-    d.multiplyScalar(pt.edge*limit/Math.sqrt(limit*limit+d.lengthSq()))
+    d.multiplyScalar(pt.edge)
     const i=pt.i
     p[i]+=d.x;p[i+1]+=d.y;p[i+2]+=d.z
   }

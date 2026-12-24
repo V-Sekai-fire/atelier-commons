@@ -166,5 +166,5 @@ export function total_volume({position,tetrahedra,count=position.length/3}){
     volume=measure(body.position);last=-1
     dual_row(rows,0,volume-rest)
   }
-  return {arity:vertices.length,vertices,rows,begin,primal,dual,rest,measure}
+  return {arity:vertices.length,vertices,rows,begin,primal,dual,rest,measure,triangles}
 }

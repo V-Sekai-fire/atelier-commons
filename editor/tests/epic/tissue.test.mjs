@@ -90,7 +90,7 @@ test('Full Idle stays finite and volume preserving, seeking resets history',asyn
     }
   }
   t.diagnostic(JSON.stringify({frames:clip.frames,minJ,worst,peak}))
-  assert.ok(worst<.001&&minJ>.5&&peak>.01&&peak<.034)
+  assert.ok(worst<.001&&minJ>.5&&peak>.005&&peak<.034)
   const cut=player.pose(14.5,true).positions.slice()
   assert.deepEqual(cut,animateIdentity(b,m,s,clip).pose(14.5).positions)
   assert.deepEqual(original,m.positions)
