@@ -190,6 +190,53 @@
           '  fdbserver_mocks3)'
       '';
 
+      # sccache for the builds of FoundationDB's tree, when the machine shares the store of .#sccache-store with
+      # the sandbox (nix-dev.md says how). Without it a build compiles everything, as it always did.
+      # The store is a server on a socket and not a directory, because builds run as different users and sccache
+      # can't use a file that another user wrote. The flags that nixpkgs' compiler wrapper takes from the
+      # environment are in the key, because sccache doesn't see them and would return an object compiled with
+      # others.
+      compilerCache = ''
+        export SCCACHE_REDIS_ENDPOINT=redis+unix://localhost${sccacheStoreSocket}
+        export SCCACHE_REDIS_TTL=5184000 # 60 days
+        export SCCACHE_DIRECT=false
+        export SCCACHE_IDLE_TIMEOUT=0
+        export SCCACHE_IGNORE_SERVER_IO_ERROR=1
+        export SCCACHE_SERVER_UDS="$TMPDIR/sccache.sock"
+        export SCCACHE_C_CUSTOM_CACHE_BUSTER="$(env | grep -E '^NIX_(CFLAGS|CXX|HARDENING|CC_WRAPPER|ENFORCE)' \
+          | sed -E 's/-frandom-seed=[^ ]*//g' | LC_ALL=C sort | sha256sum | cut -c1-64)"
+        if [ -w ${sccacheStoreSocket} ] && sccache --start-server > sccache.log 2>&1; then
+          compilerCacheOn=1
+          export CMAKE_C_COMPILER_LAUNCHER=sccache CMAKE_CXX_COMPILER_LAUNCHER=sccache
+        else
+          echo "compiler cache: off, no store answers at ${sccacheStoreSocket}"
+        fi
+      '';
+      sccacheStoreSocket = "/var/cache/sccache-nix/store.sock";
+      # .#sccache-store: the store, run by one service on the machine. It speaks sccache's Redis protocol and keeps
+      # its data on disk. At 80 GB it refuses new entries, which costs a build its hits and nothing else; an entry
+      # goes 60 days after it was written (SCCACHE_REDIS_TTL above).
+      sccacheStoreConfig = pkgs.writeText "sccache-store.conf" ''
+        bind 127.0.0.1
+        port 46666
+        unixsocket ${sccacheStoreSocket}
+        unixsocketperm 660
+        daemonize no
+        log-dir stdout
+        workers 8
+        max-db-size 80
+        rocksdb.block_cache_size 1024
+      '';
+      sccacheStore = pkgs.writeShellScriptBin "sccache-store" ''
+        exec ${pkgs.kvrocks}/bin/kvrocks -c ${sccacheStoreConfig} --dir "''${STATE_DIRECTORY:?}"
+      '';
+      compilerCacheReport = ''
+        if [ -n "''${compilerCacheOn:-}" ]; then
+          sccache --show-stats || true
+          sccache --stop-server > /dev/null || true
+        fi
+      '';
+
       # The default nixos-unstable stdenv is already gcc 16.2.0, which has the -fcoroutines FindCoroutines
       # needs (clang 21 dropped the flag); no stdenv override required.
       # The whole tree. Every output that builds netphys code or fdbserver derives from this one.
@@ -201,6 +248,7 @@
         nativeBuildInputs = with pkgs; [
           cmake
           ninja
+          sccache # see compilerCache
           pkg-config
           git # FDB stamps the build version via git at configure (required find_package(Git))
           which # boost's bootstrap.sh calls `which` to locate the compiler when building b2
@@ -243,7 +291,8 @@
         preConfigure = ''
           export HOME="$TMPDIR/home"; mkdir -p "$HOME"
           export DOTNET_CLI_HOME="$HOME"
-        '';
+        '' + compilerCache;
+        preInstall = compilerCacheReport;
 
         cmakeFlags = fdbCmakeFlags;
 
@@ -1749,6 +1798,7 @@ EOF
       packages.${system} = {
         default = fdb;
         foundationdb = fdb;
+        sccache-store = sccacheStore;
         libfdb_c = fdb;
         # The combined source tree the builds use: Apple's pinned tree with this repository's files
         # over it. Exposed so a checkout can lay the same tree into itself (see `fdb-use-upstream`).
