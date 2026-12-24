@@ -83,8 +83,34 @@ if(process.env.HAIR_BROWSER==='1')test('make, edit, save, reopen and export hair
   const glb=await download('Hair cards · GLB')
   assert.equal(glb.subarray(0,4).toString(),'glTF')
   assert(unzipSync(await download('Save editable style'))['wig.bin'].length>1e6)
+  const cards=unzipSync(await download('Textured hair cards · beta'))
+  assert.deepEqual(Object.keys(cards).sort(),['hair-cards.glb','textures/color.png','textures/lock-depth.png','textures/normal-flow.png'])
+  assert.equal(Object.keys(unzipSync(await download('Maya XGen · ZIP'))).length,4)
+  // The cards must stand where the strands do.
+  const placed=await page.evaluate(async bytes=>{
+    const {GLTFLoader}=await import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js')
+    const {Box3,Vector3}=await import('three').catch(()=>import('/node_modules/three/build/three.module.js'))
+    const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'')
+    const box=new Box3().setFromObject(scene),hair=new Box3().setFromArray(lab.studio.asset.fibers)
+    lab.cards=scene
+    return box.min.distanceTo(hair.min)+box.max.distanceTo(hair.max)
+  },Array.from(cards['hair-cards.glb']))
+  assert(placed<.06,'cards are '+placed+' m away')
   await shot('6-export')
+  if(shots)await page.evaluate(()=>{const s=ctx.stage;lab.studio.root.visible=false;s.scene.add(lab.cards);s.render()})
+  await shot('6-cards')
+  if(shots)await page.evaluate(()=>{lab.cards.removeFromParent();lab.studio.root.visible=true})
   if(shots){writeFileSync(join(shots,'hair.abc'),alembic);writeFileSync(join(shots,'hair.glb'),glb)}
+
+  // A beard is made the same way, from its own starting shape.
+  await page.evaluate(()=>lab.start())
+  await press('Beard')
+  assert.equal(await page.getByLabel('Hair for').inputValue(),'face')
+  await grow()
+  await press('Apply hairstyle')
+  const roots=await page.evaluate(()=>{const out=lab.studio.styled.out;let n=0;for(let i=0;i<out.length;i+=72)n+=out[i+1]<1.6&&out[i+2]>0;return n/(out.length/72)})
+  assert(roots>.95,'beard roots on the lower face: '+roots)
+  await shot('6-beard')
 
   // The older way: the practice wig in Generate, chosen and kept.
   await page.evaluate(()=>lab.start())

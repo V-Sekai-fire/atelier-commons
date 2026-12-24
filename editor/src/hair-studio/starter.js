@@ -11,7 +11,8 @@ const rings=28,sides=8
 export const starters={
   short:{label:'Short',length:.075,locks:320,width:.0095,lift:.006,wave:0},
   bob:{label:'Bob',length:.19,locks:260,width:.0115,lift:.007,wave:.0015},
-  waves:{label:'Long waves',length:.42,locks:260,width:.012,lift:.009,wave:.015}
+  waves:{label:'Long waves',length:.42,locks:260,width:.012,lift:.009,wave:.015},
+  beard:{label:'Beard',facial:true}
 }
 // The scalp stops at the hairline. Only its upper part carries roots.
 function roots(count){
@@ -47,10 +48,42 @@ function comb(root,i,style){
 }
 const unit=v=>{const l=hypot(...v)||1;return v.map(x=>x/l)}
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+// Half axes of the face and its center, by height above the head center.
+const face=[[-.11,.045,.072,-.001],[-.1,.044,.086,.011],[-.09,.052,.093,.01],[-.068,.062,.099,.001],[-.04,.07,.102,-.004],[0,.074,.102,-.006]]
+function faceAt(y){
+  let i=0
+  while(i<face.length-2&&face[i+1][0]<y)i++
+  const [a,b]=[face[i],face[i+1]],t=min(1,max(0,(y-a[0])/(b[0]-a[0])))
+  return [1,2,3].map(d=>a[d]+(b[d]-a[d])*t)
+}
+// One open sheet around the jaw, highest above the skin at the chin. The solver
+// roots a beard under such a sheet. In a closed shell it leaves the chin bare.
+function beard(positions,indices){
+  const cols=49,rows=15
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const u=2*i/(cols-1)-1,v=j/(rows-1),angle=u*1.4,k=j*cols+i
+    const top=-.058+.046*u*u,y=top+(-.106-top)*v
+    const [x,z,middle]=faceAt(y),edge=sqrt(max(0,1-u**4))*sin(PI*(.12+.76*v))
+    const out=.002+edge*(.004+.009*v)
+    positions.push((x+out)*sin(angle),y-.006*v*edge,middle+(z+out)*cos(angle))
+    if(j<rows-1&&i<cols-1)indices.push(k,k+cols,k+1,k+1,k+cols,k+cols+1)
+  }
+}
 export function starter(name){
   const style=starters[name]
   if(!style)throw Error('Choose a starting shape.')
   const positions=[],indices=[]
+  if(style.facial)beard(positions,indices)
+  else locks(style,positions,indices)
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
+  positions.forEach((v,i)=>{lo[i%3]=min(lo[i%3],v);hi[i%3]=max(hi[i%3],v)})
+  // Undo the automatic size and centering, so that a starter lands where it was modelled.
+  const mm=v=>Math.round(1000*v)
+  const fit={scale:Math.round((hi[0]-lo[0])/.22*100),x:mm((lo[0]+hi[0])/2),y:mm(hi[1]+1.61-1.737),z:mm((lo[2]+hi[2])/2+.01)}
+  if(style.facial)fit.facial=true
+  return {positions:new Float32Array(positions),indices:new Uint32Array(indices),fit}
+}
+function locks(style,positions,indices){
   for(const [i,root] of roots(style.locks).entries()){
     const line=comb(root,i,style),first=positions.length/3
     line.forEach((p,j)=>{
@@ -69,10 +102,4 @@ export function starter(name){
     const last=first+(rings-1)*sides
     for(let k=2;k<sides;k++)indices.push(first,first+k-1,first+k,last,last+k,last+k-1)
   }
-  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
-  positions.forEach((v,i)=>{lo[i%3]=min(lo[i%3],v);hi[i%3]=max(hi[i%3],v)})
-  // Undo the automatic size and centering, so that a starter lands on the scalp it was combed over.
-  const mm=v=>Math.round(1000*v)
-  const fit={scale:Math.round((hi[0]-lo[0])/.22*100),x:mm((lo[0]+hi[0])/2),y:mm(hi[1]+1.61-1.737),z:mm((lo[2]+hi[2])/2+.01)}
-  return {positions:new Float32Array(positions),indices:new Uint32Array(indices),fit}
 }
