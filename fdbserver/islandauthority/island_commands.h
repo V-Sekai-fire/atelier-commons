@@ -45,8 +45,9 @@ constexpr uint32_t COMMAND_BUILD = 2;
 constexpr size_t CONTENT_ADDRESS_BYTES = 32;
 
 // A build, in its thinnest form: one thing placed at a position. It names the content it is (the address of
-// its artifact, a BLAKE3 digest), the circle it is published under and the creator name it credits. The circle
-// and the creator are numbers that rows give meaning to; neither is the session or the account that sends it.
+// its artifact, 32 bytes; which digest is being confirmed), the circle it is published under and the creator name it
+// credits. The circle and the creator are numbers that rows give meaning to; neither is the session or the account that
+// sends it.
 //
 // The run, little-endian, 76 bytes: zone u32 | gid u32 | player u32 | circle u32 | creator u32 |
 // content address 32 bytes | position 3 x i64 (micrometres).
@@ -139,6 +140,64 @@ inline bool decode_build(const uint8_t* p_packet, size_t p_count, BuildCommand& 
 		r_build.position[axis] = (int64_t)get_u64(run + 52 + 8 * axis);
 	}
 	return true;
+}
+
+// The party's announcement, which the authority sends to every session as it sends the heartbeat: where the
+// party is in this period, how wide it is, and the island tick at which it moves next. Proposed type 3.
+//
+// The run, little-endian, 44 bytes: zone u32 | period u64 | x i64 | z i64 (micrometres, on the ground plane) |
+// radius u64 (micrometres) | next_move_tick u64.
+constexpr uint32_t COMMAND_PARTY = 3;
+constexpr size_t PARTY_RUN_BYTES = 44;
+struct PartyAnnouncement {
+	uint32_t zone = 0;
+	uint64_t period = 0;
+	int64_t x = 0;
+	int64_t z = 0;
+	uint64_t radius = 0;
+	uint64_t next_move_tick = 0;
+	bool operator==(PartyAnnouncement const&) const = default;
+};
+inline void encode_party(PartyAnnouncement const& p_party, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	put_u32(run, p_party.zone);
+	put_u64(run + 4, p_party.period);
+	put_u64(run + 12, (uint64_t)p_party.x);
+	put_u64(run + 20, (uint64_t)p_party.z);
+	put_u64(run + 28, p_party.radius);
+	put_u64(run + 36, p_party.next_move_tick);
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)PARTY_RUN_BYTES << 16) | COMMAND_PARTY);
+}
+inline bool decode_party(const uint8_t* p_packet, size_t p_count, PartyAnnouncement& r_party) {
+	if (command_type(p_packet, p_count) != COMMAND_PARTY || get_u32(p_packet + 52) >> 16 != PARTY_RUN_BYTES) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	r_party.zone = get_u32(run);
+	r_party.period = get_u64(run + 4);
+	r_party.x = (int64_t)get_u64(run + 12);
+	r_party.z = (int64_t)get_u64(run + 20);
+	r_party.radius = get_u64(run + 28);
+	r_party.next_move_tick = get_u64(run + 36);
+	return true;
+}
+
+// The party's rows. The seed of its schedule: the tuple ("party_seed") -> u64, big-endian, which an operator
+// writes. Where an island's party is: the tuple ("party", zone) -> period u64 | x u64 | z u64 | the seed they are of
+// u64, big-endian, which the island's holder writes with the span in which the party moved.
+inline std::string party_seed_key() {
+	return netphys::releng::encodeTuple({ "party_seed" });
+}
+inline std::string party_key(uint32_t p_zone) {
+	return netphys::releng::encodeTuple({ "party", std::to_string(p_zone) });
+}
+inline std::string party_value(uint64_t p_period, int64_t p_x, int64_t p_z, uint64_t p_seed) {
+	return netphys::keys::valueU64(p_period) + netphys::keys::valueU64((uint64_t)p_x) +
+	       netphys::keys::valueU64((uint64_t)p_z) + netphys::keys::valueU64(p_seed);
 }
 
 // A committed build's row: what was built, and the island tick the holder was at when it committed. 84 bytes:
