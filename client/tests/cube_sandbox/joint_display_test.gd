@@ -132,6 +132,17 @@ func _run() -> void:
 			"a joint at rest has an arc")
 	print("JOINT_DISPLAY roll %.2f, twist arc %.2f, swing arc %.2f degrees" % [rad_to_deg(measure.roll_turn),
 			rad_to_deg(measure.twist_span), rad_to_deg(measure.swing_span)])
+	# The label: the joint pointed at is named, and a pointer aimed away names none (the control).
+	var places: Array = []
+	for bone in 3:
+		places.append([skeleton.get_bone_name(bone), _global(skeleton, bone).origin])
+	var hand := Vector3(0.4, 0.5, 1.0)
+	var at_middle: Array = JointDisplay.pointed_joint(places, Transform3D(Basis.IDENTITY, hand).looking_at(places[1][1], Vector3.UP)
+			* Transform3D(Basis(Vector3.UP, deg_to_rad(2.0)), Vector3.ZERO))
+	_expect(not at_middle.is_empty() and at_middle[0] == "joint_1", "the joint pointed at is not named joint_1: %s" % [at_middle])
+	var away: Array = JointDisplay.pointed_joint(places, Transform3D(Basis.IDENTITY, hand).looking_at(places[1][1], Vector3.UP)
+			* Transform3D(Basis(Vector3.UP, deg_to_rad(30.0)), Vector3.ZERO))
+	_expect(away.is_empty(), "a pointer aimed 30 degrees away names a joint")
 	# The planted defects: each must fail its own assertion, or the check sees nothing.
 	var round_bone := _measure(skeleton, false, false)
 	var roll_caught := not _roll_is_right(round_bone)

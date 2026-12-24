@@ -33,6 +33,8 @@ const ARC_STEP_RADIANS := deg_to_rad(7.5)
 ## Fixed, whatever the scheme: X red, Y green, Z blue, in shades that hold on a dark and on a light background.
 ## The ends differ too, for an eye that cannot tell red from green: X ends in a cone, Y in a cube, Z in a ball.
 const AXIS_COLORS: Array[Color] = [Color("#e5484d"), Color("#3fa34d"), Color("#3e7bfa")]
+## A joint is the one pointed at when it is the nearest the pointer's ray by angle, within this.
+const POINTED_RADIANS := deg_to_rad(4.0)
 
 var mode := Mode.OFF:
 	set(p_mode):
@@ -46,6 +48,9 @@ var in_front := true:
 ## From the design system's scheme: the bones, the tinted roll mark, and the twist and swing marks.
 var bone_color := Color("#efe6d2")
 var mark_color := Color("#5fc2b6")
+## The pointer (a hand's pose, aiming along its -Z), or null: the joint it points at shows its bone's name.
+var pointer: Variant
+var _label := Label3D.new()
 ## Joints with no skeleton: Array of Transform3D, in the world.
 var _loose_joints: Array[Transform3D] = []
 var _skeletons: Array[Skeleton3D] = []
@@ -72,6 +77,12 @@ func _ready() -> void:
 	_instance.material_override = _material
 	_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_instance)
+	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label.no_depth_test = true
+	_label.fixed_size = true
+	_label.pixel_size = 0.0012
+	_label.visible = false
+	add_child(_label)
 	visible = mode != Mode.OFF
 	get_tree().node_added.connect(_on_node_added)
 	for node in get_tree().root.find_children("*", "Skeleton3D", true, false):
@@ -93,6 +104,18 @@ func set_loose_joints(p_joints: Array[Transform3D]) -> void:
 
 
 # ---- the geometry, as plain functions a check can read -----------------------------------------------------
+
+## Of p_joints, each [name, place in the world], the one p_pointer points at, or [] when it points at none.
+static func pointed_joint(p_joints: Array, p_pointer: Transform3D) -> Array:
+	var best: Array = []
+	var best_angle := POINTED_RADIANS
+	for joint: Array in p_joints:
+		var angle := (p_pointer.affine_inverse() * (joint[1] as Vector3)).angle_to(Vector3.FORWARD)
+		if angle <= best_angle:
+			best_angle = angle
+			best = joint
+	return best
+
 
 ## The joint's own axis least along the bone, squared to it: the bone's secondary axis, in the joint's frame.
 static func secondary_axis(p_bone_axis: Vector3) -> Vector3:
@@ -290,6 +313,7 @@ func rebuild() -> int:
 	_triangle_colors.clear()
 	_mesh.clear_surfaces()
 	if mode == Mode.OFF:
+		_label.visible = false
 		return 0
 	for index in range(_skeletons.size() - 1, -1, -1):
 		if not is_instance_valid(_skeletons[index]):
@@ -297,6 +321,20 @@ func rebuild() -> int:
 	for skeleton in _skeletons:
 		if skeleton.is_inside_tree() and skeleton.is_visible_in_tree():
 			_draw_skeleton(skeleton)
+	# The name of the bone whose joint is pointed at, and of no other.
+	var named: Array = []
+	if pointer != null:
+		var candidates: Array = []
+		for skeleton in _skeletons:
+			if skeleton.is_inside_tree() and skeleton.is_visible_in_tree():
+				for bone in skeleton.get_bone_count():
+					candidates.append([skeleton.get_bone_name(bone), (skeleton.global_transform * skeleton.get_bone_global_pose(bone)).origin])
+		named = pointed_joint(candidates, pointer)
+	_label.visible = not named.is_empty()
+	if not named.is_empty():
+		_label.text = named[0]
+		_label.global_position = named[1]
+		_label.modulate = bone_color
 	# Loose joints have no bone to roll, so their axes are shown in every mode but off.
 	for joint in _loose_joints:
 		_draw_tripod(joint.origin, tripod(joint, joint, _arm_length(joint.origin, LOOSE_AXES_METRES)))
