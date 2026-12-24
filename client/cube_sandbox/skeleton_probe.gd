@@ -22,6 +22,10 @@ func _process_modification() -> void:
 	var skeleton := get_skeleton()
 	if skeleton == null:
 		return
+	# A modifier added since (the VRM add-on makes its own again when its colliders change) would run after this
+	# one and not be read: this one goes back to the end, and reads it from the next update on.
+	if get_index(true) != skeleton.get_child_count(true) - 1:
+		skeleton.move_child.call_deferred(self, -1)
 	poses.resize(skeleton.get_bone_count())
 	for bone in poses.size():
 		poses[bone] = skeleton.get_bone_global_pose(bone)

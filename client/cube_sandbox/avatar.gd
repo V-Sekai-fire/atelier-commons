@@ -28,6 +28,19 @@ const FIRST_PERSON_LAYERS := 1 << 10
 const THIRD_PERSON_LAYERS := 1 << 11
 ## SkeletonModifier3D.SECONDARY_DIRECTION_CUSTOM.
 const SECONDARY_DIRECTION_CUSTOM := 7
+## The radius of the collider on each part, as a share of the person's stature. They are the means of the radii of
+## the head, upper arm, forearm and hand in the sample output of a generator of capsules for a parametric body 1.99 m
+## tall (commit e03107aeb429fd7e3558a2423585a6290fe56c13 of its repository). That output tapers each bone by 5 mm one
+## way in one of its segments and the other way in the next, on every bone alike, so no direction of taper can be
+## read from it and each collider here has one radius.
+const COLLIDER_RADII := { head = 0.0515, upper_arm = 0.033, forearm = 0.026, hand = 0.019 }
+## The head's collider runs this far up from the head bone, and a hand's this far on from the wrist, as shares of
+## stature.
+const HEAD_COLLIDER_FROM := 0.03
+const HEAD_COLLIDER_TO := 0.07
+const HAND_COLLIDER_LENGTH := 0.06
+const VRM_COLLIDER := "res://addons/vrm/vrm_collider.gd"
+const VRM_COLLIDER_GROUP := "res://addons/vrm/vrm_collider_group.gd"
 ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
 ## engine build has it; the client turns it on where it exists.
 const TRANSPARENCY_SETTING := "rendering/oit/enabled"
@@ -45,6 +58,9 @@ var hand_targets: Array[Node3D] = []
 ## too late when their proportions differ.
 var calibration := ArmCalibration.new()
 var calibrate_arms := true
+## The colliders the model's springs meet on the wearer's own head and arms, as the add-on's collider resources:
+## the head, then the upper arm, the forearm and the hand of the left arm and of the right.
+var colliders: Array[Resource] = []
 var _followed_usec := 0
 var _head_rest := Vector3.ZERO
 var _size := 0.0
@@ -176,6 +192,49 @@ func _pose_skeleton() -> void:
 	skeleton.set_bone_pose_rotation(bone, (parent_turn.inverse() * _head_turn).get_rotation_quaternion())
 
 
+## One capsule on a bone, from p_from to p_to in the skeleton's space at rest, of p_radius_metres.
+func _capsule_on(p_bone: String, p_from: Vector3, p_to: Vector3, p_radius_metres: float) -> Resource:
+	var into_bone := skeleton.get_bone_global_rest(skeleton.find_bone(p_bone)).affine_inverse()
+	var capsule: Resource = (load(VRM_COLLIDER) as GDScript).new()
+	capsule.resource_name = p_bone
+	capsule.set("bone", p_bone)
+	capsule.set("is_capsule", true)
+	capsule.set("offset", into_bone * p_from)
+	capsule.set("tail", into_bone * p_to)
+	# The skeleton is scaled with the model: a length in it is a length in the world over the avatar's size.
+	capsule.set("radius", p_radius_metres / _size)
+	return capsule
+
+
+## Gives every spring of the model the wearer's head and arms to collide with: capsules sized from the person's
+## stature (COLLIDER_RADII), in one group. Called once, when the stature is first known.
+func _add_colliders() -> void:
+	if secondary == null or secondary.get("spring_bones") == null or skeleton.find_bone(HEAD_BONE) < 0:
+		return
+	var stature: float = calibration.stature
+	var head := skeleton.get_bone_global_rest(skeleton.find_bone(HEAD_BONE)).origin
+	colliders.append(_capsule_on(HEAD_BONE, head + Vector3.UP * HEAD_COLLIDER_FROM * stature / _size,
+			head + Vector3.UP * HEAD_COLLIDER_TO * stature / _size, COLLIDER_RADII.head * stature))
+	for arm in 2:
+		var upper := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[arm][0])).origin
+		var lower := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[arm][1])).origin
+		var hand := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[arm][2])).origin
+		colliders.append(_capsule_on(ARM_BONES[arm][0], upper, lower, COLLIDER_RADII.upper_arm * stature))
+		colliders.append(_capsule_on(ARM_BONES[arm][1], lower, hand, COLLIDER_RADII.forearm * stature))
+		colliders.append(_capsule_on(ARM_BONES[arm][2], hand,
+				hand + (hand - lower).normalized() * HAND_COLLIDER_LENGTH * stature / _size, COLLIDER_RADII.hand * stature))
+	var group: Resource = (load(VRM_COLLIDER_GROUP) as GDScript).new()
+	group.resource_name = "Wearer"
+	var listed: Array = group.get("colliders")
+	for capsule in colliders:
+		listed.append(capsule)
+	for spring: Resource in secondary.get("spring_bones"):
+		var groups: Array = spring.get("collider_groups")
+		groups.append(group)
+	# The add-on builds its colliders again, and with them its skeleton modifier.
+	secondary.set("colliders_changed", true)
+
+
 ## Steps the model's spring bones, or leaves them where they are.
 func set_springs_enabled(p_enabled: bool) -> void:
 	var stepper: Node = secondary.get("internal_modifier_node") if secondary != null else null
@@ -207,6 +266,8 @@ func follow(p_parts: Array, p_floor_height := 0.0) -> void:
 			hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
 	calibration.update(0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6, head.pose, hands, p_floor_height)
 	_followed_usec = now
+	if colliders.is_empty() and calibration.stature > 0.0:
+		_add_colliders()
 	for arm in hand_targets.size():
 		if not p_parts[arm + 1].valid:
 			continue

@@ -6,6 +6,9 @@ extends SceneTree
 ## The model loads at run time and has its head and both hand bones; the head bone is at the person's head; the
 ## joint display draws its skeleton; a spring's tail swings when the person is shaken and is still when they stand.
 ## The control: with the springs not stepped, the shaken tail does not swing, so the swing check must fail.
+## Then the wearer's own colliders: the left hand's is made tapered, narrow at the wrist and wide at its far end, and
+## held so that the watched tail lies inside the wide end. With the colliders off the tail is inside it; with them
+## on it is kept out; and with the narrow radius at both ends, the control, it is inside again.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
 const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
@@ -15,6 +18,13 @@ const JointDisplay := preload("res://cube_sandbox/joint_display.gd")
 const HEAD := Vector3(0.0, 1.6, 0.0)
 const SWING_LEAST_METRES := 0.01
 const STILL_MOST_METRES := 0.002
+const Tapered := preload("res://addons/vrm/vrm_tapered_capsule.gd")
+## For the collider check the left hand's collider is made tapered: this wide at the wrist and this wide at its far
+## end, in metres; and the hand is moved until the collider's far end is this far from where the watched tail rests, so
+## that the tail is inside the wide end and would be outside a capsule of the narrow radius.
+const WRIST_RADIUS_METRES := 0.01
+const FAR_RADIUS_METRES := 0.09
+const FAR_END_FROM_TAIL := Vector3(0.04, 0.0, 0.0)
 
 var _path := ""
 var _avatar: Node3D
@@ -32,6 +42,11 @@ var _tail_rest_in_head := Vector3.ZERO
 var _moved := { "still": 0.0, "shake": 0.0, "shake, springs off": 0.0 }
 ## The bones as the skeleton last updated them, with its modifiers' work, which is undone once the update is over.
 var _updated: Array[Transform3D] = []
+var _tail_rest_place := Vector3.ZERO
+var _left_hand := Vector3.ZERO
+## How far the watched tail is from the surface of the left hand's tapered collider, metres, inside being negative:
+## with the colliders off, with them on, and with the collider given the narrow radius at both ends.
+var _from_collider := { "taper, colliders off": 0.0, "taper": 0.0, "taper, one radius": 0.0 }
 
 
 func _initialize() -> void:
@@ -61,10 +76,30 @@ func _tail_in_head() -> Vector3:
 	return _updated[_avatar.skeleton.find_bone("Head")].affine_inverse() * _bone_place(_tail_bone)
 
 
-func _pose(p_head: Vector3) -> void:
+func _pose(p_head: Vector3, p_left_hand := Vector3.INF) -> void:
 	_person.poses[0] = Transform3D(Basis.IDENTITY, p_head)
+	_person.poses[1] = Transform3D(Basis.IDENTITY, p_head + Vector3(-0.2, -0.5, -0.2) if p_left_hand == Vector3.INF else p_left_hand)
+	_person.poses[2] = Transform3D(Basis.IDENTITY, p_head + Vector3(0.2, -0.5, -0.2))
 	_person.sample(1.0 / 60.0, _frames)
 	_avatar.follow(_person.parts)
+
+
+## The left hand's collider: WRIST_RADIUS_METRES at the wrist, and p_far_metres at its far end, or one radius when
+## that is below zero.
+func _taper_left_hand(p_far_metres: float) -> void:
+	var scale: float = _avatar.skeleton.global_transform.basis.get_scale().x
+	var hand: Resource = _avatar.colliders[3]
+	hand.set("radius", WRIST_RADIUS_METRES / scale)
+	hand.set("radius_tail", p_far_metres / scale if p_far_metres >= 0.0 else -1.0)
+
+
+## The watched tail against the left hand's collider as tapered, whatever the collider is at the moment.
+func _tail_from_left_hand() -> float:
+	var hand: Resource = _avatar.colliders[3]
+	var bone: Transform3D = _updated[_avatar.skeleton.find_bone("LeftHand")]
+	var sphere: Array = Tapered.nearest_sphere(bone * (hand.get("offset") as Vector3), bone * (hand.get("tail") as Vector3),
+			WRIST_RADIUS_METRES, FAR_RADIUS_METRES, _bone_place(_tail_bone))
+	return _bone_place(_tail_bone).distance_to(sphere[0]) - float(sphere[1])
 
 
 func _next(p_phase: String) -> void:
@@ -84,6 +119,8 @@ func _process(_delta: float) -> bool:
 		_display.mode = JointDisplay.Mode.FULL
 		_avatar = Avatar.new()
 		root.add_child(_avatar)
+		# The hands go where they are put: this check places a hand's collider.
+		_avatar.calibrate_arms = false
 		if not _avatar.setup(_path):
 			print("AVATAR_FAIL the model did not load")
 			quit(1)
@@ -109,6 +146,7 @@ func _process(_delta: float) -> bool:
 				_moved[_phase] = maxf(_moved[_phase], _tail_in_head().distance_to(_tail_rest_in_head))
 			if _phase_frame == 90:
 				if _phase == "calm":
+					_tail_rest_place = _bone_place(_tail_bone)
 					_avatar.set_springs_enabled(false)
 				_next("shake" if _phase == "still" else "shake, springs off")
 		"shake", "shake, springs off":
@@ -117,6 +155,29 @@ func _process(_delta: float) -> bool:
 			if _phase_frame == 120:
 				if _phase == "shake":
 					_next("calm")
+				else:
+					_avatar.set_springs_enabled(true)
+					_taper_left_hand(FAR_RADIUS_METRES)
+					_avatar.model.set("disable_colliders", true)
+					_next("taper, colliders off")
+		"taper, colliders off", "taper", "taper, one radius":
+			if _phase == "taper, colliders off":
+				# The hand is steered until its collider's far end is where it is wanted, and then stays.
+				var bone: Transform3D = _updated[_avatar.skeleton.find_bone("LeftHand")]
+				var far_end: Vector3 = bone * (_avatar.colliders[3].get("tail") as Vector3)
+				if _phase_frame == 1:
+					_left_hand = _tail_rest_place + Vector3(0.0, -0.1, 0.0)
+				else:
+					_left_hand += (_tail_rest_place + FAR_END_FROM_TAIL - far_end) * 0.2
+			_pose(HEAD, _left_hand)
+			if _phase_frame == 90:
+				_from_collider[_phase] = _tail_from_left_hand()
+				if _phase == "taper, colliders off":
+					_avatar.model.set("disable_colliders", false)
+					_next("taper")
+				elif _phase == "taper":
+					_taper_left_hand(-1.0)
+					_next("taper, one radius")
 				else:
 					return _finish()
 	return false
@@ -170,6 +231,14 @@ func _finish() -> bool:
 	print("AVATAR the tail swung %.1f mm when shaken and %.1f mm standing still; with the springs not stepped, %.1f mm -> %s" % [
 			_moved["shake"] * 1000.0, _moved["still"] * 1000.0, _moved["shake, springs off"] * 1000.0,
 			"caught" if control_caught else "NOT CAUGHT"])
+	var inside: float = _from_collider["taper, colliders off"]
+	var kept_out: float = _from_collider["taper"]
+	var one_radius: float = _from_collider["taper, one radius"]
+	_expect(inside < -0.01, "the collider check did not put the tail inside the tapered collider (%.1f mm)" % (inside * 1000.0))
+	_expect(kept_out > -0.003, "the tapered collider left the tail %.1f mm inside it" % (-kept_out * 1000.0))
+	_expect(one_radius < -0.01, "the control: a collider of the narrow radius at both ends kept the tail out of the wide end (%.1f mm)" % (one_radius * 1000.0))
+	print("AVATAR the tail against the left hand's tapered collider: %.1f mm with the colliders off, %.1f mm with them on; with the narrow radius at both ends %.1f mm -> %s" % [
+			inside * 1000.0, kept_out * 1000.0, one_radius * 1000.0, "caught" if one_radius < -0.01 else "NOT CAUGHT"])
 	print("AVATAR_PASS" if _problems.is_empty() else "AVATAR_FAIL %s" % "; ".join(_problems))
 	quit(0 if _problems.is_empty() else 1)
 	return true
