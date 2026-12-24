@@ -335,6 +335,8 @@ not yet built" holds decisions, not a description of what runs.
 - [interop](interop.md): glTF, VRChat in and out, and files.
 - [outside](outside.md): scripts that reach outside.
 - [bots and players](bots_and_players.md): the one interface that both use.
+- [the authority as actors](authority.md): what a full actor is, what isn't one yet, and the moves onto the
+  recruited role.
 - [gate](gate.md): how a step is judged.
 - [hashing](hashing.md): BLAKE3, the digests other formats fix, and the FNV that is left.
 - [limits](limits.md): the limits the design sets on itself, and the limits of what runs today.
