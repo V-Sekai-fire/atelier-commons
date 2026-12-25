@@ -20,6 +20,11 @@ const MuscleView := preload("muscle_view.gd")
 ## Between two steps of the legs. What a step gives is for where the body is one step later.
 const STEP_SECONDS := 1.0 / 60.0
 
+## The muscles cannot be shown, and why, in a sentence for the screen.
+signal failed(p_sentence: String)
+
+const CANNOT := "The muscles cannot be shown: %s."
+
 enum Shown { NOTHING, COMPUTED_ONLY, SIMULATED }
 ## The places in status().
 enum { SHOWN, TICK_MEAN, TICK_MOST, TICKS, LATE, GIVEN_UP, ROOT_FORCE, ROOT_SHARE, ROOT_TORQUE, WANTED_TORQUE, MISSING_TORQUE,
@@ -63,15 +68,22 @@ var _open_problem := ""
 var _wanted := false
 
 
-## The muscles of p_avatar, or null when they are not built or its legs hang.
+## Why the last on() gave nothing, in a sentence for the screen.
+static var why_not := ""
+
+
+## The muscles of p_avatar, or null when they are not built or its legs hang; why_not says which.
 static func on(p_avatar: Node3D) -> Node3D:
-	if p_avatar.legs == null:
+	why_not = ""
+	if p_avatar == null or p_avatar.legs == null:
+		why_not = CANNOT % "there is no avatar here whose legs walk"
 		return null
 	var muscles: Node3D = (load("res://live_muscles/live_muscles.gd") as GDScript).new()
 	muscles.name = "LiveMuscles"
 	var problem: String = muscles._open()
 	if not problem.is_empty():
 		print("cube sandbox: no live muscles: %s" % problem)
+		why_not = CANNOT % ("their files are not in this program" if problem.ends_with("is not there") else "their library does not start on this computer")
 		muscles.free()
 		return null
 	muscles._legs = p_avatar.legs
@@ -125,6 +137,8 @@ func finish_opening() -> void:
 	_opening = -1
 	if not _open_problem.is_empty():
 		print("cube sandbox: no live muscles: %s" % _open_problem)
+		if _wanted:
+			failed.emit(CANNOT % "their files are damaged")
 		return
 	_legs.body = _body
 	if _wanted:
@@ -180,7 +194,11 @@ func _body(p_matched: RefCounted, p_frame: RefCounted) -> RefCounted:
 ## Shows the diagram of the muscles, or takes it away.
 func show_view(p_shown: bool) -> void:
 	native.setting("show_points", float(p_shown))
-	if not _open_problem.is_empty() or _opening >= 0:
+	if not _open_problem.is_empty() and _opening < 0:
+		if p_shown:
+			failed.emit(CANNOT % "their files are damaged")
+		return
+	if _opening >= 0:
 		_wanted = p_shown
 		return
 	if p_shown and view == null:

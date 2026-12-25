@@ -88,6 +88,8 @@ var person: Node3D
 var avatar: Node3D
 ## live_muscles.gd on the wearer's avatar, once they were asked for.
 var muscles: Node3D
+## Why the muscles cannot be shown, where their diagram would be; the key M takes it away again.
+var _no_muscles: Label3D
 ## Off, a tracked person wears no avatar whatever is named: for checks that are not about avatars, where loading
 ## one only takes time.
 @export var wear_avatar := true
@@ -446,12 +448,32 @@ func _process(p_delta: float) -> void:
 
 ## The diagram of the wearer's own muscles, on the key M or by `muscles=1`. They are loaded when it is first asked for.
 func _show_muscles(p_shown: bool) -> void:
-	if muscles == null and p_shown and avatar != null:
+	if _no_muscles != null:
+		_no_muscles.queue_free()
+		_no_muscles = null
+	if muscles == null and p_shown:
 		muscles = LiveMuscles.on(avatar)
-		if muscles != null:
-			muscles.simulate = configuration.get("muscles_simulate", false)
+		if muscles == null:
+			_say_no_muscles(LiveMuscles.why_not)
+			return
+		muscles.failed.connect(_say_no_muscles)
+		muscles.simulate = configuration.get("muscles_simulate", false)
 	if muscles != null:
 		muscles.show_view(p_shown)
+
+
+func _say_no_muscles(p_sentence: String) -> void:
+	if _no_muscles == null:
+		_no_muscles = Label3D.new()
+		_no_muscles.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_no_muscles.font_size = 34
+		_no_muscles.outline_size = 10
+		_no_muscles.pixel_size = 0.0022
+		_no_muscles.no_depth_test = true
+		add_child(_no_muscles)
+	_no_muscles.text = p_sentence
+	var eye := _view_camera().global_transform
+	_no_muscles.global_position = eye.origin - eye.basis.z * 1.6
 
 
 func _unhandled_input(p_event: InputEvent) -> void:
@@ -462,7 +484,7 @@ func _unhandled_input(p_event: InputEvent) -> void:
 		elif key.keycode == KEY_K:
 			joints.in_front = not joints.in_front
 		elif key.keycode == KEY_M:
-			_show_muscles(muscles == null or muscles.view == null)
+			_show_muscles(_no_muscles == null and (muscles == null or muscles.view == null))
 	# The pointer holds a cube under the overview camera, which a tracked person is not looking through: with a
 	# person the hand grabs, and a click is nobody's.
 	if person != null:
