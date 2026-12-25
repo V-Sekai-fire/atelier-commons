@@ -24,6 +24,7 @@ const BONES: PackedStringArray = ["Hips", "Spine", "Chest", "UpperChest", "Neck"
 const SPINE_FROM := 1
 const SPINE_TO := 4
 const NECK := 4
+const FAULTS: PackedStringArray = ["hips without support", "legs cross", "hip out of range", "jump at a switch", "foot out of reach"]
 const OPTIONAL: PackedStringArray = ["Chest", "UpperChest", "LeftToeBase", "RightToeBase"]
 
 
@@ -46,6 +47,10 @@ var body := Callable()
 var matched := MatchedWalk.new()
 var feet: Array[Foot] = [Foot.new(), Foot.new()]
 var pelvis_drop := 0.0
+## The plain stand or its short steps are shown, for a person who stands still or a matched pose that was at fault.
+var plain := true
+## Seconds stood still, seconds matched, seconds plain while moving; how often that began, in all and by its FAULTS.
+var counts := PackedFloat64Array()
 ## How long the last frame's steps took, but for the bones.
 var microseconds := 0
 var _avatar: Node3D
@@ -181,6 +186,8 @@ func step(p_frame: RefCounted) -> void:
 		foot.sole = Vector3(_fitted[at + 5], _fitted[at + 6], _fitted[at + 7])
 		at += 8
 	pelvis_drop = _fitted[at]
+	plain = _fitted[at + 1] != 0.0
+	counts = _fitted.slice(at + 2)
 	microseconds = Time.get_ticks_usec() - started
 
 
