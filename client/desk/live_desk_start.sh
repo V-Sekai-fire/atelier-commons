@@ -11,6 +11,9 @@
 # Binaries come from the flake (nix build .#fdbserver and so on, a long build when the store has none). Name
 # any of FDB_SERVER, FDB_CLI, SEED, NETPHYSD, LOADCLIENT, GUEST_ELF to use a path instead, in the environment
 # or in the file LIVE_DESK_ENVIRONMENT (default ~/.config/atelier-live-desk.env).
+#
+# LIVE_DESK_UNITS names the units, for a second desk beside the first; it needs its own LIVE_DESK_STATE, LIVE_DESK_PORT
+# and LIVE_DESK_FDB_PORT too. LIVE_DESK_PEOPLE=0 has netphysd serve cubes alone, and no people.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,6 +36,7 @@ bot_seconds="${LIVE_DESK_BOT_SECONDS:-3600}" # the bot runs this long, then star
 # The desk is the session: under a build it must get the processor first. A user unit may raise its weight; a
 # negative nice value needs a privilege this script does not ask for.
 cpu_weight="${LIVE_DESK_CPU_WEIGHT:-2000}"
+desk_units="${LIVE_DESK_UNITS:-atelier-live-desk}"
 
 flake_output() {
 	nix build --extra-experimental-features 'nix-command flakes' --no-link --print-out-paths "$repository#$1"
@@ -48,7 +52,7 @@ for binary in "$FDB_SERVER" "$FDB_CLI" "$SEED" "$NETPHYSD" "$LOADCLIENT"; do
 done
 [ -f "$GUEST_ELF" ] || { echo "live desk: no guest: $GUEST_ELF" >&2; exit 2; }
 
-units=(atelier-live-desk-fdb atelier-live-desk-netphysd atelier-live-desk-bot)
+units=("$desk_units-fdb" "$desk_units-netphysd" "$desk_units-bot")
 for unit in "${units[@]}"; do
 	if systemctl --user is-active --quiet "$unit.service"; then
 		echo "live desk: $unit is running; run live_desk_stop.sh first" >&2
@@ -71,37 +75,37 @@ run_unit() { # name, then the command
 		--property=StandardOutput="append:$state/$name.out" --property=StandardError="append:$state/$name.out" "$@"
 }
 
-run_unit atelier-live-desk-fdb \
+run_unit "$desk_units-fdb" \
 	"$FDB_SERVER" -p "127.0.0.1:$fdb_port" -C "$cluster" -d "$state/data" -L "$state/logs"
 timeout 90 "$FDB_CLI" -C "$cluster" --exec 'configure new single ssd' --timeout 60
 SEED_ZONES="$zone" SEED_PLAYERS="$players" "$SEED" "$cluster" "$GUEST_ELF"
 
 (umask 077 && head -c 32 /dev/urandom | base64 -w0 > "$state/certs/ca-seed.b64")
-run_unit atelier-live-desk-netphysd \
+run_unit "$desk_units-netphysd" \
 	--setenv=NETPHYSD_CLUSTER_FILE="$cluster" \
 	--setenv=NETPHYSD_GUEST_SHA="$(sha256sum "$GUEST_ELF" | cut -d' ' -f1)" \
-	--setenv=NETPHYSD_ZONE="$zone" --setenv=NETPHYSD_MTLS=0 \
+	--setenv=NETPHYSD_ZONE="$zone" --setenv=NETPHYSD_MTLS=0 --setenv=NETPHYSD_PEOPLE="${LIVE_DESK_PEOPLE:-1}" \
 	--setenv=NETPHYSD_CERT_DIR="$state/certs" --setenv=NETPHYSD_CA_SEED_FILE="$state/certs/ca-seed.b64" \
 	--setenv=NETPHYSD_PORT="$port" --setenv=NETPHYSD_HASH_PORT="$((port + 1))" \
 	"$NETPHYSD"
 for attempt in $(seq 60); do
-	grep -Fqs 'serving WebTransport' "$state/atelier-live-desk-netphysd.out" && break
-	if [ "$attempt" -eq 60 ] || ! systemctl --user is-active --quiet atelier-live-desk-netphysd.service; then
+	grep -Fqs 'serving WebTransport' "$state/$desk_units-netphysd.out" && break
+	if [ "$attempt" -eq 60 ] || ! systemctl --user is-active --quiet "$desk_units-netphysd.service"; then
 		echo "live desk: netphysd is not serving" >&2
-		tail -20 "$state/atelier-live-desk-netphysd.out" >&2
+		tail -20 "$state/$desk_units-netphysd.out" >&2
 		exit 1
 	fi
 	sleep 0.5
 done
 
 printf '%s\n' "$roster" > "$state/roster"
-run_unit atelier-live-desk-bot --property=Restart=always --property=RestartSec=1 \
+run_unit "$desk_units-bot" --property=Restart=always --property=RestartSec=1 \
 	"$LOADCLIENT" run --cert-dir "$state/certs" --port "$port" --zone "$zone" --roster "$state/roster" \
 	--travel-speed 1 --hertz 30 --warmup 2 --seconds "$bot_seconds"
 sleep 3
-systemctl --user is-active --quiet atelier-live-desk-bot.service || {
+systemctl --user is-active --quiet "$desk_units-bot.service" || {
 	echo "live desk: the bot is not running" >&2
-	tail -20 "$state/atelier-live-desk-bot.out" >&2
+	tail -20 "$state/$desk_units-bot.out" >&2
 	exit 1
 }
 
