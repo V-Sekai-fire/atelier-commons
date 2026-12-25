@@ -28,6 +28,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <map>
@@ -280,6 +281,7 @@ struct PlantedDefects {
 	uint32_t read_as_ring_standing = 0; // the same, only while the island stands at its bound
 	bool reading_missed_standing = false; // the first reading that falls due in each stand at the bound is left out
 	bool reading_missed_after_stand = false; // one that falls due on the first tick after a stand is left out
+	bool ring_forgotten = false; // what a dropped state told of a nearer ring is forgotten with it
 	bool deposed_accepted = false; // a state is taken from an instance that the rows say lost the island
 	// Not defects: what a test does to the messages between instances.
 	double feed_dropped = 0; // the share that is lost
@@ -345,7 +347,7 @@ struct RingReading {
 	uint32_t zone = 0;
 	uint32_t ring = 0;
 	double asked_at = 0;
-	double ended_at = 0;
+	double ended_at = std::numeric_limits<double>::max(); // for one that never ended too
 	uint32_t of_zone = 0; // the island the reader held, and under which lease
 	uint64_t of_epoch = 0;
 	bool answered = false; // and then what the rows were: which tick, and whose lease

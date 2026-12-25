@@ -493,6 +493,7 @@ struct VisVerdict {
 	uint64_t readings_unjudged = 0;
 	uint64_t readings_unjudged_standing = 0;
 	double reading_latest = 0;
+	std::string first_overdue;
 	uint64_t readings_overdue = 0;
 	uint64_t readings_needless = 0;
 	uint64_t rows_behind_most = 0;
@@ -855,21 +856,13 @@ void judge_readings(island_authority::Observations const& p_observed,
 				}
 				return std::pair<uint32_t, uint32_t>{ nearest, farthest };
 			};
-			// Early: a reading comes a period after the one before it, and a timer may have been a tick late once. What
-			// has a newer lease than the rows had is read at once.
-			for (; arrived < came.size() && came[arrived]->at <= until; arrived++) {
-				newest_lease = std::max(newest_lease, came[arrived]->epoch);
+			// From the moment the reading before ended, at each tick and each state that came: the ring the neighbour
+			// is known to have been in. A nearer one counts until the next reading, also when the state that told of
+			// it has been dropped since.
+			std::vector<double> moments;
+			if (before.ended_at < until) {
+				moments.push_back(before.ended_at);
 			}
-			if (next != nullptr) {
-				r_verdict.readings_judged++;
-				double least = (double)(island_authority::ring_every_ticks(rings_at(until).first) - 1) * TICK;
-				if (newest_lease <= rows->lease_epoch && until - before.asked_at + SAME_MOMENT_SECONDS < least) {
-					r_verdict.readings_needless++;
-				}
-			}
-			// Late: from the moment the reading before ended, and at each tick and each state that came, the next one
-			// is due a period of the ring of that moment after the one before was asked for.
-			std::vector<double> moments{ before.ended_at };
 			for (const TickPositions* tick : own) {
 				if (tick->at > before.ended_at && tick->at < until) {
 					moments.push_back(tick->at);
@@ -881,15 +874,51 @@ void judge_readings(island_authority::Observations const& p_observed,
 				}
 			}
 			std::sort(moments.begin(), moments.end());
+			std::vector<std::pair<uint32_t, uint32_t>> rings;
+			uint32_t nearest_of_all = rings_at(until).first;
+			for (double moment : moments) {
+				rings.push_back(rings_at(moment));
+				nearest_of_all = std::min(nearest_of_all, rings.back().first);
+			}
+			// Early: a reading comes a period after the one before it, and a timer may have been a tick late once. What
+			// has a newer lease than the rows had is read at once.
+			for (; arrived < came.size() && came[arrived]->at <= until; arrived++) {
+				newest_lease = std::max(newest_lease, came[arrived]->epoch);
+			}
+			if (next != nullptr) {
+				r_verdict.readings_judged++;
+				double least = (double)(island_authority::ring_every_ticks(nearest_of_all) - 1) * TICK;
+				if (newest_lease <= rows->lease_epoch && until - before.asked_at + SAME_MOMENT_SECONDS < least) {
+					r_verdict.readings_needless++;
+				}
+			}
+			// Late: the next one is due a period of the nearest ring so far after the one before was asked for.
+			uint32_t ring = island_authority::RING_MOST;
 			for (size_t moment = 0; moment < moments.size(); moment++) {
-				uint32_t ring = rings_at(moments[moment]).second;
+				ring = std::min(ring, rings[moment].second);
 				double due = std::max(moments[moment],
 				                      before.asked_at + (double)island_authority::ring_every_ticks(ring) * TICK);
 				if (moment + 1 < moments.size() && due > moments[moment + 1]) {
-					continue; // the ring was another one before it was due
+					continue; // a nearer ring may count before it is due
 				}
 				r_verdict.reading_latest = std::max(r_verdict.reading_latest, until - due);
-				r_verdict.readings_overdue += until - due > 2 * TICK + HELD_SLACK_SECONDS ? 1 : 0;
+				if (until - due > 2 * TICK + HELD_SLACK_SECONDS) {
+					r_verdict.readings_overdue++;
+					if (r_verdict.first_overdue.empty()) {
+						r_verdict.first_overdue = format("zone %u's reading of zone %u asked for at %.3f as ring %u "
+						                                 "and ended at %.3f was due again at "
+						                                 "%.3f in ring %u, and %s at %.3f",
+						                                 before.of_zone,
+						                                 before.zone,
+						                                 before.asked_at,
+						                                 before.ring,
+						                                 before.ended_at,
+						                                 due,
+						                                 ring,
+						                                 next != nullptr ? "came" : "the island's last tick was",
+						                                 until);
+					}
+				}
 				break;
 			}
 		}
@@ -1369,6 +1398,7 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_jump_untold;
 	int plant_read_as_ring;
 	int plant_read_as_ring_standing;
+	bool plant_ring_forgotten;
 	bool plant_reading_missed_standing;
 	bool plant_reading_missed_after_stand;
 	std::vector<const char*> planted; // the defects this run plants, by the names their effects are counted under
@@ -1469,6 +1499,7 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_jump_untold = getOption(options, "plant_jump_untold"_sr, false);
 		plant_read_as_ring = getOption(options, "plant_read_as_ring"_sr, 0);
 		plant_read_as_ring_standing = getOption(options, "plant_read_as_ring_standing"_sr, 0);
+		plant_ring_forgotten = getOption(options, "plant_ring_forgotten"_sr, false);
 		plant_reading_missed_standing = getOption(options, "plant_reading_missed_standing"_sr, false);
 		plant_reading_missed_after_stand = getOption(options, "plant_reading_missed_after_stand"_sr, false);
 		feed_dropped = getOption(options, "feed_dropped"_sr, 0.0);
@@ -3606,6 +3637,10 @@ struct IslandRelayWorkload : TestWorkload {
 		            (unsigned long long)verdict.readings_unjudged_standing,
 		            verdict.reading_latest * 1000.0,
 		            (unsigned long long)verdict.gaps_unexplained);
+		if (!verdict.first_overdue.empty()) {
+			std::printf(
+			    "island_relay %s: the first late one: %s\n", p_self->scenario.c_str(), verdict.first_overdue.c_str());
+		}
 		if (p_self->jumped_at > 0) {
 			uint64_t unseen = 0;
 			for (double at : verdict.without_state_at) {
@@ -4023,6 +4058,7 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.jump_untold = p_self->plant_jump_untold;
 		defects.read_as_ring = p_self->plant_read_as_ring;
 		defects.read_as_ring_standing = p_self->plant_read_as_ring_standing;
+		defects.ring_forgotten = p_self->plant_ring_forgotten;
 		defects.reading_missed_standing = p_self->plant_reading_missed_standing;
 		defects.reading_missed_after_stand = p_self->plant_reading_missed_after_stand;
 		defects.feed_dropped = p_self->feed_dropped;
@@ -4064,6 +4100,7 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_jump_untold, "jump_untold" },
 		       std::pair<bool, const char*>{ p_self->plant_read_as_ring != 0, "read_as_ring" },
 		       std::pair<bool, const char*>{ p_self->plant_read_as_ring_standing != 0, "read_as_ring_standing" },
+		       std::pair<bool, const char*>{ p_self->plant_ring_forgotten, "ring_forgotten" },
 		       std::pair<bool, const char*>{ p_self->plant_reading_missed_standing, "reading_missed_standing" },
 		       std::pair<bool, const char*>{ p_self->plant_reading_missed_after_stand, "reading_missed_after_stand" },
 		       std::pair<bool, const char*>{ defects.miss_viewer_left_out, "miss_viewer_left_out" },

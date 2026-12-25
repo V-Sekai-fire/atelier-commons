@@ -591,18 +591,30 @@ Future<Event> read_neighbours_in_transaction(IslandShell* p_shell, std::vector<s
 }
 
 Future<Void> read_neighbours(IslandShell* p_shell, Action p_action) {
-	double asked_at = now();
-	uint64_t of_epoch = p_shell->lease_held->epoch;
+	// Recorded when it is asked for, so that one that never ends is on the record too.
+	size_t recorded_from = observations().readings.size();
+	bool recorded = observations().recording;
+	if (recorded) {
+		for (std::pair<uint32_t, uint32_t> const& to_read : p_action.rings) {
+			RingReading reading;
+			reading.owner = p_shell->owner;
+			reading.zone = to_read.first;
+			reading.ring = to_read.second;
+			reading.asked_at = now();
+			reading.of_zone = p_shell->zone;
+			reading.of_epoch = p_shell->lease_held->epoch;
+			observations().readings.push_back(reading);
+		}
+	}
 	Optional<Event> read =
 	    co_await within(read_neighbours_in_transaction(p_shell, p_action.rings), ACTION_TIMEOUT_MILLISECONDS);
-	if (observations().recording) {
-		for (std::pair<uint32_t, uint32_t> const& to_read : p_action.rings) {
-			RingReading reading{ p_shell->owner, to_read.first, to_read.second, asked_at, now() };
-			reading.of_zone = p_shell->zone;
-			reading.of_epoch = of_epoch;
+	if (recorded && observations().readings.size() >= recorded_from + p_action.rings.size()) {
+		for (size_t index = 0; index < p_action.rings.size(); index++) {
+			RingReading& reading = observations().readings[recorded_from + index];
+			reading.ended_at = now();
 			if (read.present()) {
 				for (IslandMachine::NeighbourReading const& rows : read.get().neighbours) {
-					if (rows.zone == to_read.first) {
+					if (rows.zone == reading.zone) {
 						reading.answered = true;
 						reading.epoch = rows.epoch;
 						reading.tick = rows.tick;
@@ -610,7 +622,6 @@ Future<Void> read_neighbours(IslandShell* p_shell, Action p_action) {
 					}
 				}
 			}
-			observations().readings.push_back(reading);
 		}
 	}
 	Event event;

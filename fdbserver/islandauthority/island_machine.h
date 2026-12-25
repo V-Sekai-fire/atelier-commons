@@ -325,6 +325,7 @@ struct IslandMachine {
 	bool stands = false; // whether it found the tick at the bound
 	bool stood = false; // whether it took the first tick after a stand
 	bool missed_in_stand = false; // planted: whether this stand's first due reading was left out
+	std::map<uint32_t, uint32_t> nearest_since_read; // by zone: the nearest ring it was in since it was last read
 	std::map<uint32_t, uint64_t> read_asked_at; // by zone: the count of timer ticks when it was last asked for
 	std::map<uint32_t, uint64_t> jumped_at; // by gid: the tick a shown cube jumped, or was first shown, at
 	std::vector<NeighbourLive> arrived; // since the timer last fired
@@ -478,6 +479,7 @@ struct IslandMachine {
 			ticks_since_sweep++;
 			actions.push_back(plain(ActionKind::set_tick_timer));
 			take_arrived();
+			note_rings(); // before the island's own cubes move or go
 			stepped = false;
 			stood = false;
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
@@ -733,6 +735,8 @@ struct IslandMachine {
 					}
 				}
 			}
+			nearest_since_read.clear();
+			note_rings();
 			break;
 		case EventKind::neighbour_shown:
 			arrived.push_back(p_event.live);
@@ -798,6 +802,18 @@ private:
 		}
 		return ring;
 	}
+	// Keeps the nearest ring that each neighbour has been in since it was last read. A cube that is gone at the next
+	// tick, on either side, was near all the same.
+	void note_rings() {
+		if (defects != nullptr && (defects->read_as_ring != 0 || defects->read_as_ring_standing != 0)) {
+			return; // planted: the ring isn't asked
+		}
+		for (NeighbourReading const& reading : neighbours) {
+			uint32_t ring = ring_of_neighbour(reading);
+			std::map<uint32_t, uint32_t>::iterator since = nearest_since_read.try_emplace(reading.zone, ring).first;
+			since->second = std::min(since->second, ring);
+		}
+	}
 	// Asks for the rows of each neighbour whose ring's period has passed, that was never read, or that has sent a
 	// state under a newer lease than its rows were read with.
 	void read_neighbours(std::vector<Action>& r_actions) {
@@ -824,6 +840,17 @@ private:
 						defects->took_effect("read_as_ring_standing");
 						ring = defects->read_as_ring_standing;
 					}
+					// A state that came is dropped after a while, and what it told of a cube the rows don't have yet
+					// must not go with it: the rows are read by the nearest ring since the last reading.
+					std::map<uint32_t, uint32_t>::iterator since =
+					    nearest_since_read.try_emplace(neighbour, ring).first;
+					since->second = std::min(since->second, ring);
+					uint64_t waited = timer_ticks - read_asked_at[neighbour];
+					if (defects == nullptr || !defects->ring_forgotten) {
+						ring = since->second;
+					} else if (waited >= ring_every_ticks(since->second) && waited < ring_every_ticks(ring)) {
+						defects->took_effect("ring_forgotten");
+					}
 					due = timer_ticks >= read_asked_at[neighbour] + ring_every_ticks(ring) ||
 					      (sent != live.end() && sent->second.epoch > reading.lease_epoch);
 					if (due && defects != nullptr && defects->reading_missed_standing && at_bound() && !stepped &&
@@ -842,6 +869,7 @@ private:
 			}
 			if (due) {
 				read_asked_at[neighbour] = timer_ticks;
+				nearest_since_read.erase(neighbour);
 				action.rings.push_back({ neighbour, ring });
 			}
 		}
