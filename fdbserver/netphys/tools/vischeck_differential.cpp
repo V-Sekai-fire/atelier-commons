@@ -115,7 +115,8 @@ static bool withinWrapped(Point const& p_a, Point const& p_b, int64_t p_limitUm)
 	int64_t const axes[3][2] = { { p_a.x, p_b.x }, { p_a.y, p_b.y }, { p_a.z, p_b.z } };
 	int64_t squares = 0;
 	for (int64_t const(&axis)[2] : axes) {
-		int64_t apart = (int64_t)(axis[0] > axis[1] ? (uint64_t)axis[0] - (uint64_t)axis[1] : (uint64_t)axis[1] - (uint64_t)axis[0]);
+		int64_t apart = (int64_t)(axis[0] > axis[1] ? (uint64_t)axis[0] - (uint64_t)axis[1]
+		                                            : (uint64_t)axis[1] - (uint64_t)axis[0]);
 		if (apart > p_limitUm) {
 			return false;
 		}
