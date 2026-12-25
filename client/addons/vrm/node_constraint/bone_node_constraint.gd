@@ -68,6 +68,14 @@ var target_bone: int = -1
 
 var same_skeleton: bool
 
+# On one skeleton: turns that depend on the rests alone, worked out at the first evaluation.
+var _prepared := false
+var _axis: Vector3
+var _target_rest: Quaternion
+var _source_rest_inverse: Quaternion
+# From the source's axes into the target's, which for a roll or a rotation is how the source's turn is read.
+var _into_target: Quaternion
+
 
 func set_node_references_from_paths(applier: Node) -> void:
 	source_node = applier.get_node(source_node_path) as Node3D
@@ -88,6 +96,7 @@ func set_node_references_from_paths(applier: Node) -> void:
 			target_bone = target_skel.find_bone(target_bone_name)
 
 	same_skeleton = target_bone != -1 and source_bone != -1 and target_node == source_node
+	_prepared = false
 
 
 func set_node_paths_from_references(applier: Node) -> void:
@@ -95,7 +104,57 @@ func set_node_paths_from_references(applier: Node) -> void:
 	target_node_path = applier.get_path_to(target_node)
 
 
+# The importer gives the bones other axes than the file has (vrm_utils.gd, skeleton_rotate). An axis, and the turn of a
+# source, are the file's; the skeleton's metadata has the turn from each bone's axes in the file to those it has now.
+func _prepare() -> void:
+	_prepared = true
+	var skeleton := target_node as Skeleton3D
+	var turns: Array = skeleton.get_meta("vrm_pose_diffs", [])
+	var turn := func(p_bone: int) -> Quaternion:
+		return (turns[p_bone] as Basis).get_rotation_quaternion() if p_bone >= 0 and p_bone < turns.size() else Quaternion.IDENTITY
+	var rest_in_file := func(p_bone: int) -> Quaternion:
+		var parent: Quaternion = turn.call(skeleton.get_bone_parent(p_bone))
+		var own: Quaternion = turn.call(p_bone)
+		return parent.inverse() * skeleton.get_bone_rest(p_bone).basis.get_rotation_quaternion() * own
+	var axis := Vector3.ZERO
+	if aim_or_roll_axis != AimRollAxis.NONE:
+		axis[(aim_or_roll_axis - 1) % 3] = 1.0 if aim_or_roll_axis <= AimRollAxis.POSITIVE_Z else -1.0
+	var target_turn: Quaternion = turn.call(target_bone)
+	var source_turn: Quaternion = turn.call(source_bone)
+	_axis = target_turn * axis
+	_target_rest = skeleton.get_bone_rest(target_bone).basis.get_rotation_quaternion()
+	_source_rest_inverse = skeleton.get_bone_rest(source_bone).basis.get_rotation_quaternion().inverse()
+	_into_target = target_turn * source_turn.inverse()
+	if constraint_type == ConstraintType.ROLL:
+		var target_rest_in_file: Quaternion = rest_in_file.call(target_bone)
+		var source_rest_in_file: Quaternion = rest_in_file.call(source_bone)
+		_into_target = target_turn * target_rest_in_file.inverse() * source_rest_in_file * source_turn.inverse()
+
+
+# As VRMC_node_constraint 1.0 has it.
+func _evaluate_on_skeleton() -> void:
+	if not _prepared:
+		_prepare()
+	var skeleton := target_node as Skeleton3D
+	var turned := Quaternion.IDENTITY
+	if constraint_type == ConstraintType.AIM:
+		var parent := skeleton.get_bone_parent(target_bone)
+		var holds := (skeleton.get_bone_global_pose(parent) if parent >= 0 else Transform3D.IDENTITY) * Transform3D(Basis(_target_rest), skeleton.get_bone_pose_position(target_bone))
+		var to := holds.basis.orthonormalized().inverse() * (skeleton.get_bone_global_pose(source_bone).origin - holds.origin)
+		if to.is_zero_approx():
+			return
+		turned = Quaternion(_axis, to.normalized())
+	else:
+		turned = _into_target * _source_rest_inverse * skeleton.get_bone_pose_rotation(source_bone) * _into_target.inverse()
+		if constraint_type == ConstraintType.ROLL:
+			turned = Quaternion(_axis, (turned * _axis).normalized()).inverse() * turned
+	skeleton.set_bone_pose_rotation(target_bone, _target_rest * Quaternion.IDENTITY.slerp(turned.normalized(), weight))
+
+
 func evaluate() -> void:
+	if same_skeleton and constraint_type != ConstraintType.NONE:
+		_evaluate_on_skeleton()
+		return
 	if constraint_type == ConstraintType.AIM:
 		evaluate_aim()
 	elif constraint_type == ConstraintType.ROLL:
@@ -175,7 +234,7 @@ static func from_dictionary(dict: Dictionary):  # -> BoneNodeConstraint:
 		push_error("BoneNodeConstraint: Unknown constraint type: " + constraint_type_string)
 	# Set up weight and source node index.
 	var constraint_parameters: Dictionary = constraint_dict[constraint_type_string]
-	ret.weight = constraint_dict.get("weight", 1.0)
+	ret.weight = constraint_parameters.get("weight", 1.0)
 	ret.source_node_index = constraint_parameters["source"]
 	assert(ret.source_node_index >= 0)
 	# Set up the aim or roll axis.
