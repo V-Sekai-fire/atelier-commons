@@ -32,6 +32,10 @@ fail() {
 	grep -h 'Severity="40"\|IslandAuthority_EdgeStopped' "$scratch"/desk/logs/*.xml 2> /dev/null | tail -5 | cut -c1-400 || true
 	exit 1
 }
+. "$root/gates/scripts/running_program.sh"
+desk_pid() {
+	systemctl --user show -p MainPID --value "$ROLE_DESK_NAME-$1.service"
+}
 ask() {
 	python3 -c 'import sys, urllib.request
 print(urllib.request.urlopen(sys.argv[1], timeout=10).read().decode())' "http://127.0.0.1:$((port + 1))$1"
@@ -58,6 +62,7 @@ ROLE_DESK_SCENE="$scratch/scene" "$root/client/desk/role_desk_start.sh" > "$scra
 	fail "the desk did not start"
 }
 tail -5 "$scratch/start.out"
+program_is "the desk's server" "$(desk_pid fdb)" "$FDB_SERVER"
 shown="$(openssl x509 -in "$scratch/desk/client/zone-7777/server-cert.pem" -outform der | openssl dgst -sha256 -binary |
 	base64 -w0 | tr '+/' '-_' | tr -d '=')"
 answer="$(ask /cert-hash)"
@@ -112,9 +117,11 @@ grep -q -- '-> COMMITTED' "$scratch/client.out" || fail "the grab was not commit
 grab zone-7777 999 3
 [ "$status" = 3 ] || fail "control: a player that is granted nothing was not refused"
 echo "control: a player that is granted nothing is refused"
+program_still "the desk's server"
 "$root/client/desk/role_desk_stop.sh" > /dev/null
 
 ROLE_DESK_RENEW_SECONDS=1 ROLE_DESK_SCENE="$scratch/other" "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || fail "the desk with another scene did not start"
+program_is "the second desk's server" "$(desk_pid fdb)" "$FDB_SERVER"
 look 201
 same_places "$scratch/scene" 17 && fail "control: a desk with another scene passed for this one"
 [ "$(wc -l < "$scratch/seen")" = 17 ] || fail "control: the desk with another scene shows other cubes than 17"
@@ -129,14 +136,17 @@ case "$(field "$(ask '/owner?zone=7777')" endpoint)" in
 esac
 look 202
 echo "renewed certificates are served, and a session goes on over them"
+program_still "the second desk's server"
 "$root/client/desk/role_desk_stop.sh" > /dev/null
 
 ROLE_DESK_LISTED_ZONE=7778 "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || {
 	cat "$scratch/start.out"
 	fail "the control's desk did not start"
 }
+program_is "the third desk's server" "$(desk_pid fdb)" "$FDB_SERVER"
 [ "$(field "$(ask '/owner?zone=7777')" owner)" = 0 ] || fail "control: zone 7777 is held though it is not listed"
 grab zone-7778 201 2
 [ "$status" = 1 ] || fail "control: a client was welcomed to zone 7777 though it is not listed (it ended with $status)"
 echo "control: with zone 7778 listed in its place nobody holds zone 7777, and a client that asks for it is not welcomed"
+program_still "the third desk's server"
 echo "PASS island_desk"
