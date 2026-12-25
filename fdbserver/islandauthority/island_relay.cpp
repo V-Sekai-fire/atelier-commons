@@ -1010,7 +1010,7 @@ Future<Event> answer_action(IslandShell* p_shell,
 		}
 		if (before != 0) {
 			// The same request, sent again: it committed, or it was refused when its commit ran out of time.
-			event.outcome = before == REQUEST_COMMITTED ? ANSWER_COMMITTED : ANSWER_CONFLICT;
+			event.outcome = before == REQUEST_COMMITTED ? ANSWER_COMMITTED : ANSWER_BUSY;
 			event.repeated = true;
 			co_return event;
 		}
@@ -1149,7 +1149,7 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 		event.outcome = ANSWER_UNKNOWN;
 		Optional<uint8_t> settled = co_await within(settle_request(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
 		if (settled.present() && settled.get() != 0) {
-			event.outcome = settled.get() == REQUEST_COMMITTED ? ANSWER_COMMITTED : ANSWER_CONFLICT;
+			event.outcome = settled.get() == REQUEST_COMMITTED ? ANSWER_COMMITTED : ANSWER_BUSY;
 			event.repeated = true;
 			event.reload = settled.get() == REQUEST_COMMITTED;
 		}
