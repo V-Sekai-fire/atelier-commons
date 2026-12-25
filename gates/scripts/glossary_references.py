@@ -65,7 +65,11 @@ def parse(lines, at, indent):
             out.append(value)
         return out, at
     out = {}
-    while at < len(lines) and lines[at].startswith(" " * indent) and lines[at][indent] not in " -":
+    while (
+        at < len(lines)
+        and lines[at].startswith(" " * indent)
+        and lines[at][indent] not in " -"
+    ):
         key, _, rest = lines[at].strip().partition(":")
         if rest.strip():
             out[key] = scalar(rest)
@@ -77,11 +81,17 @@ def parse(lines, at, indent):
 
 def references(glossary):
     text = (glossary / "CITATION.cff").read_text(encoding="utf-8")
-    lines = [line for line in text.split("\n") if line.strip() and not line.lstrip().startswith("#")]
+    lines = [
+        line
+        for line in text.split("\n")
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
     start = lines.index("references:")
     found, end = parse(lines, start + 1, 2)
     if end != len(lines):
-        sys.exit(f"CITATION.cff: the line after the references is not read: {lines[end]!r}")
+        sys.exit(
+            f"CITATION.cff: the line after the references is not read: {lines[end]!r}"
+        )
     return found
 
 
@@ -103,7 +113,11 @@ def people(reference):
         if author.get("name"):
             names.append(author["name"])
         else:
-            names.append((author.get("given-names", "") + " " + author.get("family-names", "")).strip())
+            names.append(
+                (
+                    author.get("given-names", "") + " " + author.get("family-names", "")
+                ).strip()
+            )
     if len(names) > 4:
         return names[0] + " and others"
     return ", ".join(names)
@@ -163,12 +177,24 @@ def fetch(address, accept=None):
 
 
 def isbn_holds(isbn):
-    digits = [character for character in isbn if character.isdigit() or character in "xX"]
+    digits = [
+        character for character in isbn if character.isdigit() or character in "xX"
+    ]
     if len(digits) == 10:
-        total = sum((10 - index) * (10 if digit in "xX" else int(digit)) for index, digit in enumerate(digits))
+        total = sum(
+            (10 - index) * (10 if digit in "xX" else int(digit))
+            for index, digit in enumerate(digits)
+        )
         return total % 11 == 0
     if len(digits) == 13:
-        return sum((1 if index % 2 == 0 else 3) * int(digit) for index, digit in enumerate(digits)) % 10 == 0
+        return (
+            sum(
+                (1 if index % 2 == 0 else 3) * int(digit)
+                for index, digit in enumerate(digits)
+            )
+            % 10
+            == 0
+        )
     return False
 
 
@@ -177,7 +203,9 @@ def ask(reference):
     key = identifier(reference)
     kind, _, value = key.partition(":")
     if kind == "doi":
-        _, body = fetch("https://doi.org/" + value, "application/vnd.citationstyles.csl+json")
+        _, body = fetch(
+            "https://doi.org/" + value, "application/vnd.citationstyles.csl+json"
+        )
         title = json.loads(body).get("title") or ""
         title = title[0] if isinstance(title, list) else title
         title = re.sub(r"<[^>]+>", "", html.unescape(title))
@@ -207,18 +235,36 @@ def resolve(glossary):
             continue
         try:
             answer = ask(reference)
-        except (ValueError, OSError, urllib.error.URLError, json.JSONDecodeError) as error:
+        except (
+            ValueError,
+            OSError,
+            urllib.error.URLError,
+            json.JSONDecodeError,
+        ) as error:
             print(f"NOT CHECKED  {key}: {error}")
             failed += 1
             continue
         before = old.get(key)
         # A line that still holds keeps its date, so a second run on another day changes nothing.
-        same = before and before["title"] == reference["title"] and before["answer"] == answer
-        rows[key] = {"date": before["date"] if same else today, "title": reference["title"], "answer": answer}
+        same = (
+            before
+            and before["title"] == reference["title"]
+            and before["answer"] == answer
+        )
+        rows[key] = {
+            "date": before["date"] if same else today,
+            "title": reference["title"],
+            "answer": answer,
+        }
         print(f"checked  {key}")
-    body = "".join(f"{key}\t{row['date']}\t{row['title']}\t{row['answer']}\n" for key, row in sorted(rows.items()))
+    body = "".join(
+        f"{key}\t{row['date']}\t{row['title']}\t{row['answer']}\n"
+        for key, row in sorted(rows.items())
+    )
     RECORD.write_text(HEAD + body, encoding="utf-8", newline="\n")
-    (glossary / "references.json").write_text(shown(glossary, rows), encoding="utf-8", newline="\n")
+    (glossary / "references.json").write_text(
+        shown(glossary, rows), encoding="utf-8", newline="\n"
+    )
     print(f"{len(rows)} references checked, {failed} not")
     return 1 if failed else 0
 
@@ -236,12 +282,18 @@ def check(glossary):
         elif key not in rows:
             findings.append(f"not checked, run resolve: {key}")
         elif rows[key]["title"] != reference["title"]:
-            findings.append(f"the title changed after it was checked: {key}: {reference['title']}")
+            findings.append(
+                f"the title changed after it was checked: {key}: {reference['title']}"
+            )
     kept = glossary / "references.json"
     if not kept.exists() or kept.read_text(encoding="utf-8") != shown(glossary, rows):
-        findings.append("references.json is not what CITATION.cff and the record give; run write")
+        findings.append(
+            "references.json is not what CITATION.cff and the record give; run write"
+        )
     used = set()
-    for term in json.loads((glossary / "terms.json").read_text(encoding="utf-8"))["terms"]:
+    for term in json.loads((glossary / "terms.json").read_text(encoding="utf-8"))[
+        "terms"
+    ]:
         names = list(term.get("references") or [])
         # The anchor of a card is the work that holds the term to the published record: it has a DOI.
         anchor = term.get("anchor")
@@ -249,17 +301,26 @@ def check(glossary):
             findings.append(f"the card {term['id']} has no anchor")
         else:
             names.append(anchor)
-            if not any(reference["title"] == anchor and reference.get("doi") for reference in listed):
-                findings.append(f"the anchor of the card {term['id']} has no DOI: {anchor}")
+            if not any(
+                reference["title"] == anchor and reference.get("doi")
+                for reference in listed
+            ):
+                findings.append(
+                    f"the anchor of the card {term['id']} has no DOI: {anchor}"
+                )
         for name in names:
             used.add(name)
             if name not in titles:
-                findings.append(f"the card {term['id']} names a reference that is not in the list: {name}")
+                findings.append(
+                    f"the card {term['id']} names a reference that is not in the list: {name}"
+                )
     for title in titles:
         if title not in used:
             findings.append(f"on no card: {title}")
     kinds = [(identifier(reference) or ":").split(":")[0] for reference in listed]
-    print(f"references: {len(listed)} ({kinds.count('doi')} by DOI, {kinds.count('uri')} by address, {kinds.count('isbn')} by ISBN)")
+    print(
+        f"references: {len(listed)} ({kinds.count('doi')} by DOI, {kinds.count('uri')} by address, {kinds.count('isbn')} by ISBN)"
+    )
     for finding in findings:
         print("FAIL  " + finding)
     return 1 if findings else 0
@@ -270,6 +331,8 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     directory = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else GLOSSARY
     if sys.argv[1] == "write":
-        (directory / "references.json").write_text(shown(directory, record()), encoding="utf-8", newline="\n")
+        (directory / "references.json").write_text(
+            shown(directory, record()), encoding="utf-8", newline="\n"
+        )
         sys.exit(0)
     sys.exit(resolve(directory) if sys.argv[1] == "resolve" else check(directory))

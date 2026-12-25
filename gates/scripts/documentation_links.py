@@ -43,7 +43,9 @@ DATA = Path(os.environ.get("DOCUMENTATION_LINKS") or HERE / "documentation_links
 CONTINUED_FILES = HERE / "documentation_links_continued.tsv"
 HOMES = HERE / "documentation_third_party_homes.tsv"
 PUBLIC = HERE / "documentation_public_repositories.txt"
-REFERENCES = Path(os.environ.get("GLOSSARY_REFERENCES") or HERE / "glossary_references.tsv")
+REFERENCES = Path(
+    os.environ.get("GLOSSARY_REFERENCES") or HERE / "glossary_references.tsv"
+)
 
 HOST = "https://github.com/"
 CONTINUED = "V-Sekai-fire/datasource-commons"
@@ -884,7 +886,9 @@ def allowed_addresses():
         if DATA.exists()
         else set()
     )
-    return known | {row.split("\t")[1] for row in lines_of(HOMES)} | reference_addresses()
+    return (
+        known | {row.split("\t")[1] for row in lines_of(HOMES)} | reference_addresses()
+    )
 
 
 def reference_addresses():
