@@ -10,7 +10,7 @@ const rings=28,sides=8
 export const starters={
   short:{label:'Short',length:.075,cut:-.085,fray:.02,locks:320,width:.0095,lift:.006,wave:0},
   bob:{label:'Bob',length:.3,cut:-.105,fray:.004,locks:260,width:.0115,lift:.007,wave:0},
-  waves:{label:'Long waves',length:.42,cut:-.3,fray:.03,locks:260,width:.012,lift:.009,wave:.012,layers:.17},
+  waves:{label:'Long waves',length:.42,cut:-.3,fray:.03,locks:260,width:.012,lift:.009,wave:.012,layers:.17,rise:.15},
   beard:{label:'Beard',facial:true}
 }
 // The scalp stops at the hairline. At the nape roots stay above the skin that
@@ -61,11 +61,11 @@ function comb(root,i,style,radius,count=rings){
     if(e>-.2||r<skin)p=p.map(x=>x/r*skin)
   }
   for(let j=0;j<=fine;j++){
-    const t=j/fine,h=.002+lift*smooth(0,.06,t*length)
+    const t=j/fine,h=.002+lift*smooth(0,style.rise??.3,t)
     on(h)
     const n=unit(p),e=asin(n[1]),angle=abs(atan2(p[0],p[2]))
     if(j>5&&p[1]<cut)break
-    if(j>5&&e<.2-1.5*smooth(.85,1.15,angle))break
+    if(j>5&&e<.2-1.5*smooth(1.05,1.25,angle))break
     path.push(p.slice())
     // Away from the crown with a slight turn, and straight down lower on the head.
     const c=n[0]*crown[0]+n[1]*crown[1]+n[2]*crown[2],turn=cross(n,crown),over=middle*(1-smooth(.006,.02,t*length))
