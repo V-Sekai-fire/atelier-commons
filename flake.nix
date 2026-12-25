@@ -1162,6 +1162,8 @@
             -o "$out/share/spatial_fabric/guest/map_guest_any_layout.elf"
           ${mapGuestCompile} -DMAP_GUEST_PLANT_ONE_PAGE "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest_one_page.elf"
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_UNCOUNTED_LEVELS "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_uncounted_levels.elf"
           runHook postInstall
         '';
       });

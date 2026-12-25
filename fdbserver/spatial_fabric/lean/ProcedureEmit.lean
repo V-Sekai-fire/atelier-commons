@@ -18,7 +18,7 @@
  * limitations under the License.
 -/
 import MapObjects
-import MapProcedures
+import MapLevels
 open SpatialFabric.Map
 
 /-!
@@ -2284,6 +2284,14 @@ def main (arguments : List String) : IO UInt32 := do
     if (replay variant).1.isEmpty then
       IO.eprintln s!"CONTROL PASSED (it must not): {name}"
       failed := true
+  for case in level_cases 1000 do
+    if let some fault := level_fault stock case then
+      IO.eprintln s!"FAIL    levels: {fault}"
+      failed := true
+  for (name, variant) in planted_levels 1000 do
+    if (level_cases 1000).all fun case => (level_fault variant case).isNone then
+      IO.eprintln s!"CONTROL PASSED (it must not): {name}"
+      failed := true
   for (name, got, expected) in numberChecks {} do
     if got != expected then
       IO.eprintln s!"FAIL    number: {name} gives {got}, expected {expected}"
@@ -2314,6 +2322,7 @@ def main (arguments : List String) : IO UInt32 := do
   let modelled := (actions.filter (·.2)).length
   IO.println s!"spatial_fabric_procedures: {(numberChecks {}).length} number checks hold, {plantedNumbers.length} planted number controls caught"
   IO.println s!"spatial_fabric_procedures: {script.length} hand-worked steps hold, {planted.length} planted controls caught, {lines.length} gold steps printed, {modelled} of {actions.length} stock actions modelled"
+  IO.println s!"spatial_fabric_procedures: {(level_cases 1000).length} trees about 1000 levels deep closed or refused as they must be, {(planted_levels 1000).length} planted counts caught"
   IO.println s!"spatial_fabric_procedures: {celestial_controls.length} celestial actions each have a planted control caught at a step of their own"
   IO.println s!"spatial_fabric_procedures: {terrestrial_controls.length} terrestrial and session actions each have a planted control caught at a step of their own"
   IO.println s!"spatial_fabric_procedures: {known_sines.length + known_cosines.length + known_arcsines.length} rows of sine, cosine and arcsine proved, {unproved_controls.length} planted rows refused"

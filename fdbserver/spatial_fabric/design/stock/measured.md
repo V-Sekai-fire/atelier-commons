@@ -137,6 +137,12 @@ read as JavaScript reads it.
    answered -1, for the string and not for the period. Step 460, the one with an origin of NULL, is answered -1
    where the stock database gives the row.
 
+5. **An object with another 1000 levels below it cannot be closed.** The query of item 1 is stopped after 1000
+   rounds whether or not there is a cycle. The model had such a tree closed. Now the close answers -1 and nothing
+   changes. Celestial, terrestrial and physical objects are gathered by one query each, so each class is counted from
+   its own first level. No tree this deep was closed on the server: the count is that of its message in item 1, and
+   the gate holds the model to the transcribed procedures with a limit of 3.
+
 ## Newly found to be broken
 
 Each is a place where the stock text cannot do what it says it does. Under rule 1 the model does what was meant,
@@ -162,9 +168,8 @@ which it did already. They are listed so that the departure is a known one.
 
 ## Measured, and not modelled
 
-* **The recursive queries stop at 1000 rounds** whether or not there is a cycle. An object more than 1000 levels
-  deep under the one closed would fail the close the same way. The model refuses a cycle and does not count
-  levels.
+* **A search's recursive queries stop at 1000 rounds too.** They go up from an object to what is above it. A search
+  that meets an object under 1000 others of its class fails in the stock database. The model and the map answer it.
 * **A whole number with a fraction rounds a half away from zero** (2.5 is 3, -0.5 is -1), as the model has it.
 * **`ASIN` of more than 1 and `SQRT` of a negative** are NULL, with no error.
 

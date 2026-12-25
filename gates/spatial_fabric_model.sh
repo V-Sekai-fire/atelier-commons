@@ -52,6 +52,7 @@ nix develop --print-build-logs .#morton-lean --command bash -euo pipefail -c "
 " | tee "$WORK/procedures.log"
 grep -F 'SPATIAL_FABRIC_PROCEDURES_PASS' "$WORK/procedures.log"
 grep -E '[1-9][0-9]* hand-worked steps hold, [1-9][0-9]* planted controls caught' "$WORK/procedures.log"
+grep -E '[1-9][0-9]* trees about 1000 levels deep closed or refused as they must be, [1-9][0-9]* planted counts caught' "$WORK/procedures.log"
 STEP
 
 step "The committed script of the procedures is what the model prints (fail on drift)" <<'STEP'
@@ -100,6 +101,7 @@ nix develop .#morton-lean --command bash -euo pipefail -c "
 grep -v '^gold-' "$WORK/stock_gold.log" | cut -c1-240
 [ "$status" = 0 ]
 grep -q -F 'SPATIAL_FABRIC_STOCK_COMPARE_GOLD_PASS' "$WORK/stock_gold.log"
+grep -E '^spatial_fabric_stock_compare: levels: [1-9][0-9]* trees are closed or refused alike, [1-9][0-9]* planted counts caught' "$WORK/stock_gold.log"
 clean="$(grep -c -E '^spatial_fabric_stock_compare: gold-(chained|held): [1-9][0-9]* steps: .* 0 unexplained;' "$WORK/stock_gold.log")"
 caught="$(grep -c -F 'spatial_fabric_stock_compare: control caught: ' "$WORK/stock_gold.log")"
 shown="$(grep -c -E '^spatial_fabric_stock_compare: finding ' "$WORK/stock_gold.log")"

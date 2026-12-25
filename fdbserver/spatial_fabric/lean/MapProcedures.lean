@@ -77,6 +77,7 @@ An action is one transaction: an answer other than success leaves the map as it 
 | 3 | A search's rows are numbered from 0, as the one stock text that can run numbers them | `search.md` 5 S9 |
 | 3 | A search from a place is refused, with -1, when one object it would measure to has a matrix with no origin: the stock mode makes the division by zero an error | `terrestrial.md` 2.9; `search.md` 3.2 |
 | 3 | A physical object that is above itself cannot be closed: the call is refused, with -1 | `physical.md` 8 U2 |
+| 3 | An object with another 1000 levels below it cannot be closed: the call is refused, with -1. Each class under it is counted by itself | `measured.md`, Where the model was wrong, item 5 |
 | 3 | A celestial open refused for its colour has used the index it would have been given | `celestial.md` 2.2 |
 | 8 | A string given for a number, and a number given for a text, are refused with -1: nothing is converted | `service.md` 4.3; `root.md` 0.3 |
 | 8 | `subscribe` takes the class as a number alone, not as its text | `service.md` 3.2 |
@@ -150,6 +151,7 @@ structure Variant where
   search_order_base : Nat := 0
   search_distance_exchanged : Bool := false
   close_of_cycle_refused : Bool := true
+  close_rounds : Nat := 1000
   failed_open_consumes_index : Bool := true
   search_refuses_no_origin : Bool := true
   numeric_string_taken_as_number : Bool := false
@@ -649,6 +651,18 @@ def subtree (map : Map) : Nat → List Nat → List Nat
         (·.index)
     if more.isEmpty then members else subtree map fuel (members ++ more)
 
+/-- Whether gathering what is under these objects ends within `rounds` rounds. Each round of the stock recursive query
+finds the children of what the round before it found. The round after the last allowed one refuses the call, and it
+does so though it would find nothing. -/
+def gathered_within (children : List Nat → List Nat) : Nat → List Nat → Bool
+  | _, [] => true
+  | 0, _ => false
+  | rounds + 1, level => gathered_within children rounds (children level)
+
+def physicals_under (map : Map) (parent_class : Nat) (parents : List Nat) : List Nat :=
+  (map.physicals.filter fun object => object.parentClass == parent_class && parents.contains object.parentIndex).map
+    (·.index)
+
 /-- `set_RMRoot_RMPObject_Close`, `set_RMTObject_RMPObject_Close` and `set_RMPObject_RMPObject_Close`. Nothing
 checks that the closed object is a child of the object the action names, and the stock behaviour is kept: any
 physical object closes, with its subtree, and the one event is on the object named. A terrestrial parent counts
@@ -656,7 +670,8 @@ the physical children as the others do, where the stock text counts rows of anot
 
 An object that is above itself cannot be closed. The stock text gathers what is under the object by a query that
 follows children and never asks whether it has been there, so on a cycle it does not end: the database stops it
-after 1000 rounds and refuses the call (`physical.md` 8 U2, measured). -/
+after 1000 rounds and refuses the call (`physical.md` 8 U2, measured). It does the same to a tree that ends and is
+too deep. -/
 def physicalClose (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
     (parentClass : Nat) (parameter : String) : Outcome :=
   match call variant data [(parameter, .bigInteger), ("twRMPObjectIx_Close", .bigInteger), ("bDeleteAll", .tinyInteger)] with
@@ -673,7 +688,8 @@ def physicalClose (variant : Variant) (map : Map) (persona : Int) (data : List (
           (parentClass != classTerrestrial || variant.physical_close_counts_physical_children) &&
           !(map.physicalChildren classPhysical closed.toNat).isEmpty then
         refused variant map [(6, "twRMPObjectIx_Close is not empty")]
-      else if variant.close_of_cycle_refused && above_itself map closed.toNat map.physicals.length closed.toNat then
+      else if (if above_itself map closed.toNat map.physicals.length closed.toNat then variant.close_of_cycle_refused
+          else !gathered_within (physicals_under map classPhysical) variant.close_rounds [closed.toNat]) then
         notRun map
       else
         match advance variant map parentClass parent.toNat, map.physical? closed with
@@ -1312,6 +1328,27 @@ def without_terrestrials (variant : Variant) (map : Map) (first : List Nat) : Ma
     { map with terrestrials := map.terrestrials.filter fun object => !doomed.contains object.index,
                physicals := map.physicals.filter fun object => !physical_doomed.contains object.index }
 
+/-- Whether the stock database gathers these terrestrial objects with all under them: the terrestrial ones, then the
+physical ones under any of those, each counted from its own first level. -/
+def terrestrials_gathered (variant : Variant) (map : Map) (first : List Nat) : Bool :=
+  let below (parents : List Nat) : List Nat :=
+    (map.terrestrials.filter fun object =>
+      object.parent_class == classTerrestrial && parents.contains object.parent_index).map (·.index)
+  gathered_within below variant.close_rounds first &&
+    gathered_within (physicals_under map classPhysical) variant.close_rounds
+      (physicals_under map classTerrestrial (terrestrial_subtree map map.terrestrials.length first))
+
+/-- Whether it gathers this celestial object with all under it: the celestial ones, then the other two classes. -/
+def celestials_gathered (variant : Variant) (map : Map) (closed : Nat) : Bool :=
+  let below (parents : List Nat) : List Nat :=
+    (map.celestials.filter fun object =>
+      object.parent_class == classCelestial && parents.contains object.parent_index).map (·.index)
+  gathered_within below variant.close_rounds [closed] &&
+    terrestrials_gathered variant map
+      (let gathered := celestial_subtree map map.celestials.length [closed]
+       (map.terrestrials.filter fun object =>
+         object.parent_class == classCelestial && gathered.contains object.parent_index).map (·.index))
+
 /-- `set_RMRoot_RMCObject_Close` and `set_RMCObject_RMCObject_Close`. Nothing checks that the closed object is a
 child of the object the action names, or that it is not that object itself, and the stock behaviour is kept:
 any celestial object closes, with everything under it, and the one event is on the object named. An object
@@ -1333,6 +1370,7 @@ def celestial_close (variant : Variant) (map : Map) (persona : Int) (data : List
       if closed ≤ 0 then refused variant map [(5, "twRMCObjectIx_Close is invalid")]
       else if variant.refusesCloseOfNonEmpty && delete_all == 0 && held > 0 then
         refused variant map [(6, "twRMCObjectIx_Close is not empty")]
+      else if !celestials_gathered variant map closed.toNat then notRun map
       else
         match advance variant map parent_class parent.toNat, map.celestial? closed with
         | some (counter, advanced), some _ =>
@@ -1771,6 +1809,7 @@ def terrestrial_close (variant : Variant) (map : Map) (persona : Int) (data : Li
       if closed ≤ 0 then refused variant map [(5, "twRMTObjectIx_Close is invalid")]
       else if variant.refusesCloseOfNonEmpty && delete_all == 0 && held > 0 then
         refused variant map [(6, "twRMTObjectIx_Close is not empty")]
+      else if !terrestrials_gathered variant map [closed.toNat] then notRun map
       else
         match advance variant map parent_class parent.toNat, map.terrestrial? closed with
         | some (counter, advanced), some _ =>

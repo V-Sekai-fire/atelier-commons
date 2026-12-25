@@ -1344,6 +1344,19 @@ enum { MAXIMUM_WAITING = 200000, CHILDREN_PAGE = 1000 };
 
 static u64 waiting[MAXIMUM_WAITING];
 static u64 waiting_count;
+
+/* How far each waiting object is below the one its walk began at, which is at level 0. */
+static u16 waiting_level[MAXIMUM_WAITING];
+static u16 level_listed; /* the level of the objects put on `waiting` next */
+
+/* The stock database gathers what a close deletes with a recursive query for each class, and stops one after 1000
+ * rounds: an object 1000 levels below where its class's gathering began refuses the call (design/stock/measured.md). */
+#ifdef MAP_GUEST_PLANT_UNCOUNTED_LEVELS
+/* The planted build: no tree is too deep. */
+enum { CLOSE_LEVELS = 0xFFFF };
+#else
+enum { CLOSE_LEVELS = 1000 };
+#endif
 static char cursor_row[1024];
 
 /* A read is a journey to the storage, and a transaction lasts five seconds: thousands of objects can be read in it
@@ -1404,6 +1417,7 @@ static void wait_for(u64 index) {
 		action_failed = 1;
 		return;
 	}
+	waiting_level[waiting_count] = level_listed;
 	waiting[waiting_count++] = index;
 }
 
@@ -3002,15 +3016,34 @@ static int physical_above_itself(u64 index) {
 	}
 }
 
-/* Deletes a physical object and every physical object under it. An object is deleted as it is reached. */
+static int close_stopped(void) {
+	return action_failed || request_unusable;
+}
+
+/* The object a close has just taken is as far down as a close goes, or its children are one level further down. */
+static int too_deep(void) {
+	if (waiting_level[waiting_count] >= CLOSE_LEVELS) {
+		request_unusable = 1;
+		return 1;
+	}
+	level_listed = (u16)(waiting_level[waiting_count] + 1);
+	return 0;
+}
+
+/* Deletes a physical object and every physical object under it. An object is deleted as it is reached: when the
+ * tree proves too deep the call is refused, and nothing a refused call wrote is kept. */
 static void delete_subtree(u64 index) {
 	u64 below = waiting_count;
+	level_listed = 0;
 	wait_for(index);
-	while (waiting_count > below && !action_failed) {
+	while (waiting_count > below && !close_stopped()) {
 		u64 next = take_waiting(below, CLASS_PHYSICAL, CLASS_PHYSICAL, 0);
 		static struct physical_row row;
 		if (!read_physical(next, &row)) {
 			continue;
+		}
+		if (too_deep()) {
+			return;
 		}
 		list_children(CLASS_PHYSICAL, next, CLASS_PHYSICAL);
 		write_physical_facts(0, next, &row);
@@ -3053,6 +3086,9 @@ static void close_physical(u64 parent_class, const struct parameter* parent_para
 		return;
 	}
 	delete_subtree((u64)closed);
+	if (request_unusable) {
+		return;
+	}
 	put_close_event(parent_class, parent_index, (u64)closed, event_count);
 }
 
@@ -3730,17 +3766,21 @@ static void open_celestial(u64 parent_class, const struct parameter* parent_para
  * those. No event is made for them. */
 static void delete_terrestrial_subtree(u64 index) {
 	u64 below = waiting_count;
+	level_listed = 0;
 	wait_for(index);
-	while (waiting_count > below && !action_failed) {
+	while (waiting_count > below && !close_stopped()) {
 		u64 next = take_waiting(below, CLASS_TERRESTRIAL, CLASS_TERRESTRIAL, CLASS_PHYSICAL);
 		static struct terrestrial_row row;
 		if (!read_terrestrial(next, &row)) {
 			continue;
 		}
+		if (too_deep()) {
+			return;
+		}
 		list_children(CLASS_TERRESTRIAL, next, CLASS_TERRESTRIAL);
 		u64 first = waiting_count;
 		list_children(CLASS_TERRESTRIAL, next, CLASS_PHYSICAL);
-		for (u64 child = first; child < waiting_count && !action_failed; child++) {
+		for (u64 child = first; child < waiting_count && !close_stopped(); child++) {
 			delete_subtree(waiting[child]);
 		}
 		waiting_count = first;
@@ -3755,17 +3795,21 @@ static void delete_terrestrial_subtree(u64 index) {
  * with all that is under them. */
 static void delete_celestial_subtree(u64 index) {
 	u64 below = waiting_count;
+	level_listed = 0;
 	wait_for(index);
-	while (waiting_count > below && !action_failed) {
+	while (waiting_count > below && !close_stopped()) {
 		u64 next = take_waiting(below, CLASS_CELESTIAL, CLASS_CELESTIAL, CLASS_TERRESTRIAL);
 		static struct celestial_row row;
 		if (!read_celestial(next, &row)) {
 			continue;
 		}
+		if (too_deep()) {
+			return;
+		}
 		list_children(CLASS_CELESTIAL, next, CLASS_CELESTIAL);
 		u64 first = waiting_count;
 		list_children(CLASS_CELESTIAL, next, CLASS_TERRESTRIAL);
-		for (u64 child = first; child < waiting_count && !action_failed; child++) {
+		for (u64 child = first; child < waiting_count && !close_stopped(); child++) {
 			delete_terrestrial_subtree(waiting[child]);
 		}
 		waiting_count = first;
@@ -3805,6 +3849,9 @@ static void close_celestial(u64 parent_class, const struct parameter* parent_par
 		return;
 	}
 	delete_celestial_subtree((u64)closed);
+	if (request_unusable) {
+		return;
+	}
 	struct text event = begin_child_event(
 	    "RMCOBJECT_CLOSE", parent_class, parent_index, CLASS_CELESTIAL, (u64)closed, FLAG_CLOSE, event_count);
 	push_event(&event);
@@ -4794,6 +4841,9 @@ static void close_terrestrial(u64 parent_class, const struct parameter* parent_p
 		return;
 	}
 	delete_terrestrial_subtree((u64)closed);
+	if (request_unusable) {
+		return;
+	}
 	struct text event = begin_child_event(
 	    "RMTOBJECT_CLOSE", parent_class, parent_index, CLASS_TERRESTRIAL, (u64)closed, FLAG_CLOSE, event_count);
 	push_event(&event);

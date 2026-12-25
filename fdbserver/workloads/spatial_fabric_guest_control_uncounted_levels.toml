@@ -1,0 +1,7 @@
+# The planted control of spatial_fabric_guest for deep trees: this guest closes a tree however many levels it has.
+[[test]]
+testTitle = 'spatial_fabric_guest_control_uncounted_levels'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'guest'
+    guestElf = 'map_guest_uncounted_levels.elf'

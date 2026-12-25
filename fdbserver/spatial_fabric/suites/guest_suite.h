@@ -225,6 +225,83 @@ inline Future<Void> check_many_children(Database database,
 	co_return;
 }
 
+// `count` objects, each the only child of the one before, from object 2 on. Object 1 holds the first. Each is a copy
+// of object 1's row with its own parent in it.
+inline Future<Void> grow_chain(Database database, std::string prefix, uint64_t object_class, uint64_t count) {
+	const std::string class_text = decimal_text(object_class, 2);
+	KeyValues source = co_await read_map_keys(
+	    database, prefix, netphys::releng::encodeTuple({ "msf", "object", class_text, decimal_text(1, 20) }));
+	ASSERT(source.size() == 1);
+	// After the byte of the layout, a row begins with its parent: two bytes of the class and eight of the index.
+	const size_t parent_at = 1;
+	std::vector<MapRow> rows;
+	for (uint64_t index = 2; index < 2 + count; index++) {
+		std::string row = source[0].second;
+		for (size_t byte = 0; byte < 2; byte++) {
+			row[parent_at + byte] = static_cast<char>(object_class >> (8 * byte));
+		}
+		for (size_t byte = 0; byte < 8; byte++) {
+			row[parent_at + 2 + byte] = static_cast<char>((index - 1) >> (8 * byte));
+		}
+		rows.push_back(MapRow{ netphys::releng::encodeTuple({ "msf", "object", class_text, decimal_text(index, 20) }),
+		                       std::move(row) });
+		rows.push_back(MapRow{
+		    netphys::releng::encodeTuple(
+		        { "msf", "child", class_text, decimal_text(index - 1, 20), class_text, decimal_text(index, 20) }),
+		    std::string() });
+	}
+	co_await put_map_rows(database, prefix, rows);
+	co_return;
+}
+
+// The stock database refuses a close when something is 1000 levels below the object closed, and deletes a tree one
+// level less deep. The model counts so too (lean/MapLevels.lean).
+inline Future<Void> check_levels(Database database,
+                                 std::string prefix,
+                                 const std::vector<uint8_t>* guest,
+                                 GateReport* report) {
+	struct Tree {
+		uint64_t object_class;
+		std::string open;
+		std::string data;
+		std::string close;
+		std::string index;
+	};
+	const std::vector<Tree> trees = {
+		{ 73, "RMRoot:rmpobject_open", expected_open_data("Stool"), "RMRoot:rmpobject_close", "twRMPObjectIx_Close" },
+		{ 71,
+		  "RMRoot:rmcobject_open",
+		  celestial_open_data("twRMRootIx", "Star", 9),
+		  "RMRoot:rmcobject_close",
+		  "twRMCObjectIx_Close" },
+	};
+	for (const Tree& tree : trees) {
+		const std::string own = prefix + std::to_string(tree.object_class) + "/";
+		const std::string objects =
+		    netphys::releng::encodeTuple({ "msf", "object", decimal_text(tree.object_class, 2) });
+		const std::string what = "of class " + std::to_string(tree.object_class);
+		const std::string close_first = "{\"twRMRootIx\":1,\"" + tree.index + "\":1,\"bDeleteAll\":1}";
+		const std::string close_second = "{\"twRMRootIx\":1,\"" + tree.index + "\":2,\"bDeleteAll\":1}";
+		co_await seed_map(database, own, guest, "{}");
+		co_await act_on_map(database, own, guest, tree.open, tree.data, 1, MapLimits());
+		co_await grow_chain(database, own, tree.object_class, 1000);
+		KeyValues before = co_await map_contents(database, own);
+		MapOutcome closed = co_await act_on_map(database, own, guest, tree.close, close_first, 1, MapLimits());
+		KeyValues after = co_await map_contents(database, own);
+		report->check_text(
+		    "a tree " + what + " with an object 1000 levels down is not closed", closed.result, MAP_FAILED_RESULT);
+		report->check("and is left as it was", before == after);
+		// Which limit refused it: the guest ran to its end and said so.
+		report->check("by the count and by no limit of the host", closed.failure == MapFailure::none);
+		closed = co_await act_on_map(database, own, guest, tree.close, close_second, 1, MapLimits());
+		report->check_text(
+		    "the tree one level less deep is closed", closed.result, "{\"nResult\":0,\"aResultSet\":[]}");
+		KeyValues left = co_await read_map_keys(database, own, objects);
+		report->check("and all of it is gone", left.size() == 1);
+	}
+	co_return;
+}
+
 inline Future<Void> run_guest_suite(Database database,
                                     const std::vector<uint8_t>* guest,
                                     std::string plant,
@@ -236,6 +313,7 @@ inline Future<Void> run_guest_suite(Database database,
 	co_await seed_map(database, prefix, guest, "{}");
 	co_await check_many_children(database, "guest_children/", guest, plant, report);
 	co_await check_row_layouts(database, "guest_layouts/", guest, report);
+	co_await check_levels(database, "guest_levels/", guest, report);
 
 	KeyValues once = co_await map_contents(database, prefix);
 	co_await act_on_map(database, prefix, guest, "msf:seed", "{}", 0, limits);

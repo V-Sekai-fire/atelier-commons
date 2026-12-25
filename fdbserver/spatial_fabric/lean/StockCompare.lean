@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
 -/
-import MapProcedures
+import MapLevels
 import StockService
 import StockRepairs
 
@@ -311,8 +311,8 @@ def turn (setup : Setup) (database : Database) (step : Step) : Turn :=
   | .ok (side, after, error) => { side := .ok side, database := after, error }
   | .error failure => { side := .error failure.text, database }
 
-def model_turn (map : Map.Map) (step : Step) : Option (Side × Map.Map) :=
-  (Map.run Map.stock map step.persona step.action step.data).map fun outcome =>
+def model_turn (map : Map.Map) (step : Step) (variant : Map.Variant := Map.stock) : Option (Side × Map.Map) :=
+  (Map.run variant map step.persona step.action step.data).map fun outcome =>
     ({ answer := some outcome.acknowledgement, recover := outcome.recover, events := outcome.events,
        persona := outcome.persona }, outcome.map)
 
@@ -940,6 +940,23 @@ def held_laid (recorded : List Finding) (all : Sides) (steps : List Step) : List
     | none => pure ()
   pure out.toList
 
+/-! ## How deep a close goes
+
+The gold script has no tree of 1000 levels. The same trees with fewer are closed by both sides, with the limit of
+both set to `levels_compared`, so the round at which each stops is the same round. -/
+
+def levels_compared : Nat := 3
+
+/-- The trees at which the stock side and this variant of the model part. -/
+def levels_apart (setup : Setup) (variant : Map.Variant) : List String :=
+  let limited := assumed setup fun assumptions => { assumptions with recursion_limit := levels_compared }
+  (Map.level_cases levels_compared).filterMap fun case =>
+    let step : Step := { persona := 1, action := case.action, data := case.data }
+    let model := model_turn case.map step variant
+    let stock := turn limited (database_of_map setup.seeded case.map).1 step
+    if sends_the_same model stock && leaves_the_same setup.seeded model stock then none
+    else some s!"{case.name}: {difference setup.seeded model stock}"
+
 /-- A recogniser that claims every request and cures nothing. No step may be laid to it. -/
 def claims_everything : Finding :=
   { identifier := "claims_everything", what := "a planted finding", script := [], cured := fun step => some step }
@@ -1001,6 +1018,23 @@ def main (arguments : List String) : IO UInt32 := do
     if miscounted_error.2 != 1 || late_counter.2 != 1 then
       IO.eprintln s!"FAIL    a planted control does not find its place: {miscounted_error.2}, {late_counter.2}"
       failed := true
+    -- How deep a close goes, on the stock side as shipped and with every decision made.
+    if ({} : Assumptions).recursion_limit != Map.stock.close_rounds then
+      IO.eprintln "FAIL    the two sides do not stop a close after as many rounds"
+      failed := true
+    if mode != .generated then
+      let stock_sides := [shipped [], decided_but departures [] []]
+      let counted_alike : Map.Variant := { close_rounds := levels_compared }
+      for setup in stock_sides do
+        for apart in levels_apart setup counted_alike do
+          IO.eprintln s!"FAIL    levels: {short apart}"
+          failed := true
+      for (name, variant) in Map.planted_levels levels_compared do
+        if stock_sides.any fun setup => (levels_apart setup variant).isEmpty then
+          IO.eprintln s!"CONTROL PASSED (it must not): {name}"
+          failed := true
+      if !failed then
+        IO.println s!"spatial_fabric_stock_compare: levels: {(Map.level_cases levels_compared).length} trees are closed or refused alike, {(Map.planted_levels levels_compared).length} planted counts caught"
     -- The model's own answers are the gold file's.
     let mut map := Map.seed
     let mut number := 0

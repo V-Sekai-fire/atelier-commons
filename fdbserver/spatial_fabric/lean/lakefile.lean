@@ -23,6 +23,8 @@ lean_lib «MapObjects» where
 
 lean_lib «MapProcedures» where
 
+lean_lib «MapLevels» where
+
 lean_exe «spatial_fabric_emit» where
   root := `Emit
 

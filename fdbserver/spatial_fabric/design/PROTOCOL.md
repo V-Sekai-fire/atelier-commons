@@ -615,6 +615,9 @@ Kept as the stock code has it, though the vendor's documents say otherwise or sa
 
 - Type order under a physical parent, the type ranges, and "an attachment point has no children" aren't checked.
 - A close through an object that isn't the parent, and a move under the object itself, aren't refused.
+- A close is answered -1, and deletes nothing, when an object of its class is 1000 or more levels below the object
+  closed, or when the object is above itself. A terrestrial or a physical object that goes with an object of another
+  class is counted from the first of its own class.
 
 ## What the stock browser asks for
 
