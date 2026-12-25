@@ -65,12 +65,20 @@ test('the scene route streams the calls in and the scene out',{skip:process.plat
     assert.deepEqual(new Uint8Array(await done.arrayBuffer()),body)
     assert.equal((await post({headers:{...headers,Origin:'https://example.com'}})).status,403)
     assert.equal((await post({headers:{...headers,'Content-Type':'text/plain'}})).status,400)
-    await f.install('#!/bin/sh\ncat >/dev/null\necho broken >&2\nexit 3\n')
+    await f.install('#!/bin/sh\ncat >/dev/null\necho loading >&2\necho cannot read the calls >&2\nexit 3\n')
     const failed=await post()
-    assert.equal(failed.status,500);assert.match(await failed.text(),/Godot scene could not be built/)
+    assert.equal(failed.status,500);assert.equal(await failed.text(),'The Godot scene could not be built: cannot read the calls')
+    await f.install('#!/bin/sh\ncat >/dev/null\nexit 3\n')
+    assert.match(await (await post()).text(),/Godot scene could not be built\. Check the Companion log\./,'a silent failure still points at the log')
   }finally{
     server.close();server.closeAllConnections()
     if(before===undefined)delete process.env.ANIME_ATELIER_SCENE_HOME;else process.env.ANIME_ATELIER_SCENE_HOME=before
     await rm(f.dir,{recursive:true,force:true})
   }
+})
+test('a failed bake is explained by the last line its program wrote',async()=>{
+  const {lastLine}=await import('../../services/speech.mjs')
+  assert.equal(lastLine('loading\r\ncannot read the calls\n\n'),'cannot read the calls')
+  assert.equal(lastLine(' \n'),'')
+  assert.equal(lastLine('x'.repeat(900)).length,300,'a long line is cut')
 })
