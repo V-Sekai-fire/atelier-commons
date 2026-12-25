@@ -480,7 +480,7 @@ func _draw_one(p_people: RefCounted, p_feed: RefCounted, p_body: Body, p_root: V
 		_leave_far(p_body)
 	elif p_body.near < 1.0 and far != null:
 		if p_body.slot < 0:
-			p_body.slot = far.take_slot()
+			p_body.slot = far.take_slot(p_body.player)
 		_put_far(p_body)
 	else:
 		_leave_far(p_body)
