@@ -18,6 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $Engine) { throw 'name the engine in -Engine or in GODOT' }
 $Run = (Resolve-Path $Run).Path.Replace('\', '/')
+if (Test-Path "$Run/TRIAL") { throw "$Run holds a trial, and no film is made of it" }
 $Film = (Resolve-Path $Film).Path.Replace('\', '/')
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path.Replace('\', '/')

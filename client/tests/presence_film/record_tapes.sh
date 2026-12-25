@@ -8,6 +8,8 @@
 #                              When the walkers stood still too often with a crowd of 32, that tape is kept as
 #                              crowd_of_32 and crowd is recorded once more with 12. real_clients.txt says how many came
 #   record_tapes.sh rehearse   prepare and record old alone
+#   record_tapes.sh trial      prepare and record crowd with 12 on the new server, into OUT_trial
+# What rehearse and trial record is marked by a file TRIAL, and make_film.ps1 makes no film of it.
 #   record_tapes.sh stop       whatever of it still runs
 #
 # SETTINGS (default ~/vis-film/tapes.env) names: NEW_PROGRAM NEW_COMMIT NEW_SHA256 OLD_PROGRAM OLD_COMMIT OLD_SHA256
@@ -151,6 +153,7 @@ stop() { # new|old, server|all
 	fi
 }
 
+if [ "${1:-}" = trial ]; then OUT="${OUT%/}_trial"; fi
 mkdir -p "$state" "$OUT"
 case "${1:-}" in
 prepare)
@@ -158,6 +161,10 @@ prepare)
 	database old
 	;;
 window)
+	if [ -e "$OUT/TRIAL" ]; then
+		echo "$OUT holds a trial: name another folder in OUT"
+		exit 1
+	fi
 	trap 'stop new all; stop old all' EXIT
 	date
 	serve new
@@ -170,10 +177,20 @@ window)
 	date
 	;;
 rehearse)
+	touch "$OUT/TRIAL"
 	trap 'stop old all' EXIT
 	database old
 	serve old
 	tape old old presence_walks_old.txt 201,202
+	;;
+trial)
+	touch "$OUT/TRIAL"
+	trap 'stop new all' EXIT
+	database new
+	serve new
+	tape crowd new presence_crowd.txt 401 12
+	awk '$4 == "up" { print $3 }' "$OUT/crowd.events" | sort -u | wc -l > "$OUT/real_clients.txt"
+	echo "Trial, server commit $NEW_COMMIT" > "$OUT/server.txt"
 	;;
 stop)
 	stop new all
