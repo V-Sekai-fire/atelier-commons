@@ -190,7 +190,10 @@ size_t SessionOutbox::nextRank(uint64_t p_nowUs) {
 			continue;
 		}
 		next = std::min(next, rank);
-		if (PATIENCE_US[rank] != 0 && p_nowUs > waiting.front().sinceUs) {
+		bool person = rank == (size_t)SendRank::person_near || rank == (size_t)SendRank::person ||
+		              rank == (size_t)SendRank::person_far;
+		if (PATIENCE_US[rank] != 0 && (person || sincePatience >= PATIENCE_SHARE) &&
+		    p_nowUs > waiting.front().sinceUs) {
 			double waited = (double)(p_nowUs - waiting.front().sinceUs) / (double)PATIENCE_US[rank];
 			if (waited >= longest) {
 				longest = waited;
@@ -198,7 +201,9 @@ size_t SessionOutbox::nextRank(uint64_t p_nowUs) {
 			}
 		}
 	}
-	return next != 0 && impatient != SEND_RANKS ? impatient : next;
+	bool outOfTurn = next != 0 && impatient != SEND_RANKS && impatient != next;
+	sincePatience = outOfTurn ? 1 : sincePatience + 1;
+	return outOfTurn ? impatient : next;
 }
 
 void SessionOutbox::putReply(const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs) {

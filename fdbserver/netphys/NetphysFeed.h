@@ -71,6 +71,10 @@ inline constexpr size_t SEND_RANKS = 8;
 // first rank needs none: it is never behind another.
 inline constexpr uint64_t PATIENCE_US[SEND_RANKS] = { 0, 375000, 4000000, 375000, 250000, 4000000, 6000000, 8000000 };
 
+// All of the parts, or all of the cubes, lose their patience in the same step. One datagram in this many is theirs
+// then, so that they don't push a step's people out.
+inline constexpr uint32_t PATIENCE_SHARE = 4;
+
 class SessionOutbox {
 public:
 	struct Entity {
@@ -123,6 +127,7 @@ private:
 	std::map<Entity, PendingState> states;
 	std::array<std::deque<Place>, SEND_RANKS> order; // who has waited longest first; some have left for another rank
 	uint64_t places = 0;
+	uint32_t sincePatience = PATIENCE_SHARE; // datagrams since one of parts or cubes went out of turn
 	std::deque<PendingReply> replies; // in the order they were put
 };
 

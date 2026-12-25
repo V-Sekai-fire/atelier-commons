@@ -571,6 +571,12 @@ void judge_crowd(Defects const& p_defects,
 		for (std::pair<const std::pair<uint32_t, uint32_t>, TrackedPart> const& part : now.parts) {
 			with_parts.insert(part.first.first);
 		}
+		for (uint32_t player = 201; p_most == SIZE_MAX && p_defects.loses == 0 && player <= 200 + PEOPLE; player++) {
+			for (uint32_t part = 1; part <= 3 && with_parts.contains(player); part++) {
+				require(viewer.avatars[player].tick <= viewer.parts[{ player, part }].tick,
+				        "crowd: an avatar came without its parts");
+			}
+		}
 		require(p_away != 0 || p_most < 1000 || p_defects.loses != 0 ||
 		            (with_parts.size() >= 32 && with_parts.size() <= 40),
 		        "crowd: the parts are not those of the nearest");
@@ -599,6 +605,62 @@ void judge_crowd(Defects const& p_defects,
 	        "crowd: less than 99.9 in 100 are where they are");
 	require(longest <= p_wrong_most && share <= p_wrong_share, "crowd: somebody is drawn somewhere else for too long");
 }
+// 64 people with head and hands and 64 cubes, who all change in every step, on a link that takes 120 of the 320
+// packets. Whether every person's place goes in each step, and how long the longest cube waits.
+bool people_before_cubes(bool p_ranks, int& r_cube_waits) {
+	netphys::SessionOutbox outbox;
+	std::map<uint32_t, uint64_t> cubes;
+	bool everybody = true;
+	r_cube_waits = 0;
+	for (uint64_t step = 1; step <= 640; step++) {
+		uint64_t now_us = step * STEP_US;
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		for (uint32_t gid = 1; gid <= 64; gid++) {
+			netphys::EntityPacket cube;
+			cube.gid = gid;
+			cube.classOwner = netphys::CLASS_PROP << 24;
+			netphys::encodeEntityPacket(cube, bytes);
+			outbox.putState({ netphys::CLASS_PROP, ZONE, gid },
+			                bytes,
+			                sizeof bytes,
+			                p_ranks ? netphys::SendRank::cube_near : netphys::SendRank::first,
+			                now_us);
+		}
+		for (uint32_t player = 201; player < 265; player++) {
+			for (uint32_t part = 1; part <= 3; part++) {
+				encode_tracked_part(TrackedPart{ ZONE, player, part, {}, {}, {}, 0, step }, bytes);
+				outbox.putState({ netphys::player::CLASS_TRACKED_PART, ZONE, player, part },
+				                bytes,
+				                sizeof bytes,
+				                p_ranks ? netphys::SendRank::parts : netphys::SendRank::first,
+				                now_us);
+			}
+			encode_avatar(Avatar{ ZONE, player, {}, {}, 0, step, 0, 0 }, bytes);
+			outbox.putState({ netphys::player::CLASS_AVATAR, ZONE, player },
+			                bytes,
+			                sizeof bytes,
+			                p_ranks ? netphys::SendRank::person_near : netphys::SendRank::first,
+			                now_us);
+		}
+		std::set<uint32_t> people;
+		for (int taken = 0; taken < 120; taken++) {
+			size_t count = outbox.take(bytes, sizeof bytes, now_us);
+			Avatar avatar;
+			netphys::EntityPacket packet;
+			if (decode_avatar(bytes, count, avatar)) {
+				people.insert(avatar.player);
+			} else if (netphys::decodeEntityPacket(bytes, packet) && packet.classOwner >> 24 == netphys::CLASS_PROP) {
+				cubes[packet.gid] = step;
+			}
+		}
+		everybody = everybody && people.size() == 64;
+		for (uint32_t gid = 1; gid <= 64; gid++) {
+			r_cube_waits = std::max(r_cube_waits, (int)(step - cubes[gid]));
+		}
+	}
+	return everybody;
+}
+
 void judge_crowds(Defects const& p_defects) {
 	judge_crowd(p_defects, 0, SIZE_MAX, false, 0, 0);
 	judge_crowd(p_defects, 100, SIZE_MAX, false, 2, 0.06);
@@ -761,6 +823,11 @@ int main(int p_count, char** p_arguments) {
 	judge_replaced(Defects{});
 	judge_walk(Defects{});
 	judge_crowds(Defects{});
+	int cube_waits = 0;
+	require(people_before_cubes(true, cube_waits), "a link that is too small does not take every person first");
+	require(cube_waits <= 200, "a cube stays away on a link that is too small");
+	std::printf("people_on_tick_proof: a full link takes everybody in every step, and each cube at least in every %d\n",
+	            cube_waits);
 	uint64_t machine_us = 0;
 	bool through = shown_through_commits(false, machine_us);
 	for (int again = 0; !through && machine_us > 8000 && again < 5; again++) { // this clock is the machine's
@@ -870,6 +937,10 @@ int main(int p_count, char** p_arguments) {
 	std::printf("people_on_tick_proof: %s  a full link forgets whom it did not send\n",
 	            problems.empty() ? "NOT CAUGHT" : "caught");
 	passed = passed && !problems.empty();
+	int without_ranks = 0;
+	bool all_alike = people_before_cubes(false, without_ranks);
+	std::printf("people_on_tick_proof: %s  cubes have the rank of people\n", all_alike ? "NOT CAUGHT" : "caught");
+	passed = passed && !all_alike;
 	std::printf("people_on_tick_proof: %s\n", passed ? "PASS" : "FAIL");
 	return passed ? 0 : 1;
 }

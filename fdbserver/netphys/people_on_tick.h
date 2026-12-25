@@ -662,7 +662,9 @@ public:
 			if (!parts && defects.parts_beyond_halo) {
 				defects.took_effect("parts_beyond_halo");
 			}
-			if (known.told.look(look.ring, state, step, defects.intents) && !lost()) {
+			bool told = known.told.look(look.ring, state, step, defects.intents);
+			new_parts = new_parts || (parts && told); // a part from before a change of the root is out of date
+			if (told && !lost()) {
 				r_outbox.putState(entity,
 				                  near_packet ? person.near.data() : person.far.data(),
 				                  ENTITY_PACKET_BYTES,

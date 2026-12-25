@@ -27,6 +27,7 @@
 // there. A flush that ends at 64 packets of one datagram loses whoever comes last, and one datagram a packet is more
 // than a slow machine can send: both must be caught.
 #include "fdbserver/netphys/NetphysFeed.h"
+#include "fdbserver/netphys/NetphysInterest.h"
 #include "fdbserver/netphys/people_on_tick.h"
 
 #include "fz_ca.h"
@@ -101,6 +102,7 @@ struct Host {
 	uint64_t commit_us = 13000;
 	uint64_t packet_us = 6; // to read or to send one
 	bool timed = false; // the packets also go to a real socket, and the real clock says what a step costs
+	uint32_t cubes = 0; // that all move, about the first people
 	uint32_t crowd = 0; // people without a viewer, ten metres about the first
 	int loses = 0; // of a hundred packets, each way
 	uint64_t pause_us = 0; // a client stands still for so long, on average once a second
@@ -290,6 +292,9 @@ struct World {
 	double hand_seconds = 0;
 	double send_seconds = 0;
 	double kernel_seconds = 0;
+	double cube_seconds = 0; // to write and to send them
+	uint64_t cube_ticks = 0;
+	netphys::InterestTable interest = netphys::InterestTable(true);
 	uint64_t owed_us = 0; // what sending has cost and the clock has not had
 
 	static void took(void* p_client, const uint8_t* p_bytes, size_t p_count) {
@@ -416,6 +421,43 @@ struct World {
 		send_seconds += now_shown.has_value() ? since(from) : 0;
 	}
 
+	// As netphysd does after each tick of the island.
+	void serve_cubes() {
+		std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+		std::map<uint32_t, netphys::vischeck::Point> stand = people.stand();
+		netphys::PlayerPlaces places;
+		for (std::pair<const uint32_t, netphys::vischeck::Point> const& person : stand) {
+			places[person.first] = { person.second };
+		}
+		for (std::pair<const uint64_t, netphys::SpaceSession>& session : feed) {
+			interest.setPlayer(session.first, people.player_of_session(session.first).value_or(0));
+		}
+		for (uint32_t gid = 1; gid <= host.cubes; gid++) {
+			netphys::EntityPacket frame;
+			frame.gid = gid;
+			frame.classOwner = netphys::CLASS_PROP << 24;
+			frame.subIndex = ZONE;
+			frame.posUm[0] = (int64_t)(gid % 8) * 500000 + (int64_t)(cube_ticks % 64) * 10000;
+			frame.posUm[2] = (int64_t)(gid / 8) * 500000;
+			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+			netphys::encodeEntityPacket(frame, bytes);
+			netphys::InterestTable::State state;
+			std::copy(bytes, bytes + sizeof bytes, state.begin());
+			netphys::vischeck::Point point{ frame.posUm[0], frame.posUm[1], frame.posUm[2] };
+			for (std::pair<const uint64_t, netphys::SpaceSession>& session : feed) {
+				if (fz_quic_session(session.second.quic) == FZ_WT_UP &&
+				    interest.sends(session.first, { ZONE, gid }, point, true, places, state, now_us / PEOPLE_STEP_US)) {
+					session.second.outbox.putState(
+					    { netphys::CLASS_PROP, ZONE, gid }, bytes, sizeof bytes, netphys::SendRank::cube_near, now_us);
+					fz_quic_datagram_ready(session.second.quic);
+				}
+			}
+		}
+		feed.flush(now_us);
+		cube_seconds += since(from);
+		cube_ticks++;
+	}
+
 	void run() {
 		settled = false;
 		uint64_t next_tick_us = now_us;
@@ -425,7 +467,8 @@ struct World {
 				people.steps_lost = 0;
 				socket.drops = 0;
 				packets_sent = bytes_sent = 0;
-				hand_seconds = send_seconds = kernel_seconds = 0;
+				hand_seconds = send_seconds = kernel_seconds = cube_seconds = 0;
+				cube_ticks = 0;
 				for (Client& client : clients) {
 					client.socket.drops = 0;
 				}
@@ -439,6 +482,9 @@ struct World {
 			if (now_us >= next_tick_us) {
 				next_tick_us = std::max(next_tick_us + ISLAND_TICK_US, now_us);
 				pass(host.guest_us);
+				if (host.cubes != 0) {
+					serve_cubes();
+				}
 				uint64_t landed = now_us + host.commit_us;
 				while (host.served_in_commits && now_us < landed) {
 					serve_people();
@@ -537,6 +583,12 @@ int main(int p_count, char**) {
 			runs.back().crowd = people - viewers;
 			runs.back().timed = true;
 		}
+		for (uint32_t viewers : { 4, 24 }) {
+			runs.push_back(Host{ "size", true, WIDE, 1 << 16, true, true, 1024, viewers, 0, 0, 0 });
+			runs.back().timed = true;
+			runs.push_back(runs.back());
+			runs.back().cubes = 64;
+		}
 	}
 	for (Host const& host : runs) {
 		feed_entropy();
@@ -554,6 +606,12 @@ int main(int p_count, char**) {
 			    world.kernel_seconds * 1000 / (double)outcome.due,
 			    world.bytes_sent * 8.0 / 1000 / ((END_US - SETTLED_US) / 1e6) / host.people,
 			    outcome.packets_a_second / host.people);
+			if (host.cubes != 0) {
+				std::printf("size:   with %u cubes that all move, %.2f ms for each of %llu ticks of the island\n",
+				            host.cubes,
+				            world.cube_seconds * 1000 / (double)world.cube_ticks,
+				            (unsigned long long)world.cube_ticks);
+			}
 			std::fflush(stdout);
 			continue;
 		}
