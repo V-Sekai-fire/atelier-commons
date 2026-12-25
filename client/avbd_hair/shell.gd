@@ -74,6 +74,17 @@ static func _in_order(p_bytes: PackedByteArray, p_order: PackedInt32Array, p_cou
 	return out
 
 
+## The same moving mesh once more, seen as p_from is.
+func add_copy(p_from: MeshInstance3D) -> void:
+	var copy := MeshInstance3D.new()
+	copy.mesh = mesh
+	copy.set_surface_override_material(0, get_surface_override_material(0))
+	copy.layers = p_from.layers
+	copy.cast_shadow = p_from.cast_shadow
+	copy.custom_aabb = custom_aabb
+	add_child(copy)
+
+
 func take(_solvers_done: RefCounted) -> void:
 	_drawn = -1.0
 

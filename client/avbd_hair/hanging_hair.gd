@@ -28,6 +28,8 @@ const FADE_SECONDS := 0.3
 const KEEP_METRES := 0.5
 ## The memory of a solver that this library reads (editor/src/physics/strands/hang.js).
 const VERSION := 1
+## A head that turns more than this from one frame to the next was turned by the program, and its hair begins from rest.
+const TURNED_AT_ONCE := 0.5
 const GRAVITY := Vector3(0.0, -9.81, 0.0)
 
 ## An acceleration in the world that swings the hair: wind, or the editor's shake.
@@ -63,6 +65,7 @@ var _places := PackedFloat64Array()
 var _hair_bone := 0
 var _metre := 1.0
 var _time := 0.0
+var _faced := Basis.IDENTITY
 var _asked := false
 ## Steps a second, the longest frame that is solved and how far a bone may go in one, before all is put at rest.
 var _timing: Array = []
@@ -251,12 +254,17 @@ func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
 
 
 func _dress(p_file: RefCounted, p_solvers: RefCounted) -> bool:
+	var worn := false
 	for instance: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
 		for surface in instance.mesh.get_surface_count():
 			var material := instance.mesh.surface_get_material(surface)
 			if material != null and material.resource_name in p_file.settings.replaces.materials:
-				return strands.setup(p_file, instance, surface, p_solvers)
-	return false
+				if not worn:
+					worn = strands.setup(p_file, instance, surface, p_solvers)
+				else:
+					# The wearer's own avatar has its hair twice: for others to see, and for its shadow alone.
+					strands.add_copy(instance)
+	return worn
 
 
 static func load_library() -> bool:
@@ -279,6 +287,10 @@ func _process_modification_with_delta(p_delta: float) -> void:
 	var world := skeleton.global_transform
 	var gone := world * skeleton.get_bone_global_pose(_bones[_hair_bone]) * _unrests[_hair_bone]
 	var hair := Transform3D(gone.basis.orthonormalized(), gone.origin / size) * _rests[_hair_bone]
+	if p_delta > 0.0:
+		if (_faced.inverse() * hair.basis).get_rotation_quaternion().get_angle() > TURNED_AT_ONCE:
+			_time = INF
+		_faced = hair.basis
 	if p_delta <= 0.0:
 		# The engine runs the modifiers once more in a frame in which a bone was set: only where the head is counts then.
 		pass

@@ -129,10 +129,21 @@ side.forEach((s,v)=>s>=0&&ties[s].push(v))
 const middles=ties.map(list=>[0,1,2].map(d=>list.reduce((a,v)=>a+places[3*v+d],0)/list.length))
 // Where along the hair a lock is held firmly by its tie, and where no more.
 const firm=.018,free=.06
-function about(p){
+// Her hair lies in layers, and one that went with other knots than the one over
+// it would come through it. So nearness is counted round the head and down it,
+// and how deep a place lies does not count: everything is laid on one surface,
+// a ball about the skull and below its middle a pipe.
+const wide_as=.1
+function laid_out(x,y,z){
+  const d=[x-skull[0],max(0,y-skull[1]),z-skull[2]],long=hypot(...d)||1
+  return [wide_as*d[0]/long,min(0,y-skull[1])+wide_as*d[1]/long,wide_as*d[2]/long]
+}
+const knots_out=Array.from({length:guides.length/3},(_,n)=>laid_out(...guides.subarray(3*n,3*n+3)))
+function about(place){
+  const p=laid_out(...place)
   const found=Array.from({length:count},(_,g)=>{
     let best=Infinity,knot=0
-    for(let n=g*knots;n<(g+1)*knots;n++){const far=hypot(guides[3*n]-p[0],guides[3*n+1]-p[1],guides[3*n+2]-p[2]);if(far<best){best=far;knot=n}}
+    for(let n=g*knots;n<(g+1)*knots;n++){const k=knots_out[n],far=hypot(k[0]-p[0],k[1]-p[1],k[2]-p[2]);if(far<best){best=far;knot=n}}
     return [best,knot]
   }).sort((a,b)=>a[0]-b[0]),reach=found[half][0]+1e-4
   const weights=found.slice(0,half).map(([far])=>(1-far/reach)**2+1e-6),all=weights.reduce((a,w)=>a+w)
