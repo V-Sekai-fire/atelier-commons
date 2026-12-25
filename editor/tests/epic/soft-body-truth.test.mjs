@@ -7,7 +7,7 @@ import * as live from '../../src/epic/soft-body.js'
 import {makeCage} from '../../src/epic/soft-body.js'
 import {Quaternion,Vector3} from 'three'
 import {tissue,cage_vertices} from '../../src/epic/tissue.js'
-import {scenes,later,threshold,fades,play,fps,chest,hips,settings} from './torso-scenes.mjs'
+import {scenes,later,threshold,fades,play,fps,motions,chest,hips,settings} from './torso-scenes.mjs'
 import {build,world} from './truth/solve.mjs'
 
 const length=(f,i,g)=>Math.hypot(f[i]-g[i],f[i+1]-g[i+1],f[i+2]-g[i+2])
@@ -119,6 +119,52 @@ test('runs repeat bit for bit, and a restored state leaves no trace of a detour'
     player.restore(saved)
   }})
   assert.deepEqual(detour.frames,once)
+})
+
+// The four pieces of a torso, each on its own scene positions. Two seconds of
+// the violent motion, which touches every wall.
+const torso=order=>{
+  const positions=[],regions=[chest,hips].map(make=>make(settings.usual,positions)),still=positions.slice()
+  const pieces=regions.flatMap(({cages,joint},n)=>cages.map(c=>
+    live.cageMotion({jointNames:['joint']},{rotations:[0,0,0,1],joints:joint.toArray()},[c],'joint')).map(p=>({p,joint})))
+  const seen=pieces.map(()=>[])
+  return {pieces,seen,at(f){
+    const [offset,q]=motions.violent.at(f/fps)
+    for(const n of order(f)){
+      const {p,joint}=pieces[n],frame={positions:still.slice(),joints:joint.clone().add(offset).toArray(),rotations:q.toArray()}
+      p.apply(frame,f/fps)
+      seen[n].push(frame.positions)
+    }
+  }}
+}
+test('the pieces are independent: together, apart and in any order give the same bits',()=>{
+  const played=(order,exchange)=>{
+    const t=torso(order)
+    for(let f=0;f<=120;f++){t.at(f);exchange?.(t,f)}
+    return t.seen
+  }
+  const equal=(a,b)=>a.every((frames,n)=>frames.length===b[n].length&&frames.every((p,f)=>p.every((v,i)=>v===b[n][f][i])))
+  const together=played(()=>[0,1,2,3])
+  for(let n=0;n<4;n++)assert.ok(equal([played(()=>[n])[n]],[together[n]]),'piece '+n+' alone')
+  for(const order of [()=>[3,1,0,2],f=>[f%4,(f+3)%4,(f+2)%4,(f+1)%4]])assert.ok(equal(played(order),together),'order')
+  // Handed on at every tenth frame: the state is all that the next owner needs.
+  const handed=torso(()=>[0,1,2,3])
+  for(let f=0;f<=120;f++){
+    if(f&&f%10===0){
+      const fresh=torso(()=>[0,1,2,3])
+      fresh.pieces.forEach(({p},n)=>{p.restore(handed.pieces[n].p.snapshot());handed.pieces[n].p=p})
+    }
+    handed.at(f)
+  }
+  assert.ok(equal(handed.seen,together),'handed on')
+  // Planted: a piece that reads a neighbour's state, once, by a nanometre.
+  const reads=order=>played(order,(t,f)=>{
+    if(f!==60)return
+    const own=t.pieces[1].p.snapshot(),other=t.pieces[0].p.snapshot()
+    own[0][9+81-1]+=1e-9*(other?other[0][9+81-1]:0)
+    t.pieces[1].p.restore(own)
+  })
+  assert.ok(!equal(reads(()=>[0,1,2,3]),together),'not seen')
 })
 
 test('a one-second stall, a leap across the room and reversed time leave it whole',()=>{
