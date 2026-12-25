@@ -75,6 +75,19 @@ serve() { # new|old
 	return 1
 }
 
+# What a tape was made by, so that it can be drawn again, by the same client or by a later one that replay_check.gd passes.
+made_by() { # NAME CLIENT COMMIT SHA256
+	local at changed
+	at="$(wslpath -m "$2")"
+	changed="$(git.exe -C "$at" status --porcelain --untracked-files=no -- cube_sandbox | tr -d "\r" | grep -c '\.gd$' || true)"
+	{
+		echo "server commit $3 sha256 $4"
+		echo "client commit $(git.exe -C "$at" rev-parse HEAD | tr -d "\r"), $changed scripts of cube_sandbox changed since"
+		sha256sum "$ENGINE"
+		(cd "$OUT" && sha256sum "$1".packets "$1".events "$1".live "$1".moves "$1".server "$1".before "$1".after)
+	} > "$OUT/$1.made_by"
+}
+
 tape() { # NAME new|old WALKS WATCHED [HOW_MANY_OF_THEM]
 	local name="$1" which="$2" walks="$3" watched="$4" first="${5:-0}"
 	local client commit sha256 log lines hash status=0
@@ -128,6 +141,7 @@ wrong = [what for what, bad in (
     ("the walkers stood still too often", len(still) > 5)) if bad]
 print("TAPE NO RESULT: " + "; ".join(wrong) if wrong else "TAPE GOOD")
 P
+	made_by "$name" "$client" "$commit" "$sha256"
 }
 
 # Real clients are the sessions that came up; nobody else is in the crowd.
