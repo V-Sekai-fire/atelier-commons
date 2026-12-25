@@ -19,6 +19,15 @@ cat "$WORK/matcher/packed.txt"
 grep -c '^TRACE ' "$WORK/traces.txt"
 STEP
 
+step "The same feet stand and go at 72, 90 and 144 frames a second; with a step in every drawn frame they do not" <<'STEP'
+"$WORK/matcher/bin/legs_rate_test" "$WORK/matcher/client/walk.clips"
+if "$WORK/matcher/bin/legs_rate_test" "$WORK/matcher/client/walk.clips" --per-frame >"$WORK/per_frame.log"; then
+	echo "NOT CAUGHT  steps at the frame rate"
+	exit 1
+fi
+echo "caught  steps at the frame rate: $(grep -m1 'then others' "$WORK/per_frame.log")"
+STEP
+
 step "Fetch the pinned engine, copy the client and import it" <<'STEP'
 copy="$(cat "$WORK/copy")"
 nix build '.#client-engine-custom-windows' -o "$WORK/engine"

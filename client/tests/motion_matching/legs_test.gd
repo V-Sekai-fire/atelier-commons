@@ -62,6 +62,9 @@ var _shoes: Array = [{}, {}]
 var _shoe_over := 0.0
 var _shoe_over_at := ""
 var _shoe_under := 0.0
+var _shoe_under_at := ""
+## For each foot, the heel, the ball and the tip of its sole, each as [bone, the place in the space of that bone].
+var _soles: Array = [[], []]
 var _glides := 0
 var _sole_before: Array = [null, null]
 var _before: Array = []
@@ -110,9 +113,23 @@ func _begin() -> bool:
 			for point: Vector3 in points[side][bone]:
 				low = minf(low, point.y)
 		for bone: int in points[side]:
-			var from := _avatar.skeleton.get_bone_global_rest(bone).affine_inverse()
+			var from: Transform3D = _avatar.skeleton.get_bone_global_rest(bone).affine_inverse()
 			_shoes[side][bone] = Array(points[side][bone]).filter(func(p_point: Vector3) -> bool: return p_point.y < low + 0.03).map(
 					func(p_point: Vector3) -> Vector3: return from * p_point)
+	var soles: PackedFloat64Array = legs._soles()
+	for side in 2:
+		var foot: int = _avatar.skeleton.find_bone(LEGS[side][2])
+		var toe: int = _avatar.skeleton.find_bone(LEGS[side][3])
+		var ankle: Vector3 = _avatar.skeleton.get_bone_global_rest(foot).origin
+		var joint: Vector3 = _avatar.skeleton.get_bone_global_rest(toe).origin
+		var floor_at: float = ankle.y - (soles[4 * side] if soles[4 * side] > 0.0 else ankle.y)
+		print("  the %s sole: ankle %.3f m over it, heel %.3f m behind, tip %.3f m before the toe joint%s" % [["left", "right"][side], soles[4 * side],
+				soles[4 * side + 1], soles[4 * side + 2], ", stiff" if soles[4 * side + 3] != 0.0 else ""])
+		for point: Array in [[foot, Vector3(ankle.x, floor_at, ankle.z - soles[4 * side + 1])], [toe, Vector3(joint.x, floor_at, joint.z)],
+				[toe, Vector3(joint.x, floor_at, joint.z + soles[4 * side + 2])]]:
+			_soles[side].append([point[0], _avatar.skeleton.get_bone_global_rest(point[0]).affine_inverse() * point[1]])
+	# A frame here is as short as this machine makes it: the matcher gets the time it has in a real one.
+	legs._matcher.legs_wait()
 	_probe = SkeletonProbe.on(_avatar.skeleton)
 	_probe.read.connect(_measure)
 	return true
@@ -143,8 +160,6 @@ func _process(_p_delta: float) -> bool:
 	_parts[1].pose = body * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(-0.24, -0.66, -0.06))
 	_parts[2].pose = body * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0.24, -0.66, -0.06))
 	_avatar.follow(_parts, RAISED if _control == "floor" else 0.0, _delta)
-	# A frame here is as short as this machine makes it: the matcher gets the time it has in a real one.
-	_avatar.legs._matcher.legs_wait()
 	return false
 
 
@@ -156,7 +171,9 @@ func _measure_shoes(p_place: Transform3D) -> void:
 			var to: Transform3D = p_place * _probe.poses[bone]
 			for point: Vector3 in _shoes[side][bone]:
 				lowest = minf(lowest, (to * point).y)
-		_shoe_under = maxf(_shoe_under, -lowest)
+		if -lowest > _shoe_under:
+			_shoe_under = -lowest
+			_shoe_under_at = "%s %.2f s, %s" % [_person.part_at(_now), _now, "planted" if _avatar.legs.feet[side].planted else "in the air"]
 		if _avatar.legs.feet[side].planted and lowest > _shoe_over:
 			_shoe_over = lowest
 			_shoe_over_at = "%s %.2f s" % [_person.part_at(_now), _now]
@@ -194,12 +211,11 @@ func _measure() -> void:
 	for side in 2:
 		var bones: Array = LEGS[side].map(func(p_name: String) -> int: return skeleton.find_bone(p_name))
 		var at: Array = bones.map(func(p_bone: int) -> Vector3: return place * _probe.poses[p_bone].origin)
-		var from_rest: Transform3D = place * _probe.poses[bones[2]] * skeleton.get_bone_global_rest(bones[2]).affine_inverse()
-		var ankle_rest := skeleton.get_bone_global_rest(bones[2]).origin
-		var toe_rest := skeleton.get_bone_global_rest(bones[3]).origin
-		var sole: Array = [from_rest * Vector3(ankle_rest.x, 0.0, ankle_rest.z - 0.36 * Vector2(toe_rest.x - ankle_rest.x, toe_rest.z - ankle_rest.z).length()),
-				from_rest * Vector3(toe_rest.x, 0.0, toe_rest.z)]
-		var lower: int = 0 if sole[0].y < sole[1].y else 1
+		var sole: Array = _soles[side].map(func(p_point: Array) -> Vector3: return place * _probe.poses[p_point[0]] * (p_point[1] as Vector3))
+		var lower := 0
+		for index in 3:
+			if sole[index].y < sole[lower].y - 1e-5:
+				lower = index
 		if sole[lower].y < _under_floor:
 			_under_floor = sole[lower].y
 			_under_floor_at = "%s %.2f s" % [part, _now]
@@ -276,7 +292,7 @@ func _report() -> int:
 		["a planted sole is off the floor", absf(_off_floor), SOLE_OFF_FLOOR_MOST, "m", _off_floor_at],
 		["any sole is under the floor", -_under_floor, SOLE_OFF_FLOOR_MOST, "m", _under_floor_at],
 		["the shoe's mesh is over the floor under a planted foot", _shoe_over, SOLE_OFF_FLOOR_MOST, "m", _shoe_over_at],
-		["the shoe's mesh is under the floor", _shoe_under, SOLE_OFF_FLOOR_MOST, "m", ""],
+		["the shoe's mesh is under the floor", _shoe_under, SOLE_OFF_FLOOR_MOST, "m", _shoe_under_at],
 		["a knee bends backwards", _knee_back, KNEE_BACK_MOST_DEGREES, "degrees", _knee_back_at],
 		["the head is off its place", _head_off, HEAD_OFF_MOST, "m", ""],
 		["a bone is longer or shorter than at rest", _stretch, BONE_STRETCH_MOST, "of it", _stretch_at],

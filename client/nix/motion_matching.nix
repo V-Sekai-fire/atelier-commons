@@ -2,7 +2,8 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 # What walks the legs of the client's avatars: the controller of V-Sekai-fire/interactor-motion-matching-guest at a
 # pinned commit, compiled as it is into an engine extension for Windows and Linux, and those of its clips that the walk
-# needs, in one file. bin/ has the pinned repository's own test for both systems, unpacked/ the clips it runs on.
+# needs, in one file. bin/ has the pinned repository's own test for both systems, and that of the legs'
+# steps, which needs no engine; unpacked/ has the clips the first runs on.
 #   nix run .#client_motion_matching_write    puts the files where the client loads them from
 { lib, stdenv, fetchFromGitHub, fetchurl, llvmMingw }:
 let
@@ -44,6 +45,7 @@ stdenv.mkDerivation {
     mkdir bin
     $CXX $flags ${guest}/tests/mm_core_test.cpp -o bin/mm_core_test
     $windows $flags -static ${guest}/tests/mm_core_test.cpp -o bin/mm_core_test.exe
+    $CXX $flags -pthread legs_rate_test.cpp -o bin/legs_rate_test
     $CXX $flags pack_clips.cpp -o pack_clips
     ./pack_clips walk.clips unpacked ${lib.concatMapStringsSep " " (clip: "${guest}/data/${clip}") clips} | tee packed.txt
     runHook postBuild

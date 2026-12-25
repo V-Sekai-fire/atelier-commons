@@ -140,7 +140,7 @@ static func shoe_points(p_avatar: Node3D) -> Array[Dictionary]:
 			var to := skeleton.get_bone_global_rest(bone) * shown.skin.get_bind_pose(bind) if bone >= 0 else Transform3D.IDENTITY
 			binds.append_array([to.basis.x.x, to.basis.y.x, to.basis.z.x, to.basis.x.y, to.basis.y.y, to.basis.z.y, to.basis.x.z, to.basis.y.z, to.basis.z.z,
 					to.origin.x, to.origin.y, to.origin.z])
-		if not bones.any(func(p_bone: int) -> bool: return side_of.has(p_bone)):
+		if not Array(bones).any(func(p_bone: int) -> bool: return side_of.has(p_bone)):
 			continue
 		for surface in shown.mesh.get_surface_count():
 			var arrays := shown.mesh.surface_get_arrays(surface)
@@ -157,7 +157,8 @@ static func shoe_points(p_avatar: Node3D) -> Array[Dictionary]:
 	return points
 
 
-## For each foot, how far its ankle is over the sole and before the heel, by the mesh; 0, 0 when no mesh shows it.
+## For each foot, how far its ankle is over the sole and before the heel, how far the tip is before the toe joint, and 1 when
+## the toes do not move the tip, by the mesh; all 0 when no mesh shows it.
 func _soles() -> PackedFloat64Array:
 	var skeleton: Skeleton3D = _avatar.skeleton
 	var soles := PackedFloat64Array()
@@ -169,12 +170,21 @@ func _soles() -> PackedFloat64Array:
 			for point: Vector3 in points[side][bone]:
 				low = minf(low, point.y)
 		var back := INF
+		var front := -INF
+		var front_bone := -1
 		for bone: int in points[side]:
 			for point: Vector3 in points[side][bone]:
 				if point.y < low + SOLE_FLAT * ankle.y:
 					back = minf(back, point.z)
+					if point.z > front:
+						front = point.z
+						front_bone = bone
 		var known := low < ankle.y and back < ankle.z
 		soles.append_array([ankle.y - low if known else 0.0, ankle.z - back if known else 0.0])
+		var toe := skeleton.find_bone(["LeftToes", "RightToes"][side])
+		var tipped := known and toe >= 0 and front > skeleton.get_bone_global_rest(toe).origin.z
+		soles.append_array([front - skeleton.get_bone_global_rest(toe).origin.z if tipped else 0.0,
+				float(tipped and front_bone != toe and skeleton.get_bone_parent(front_bone) != toe)])
 	return soles
 
 
@@ -232,11 +242,10 @@ func step(p_frame: RefCounted, p_level := NEAR) -> void:
 	var size := place.basis.get_scale().y
 	var turn := place.basis * (1.0 / size)
 	var head: Vector3 = p_frame.head.origin
-	var velocity: Vector3 = p_frame.velocity
-	var answer: PackedFloat64Array = _matcher.legs_match(PackedFloat64Array([p_frame.delta, head.x, head.y, head.z, p_frame.facing + PI,
-			velocity.x, velocity.y, velocity.z, p_frame.floor_height, float(p_frame.jumped),
+	var shifted: Vector3 = p_frame.shifted if "shifted" in p_frame else Vector3.ZERO
+	var answer: PackedFloat64Array = _matcher.legs_match(PackedFloat64Array([p_frame.delta, head.x, head.y, head.z, p_frame.facing + PI, p_frame.floor_height, float(p_frame.jumped),
 			turn.x.x, turn.y.x, turn.z.x, turn.x.y, turn.y.y, turn.z.y, turn.x.z, turn.y.z, turn.z.z,
-			place.origin.x, place.origin.y, place.origin.z, size, float(planting), float(p_level)]))
+			place.origin.x, place.origin.y, place.origin.z, size, float(planting), float(p_level), shifted.x, shifted.y, shifted.z]))
 	if answer.is_empty():
 		return
 	matched.clip = int(answer[0])
@@ -247,7 +256,8 @@ func step(p_frame: RefCounted, p_level := NEAR) -> void:
 	matched.mode = int(answer[20])
 	matched.moving = answer[21] != 0.0
 	var parts := PackedFloat64Array()
-	if body.is_valid():
+	# The pose is asked for as often as the legs take a step, 60 times a second, and not in every drawn frame.
+	if body.is_valid() and answer[22] != 0.0:
 		matched.clip_name = _clip_names[matched.clip]
 		matched.size = answer[12]
 		matched.clip_place = Transform3D(Basis(Vector3(answer[3], answer[6], answer[9]), Vector3(answer[4], answer[7], answer[10]),

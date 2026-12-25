@@ -21,18 +21,19 @@
 //                           most: for each its bind and its place at rest in the skeleton (3). binds: for each bind of
 //                           the skin whether it is such a bone, and what takes the mesh to the skeleton at rest (12)
 //   legs_match(frame)       the first step, for one drawn frame. frame: seconds, the head bone's place (3), the way the
-//                           head faces, the speed of the head (3), the floor's height, whether the person was put
+//                           head faces, the floor's height, whether the person was put
 //                           elsewhere, the skeleton's turn by rows (9) and its place (3), its size, whether feet are planted, and
 //                           walker.hpp Level.
 //                           Gives: clip, seconds, switched, the clip's place in the world: its turn by rows (9), its
-//                           size and its origin (3); the point the body stands over (3), the way it faces, crouched, moving
+//                           size and its origin (3); the point the body stands over (3), the way it faces, crouched, moving, and whether a
+//                           step is due, for which another pose may be given
 //   legs_fit(parts)         the third, with the clip's own pose when parts is empty, else with those 12 numbers a part in
 //                           the world and the two heights. Gives: for every bone its pose against its parent (12 numbers),
 //                           then for each foot its ankle's place (3), the way it points, whether it is planted, and
 //                           where the part of the sole it stands on is (3); then how far the pelvis was let down, whether the plain stand is
 //                           shown, the seconds stood still, matched and plain while moving, and how often that came: in all
 //                           and for each fault of walking_legs.hpp Fault
-//   legs_wait()             until the matcher has answered this person, for a test to be the same every time
+//   legs_wait()             from now on each step waits for the matcher, for a test to be the same every time
 #include "api.hpp"
 #include "gdextension_interface.h"
 #include <cstring>
@@ -151,7 +152,7 @@ Variant legs_rest(PackedArray<double> numbers)
 {
     using namespace walking_legs;
     const std::vector<double>& in = numbers.elements;
-    if (in.size() != BONES * 26 + 8)
+    if (in.size() != BONES * 26 + 12)
         return Variant(String("FAIL a rest of " + std::to_string(in.size()) + " numbers"));
     matcher.wait_for(*of_call);
     Avatar avatar;
@@ -174,8 +175,10 @@ Variant legs_rest(PackedArray<double> numbers)
     avatar.toe_most = ranges[3];
     for (int side = 0; side < 2; side++)
     {
-        avatar.ankle_over_sole[side] = ranges[4 + 2 * side];
-        avatar.heel_back[side] = ranges[5 + 2 * side];
+        avatar.ankle_over_sole[side] = ranges[4 + 4 * side];
+        avatar.heel_back[side] = ranges[5 + 4 * side];
+        avatar.tip_ahead[side] = ranges[6 + 4 * side];
+        avatar.stiff[side] = ranges[7 + 4 * side] != 0;
     }
     of_call->avatar = avatar;
     return Variant(String("LEGS"));
@@ -188,28 +191,19 @@ Variant legs_match(PackedArray<double> frame_numbers)
     Person& person = *of_call;
     if (in.size() != 25)
         return Variant(PackedArray<double>({}));
-    Frame frame;
-    frame.seconds = in[0];
-    frame.head = {in[1], in[2], in[3]};
-    frame.head_yaw = in[4];
-    frame.velocity = {in[5], in[6], in[7]};
-    frame.floor = in[8];
-    frame.jumped = in[9] != 0;
-    person.skeleton = place_of(&in[10]);
-    person.size = in[22];
-    frame.standing_height = person.avatar.bones[NECK].place.at.y * person.size;
-    person.fit.planting = in[23] != 0;
-    person.frame = frame;
-    person.level = std::clamp((int)in[24], (int)NEAR, (int)FAR);
+    const Seen now{{in[1], in[2], in[3]}, in[4], in[5], place_of(&in[7])};
+    person.size = in[19];
+    person.fit.planting = in[20] != 0;
+    person.level = std::clamp((int)in[21], (int)NEAR, (int)FAR);
     std::vector<double> out;
-    if (!match(person, frame, person.size))
+    if (!advance(person, now, in[0], in[6] != 0, person.avatar.bones[NECK].place.at.y * person.size, {in[22], in[23], in[24]}))
         return Variant(PackedArray<double>(out));
     out = {(double)person.clip, person.time, (double)person.switched};
     append(out, person.pose.space);
     out.push_back(person.pose.size);
     append(out, person.pose.origin);
     append(out, person.walk.stand);
-    out.insert(out.end(), {person.walk.yaw, (double)person.walk.crouched, (double)person.walk.moving});
+    out.insert(out.end(), {person.walk.yaw, (double)person.walk.crouched, (double)person.walk.moving, (double)person.pending});
     return Variant(PackedArray<double>(std::move(out)));
 }
 
@@ -220,7 +214,9 @@ Variant legs_fit(PackedArray<double> parts)
     if (person.clip < 0)
         return Variant(PackedArray<double>({}));
     const std::vector<double>& in = parts.elements;
-    if (in.size() == walk_clips::JOINTS * 12 + 2)
+    if (!person.pending)
+        ; // what is drawn is between two steps that are done
+    else if (in.size() == walk_clips::JOINTS * 12 + 2)
     {
         person.pose = Pose();
         for (int part = 0; part < walk_clips::JOINTS; part++)
@@ -230,7 +226,8 @@ Variant legs_fit(PackedArray<double> parts)
     }
     else
         take_clip_pose(person);
-    person.fit.step(person.avatar, person.pose, person.frame, person.skeleton, person.size, person.walk);
+    fit_pending(person);
+    person.fit.show(person.avatar, person.seen.skeleton, person.size, person.seen.floor, person.drawn_seconds, person.since_tick / tick_seconds);
     std::vector<double> out;
     out.reserve(BONES * 12 + 17);
     for (const Place& bone : person.fit.out)
@@ -240,14 +237,14 @@ Variant legs_fit(PackedArray<double> parts)
     }
     for (int side = 0; side < 2; side++)
     {
-        const Foot& foot = person.fit.feet[side];
-        Vector sole[2];
+        const Foot& foot = person.fit.shown[side];
+        Fit::Sole sole;
         Fit::sole(person.avatar, side, person.size, foot.yaw, foot.pitch, sole);
         append(out, foot.ankle);
         out.insert(out.end(), {foot.yaw, (double)foot.planted});
-        append(out, foot.ankle + sole[sole[0].y < sole[1].y ? 0 : 1]);
+        append(out, foot.ankle + sole[Fit::lowest(sole)]);
     }
-    out.push_back(person.fit.pelvis_drop);
+    out.push_back(person.fit.shown_drop);
     const Fit& fit = person.fit;
     out.insert(out.end(), {(double)fit.plain, fit.still_seconds, fit.matched_seconds, fit.plain_seconds, (double)fit.plain_begins});
     out.insert(out.end(), fit.faults, fit.faults + FAULTS);
@@ -257,8 +254,8 @@ Variant legs_fit(PackedArray<double> parts)
 
 Variant legs_wait()
 {
-    walking_legs::matcher.wait_for(*of_call);
-    return Variant(String("WAITED"));
+    of_call->waits = true;
+    return Variant(String("WAITS"));
 }
 
 struct Engine
