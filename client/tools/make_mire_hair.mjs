@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 K. S. Ernest (iFire) Lee
-// Step 2 of Mire's moving hair: from what dump_mire_hair.gd wrote, the file that avbd_hair/hanging_hair.gd puts on her.
-//   node client/tools/make_mire_hair.mjs IN.arrays.json OUT.strands      (OUT beside her file: VRM_mire.strands)
+// Mire's moving hair, from her own file: what avbd_hair/hanging_hair.gd puts on her.
+//   node client/tools/make_mire_hair.mjs VRM_mire.vrm VRM_mire.strands      (the second beside the first)
 // Her hair is a closed shell whose texture is laid out along the hair. Lines are laid on it from the root edge to the
 // tips; some of them become the solver's guides; each vertex of the shell goes with the knots about it. What comes out
 // is made from VRM_mire.vrm by Mohka Noir - Café Mohka, under the Apache License 2.0, and stays under it; the file
 // says so itself. The same input gives the same bytes.
 import {readFileSync,writeFileSync} from 'node:fs'
+import {read_mire} from './read_mire_hair.mjs'
 const source='../../editor/src/'
 const {random}=await import(source+'portrait/surface.js'),{region}=await import(source+'hair-studio/curves.js')
 const {groupTracks}=await import(source+'hair-studio/locks/cluster.js'),{write_arrays}=await import(source+'physics/strands/file.js')
-const {hang,knots,numbers,packed}=await import(source+'physics/strands/hang.js'),{fit_shapes}=await import(source+'physics/strands/shapes.js')
+const {hang,knots,numbers,packed,version}=await import(source+'physics/strands/hang.js'),{fit_shapes}=await import(source+'physics/strands/shapes.js')
 
 const lines=6000,guide_count=160,links_each=16
 const {hypot,min,max}=Math
-const dump=JSON.parse(readFileSync(process.argv[2])),{hair,rests}=dump
+const [url,sha256]=['MIRE_URL','MIRE_SHA256'].map(name=>readFileSync(new URL('../cube_sandbox/avatar_cache.gd',import.meta.url),'utf8').match(`const ${name} := "(.*)"`)[1])
+const dump=read_mire(process.argv[2],sha256),{hair,rests}=dump
 const places=Float32Array.from(hair.places),normals=Float32Array.from(hair.normals),uv=hair.uv,indices=hair.indices,triangles=indices.length/3
 const corner=(t,k)=>{const v=indices[3*t+k];return [uv[2*v],uv[2*v+1]]}
 const across=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1])
@@ -144,8 +146,8 @@ for(let v=0;v<vertices;v++){
   both.forEach(([knot,share],k)=>{const at=8*(v*links_each+k);links.setInt32(at,knot,true);links.setFloat32(at+4,share,true)})
 }
 writeFileSync(process.argv[3],write_arrays({
-  source:dump.source,author:dump.author,license:dump.license,changes:'Guides laid along the hair; the hair mesh at rest, with the knots each vertex goes with.',
+  source:url,author:dump.author,license:dump.license,changes:'Guides laid along the hair; the hair mesh at rest, with the knots each vertex goes with.',
   replaces:{materials:['Mire.Mt.Hair'],chains:['Hair.Root','Hair.Back','Hair.Front','Hair.Side.L','Hair.Side.R','Hair.Middle.L','Hair.Middle.R']},
-  motion:{bones,rests:at_rest,bone:0,metre:1,timing:[240,.1,.5],far_timing:[144,.1,.5]}
-},{guides,holds,shell_rest:places,shell_normals:normals,shell_links:new Uint8Array(links.buffer),...packed(solver(2,240)),...packed(solver(6,144),'far')}))
+  motion:{version,bones,rests:at_rest,bone:0,metre:1,timing:[240,.1,.5],far_timing:[144,.1,.5]}
+},{guides,holds,shell_rest:places,shell_normals:normals,shell_uv:Float32Array.from(uv),shell_indices:Int32Array.from(indices),shell_links:new Uint8Array(links.buffer),...packed(solver(2,240)),...packed(solver(6,144),'far')}))
 console.log(`PASS ${count} guides, ${vertices} vertices`)

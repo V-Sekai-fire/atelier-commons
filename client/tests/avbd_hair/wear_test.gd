@@ -5,7 +5,8 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/avbd_hair/wear_test.gd -- TAPE
 ## Required: the avatar's own hair surface and hair springs go, and only those; of six other people as many
 ## as fit in the solver's time have moving hair, the nearest, and the rest have it at rest; hair begins to move when its wearer comes near;
-## one's own hair is only for others to see. Control: an avatar with no hairstyle beside its file is left as it was.
+## one's own hair is only for others to see. Controls: an avatar is left as it was, hair
+## and springs, when the hairstyle beside its file is missing, of an older version, or only half there.
 
 const HangingHair := preload("res://avbd_hair/hanging_hair.gd")
 const PATH := "user://avbd_hair_wear_test.vrm"
@@ -62,7 +63,8 @@ class Person:
 
 var _frame := 0
 var _own: Person
-var _bare: Person
+## By what is wrong with the hairstyle.
+var _bare := {}
 var _others: Array[Person] = []
 var _failed := false
 
@@ -70,6 +72,13 @@ var _failed := false
 func _check(p_passed: bool, p_text: String) -> void:
 	print("%s %s" % ["PASS" if p_passed else "FAIL", p_text])
 	_failed = _failed or not p_passed
+
+
+static func _find(p_in: PackedByteArray, p_what: PackedByteArray) -> int:
+	var at := p_in.find(p_what[0])
+	while at >= 0 and p_in.slice(at, at + p_what.size()) != p_what:
+		at = p_in.find(p_what[0], at + 1)
+	return at
 
 
 func _is_moving(p_person: Person) -> bool:
@@ -92,12 +101,23 @@ func _process(_delta: float) -> bool:
 			quit(1)
 			return true
 		_own = Person.new(0.0)
-		_bare = Person.new(0.0)
+		var whole := FileAccess.get_file_as_bytes(PATH.get_basename() + ".strands")
+		var older := whole.duplicate()
+		var at := _find(whole, '"version":1'.to_ascii_buffer())
+		older[at + 10] = "0".unicode_at(0)
+		FileAccess.open("user://older.strands", FileAccess.WRITE).store_buffer(older)
+		FileAccess.open("user://half.strands", FileAccess.WRITE).store_buffer(whole.slice(0, whole.size() / 2))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://missing.strands"))
+		for problem in ["missing", "older", "half"]:
+			_bare[problem] = Person.new(0.0)
 		for metres in [3.0, 1.0, 2.0, 9.0, 2.5, 3.5]:
 			_others.append(Person.new(metres))
-		for person: Person in [_own, _bare] + _others:
+		for person: Person in [_own] + _others:
 			root.add_child(person)
-			HangingHair.wear(person, PATH if person != _bare else "user://nobody.vrm", person == _own)
+			HangingHair.wear(person, PATH, person == _own)
+		for problem: String in _bare:
+			root.add_child(_bare[problem])
+			HangingHair.wear(_bare[problem], "user://%s.vrm" % problem, true)
 		_check(_own.mesh.mesh.get_surface_count() == 2, "the avatar keeps its own hair until the new is ready")
 	for person: Person in [_own] + _others:
 		if person.hair() != null and person != _own:
@@ -110,8 +130,10 @@ func _process(_delta: float) -> bool:
 				"the hair and its springs are gone, the horns and the tail's are not")
 		_check(_others.all(func(person: Person) -> bool: return person.mesh.mesh.get_surface_count() == 1) and Person.shared.get_surface_count() == 2,
 				"all bodies made from one shared mesh lose their hair, and the shared mesh is not changed")
-		_check(_bare.mesh.mesh.get_surface_count() == 2 and _bare.secondary.spring_bones.size() == 2 and _bare.hair() == null,
-				"control: an avatar with no hairstyle is left as it was")
+		for problem: String in _bare:
+			var person: Person = _bare[problem]
+			_check(person.mesh.mesh.get_surface_count() == 2 and person.secondary.spring_bones.size() == 2 and person.hair() == null
+					and HangingHair._said.has("user://%s.strands" % problem), "control: with a hairstyle that is %s an avatar is left as it was, and the log says so" % problem)
 		_check(_own.hair().strands.layers == Person.THIRD_PERSON_LAYERS and _others[0].hair().strands.layers == 1,
 				"one's own hair is only for others to see")
 		_check(_is_moving(_own), "one's own hair moves")
@@ -120,7 +142,7 @@ func _process(_delta: float) -> bool:
 	if _frame < 300:
 		return false
 	_check(_others.map(_is_moving) == [false, true, true, true, true, false], "who comes near moves, and the fifth rests: %s" % [_others.map(_is_moving)])
-	for person: Person in [_own, _bare] + _others:
+	for person: Person in [_own] + _bare.values() + _others:
 		person.free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH.get_basename() + ".strands"))
 	print("AVBD_HAIR %s" % ("FAIL" if _failed else "PASS"))

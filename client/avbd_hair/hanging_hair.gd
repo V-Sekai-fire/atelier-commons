@@ -26,6 +26,8 @@ const BUDGET_MILLISECONDS := 3.0
 const FADE_SECONDS := 0.3
 ## Somebody whose hair moves counts as this much nearer, so that two people at one distance do not take turns.
 const KEEP_METRES := 0.5
+## The memory of a solver that this library reads (editor/src/physics/strands/hang.js).
+const VERSION := 1
 const GRAVITY := Vector3(0.0, -9.81, 0.0)
 
 ## An acceleration in the world that swings the hair: wind, or the editor's shake.
@@ -53,6 +55,7 @@ static var _styles := {}
 static var _tasks := {}
 ## By mesh: the same without its hair.
 static var _shorn := {}
+static var _said := {}
 var _bones := PackedInt32Array()
 var _rests: Array[Transform3D] = []
 var _unrests: Array[Transform3D] = []
@@ -70,7 +73,13 @@ var _timing: Array = []
 ## on another thread, once however many wear it, and the hair changes over when that is done.
 static func wear(p_avatar: Node3D, p_path: String, p_own_body: bool) -> void:
 	var path := p_path.get_basename() + ".strands"
-	if p_avatar.get("skeleton") == null or not FileAccess.file_exists(path) or not load_library():
+	if p_avatar.get("skeleton") == null:
+		return
+	if not FileAccess.file_exists(path):
+		_say(path, "is not there")
+		return
+	if not load_library():
+		_say(path, "needs the solver's library, which is not built (avbd_hair/native)")
 		return
 	var hair: SkeletonModifier3D = (load("res://avbd_hair/hanging_hair.gd") as GDScript).new()
 	hair.name = "HangingHair"
@@ -80,6 +89,13 @@ static func wear(p_avatar: Node3D, p_path: String, p_own_body: bool) -> void:
 	if not _styles.has(path) and not _tasks.has(path):
 		_tasks[path] = WorkerThreadPool.add_task(_read.bind(path), false, "Reading a hairstyle")
 	hair._put_on(path)
+
+
+## Why somebody keeps the hair and the springs they have: a line for each file, however many wear it.
+static func _say(p_path: String, p_why: String) -> void:
+	if not _said.has(p_path):
+		_said[p_path] = true
+		print("hair: %s %s; the avatar keeps its own springs" % [p_path.get_file(), p_why])
 
 
 static func _read(p_path: String) -> void:
@@ -101,6 +117,7 @@ func _put_on(p_path: String) -> void:
 		WorkerThreadPool.wait_for_task_completion(_tasks[p_path])
 		_tasks.erase(p_path)
 	if not setup(p_path, get_skeleton()):
+		queue_free()
 		return
 	var replaces: Dictionary = _styles[p_path].file.settings.get("replaces", {})
 	for instance: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
@@ -186,16 +203,19 @@ func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
 		_styles[p_path] = _style_of(read)
 	var file: RefCounted = _styles[p_path].file
 	if file == null or not file.settings.has("motion"):
-		print("hair: %s holds no hair that moves" % p_path)
+		_say(p_path, "holds no hair that moves")
+		return false
+	if int(file.settings.motion.get("version", 0)) != VERSION:
+		_say(p_path, "is of version %d and this client reads %d" % [file.settings.motion.get("version", 0), VERSION])
 		return false
 	if not load_library():
-		print("hair: the solver's library is not built (avbd_hair/native)")
+		_say(p_path, "needs the solver's library, which is not built (avbd_hair/native)")
 		return false
 	var motion: Dictionary = file.settings.motion
 	for index in (motion.bones as Array).size():
 		var bone := p_skeleton.find_bone(motion.bones[index])
 		if bone < 0:
-			print("hair: the avatar has no bone %s" % motion.bones[index])
+			_say(p_path, "moves with the bone %s, which the avatar has not" % motion.bones[index])
 			return false
 		_bones.append(bone)
 		_unrests.append(p_skeleton.get_bone_global_rest(bone).affine_inverse())
@@ -221,7 +241,7 @@ func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
 	else:
 		strands = Shell.new()
 		if not _dress(file, solvers):
-			print("hair: %s was made for another mesh" % p_path)
+			_say(p_path, "was made for another mesh")
 			strands.free()
 			return false
 	strands.top_level = true

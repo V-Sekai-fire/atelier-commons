@@ -771,6 +771,9 @@
       # committed WebAssembly to it; `nix run .#avbd_core_write` writes it.
       avbdCore = pkgs.callPackage ./editor/nix/avbd_core.nix { };
 
+      # .#mire_hair — Mire's own file and, beside it, the hair made from it that moves with that solver.
+      mireHair = pkgs.callPackage ./client/nix/mire_hair.nix { };
+
       # .#blake3_known_answers — contrib/blake3/blake3.h against the BLAKE3 reference repository's known answers
       # (contrib/blake3/test/test_vectors.json), for gates/no_fnv.sh to run. The build also links the header as a
       # freestanding rv64imac guest, with the map guest's compiler, to show it needs no C++ standard library.
@@ -1897,6 +1900,7 @@ EOF
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         avbd_core = avbdCore;
+        mire_hair = mireHair;
         logic_language_diagrams = logicLanguageDiagrams;
         khronos_interactivity_schema = khronosInteractivitySchema;
         json_schema_validator = jsonSchemaValidator;
