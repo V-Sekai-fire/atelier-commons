@@ -102,8 +102,8 @@ Future<bool> IslandWorld::begin(Database p_database) {
 	co_return ready;
 }
 
-Future<Optional<WorldTick>> IslandWorld::tick(std::vector<WorldCommand> p_commands) {
-	if (!physics.begin_tick(p_commands)) {
+Future<Optional<WorldTick>> IslandWorld::tick(std::vector<WorldCommand> p_commands, int p_steps) {
+	if (!physics.begin_tick(p_commands, p_steps)) {
 		co_return Optional<WorldTick>();
 	}
 	bool done = co_await run();

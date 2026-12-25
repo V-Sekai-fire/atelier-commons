@@ -47,7 +47,7 @@ struct IslandWorld {
 	// input. False when no row names one, when its bytes are not the ones named, or when it does not get there.
 	Future<bool> begin(Database p_database);
 	// One tick of the island, or nothing when the guest failed. One tick at a time: the last must have ended.
-	Future<Optional<WorldTick>> tick(std::vector<WorldCommand> p_commands);
+	Future<Optional<WorldTick>> tick(std::vector<WorldCommand> p_commands, int p_steps);
 
 private:
 	Future<bool> run();

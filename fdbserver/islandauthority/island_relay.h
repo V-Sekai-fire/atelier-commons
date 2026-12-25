@@ -513,6 +513,7 @@ struct Observations {
 		uint64_t tick = 0;
 		std::vector<WorldCommand> commands;
 		WorldTick stepped;
+		int steps = STEPS_A_TICK;
 	};
 	std::vector<WorldStep> world_steps;
 	std::vector<TickPositions> positions;

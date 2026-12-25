@@ -173,6 +173,14 @@ step -t 1800 "role_step_differential (the island authority steps the guest as ne
 result-tools/bin/role_step_differential result-guest/share/cube.elf "$(sha256sum result-guest/share/cube.elf | cut -d " " -f 1)"
 STEP
 
+step -t 1800 "carried_cube_proof (a cube is at the hand that carries it for a minute at 4 and 6 m/s)" <<'STEP'
+result-tools/bin/carried_cube_proof result-guest/share/cube.elf
+STEP
+
+step -t 600 "island_machine_proof (a cube or a world too many is refused, and a late world is made up for)" <<'STEP'
+result-tools/bin/island_machine_proof result-guest/share/cube.elf
+STEP
+
 step -t 600 "resident_proof broadcast (a tick's frames come from memory and dead-reckon onto the island's path)" <<'STEP'
 result-tools/bin/resident_proof result-guest/share/cube.elf broadcast
 STEP

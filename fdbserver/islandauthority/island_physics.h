@@ -130,7 +130,6 @@ public:
 	// interpreter does some 60 million a second (role_step_differential measures it), out of a tick of 31 ms.
 	static constexpr uint64_t SLICE_INSTRUCTIONS = 50000;
 	static constexpr uint64_t RUN_INSTRUCTIONS_MOST = 8000000000;
-	static constexpr size_t STEPS_A_TICK = 2;
 
 	enum class Progress { running, done, failed };
 
@@ -153,12 +152,12 @@ public:
 
 	// Begins a tick, which is done when advance() says so. A new world is made in a step of its own, in which nothing
 	// moves.
-	bool begin_tick(std::vector<WorldCommand> const& p_commands) {
+	bool begin_tick(std::vector<WorldCommand> const& p_commands, int p_steps = STEPS_A_TICK) {
 		if (!loaded || running) {
 			return false;
 		}
 		std::vector<netphys::WorldOp> world;
-		std::deque<std::vector<netphys::WorldOp>> steps(STEPS_A_TICK);
+		std::deque<std::vector<netphys::WorldOp>> steps((size_t)std::clamp(p_steps, 1, STEPS_A_TICK_MOST));
 		size_t most = core.worldOpsMost();
 		size_t filling = 0;
 		for (WorldCommand const& command : p_commands) {
@@ -167,7 +166,7 @@ public:
 				continue;
 			}
 			// What one input doesn't hold goes with the tick's next step.
-			if (steps[filling].size() >= most && filling + 1 < STEPS_A_TICK) {
+			if (steps[filling].size() >= most && filling + 1 < steps.size()) {
 				filling++;
 			}
 			steps[filling].push_back(operation_of(command));

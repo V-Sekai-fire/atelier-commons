@@ -401,3 +401,15 @@ add_executable(role_step_differential tools/role_step_differential.cpp)
 target_include_directories(role_step_differential PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(role_step_differential PRIVATE netphys)
 set_target_properties(role_step_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- carried_cube_proof: a carried cube is at its hand, in the island authority's steps, for a minute ------
+add_executable(carried_cube_proof tools/carried_cube_proof.cpp)
+target_include_directories(carried_cube_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(carried_cube_proof PRIVATE netphys)
+set_target_properties(carried_cube_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- island_machine_proof: what the island refuses, and what it asks of a world that is late ---------------
+add_executable(island_machine_proof tools/island_machine_proof.cpp)
+target_include_directories(island_machine_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(island_machine_proof PRIVATE netphys flow)
+set_target_properties(island_machine_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
