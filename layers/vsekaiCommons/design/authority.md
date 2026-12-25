@@ -1386,6 +1386,33 @@ the one at 60 m. Its control is a desk that starts in a scene one micrometre hig
 What it costs, and isn't solved: every cube in halo 0 is sent on every tick, at rest or not, 100 bytes each and 32 times a
 second. A thousand cubes at rest are 25.6 Mbit/s to each viewer. `netphysd` sends a sleeping cube less often.
 
+### The fourth step: the real client
+
+The client of `client/` runs on the role with no build of its own. `client/desk/walking_skeleton.ps1 -Authority role`
+starts the role's desk and runs two scripted participants with no window: the first sees the bot's cube move, grabs a cube
+and carries it, and the second sees both cubes move. `gates/scripts/island_client.sh` does the same on ports of its own,
+with two controls: with the first participant gone the second fails for the carried cube, and with the bot stopped the
+first fails for the bot's cube. It passed on December 24, 2026, on a development build. An earlier run of it stopped at the first control,
+where the engine printed no verdict in its 120 seconds on a machine that was fully loaded; the cause wasn't found.
+
+What the client needed (`client/cube_sandbox/session_hello.gd`): it says `HELLO` every quarter of a second until it is
+welcomed, or until a cube comes from an authority that asks for none, which is netphysd. It keeps its token over a lost
+connection. On a redirect it connects to the holder that the endpoint row names. Once welcomed it reads the heartbeat's tick at 32 a second.
+
+How the role differs from netphysd for this client, as far as it was seen:
+
+| | netphysd | The role |
+| --- | --- | --- |
+| Before anything else | The feed starts at once | `HELLO`, and nothing before the welcome |
+| Ticks | 64 a second | 32 a second |
+| A carried cube | Physics moves it after the hand | It is where the last push put it: fed back 0.01 m to 0.12 m from the hand |
+| A cube that is let go | It falls | It stays where it was let go, in the air |
+| A holder that goes away | The hold lapses after a second | The cube stays its cube, and stands still, until it is asked for again |
+| Cubes at rest | Sent seldom | Sent every tick |
+
+The time from a grab to its answer was 39 ms to 63 ms. The two participants and the bot were on one machine, so this says
+nothing about a network.
+
 ### The socket fault, as it could be reported to FoundationDB
 
 This is written to be sent to the upstream project. It hasn't been sent anywhere.
