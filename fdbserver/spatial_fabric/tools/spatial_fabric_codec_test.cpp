@@ -43,6 +43,10 @@
 #include "fdbserver/spatial_fabric/socket_io.h"
 #include "fdbserver/spatial_fabric/web_socket_frame.h"
 
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
@@ -604,6 +608,142 @@ void test_session() {
 	        sent_by(broken.handle_event(socket_event(SocketIoServer::EventKind::message, "x"))) == "close");
 }
 
+// Runs `recurse` in a process of its own and says whether it died there.
+template <class Function>
+bool dies(Function recurse) {
+	std::fflush(stdout);
+	pid_t child = fork();
+	if (child == 0) {
+		struct rlimit no_core = { 0, 0 };
+		setrlimit(RLIMIT_CORE, &no_core);
+		recurse();
+		_exit(0);
+	}
+	int status = 0;
+	return child > 0 && waitpid(child, &status, 0) == child && WIFSIGNALED(status);
+}
+
+std::string nested(const char* open, const char* innermost, const char* close, size_t depth) {
+	std::string text;
+	for (size_t level = 0; level < depth; level++) {
+		text += open;
+	}
+	text += innermost;
+	for (size_t level = 0; level < depth; level++) {
+		text += close;
+	}
+	return text;
+}
+
+// The deepest texts a message can hold. JavaScript's own reader takes them, so what refuses one is what the action
+// wants of its data, as with any other data of the wrong kind.
+void test_deep_json() {
+	const size_t message = SessionOptions().maximum_payload;
+	const std::string lists = nested("[", "", "]", message / 2 - 20);
+	const std::string objects = nested("{\"a\":", "1", "}", message / 6 - 20);
+	std::string written;
+	check("lists as deep as a message allows are read and written back", canonical_json(lists, written));
+	check("and are what was sent", written == lists);
+	check("objects as deep as a message allows are read and written back", canonical_json(objects, written));
+	check("and are what was sent", written == objects);
+	control("lists left open as deep as a message allows", !canonical_json(std::string(message, '['), written));
+	control("objects left open as deep as a message allows",
+	        !canonical_json(nested("{\"a\":", "", "", message / 5), written));
+
+	SocketIoEvent event;
+	check("an event whose argument is that deep is read",
+	      parse_socket_io_event("[\"login\"," + lists + "]", event) && event.name == "login" &&
+	          event.argument == lists);
+	std::string data;
+	control("lists are no action's data, however deep", !normalize_action_data(lists, data));
+	check("an object that deep is an object", normalize_action_data(objects, data) && data == objects);
+	control("the parser that recurses dies of the same lists", dies([&lists] {
+		        rapidjson::Document document;
+		        document.Parse<JAVASCRIPT_PARSE & ~unsigned(rapidjson::kParseIterativeFlag)>(lists.data(),
+		                                                                                     lists.size());
+	        }));
+}
+
+// An object of `count` names. `name_of` gives the name of each.
+template <class NameOf>
+std::string object_of(size_t count, NameOf name_of) {
+	std::string text = "{";
+	for (size_t index = 0; index < count; index++) {
+		text += (index == 0 ? "\"" : ",\"") + name_of(index) + "\":" + std::to_string(index % 10);
+	}
+	return text + "}";
+}
+
+// The most comparisons `count` names may take: a balanced tree's, twice the logarithm for each, and one to tell
+// equal from greater.
+uint64_t allowed_comparisons(uint64_t count) {
+	uint64_t logarithm = 1;
+	while ((uint64_t(1) << logarithm) < count + 1) {
+		logarithm++;
+	}
+	return count * (2 * logarithm + 1);
+}
+
+// As many names as a message holds. The work is counted and not timed.
+void test_many_names() {
+	struct Names {
+		const char* name;
+		std::string text;
+		size_t count;
+	};
+	const size_t count = 75000;
+	const Names many[] = {
+		{ "names in rising order",
+		  object_of(count, [](size_t index) { return std::to_string(1000000 + index); }),
+		  count },
+		{ "names in falling order",
+		  object_of(count, [](size_t index) { return std::to_string(1999999 - index); }),
+		  count },
+		{ "names that are no indexes",
+		  object_of(count, [](size_t index) { return "a" + std::to_string(index); }),
+		  count },
+		{ "every name twice",
+		  object_of(count, [](size_t index) { return "a" + std::to_string(index % 37500); }),
+		  count },
+	};
+	for (const Names& one : many) {
+		rapidjson::Document document;
+		document.Parse<JAVASCRIPT_PARSE>(one.text.data(), one.text.size());
+		uint64_t comparisons = 0;
+		std::string written;
+		check(one.name,
+		      one.text.size() <= SessionOptions().maximum_payload && !document.HasParseError() &&
+		          append_canonical_json(written, document, &comparisons));
+		check("take no more comparisons than a tree of them",
+		      comparisons > one.count && comparisons <= allowed_comparisons(one.count));
+	}
+	std::string written;
+	canonical_json(many[0].text, written);
+	check("names in rising order are written as they came", written == many[0].text);
+	canonical_json(many[2].text, written);
+	check("and so are names that are no indexes", written == many[2].text);
+	canonical_json(many[1].text, written);
+	check("indexes in falling order are written in rising order",
+	      written.rfind("{\"1925000\":9,\"1925001\":8,", 0) == 0 && written.size() == many[1].text.size());
+	canonical_json("{\"b\":1,\"7\":2,\"a\":3,\"b\":4,\"3\":5,\"7\":6}", written);
+	check_text("a name written twice keeps its first place among many", written, "{\"3\":5,\"7\":6,\"b\":4,\"a\":3}");
+	// The planted defect: each name looked for among all before it. A tenth of the names is enough to see it.
+	uint64_t comparisons = 0;
+	std::vector<std::string> met;
+	for (size_t index = 0; index < count / 10; index++) {
+		std::string name = "a" + std::to_string(index);
+		for (const std::string& earlier : met) {
+			comparisons++;
+			if (earlier == name) {
+				break;
+			}
+		}
+		met.push_back(std::move(name));
+	}
+	control("a search of the names one by one takes more than is allowed",
+	        comparisons > allowed_comparisons(count / 10));
+}
+
 // JSON as JavaScript reads and writes it. Each expected text is what JSON.stringify(JSON.parse(input)) gives.
 void test_canonical_json() {
 	struct Number {
@@ -1119,6 +1259,8 @@ int main(int argc, char** argv) {
 	test_datagram_fragment();
 	test_session();
 	test_canonical_json();
+	test_deep_json();
+	test_many_names();
 	test_object_json();
 	test_map_trigonometry();
 	test_signed_fabric(corpus);

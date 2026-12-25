@@ -1,0 +1,8 @@
+# A planted control of spatial_fabric_hub: a login this map takes is sent to the upstream all the same.
+[[test]]
+testTitle = 'spatial_fabric_hub_control_forward_own_key'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'hub'
+    plant = 'forward_own_key'
+    guestElf = 'map_guest.elf'

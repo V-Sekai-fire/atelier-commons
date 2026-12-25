@@ -212,6 +212,51 @@ inline Future<MapOutcome> act_on_map(Database database,
 	}
 }
 
+// `parent` names the object to open in: "twRMRootIx" or "twRMCObjectIx".
+inline std::string celestial_open_data(const std::string& parent, const std::string& name, int type) {
+	return "{\"" + parent + "\":1,\"Name_wsRMCObjectId\":\"" + name + "\",\"Type_bType\":" + std::to_string(type) +
+	       ",\"Type_bSubtype\":0,\"Type_bFiction\":0,"
+	       "\"Owner_twRPersonaIx\":1,\"Resource_qwResource\":0,\"Resource_sName\":\"\",\"Resource_sReference\":\"\","
+	       "\"Transform_Position_dX\":0,\"Transform_Position_dY\":0,\"Transform_Position_dZ\":0,"
+	       "\"Transform_Rotation_dX\":0,\"Transform_Rotation_dY\":0,\"Transform_Rotation_dZ\":0,"
+	       "\"Transform_Rotation_dW\":1,\"Transform_Scale_dX\":1,\"Transform_Scale_dY\":1,\"Transform_Scale_dZ\":1,"
+	       "\"Orbit_Spin_dttxPeriod\":0,\"Orbit_Spin_dttxOrigin\":0,\"Orbit_Spin_dA\":0,\"Orbit_Spin_dB\":0,"
+	       "\"Bound_dX\":7500000000000,\"Bound_dY\":7500000000000,\"Bound_dZ\":7500000000000,"
+	       "\"Properties_fMass\":0,\"Properties_fGravity\":0,\"Properties_fColor\":0,\"Properties_fBrightness\":-1,"
+	       "\"Properties_fReflectivity\":-1}";
+}
+
+// `count` more children of an object, numbered from `first`, each a copy of `source`'s row. For reads only: a copy
+// has no facts.
+inline Future<Void> copy_children(Database database,
+                                  std::string prefix,
+                                  uint64_t parent_class,
+                                  uint64_t parent_index,
+                                  uint64_t child_class,
+                                  uint64_t source,
+                                  uint64_t first,
+                                  uint64_t count) {
+	const std::string child_text = decimal_text(child_class, 2);
+	std::string source_key = netphys::releng::encodeTuple({ "msf", "object", child_text, decimal_text(source, 20) });
+	KeyValues row = co_await read_map_keys(database, prefix, source_key);
+	ASSERT(row.size() == 1);
+	std::vector<MapRow> rows;
+	for (uint64_t index = first; index < first + count; index++) {
+		const std::string index_text = decimal_text(index, 20);
+		rows.push_back(
+		    MapRow{ netphys::releng::encodeTuple({ "msf", "object", child_text, index_text }), row[0].second });
+		rows.push_back(MapRow{ netphys::releng::encodeTuple({ "msf",
+		                                                      "child",
+		                                                      decimal_text(parent_class, 2),
+		                                                      decimal_text(parent_index, 20),
+		                                                      child_text,
+		                                                      index_text }),
+		                       std::string() });
+	}
+	co_await put_map_rows(database, prefix, rows);
+	co_return;
+}
+
 // The rules, the fixed table, and the root the stock install makes.
 inline Future<Void> seed_map(Database database,
                              std::string prefix,

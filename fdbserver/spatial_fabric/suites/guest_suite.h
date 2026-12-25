@@ -67,6 +67,164 @@ inline std::string event_at(const KeyValues& contents, size_t number) {
 	return std::string();
 }
 
+// A row of a layout the guest does not know is refused with a message and is left as it is, whatever is asked of it.
+// Before this was held, a row from an older map was read as nonsense and written back as that.
+inline Future<Void> check_row_layouts(Database database,
+                                      std::string prefix,
+                                      const std::vector<uint8_t>* guest,
+                                      GateReport* report) {
+	const std::string refused = expected_error(100, "A stored row has a layout this map does not know");
+	co_await seed_map(database, prefix, guest, "{}");
+	co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", expected_open_data("Stool"), 1, MapLimits());
+	struct Row {
+		const char* object_class;
+		const char* read;
+		const char* write;
+		std::string stored;
+	};
+	std::vector<Row> rows = {
+		{ "70",
+		  "RMRoot:update {\"twRMRootIx\":1}",
+		  "RMRoot:name {\"twRMRootIx\":1,\"Name_wsRMRootId\":\"Other\"}",
+		  "" },
+		{ "73",
+		  "RMPObject:update {\"twRMPObjectIx\":1}",
+		  "RMPObject:name {\"twRMPObjectIx\":1,\"Name_wsRMPObjectId\":\"Other\"}",
+		  "" },
+		// No object of these two is opened here: a row of nothing but zeros is as unknown as any.
+		{ "71",
+		  "RMCObject:update {\"twRMCObjectIx\":1}",
+		  "RMCObject:name {\"twRMCObjectIx\":1,\"Name_wsRMCObjectId\":\"Other\"}",
+		  std::string(400, '\0') },
+		{ "72",
+		  "RMTObject:update {\"twRMTObjectIx\":1}",
+		  "RMTObject:name {\"twRMTObjectIx\":1,\"Name_wsRMTObjectId\":\"Other\"}",
+		  std::string(400, '\0') },
+	};
+	for (Row& row : rows) {
+		const std::string key =
+		    netphys::releng::encodeTuple({ "msf", "object", row.object_class, decimal_text(1, 20) });
+		std::vector<std::string> unknown;
+		if (row.stored.empty()) {
+			KeyValues held = co_await read_map_keys(database, prefix, key);
+			row.stored = held.at(0).second;
+			report->check("a row begins with its layout's number", row.stored[0] == 1);
+			// As a map wrote it before a row had the number; of the next layout; with a column more; cut short; and
+			// longer than any row.
+			unknown.push_back(row.stored.substr(1));
+			unknown.push_back("\x02" + row.stored.substr(1));
+			unknown.push_back(row.stored + '\0');
+			unknown.push_back(row.stored.substr(0, row.stored.size() - 1));
+			unknown.push_back(row.stored + std::string(5000, '\0'));
+		} else {
+			unknown.push_back(row.stored);
+			row.stored.clear();
+		}
+		for (const std::string& stored : unknown) {
+			std::vector<MapRow> planted;
+			planted.push_back(MapRow{ key, stored });
+			co_await put_map_rows(database, prefix, planted);
+			KeyValues before = co_await map_contents(database, prefix);
+			for (const char* asked : { row.read, row.write }) {
+				const std::string request = asked;
+				size_t space = request.find(' ');
+				const std::string action = request.substr(0, space);
+				const std::string data = request.substr(space + 1);
+				MapOutcome outcome = co_await act_on_map(database, prefix, guest, action, data, 1, MapLimits());
+				report->check_text("a row of another layout is refused: " + action, outcome.result, refused);
+			}
+			KeyValues after = co_await map_contents(database, prefix);
+			report->check("and is left as it was", before == after);
+		}
+		if (row.stored.empty()) {
+			co_await clear_map_key(database, prefix, key);
+		} else {
+			std::vector<MapRow> whole;
+			whole.push_back(MapRow{ key, row.stored });
+			co_await put_map_rows(database, prefix, whole);
+		}
+	}
+	const std::string root = "{\"twRMRootIx\":1}";
+	MapOutcome read = co_await act_on_map(database, prefix, guest, "RMRoot:update", root, 0, MapLimits());
+	report->check("the rows put back are read again", read.result.rfind("{\"nResult\":0,", 0) == 0);
+	co_return;
+}
+
+inline size_t times_in(const std::string& text, const std::string& part) {
+	size_t times = 0;
+	for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) {
+		times++;
+	}
+	return times;
+}
+
+// An object with more children of one class than a page of them holds, and more than the 4096 the guest once had room
+// for, is read, counted and searched like any other. The planted guest takes one page for all.
+inline Future<Void> check_many_children(Database database,
+                                        std::string prefix,
+                                        const std::vector<uint8_t>* guest,
+                                        std::string plant,
+                                        GateReport* report) {
+	const uint64_t count = 4500;
+	const uint64_t few = 200;
+	co_await seed_map(database, prefix, guest, "{}");
+	co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", expected_open_data("Stool"), 1, MapLimits());
+	co_await copy_children(database, prefix, 73, 1, 73, 1, 2, few);
+	// One read at a time, a big object takes longer than a transaction lasts. Without the reads sent ahead the rest
+	// would be tried for ever, so the planted defect ends here.
+	MapLimits ahead;
+	if (plant == "reads_one_by_one") {
+		ahead.expected = 0;
+	}
+	MapOutcome together =
+	    co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":1}", 0, ahead);
+	report->check("an object with 200 children is read in few journeys to the storage",
+	              times_in(together.result, "{\"Object\":") == few + 1 && together.reads_alone < 20);
+	if (together.reads_alone >= 20) {
+		co_return;
+	}
+	// More than a page of them, closed in one action. All 4500 would be more than one transaction
+	// holds, and such an action is answered as one that failed.
+	co_await copy_children(database, prefix, 73, 1, 73, 1, 2 + few, 1000);
+	MapOutcome closed = co_await act_on_map(database,
+	                                        prefix,
+	                                        guest,
+	                                        "RMRoot:rmpobject_close",
+	                                        "{\"twRMRootIx\":1,\"twRMPObjectIx_Close\":1,\"bDeleteAll\":1}",
+	                                        1,
+	                                        MapLimits());
+	report->check_text("an object with 1200 children is closed", closed.result, "{\"nResult\":0,\"aResultSet\":[]}");
+	KeyValues left = co_await read_map_keys(database, prefix, netphys::releng::encodeTuple({ "msf", "object", "73" }));
+	report->check("and none of them is left", left.empty());
+
+	co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", expected_open_data("Stool"), 1, MapLimits());
+	co_await copy_children(database, prefix, 73, 2, 73, 2, 3, count);
+	MapOutcome read =
+	    co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":2}", 0, MapLimits());
+	report->check("an object with 4500 children is read with all of them",
+	              times_in(read.result, "{\"Object\":") == count + 1);
+	report->check("the last of them included",
+	              times_in(read.result, "\\\"twObjectIx\\\":" + std::to_string(count + 2) + "}") == 1);
+	report->check("and with their number", times_in(read.result, "\\\"nChildren\\\":4500}") == 1);
+
+	// A star with as many planets, searched through the walk that keeps every object still to be looked at.
+	const std::string star = celestial_open_data("twRMRootIx", "Star", 9);
+	const std::string planet = celestial_open_data("twRMCObjectIx", "Planet", 10);
+	co_await act_on_map(database, prefix, guest, "RMRoot:rmcobject_open", star, 1, MapLimits());
+	co_await act_on_map(database, prefix, guest, "RMCObject:rmcobject_open", planet, 1, MapLimits());
+	co_await copy_children(database, prefix, 71, 1, 71, 2, 3, count);
+	MapOutcome found = co_await act_on_map(database,
+	                                       prefix,
+	                                       guest,
+	                                       "RMCObject:search",
+	                                       "{\"twRMCObjectIx\":1,\"dX\":0,\"dY\":0,\"dZ\":0,\"sText\":\"Comet\"}",
+	                                       0,
+	                                       MapLimits());
+	report->check("an object with 4500 children is searched to the last",
+	              found.result.rfind("{\"nResult\":0,", 0) == 0 && found.calls > 3 * count);
+	co_return;
+}
+
 inline Future<Void> run_guest_suite(Database database,
                                     const std::vector<uint8_t>* guest,
                                     std::string plant,
@@ -76,6 +234,8 @@ inline Future<Void> run_guest_suite(Database database,
 	const std::string open = expected_open_data("Stool");
 	const std::string members = expected_members("Stool");
 	co_await seed_map(database, prefix, guest, "{}");
+	co_await check_many_children(database, "guest_children/", guest, plant, report);
+	co_await check_row_layouts(database, "guest_layouts/", guest, report);
 
 	KeyValues once = co_await map_contents(database, prefix);
 	co_await act_on_map(database, prefix, guest, "msf:seed", "{}", 0, limits);
@@ -254,6 +414,15 @@ inline Future<Void> run_guest_suite(Database database,
 	after = co_await map_contents(database, prefix);
 	report->control("a guest out of calls fails and writes nothing",
 	                throttled.failure == MapFailure::out_of_fuel && before == after);
+
+	MapLimits cut_short = limits;
+	cut_short.plant_cut_answer = true;
+	cut_short.plant_apply_unread = plant == "apply_unread";
+	MapOutcome unread = co_await act_on_map(database, prefix, guest, "RMPObject:name", other, 1, cut_short);
+	after = co_await map_contents(database, prefix);
+	report->control("an answer that is no JSON fails the action, and nothing it wrote is kept",
+	                unread.failure == MapFailure::bad_result && unread.result == MAP_FAILED_RESULT &&
+	                    unread.writes.empty() && unread.events.empty() && before == after);
 
 	std::vector<uint8_t> truncated_guest(guest->begin(), guest->begin() + 40);
 	MapOutcome truncated = co_await act_on_map(database, prefix, &truncated_guest, "RMPObject:name", other, 1, limits);

@@ -1,0 +1,7 @@
+# The planted control of spatial_fabric_guest for objects with many children: this guest takes a full page of them for all.
+[[test]]
+testTitle = 'spatial_fabric_guest_control_one_page'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'guest'
+    guestElf = 'map_guest_one_page.elf'

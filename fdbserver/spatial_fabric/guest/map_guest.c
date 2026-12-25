@@ -110,6 +110,7 @@ enum {
 	CALL_SINE = 19,
 	CALL_COSINE = 20,
 	CALL_ARCSINE = 21,
+	CALL_EXPECT = 22,
 	CALL_EXIT = 93
 };
 enum { CLASS_ROOT = 70, CLASS_CELESTIAL = 71, CLASS_TERRESTRIAL = 72, CLASS_PHYSICAL = 73 };
@@ -688,6 +689,7 @@ struct error {
 static struct error errors[MAXIMUM_ERRORS];
 static u64 error_count;
 static int action_failed; /* something no error row describes: the answer is the bare failure */
+static int layout_unknown; /* a stored row could not be read: the action has failed, and its answer says why */
 static const char* bare_answer; /* an answer the service gives without asking the database */
 
 static void add_error_bytes(i64 code, const char* subject, u64 subject_length, const char* rest) {
@@ -913,11 +915,54 @@ static u64 take_counted(struct reader* in, char* bytes, u64 capacity) {
 
 static char row_bytes[4096];
 
+/* The first byte of an object's row, which says how the rest is laid out: a change to what write_root,
+ * write_celestial, write_terrestrial or write_physical writes takes the next number. A row from before rows had
+ * the byte begins with its parent's class, so 0 and 70 to 73 are not to be used. */
+enum { ROW_LAYOUT = 1 };
+
+static struct text begin_row(void) {
+	struct text row = make_text(row_bytes, sizeof(row_bytes));
+	put_raw(&row, ROW_LAYOUT, 1);
+	return row;
+}
+
+/* The row of `length` bytes just read into row_bytes, past its layout. A row longer than that is not one of ours,
+ * and nothing of it is read. */
+static struct reader open_row(u64 length) {
+	struct reader in = { (const u8*)row_bytes, length <= sizeof(row_bytes) ? length : 0, 0, 0 };
+	u64 layout = take_raw(&in, 1);
+#ifdef MAP_GUEST_PLANT_ANY_LAYOUT
+	layout = ROW_LAYOUT;
+#endif
+	if (layout != ROW_LAYOUT) {
+		in.failed = 1;
+	}
+	return in;
+}
+
+/* 1 when a row held all its columns and nothing after them. Any other row was written by a program that lays rows
+ * out another way: the action fails and says so, and as a failed action writes nothing, the row stays as it is. */
+static int row_is_whole(const struct reader* in) {
+#ifdef MAP_GUEST_PLANT_ANY_LAYOUT
+	/* The planted build: whatever the bytes give is taken. */
+	if (!in->failed) {
+		return 1;
+	}
+#else
+	if (!in->failed && in->offset == in->length) {
+		return 1;
+	}
+#endif
+	action_failed = 1;
+	layout_unknown = 1;
+	return 0;
+}
+
 static void write_root(u64 index, const struct root_row* row) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_ROOT, index);
-	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	struct text value = begin_row();
 	put_raw(&value, row->parent_class, 2);
 	put_raw(&value, row->parent_index, 8);
 	put_raw(&value, row->event_count, 8);
@@ -933,28 +978,24 @@ static int read_root(u64 index, struct root_row* row) {
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_ROOT, index);
 	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
-	if (length < 0 || length > (i64)sizeof(row_bytes)) {
+	if (length < 0) {
 		return 0;
 	}
-	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	struct reader in = open_row((u64)length);
 	row->parent_class = take_raw(&in, 2);
 	row->parent_index = take_raw(&in, 8);
 	row->event_count = take_raw(&in, 8);
 	row->flags = take_raw(&in, 2);
 	row->name_length = take_counted(&in, row->name, sizeof(row->name));
 	row->owner = (i64)take_raw(&in, 8);
-	if (in.failed) {
-		action_failed = 1;
-		return 0;
-	}
-	return 1;
+	return row_is_whole(&in);
 }
 
 static void write_physical(u64 index, const struct physical_row* row) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_PHYSICAL, index);
-	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	struct text value = begin_row();
 	put_raw(&value, row->parent_class, 2);
 	put_raw(&value, row->parent_index, 8);
 	put_raw(&value, row->event_count, 8);
@@ -982,10 +1023,10 @@ static int read_physical(u64 index, struct physical_row* row) {
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_PHYSICAL, index);
 	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
-	if (length < 0 || length > (i64)sizeof(row_bytes)) {
+	if (length < 0) {
 		return 0;
 	}
-	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	struct reader in = open_row((u64)length);
 	row->parent_class = take_raw(&in, 2);
 	row->parent_index = take_raw(&in, 8);
 	row->event_count = take_raw(&in, 8);
@@ -1005,11 +1046,7 @@ static int read_physical(u64 index, struct physical_row* row) {
 	for (int part = 0; part < 3; part++) {
 		row->bound[part] = take_raw(&in, 8);
 	}
-	if (in.failed) {
-		action_failed = 1;
-		return 0;
-	}
-	return 1;
+	return row_is_whole(&in);
 }
 
 /* The five properties of a celestial row, in the table's order. Each is a single, held as the double it widens
@@ -1080,7 +1117,7 @@ static void write_celestial(u64 index, const struct celestial_row* row) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_CELESTIAL, index);
-	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	struct text value = begin_row();
 	put_raw(&value, row->parent_class, 2);
 	put_raw(&value, row->parent_index, 8);
 	put_raw(&value, row->event_count, 8);
@@ -1107,10 +1144,10 @@ static int read_celestial(u64 index, struct celestial_row* row) {
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_CELESTIAL, index);
 	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
-	if (length < 0 || length > (i64)sizeof(row_bytes)) {
+	if (length < 0) {
 		return 0;
 	}
-	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	struct reader in = open_row((u64)length);
 	row->parent_class = take_raw(&in, 2);
 	row->parent_index = take_raw(&in, 8);
 	row->event_count = take_raw(&in, 8);
@@ -1129,18 +1166,14 @@ static int read_celestial(u64 index, struct celestial_row* row) {
 	take_raw_list(&in, row->orbit_spin, 2, 8);
 	take_raw_list(&in, row->bound, 3, 8);
 	take_raw_list(&in, row->properties, PROPERTY_COUNT, 8);
-	if (in.failed) {
-		action_failed = 1;
-		return 0;
-	}
-	return 1;
+	return row_is_whole(&in);
 }
 
 static void write_terrestrial(u64 index, const struct terrestrial_row* row) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_TERRESTRIAL, index);
-	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	struct text value = begin_row();
 	put_raw(&value, row->parent_class, 2);
 	put_raw(&value, row->parent_index, 8);
 	put_raw(&value, row->event_count, 8);
@@ -1164,10 +1197,10 @@ static int read_terrestrial(u64 index, struct terrestrial_row* row) {
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_TERRESTRIAL, index);
 	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
-	if (length < 0 || length > (i64)sizeof(row_bytes)) {
+	if (length < 0) {
 		return 0;
 	}
-	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	struct reader in = open_row((u64)length);
 	row->parent_class = take_raw(&in, 2);
 	row->parent_index = take_raw(&in, 8);
 	row->event_count = take_raw(&in, 8);
@@ -1183,11 +1216,7 @@ static int read_terrestrial(u64 index, struct terrestrial_row* row) {
 	take_raw_list(&in, row->transform, 10, 8);
 	take_raw_list(&in, row->bound, 3, 8);
 	take_raw_list(&in, row->properties, 4, 1);
-	if (in.failed) {
-		action_failed = 1;
-		return 0;
-	}
-	return 1;
+	return row_is_whole(&in);
 }
 
 /* The three rows a terrestrial object has beside its own: RMTSubsurface, the kind of its coordinates and the
@@ -1308,46 +1337,135 @@ static int object_exists(u64 object_class, i64 index) {
 
 /* ---- children ---------------------------------------------------------------------------------------- */
 
-enum { MAXIMUM_CHILDREN = 4096 };
+/* Objects a walk has still to look at. Every walk of an action keeps its own here: it uses the places above those
+ * taken when it began, and leaves the count as it found it. An object costs its walk at least one call, and a run
+ * has 200000 of those (map_host.h), so the calls run out before the places do. */
+enum { MAXIMUM_WAITING = 200000, CHILDREN_PAGE = 1000 };
 
-static u64 child_indexes[MAXIMUM_CHILDREN];
+static u64 waiting[MAXIMUM_WAITING];
+static u64 waiting_count;
 static char cursor_row[1024];
 
-/* Fills child_indexes with the children of one class, in index order, and returns how many. The key's
- * last element is the child's index in twenty digits, sitting just before the element's closing zero. */
-static u64 list_children(u64 parent_class, u64 parent_index, u64 child_class) {
+/* A read is a journey to the storage, and a transaction lasts five seconds: thousands of objects can be read in it
+ * only when they are asked for many at a time. The mark is on a waiting object that has been asked for. */
+enum { EXPECTED_AT_ONCE = 128 };
+static const u64 EXPECTED = (u64)1 << 63;
+
+static void child_bounds(struct text* begin, struct text* end, u64 parent_class, u64 parent_index, u64 child_class) {
+	child_prefix(begin, parent_class, parent_index, child_class);
+	child_prefix(end, parent_class, parent_index, child_class);
+	put_bytes(end, "\xff", 1);
+}
+
+static void expect_children(u64 parent_class, u64 parent_index, u64 child_class) {
 	char begin_bytes[128];
 	char end_bytes[128];
 	struct text begin = make_text(begin_bytes, sizeof(begin_bytes));
-	child_prefix(&begin, parent_class, parent_index, child_class);
 	struct text end = make_text(end_bytes, sizeof(end_bytes));
-	child_prefix(&end, parent_class, parent_index, child_class);
-	put_bytes(&end, "\xff", 1);
-	i64 found =
-	    host_call(CALL_RANGE, (i64)begin_bytes, (i64)begin.length, (i64)end_bytes, (i64)end.length, MAXIMUM_CHILDREN);
-	if (found < 0) {
+	child_bounds(&begin, &end, parent_class, parent_index, child_class);
+	host_call(CALL_EXPECT, (i64)begin_bytes, (i64)begin.length, (i64)end_bytes, (i64)end.length, CHILDREN_PAGE);
+}
+
+/* An object's row and its first page of children, of one class or, with `second_class` not 0, of two. */
+static void expect_object(u64 object_class, u64 index, u64 first_class, u64 second_class) {
+	char key_bytes[96];
+	struct text key = make_text(key_bytes, sizeof(key_bytes));
+	object_key(&key, object_class, index);
+	host_call(CALL_EXPECT, (i64)key_bytes, (i64)key.length, (i64)key_bytes, 0, 0);
+	expect_children(object_class, index, first_class);
+	if (second_class != 0) {
+		expect_children(object_class, index, second_class);
+	}
+}
+
+/* The object that waits on top, taken off. When it has not been asked for, it and those next under it are. */
+static u64 take_waiting(u64 below, u64 object_class, u64 first_class, u64 second_class) {
+	for (u64 place = waiting_count;
+	     place > below && waiting_count - place < EXPECTED_AT_ONCE && (waiting[place - 1] & EXPECTED) == 0;
+	     place--) {
+		expect_object(object_class, waiting[place - 1], first_class, second_class);
+		waiting[place - 1] |= EXPECTED;
+	}
+	return waiting[--waiting_count] & ~EXPECTED;
+}
+
+/* The same for objects shown in order: at every EXPECTED_AT_ONCE after `first`, the next are asked for. */
+static void expect_shown(u64 first, u64 place, u64 object_class, u64 first_class, u64 second_class) {
+	if ((place - first) % EXPECTED_AT_ONCE != 0) {
+		return;
+	}
+	for (u64 next = place; next < waiting_count && next - place < EXPECTED_AT_ONCE; next++) {
+		expect_object(object_class, waiting[next], first_class, second_class);
+	}
+}
+
+static void wait_for(u64 index) {
+	if (waiting_count >= MAXIMUM_WAITING) {
 		action_failed = 1;
-		return 0;
+		return;
 	}
-	for (i64 index = 0; index < found; index++) {
-		i64 length = host_call(CALL_NEXT, (i64)cursor_row, sizeof(cursor_row), 0, 0, 0);
-		if (length < 4 || length > (i64)sizeof(cursor_row)) {
-			action_failed = 1;
-			return 0;
+	waiting[waiting_count++] = index;
+}
+
+/* The number of children of one class, however many: they are read a page at a time. With `kept`, each is also put
+ * on `waiting`, in index order. The key's last element is the child's index in twenty digits, sitting just before
+ * the element's closing zero. */
+static u64 walk_children(u64 parent_class, u64 parent_index, u64 child_class, int kept) {
+	char begin_bytes[128];
+	char end_bytes[128];
+	struct text begin = make_text(begin_bytes, sizeof(begin_bytes));
+	struct text end = make_text(end_bytes, sizeof(end_bytes));
+	child_bounds(&begin, &end, parent_class, parent_index, child_class);
+	u64 found = 0;
+	for (;;) {
+		i64 rows =
+		    host_call(CALL_RANGE, (i64)begin_bytes, (i64)begin.length, (i64)end_bytes, (i64)end.length, CHILDREN_PAGE);
+		u64 key_length = 0;
+		/* A full page says only that it is full: its rows are taken until there is none. */
+		for (i64 row = 0; rows < 0 || row < rows; row++) {
+			i64 length = host_call(CALL_NEXT, (i64)cursor_row, sizeof(cursor_row), 0, 0, 0);
+			if (length < 0 && rows < 0 && row > 0) {
+				break;
+			}
+			if (length < 4 || length > (i64)sizeof(cursor_row)) {
+				action_failed = 1;
+				return 0;
+			}
+			key_length = read_number((const u8*)cursor_row, 4);
+			if (key_length < 21 || key_length + 4 > (u64)length || key_length >= sizeof(begin_bytes)) {
+				action_failed = 1;
+				return 0;
+			}
+			if (kept) {
+				const char* digits = cursor_row + 4 + key_length - 21;
+				u64 value = 0;
+				for (int digit = 0; digit < 20; digit++) {
+					value = value * 10 + (u64)(digits[digit] - '0');
+				}
+				wait_for(value);
+			}
+			found++;
 		}
-		u64 key_length = read_number((const u8*)cursor_row, 4);
-		if (key_length < 21 || key_length + 4 > (u64)length) {
-			action_failed = 1;
-			return 0;
+#ifdef MAP_GUEST_PLANT_ONE_PAGE
+		/* The planted build: a full page is taken for all there is. */
+		return found;
+#endif
+		if (rows >= 0 || action_failed) {
+			return found;
 		}
-		const char* digits = cursor_row + 4 + key_length - 21;
-		u64 value = 0;
-		for (int digit = 0; digit < 20; digit++) {
-			value = value * 10 + (u64)(digits[digit] - '0');
-		}
-		child_indexes[index] = value;
+		/* On from the key right after the last. */
+		begin = make_text(begin_bytes, sizeof(begin_bytes));
+		put_bytes(&begin, cursor_row + 4, key_length);
+		put_bytes(&begin, "\x00", 1);
 	}
-	return (u64)found;
+}
+
+static u64 list_children(u64 parent_class, u64 parent_index, u64 child_class) {
+	return walk_children(parent_class, parent_index, child_class, 1);
+}
+
+static u64 count_children(u64 parent_class, u64 parent_index, u64 child_class) {
+	return walk_children(parent_class, parent_index, child_class, 0);
 }
 
 static void write_child(int present, u64 parent_class, u64 parent_index, u64 child_class, u64 child_index) {
@@ -1904,75 +2022,74 @@ static void add_object_row(u64 length) {
 	put(&body, "}");
 }
 
-static u64 listed[MAXIMUM_CHILDREN];
-
 /* A record set of the physical children of an object, each as a child is shown: partial, with its own count
  * of children. */
 static void add_physical_children(u64 parent_class, u64 parent_index) {
-	u64 count = list_children(parent_class, parent_index, CLASS_PHYSICAL);
-	for (u64 child = 0; child < count; child++) {
-		listed[child] = child_indexes[child];
-	}
+	u64 first = waiting_count;
+	list_children(parent_class, parent_index, CLASS_PHYSICAL);
 	open_record_set();
-	for (u64 child = 0; child < count && !action_failed; child++) {
+	for (u64 child = first; child < waiting_count && !action_failed; child++) {
 		static struct physical_row row;
-		if (!read_physical(listed[child], &row)) {
+		expect_shown(first, child, CLASS_PHYSICAL, CLASS_PHYSICAL, 0);
+		if (!read_physical(waiting[child], &row)) {
 			action_failed = 1;
 			return;
 		}
-		u64 grandchildren = list_children(CLASS_PHYSICAL, listed[child], CLASS_PHYSICAL);
-		add_object_row(physical_text(listed[child], &row, FLAG_PARTIAL, grandchildren));
+		u64 grandchildren = count_children(CLASS_PHYSICAL, waiting[child], CLASS_PHYSICAL);
+		add_object_row(physical_text(waiting[child], &row, FLAG_PARTIAL, grandchildren));
 	}
 	close_record_set();
+	waiting_count = first;
 }
 
 /* A celestial object's count of children is of its celestial and its terrestrial children both, whatever its
  * type. */
 static u64 count_celestial_children(u64 index) {
-	u64 count = list_children(CLASS_CELESTIAL, index, CLASS_CELESTIAL);
-	return count + list_children(CLASS_CELESTIAL, index, CLASS_TERRESTRIAL);
+	u64 count = count_children(CLASS_CELESTIAL, index, CLASS_CELESTIAL);
+	return count + count_children(CLASS_CELESTIAL, index, CLASS_TERRESTRIAL);
 }
 
 /* A terrestrial object's children are terrestrial and physical objects. */
 static u64 count_terrestrial_children(u64 index) {
-	u64 count = list_children(CLASS_TERRESTRIAL, index, CLASS_TERRESTRIAL);
-	return count + list_children(CLASS_TERRESTRIAL, index, CLASS_PHYSICAL);
+	u64 count = count_children(CLASS_TERRESTRIAL, index, CLASS_TERRESTRIAL);
+	return count + count_children(CLASS_TERRESTRIAL, index, CLASS_PHYSICAL);
 }
 
 /* A record set of the celestial children of an object, each partial, with its own count of children. */
 static void add_celestial_children(u64 parent_class, u64 parent_index) {
-	u64 count = list_children(parent_class, parent_index, CLASS_CELESTIAL);
-	for (u64 child = 0; child < count; child++) {
-		listed[child] = child_indexes[child];
-	}
+	u64 first = waiting_count;
+	list_children(parent_class, parent_index, CLASS_CELESTIAL);
 	open_record_set();
-	for (u64 child = 0; child < count && !action_failed; child++) {
+	for (u64 child = first; child < waiting_count && !action_failed; child++) {
 		static struct celestial_row row;
-		if (!read_celestial(listed[child], &row)) {
+		expect_shown(first, child, CLASS_CELESTIAL, CLASS_CELESTIAL, CLASS_TERRESTRIAL);
+		if (!read_celestial(waiting[child], &row)) {
 			action_failed = 1;
 			return;
 		}
-		add_object_row(celestial_text(listed[child], &row, FLAG_PARTIAL, count_celestial_children(listed[child])));
+		add_object_row(celestial_text(waiting[child], &row, FLAG_PARTIAL, count_celestial_children(waiting[child])));
 	}
 	close_record_set();
+	waiting_count = first;
 }
 
 /* A record set of the terrestrial children of an object, in the same way. */
 static void add_terrestrial_children(u64 parent_class, u64 parent_index) {
-	u64 count = list_children(parent_class, parent_index, CLASS_TERRESTRIAL);
-	for (u64 child = 0; child < count; child++) {
-		listed[child] = child_indexes[child];
-	}
+	u64 first = waiting_count;
+	list_children(parent_class, parent_index, CLASS_TERRESTRIAL);
 	open_record_set();
-	for (u64 child = 0; child < count && !action_failed; child++) {
+	for (u64 child = first; child < waiting_count && !action_failed; child++) {
 		static struct terrestrial_row row;
-		if (!read_terrestrial(listed[child], &row)) {
+		expect_shown(first, child, CLASS_TERRESTRIAL, CLASS_TERRESTRIAL, CLASS_PHYSICAL);
+		if (!read_terrestrial(waiting[child], &row)) {
 			action_failed = 1;
 			return;
 		}
-		add_object_row(terrestrial_text(listed[child], &row, FLAG_PARTIAL, count_terrestrial_children(listed[child])));
+		add_object_row(
+		    terrestrial_text(waiting[child], &row, FLAG_PARTIAL, count_terrestrial_children(waiting[child])));
 	}
 	close_record_set();
+	waiting_count = first;
 }
 
 /* A row of named columns is opened here; the caller writes the columns and the closing brace. */
@@ -2237,7 +2354,7 @@ static void physical_update(void) {
 		add_error(3, "PObject", " does not exist");
 		return;
 	}
-	u64 count = list_children(CLASS_PHYSICAL, (u64)index.integer, CLASS_PHYSICAL);
+	u64 count = count_children(CLASS_PHYSICAL, (u64)index.integer, CLASS_PHYSICAL);
 	open_record_set();
 	add_object_row(physical_text((u64)index.integer, &object, FLAG_FULL, count));
 	close_record_set();
@@ -2432,7 +2549,6 @@ struct found_row {
 
 static struct found_row search_found[SEARCH_LIMIT + 1];
 static u64 found_count;
-static u64 search_waiting[MAXIMUM_CHILDREN];
 
 /* 1 when the first object goes before the second: by rising type, then by name, then by index. */
 static int found_before(const struct found_row* first, const struct found_row* second) {
@@ -2542,18 +2658,10 @@ static void celestial_search(void) {
 	}
 
 	found_count = 0;
-	u64 waiting = 0;
-	search_waiting[waiting++] = (u64)values[0].integer;
-	while (waiting > 0 && !action_failed) {
-		u64 above = search_waiting[--waiting];
-		u64 count = list_children(CLASS_CELESTIAL, above, CLASS_CELESTIAL);
-		if (count > MAXIMUM_CHILDREN - waiting) {
-			action_failed = 1;
-			return;
-		}
-		for (u64 child = 0; child < count; child++) {
-			search_waiting[waiting++] = child_indexes[child];
-		}
+	wait_for((u64)values[0].integer);
+	while (waiting_count > 0 && !action_failed) {
+		u64 above = take_waiting(0, CLASS_CELESTIAL, CLASS_CELESTIAL, 0);
+		list_children(CLASS_CELESTIAL, above, CLASS_CELESTIAL);
 		if (above == (u64)values[0].integer) {
 			continue;
 		}
@@ -2588,7 +2696,7 @@ static void celestial_search(void) {
 		u64 number = 1;
 		while (parent_class == CLASS_CELESTIAL && read_celestial(parent_index, &ancestor)) {
 			/* A celestial object is never moved, so the way up ends; the bound is against a damaged map. */
-			if (number > MAXIMUM_CHILDREN) {
+			if (number > MAXIMUM_WAITING) {
 				action_failed = 1;
 				return;
 			}
@@ -2866,8 +2974,6 @@ static void open_physical(u64 parent_class, const struct parameter* parent_param
 	close_record_set();
 }
 
-static u64 doomed[MAXIMUM_CHILDREN];
-
 /* Whether a physical object is above itself, which a move can make it. The walk goes up from the object. It
  * ends at an object with no physical parent, at the object itself, or at a place it has been before: a mark is
  * left at every power of two steps, so a cycle the object hangs below is seen too. */
@@ -2898,22 +3004,15 @@ static int physical_above_itself(u64 index) {
 
 /* Deletes a physical object and every physical object under it. An object is deleted as it is reached. */
 static void delete_subtree(u64 index) {
-	u64 waiting = 0;
-	doomed[waiting++] = index;
-	while (waiting > 0 && !action_failed) {
-		u64 next = doomed[--waiting];
+	u64 below = waiting_count;
+	wait_for(index);
+	while (waiting_count > below && !action_failed) {
+		u64 next = take_waiting(below, CLASS_PHYSICAL, CLASS_PHYSICAL, 0);
 		static struct physical_row row;
 		if (!read_physical(next, &row)) {
 			continue;
 		}
-		u64 count = list_children(CLASS_PHYSICAL, next, CLASS_PHYSICAL);
-		if (count > MAXIMUM_CHILDREN - waiting) {
-			action_failed = 1;
-			return;
-		}
-		for (u64 child = 0; child < count; child++) {
-			doomed[waiting++] = child_indexes[child];
-		}
+		list_children(CLASS_PHYSICAL, next, CLASS_PHYSICAL);
 		write_physical_facts(0, next, &row);
 		write_child(0, row.parent_class, row.parent_index, CLASS_PHYSICAL, next);
 		clear_object(CLASS_PHYSICAL, next);
@@ -2940,7 +3039,7 @@ static void close_physical(u64 parent_class, const struct parameter* parent_para
 		add_error(5, "twRMPObjectIx_Close", " is invalid");
 		return;
 	}
-	if (values[2].integer == 0 && list_children(CLASS_PHYSICAL, (u64)closed, CLASS_PHYSICAL) != 0) {
+	if (values[2].integer == 0 && count_children(CLASS_PHYSICAL, (u64)closed, CLASS_PHYSICAL) != 0) {
 		add_error(6, "twRMPObjectIx_Close", " is not empty");
 		return;
 	}
@@ -3627,36 +3726,24 @@ static void open_celestial(u64 parent_class, const struct parameter* parent_para
 	answer_opened("twRMCObjectIx", opened);
 }
 
-static u64 celestial_doomed[MAXIMUM_CHILDREN];
-static u64 terrestrial_doomed[MAXIMUM_CHILDREN];
-static u64 held_terrestrials[MAXIMUM_CHILDREN];
-
 /* Deletes a terrestrial object, every terrestrial object under it, and every physical object under any of
  * those. No event is made for them. */
 static void delete_terrestrial_subtree(u64 index) {
-	u64 waiting = 0;
-	terrestrial_doomed[waiting++] = index;
-	while (waiting > 0 && !action_failed) {
-		u64 next = terrestrial_doomed[--waiting];
+	u64 below = waiting_count;
+	wait_for(index);
+	while (waiting_count > below && !action_failed) {
+		u64 next = take_waiting(below, CLASS_TERRESTRIAL, CLASS_TERRESTRIAL, CLASS_PHYSICAL);
 		static struct terrestrial_row row;
 		if (!read_terrestrial(next, &row)) {
 			continue;
 		}
-		u64 count = list_children(CLASS_TERRESTRIAL, next, CLASS_TERRESTRIAL);
-		if (count > MAXIMUM_CHILDREN - waiting) {
-			action_failed = 1;
-			return;
+		list_children(CLASS_TERRESTRIAL, next, CLASS_TERRESTRIAL);
+		u64 first = waiting_count;
+		list_children(CLASS_TERRESTRIAL, next, CLASS_PHYSICAL);
+		for (u64 child = first; child < waiting_count && !action_failed; child++) {
+			delete_subtree(waiting[child]);
 		}
-		for (u64 child = 0; child < count; child++) {
-			terrestrial_doomed[waiting++] = child_indexes[child];
-		}
-		count = list_children(CLASS_TERRESTRIAL, next, CLASS_PHYSICAL);
-		for (u64 child = 0; child < count; child++) {
-			listed[child] = child_indexes[child];
-		}
-		for (u64 child = 0; child < count && !action_failed; child++) {
-			delete_subtree(listed[child]);
-		}
+		waiting_count = first;
 		write_object_facts(0, CLASS_TERRESTRIAL, next, row.parent_class, row.parent_index, row.type, row.subtype);
 		write_child(0, row.parent_class, row.parent_index, CLASS_TERRESTRIAL, next);
 		clear_geometry(next);
@@ -3667,29 +3754,21 @@ static void delete_terrestrial_subtree(u64 index) {
 /* Deletes a celestial object, every celestial object under it, and the terrestrial objects under any of those
  * with all that is under them. */
 static void delete_celestial_subtree(u64 index) {
-	u64 waiting = 0;
-	celestial_doomed[waiting++] = index;
-	while (waiting > 0 && !action_failed) {
-		u64 next = celestial_doomed[--waiting];
+	u64 below = waiting_count;
+	wait_for(index);
+	while (waiting_count > below && !action_failed) {
+		u64 next = take_waiting(below, CLASS_CELESTIAL, CLASS_CELESTIAL, CLASS_TERRESTRIAL);
 		static struct celestial_row row;
 		if (!read_celestial(next, &row)) {
 			continue;
 		}
-		u64 count = list_children(CLASS_CELESTIAL, next, CLASS_CELESTIAL);
-		if (count > MAXIMUM_CHILDREN - waiting) {
-			action_failed = 1;
-			return;
+		list_children(CLASS_CELESTIAL, next, CLASS_CELESTIAL);
+		u64 first = waiting_count;
+		list_children(CLASS_CELESTIAL, next, CLASS_TERRESTRIAL);
+		for (u64 child = first; child < waiting_count && !action_failed; child++) {
+			delete_terrestrial_subtree(waiting[child]);
 		}
-		for (u64 child = 0; child < count; child++) {
-			celestial_doomed[waiting++] = child_indexes[child];
-		}
-		count = list_children(CLASS_CELESTIAL, next, CLASS_TERRESTRIAL);
-		for (u64 child = 0; child < count; child++) {
-			held_terrestrials[child] = child_indexes[child];
-		}
-		for (u64 child = 0; child < count && !action_failed; child++) {
-			delete_terrestrial_subtree(held_terrestrials[child]);
-		}
+		waiting_count = first;
 		write_object_facts(0, CLASS_CELESTIAL, next, row.parent_class, row.parent_index, row.type, row.subtype);
 		write_child(0, row.parent_class, row.parent_index, CLASS_CELESTIAL, next);
 		clear_object(CLASS_CELESTIAL, next);
@@ -4287,18 +4366,10 @@ static void terrestrial_search(void) {
 	}
 
 	terrestrial_found_count = 0;
-	u64 waiting = 0;
-	search_waiting[waiting++] = (u64)values[0].integer;
-	while (waiting > 0 && !action_failed && !number_refused) {
-		u64 above = search_waiting[--waiting];
-		u64 count = list_children(CLASS_TERRESTRIAL, above, CLASS_TERRESTRIAL);
-		if (count > MAXIMUM_CHILDREN - waiting) {
-			action_failed = 1;
-			return;
-		}
-		for (u64 child = 0; child < count; child++) {
-			search_waiting[waiting++] = child_indexes[child];
-		}
+	wait_for((u64)values[0].integer);
+	while (waiting_count > 0 && !action_failed && !number_refused) {
+		u64 above = take_waiting(0, CLASS_TERRESTRIAL, CLASS_TERRESTRIAL, 0);
+		list_children(CLASS_TERRESTRIAL, above, CLASS_TERRESTRIAL);
 		if (above == (u64)values[0].integer) {
 			continue;
 		}
@@ -4362,7 +4433,7 @@ static void terrestrial_search(void) {
 		u64 number = 1;
 		while (parent_class == CLASS_TERRESTRIAL && read_terrestrial(parent_index, &ancestor)) {
 			/* A terrestrial object is never moved, so the way up ends; the bound is against a damaged map. */
-			if (number > MAXIMUM_CHILDREN) {
+			if (number > MAXIMUM_WAITING) {
 				action_failed = 1;
 				return;
 			}
@@ -4760,6 +4831,10 @@ static void seed(void) {
 static void finish(struct text* out) {
 	if (bare_answer != 0) {
 		put(out, bare_answer);
+	} else if (layout_unknown) {
+		put(out,
+		    "{\"nResult\":-2,\"aResultSet\":[[{\"dwError\":100,\"sError\":\""
+		    "A stored row has a layout this map does not know\"}]]}");
 	} else if (request_unusable || action_failed || body.overflowed) {
 		put(out, "{\"nResult\":-1,\"aResultSet\":[]}");
 	} else if (error_count != 0) {

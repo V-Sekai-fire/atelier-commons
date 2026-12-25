@@ -32,7 +32,8 @@
 //   1 get     (key, key length, out, capacity)        the value's full length, or -1 when absent
 //   2 set     (key, key length, value, value length)  0
 //   3 clear   (key, key length)                       0
-//   4 range   (begin, begin length, end, end length, limit)   rows found, or -1 when the limit was filled
+//   4 range   (begin, begin length, end, end length, limit)   rows found, or -1 when the limit was filled: there
+//                                                     is then a row at least, and more may follow the last
 //   5 query   (pattern, pattern length)               answers found, or -1 when the search was incomplete
 //   6 next    (out, capacity)                         the next row's full length, or -1 when none is left
 //   8 format  (double bits, out, capacity)            the length of the number's text, as JavaScript writes it
@@ -53,6 +54,10 @@
 //  19 sine, 20 cosine, 21 arcsine  (double bits, out) 0 with the nearest double to the result as eight bytes at
 //                                                     out, or -1 where map_trigonometry.h has no answer: a sine
 //                                                     or a cosine past four, an arcsine past one
+//  22 expect (key, key length, end, end length, limit)   0; the guest is about to get `key`, or, when end length is
+//                                                     not 0, to ask for that range with that limit. It is read
+//                                                     now, so that the guest does not wait for one read before it
+//                                                     asks for the next
 //  93 exit   (result length, keep)                   ends the run; the result is in the output buffer, and
 //                                                     the run's writes are kept only when keep is not zero
 //
@@ -77,6 +82,7 @@
 
 #include "rapidjson/document.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -109,13 +115,14 @@ struct MapRequest {
 };
 
 struct MapLimits {
-	uint64_t instructions = 50000000;
+	uint64_t instructions = 200000000; // an object with 4500 children takes about 95 million to read
 	uint64_t calls = 200000;
 	uint64_t memory = uint64_t(32) * 1024 * 1024; // above the image: input, output and stack
 	uint64_t output = uint64_t(4) * 1024 * 1024;
 	uint64_t key = 10000;
 	uint64_t value = 90000;
 	int range_rows = 10000;
+	uint64_t expected = 1000; // reads under way that no call has asked for yet; one more is left to its own call
 	int query_fuel = 100000;
 	// A gate's planted defects: the run's events are not appended; the run's writes are not applied.
 	bool plant_drop_events = false;
@@ -124,6 +131,12 @@ struct MapLimits {
 	bool plant_single_as_stored = false;
 	// Another: the sine is given where the cosine is asked for, and the cosine for the sine.
 	bool plant_exchanged_sine_cosine = false;
+	// Another: the guest's answer comes back cut short, so that it is no JSON; and with the second, the run's writes
+	// are applied before that is seen.
+	bool plant_cut_answer = false;
+	bool plant_apply_unread = false;
+	// Seconds each read of a key or a range waits first, as over a slow link to the storage.
+	double plant_read_delay = 0;
 };
 
 enum class MapFailure { none, bad_guest, fault, out_of_fuel, bad_call, bad_result };
@@ -133,6 +146,7 @@ struct MapOutcome {
 	std::string result; // the action's answer, JSON text
 	uint64_t instructions = 0;
 	uint64_t calls = 0;
+	uint64_t reads_alone = 0; // reads the guest waited for without having said that it would need them
 	std::vector<std::pair<std::string, std::optional<std::string>>> writes; // what was applied, in key order
 	std::vector<std::string> events; // what was appended to the event log, in the order the guest made them
 };
@@ -145,7 +159,8 @@ inline const char* MAP_FAILED_RESULT = "{\"nResult\":-1,\"aResultSet\":[]}";
 inline bool map_request_from_json(std::string_view action,
                                   std::string_view object_json,
                                   int64_t persona,
-                                  MapRequest& request) {
+                                  MapRequest& request,
+                                  uint64_t* comparisons = nullptr) {
 	request = MapRequest();
 	request.action = std::string(action);
 	request.persona = persona;
@@ -154,17 +169,13 @@ inline bool map_request_from_json(std::string_view action,
 	if (document.HasParseError() || !document.IsObject()) {
 		return false;
 	}
-	for (rapidjson::Value::ConstMemberIterator member = document.MemberBegin(); member != document.MemberEnd();
-	     ++member) {
+	// From the last member to the first, so that the one kept of a name written twice is its last, as in JavaScript.
+	// The fields are then put back in the order they were written.
+	NamePlaces places(comparisons);
+	for (rapidjson::Value::ConstMemberIterator member = document.MemberEnd(); member != document.MemberBegin();) {
+		--member;
 		MapField field;
 		field.name = std::string(member->name.GetString(), member->name.GetStringLength());
-		// A name written twice has its last value, as in JavaScript.
-		for (size_t earlier = 0; earlier < request.fields.size(); earlier++) {
-			if (request.fields[earlier].name == field.name) {
-				request.fields.erase(request.fields.begin() + static_cast<std::ptrdiff_t>(earlier));
-				break;
-			}
-		}
 		if (member->value.IsNull()) {
 			field.kind = MAP_FIELD_NULL;
 		} else if (member->value.IsString()) {
@@ -182,8 +193,12 @@ inline bool map_request_from_json(std::string_view action,
 		} else {
 			return false;
 		}
-		request.fields.push_back(std::move(field));
+		std::string_view name(member->name.GetString(), member->name.GetStringLength());
+		if (places.first_place(name, request.fields.size()) == request.fields.size()) {
+			request.fields.push_back(std::move(field));
+		}
 	}
+	std::reverse(request.fields.begin(), request.fields.end());
 	return true;
 }
 
@@ -342,6 +357,17 @@ struct MapRun {
 	std::vector<std::string> cursor;
 	size_t cursor_next = 0;
 	uint64_t arena_end = 0;
+	// Reads sent ahead of their calls, under the bytes that name them, and how many were sent by their own calls.
+	std::map<std::string, Future<std::optional<std::string>>> expected_values;
+	std::map<std::string, Future<netphys::RangeResult>> expected_ranges;
+	uint64_t reads_alone = 0;
+
+	static std::string range_name(const std::string& begin, const std::string& end, int limit) {
+		std::string name;
+		append_u32(name, static_cast<uint32_t>(limit));
+		append_u32(name, static_cast<uint32_t>(begin.size()));
+		return name + begin + end;
+	}
 
 	// Copies `length` guest bytes at `address` out, refusing a length over `limit` before touching memory.
 	bool copy_in(uint64_t address, uint64_t length, uint64_t limit, std::string& out) {
@@ -525,6 +551,9 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 	int64_t answer = 0;
 	std::string key;
 	std::string value;
+	if (limits.plant_read_delay > 0 && (call == 1 || call == 4)) {
+		co_await delay(limits.plant_read_delay);
+	}
 	switch (call) {
 	case 1: {
 		if (!run.copy_in(a0, a1, limits.key, key)) {
@@ -535,7 +564,16 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		if (own != run.pending.end()) {
 			found = own->second;
 		} else {
-			found = co_await transaction.get(key);
+			Future<std::optional<std::string>> read;
+			std::map<std::string, Future<std::optional<std::string>>>::iterator sent = run.expected_values.find(key);
+			if (sent != run.expected_values.end()) {
+				read = sent->second;
+				run.expected_values.erase(sent);
+			} else {
+				read = transaction.get(key);
+				run.reads_alone++;
+			}
+			found = co_await read;
 		}
 		if (!found.has_value()) {
 			answer = -1;
@@ -566,22 +604,38 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 			co_return false;
 		}
 		int limit = static_cast<int>(a4);
-		netphys::RangeResult stored = co_await transaction.getRange(key, end, limit);
-		bool filled = static_cast<int>(stored.size()) >= limit;
-		// The run's own writes laid over what is stored, in key order.
+		bool filled = true;
 		std::map<std::string, std::string> merged;
-		for (const netphys::KeyValue& row : stored) {
-			merged[row.key] = row.value;
-		}
-		for (const std::pair<const std::string, std::optional<std::string>>& write : run.pending) {
-			if (write.first < key || write.first >= end) {
-				continue;
-			}
-			if (write.second.has_value()) {
-				merged[write.first] = write.second.value();
+		// A full page goes no further than its last stored row, and is never handed over empty: the guest goes on from
+		// the last row it was given.
+		while (filled && merged.empty()) {
+			Future<netphys::RangeResult> read;
+			std::map<std::string, Future<netphys::RangeResult>>::iterator sent =
+			    run.expected_ranges.find(MapRun::range_name(key, end, limit));
+			if (sent != run.expected_ranges.end()) {
+				read = sent->second;
+				run.expected_ranges.erase(sent);
 			} else {
-				merged.erase(write.first);
+				read = transaction.getRange(key, end, limit);
+				run.reads_alone++;
 			}
+			netphys::RangeResult stored = co_await read;
+			filled = static_cast<int>(stored.size()) >= limit;
+			for (const netphys::KeyValue& row : stored) {
+				merged[row.key] = row.value;
+			}
+			const std::string page_end = filled ? stored.back().key + '\0' : end;
+			// The run's own writes laid over what is stored, in key order.
+			for (std::map<std::string, std::optional<std::string>>::const_iterator write = run.pending.lower_bound(key);
+			     write != run.pending.end() && write->first < page_end;
+			     ++write) {
+				if (write->second.has_value()) {
+					merged[write->first] = write->second.value();
+				} else {
+					merged.erase(write->first);
+				}
+			}
+			key = page_end;
 		}
 		run.cursor.clear();
 		run.cursor_next = 0;
@@ -748,6 +802,27 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		}
 		break;
 	}
+	case 22: {
+		std::string end;
+		if (!run.copy_in(a0, a1, limits.key, key) || !run.copy_in(a2, a3, limits.key, end) ||
+		    (!end.empty() && (a4 == 0 || a4 > static_cast<uint64_t>(limits.range_rows)))) {
+			co_return false;
+		}
+		if (run.expected_values.size() + run.expected_ranges.size() >= limits.expected) {
+			break;
+		}
+		if (end.empty()) {
+			if (run.expected_values.find(key) == run.expected_values.end()) {
+				run.expected_values[key] = transaction.get(key);
+			}
+			break;
+		}
+		const std::string name = MapRun::range_name(key, end, static_cast<int>(a4));
+		if (run.expected_ranges.find(name) == run.expected_ranges.end()) {
+			run.expected_ranges[name] = transaction.getRange(key, end, static_cast<int>(a4));
+		}
+		break;
+	}
 	case 93:
 		exited = true;
 		result_length = a0;
@@ -858,11 +933,23 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		}
 	}
 	outcome.instructions = run.machine.instrs;
+	outcome.reads_alone = run.reads_alone;
 	if (outcome.failure != MapFailure::none) {
 		co_return outcome;
 	}
 	std::string result;
 	if (result_length == 0 || !run.copy_in(output_address, result_length, limits.output, result)) {
+		outcome.failure = MapFailure::bad_result;
+		co_return outcome;
+	}
+	if (limits.plant_cut_answer) {
+		result.pop_back();
+	}
+	// What the guest answered goes out as JavaScript would write it, and so does each object inside it. Seen to
+	// first: once a write is applied the caller commits it, and an answer that cannot be sent must leave none.
+	std::string answer;
+	bool readable = canonical_answer(result, answer);
+	if (!readable && !limits.plant_apply_unread) {
 		outcome.failure = MapFailure::bad_result;
 		co_return outcome;
 	}
@@ -893,12 +980,11 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		transaction.mark_event_head();
 	}
 	outcome.events = std::move(run.events);
-	// What the guest answered goes out as JavaScript would write it, and so does each object inside it.
-	if (!canonical_answer(result, outcome.result)) {
+	if (!readable) {
 		outcome.failure = MapFailure::bad_result;
-		outcome.result = MAP_FAILED_RESULT;
 		co_return outcome;
 	}
+	outcome.result = std::move(answer);
 	co_return outcome;
 }
 

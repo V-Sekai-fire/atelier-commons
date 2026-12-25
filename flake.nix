@@ -1128,7 +1128,7 @@
           mkdir -p "$out/share/spatial_fabric/guest"
           ${mapGuestCompile} "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest.elf"
-          # The same guest with one defect planted, four times over, each for the control that must catch it.
+          # The same guest with one defect planted, once for each, each for the control that must catch it.
           ${mapGuestCompile} -DMAP_GUEST_PLANT_EXCHANGED_CELLS "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest_exchanged_cells.elf"
           ${mapGuestCompile} -DMAP_GUEST_PLANT_IDENTITY_INVERSE "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
@@ -1137,6 +1137,10 @@
             -o "$out/share/spatial_fabric/guest/map_guest_stale_inverse.elf"
           ${mapGuestCompile} -DMAP_GUEST_PLANT_COERCED_STRING "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest_coerced_string.elf"
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_ANY_LAYOUT "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_any_layout.elf"
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_ONE_PAGE "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_one_page.elf"
           runHook postInstall
         '';
       });

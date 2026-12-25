@@ -300,6 +300,7 @@ A row of a search's answer isn't an object's text. It has ten columns: `ObjectHe
 | 6    | A close with `bDeleteAll` 0 names an object that has children.        |
 | 21   | A field failed its check. These accumulate.                           |
 | 99   | A move names the parent the object already has, or one that can't be. `bCoord` isn't 0 to 3. |
+| 100  | A stored row has a layout this map doesn't know. Reported alone, for a read or a write. The stock service has no such number. |
 | −1   | A close names an object that isn't there.                             |
 
 For a write, the first four are checked in that order and at most one is reported. Field checks then all run. A
@@ -371,7 +372,7 @@ comes back in `a0`. A buffer is an address and a length.
 | 1    | get    | Key, output buffer                          | The value's full length, or −1 when there's none          |
 | 2    | set    | Key, value                                  | 0                                                         |
 | 3    | clear  | Key                                         | 0                                                         |
-| 4    | range  | Begin key, end key, limit                   | The rows found, or −1 when the limit was filled           |
+| 4    | range  | Begin key, end key, limit                   | The rows found, or −1 when the limit was filled: at least one row is then given, and the guest goes on after the last |
 | 5    | query  | Pattern                                     | The answers found, or −1 when the search was incomplete   |
 | 6    | next   | Output buffer                               | The next row's full length, or −1 when none is left       |
 | 8    | format | A double's bits, output buffer              | The length of the number's text, as JavaScript writes it  |
@@ -388,6 +389,7 @@ comes back in `a0`. A buffer is an address and a length.
 | 19   | sine   | A double's bits, an eight-byte output       | 0 with the nearest double to the sine, or −1 for an angle past four either way |
 | 20   | cosine | The same                                    | The same, of the cosine                                   |
 | 21   | arcsine | The same                                   | 0 with the nearest double to the arcsine, or −1 for a number past one either way |
+| 22   | expect | A key and an end, and a limit                | 0. The guest is about to get the key, or, with an end, to ask for that range with that limit; the host reads it at once, so many reads are under way together |
 | 93   | exit   | The answer's length, and whether to keep the writes | Doesn't return                                    |
 
 - A write is held by the host and laid over every later read of the same run. It reaches the transaction only
@@ -456,7 +458,8 @@ The map's own keys:
 | `("msf", "next", class)`                                   | The next index of the class    | Yes           |
 | `("msf", "event")`, then 12 bytes                          | One event's text. The bytes are the commit's 10-byte versionstamp and the event's 2-byte number in its commit, so key order is commit order. | Yes |
 | `("msf", "event_head")`                                    | The versionstamp of the last commit that appended. Each process that serves the map watches it. | Yes |
-| `("msf", "done", session, id)`                             | The answer to a request already run | Yes      |
+| `("msf", "done", session, id)`                             | The answer to a request already run, or its first 80,000 bytes | Yes      |
+| `("msf", "done", session, id, n)`                          | The answer's next 80,000 bytes, from `n` 1 | Yes      |
 | `("msf", "name", class, name, index)`                      | Empty; for search              | No            |
 | `("msf", "subsurface", index)`                             | A terrestrial object's coordinates: their kind (8 bits) and three doubles | Yes |
 | `("msf", "matrix", "+" then index)`                        | A terrestrial object's matrix: sixteen doubles by rows | Yes |
@@ -469,6 +472,11 @@ The map's own keys:
 An object's row holds the columns of its stock table (`design/stock/root.md` 2.2, `celestial.md` 1.2,
 `terrestrial.md` 1.2, `physical.md` 2.1) in the table's order, little-endian. A text is a 16-bit length and its
 bytes. A double is its 64 bits, and a single is the 64 bits of the double it widens to. The class is in the key.
+
+The row's first byte is the number of its layout, and the columns below follow it. This is layout 1. A row with
+another number, one that ends before its last column, and one that goes on after it are refused with error 100, and
+an action that meets one writes nothing. A map from before the number was kept is such a map: its rows begin with
+the parent's class, so 0 and 70 to 73 are never a layout's number.
 
 | Row      | Columns                                                                                               |
 | -------- | ----------------------------------------------------------------------------------------------------- |
@@ -497,6 +505,11 @@ bytes. A double is its 64 bits, and a single is the 64 bits of the double it wid
 `("msf", "done", …)` is written in the same transaction as the action it records. A commit whose outcome is
 unknown is retried, and the retry finds the row and returns its answer instead of running the action twice.
 
+An action's answer is a snapshot: everything in it is as of one version. FoundationDB serves reads of a version for
+about five seconds, and a run that needs longer is started over at a new version. After five such runs the action
+is answered `{"nResult":-1,"aResultSet":[]}`, as is one whose commit can't be made at all. So a search under an object that holds too much for one snapshot
+says that it failed, and never gives a part of what it should have found.
+
 ## The overlay
 
 A map with an upstream origin routes each request by one test. The test is the rule of the core contract's
@@ -508,7 +521,7 @@ this section changes until it's decided.
 | ------------------ | ------------------------------------------------------------- | ------------------------------------------ |
 | `GET <path>`       | `("msf", "file", path)` is present                            | The same request goes to the upstream.     |
 | An action          | The row of the object it names, `("msf", "object", class, index)`, is present | The action goes to the upstream, data unchanged. |
-| `login`            | Always tried here                                             | Also sent to the upstream. Success if either takes it. |
+| `login`            | This map takes the key                                        | The key goes to the upstream, which takes it or doesn't. |
 
 - The object an action names is `twRMRootIx`, `twRMCObjectIx`, `twRMTObjectIx`, or `twRMPObjectIx`, by its
   handler.
@@ -516,6 +529,11 @@ this section changes until it's decided.
 - `("msf", "index_base")` holds where the map's own indexes begin, in twenty digits. An overlay sets it to
   1099511627776 (2^40).
 - A file's value is its content type, a line feed, then its bytes.
+- A key this map takes is never sent to the upstream, so a client that's to be logged in at both sends each its key.
+- What the host tells its operator of an action is the action's name, the length of its data, and the start of its
+  answer. Of a `login` it's only whether the key was taken. Of a file it's the path without the query.
+- An operator who ran an earlier version must replace the admin key, which that version logged, and now gives it as
+  `adminKeyFile`, the path of a file that holds it, in place of `adminKey`.
 
 | Upstream failure                 | Answer                                |
 | -------------------------------- | ------------------------------------- |

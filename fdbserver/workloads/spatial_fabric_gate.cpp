@@ -28,6 +28,7 @@
  *   web_transport_unreliable  the same over real QUIC engines, with datagrams lost, repeated and reordered
  *   overlay                   one map laid over another as its upstream origin
  *   one_order                 two hubs on one map, and the one order their clients see
+ *   hub                       what a hub must do whatever it is sent
  *   procedures                the Lean model's script of the stock procedures, replayed step by step
  *
  * A suite tallies checks, which must hold, and planted controls, which the code under test must refuse.
@@ -42,6 +43,7 @@
 #include "fdbserver/spatial_fabric/suites/carrier_suite.h"
 #include "fdbserver/spatial_fabric/suites/gate_support.h"
 #include "fdbserver/spatial_fabric/suites/guest_suite.h"
+#include "fdbserver/spatial_fabric/suites/hub_suite.h"
 #include "fdbserver/spatial_fabric/suites/order_suite.h"
 #include "fdbserver/spatial_fabric/suites/overlay_suite.h"
 #include "fdbserver/spatial_fabric/suites/procedures_suite.h"
@@ -117,6 +119,8 @@ struct SpatialFabricGateWorkload : TestWorkload {
 			co_await spatial_fabric::run_overlay_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "one_order") {
 			co_await spatial_fabric::run_order_suite(database, &guest, self->plant, &report);
+		} else if (self->suite == "hub") {
+			co_await spatial_fabric::run_hub_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "procedures") {
 			std::string gold;
 			report.check("the model's script of the procedures is readable",

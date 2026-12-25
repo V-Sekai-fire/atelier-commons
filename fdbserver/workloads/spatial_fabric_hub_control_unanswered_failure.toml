@@ -1,0 +1,8 @@
+# A planted control of spatial_fabric_hub: a commit that cannot be made ends the session without an answer.
+[[test]]
+testTitle = 'spatial_fabric_hub_control_unanswered_failure'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'hub'
+    plant = 'unanswered_failure'
+    guestElf = 'map_guest.elf'

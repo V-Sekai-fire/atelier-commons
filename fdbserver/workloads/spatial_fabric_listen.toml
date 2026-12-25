@@ -15,5 +15,7 @@ clearAfterTest = false
     guestElf = 'map_guest.elf'
     fileRoot = 'files'
     listenPort = 8480
-    adminKey = 'desk-key'
+    # The file that holds the administrator's key, beside this one. The key itself is not an option: the tester writes
+    # every option to the trace log.
+    adminKeyFile = 'admin_key.txt'
     duration = 86400.0

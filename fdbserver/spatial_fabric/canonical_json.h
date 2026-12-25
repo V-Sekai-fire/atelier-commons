@@ -41,8 +41,10 @@
 
 #include "rapidjson/document.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -52,7 +54,12 @@ namespace spatial_fabric {
 // Number::toString of ECMAScript, for a finite number.
 // A number is read as JavaScript reads it, correctly rounded, and the text must be valid UTF-8: without the
 // second flag the library reads a long number quickly and can be one unit in the last place off.
-constexpr unsigned JAVASCRIPT_PARSE = rapidjson::kParseValidateEncodingFlag | rapidjson::kParseFullPrecisionFlag;
+//
+// The parser keeps its place in lists and objects on the heap, not on the stack: a client says how deep they go,
+// before it has logged in, and JavaScript reads a text of any depth. The writer below does the same, and so must
+// anything else that walks a parsed value.
+constexpr unsigned JAVASCRIPT_PARSE =
+    rapidjson::kParseValidateEncodingFlag | rapidjson::kParseFullPrecisionFlag | rapidjson::kParseIterativeFlag;
 
 inline std::string format_js_number(double value) {
 	if (value == 0) {
@@ -115,108 +122,129 @@ inline bool js_array_index(std::string_view name, uint64_t& index) {
 	return index < 4294967295ULL;
 }
 
-// Appends `value` as JavaScript would write it. False when it holds a number JavaScript has no text for,
-// which a parser that refuses NaN and infinity never yields.
-inline bool append_canonical_json(std::string& out, const rapidjson::Value& value) {
-	switch (value.GetType()) {
-	case rapidjson::kNullType:
-		out += "null";
-		return true;
-	case rapidjson::kFalseType:
-		out += "false";
-		return true;
-	case rapidjson::kTrueType:
-		out += "true";
-		return true;
-	case rapidjson::kStringType:
-		append_json_string(out, std::string_view(value.GetString(), value.GetStringLength()));
-		return true;
-	case rapidjson::kNumberType: {
-		double number = value.GetDouble();
-		if (!std::isfinite(number)) {
-			return false;
-		}
-		out += format_js_number(number);
-		return true;
-	}
-	case rapidjson::kArrayType: {
-		out += '[';
-		for (rapidjson::SizeType index = 0; index < value.Size(); index++) {
-			if (index != 0) {
-				out += ',';
+// The names met so far, and the place each was first met at. A client chooses the names, a hundred thousand of them
+// in one message and before it has logged in, so a name is found in a number of comparisons that grows with the
+// logarithm of the count whatever the names are. A hash table promises that only for names nobody chose against it.
+//
+// A name is held as a view: its bytes must outlast this. `comparisons`, when given, counts the names compared.
+class NamePlaces {
+public:
+	explicit NamePlaces(uint64_t* comparisons = nullptr) : places(Less{ comparisons }) {}
+
+	// The place `name` was first met at: `place` itself when that is now.
+	size_t first_place(std::string_view name, size_t place) { return places.emplace(name, place).first->second; }
+
+private:
+	struct Less {
+		uint64_t* comparisons;
+		bool operator()(std::string_view left, std::string_view right) const {
+			if (comparisons != nullptr) {
+				++*comparisons;
 			}
-			if (!append_canonical_json(out, value[index])) {
-				return false;
-			}
+			return left < right;
 		}
-		out += ']';
-		return true;
-	}
-	case rapidjson::kObjectType:
-		break;
-	}
-	// One entry a name, in the place the name was first written, holding the value last written under it.
-	struct Member {
-		std::string_view name;
-		const rapidjson::Value* value;
-		bool is_index;
-		uint64_t index;
 	};
-	std::vector<Member> members;
-	for (rapidjson::Value::ConstMemberIterator member = value.MemberBegin(); member != value.MemberEnd(); ++member) {
+	std::map<std::string_view, size_t, Less> places;
+};
+
+// One entry a name, in the place JavaScript lists it, holding the value last written under it.
+struct JavascriptMember {
+	std::string_view name;
+	const rapidjson::Value* value;
+	bool is_index;
+	uint64_t index;
+};
+
+inline std::vector<JavascriptMember> javascript_members(const rapidjson::Value& object,
+                                                        uint64_t* comparisons = nullptr) {
+	std::vector<JavascriptMember> members;
+	members.reserve(object.MemberCount());
+	NamePlaces places(comparisons);
+	for (rapidjson::Value::ConstMemberIterator member = object.MemberBegin(); member != object.MemberEnd(); ++member) {
 		std::string_view name(member->name.GetString(), member->name.GetStringLength());
-		bool seen = false;
-		for (Member& earlier : members) {
-			if (earlier.name == name) {
-				earlier.value = &member->value;
-				seen = true;
-				break;
-			}
-		}
-		if (!seen) {
-			Member entry{ name, &member->value, false, 0 };
-			entry.is_index = js_array_index(name, entry.index);
-			members.push_back(entry);
-		}
-	}
-	out += '{';
-	bool first = true;
-	// Two passes over a list that is short: the indexes in rising order, then the names as they came.
-	uint64_t last_index = 0;
-	for (;;) {
-		const Member* next = nullptr;
-		for (const Member& member : members) {
-			if (member.is_index && (first || member.index > last_index) &&
-			    (next == nullptr || member.index < next->index)) {
-				next = &member;
-			}
-		}
-		if (next == nullptr) {
-			break;
-		}
-		out += first ? "" : ",";
-		first = false;
-		last_index = next->index;
-		append_json_string(out, next->name);
-		out += ':';
-		if (!append_canonical_json(out, *next->value)) {
-			return false;
-		}
-	}
-	for (const Member& member : members) {
-		if (member.is_index) {
+		size_t place = places.first_place(name, members.size());
+		if (place < members.size()) {
+			members[place].value = &member->value;
 			continue;
 		}
-		out += first ? "" : ",";
-		first = false;
-		append_json_string(out, member.name);
-		out += ':';
-		if (!append_canonical_json(out, *member.value)) {
-			return false;
+		JavascriptMember entry{ name, &member->value, false, 0 };
+		entry.is_index = js_array_index(name, entry.index);
+		members.push_back(entry);
+	}
+	// The indexes in rising order, then the names as they came.
+	std::stable_sort(members.begin(), members.end(), [](const JavascriptMember& left, const JavascriptMember& right) {
+		return left.is_index != right.is_index ? left.is_index : left.is_index && left.index < right.index;
+	});
+	return members;
+}
+
+// Appends `value` as JavaScript would write it. False when it holds a number JavaScript has no text for,
+// which a parser that refuses NaN and infinity never yields.
+inline bool append_canonical_json(std::string& out, const rapidjson::Value& value, uint64_t* comparisons = nullptr) {
+	// A list or an object whose end is not yet written, and how many of its values are.
+	struct Unfinished {
+		const rapidjson::Value* value;
+		std::vector<JavascriptMember> members;
+		size_t written;
+	};
+	std::vector<Unfinished> unfinished;
+	const rapidjson::Value* next = &value;
+	for (;;) {
+		switch (next->GetType()) {
+		case rapidjson::kNullType:
+			out += "null";
+			break;
+		case rapidjson::kFalseType:
+			out += "false";
+			break;
+		case rapidjson::kTrueType:
+			out += "true";
+			break;
+		case rapidjson::kStringType:
+			append_json_string(out, std::string_view(next->GetString(), next->GetStringLength()));
+			break;
+		case rapidjson::kNumberType: {
+			double number = next->GetDouble();
+			if (!std::isfinite(number)) {
+				return false;
+			}
+			out += format_js_number(number);
+			break;
+		}
+		case rapidjson::kArrayType:
+			out += '[';
+			unfinished.push_back(Unfinished{ next, {}, 0 });
+			break;
+		case rapidjson::kObjectType:
+			out += '{';
+			unfinished.push_back(Unfinished{ next, javascript_members(*next, comparisons), 0 });
+			break;
+		}
+		for (next = nullptr; next == nullptr;) {
+			if (unfinished.empty()) {
+				return true;
+			}
+			Unfinished& innermost = unfinished.back();
+			bool is_list = innermost.value->IsArray();
+			if (innermost.written == (is_list ? innermost.value->Size() : innermost.members.size())) {
+				out += is_list ? ']' : '}';
+				unfinished.pop_back();
+				continue;
+			}
+			if (innermost.written != 0) {
+				out += ',';
+			}
+			if (is_list) {
+				next = &(*innermost.value)[static_cast<rapidjson::SizeType>(innermost.written)];
+			} else {
+				const JavascriptMember& member = innermost.members[innermost.written];
+				append_json_string(out, member.name);
+				out += ':';
+				next = member.value;
+			}
+			innermost.written++;
 		}
 	}
-	out += '}';
-	return true;
 }
 
 // Reads `text` as JSON and writes it back as JavaScript would. False when it is not JSON.

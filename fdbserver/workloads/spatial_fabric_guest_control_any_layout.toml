@@ -1,0 +1,7 @@
+# The planted control of spatial_fabric_guest for stored rows: this guest reads a row of any layout as its own.
+[[test]]
+testTitle = 'spatial_fabric_guest_control_any_layout'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'guest'
+    guestElf = 'map_guest_any_layout.elf'

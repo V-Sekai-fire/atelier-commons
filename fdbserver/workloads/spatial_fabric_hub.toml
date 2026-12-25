@@ -1,0 +1,7 @@
+# spatial_fabric_hub -- what a hub must do whatever it is sent: see fdbserver/spatial_fabric/suites/hub_suite.h.
+[[test]]
+testTitle = 'spatial_fabric_hub'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'hub'
+    guestElf = 'map_guest.elf'
