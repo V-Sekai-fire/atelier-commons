@@ -181,8 +181,9 @@ It's the only sign of it. The authority sends it until the viewer has it. A clie
 - Nobody says it when a person goes to another island, or to another holder.
 - A viewer who has no avatar yet stands nowhere, and is sent nobody. So the client shows nobody. When they stand somewhere
   again, they're told of everybody anew.
-- A person leaves when their session ends. A connection of which nothing comes ends after ten seconds
-  (`players.session_idle_milliseconds`), at either end. Then the client says so and connects again.
+- A person leaves when their session ends. A connection of which nothing comes ends after ten seconds at most
+  (`players.session_idle_milliseconds`), at either end, and after about 6 s at an end that is sending. Then the client
+  says so and connects again.
 - `tick` isn't the heartbeat's. On the role the two are equal, and that's no sign of an older authority.
 - Known limit: the recruited role doesn't send bit 15 yet.
 
