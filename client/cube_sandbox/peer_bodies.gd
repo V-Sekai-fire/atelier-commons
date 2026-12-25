@@ -53,6 +53,9 @@ class Body extends Node3D:
 	func foot_places() -> Array:
 		return [] if avatar == null or avatar.legs == null else avatar.legs.feet.map(func(p_foot: Variant) -> Vector3: return p_foot.place)
 
+	func is_coming_back(p_arm: int) -> bool:
+		return _hand_was_tracked[p_arm] and _hand_seconds[p_arm] < HAND_BACK_SECONDS
+
 	## The place of the body that its hands are kept about: under the head's own place, turned as it faces.
 	func _about() -> Transform3D:
 		return Transform3D(Basis(Vector3.UP, shown[0].pose.basis.get_euler().y), shown[0].pose.origin)
@@ -149,7 +152,7 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 		if root == null:
 			continue
 		if not bodies.has(player):
-			bodies[player] = _new_body(player)
+			bodies[player] = _returned(player)
 		var body: Body = bodies[player]
 		body.root_place = (root as Transform3D).origin
 		for index in MARKED_PARTS:
@@ -171,6 +174,15 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 			body.markers[index].transform = body.parts[index].pose
 		# Of somebody at a flat screen there is no part to draw, and still a name where they stand.
 		body.nameplate.place(body.shown[0].pose.origin if body.shown[0].valid else body.root_place + Vector3.UP * STANDING_HEAD_METRES, eyes, body.share)
+
+
+## Somebody who comes back while they still fade out is that body, and nobody is drawn twice.
+func _returned(p_player: int) -> Body:
+	for body: Body in leaving:
+		if body.player == p_player:
+			leaving.erase(body)
+			return body
+	return _new_body(p_player)
 
 
 func _new_body(p_player: int) -> Body:

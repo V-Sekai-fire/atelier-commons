@@ -23,11 +23,16 @@ const HISTORY_SIZE := 32
 const CLOCK_CREEP := 1.0 / 16.0
 ## A packet this far from the clock is from an island that stopped or started again: the clock starts at it.
 const CLOCK_RESTART_USEC := 500000
+## With no heartbeat to say so, a player nothing has come of for this long is gone: the feed itself has stopped.
+const SILENT_SECONDS_MOST := 1.5
+## Of a frame no more than this counts as silence: a client that stood still did not listen.
+const SILENT_FRAME_SECONDS := 0.1
 ## The root's place in the history, beside the parts, which are from 1.
 const ROOT := 0
 
 ## player -> {zone, player, tick, parts, input_tick, position_micrometres, velocity_codes, hlc}
 var players := {}
+var _silent := {} # player -> seconds since their newest avatar packet came
 ## How far behind the island's clock people are drawn.
 var buffer := JitterBuffer.new()
 ## Off, a sample is at the moment it arrived, as a held cube's is: a control.
@@ -71,6 +76,7 @@ func _receive_avatar(p_feed: RefCounted, p_avatar: Dictionary, p_arrival_usec: i
 			# Lost: when it is tracked again it is somewhere else, and nothing is drawn between the two places.
 			p_feed.history.erase(history_key(p_avatar.zone, p_avatar.player, part))
 	players[p_avatar.player] = p_avatar
+	_silent[p_avatar.player] = 0.0
 	_keep(p_feed, p_avatar, ROOT, p_arrival_usec)
 
 
@@ -135,8 +141,12 @@ func _keep(p_feed: RefCounted, p_packet: Dictionary, p_part: int, p_arrival_usec
 	p_feed.history[key] = poses
 
 
-func advance(p_delta_seconds: float) -> void:
+func advance(p_feed: RefCounted, p_delta_seconds: float) -> void:
 	buffer.advance(p_delta_seconds)
+	for player: int in players.keys():
+		_silent[player] = _silent.get(player, 0.0) + minf(p_delta_seconds, SILENT_FRAME_SECONDS)
+		if _silent[player] > SILENT_SECONDS_MOST:
+			remove(p_feed, player)
 
 
 ## How long a tick of a zone lasts, by its packets, or 0.

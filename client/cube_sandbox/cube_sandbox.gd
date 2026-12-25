@@ -416,7 +416,7 @@ func _wait_and_retry() -> void:
 func _process(p_delta: float) -> void:
 	_frame_seconds = p_delta
 	feed.buffer.advance(p_delta)
-	feed.players.advance(p_delta)
+	feed.players.advance(feed, p_delta)
 	_sample_person(p_delta)
 	match _phase:
 		Phase.DISCOVERING:
