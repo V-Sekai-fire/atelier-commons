@@ -43,7 +43,6 @@ info:
       - message identifiedRequest
       - message identifiedAnswer
     client:
-      - message clientPart
       - operation take
       - answer denied
       - answer conflict
