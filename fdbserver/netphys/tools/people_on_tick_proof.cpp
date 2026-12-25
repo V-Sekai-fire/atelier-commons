@@ -486,7 +486,8 @@ bool shown_through_commits(bool p_wait) {
 	}
 	double seconds = (double)(steady_us() - from) / 1e6;
 	netphys::closeLoopState(loop);
-	std::printf("people_on_tick_proof: %s commits of 200 ms: shown %.1f times a second, %.2f m and %.1f ms apart at most, %llu steps lost\n",
+	std::printf("people_on_tick_proof: %s commits of 200 ms: shown %.1f times a second, %.2f m and %.1f ms apart at "
+	            "most, %llu steps lost\n",
 	            p_wait ? "after" : "during",
 	            shown / seconds,
 	            (double)farthest / 1e6,
@@ -495,7 +496,6 @@ bool shown_through_commits(bool p_wait) {
 	return committed && shown / seconds >= 31 && shown / seconds <= 33 && people.steps_lost == 0 &&
 	       people.widest_gap_us <= 50000;
 }
-
 
 } // namespace
 
@@ -527,7 +527,9 @@ int main(int p_count, char** p_arguments) {
 		  &Defects::part_without_sub_index,
 		  "a part of the other person is missing" },
 		{ "distance is not asked", &Defects::avatar_beyond_halo, "a viewer sixty metres off is sent somebody" },
-		{ "a late host pays every step at once", &Defects::owed_at_once, "a late host moved a person more than two steps in one turn" },
+		{ "a late host pays every step at once",
+		  &Defects::owed_at_once,
+		  "a late host moved a person more than two steps in one turn" },
 		{ "there is no band", &Defects::no_band, "band: somebody who must be seen is not" },
 		{ "whom a viewer saw is forgotten when they change islands",
 		  &Defects::seen_by_island,

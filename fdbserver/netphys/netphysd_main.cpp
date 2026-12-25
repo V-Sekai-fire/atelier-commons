@@ -1559,7 +1559,8 @@ int main(int argc, char** argv) {
 		peoplePublishes++;
 		if (p_nowUs - peopleLoggedUs >= 10000000) {
 			std::fprintf(stderr,
-			             "netphysd: people zone=%u here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times in %.2f ms "
+			             "netphysd: people zone=%u here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times "
+			             "in %.2f ms "
 			             "each, %.2f ms at most, %.1f ms apart at most\n",
 			             p_island.zone,
 			             shown->size(),
@@ -1605,7 +1606,8 @@ int main(int argc, char** argv) {
 
 	auto takePeople = [&]() {
 		peers.serveDatagrams([&](uint64_t p_session, const uint8_t* p_bytes, size_t p_count) {
-			bool taken = people.take(p_session, p_bytes, p_count, [&](uint32_t p_zone) { return islands.contains(p_zone); });
+			bool taken =
+			    people.take(p_session, p_bytes, p_count, [&](uint32_t p_zone) { return islands.contains(p_zone); });
 			uint32_t player = people.player_of_session(p_session).value_or(0);
 			if (taken && player != 0) {
 				interest.setPlayer(p_session, player);
@@ -1613,8 +1615,8 @@ int main(int argc, char** argv) {
 			return taken;
 		});
 	};
-	// People wait for neither the guest nor the database: this runs between two islands and inside every drive. It frees
-	// no session and starts no drive, because its caller may hold a session or an island.
+	// People wait for neither the guest nor the database: this runs between two islands and inside every drive. It
+	// frees no session and starts no drive, because its caller may hold a session or an island.
 	auto servePeople = [&]() -> uint64_t {
 		uint64_t nowUs = ioDriver.now_us();
 		receiveUdp(nowUs);
