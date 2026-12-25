@@ -486,7 +486,7 @@ components:
         data:
           $ref: '#/components/schemas/Result'
       examples:
-        - payload: '423[{"nResult":0,"aResultSet":[]}]'
+        - payload: '436[{"nResult":0,"aResultSet":[]}]'
     refresh:
       summary: A change to the map.
       contentType: text/plain
