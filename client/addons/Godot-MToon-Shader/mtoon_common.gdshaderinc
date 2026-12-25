@@ -80,6 +80,24 @@ uniform float _DebugMode : hint_range(0,3,1) = 0.0;
 
 uniform float _MToonVersion = 33;
 
+// Of this client: what the wearer's hair and clothes are multiplied by (cube_sandbox/person_looks.gd). crowd_body.gdshaderinc
+// has the same rule.
+uniform int _DyedPart = 0; // 1 hair, 2 clothes
+instance uniform vec3 hair_dye : instance_index(0) = vec3(1.0);
+instance uniform vec3 clothes_dye : instance_index(1) = vec3(1.0);
+
+vec3 dye_on(vec3 colour) {
+	if (_DyedPart == 2) {
+		return clothes_dye;
+	}
+	if (_DyedPart == 1) {
+		// Horns and ribbons have a colour of their own.
+		float own = max(colour.r, max(colour.g, colour.b)) - min(colour.r, min(colour.g, colour.b));
+		return mix(hair_dye, vec3(1.0), smoothstep(0.15, 0.35, own));
+	}
+	return vec3(1.0);
+}
+
 // const
 const float PI_2 = 6.283185307180;
 const float EPS_COL = 0.00001;
@@ -239,6 +257,9 @@ void fragment() {
 
 	shade *= _ShadeColor;
 	lit *= _Color;
+	vec3 dye = dye_on(lit.rgb);
+	lit.rgb *= dye;
+	shade.rgb *= dye;
 	
 	//shade = min(shade, lit); ///// Mimic look of non-PBR min() clamp we commented out below.
 
@@ -287,7 +308,7 @@ void fragment() {
 		vec3 outlineColor = _OutlineColor.rgb;
 		if (MTOON_OUTLINE_COLOR_FIXED) {
 			albedo = vec3(0.0);
-			emission = outlineColor;
+			emission = outlineColor * dye;
 		} else if (MTOON_OUTLINE_COLOR_MIXED) {
 			emission = outlineColor.rgb * (1.0 - _OutlineLightingMix);
 			// ALBEDO *= _OutlineLightingMix;

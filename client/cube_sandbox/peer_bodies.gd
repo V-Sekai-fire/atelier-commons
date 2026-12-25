@@ -23,6 +23,7 @@ const Nameplate := preload("nameplate.gd")
 const FarPeople := preload("far_people.gd")
 const CrowdPeople := preload("crowd_people.gd")
 const PlayerFeed := preload("player_feed.gd")
+const Looks := preload("person_looks.gd")
 const Packets := preload("player_packets.gd")
 const MARKER_SIZE_METRES := 0.18
 const MARKED_PARTS := 3
@@ -215,6 +216,9 @@ class Body extends Node3D:
 		avatar = p_avatar
 		_meshes = []
 		_faded = -1.0
+		if avatar != null:
+			_meshes = avatar.find_children("*", "GeometryInstance3D", true, false)
+			Looks.wear(_meshes, player)
 
 
 ## The .vrm files that peers wear, by commas, or "none".
@@ -525,7 +529,6 @@ func _new_body(p_player: int) -> Body:
 	body.look = _look_of(p_player)
 	body.standing = body.look.standing
 	if crowd != null:
-		body.standing *= crowd.crowd.size_of(p_player)
 		body.heading = crowd.crowd.first_turn_of(p_player)
 	add_child(body)
 	body.nameplate = Nameplate.new()

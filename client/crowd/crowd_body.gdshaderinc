@@ -19,7 +19,8 @@ uniform vec4 shade_colours[24]; // w: 1 with MToon
 uniform vec3 edges[24]; // where the shade begins, how hard it is, the least alpha
 uniform bool painted = false; // the colours are the vertices' own
 varying flat vec3 shares; // how much of the person is there; the change of level; which side of it
-varying flat vec4 tints;
+varying flat vec3 hair_dye;
+varying flat vec3 clothes_dye;
 varying flat float layer;
 varying vec3 rest;
 varying flat float number;
@@ -80,17 +81,10 @@ void vertex() {
 	NORMAL = turned(normalize(normal * 2.0 - 1.0), moves.x);
 	height = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 	shares = entry.yzw;
-	tints = texelFetch(people, ivec2(person, 6), 0);
+	hair_dye = texelFetch(people, ivec2(person, 6), 0).rgb;
+	clothes_dye = texelFetch(people, ivec2(person, 7), 0).rgb;
 	layer = UV2.y;
 }
-
-// Linear, and gentle: the first is none.
-const vec3 CLOTHES[10] = { vec3(1.0), vec3(0.70, 0.86, 1.25), vec3(1.25, 0.80, 0.78), vec3(0.80, 1.12, 0.84), vec3(1.18, 1.0, 0.76),
-	vec3(0.86, 1.0, 1.16), vec3(1.16, 0.84, 1.0), vec3(0.80, 0.80, 0.82), vec3(1.22, 0.96, 0.66), vec3(0.98, 0.88, 1.18) };
-
-// Of hair that is white to begin with: white, ash, straw, copper, chestnut, brown, dark brown, black.
-const vec3 HAIR[8] = { vec3(1.0), vec3(0.42, 0.40, 0.38), vec3(0.72, 0.52, 0.27), vec3(0.42, 0.16, 0.06), vec3(0.20, 0.085, 0.04),
-	vec3(0.12, 0.062, 0.035), vec3(0.055, 0.032, 0.022), vec3(0.022, 0.019, 0.020) };
 
 float noise(vec2 at) {
 	return fract(52.9829189 * fract(dot(floor(at), vec2(0.06711056, 0.00583715))));
@@ -110,12 +104,14 @@ void fragment() {
 	}
 	vec3 colour = texel.rgb;
 	int kind = int(COLOR.a * 4.0 + 0.5);
-	if (dyes && kind == 2) {
-		colour *= CLOTHES[int(tints.z)] * tints.w;
-	} else if (dyes && kind == 1) {
+	// As dye_on() of mtoon_common.gdshaderinc, which is what a whole avatar has; one of other materials is not dyed.
+	bool dyed = dyes && shade_colours[surface].w > 0.5;
+	if (dyed && kind == 2) {
+		colour *= clothes_dye;
+	} else if (dyed && kind == 1) {
 		// Horns and ribbons have a colour of their own.
 		float own = max(colour.r, max(colour.g, colour.b)) - min(colour.r, min(colour.g, colour.b));
-		colour *= mix(HAIR[int(tints.x)], vec3(1.0), smoothstep(0.15, 0.35, own));
+		colour *= mix(hair_dye, vec3(1.0), smoothstep(0.15, 0.35, own));
 	}
 	ALBEDO = colour;
 	ROUGHNESS = roughness[surface];

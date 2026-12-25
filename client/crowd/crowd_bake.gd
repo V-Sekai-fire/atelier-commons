@@ -6,6 +6,7 @@ extends RefCounted
 ## needs no skeleton. The poses are strides.json's, by direction, on this avatar's own bones.
 
 const Fewer := preload("crowd_fewer.gd")
+const Looks := preload("res://cube_sandbox/person_looks.gd")
 const STRIDES := "res://crowd/strides.json"
 const STANDING := 4
 const PHASES := 32
@@ -26,8 +27,6 @@ const OFF_METRES: Array[float] = [0.0, 0.0055, 0.0125, 0.012, 0.02]
 const JOINED_METRES: Array[float] = [0.0, 0.0, 0.0, 0.028, 0.07]
 ## The last mesh is of so many, made of the one before it.
 const LAST_TRIANGLES := 550
-## What makers call the parts of an avatar; VRoid's own names have CLOTH in them, for shoes too.
-const NAMED: Array = [["shoe", "stocking", "boots", "socks"], ["hair", "sheep"], ["cloth", "dress", "spats", "tops", "bottoms", "skirt", "huku", "fuku", "wear"]]
 const LEGS: Array = [["LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes"], ["RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToes"]]
 const ARMS: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightUpperArm", "RightLowerArm", "RightHand"]]
 ## The knee bends this much of what the clip's does: people of a crowd do not kick their heels up.
@@ -170,16 +169,6 @@ func read(p_file: String) -> String:
 
 func _rest(p_bone: String) -> Vector3:
 	return _skeleton.get_bone_global_rest(_skeleton.find_bone(p_bone)).origin
-
-
-## 0 skin, eyes and what is not known, 1 hair, 2 clothes, 3 what is on the feet. Only clothes are tinted.
-static func _kind_of(p_name: String) -> int:
-	var lower := p_name.to_lower()
-	for kind in NAMED.size():
-		for part: String in NAMED[kind]:
-			if lower.contains(part):
-				return [3, 1, 2][kind]
-	return 0
 
 
 ## A surface with no vertex that no triangle uses.
@@ -337,7 +326,7 @@ func _read_surfaces(p_model: Node3D) -> void:
 				_append(of_material[material], arrays, held_bones, held_weights)
 				continue
 			_surfaces.append({ arrays = arrays, bones = held_bones, weights = held_weights, picture = picture, roughness = look.roughness, colour = look.colour, shade = look.shade,
-				edge = look.edge, clear = look.clear, kind = _kind_of(look.name), under = PackedInt32Array() })
+				edge = look.edge, clear = look.clear, kind = Looks.part_of(look.name), under = PackedInt32Array() })
 			of_material[material] = _surfaces[-1]
 
 
