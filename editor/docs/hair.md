@@ -9,7 +9,7 @@ Open **Hair → Hairstyle**. A new character starts on **Hair mesh**, which make
 [AnyHair](https://github.com/baitouwuya/any-hair) turns a mesh of the hair into strands. It runs in the browser and sends nothing away.
 
 1. Choose **Open a hair mesh** and pick a GLB or OBJ file of the hair alone, without the head. Locks modelled as closed shapes work best. Flat hair cards do not have the volume it needs.
-2. With no mesh, choose a starting shape: **Short**, **Bob**, **Long waves** or **Beard**. Each is fitted to the head of your character. If you change the face much afterwards, make the hair again.
+2. With no mesh, choose a starting shape: **Short**, **Bob**, **Long waves** or **Beard**. Each is fitted to the head of your character. The strands of these shapes follow the locks as they were combed, also after you change the fit. If you change the face much afterwards, make the hair again.
 3. Line the mesh up with the head. Set the up axis if it lies on its side, then **Size**, **Lift** and the other fit controls.
 4. Choose **Approve shape & grow hair**. This takes from a few seconds to a few minutes, depending on the mesh and the computer.
 5. Review the strands from several sides and choose **Apply hairstyle**. From here you edit them like any other style.
