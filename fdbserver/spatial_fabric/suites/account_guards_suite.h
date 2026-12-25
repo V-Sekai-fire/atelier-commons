@@ -215,6 +215,16 @@ inline Future<Void> run_account_guards_suite(Database database,
 		report->control("another site's form signs nobody in", refused.status == 403 && refused.cookie.empty());
 		HttpAnswer taken = co_await ask_http(hub.get(), "POST", "/api/v1/session", ours, form);
 		report->check("a form of this host's own does", taken.status == 200);
+		// As many fields as a body holds, half of them inside one object. The first writer of a name wins.
+		std::string crowded = form;
+		for (int index = 0; crowded.size() < 60000; index++) {
+			crowded += "&" + std::to_string(index) + "=1&user%5B" + std::to_string(index) + "%5D=1";
+		}
+		crowded += "&user%5Busername%5D=adminuser&user=text";
+		taken = co_await ask_http(hub.get(), "POST", "/api/v1/session", ours, crowded);
+		report->check_text("a form of thousands of fields is read, and its first name is the one signed in",
+		                   json_string_at(taken.body, { "data", "user", "username" }),
+		                   "regularuser");
 	}
 
 	// ---- a flood of passwords -------------------------------------------------------------------------------
@@ -255,7 +265,8 @@ inline Future<Void> run_account_guards_suite(Database database,
 	for (const char* secret : { "correct horse", "correct+horse", "battery staple", "a guess" }) {
 		secret_told = secret_told || told.find(secret) != std::string::npos;
 	}
-	report->check("the operator is told of all this", told.find("route POST /api/v1/session -> 200") != std::string::npos);
+	report->check("the operator is told of all this",
+	              told.find("route POST /api/v1/session -> 200") != std::string::npos);
 	report->control("and of no token, key or password in it", !secret_told);
 	co_return;
 }
