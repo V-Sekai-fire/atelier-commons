@@ -8,6 +8,7 @@ extends RefCounted
 
 const EntityPacket := preload("res://cube_sandbox/entity_packet.gd")
 const Packets := preload("res://cube_sandbox/player_packets.gd")
+const Commands := preload("res://cube_sandbox/command_packets.gd")
 
 
 class Person extends RefCounted:
@@ -35,6 +36,8 @@ var knows_players := true
 var withheld := 0
 ## What it took and dropped, by reason.
 var dropped := {}
+## The HELLOs of this zone. None is answered, as netphysd answers none.
+var hellos := 0
 
 
 func _drop(p_why: String) -> void:
@@ -48,6 +51,10 @@ func take(p_player: int, p_bytes: PackedByteArray) -> void:
 	var packet_class := EntityPacket.class_of(p_bytes.decode_u32(EntityPacket.OFFSET_CLASS_OWNER))
 	if packet_class == EntityPacket.CLASS_AVATAR:
 		_drop("a position sent by a client")
+		return
+	var hello := Commands.decode(Commands.TYPE_HELLO, p_bytes)
+	if not hello.is_empty() and hello.zone == zone and hello.player == p_player:
+		hellos += 1
 		return
 	var move := Packets.decode_move(p_bytes)
 	var part := Packets.decode_part(p_bytes)
