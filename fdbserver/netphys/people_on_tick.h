@@ -24,8 +24,8 @@
 // (The step), commands.md (MOVE), presence.md and entity_packet.md (The avatar and its parts).
 //
 // A player has one session: the one that was made theirs last. A person comes into the world with the first MOVE of
-// their session and leaves it when the session ends. One that only goes silent stands still and stays. Someone who
-// comes back stands where they were.
+// their session and leaves it when the session ends, or when no MOVE has come for GONE_AFTER_STEPS: their client may have
+// vanished without a word. Before that, one who goes silent stands still. Someone who comes back stands where they were.
 #ifndef FDBSERVER_NETPHYS_PEOPLE_ON_TICK_H
 #define FDBSERVER_NETPHYS_PEOPLE_ON_TICK_H
 
@@ -45,12 +45,17 @@
 
 namespace netphys::people {
 
+// Ten seconds. A client that loads something for some seconds only stands still.
+constexpr uint64_t GONE_AFTER_STEPS = 320;
+
 // Planted in a test only. `took_effect` is told each time one changed an outcome.
 struct Defects {
 	bool stale_move_taken = false; // a MOVE moves its player however long ago it was taken
 	bool part_without_sub_index = false; // a person's parts replace each other in the outbox
 	bool avatar_beyond_halo = false; // a viewer is handed everybody, however far
 	bool written_player_accepted = false; // a packet acts for the player it writes, not for its session's
+	bool no_band = false; // whom a viewer saw the step before is not remembered
+	bool seen_by_island = false; // it is remembered only while they stay in their island
 	std::function<void(const char*)> took_effect = [](const char*) {};
 };
 
@@ -155,6 +160,14 @@ struct People {
 	// them; p_tick and p_hlc are what the packets say.
 	std::vector<PersonSeen> step(uint32_t p_zone, uint64_t p_step, uint64_t p_tick, uint64_t p_hlc, Defects const& p_defects) {
 		std::vector<PersonSeen> seen;
+		for (std::map<uint32_t, Person>::iterator person = people.begin(); person != people.end();) {
+			if (p_step <= person->second.taken_at + GONE_AFTER_STEPS) {
+				++person;
+				continue;
+			}
+			places[person->first] = person->second.root; // the session is still theirs, and its next MOVE brings them back
+			person = people.erase(person);
+		}
 		for (std::pair<const uint32_t, Person>& entry : people) {
 			Person& person = entry.second;
 			player::Move const& move = person.newest;
@@ -236,7 +249,12 @@ inline std::vector<PersonSeen> people_seen(std::vector<vischeck::Point> const& p
 	std::set<uint32_t> now_seen;
 	for (PersonSeen const& person : p_people) {
 		uint32_t player = person.avatar.player;
-		vischeck::Peer peer{ player, point_of_root(person.avatar.root), 0, r_seen.contains(player) };
+		bool before = r_seen.contains(player);
+		if (before && p_defects.no_band) {
+			p_defects.took_effect("no_band");
+			before = false;
+		}
+		vischeck::Peer peer{ player, point_of_root(person.avatar.root), 0, before };
 		bool sees = false;
 		for (vischeck::Point const& place : p_stands) {
 			sees = sees || vischeck::sees(place, peer, 0);
@@ -290,10 +308,16 @@ inline void hand_people(SessionOutbox& r_outbox,
 class SessionPeople {
 public:
 	static constexpr uint64_t STEP_US = 31250;
-	static constexpr uint64_t STEPS_AT_ONCE_MOST = 4;
+	// No MOVE is worth more than these, so a host that stood still longer makes no more of them up.
+	static constexpr uint64_t STEPS_AT_ONCE_MOST = player::MOVE_HELD_TICKS;
 
 	Defects defects;
 	std::vector<player::Place> start_points;
+	// Told when a session becomes a player's, with the session that had them until then.
+	std::function<void(uint32_t p_player, uint64_t p_session, std::optional<uint64_t> p_before)> on_player =
+	    [](uint32_t, uint64_t, std::optional<uint64_t>) {};
+	uint64_t steps_made = 0;
+	uint64_t steps_lost = 0; // not made up, because the host stood still
 
 	// Whether the datagram is of the kinds that belong to people. When it is, it has been taken or dropped, and it is
 	// nothing else to the host. p_hosted: whether this host steps the zone.
@@ -342,8 +366,8 @@ public:
 			}
 			entry = player_of.erase(entry);
 		}
-		std::erase_if(seen, [&](std::pair<const std::pair<uint32_t, uint64_t>, std::set<uint32_t>> const& p_seen) {
-			return !live.contains(p_seen.first.second);
+		std::erase_if(seen, [&](std::pair<const uint64_t, std::set<uint32_t>> const& p_seen) {
+			return !live.contains(p_seen.first);
 		});
 	}
 
@@ -380,30 +404,48 @@ public:
 	// rate is; nothing when none is due.
 	std::optional<std::vector<PersonSeen>> step_due(uint32_t p_zone, uint64_t p_tick, uint64_t p_now_us) {
 		std::map<uint32_t, IslandOfPeople>::iterator found = islands.find(p_zone);
-		if (found == islands.end() || found->second.people.people.empty()) {
+		if (found == islands.end()) {
 			return std::nullopt;
 		}
 		IslandOfPeople& island = found->second;
-		if (island.stepped_us == 0 || p_now_us - island.stepped_us > STEPS_AT_ONCE_MOST * STEP_US) {
-			island.stepped_us = p_now_us - STEP_US; // the first step, or the host stood still: that time is not made up
+		if (island.people.people.empty()) {
+			island.stepped_us = 0; // the time with nobody there is no step of anybody
+			return std::nullopt;
+		}
+		if (island.stepped_us == 0) {
+			island.stepped_us = p_now_us - STEP_US;
+		}
+		uint64_t due = (p_now_us - island.stepped_us) / STEP_US;
+		if (due > STEPS_AT_ONCE_MOST) {
+			steps_lost += due - STEPS_AT_ONCE_MOST;
+			island.stepped_us += (due - STEPS_AT_ONCE_MOST) * STEP_US;
 		}
 		std::optional<std::vector<PersonSeen>> shown;
 		while (p_now_us - island.stepped_us >= STEP_US) {
 			island.stepped_us += STEP_US;
 			island.steps++;
+			steps_made++;
 			shown = island.people.step(p_zone, island.steps, p_tick, (p_tick * 1000 / 64) << 16, defects);
 		}
 		return shown;
 	}
 
 	// The people a session sees, into its outbox: how many.
-	size_t hand(uint32_t p_zone,
-	            uint64_t p_session,
+	size_t hand(uint64_t p_session,
 	            uint32_t p_viewer_player,
 	            std::vector<vischeck::Point> const& p_stands,
 	            std::vector<PersonSeen> const& p_people,
 	            SessionOutbox& r_outbox) {
-		std::vector<PersonSeen> handed = people_seen(p_stands, p_people, seen[{ p_zone, p_session }], defects);
+		// What the viewer sees is kept by person and not by island: someone at 51 m who changes islands is still seen.
+		std::set<uint32_t>& known = seen[p_session];
+		std::set<uint32_t> here = known;
+		std::vector<PersonSeen> handed = people_seen(p_stands, p_people, here, defects);
+		std::map<uint32_t, vischeck::Point> anywhere = stand();
+		std::erase_if(known, [&](uint32_t p_player) { return !anywhere.contains(p_player); });
+		for (PersonSeen const& person : p_people) {
+			known.erase(person.avatar.player);
+		}
+		known.insert(here.begin(), here.end());
 		hand_people(r_outbox, p_viewer_player, handed, defects);
 		return handed.size();
 	}
@@ -422,12 +464,15 @@ private:
 			if (!p_may_begin) {
 				return false;
 			}
+			std::optional<uint64_t> before;
 			for (std::pair<const uint64_t, uint32_t>& other : player_of) {
 				if (other.second == p_player) {
+					before = other.first;
 					other.second = 0;
 				}
 			}
 			player_of[p_session] = p_player;
+			on_player(p_player, p_session, before);
 			return true;
 		}
 		if (known->second != p_player && defects.written_player_accepted) {
@@ -439,14 +484,29 @@ private:
 
 	// The person is in one island at a time, and in this one now.
 	People& enter(uint64_t p_session, uint32_t p_player, uint32_t p_zone) {
+		std::optional<player::Place> crossed;
 		for (std::pair<const uint32_t, IslandOfPeople>& island : islands) {
 			std::map<uint32_t, uint64_t>::iterator there = island.second.people.session_of.find(p_player);
 			if (island.first != p_zone && there != island.second.people.session_of.end()) {
 				uint64_t session = there->second; // closed() erases the entry
 				island.second.people.closed(session);
+				std::map<uint32_t, player::Place>::iterator left = island.second.people.places.find(p_player);
+				if (left != island.second.people.places.end()) {
+					crossed = left->second;
+					island.second.people.places.erase(left);
+				}
 			}
 		}
 		People& people = islands[p_zone].people;
+		if (crossed.has_value()) {
+			people.places[p_player] = *crossed; // they stand where they were, in another island
+			if (defects.seen_by_island) {
+				defects.took_effect("seen_by_island");
+				for (std::pair<const uint64_t, std::set<uint32_t>>& viewer : seen) {
+					viewer.second.erase(p_player);
+				}
+			}
+		}
 		people.start_points = start_points;
 		if (player_of_session(p_session) == p_player) {
 			people.session_is(p_session, p_player);
@@ -456,7 +516,7 @@ private:
 
 	std::map<uint32_t, IslandOfPeople> islands; // by zone
 	std::map<uint64_t, uint32_t> player_of; // by session; 0: a later session has its player
-	std::map<std::pair<uint32_t, uint64_t>, std::set<uint32_t>> seen; // by zone and session: whom it was handed last
+	std::map<uint64_t, std::set<uint32_t>> seen; // by session: whom it was handed last
 };
 
 } // namespace netphys::people

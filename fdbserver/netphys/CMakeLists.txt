@@ -74,6 +74,12 @@ target_link_libraries(netphysd PRIVATE
 # output, so it never perturbs the fdbserver gate build.
 set_target_properties(netphysd PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# netphysd with defects planted by NETPHYSD_PLANT, which the live gate of people must fail. Never deployed.
+add_executable(netphysd_planted EXCLUDE_FROM_ALL netphysd_main.cpp)
+target_compile_definitions(netphysd_planted PRIVATE NETPHYSD_PLANTED)
+target_include_directories(netphysd_planted PRIVATE ${CMAKE_SOURCE_DIR} ${netphys_fdb_c_include_dirs})
+target_link_libraries(netphysd_planted PRIVATE netphys netphys_host ${netphys_fdb_c_target})
+
 # ---- netphys_wtclient: the headless two-session WebTransport client (a test driver, NOT deployed) ----
 # Links libnetphys (== fz_quic + fz_ca + the wire codecs) only -- NO fdb_c. It opens two real UDP
 # sockets and drives the grab/throw/release/reset scenario against a running netphysd, standing in for
@@ -95,6 +101,11 @@ add_executable(netphys_loadclient tools/netphys_loadclient.cpp)
 target_include_directories(netphys_loadclient PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(netphys_loadclient PRIVATE netphys)
 set_target_properties(netphys_loadclient PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- people_client: people who walk, over real sessions, and what each of them is sent (a test driver) ----
+add_executable(people_client EXCLUDE_FROM_ALL tools/people_client.cpp)
+target_include_directories(people_client PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(people_client PRIVATE netphys)
 
 # ---- resident_proof: the standalone determinism/physics proof harness (a test driver, NOT deployed) ----
 # It drives the real content-addressed guest ELF through the real carved FlowRV interpreter over the per-
