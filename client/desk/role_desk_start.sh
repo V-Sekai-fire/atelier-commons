@@ -86,9 +86,13 @@ server=("$FDB_SERVER" -p "127.0.0.1:$fdb_port" -C "$cluster" -d "$state/data" -L
 run_unit "$name-fdb" "${server[@]}"
 cli 'configure new single ssd'
 # The start world: four rows of four cubes of 18 cm, at rest on the floor, as netphysd's own start has them.
-for gid in $(seq 1 16); do
-	echo "0 $gid $((((gid - 1) % 4) * 350000 - 525000)) 90000 $((525000 - ((gid - 1) / 4) * 350000)) 1 0 0 0"
-done > "$state/scene"
+if [ -n "${ROLE_DESK_SCENE:-}" ]; then
+	cp "$ROLE_DESK_SCENE" "$state/scene" # a line for each cube: 0, gid, x, y, z in micrometres, and the turn w x y z
+else
+	for gid in $(seq 1 16); do
+		echo "0 $gid $((((gid - 1) % 4) * 350000 - 525000)) 90000 $((525000 - ((gid - 1) / 4) * 350000)) 1 0 0 0"
+	done > "$state/scene"
+fi
 SEED_ZONES="$zone" SEED_PLAYERS="$players" SEED_SCENE="$state/scene" "$SEED" "$cluster" "$GUEST_ELF"
 cli "writemode on; $("$state/island_rows" zone "$listed_zone" 0); $("$state/island_rows" party_seed "$party_seed")"
 systemctl --user stop "$name-fdb.service"

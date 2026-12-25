@@ -5,8 +5,8 @@
 island_authority_enabled = true
 
 [[test]]
-testTitle = 'IslandRelayMiss_unheld_cube'
+testTitle = 'IslandRelayMiss_resting_cube'
     [[test.workload]]
     testName = 'IslandRelay'
     scenario = 'relay'
-    plant_miss = 'unheld_cube'
+    plant_miss = 'resting_cube'

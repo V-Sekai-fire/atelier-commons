@@ -24,6 +24,7 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include <ctime>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <map>
 #include <string>
 #include <sys/socket.h>
 #include <time.h>
@@ -143,7 +144,8 @@ int collectState(Session& s,
                  uint16_t serverPort,
                  int rounds,
                  int64_t lastPosUm[3],
-                 uint64_t* lastStamp = nullptr) {
+                 uint64_t* lastStamp = nullptr,
+                 uint32_t onlyGid = 0) {
 	int count = 0;
 	for (int round = 0; round < rounds; round++) {
 		uint64_t t = now_us();
@@ -153,7 +155,8 @@ int collectState(Session& s,
 		size_t n = fz_quic_take_datagram(s.quic, dg, sizeof dg);
 		netphys::EntityPacket pkt;
 		if (n >= (size_t)netphys::ENTITY_PACKET_BYTES && netphys::decodeEntityPacket(dg, pkt) &&
-		    (pkt.classOwner >> 24) == netphys::CLASS_PROP) { // a cube frame, not an island heartbeat
+		    (pkt.classOwner >> 24) == netphys::CLASS_PROP &&
+		    (onlyGid == 0 || pkt.gid == onlyGid)) { // a cube frame, not an island heartbeat
 			count++;
 			for (int i = 0; i < 3; i++)
 				lastPosUm[i] = pkt.posUm[i];
@@ -200,6 +203,61 @@ int say_hello(Session& r_session,
 	return -1;
 }
 
+// Takes what a session is handed for two seconds, less the first tenth, and prints each cube with its last place and
+// how many states of how many ticks came: "seen GID X Y Z STATES TICKS OWNER", in micrometres. False when a state had
+// no tick.
+bool look(Session& r_session, uint16_t p_server_port) {
+	struct Seen {
+		netphys::EntityPacket last;
+		uint64_t first_tick = 0;
+		uint64_t last_tick = 0;
+		int states = 0;
+	};
+	struct Looked {
+		std::map<uint32_t, Seen> seen;
+		bool ticks = true;
+		bool begun = false;
+	} looked;
+	// The engine keeps one datagram for take_datagram, and a tick sends one for each cube: each is taken as it comes.
+	fz_quic_set_datagram_receiver(
+	    r_session.quic,
+	    [](void* p_context, const uint8_t* p_bytes, size_t p_count) {
+		    Looked& looks = *(Looked*)p_context;
+		    netphys::EntityPacket packet;
+		    if (!looks.begun || p_count != (size_t)netphys::ENTITY_PACKET_BYTES ||
+		        !netphys::decodeEntityPacket(p_bytes, packet) || (packet.classOwner >> 24) != netphys::CLASS_PROP) {
+			    return;
+		    }
+		    Seen& cube = looks.seen[packet.gid];
+		    uint64_t tick = packet.hlc >> 16;
+		    looks.ticks = looks.ticks && tick != 0;
+		    cube.first_tick = cube.states == 0 ? tick : cube.first_tick;
+		    cube.last_tick = tick;
+		    cube.last = packet;
+		    cube.states++;
+	    },
+	    &looked);
+	uint64_t began = now_us();
+	while (now_us() < began + 2100000) {
+		looked.begun = now_us() > began + 100000;
+		pump(r_session, p_server_port, now_us());
+		struct timespec pause = { 0, 300000 };
+		nanosleep(&pause, nullptr);
+	}
+	fz_quic_set_datagram_receiver(r_session.quic, nullptr, nullptr);
+	for (std::pair<const uint32_t, Seen> const& entry : looked.seen) {
+		std::printf("seen %u %lld %lld %lld %d %llu %u\n",
+		            entry.first,
+		            (long long)entry.second.last.posUm[0],
+		            (long long)entry.second.last.posUm[1],
+		            (long long)entry.second.last.posUm[2],
+		            entry.second.states,
+		            (unsigned long long)(entry.second.last_tick - entry.second.first_tick + 1),
+		            entry.second.last.classOwner & 0xffffff);
+	}
+	return looked.ticks;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -232,13 +290,16 @@ int main(int argc, char** argv) {
 	}
 
 	uint64_t t0 = now_us();
-	if (argc > 5 && std::string(argv[5]) == "island") {
+	bool looks = argc > 5 && std::string(argv[5]) == "look";
+	if (looks || (argc > 5 && std::string(argv[5]) == "island")) {
 		// The island authority's edge, which asks a participant for no certificate and stamps a state with its
 		// tick: one session, its HELLO, one grab that carries an identity, and states pushed for the cube.
 		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME island [PLAYER] [GID]
 		// Exit 0: the grab was COMMITTED with its identity and a state came back with a tick. 3: it was DENIED.
+		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME look [PLAYER] [GID]
+		// Prints each cube it is handed in two seconds, once it holds the cube GID when one is named.
 		uint32_t player = (uint32_t)(argc > 6 ? strtoul(argv[6], nullptr, 10) : 101);
-		uint32_t cube = (uint32_t)(argc > 7 ? strtoul(argv[7], nullptr, 10) : 1);
+		uint32_t cube = (uint32_t)(argc > 7 ? strtoul(argv[7], nullptr, 10) : looks ? 0 : 1);
 		const uint32_t identity = 0x1d0a0b0c;
 		Session only;
 		only.name = "A";
@@ -267,6 +328,9 @@ int main(int argc, char** argv) {
 		if (greeted != 0 || session.player != player || session.token == 0) {
 			return 1;
 		}
+		if (looks && cube == 0) {
+			return look(only, serverPort) ? 0 : 1;
+		}
 		uint8_t identified[17];
 		buildRequest(identified, 0 /*GRAB*/, zone, cube, player);
 		identified[13] = (uint8_t)(identity >> 24);
@@ -290,6 +354,9 @@ int main(int argc, char** argv) {
 			std::printf("[island] the answer did not repeat the request's identity\n");
 			return 1;
 		}
+		if (looks) {
+			return look(only, serverPort) ? 0 : 1;
+		}
 		int states = 0;
 		int64_t last[3] = { 0, 0, 0 };
 		uint64_t stamp = 0;
@@ -303,7 +370,7 @@ int main(int argc, char** argv) {
 			uint8_t pk[netphys::ENTITY_PACKET_BYTES];
 			netphys::encodeEntityPacket(push, pk);
 			fz_quic_send_datagram(only.quic, pk, sizeof pk);
-			states += collectState(only, only, serverPort, 1500, last, &stamp);
+			states += collectState(only, only, serverPort, 1500, last, &stamp, cube);
 		}
 		std::printf("[island STATE cube %u] %d states came back, x %lld um, stamp %llu, tick %llu\n",
 		            cube,
