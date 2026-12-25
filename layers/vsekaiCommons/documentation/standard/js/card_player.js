@@ -199,12 +199,11 @@
     var first = cards[0];
     if (location.hash === '#card-test-still' || still.matches) {
       turn(first, true);
-      // Two frames on, the cards in view have been seen, and a loop would have been opened by now.
-      requestAnimationFrame(function () {
-        requestAnimationFrame(function () {
-          root.setAttribute('data-card-test', 'still: ' + running.size + ' loops; turned: ' + first.classList.contains('turned'));
-        });
-      });
+      // The player is told that the card is in view, as the browser tells it, and must open no loop. Nothing
+      // here waits for the browser, so a busy machine gives the same answer.
+      inView.add(first);
+      settle();
+      root.setAttribute('data-card-test', 'still: ' + running.size + ' loops; turned: ' + first.classList.contains('turned'));
     } else {
       held = first;
       open(first);
