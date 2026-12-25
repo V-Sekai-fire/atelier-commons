@@ -163,6 +163,8 @@ func _draw_strip() -> void:
 		for point: Array in row.points:
 			var x: float = right - point[0] / STRIP_SECONDS * (right - left)
 			var high := tall - dots if point[1] < 0.0 else clampf(point[1] / STRIP_METRES, 0.0, 1.0) * (tall - dots)
+			if point[2]:
+				high = maxf(high, 0.4 * (tall - dots)) # whoever is only too old is where they should be, and is red all the same
 			draw_rect(Rect2(x - 3.0, foot - dots - maxf(high, 1.0), 3.2, maxf(high, 1.0)), WRONG if point[2] else row.colour)
 		if dots > 0.0:
 			for age: float in row.packets:
