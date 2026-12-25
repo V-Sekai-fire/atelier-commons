@@ -76,19 +76,19 @@ echo "== the bundle"
 inspect "$bundle"
 status=$?
 
-control() {
-	local name="$1"
+. "$here/side_by_side.sh"
+control() { beside controlled "$@"; }
+controlled() {
+	local name="$1" log="$OWN/log"
 	shift
-	rm -rf "$work/bundle-control"
-	cp -rL "$bundle" "$work/bundle-control"
-	chmod -R u+w "$work/bundle-control"
-	(cd "$work/bundle-control" && "$@")
-	if inspect "$work/bundle-control" >"$work/bundle-control.log" 2>&1; then
+	cp -rL "$bundle" "$OWN/copy"
+	chmod -R u+w "$OWN/copy"
+	(cd "$OWN/copy" && "$@")
+	if inspect "$OWN/copy" >"$log" 2>&1; then
 		echo "NOT CAUGHT  $name"
-		status=1
-	else
-		echo "caught  $name: $(grep -v '^[a-z]*: [0-9]\|finding(s)\|^==' "$work/bundle-control.log" | head -1 | cut -c1-120)"
+		return 1
 	fi
+	echo "caught  $name: $(grep -v '^[a-z]*: [0-9]\|finding(s)\|^==' "$log" | head -1 | cut -c1-120)"
 }
 echo "== planted controls"
 control "a file of the private tree added to the bundle" bash -c 'echo "int secret = 1;" > commons/NetphysCore.h'
@@ -99,4 +99,5 @@ control "a repository in a page that is not on the list of public ones" bash -c 
 control "a link to a directory, which the server does not answer" bash -c 'sed -i "s#</body>#<a href=\"../commons/\">dir</a></body>#" documents/index.html && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
 control "a card of the glossary that links to a heading the contract does not have" bash -c 'page=$(grep -l "term-card" documents/glossary/*.html | head -1) && sed -i "0,/commons\/[a-z_]*\.html#[a-z0-9-]*/s//commons\/world.html#a-planted-heading/" "$page" && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
 control "a licence file removed" bash -c 'rm documents/licences/OFL-IBM-Plex.txt && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
+together || status=1
 exit $status

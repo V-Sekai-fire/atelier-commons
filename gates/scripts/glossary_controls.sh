@@ -6,35 +6,34 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 built="$(cd "$1" && pwd -P)"
-work="$2"
+export WORK="$2"
 terms="$root/layers/vsekaiCommons/documentation/glossary/terms.json"
-. "$here/documentation_browser.sh"
+. "$here/side_by_side.sh"
 check=(python3 "$here/documentation_check.py")
-status=0
 
 # control <name> <check> <words of the finding> <command run in the copy>
-control() {
-	local name="$1" which="$2" words="$3"
+control() { beside controlled "$@"; }
+controlled() {
+	local name="$1" which="$2" words="$3" log="$OWN/log" answer=0
 	shift 3
-	rm -rf "$work/cards-control"
-	cp -rL "$built" "$work/cards-control"
-	chmod -R u+w "$work/cards-control"
-	(cd "$work/cards-control" && "$@")
-	local answer=0
+	cp -rL "$built" "$OWN/copy"
+	chmod -R u+w "$OWN/copy"
+	(cd "$OWN/copy" && "$@")
+	# Two browsers cannot share a profile, so each control has a browser of its own.
+	. "$here/documentation_browser.sh"
 	if [ "$which" = figures ]; then
-		"${check[@]}" figures "$work/cards-control/figures-generated.checks" "$(command -v tvg-svg2png)" "$(command -v tvg-lottie2gif)" >"$work/cards-control.log" 2>&1 || answer=1
+		"${check[@]}" figures "$OWN/copy/figures-generated.checks" "$(command -v tvg-svg2png)" "$(command -v tvg-lottie2gif)" >"$log" 2>&1 || answer=1
 	else
-		"${check[@]}" cards "$work/cards-control" "$terms" >"$work/cards-control.log" 2>&1 || answer=1
+		"${check[@]}" cards "$OWN/copy" "$terms" >"$log" 2>&1 || answer=1
 	fi
 	if [ "$answer" = 0 ]; then
 		echo "NOT CAUGHT  $name"
-		status=1
-	elif ! grep -q "$words" "$work/cards-control.log"; then
-		echo "NOT CAUGHT  $name: it failed for another reason: $(grep '^  ' "$work/cards-control.log" | head -1 | cut -c1-120)"
-		status=1
-	else
-		echo "caught  $name: $(grep "$words" "$work/cards-control.log" | head -1 | cut -c3-150)"
+		return 1
+	elif ! grep -q "$words" "$log"; then
+		echo "NOT CAUGHT  $name: it failed for another reason: $(grep '^  ' "$log" | head -1 | cut -c1-120)"
+		return 1
 	fi
+	echo "caught  $name: $(grep "$words" "$log" | head -1 | cut -c3-150)"
 }
 
 # Changes the loop of the first card that has a part of the kind named: "p" for a part that drifts, "o" for one
@@ -70,4 +69,4 @@ control "a card with no How" cards "has no How" bash -c 'page=$(grep -l "term-ca
 control "a card with no anchor by DOI" cards "has no DOI" bash -c 'page=$(grep -l "term-card" ./*.html | head -1) && sed -i "s#https://doi.org/#https://example.invalid/#g" "$page"'
 control "a term with no card" cards "has no card" bash -c 'page=$(grep -l "term-card" ./*.html | head -1) && sed -i "0,/<article class=\"card term-card/s//<article class=\"card planted-card/" "$page"'
 control "a player that moves for a reader who asked for less motion" cards "with less motion asked for" bash -c 'player=$(find . -name card_player.js) && sed -i "s/if (still.matches) { Array.from(running.keys()).forEach(close); return; }//" "$player"'
-exit $status
+together
