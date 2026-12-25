@@ -5,7 +5,7 @@ extends Node3D
 ## MToon shaders at addons/Godot-MToon-Shader, whose path the materials name). The avatar is sized to the person,
 ## stands under their head and turns its head with theirs, and the model's spring bones are stepped by the addon.
 ## Each arm reaches for its tracked hand through the engine's two-bone solver, and the feet stay on the floor
-## (foot_planting.gd). It is made here from the parts tracked: nothing about it is sent.
+## (motion_matching/avatar_legs.gd). It is made here from the parts tracked: nothing about it is sent.
 
 ## The add-on's readers: of VRM 0.x, and of VRM 1.0 in the order the add-on's own editor plugin registers them. The
 ## client only reads VRM. The scene a file becomes is where everything the client adds lives (springs, the wearer's
@@ -24,7 +24,7 @@ const AvatarRecipe := preload("avatar_recipe.gd")
 const ArmCalibration := preload("arm_calibration.gd")
 const BodyFrame := preload("body_frame.gd")
 ## What moves the pelvis and the legs: static on(avatar) -> Node3D or null, and step(BodyFrame).
-const Legs := preload("foot_planting.gd")
+const Legs := preload("res://motion_matching/avatar_legs.gd")
 const HEAD_BONE := "Head"
 const HAND_BONES: Array[String] = ["LeftHand", "RightHand"]
 const ARM_BONES: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightUpperArm", "RightLowerArm", "RightHand"]]

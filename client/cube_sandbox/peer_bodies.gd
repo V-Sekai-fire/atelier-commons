@@ -3,7 +3,7 @@
 extends Node3D
 ## The other people the authority sends, each drawn as a body: a VRM whose head and hands are where the packets put
 ## them (player_feed.gd), with the arms solved and the springs stepped here (avatar.gd), its feet on the floor
-## (foot_planting.gd) and a name over it (nameplate.gd). Which avatar a person wears is not on the wire yet, so every
+## (motion_matching/avatar_legs.gd) and a name over it (nameplate.gd). Which avatar a person wears is not on the wire yet, so every
 ## peer wears the one this client is given; neither is a name. A peer with no avatar file, or whose head was never
 ## tracked, is a marker at each tracked part.
 ##
