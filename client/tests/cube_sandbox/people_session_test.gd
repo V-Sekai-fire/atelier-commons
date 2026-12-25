@@ -33,6 +33,7 @@ var _checks := 0
 var _relay: RefCounted
 var _clients := {} # player -> {scene, transport, counts}
 var _holders := {} # gid -> [player, its last pushed packet]
+var _found_busy := {} # gid -> true
 var _next_usec := 0
 var _part_before_avatar := false
 var _avatars_sent_by_clients := 0
@@ -119,9 +120,15 @@ func _take(p_player: int, p_bytes: PackedByteArray) -> void:
 		var gid := (p_bytes[5] << 24) | (p_bytes[6] << 16) | (p_bytes[7] << 8) | p_bytes[8]
 		counts.grabs += int(p_bytes[0] == CubeHold.OP_GRAB)
 		counts.releases += int(p_bytes[0] == CubeHold.OP_RELEASE)
-		if p_bytes[0] == CubeHold.OP_RELEASE:
+		# Each request is first said to be pending, and the first release of each cube finds the authority busy.
+		var outcome := CubeHold.OUTCOME_COMMITTED
+		if p_bytes[0] == CubeHold.OP_RELEASE and not _found_busy.has(gid):
+			_found_busy[gid] = true
+			outcome = CubeHold.OUTCOME_BUSY
+		elif p_bytes[0] == CubeHold.OP_RELEASE:
 			_holders.erase(gid)
-		var reply := PackedByteArray([CubeHold.OUTCOME_COMMITTED, p_bytes[5], p_bytes[6], p_bytes[7], p_bytes[8]])
+		_clients[p_player].transport.pending_datagrams.append(PackedByteArray([CubeHold.OUTCOME_PENDING, p_bytes[5], p_bytes[6], p_bytes[7], p_bytes[8]]))
+		var reply := PackedByteArray([outcome, p_bytes[5], p_bytes[6], p_bytes[7], p_bytes[8]])
 		_clients[p_player].transport.pending_datagrams.append(reply)
 		return
 	match EntityPacket.class_of(p_bytes.decode_u32(EntityPacket.OFFSET_CLASS_OWNER)):

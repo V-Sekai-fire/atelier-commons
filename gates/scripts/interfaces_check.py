@@ -6,8 +6,8 @@
   interfaces_check.py [ROOT]     exits 1 with a line for each fault
 
 It checks that no number and no name is reserved twice, a retired one included; that the table of each kind of number
-on its page says what core.json says, and that no other page numbers the same thing; that the layout tables of MOVE,
-the avatar and the tracked part are the reference's; and that the constants of the C++ and GDScript readers are
+on its page says what core.json says, and that no other page numbers the same thing; that the layout table of each
+command is core.json's run of it, and those of the avatar and the tracked part the reference's; and that the constants of the C++ and GDScript readers are
 core.json's.
 """
 
@@ -20,6 +20,8 @@ ROOT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.pat
 DESIGN = os.path.join(ROOT, "layers", "vsekaiCommons", "design")
 sys.dont_write_bytecode = True
 import player_vectors  # noqa: E402  the reference beside this file: its layouts
+
+RUN_BYTES = 78
 
 faults = []
 
@@ -57,6 +59,19 @@ def unique(kind, *tables):
 unique("packet class", wire["packet_classes"], wire["packet_classes_retired"])
 unique("part", wire["tracked_parts"])
 unique("command type", wire["command_types"])
+unique("operation", wire["operations"])
+unique("answer", wire["answers"], wire["answers_never_sent"])
+
+if set(wire["command_runs"]) != set(wire["command_types"]):
+    fault(f"core.json: a command without a run, or a run without a command: {set(wire['command_runs']) ^ set(wire['command_types'])}")
+for name, run in wire["command_runs"].items():
+    end = 0
+    for at, size, field, _ in run:
+        if at != end:
+            fault(f"core.json: {name}: {field} is at {at}, and the field before it ends at {end}")
+        end = at + size
+    if end > RUN_BYTES:
+        fault(f"core.json: {name}: a run of {end} bytes, and a command holds {RUN_BYTES}")
 
 pages = {name: read("layers", "vsekaiCommons", "design", name) for name in sorted(os.listdir(DESIGN)) if name.endswith(".md")}
 
@@ -104,10 +119,13 @@ def numbers(page, heading, kind, wanted, retired=()):
 numbers("entity_packet.md", "Classes", "packet class", wire["packet_classes"], wire["packet_classes_retired"].values())
 numbers("entity_packet.md", "The parts of a body", "part", wire["tracked_parts"])
 numbers("commands.md", "The command types", "command type", wire["command_types"])
+numbers("commands.md", "The operations", "operation", wire["operations"])
+numbers("commands.md", "The answers", "answer", {**wire["answers"], **wire["answers_never_sent"]})
 
 # A page that numbers a command says what core.json says, and the tables stand on one page each.
 for page, text in pages.items():
-    for heading, home in (("Classes", "entity_packet.md"), ("The parts of a body", "entity_packet.md"), ("The command types", "commands.md")):
+    for heading, home in (("Classes", "entity_packet.md"), ("The parts of a body", "entity_packet.md"), ("The command types", "commands.md"),
+                          ("The operations", "commands.md"), ("The answers", "commands.md")):
         if page != home and re.search(r"^#+ " + re.escape(heading) + r"$", text, re.M):
             fault(f"{page}: a second table of numbers, '{heading}', which is on {home}")
     if page != "changelog.md":
@@ -121,10 +139,11 @@ for page, text in pages.items():
 def layout(page, heading, wanted):
     """The rows of a layout table, those that say 'zero' aside, against the reference's."""
     found = []
+    wanted = [tuple(row) for row in wanted]
     for cells in rows(section(page, heading)):
-        span = re.fullmatch(r"(\d+)–(\d+)", cells[0])
+        span = re.fullmatch(r"(\d+)(?:–(\d+))?", cells[0])
         if span and cells[1] != "zero":
-            found.append((int(span[1]), int(span[2]) - int(span[1]) + 1, cells[1], cells[2]))
+            found.append((int(span[1]), int(span[2] or span[1]) - int(span[1]) + 1, cells[1], cells[2]))
     for row in wanted:
         if row not in found:
             fault(f"{page}, {heading}: the reference has {row[2]} at {row[0]}, {row[1]} bytes, {row[3]}, and the table has not")
@@ -133,7 +152,13 @@ def layout(page, heading, wanted):
             fault(f"{page}, {heading}: the table has {row[2]} at {row[0]}, {row[1]} bytes, {row[3]}, and the reference has not")
 
 
-layout("commands.md", "MOVE", player_vectors.MOVE_RUN)
+for heading, name in (("MOVE", "move"), ("The party", "party"), ("The Like", "like"), ("LAYER", "layer"),
+                      ("HELLO, WELCOME, and BYE", "hello"), ("HELLO, WELCOME, and BYE", "welcome"),
+                      ("HELLO, WELCOME, and BYE", "bye"), ("REDIRECT", "redirect")):
+    layout("commands.md", heading, wire["command_runs"][name])
+    size = sum(row[1] for row in wire["command_runs"][name])
+    if f"0x{size << 16 | wire['command_types'][name]:08x}" not in section("commands.md", heading):
+        fault(f"commands.md, {heading}: the sub_index of {name} is 0x{size << 16 | wire['command_types'][name]:08x}")
 layout("entity_packet.md", "The payload of an avatar", player_vectors.AVATAR_PAYLOAD)
 layout("entity_packet.md", "The payload of a tracked part", player_vectors.PART_PAYLOAD)
 
@@ -153,6 +178,17 @@ for name, number in wire["packet_classes"].items():
 for name, number in wire["tracked_parts"].items():
     constant(PLAYER, "PART_" + name.upper(), number)
 constant(PLAYER, "COMMAND_MOVE", wire["command_types"]["move"])
+COMMANDS = "client/cube_sandbox/command_packets.gd"
+for name in ("party", "like", "layer", "hello", "welcome", "redirect", "bye"):
+    constant(COMMANDS, "TYPE_" + name.upper(), wire["command_types"][name])
+for name in ("grab", "state", "release", "reset"):
+    constant("client/cube_sandbox/cube_hold.gd", "OP_" + name.upper(), wire["operations"][name])
+for name in ("committed", "busy", "pending"):
+    constant("client/cube_sandbox/cube_hold.gd", "OUTCOME_" + name.upper(), wire["answers"][name])
+for name in ("grab", "take", "state", "release"):
+    constant("fdbserver/netphys/NetphysWire.h", "OP_" + name.upper(), wire["operations"][name])
+for name, there in (("committed", "OUT_COMMITTED"), ("denied", "OUT_DENIED"), ("conflict", "OUT_CONFLICT"), ("error", "OUT_ERR")):
+    constant("fdbserver/netphys/NetphysCore.h", there, wire["answers"][name])
 for name in ("move_speed_code_max", "move_held_ticks", "part_reach_um", "avatar_gone_after_ticks"):
     constant(PLAYER, name.upper(), core["players"][name])
 constant("fdbserver/netphys/NetphysWire.h", "CLASS_PROP", wire["packet_classes"]["prop"])
@@ -162,6 +198,7 @@ constant("fdbserver/netphys/NetphysWire.h", "COMMAND_ISLAND_HEARTBEAT", wire["co
 for text in faults:
     print(text)
 if not faults:
-    count = sum(len(wire[table]) for table in ("packet_classes", "packet_classes_retired", "tracked_parts", "command_types"))
+    count = sum(len(wire[table]) for table in ("packet_classes", "packet_classes_retired", "tracked_parts", "command_types", "operations",
+                                               "answers", "answers_never_sent"))
     print(f"interfaces: {count} numbers, each reserved once and on one page, and the layouts and constants agree")
 sys.exit(1 if faults else 0)

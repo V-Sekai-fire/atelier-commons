@@ -698,9 +698,10 @@ another program from that statement, for the authority's side to agree with.
 wrist (low in front of the camera without a tracked person) a level arrow toward it, the distance and the seconds
 to the next move, marked "local preview". It follows the island's heartbeat, at two of this authority's ticks to
 one of the contract's. `tests/cube_sandbox/party_beacon_test.gd` checks the point, the arrow from either side of
-the party, the countdown and the words. `cube_sandbox/provisional_commands.gd` lays out a party command and a
-Like command as `commands.md` lays a command out, with numbers that are not reserved; the client reads them and
-sends neither, since today's authority would take any 100 bytes it does not know for a pushed pose.
+the party, the countdown and the words. `cube_sandbox/command_packets.gd` reads and writes the party's command, the Like, LAYER and
+the session's commands as `commands.md` has them, and `tests/cube_sandbox/command_packets_test.gd` holds it to
+`command_vectors.json`. The client sends none of them, since today's authority would take any 100 bytes it does not
+know for a pushed pose. Of the answers it takes "pending" as no answer yet, and asks again after "busy".
 
 **The Like.** A tracked person points at a build and gives it a Like (`L` on the desktop source; the right
 controller's lower button in a headset, which has not been tried on one). It is give-only: once a person a
