@@ -118,6 +118,7 @@ path contrib/fz/src/transport/fz_quic.h	earlier	https://github.com/V-Sekai-fire/
 path contrib/fz/thirdparty/mbedtls	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/mbedtls	8bb05b237d77365f0c184ba4408fb305b98e24e9
 path contrib/fz/thirdparty/picoquic	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/picoquic	f30018ff9ebef54ce012a8c186a4b53724d715fe
 path contrib/fz/thirdparty/picotls	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/picotls	d7cdbb79909276262030a65d2217b1e68c106390
+path contrib/grisu2	absent
 path desk/engine.nix	absent
 path editor	absent
 path editor/AGENTS.md	absent
@@ -228,13 +229,16 @@ path fdbserver/netphys/tools/throw_across_proof.cpp	same	https://github.com/V-Se
 path fdbserver/netphys/tools/vischeck_differential.cpp	absent
 path fdbserver/netphys/tools/visgate_differential.cpp	absent
 path fdbserver/spatial_fabric/byte_text.h	absent
+path fdbserver/spatial_fabric/canonical_json.h	absent
 path fdbserver/spatial_fabric/corpus	absent
+path fdbserver/spatial_fabric/corpus/procedures_gold.txt	absent
 path fdbserver/spatial_fabric/corpus/rules_gold.txt	absent
 path fdbserver/spatial_fabric/datagram_carrier.h	absent
 path fdbserver/spatial_fabric/datagram_fragment.h	absent
 path fdbserver/spatial_fabric/design/CORE.md	absent
 path fdbserver/spatial_fabric/design/PROTOCOL.md	absent
 path fdbserver/spatial_fabric/design/asyncapi.yaml	absent
+path fdbserver/spatial_fabric/design/stock/measured.md	absent
 path fdbserver/spatial_fabric/engine_io.h	absent
 path fdbserver/spatial_fabric/fabric_document.h	absent
 path fdbserver/spatial_fabric/gdscript	absent
@@ -246,13 +250,19 @@ path fdbserver/spatial_fabric/guest/map_guest.c	absent
 path fdbserver/spatial_fabric/http_request.h	absent
 path fdbserver/spatial_fabric/lean/Emit.lean	absent
 path fdbserver/spatial_fabric/lean/LogicLanguage.lean	absent
+path fdbserver/spatial_fabric/lean/MapNumbers.lean	absent
+path fdbserver/spatial_fabric/lean/MapObjects.lean	absent
+path fdbserver/spatial_fabric/lean/MapProcedures.lean	absent
 path fdbserver/spatial_fabric/lean/MapRules.lean	absent
+path fdbserver/spatial_fabric/lean/MapTrigonometry.lean	absent
+path fdbserver/spatial_fabric/lean/ProcedureEmit.lean	absent
 path fdbserver/spatial_fabric/map_client.h	absent
 path fdbserver/spatial_fabric/map_connection.h	absent
 path fdbserver/spatial_fabric/map_dispatch.h	absent
 path fdbserver/spatial_fabric/map_host.h	absent
 path fdbserver/spatial_fabric/map_listener.h	absent
 path fdbserver/spatial_fabric/map_rules_gen.h	absent
+path fdbserver/spatial_fabric/map_trigonometry.h	absent
 path fdbserver/spatial_fabric/object_json.h	absent
 path fdbserver/spatial_fabric/session.h	absent
 path fdbserver/spatial_fabric/signed_fabric.h	absent
@@ -263,6 +273,7 @@ path fdbserver/spatial_fabric/suites/carrier_suite.h	absent
 path fdbserver/spatial_fabric/suites/guest_suite.h	absent
 path fdbserver/spatial_fabric/suites/order_suite.h	absent
 path fdbserver/spatial_fabric/suites/overlay_suite.h	absent
+path fdbserver/spatial_fabric/suites/procedures_suite.h	absent
 path fdbserver/spatial_fabric/upstream_origin.h	absent
 path fdbserver/spatial_fabric/web_socket_carrier.h	absent
 path fdbserver/spatial_fabric/web_socket_frame.h	absent

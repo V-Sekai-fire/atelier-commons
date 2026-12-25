@@ -48,7 +48,7 @@ Nothing was run for this page.
 - **Where:** branches `spatial-fabric-version-003` (`a5c81b1`) and `spatial-fabric-accounts` (`8e5e8c6`):
   `fdbserver/spatial_fabric/lean/MapProcedures.lean`, `fdbserver/spatial_fabric/guest/map_guest.c`,
   `fdbserver/spatial_fabric/design/asyncapi.yaml`.
-- **State:** [built and gated][states], on the branches only. Gate `procedures`, with eleven planted controls on the first
+- **State:** [built and gated][states], on the branches only. Gate [`procedures`][gates], with eleven planted controls on the first
   branch and ten on the second.
 - **Evidence:** "all 447 steps of the model's script replay byte for byte", as commit `dc8729a` records. `main` has
   six actions.
@@ -103,7 +103,7 @@ Nothing was run for this page.
   the guest and compared byte for byte.
 - **Where:** on both branches: `fdbserver/spatial_fabric/corpus/procedures_gold.txt`,
   `fdbserver/spatial_fabric/suites/procedures_suite.h`.
-- **State:** [built and gated][states], on the branches only. Gate `procedures`; planted controls include an altered gold file,
+- **State:** [built and gated][states], on the branches only. Gate [`procedures`][gates]; planted controls include an altered gold file,
   dropped events, exchanged cells, exchanged sine and cosine, a lost write and a stale inverse.
 - **Evidence:** 542 steps on the first branch and 472 on the second. The two gold files differ, so a merge must print
   the file again.
@@ -146,7 +146,7 @@ Nothing was run for this page.
   reverse, is refused, where the stock database converts.
 - **Where:** branch `spatial-fabric-version-003` (`a5c81b1`) only: `fdbserver/spatial_fabric/design/stock/README.md`;
   the departure `typed_arguments` in `fdbserver/spatial_fabric/lean/StockCompare.lean`.
-- **State:** [built and gated][states], on that branch only. Gate `procedures`; planted control: a coerced string.
+- **State:** [built and gated][states], on that branch only. Gate [`procedures`][gates]; planted control: a coerced string.
 - **Evidence:** Four older steps changed with it, as `measured.md` lists.
 - **Used by:** [bots and players](bots_and_players.md); the tasks [`map_merge`][plan] and [`wire_contract_gate`][plan].
 - **Easy to forget because:** it is a decided departure from the stock behaviour, written as a numbered rule in a
@@ -172,7 +172,7 @@ Nothing was run for this page.
 - **What it is:** Sine, cosine and arcsine summed in whole numbers and answered only when both bounds round to the
   same double, so the result is the same on every machine.
 - **Where:** on both branches: `fdbserver/spatial_fabric/map_trigonometry.h`.
-- **State:** [built and gated][states], on the branches only. Gates [`spatial_fabric`][gates] (codec test) and `procedures` (planted
+- **State:** [built and gated][states], on the branches only. Gates [`spatial_fabric`][gates] (codec test) and [`procedures`][gates] (planted
   control: sine and cosine exchanged).
 - **Evidence:** Checked against the platform library at 4200 other arguments and never more than one double from it,
   as commit `dc8729a` records. No answer for angles past 4 or arcsine arguments past 1.
