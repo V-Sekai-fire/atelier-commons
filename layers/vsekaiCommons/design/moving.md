@@ -3,8 +3,8 @@
 This page covers how a person moves through the world: the authority's movement, changing overlay, going to a
 friend, and where a new player starts. Read [verbs](verbs.md) first, then [world](world.md).
 
-> Decided, not yet built. No player is on the tick today, so a participant is the cubes it holds. `MOVE` and
-> `LAYER` are in no authority and no client, and neither is a jump to a friend.
+> Partly built. The wire of `MOVE` is fixed, and the client sends it. No authority on `main` takes it, so there a
+> participant is still the cubes it holds. `LAYER` and a jump to a friend are in no client.
 
 ## The authority moves you
 
@@ -14,6 +14,30 @@ friend, and where a new player starts. Read [verbs](verbs.md) first, then [world
   meters a second. No client outruns the rules or passes through them.
 - A position that a client sends is refused. That's the planted control of the task `players_on_tick` of
   [the plan](CORE.md#the-plan).
+
+### The step
+
+This is what the authority does with a person's newest [`MOVE`](commands.md#move) in each island tick, in whole
+numbers only. A client does the same to show its own person at once. Its known answers are in
+`player_vectors.json`, under `steps` and `parts`.
+
+1. If the newest `MOVE` was accepted more than `players.move_held_ticks` island ticks ago, the direction is
+   zero. The person stands still and stays in the world.
+2. If the direction is longer than full, it's shortened. With _n_ = x² + z², when _n_ is over 32767², each of the
+   two is multiplied by 32767 and divided by the whole square root of _n_, rounded toward zero.
+3. The velocity code of each axis is the direction times `players.move_speed_code_max` (4096, which is 4.0 m/s),
+   divided by 32767, rounded half away from zero. The code of Y is 0.
+4. The root moves on each axis by the code times 1,000,000, divided by 32767, rounded half away from zero. That's
+   two physics substeps of 500,000 µm at full scale, and it's exactly what
+   [dead reckoning](entity_packet.md#golden-tests) gives for a steady code. A position stops at the limits of an Int64.
+
+- The `avatar` packet of tick _T_ has the root after the step of tick _T_, and the velocity code of that step.
+- A person's place, for [who sees whom](presence.md), is their root. An avatar and its parts are sent to a viewer
+  together or not at all.
+- The root's height doesn't change by walking. There's no ground, no wall, and no gravity for a person yet.
+- Walking about a real room moves the parts and not the root, up to `players.part_reach_um` on each axis.
+- Turning with a controller turns the parts about the head. The client does that, and the authority sees only the
+  parts' new offsets.
 
 Motion matching as a character controller exists as prior art, in a guest and as an engine module. See
 [every guest](prior_art_guests.md#every-guest-in-one-table).
