@@ -28,8 +28,8 @@ ROSTER = {
     312: "at 700 m",
     313: "at 900 m, with a cube in hand",
     314: "walks from near to 215 m and back, with a cube in hand",
-    315: "walks along the edge of 50 m",
-    316: "walks along the edge of 200 m",
+    315: "walks along the edge of 50 m, turning all the time",
+    316: "walks along the edge of 200 m, turning all the time",
     317: "walks apart from 318, passes them, and passes them again",
     318: "walks apart from 317, passes them, and passes them again",
     319: "to and fro over the edge of 50 m",
@@ -68,8 +68,8 @@ def cases() -> list[str]:
     walk(312, go(700, 0))
     walk(313, "hand 0 1.2 0", "grab 2", go(900, 0))
     walk(314, "hand 0 1.2 0", "grab 3", go(10, 3), go(215, 3), go(10, 3))
-    walk(315, go(0, 50), f"arc {CENTRE_X} 0 50 60")
-    walk(316, go(200, 20), f"arc {CENTRE_X} 0 200 60")
+    walk(315, go(0, 50), f"arc {CENTRE_X} 0 50 150")
+    walk(316, go(200, 20), f"arc {CENTRE_X} 0 200 150")
     walk(
         317,
         go(-6, 8),

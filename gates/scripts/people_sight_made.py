@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Make recordings whose right verdict is known, and hold judge_people_sight.py to it. No server and no network.
 
-An imagined server shows everybody to everybody just as the rule asks. The judge must pass it, and must catch each defect
-that it plants in it. Then the same recording with other words about the server, or about the recorder: each must be
+An imagined server sends people as intents, just as the rule asks. The judge must pass it, also when one packet in twenty
+is lost, and must catch each defect that it plants in it, and the same loss without repeats. Then the same recording with other words about the server, or about the recorder: each must be
 NO RESULT, neither pass nor fail.
 """
 
@@ -14,6 +14,7 @@ import random
 import struct
 import subprocess
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 STEP_US = 31_250
@@ -22,36 +23,59 @@ ZONE = 7777
 # Metres along the floor from the first of them; the last walks from near to beyond 210 m and back.
 PLACES = {1: 0, 2: 10, 3: 49, 4: 51, 5: 199, 6: 201, 7: 207, 8: 209, 9: 700, 10: 900}
 WALKER, STRANGER = 11, 12
+TURNS, LEAVES = 2, 8
 BEGIN_US = 1_000_000
 
 
-def root(player: int, step: int) -> tuple[int, int, int]:
-    if player != WALKER:
-        return PLACES[player] * 1_000_000, 0, 0
-    way = step / (SECONDS * 32)
-    return round((30 + 190 * (1 - abs(2 * way - 1))) * 1e6), 0, 5_000_000
+def codes(player: int, step: int) -> tuple[int, int, int]:
+    """The velocity code of the step that reaches a tick."""
+    if player == WALKER:  # out and back
+        return (4096 * 8 - 1, 0, 0) if step <= SECONDS * 16 else (1 - 4096 * 8, 0, 0)
+    if player == TURNS:
+        turn = step // 8 % 8 * math.pi / 4
+        return round(4096 * math.cos(turn)), 0, round(4096 * math.sin(turn))
+    return 0, 0, 0
+
+
+def step_um(code: int) -> int:
+    return round(
+        Fraction(code * 1_000_000, 32767)
+    )  # 32767 is odd, so there is no half to round
 
 
 def packet(
     gid: int,
     place: tuple,
+    velocity: tuple,
     stamp: int,
     kind: int,
-    owner: int,
     sub_index: int,
     tick: int,
     parts: int,
 ) -> bytes:
     made = bytearray(100)
-    struct.pack_into("<I3q", made, 0, gid, *place)
-    struct.pack_into("<QII", made, 40, stamp, kind << 24 | owner, sub_index)
+    struct.pack_into("<I3q3h", made, 0, gid, *place, *velocity)
+    struct.pack_into(
+        "<QII", made, 40, stamp, kind << 24 | (0 if kind == 128 else gid), sub_index
+    )
     struct.pack_into("<QIH", made, 68, tick, ZONE, parts)
     return bytes(made)
 
 
-def make(prefix: Path) -> None:
+class Told:
+    """What the imagined server last sent one viewer of one person."""
+
+    def __init__(self) -> None:
+        self.place, self.velocity = (0, 0, 0), None
+        self.again = 0
+        self.ring = 2
+        self.goodbyes = 0
+
+
+def make(prefix: Path, loss: float, repeats: int) -> None:
     chosen = random.Random(1)
     players = [*PLACES, WALKER]
+    leaves, back = 20 * 32, 24 * 32
     events = [(BEGIN_US, player, player, "connect") for player in [*players, STRANGER]]
     events += [(BEGIN_US + 1, player, player, "up") for player in [*players, STRANGER]]
     events += [(BEGIN_US + 2, player, player, "line enter") for player in players]
@@ -59,59 +83,101 @@ def make(prefix: Path) -> None:
         (BEGIN_US + 3, 1, 1, "line grab 1"),
         (BEGIN_US + 4, 1, 1, "grab_answer 0"),
     ]
+    events += [
+        (BEGIN_US + leaves * STEP_US - 10_000_000, LEAVES, LEAVES, "line mute 14")
+    ]
     end = BEGIN_US + SECONDS * 1_000_000
     events += [(end, 0, 0, "schedule 1 1 1"), (end + 1, 0, 0, "finished")]
-    rings: dict[tuple[int, int], int] = {}
+    roots = {
+        player: (PLACES.get(player, -300) * 1_000_000, 0, 5_000_000)
+        for player in players
+    }
+    told = {(viewer, person): Told() for viewer in players for person in players}
     records = []
     for step in range(1, SECONDS * 32):
-        roots = {player: root(player, step) for player in players}
+        ways = {player: codes(player, step) for player in players}
+        for player in players:
+            roots[player] = tuple(
+                at + step_um(code) for at, code in zip(roots[player], ways[player])
+            )
         for viewer in players:
-            at = BEGIN_US + step * STEP_US + chosen.randrange(8000)
             sent = (
-                [packet(0, (0, 0, 0), step, 128, 0, 0, step, 0)]
+                [packet(0, (0, 0, 0), (0, 0, 0), step, 128, 0, step, 0)]
                 if step % 8 == 0
                 else []
             )
             for person, place in roots.items():
+                state = told[(viewer, person)]
                 far = math.dist(place, roots[viewer]) / 1e6
-                before = rings.get((viewer, person), 2)
-                ring = (
+                near = far <= 50 or (state.ring == 0 and far <= 52)
+                comes_near = near and state.ring != 0
+                state.ring = (
                     0
-                    if far <= 50 or (before == 0 and far <= 52)
-                    else 1 if far <= 200 or (before < 2 and far <= 208) else 2
+                    if near
+                    else 1 if far <= 200 or (state.ring < 2 and far <= 208) else 2
                 )
-                rings[(viewer, person)] = ring
-                if (step + person) % (1, 2, 8)[ring]:
-                    continue
-                sent.append(packet(person, place, step, 1, person, 0, step, 14))
-                if person == 1:  # the cube in their hand goes with them
-                    sent.append(packet(1, (0, 1_200_000, 0), step, 4, 1, ZONE, step, 0))
-                for part in (1, 2, 3) if ring == 0 else ():
-                    offset = (part * 100_000, part * 400_000, 0)
-                    sent.append(
-                        packet(
-                            person,
-                            tuple(map(sum, zip(place, offset))),
-                            step,
-                            2,
-                            person,
-                            part,
-                            step,
-                            0,
+                if (
+                    LEAVES in (person, viewer)
+                    and leaves <= step < back
+                    and person != viewer
+                ):
+                    if person == LEAVES and state.goodbyes < 3:
+                        sent.append(
+                            packet(person, place, (0, 0, 0), step, 1, 0, step, 1 << 15)
                         )
+                    state.goodbyes += 1
+                    state.velocity = None
+                    continue
+                state.goodbyes = 0
+                expected = state.velocity and tuple(
+                    at + step_um(code) for at, code in zip(state.place, state.velocity)
+                )
+                new = expected != place or state.velocity != ways[person]
+                state.place = expected
+                turn = step % (1, 2, 8)[state.ring] == 0
+                if (new and turn) or comes_near:  # their parts are new to the viewer
+                    state.again = repeats + 1
+                if (
+                    (turn and state.again)
+                    or person == viewer
+                    or (step + person) % 32 == 0
+                ):
+                    state.again -= state.again > 0 and turn
+                    state.place, state.velocity = place, ways[person]
+                    if person == viewer or chosen.random() >= loss:
+                        sent.append(
+                            packet(person, place, ways[person], step, 1, 0, step, 14)
+                        )
+                    for part in (
+                        (1, 2, 3) if state.ring == 0 and person != viewer else ()
+                    ):
+                        at = (
+                            place[0] + part * 100_000,
+                            place[1] + part * 400_000,
+                            place[2],
+                        )
+                        if chosen.random() >= loss:
+                            sent.append(
+                                packet(person, at, ways[person], step, 2, part, step, 0)
+                            )
+                if (
+                    person == 1 and step % (1, 2, 8)[state.ring] == 0
+                ):  # the cube in their hand
+                    sent.append(
+                        packet(1, (0, 1_200_000, 0), (0, 0, 0), step, 4, ZONE, step, 0)
                     )
             if step == 3:
                 sent.append(
-                    packet(2, (5_000_000, 100_000, 0), 1, 4, 0, ZONE, step, 0)
+                    packet(2, (5_000_000, 100_000, 0), (0, 0, 0), 1, 4, ZONE, step, 0)
                 )  # a cube that rests
+            at = BEGIN_US + step * STEP_US + chosen.randrange(8000)
             records += [struct.pack("<QI", at, viewer) + each for each in sent]
-        records.append(
-            struct.pack("<QI", BEGIN_US + step * STEP_US, STRANGER)
-            + packet(0, (0, 0, 0), step, 128, 0, 0, step, 0)
-        )
+        beat = packet(0, (0, 0, 0), (0, 0, 0), step, 128, 0, step, 0)
+        records.append(struct.pack("<QI", BEGIN_US + step * STEP_US, STRANGER) + beat)
+    records.sort(key=lambda record: int.from_bytes(record[:8], "little"))
     Path(f"{prefix}.packets").write_bytes(b"".join(records))
     Path(f"{prefix}.events").write_text(
-        "".join(f"{a} {b} {c} {what}\n" for a, b, c, what in events)
+        "".join(f"{a} {b} {c} {what}\n" for a, b, c, what in sorted(events))
     )
 
 
@@ -125,7 +191,9 @@ def main() -> int:
     prefix, judge = directory / "made", Path(__file__).with_name(
         "judge_people_sight.py"
     )
-    make(prefix)
+    make(prefix, 0, 2)
+    make(directory / "loss", 0.05, 2)
+    make(directory / "loss_once", 0.05, 0)
     program = Path(__file__)  # any file will do as the build under test
     good = {
         "port": 1,
@@ -199,7 +267,24 @@ def main() -> int:
         "starved_and_right": ({}, {}, events, starved, 0, "VIS: PASS"),
     }
     failed = False
+    cases["loss"] = (
+        {},
+        {},
+        Path(f"{directory}/loss.events").read_text(),
+        keeps_up,
+        0,
+        "VIS: PASS",
+    )
+    cases["loss_once"] = (
+        {},
+        {},
+        Path(f"{directory}/loss_once.events").read_text(),
+        keeps_up,
+        1,
+        "EXACT: FAIL",
+    )
     for name, (before, after, said, steps, status, line) in cases.items():
+        prefix = directory / (name if name in ("loss", "loss_once") else "made")
         Path(f"{prefix}.before").write_text(json.dumps({**good, **before}))
         Path(f"{prefix}.after").write_text(json.dumps({**good, **after}))
         Path(f"{prefix}.events").write_text(said)
@@ -234,7 +319,7 @@ def main() -> int:
         if name == "right" or not right:
             print(answer.stdout + answer.stderr)
         failed = failed or not right
-    Path(f"{prefix}.events").write_text(events)
+    (directory / "made.events").write_text(events)
     print("FAIL" if failed else "PASS")
     return 1 if failed else 0
 
