@@ -142,4 +142,7 @@ func send_datagram(p_bytes: PackedByteArray) -> Error:
 func close() -> void:
 	if _peer != null and _peer.has_method("close"):
 		_peer.call("close")
+		# The word that the session is over goes out with the next poll, and there may be no other.
+		if _peer.has_method("poll"):
+			_peer.call("poll")
 	_peer = null
