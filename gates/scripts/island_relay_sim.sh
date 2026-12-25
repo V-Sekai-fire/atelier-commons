@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # island_relay_sim.sh [pass] [roles] [game] [boundary] [kills] [controls] [misses] [across] -- the island authority's relay under the simulator, fault injection on.
 #
-# pass      Sixteen situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
+# pass      Eighteen situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
 #           the workload's PASS line and no Severity 40 event; a situation passes when both runs pass and end
 #           on one Unseed. The first eight are the level "a viewer is handed what the oracle says it sees".
 # roles     Several instances of the role at once: two zones each with its own holder, a holder that cannot commit
