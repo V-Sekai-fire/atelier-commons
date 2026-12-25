@@ -4,7 +4,7 @@ This page covers the world client: what it is, how a person gets in, and the loo
 [wire transport](transport.md) first, then [avatars and props](avatars_and_props.md).
 
 > Partly built. The client is in `client/`: it runs flat against a live authority and in OpenXR through a
-> stand-in runtime, and it draws the cube sandbox and the wearer's own avatar. The look and building by
+> stand-in runtime, and it draws the cube sandbox, the wearer's own avatar, and the people an authority sends. The look and building by
 > hand are decided, not yet built. See [What exists today](#what-exists-today).
 
 ## The native Godot client is the client
@@ -71,18 +71,31 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
   once, in the engine. Its port to script was removed and isn't to come back.
 - A VRM avatar loads on `main`. It's sized to the person, its head turns with tracking, its arms are solved by
   a two-bone solver, and springs are added to its hair, ears, tail, and skirt at load. The wearer's own head is
-  hidden from the wearer's eyes. It's local: other participants still see three cubes. Capsule
-  colliders on the head and arms are made at load. No gate runs these checks. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms),
+  hidden from the wearer's eyes. Capsule colliders on the head and arms are made at load. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms),
   [spring bones](innovations_client_and_editor.md#spring-bones-added-at-load), and [head hiding](innovations_client_and_editor.md#hiding-the-wearers-own-head).
 - Other participants are drawn through an interpolation buffer. Past the newest sample they're
   dead-reckoned by a port of the authority's predictor. See
   [Motion and actions](tick.md#motion-and-actions).
-- There's no shader of the look, no meshing pen, no `MOVE`, no sign-in, and no voice. The party, the Like, and
-  what is featured are local previews.
-- No gate of this repository runs a client check. See [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
+- The client sends [`MOVE`](commands.md#move) and its tracked parts, and draws every person whom an authority sends as
+  a VRM body, with the head and hands from the packets, the arms solved, the springs stepped locally, and the feet
+  kept on the floor. That's checked against a scripted relay only, because no authority on `main` knows players yet.
+  With an authority that doesn't, a person is three held cubes, as before. Every peer wears the same avatar, because
+  no message says which one a person wears.
+- Between two packets the client steps each person by the authority's own rule, so an authority needs to send one only
+  when their walk changes, and now and then. A person goes when the authority says so, not when a few datagrams are
+  lost.
+- Everybody who is sent is drawn, however far they are, and as a whole avatar. Being built: an authority that sends
+  everybody, and less detail with distance. See [Seeing everyone nearby](social.md#seeing-everyone-nearby).
+- The client's goal is 144 frames a second in a headset, 6.9 ms a frame, with 500 people on the screen. It's a goal,
+  and not measured with a crowd.
+- There's no shader of the look, no meshing pen, no sign-in, and no voice. The party, the Like, and what is featured
+  are local previews.
+- `gates/client.sh` runs the client's checks that need no server, on the pinned engine. It needs a WSL desk, because
+  that engine is built for Windows only. For what else no gate runs, see
+  [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
 
-The tasks are in [the plan](CORE.md#the-plan): `client_flat`, `headset_bot`, `pointing`, `vrm_local`, and
-`engine_build`.
+The tasks are in [the plan](CORE.md#the-plan): `client_flat`, `headset_bot`, `pointing`, `vrm_local`,
+`players_on_tick`, `body_on_tick`, and `engine_build`.
 
 ## Prior art for the client
 
