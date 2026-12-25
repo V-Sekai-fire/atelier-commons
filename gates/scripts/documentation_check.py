@@ -35,7 +35,7 @@ import threading
 import xml.etree.ElementTree as ElementTree
 import zipfile
 from collections import Counter
-from functools import partial
+from functools import lru_cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -951,6 +951,12 @@ def refused_address(address, public, allowed):
     return ""
 
 
+@lru_cache(maxsize=None)
+def identifiers_of(page):
+    """The identifiers of a built page. Thousands of links land on a few pages, so each page is read once."""
+    return frozenset(re.findall(r'\bid="([^"]+)"', page.read_text(errors="replace")))
+
+
 def check_links(site, mode="local"):
     """mode "served": the site is answered by a server that gives a file for a path and nothing for a
     directory, so a link to a directory is a link to nothing."""
@@ -1041,7 +1047,7 @@ def check_links(site, mode="local"):
                     siblings += 1
                 elif not resolved.is_file():
                     findings.append(f"{page.name}: a link to nothing in the set beside this one: {target}")
-                elif anchor and anchor not in set(re.findall(r'\bid="([^"]+)"', resolved.read_text(errors="replace"))):
+                elif anchor and anchor not in identifiers_of(resolved):
                     findings.append(f"{page.name}: a link to a missing place in the set beside this one: {target}")
                 else:
                     siblings += 1
@@ -1052,15 +1058,7 @@ def check_links(site, mode="local"):
                     f"{page.name}: a link to a directory, which the server does not answer: {target}"
                 )
             elif anchor and resolved.suffix == ".html":
-                known = (
-                    identifiers
-                    if resolved == page
-                    else set(
-                        re.findall(
-                            r'\bid="([^"]+)"', resolved.read_text(errors="replace")
-                        )
-                    )
-                )
+                known = identifiers if resolved == page else identifiers_of(resolved)
                 if anchor not in known:
                     findings.append(f"{page.name}: a link to a missing place: {target}")
     # A bundled script may name an address only if it is on this list, each with why it is harmless.
