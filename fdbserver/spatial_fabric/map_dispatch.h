@@ -390,8 +390,9 @@ inline Future<UpstreamFile> serve_map_file(MapHub* hub, HttpRequest request) {
 		file.body = line == std::string::npos ? std::string() : held.value().substr(line + 1);
 		co_return file;
 	}
-	if (hub->upstream != nullptr) {
+	if (hub->upstream != nullptr && !holds_session_token(request.target)) {
 		UpstreamFile theirs = co_await fetch_upstream_file(hub->upstream, request.target);
+		theirs.from_upstream = true;
 		if (hub->observe) {
 			// The path without the query, which can hold a token.
 			hub->observe("forwarded " + request.path + " -> " + std::to_string(theirs.status) + " " +
@@ -442,6 +443,7 @@ struct MapSession {
 	PromiseStream<SocketIoServer::Event> socket_mailbox;
 	Address<std::string> transmit; // Engine.IO packets, to the carrier
 	Address<bool> closed; // told once, when the session is over; may be unset
+	std::string session_digest; // of the token this session logged in with; empty when it was no token
 	std::shared_ptr<UpstreamSession> upstream; // this client's own session at the upstream origin, once it needs one
 	Future<Void> engine_actor;
 	Future<Void> socket_actor;
@@ -568,6 +570,10 @@ inline Future<Void> keep_forwarded_answer(MapHub* hub, std::string done_key, std
 // for that client is put in the session's mailbox as it arrives, beside this map's own events.
 inline Future<std::string> forward_map_action(MapSession* session, std::string action, std::string data_json) {
 	MapHub* hub = session->hub;
+	// One of this host's session tokens, good or run out, wherever in the argument it stands: it goes nowhere.
+	if (holds_session_token(data_json) && hub->plant != "forward_own_key") {
+		co_return std::string(MAP_FAILED_RESULT);
+	}
 	PromiseStream<SocketIoServer::Event> to_socket = session->socket_mailbox;
 	bool drop = hub->plant == "drop_relay";
 	Address<std::string> relay = [to_socket, drop](std::string text) mutable {
@@ -631,6 +637,13 @@ inline Future<RequestOutcome> run_map_request(MapSession* session,
 					co_await place_at_read(&transaction, &outcome);
 					co_return outcome;
 				}
+			}
+			// Who asks is read again with every action, in its own transaction: a token that has ended, has run out or
+			// is a locked account's no longer acts, however long the socket has been open.
+			if (!session->session_digest.empty() && hub->plant != "socket_outlives_session") {
+				const SessionLookup lookup =
+				    co_await read_session_of_digest(&writer, session->session_digest, account_clock());
+				request.persona = lookup.found ? lookup.account.persona : 0;
 			}
 			if (hub->upstream != nullptr && has_target && target_index > 0) {
 				// The overlay's one rule: what this map holds, it answers; everything else is the upstream's.
@@ -810,6 +823,7 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 		if (ours) {
 			done.sets_persona = true;
 			done.persona = 1;
+			session_digest.clear();
 		} else if (hub->accounts.enabled) {
 			// Not the key: a token an account signed in for makes the session that account's persona.
 			std::string token = login_token(action.argument, action.has_argument);
@@ -818,13 +832,16 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 				ours = true;
 				done.sets_persona = true;
 				done.persona = persona;
+				session_digest = account_token_digest(token);
 				done.text = "{\"nResult\":0,\"sSessionToken\":";
 				append_json_string(done.text, token);
 				done.text += "}";
 			}
 		}
 		// This map's own key is not sent to another origin. A login this map does not take is the upstream's to judge.
-		if (hub->upstream != nullptr && (!ours || hub->plant == "forward_own_key")) {
+		// A text of the shape of this map's session tokens is this map's too, taken or not.
+		const bool token_shaped = holds_session_token(action.argument);
+		if (hub->upstream != nullptr && (!(ours || token_shaped) || hub->plant == "forward_own_key")) {
 			std::string login_data = "{}";
 			if (action.has_argument) {
 				normalize_action_data(action.argument, login_data);
@@ -839,6 +856,9 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 		// The planted defect: the session stays who it was.
 		done.sets_persona = hub->plant != "logout_keeps_persona";
 		done.persona = 0;
+		if (hub->plant != "logout_keeps_persona") {
+			session_digest.clear();
+		}
 		done.text = "{\"nResult\":0}";
 	} else if (action.action == "unsubscribe") {
 		// Every session is sent every event, so there is nothing to end.

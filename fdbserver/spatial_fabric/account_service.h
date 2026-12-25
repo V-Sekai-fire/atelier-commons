@@ -55,21 +55,28 @@
 
 namespace spatial_fabric {
 
-// Checks passwords one at a time. A check is long by design, and this actor's mailbox is where the others
-// wait, so that however many arrive the run loop is asked for one slice at a time.
+// Checks passwords one at a time. A check is long by design, so the run loop is asked for one slice at a time.
+// Those that wait stand in one line for each asker, and the lines take turns: however many one asker sends,
+// another's is behind one of them and no more.
 class PasswordDesk {
 public:
+	enum class Verdict { wrong, right, busy }; // busy: the asker has as many checks waiting as it may
 	enum class State { waiting, checking };
 	enum class EventKind { check, checked };
 	struct Event {
 		EventKind kind = EventKind::checked;
+		std::string asker;
 		std::string password;
 		PasswordRecord record;
-		Promise<bool> answer; // sent whether the password is the record's
+		Promise<Verdict> answer;
 	};
-	using Action = Event; // check: derive the key and answer
+	struct Action {
+		bool refuse = false; // answer `busy`; otherwise derive the key and answer
+		Event check;
+	};
 
 	State state = State::waiting;
+	bool plant_no_limit = false; // the planted defect `burst_passes`
 	bool stopped() const { return false; }
 
 	static bool timer_request(const Action&, int&, double&) { return false; }
@@ -78,16 +85,56 @@ public:
 	std::vector<Action> handle_event(const Event& event) {
 		std::vector<Action> actions;
 		if (event.kind == EventKind::check) {
-			state = State::checking;
-			actions.push_back(event);
+			size_t held = state == State::checking && checking == event.asker ? 1 : 0;
+			Line* line = nullptr;
+			for (Line& standing : lines) {
+				if (standing.asker == event.asker) {
+					line = &standing;
+				}
+			}
+			held += line == nullptr ? 0 : line->checks.size();
+			if (held >= PASSWORD_CHECKS_OF_ONE_ASKER && !plant_no_limit) {
+				actions.push_back(Action{ true, event });
+				return actions;
+			}
+			if (line == nullptr) {
+				lines.push_back(Line{ event.asker, {} });
+				line = &lines.back();
+			}
+			line->checks.push_back(event);
 		} else {
 			state = State::waiting;
 		}
+		if (state == State::waiting && !lines.empty()) {
+			Line line = std::move(lines.front());
+			lines.erase(lines.begin());
+			state = State::checking;
+			checking = line.asker;
+			actions.push_back(Action{ false, std::move(line.checks.front()) });
+			line.checks.erase(line.checks.begin());
+			if (!line.checks.empty()) {
+				lines.push_back(std::move(line));
+			}
+		}
 		return actions;
 	}
+
+private:
+	static constexpr size_t PASSWORD_CHECKS_OF_ONE_ASKER = 4;
+
+	struct Line {
+		std::string asker;
+		std::vector<Event> checks;
+	};
+	std::vector<Line> lines; // none empty, the next to be served first
+	std::string checking;
 };
 
-constexpr int PASSWORD_CHECKS_WAITING_MOST = 64;
+// Wrong passwords in one window of time: for one name from one asker, and from one asker for any name. A name
+// is not limited over every asker together: anybody could then keep its owner out.
+constexpr int64_t PASSWORD_ATTEMPT_WINDOW = 15 * 60 * 1000;
+constexpr int64_t PASSWORD_ATTEMPTS_OF_NAME = 10;
+constexpr int64_t PASSWORD_ATTEMPTS_OF_ASKER = 100;
 
 // What a token names: its session and the session's account, when it has them.
 struct SessionLookup {
@@ -103,12 +150,14 @@ struct AccountService {
 	// this and a path that begins with a slash.
 	std::string public_base = "http://localhost:8480";
 	int password_iterations = PASSWORD_ITERATIONS; // of an account made here
+	// The request header in which a proxy the operator runs in front of this host writes who asked, in lowercase.
+	// Empty: nobody's word is taken for it, and the asker is the far end of the connection.
+	std::string address_header;
 	std::vector<IdentityProvider> providers; // those the operator named; none unless told
 
 	PasswordDesk desk;
 	PromiseStream<PasswordDesk::Event> desk_mailbox;
 	Future<Void> desk_actor;
-	int checks_waiting = 0;
 	int64_t held_clock =
 	    -1; // the planted defects `device_clock_held` and `login_clock_held`: the first time read, kept
 	std::vector<std::pair<std::string, SessionLookup>> planted_cache; // of `session_cached`, and no other
@@ -124,29 +173,32 @@ struct AccountService {
 		public_base = std::move(base);
 	}
 
-	Future<bool> check_password(std::string password, PasswordRecord record) {
+	Future<PasswordDesk::Verdict> check_password(std::string asker, std::string password, PasswordRecord record) {
 		if (!desk_actor.isValid()) {
 			desk_actor = run_state_machine(&desk, desk_mailbox.getFuture(), this);
 		}
 		PasswordDesk::Event check;
 		check.kind = PasswordDesk::EventKind::check;
+		check.asker = std::move(asker);
 		check.password = std::move(password);
 		check.record = std::move(record);
-		Future<bool> answer = check.answer.getFuture();
-		checks_waiting++;
+		Future<PasswordDesk::Verdict> answer = check.answer.getFuture();
 		desk_mailbox.send(check);
 		return answer;
 	}
 
 	Future<Void> perform(const PasswordDesk::Action& action, std::vector<PasswordDesk::Event>& next) {
-		bool right = false;
-		if (action.record.scheme == PASSWORD_SCHEME && action.record.iterations > 0) {
-			std::string key =
-			    co_await derive_password_key(action.password, action.record.salt, action.record.iterations);
-			right = account_secret_equal(key, action.record.key);
+		if (action.refuse) {
+			action.check.answer.send(PasswordDesk::Verdict::busy);
+			co_return;
 		}
-		checks_waiting--;
-		action.answer.send(right);
+		bool right = false;
+		const PasswordRecord& record = action.check.record;
+		if (record.scheme == PASSWORD_SCHEME && record.iterations > 0) {
+			std::string key = co_await derive_password_key(action.check.password, record.salt, record.iterations);
+			right = account_secret_equal(key, record.key);
+		}
+		action.check.answer.send(right ? PasswordDesk::Verdict::right : PasswordDesk::Verdict::wrong);
 		next.push_back(PasswordDesk::Event());
 		co_return;
 	}
@@ -255,12 +307,13 @@ inline Future<Void> read_session(MapTransaction* reader, std::string digest, Ses
 
 inline void write_session(MapTransaction* writer, const std::string& digest, const SessionMachine& session) {
 	writer->set(account_session_key(digest), encode_session_row(session));
-	writer->set(account_session_index_key(session.account, digest), account_decimal(session.expires_at) + digest);
+	writer->set(account_session_index_key(session.account, session.expires_at, digest), digest);
 }
 
-inline void clear_session(MapTransaction* writer, const std::string& digest, const std::string& account) {
+// `session` as its row had it.
+inline void clear_session(MapTransaction* writer, const std::string& digest, const SessionMachine& session) {
 	writer->clear(account_session_key(digest));
-	writer->clear(account_session_index_key(account, digest));
+	writer->clear(account_session_index_key(session.account, session.expires_at, digest));
 }
 
 inline void write_new_session(MapTransaction* writer,
@@ -276,16 +329,15 @@ inline void write_new_session(MapTransaction* writer,
 	write_session(writer, digest, session);
 }
 
-// Clears the account's sessions that have run out, a hundred at most.
+// Clears the account's sessions that have run out, the oldest hundred at most.
 inline Future<Void> sweep_sessions(MapTransaction* writer, std::string account, int64_t now) {
 	const std::string prefix = account_session_index_prefix(account);
-	netphys::RangeResult rows = co_await writer->getRange(prefix, netphys::releng::strinc(prefix), 100);
-	const std::string limit = account_decimal(now);
+	const std::string end =
+	    netphys::releng::encodeTuple({ "account", "session_by_account", account, account_decimal(now + 1) });
+	netphys::RangeResult rows = co_await writer->getRange(prefix, end, 100);
 	for (const netphys::KeyValue& row : rows) {
-		if (row.value.size() > 20 && row.value.compare(0, 20, limit) <= 0) {
-			writer->clear(row.key);
-			writer->clear(account_session_key(row.value.substr(20)));
-		}
+		writer->clear(row.key);
+		writer->clear(account_session_key(row.value));
 	}
 	co_return;
 }
@@ -315,8 +367,16 @@ struct AccountSeed {
 };
 
 // Writes a new account's rows, with the next persona in it. An administrator is given the fact that lets its
-// persona write the map. The caller has looked that the name and the address are nobody's.
+// persona write the map. The caller has looked that the name is nobody's. An address that is somebody's stays theirs,
+// and the new account has none.
 inline Future<Void> write_new_account(MapTransaction* writer, AccountRow* account) {
+	if (!account->email.empty()) {
+		std::optional<std::string> holder = co_await writer->get(account_by_email_key(account->email));
+		if (holder.has_value() && holder.value() != account->id) {
+			account->email.clear();
+			account->email_confirmed_at = 0;
+		}
+	}
 	std::optional<std::string> counter = co_await writer->get(account_persona_counter_key());
 	// Persona 1 is the host key's.
 	int64_t last = counter.has_value() ? std::strtoll(counter.value().c_str(), nullptr, 10) : 1;
@@ -385,7 +445,11 @@ inline Future<bool> seed_account(Database database, std::string prefix, AccountS
 // This is all there is to checking a token, and it needs no hub: any code with a transaction on the cluster
 // may ask, and what it is told is as of that transaction, so a session ended before it commits is not
 // accepted by it.
-inline Future<SessionLookup> read_session_of_digest(MapTransaction* reader, std::string digest, int64_t now) {
+// The session of an account that is locked is nobody's. `plant_locked_reads` is a gate's defect.
+inline Future<SessionLookup> read_session_of_digest(MapTransaction* reader,
+                                                    std::string digest,
+                                                    int64_t now,
+                                                    bool plant_locked_reads = false) {
 	SessionLookup lookup;
 	co_await read_session(reader, digest, &lookup.session);
 	SessionMachine::Event read;
@@ -394,16 +458,19 @@ inline Future<SessionLookup> read_session_of_digest(MapTransaction* reader, std:
 	std::vector<SessionMachine::Action> actions = lookup.session.handle_event(read);
 	if (actions[0].kind == SessionMachine::ActionKind::answer) {
 		bool held = co_await read_account(reader, lookup.session.account, &lookup.account);
-		lookup.found = held;
+		lookup.found = held && (lookup.account.locked_at == 0 || plant_locked_reads);
 	}
 	co_return lookup;
 }
 
-inline Future<SessionLookup> read_session_of_token(MapTransaction* reader, std::string token, int64_t now) {
+inline Future<SessionLookup> read_session_of_token(MapTransaction* reader,
+                                                   std::string token,
+                                                   int64_t now,
+                                                   bool plant_locked_reads = false) {
 	if (token.empty()) {
 		return SessionLookup();
 	}
-	return read_session_of_digest(reader, account_token_digest(token), now);
+	return read_session_of_digest(reader, account_token_digest(token), now, plant_locked_reads);
 }
 
 // The same in a transaction of its own, for a caller that has none: true as of the read, and no later.
@@ -443,7 +510,8 @@ inline Future<SessionLookup> lookup_session(AccountContext context, std::string 
 	for (;;) {
 		int failure = 0;
 		try {
-			SessionLookup read = co_await read_session_of_token(&reader, token, now);
+			SessionLookup read =
+			    co_await read_session_of_token(&reader, token, now, context.plant == "locked_session_reads");
 			lookup = std::move(read);
 			break;
 		} catch (Error& error) {
@@ -470,6 +538,18 @@ inline Future<int64_t> persona_of_session_token(AccountContext context, std::str
 	co_return lookup.found&& lookup.account.locked_at == 0 ? lookup.account.persona : 0;
 }
 
+inline RouteResponse refuse_too_many_attempts(int64_t now) {
+	RouteResponse response = json_refusal(429, "Too Many Requests", "too_many_requests");
+	const int64_t left = PASSWORD_ATTEMPT_WINDOW - now % PASSWORD_ATTEMPT_WINDOW;
+	response.headers.push_back(HttpHeader{ "Retry-After", std::to_string(left / 1000 + 1) });
+	return response;
+}
+
+inline Future<int64_t> read_password_attempts(MapTransaction* reader, std::string key) {
+	std::optional<std::string> count = co_await reader->get(key);
+	co_return count.has_value() ? std::strtoll(count.value().c_str(), nullptr, 10) : 0;
+}
+
 inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRequest request) {
 	rapidjson::Document parameters;
 	if (!request_parameters(request, parameters)) {
@@ -494,9 +574,14 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 	if (index_keys.empty() || !parameter_text(*user, "password", password)) {
 		co_return json_refusal(401, "Invalid credentials", "unauthorized");
 	}
-	if (context.service->checks_waiting >= PASSWORD_CHECKS_WAITING_MOST) {
-		co_return json_refusal(503, "Service Unavailable", "service_unavailable");
-	}
+	const int64_t asked_at = account_clock();
+	const int64_t window = asked_at / PASSWORD_ATTEMPT_WINDOW;
+	const std::string asker_attempts =
+	    account_password_attempt_key(window, account_token_digest("asker " + request.asker));
+	const std::string name_attempts =
+	    account_password_attempt_key(window, account_token_digest("name " + request.asker + " " + name));
+	const bool limited = context.plant != "burst_passes";
+	context.service->desk.plant_no_limit = !limited;
 
 	AccountRow account;
 	bool found = false;
@@ -505,6 +590,21 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 	for (;;) {
 		int failure = 0;
 		try {
+			// An attempt is counted, and the count is in the cluster, before the password is looked at. So however
+			// many are sent at once, and to however many hubs, no more are looked at than may be.
+			if (limited) {
+				const int64_t of_asker = co_await read_password_attempts(&writer, asker_attempts);
+				const int64_t of_name = co_await read_password_attempts(&writer, name_attempts);
+				if (of_asker >= PASSWORD_ATTEMPTS_OF_ASKER || of_name >= PASSWORD_ATTEMPTS_OF_NAME) {
+					co_return refuse_too_many_attempts(asked_at);
+				}
+				writer.set(asker_attempts, std::to_string(of_asker + 1));
+				writer.set(name_attempts, std::to_string(of_name + 1));
+				Key begin = writer.full_key(account_password_attempt_prefix());
+				Key end = writer.full_key(
+				    netphys::releng::encodeTuple({ "account", "password_attempt", account_decimal(window) }));
+				transaction.clear(KeyRangeRef(begin, end));
+			}
 			found = false;
 			for (size_t index = 0; index < index_keys.size() && !found; index++) {
 				std::optional<std::string> identifier = co_await writer.get(index_keys[index]);
@@ -513,6 +613,7 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 					found = held;
 				}
 			}
+			co_await writer.commit();
 			break;
 		} catch (Error& error) {
 			if (error.code() == error_code_actor_cancelled) {
@@ -535,7 +636,11 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 		record.salt = std::string(16, '\0');
 		record.key = std::string(32, '\0');
 	}
-	bool right = co_await context.service->check_password(password, record);
+	const PasswordDesk::Verdict verdict = co_await context.service->check_password(request.asker, password, record);
+	if (verdict == PasswordDesk::Verdict::busy) {
+		co_return refuse_too_many_attempts(asked_at);
+	}
+	bool right = verdict == PasswordDesk::Verdict::right;
 	// The planted defect: the password is not looked at.
 	if (context.plant == "session_any_password") {
 		right = true;
@@ -547,9 +652,10 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 		co_return json_refusal(423, "Account unavailable", "locked");
 	}
 
-	const std::string token = account_random_token();
+	const std::string token = account_session_token();
 	const std::string digest = account_token_digest(token);
 	const int64_t now = account_clock();
+	bool changed = false;
 	writer.reset();
 	for (;;) {
 		int failure = 0;
@@ -557,6 +663,18 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 			// There already: an earlier attempt's commit landed.
 			std::optional<std::string> landed = co_await writer.get(account_session_key(digest));
 			if (!landed.has_value()) {
+				// The check took a while: the account may have been locked since, or its password changed.
+				AccountRow current;
+				const bool held = co_await read_account(&writer, account.id, &current);
+				changed = !held || current.locked_at > 0 || current.password.key != account.password.key;
+				if (changed) {
+					break;
+				}
+				if (limited) {
+					const int64_t of_asker = co_await read_password_attempts(&writer, asker_attempts);
+					writer.set(asker_attempts, std::to_string(of_asker > 0 ? of_asker - 1 : 0));
+					writer.clear(name_attempts);
+				}
 				write_new_session(&writer, digest, account.id, now);
 				co_await sweep_sessions(&writer, account.id, now);
 				co_await writer.commit();
@@ -569,6 +687,9 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 			failure = error.code();
 		}
 		co_await writer.onError(failure);
+	}
+	if (changed) {
+		co_return json_refusal(401, "Invalid credentials", "unauthorized");
 	}
 	co_return signed_in_response(context, account, token);
 }
@@ -601,7 +722,7 @@ inline Future<RouteResponse> serve_session_renew(AccountContext context, HttpReq
 		co_return json_response(401, refusal.done());
 	}
 	const std::string digest = account_token_digest(token.token);
-	const std::string successor = account_random_token();
+	const std::string successor = account_session_token();
 	const std::string successor_digest = account_token_digest(successor);
 	const int64_t now = account_clock();
 	AccountRow account;
@@ -621,6 +742,7 @@ inline Future<RouteResponse> serve_session_renew(AccountContext context, HttpReq
 			SessionMachine session;
 			co_await read_session(&writer, digest, &session);
 			session.plant_renews_again = context.plant == "renew_mints_twice";
+			const SessionMachine before = session;
 			SessionMachine::Event renew;
 			renew.kind = SessionMachine::EventKind::renew;
 			renew.now = now;
@@ -637,6 +759,7 @@ inline Future<RouteResponse> serve_session_renew(AccountContext context, HttpReq
 					break;
 				}
 				case SessionMachine::ActionKind::write:
+					clear_session(&writer, digest, before);
 					write_session(&writer, digest, session);
 					break;
 				case SessionMachine::ActionKind::refuse:
@@ -650,7 +773,7 @@ inline Future<RouteResponse> serve_session_renew(AccountContext context, HttpReq
 			bool held = false;
 			if (!refused) {
 				bool read = co_await read_account(&writer, session.account, &account);
-				held = read;
+				held = read && (account.locked_at == 0 || context.plant == "locked_session_reads");
 			}
 			if (refused || !held) {
 				co_return json_response(401, refusal.done());
@@ -689,7 +812,7 @@ inline Future<RouteResponse> serve_session_delete(AccountContext context, HttpRe
 			if (!landed) {
 				SessionMachine session;
 				co_await read_session(&writer, digest, &session);
-				const std::string account = session.account;
+				const SessionMachine before = session;
 				SessionMachine::Event sign_out;
 				sign_out.kind = SessionMachine::EventKind::sign_out;
 				sign_out.now = now;
@@ -699,7 +822,7 @@ inline Future<RouteResponse> serve_session_delete(AccountContext context, HttpRe
 				}
 				// The planted defect: the answer says it is gone, and the row stays.
 				if (context.plant != "logout_keeps_session") {
-					clear_session(&writer, digest, account);
+					clear_session(&writer, digest, before);
 				}
 				write_outcome(&writer, now, name, "ok");
 				co_await writer.commit();
@@ -845,7 +968,7 @@ inline Future<RouteResponse> serve_device_token(AccountContext context, HttpRequ
 	const bool has_client = parameter_text(parameters, "client_id", client);
 	const std::string digest = account_token_digest(device_code);
 	const std::string name = encode_hex(account_random_bytes(12));
-	const std::string token = account_random_token();
+	const std::string token = account_session_token();
 	const std::string token_digest = account_token_digest(token);
 	const int64_t now = grant_clock(context);
 	std::string word;

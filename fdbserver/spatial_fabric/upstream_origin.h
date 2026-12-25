@@ -58,6 +58,7 @@ struct UpstreamFile {
 	int status = 502;
 	std::string content_type;
 	std::string body;
+	bool from_upstream = false; // not this map's own: nothing here vouches for it
 };
 
 struct UpstreamOrigin {

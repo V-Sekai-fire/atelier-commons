@@ -481,7 +481,7 @@ inline Future<RouteResponse> serve_login_callback(AccountContext context,
 	const bool turned_down = parameter_text(parameters, "error", error_code) || code.empty();
 	request_cookie(request, "login", binding);
 	const std::string digest = account_token_digest(state);
-	const std::string token = account_random_token();
+	const std::string token = account_session_token();
 	const std::string handed = account_random_token();
 	LoginDraws draws;
 	draws.name = encode_hex(account_random_bytes(12));
@@ -537,7 +537,7 @@ inline Future<RouteResponse> serve_login_redeem(AccountContext context, HttpRequ
 		co_return device_error("invalid_request");
 	}
 	const std::string code_digest = account_token_digest(code);
-	const std::string token = account_random_token();
+	const std::string token = account_session_token();
 	const std::string token_digest = account_token_digest(token);
 	const int64_t now = grant_clock(context);
 	AccountRow account;

@@ -64,8 +64,12 @@ inline const char* http_reason(int status) {
 		return "Not Found";
 	case 405:
 		return "Method Not Allowed";
+	case 413:
+		return "Content Too Large";
 	case 423:
 		return "Locked";
+	case 429:
+		return "Too Many Requests";
 	case 500:
 		return "Internal Server Error";
 	case 502:

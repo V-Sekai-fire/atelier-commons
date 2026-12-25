@@ -21,3 +21,7 @@ STEP
 step -a "Suite providers: two scripted identity providers and one account; then its planted controls" <<'STEP'
 bash gates/scripts/spatial_fabric_sim.sh providers
 STEP
+
+step -a "Suite account_guards: what an account is kept from; then its planted controls" <<'STEP'
+bash gates/scripts/spatial_fabric_sim.sh account_guards
+STEP
