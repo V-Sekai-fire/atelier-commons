@@ -7,7 +7,7 @@ extends RefCounted
 ## authority's own rule (player_packets.gd step_root). So silence is not leaving: the authority says when somebody left.
 ##
 ## People are drawn a short time back, the buffer's delay behind the island's clock, so that a change is mostly known
-## before it is drawn. One that comes later corrects what is drawn: the difference runs out, to a third in BLEND_SECONDS, and
+## before it is drawn. One that comes later corrects what is drawn: the difference runs out over BLEND_SECONDS, and
 ## beyond BLEND_MOST_METRES they are at once where they are said to be. The clock is made of the ticks in everybody's
 ## packets, this person's own avatar among them, and how long a tick lasts is learned from it.
 ##
@@ -31,10 +31,20 @@ const CLOCK_CREEP := 1.0 / 16.0
 ## A packet this far from the clock is from an island that stopped or started again: the clock starts at it.
 const CLOCK_RESTART_USEC := 500000
 const SAMPLES_KEPT := 16
-const BLEND_SECONDS := 0.12
+## A part is sent again as soon as stepping it is a few millimetres wrong. So when the root goes another way by so much in
+## a tick, and no packet of a part has come from then or later within so many ticks, that part's last one is out of date.
+const TURNS_MICROMETRES := 750
+const PART_FOLLOWS_TICKS := 4
+## The authority sends no part farther than Packets.PART_REACH_UM from the root. This is for a blend between two ticks.
+const PART_REACH_SPARE_UM := 100000
+const CHANGE_MICROMETRES := 1000
+const EXPLAINED_MICROMETRES := 6000 # a part's own movement bends besides
+## A place farther off than this from the one stepped to is no change of the last tick: something was lost.
+const LOST_MICROMETRES := 60000
+const BLEND_SECONDS := 0.3
 const BLEND_MOST_METRES := 3.0
 ## Of somebody whose packets stop with no word that they left, that word was lost: they begin to fade after this many
-## ticks, two missed keyframes and a little, and are gone at Packets.AVATAR_GONE_AFTER_TICKS, as is a tracked part.
+## ticks, two missed keyframes and a little, and are gone at Packets.AVATAR_GONE_AFTER_TICKS. So is a part.
 const FADES_AFTER_TICKS := 68
 ## When nothing at all has come for this long the connection may be lost, and people stand where they are drawn.
 const SILENT_SECONDS_MOST := 1.0
@@ -50,19 +60,25 @@ const ROOT := 0
 
 
 ## The root or a part of one person: what came of it, as [tick, place, what a tick adds to it, turn, seconds heard when it
-## came], the places in micrometres, oldest first.
+## came, whether it was made up by turn_earlier()], the places in micrometres
+## of the world, oldest first. Each goes by its own packets alone: the root and the parts are lost independently.
 class Track extends RefCounted:
 	var samples: Array = []
 	var off := Vector3.ZERO # what is left to run out of what late ones corrected
+	var _off_from := Vector3.ZERO
+	var _off_speed := Vector3.ZERO # at _off_from, in metres a second
+	var _off_seconds := BLEND_SECONDS
 
 	## By the newest sample that is not after p_tick, stepped from its own tick to that one.
 	func place_at(p_tick: int) -> Vector3:
-		var sample := _sample_at(p_tick)
-		var ticks := maxi(p_tick - sample[0], 0)
-		return EntityPacket.position_metres([sample[1][0] + sample[2][0] * ticks, sample[1][1] + sample[2][1] * ticks,
-				sample[1][2] + sample[2][2] * ticks])
+		return EntityPacket.position_metres(micrometres_at(p_tick))
 
-	func _sample_at(p_tick: int) -> Array:
+	func micrometres_at(p_tick: int) -> Array[int]:
+		var sample := sample_at(p_tick)
+		var ticks := maxi(p_tick - sample[0], 0)
+		return [sample[1][0] + sample[2][0] * ticks, sample[1][1] + sample[2][1] * ticks, sample[1][2] + sample[2][2] * ticks]
+
+	func sample_at(p_tick: int) -> Array:
 		var index := samples.size() - 1
 		while index > 0 and samples[index][0] > p_tick:
 			index -= 1
@@ -74,15 +90,73 @@ class Track extends RefCounted:
 
 	func turn_at(p_tick: float) -> Quaternion:
 		var whole := floori(p_tick)
-		var from: Array = _sample_at(whole)
-		var to: Array = _sample_at(whole + 1)
+		var from: Array = sample_at(whole)
+		var to: Array = sample_at(whole + 1)
 		return from[3] if from == to else (from[3] as Quaternion).slerp(to[3], p_tick - whole)
+
+	## When the newest sample isn't where the one before it steps to, the word of a change was lost or came late: the
+	## change was before the sample's tick. If one change explains it, the new way is taken from the tick of that one, and
+	## otherwise from p_drawn on; so nobody is thrown over the difference between two ticks.
+	## Whether one change explains it.
+	func turn_earlier(p_drawn: int) -> bool:
+		var was: Array = samples[-2]
+		var now: Array = samples[-1]
+		var ticks: int = now[0] - was[0]
+		var apart := 0
+		var along := 0
+		var across := 0
+		var ago := 0
+		for axis in 3:
+			var off: int = now[1][axis] - was[1][axis] - was[2][axis] * ticks
+			var turned: int = now[2][axis] - was[2][axis]
+			apart = maxi(apart, absi(off))
+			along += off * turned
+			across += turned * turned
+		if ticks < 2 or apart < CHANGE_MICROMETRES:
+			return false
+		if across > 0:
+			ago = roundi(float(along) / across)
+			for axis in 3:
+				var off: int = now[1][axis] - was[1][axis] - was[2][axis] * ticks
+				if absi(off - ago * (now[2][axis] - was[2][axis])) > EXPLAINED_MICROMETRES:
+					ago = 0
+					break
+		var exact := ago > 0 and ago < ticks
+		if ago < 1 and apart > LOST_MICROMETRES:
+			ago = now[0] - p_drawn
+		ago = mini(ago, ticks - 1)
+		if ago < 1:
+			return false
+		samples.insert(samples.size() - 1, [now[0] - ago, [now[1][0] - now[2][0] * ago, now[1][1] - now[2][1] * ago, now[1][2] - now[2][2] * ago],
+				now[2], now[3], now[4], true])
+		return exact
 
 	## Keeps what was drawn as p_before going on from there, now that it would be drawn at p_after.
 	func run_out(p_before: Vector3, p_after: Vector3) -> void:
-		off += p_before - p_after
-		if off.length() > BLEND_MOST_METRES:
-			off = Vector3.ZERO
+		var apart := p_before - p_after
+		if apart.length() < 1e-5:
+			return
+		_off_speed = _speed()
+		_off_from = off + apart
+		_off_seconds = 0.0
+		if _off_from.length() > BLEND_MOST_METRES:
+			_off_from = Vector3.ZERO
+			_off_speed = Vector3.ZERO
+		off = _off_from
+
+	## Along a makima curve to nothing: it sets out at the speed it has, and arrives at rest.
+	func advance(p_delta: float) -> void:
+		if _off_seconds >= BLEND_SECONDS:
+			return
+		_off_seconds += p_delta
+		var at := minf(_off_seconds / BLEND_SECONDS, 1.0)
+		off = _off_from * (1.0 - smoothstep(0.0, 1.0, at)) + _off_speed * BLEND_SECONDS * at * (1.0 - at) * (1.0 - at)
+
+	func _speed() -> Vector3:
+		if _off_seconds >= BLEND_SECONDS:
+			return Vector3.ZERO
+		var at := _off_seconds / BLEND_SECONDS
+		return _off_from * 6.0 * at * (at - 1.0) / BLEND_SECONDS + _off_speed * (1.0 - at) * (1.0 - 3.0 * at)
 
 
 ## player -> {zone, player, tick, parts, input_tick, position_micrometres, velocity_codes, hlc}
@@ -92,6 +166,7 @@ var buffer := JitterBuffer.new()
 ## Off, what comes is drawn where it says until the next one, a control: nobody is stepped.
 var stepping := true
 var _tracks := {} # player -> {part -> Track}
+var _turned := {} # player -> the first tick in which the root went the way it goes now
 ## How long the feed has been heard, in seconds, and player -> what that was when their own last avatar was taken. The
 ## time in which nobody's packets come is not in it: what the network or a late authority holds back, it holds back of
 ## everybody, and nobody has left.
@@ -178,12 +253,19 @@ func _keep(p_packet: Dictionary, p_part: int, p_now_usec: int) -> void:
 	var index := samples.size()
 	while index > 0 and samples[index - 1][0] >= p_packet.tick:
 		if samples[index - 1][0] == p_packet.tick:
-			return # the same tick twice
+			if not samples[index - 1][5]:
+				return # the same tick twice
+			samples.remove_at(index - 1)
 		index -= 1
 	samples.insert(index, [p_packet.tick, p_packet.position_micrometres,
 			Packets.step_root([0, 0, 0], p_packet.velocity_codes) if stepping else [0, 0, 0] as Array[int],
 			EntityPacket.rotation_basis(p_packet.rotation_codes).get_rotation_quaternion() if p_part != ROOT else Quaternion.IDENTITY,
-			_heard_seconds])
+			_heard_seconds, false])
+	if index > 0 and index == samples.size() - 1:
+		var was: Array = samples[-2]
+		var exact := track.turn_earlier(ceili(at))
+		if p_part == ROOT and range(3).any(func(p_axis: int) -> bool: return absi(samples[-1][2][p_axis] - was[2][p_axis]) > TURNS_MICROMETRES):
+			_turned[p_packet.player] = samples[-2][0] + 1 if exact else p_packet.tick
 	if samples.size() > SAMPLES_KEPT:
 		samples.pop_front()
 	if samples.size() > 1:
@@ -191,8 +273,8 @@ func _keep(p_packet: Dictionary, p_part: int, p_now_usec: int) -> void:
 
 
 ## Another island speaks for a person now. What is known goes on, its ticks counted on from the first one of the new
-## island. That island starts them from the root it was told last, which may be a metre behind: all of it is moved over
-## by the difference, and the difference runs out, the parts' with the root's.
+## island. That island starts them from the root it was told last, which may be a metre behind: its track is moved over by
+## the difference, which runs out. The parts go on where they are, until the new island's come or are out of date.
 func _change_zone(p_known: Dictionary, p_avatar: Dictionary) -> void:
 	var old: Array = _clocks[p_known.zone]
 	var tick := roundi(old[0] + (_usec_of(_clocks[p_avatar.zone], p_avatar.tick) - old[1]) / old[2])
@@ -205,8 +287,10 @@ func _change_zone(p_known: Dictionary, p_avatar: Dictionary) -> void:
 	for track: Track in tracks.values():
 		for sample: Array in track.samples:
 			sample[0] += p_avatar.tick - tick
-			sample[1] = [sample[1][0] + over[0], sample[1][1] + over[1], sample[1][2] + over[2]]
-		track.run_out(Vector3.ZERO, EntityPacket.position_metres(over))
+	for sample: Array in tracks[ROOT].samples:
+		sample[1] = [sample[1][0] + over[0], sample[1][1] + over[1], sample[1][2] + over[2]]
+	(tracks[ROOT] as Track).run_out(Vector3.ZERO, EntityPacket.position_metres(over))
+	_turned[p_known.player] = p_avatar.tick
 
 
 ## Sets the island's clock by a packet.
@@ -264,7 +348,7 @@ func advance(p_feed: RefCounted, p_delta_seconds: float) -> void:
 		var tracks: Dictionary = _tracks[player]
 		for part: int in tracks.keys():
 			var track: Track = tracks[part]
-			track.off *= exp(-p_delta_seconds / BLEND_SECONDS)
+			track.advance(p_delta_seconds)
 			if part != ROOT and (_heard_seconds - track.samples[-1][4]) * Packets.TICK_HZ >= Packets.AVATAR_GONE_AFTER_TICKS:
 				tracks.erase(part)
 
@@ -311,7 +395,23 @@ func drawn(_feed: RefCounted, p_player: int, p_part: int, p_now_usec: int) -> Va
 	var track: Track = _tracks[p_player][p_part]
 	_stand_or_go_on(p_now_usec)
 	var at := tick_drawn(players[p_player].zone, p_now_usec if _stands_since_usec < 0 else _stands_since_usec)
-	return Transform3D(Basis.IDENTITY if p_part == ROOT else Basis(track.turn_at(at)), track.drawn_at(at) + track.off)
+	var place := track.drawn_at(at) + track.off
+	if p_part == ROOT:
+		return Transform3D(Basis.IDENTITY, place)
+	return Transform3D(Basis(track.turn_at(at)), place) if _is_of_now(p_player, track, floori(at)) else null
+
+
+## Whether p_track, a part's, may still be where its newest packet steps to.
+func _is_of_now(p_player: int, p_track: Track, p_tick: int) -> bool:
+	var turned: int = _turned.get(p_player, -1)
+	if turned >= 0 and p_track.samples[-1][0] < turned and _clocks[players[p_player].zone][0] >= turned + PART_FOLLOWS_TICKS:
+		return false
+	var root := (_tracks[p_player][ROOT] as Track).micrometres_at(p_tick)
+	var part := p_track.micrometres_at(p_tick)
+	for axis in 3:
+		if absi(part[axis] - root[axis]) > Packets.PART_REACH_UM + PART_REACH_SPARE_UM:
+			return false
+	return true
 
 
 ## With nothing heard any more, everybody is drawn at the moment that began; and when it is heard again, what they
@@ -331,6 +431,7 @@ func _stand_or_go_on(p_now_usec: int) -> void:
 func remove(_feed: RefCounted, p_player: int) -> void:
 	players.erase(p_player)
 	_tracks.erase(p_player)
+	_turned.erase(p_player)
 	_last_heard.erase(p_player)
 	_zone_ticks.erase(p_player)
 
