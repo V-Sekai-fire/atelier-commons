@@ -36,14 +36,9 @@ const smallest=({elastic,solver})=>Math.min(...elastic.volume.map((_,e)=>elastic
 
 test('forces and the vertex Hessian are the derivatives of the energy',()=>{
   const {position,tetrahedra}=bar(1,.03),elastic=neo_hookean({position,tetrahedra,mu:600,bulk:19200})
-  const p=position.map((v,i)=>v+.004*Math.sin(7*i)),system=new Float64Array(9),h=1e-6
-  const list=[...elastic.vertices.keys()].sort((a,b)=>elastic.vertices[a]-elastic.vertices[b])
-  const gradient=i=>{
-    const own=list.filter(k=>elastic.vertices[k]===i)
-    system.fill(0)
-    elastic.primal(i,own,0,own.length,system,{position:p})
-    return [...system]
-  }
+  // Before its first step a vertex has no inertia in its block: only the term.
+  const solver=make_solver({position:position.map((v,i)=>v+.004*Math.sin(7*i)),mass:new Array(position.length/3).fill(1),terms:[elastic]})
+  const p=solver.body.position,h=1e-6,gradient=i=>solver.block(i)
   for(let i=0;i<8;i++){
     const at=gradient(i)
     for(let k=0;k<3;k++){
