@@ -569,8 +569,28 @@ Future<Event> restore_island(IslandShell* p_shell) {
 			restored_built.push_back(parsed->build.gid);
 		}
 	}
+	std::string people_rows = people_prefix(p_shell->zone);
+	std::vector<KeyValue> people = co_await rows_of(p_shell, people_rows);
+	for (KeyValue const& row : people) {
+		std::optional<netphys::player::Place> root = parse_person(netphys::gate::toByteString(row.value));
+		if (!root.has_value()) {
+			continue;
+		}
+		uint32_t player = 0;
+		for (char digit : netphys::releng::decodeTrailingElement(netphys::gate::toByteString(row.key), people_rows)) {
+			player = player * 10 + (uint32_t)(digit - '0');
+		}
+		restored_places.push_back({ player, *root });
+	}
 	std::vector<KeyValue> shown = co_await rows_of(p_shell, shown_prefix(p_shell->zone));
 	std::vector<IslandMachine::CubeState> restored_shown = shown_cubes(p_shell->zone, shown);
+	// The builds, for an island that starts in its scene: a build may have committed before the island's first span.
+	std::vector<std::pair<uint32_t, netphys::EntityPacket>> built_poses;
+	for (std::pair<uint32_t, netphys::EntityPacket> const& cube : restored) {
+		if (std::find(restored_built.begin(), restored_built.end(), cube.second.gid) != restored_built.end()) {
+			built_poses.push_back(cube);
+		}
+	}
 	Transaction read(p_shell->database);
 	netphys::gate::FlowTxnAdapter reader{ &read };
 	std::vector<netphys::player::Place> start_points;
@@ -589,8 +609,11 @@ Future<Event> restore_island(IslandShell* p_shell) {
 			if (!raw.present()) {
 				started = !places.empty();
 				if (started) {
-					restored.clear();
+					restored = built_poses;
 					controller_of = holds;
+					for (std::pair<uint32_t, netphys::EntityPacket> const& cube : built_poses) {
+						controller_of.erase(cube.second.gid);
+					}
 				}
 				for (netphys::scene::Place const& place : places) {
 					netphys::EntityPacket pose;
@@ -673,15 +696,13 @@ Future<Void> publish_feed(IslandShell* p_shell) {
 // Every zone there is, in the order of the rows.
 Future<std::vector<IslandZone>> read_zones(Database p_database) {
 	std::vector<IslandZone> zones;
-	std::string prefix = zones_prefix();
-	std::string end = netphys::releng::strinc(prefix);
 	Transaction transaction(p_database);
 	for (;;) {
 		Error failure;
 		try {
-			RangeResult rows =
-			    co_await transaction.getRange(KeyRangeRef(key_of(prefix), key_of(end)), ISLAND_ZONES_MOST);
-			for (KeyValueRef const& row : rows) {
+			std::vector<KeyValue> rows = co_await rows_in(&transaction, zones_prefix());
+			zones.clear();
+			for (KeyValue const& row : rows) {
 				std::optional<IslandZone> zone =
 				    parse_zone_row(netphys::gate::toByteString(row.key), netphys::gate::toByteString(row.value));
 				if (zone.has_value()) {
@@ -690,6 +711,9 @@ Future<std::vector<IslandZone>> read_zones(Database p_database) {
 			}
 			break;
 		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
 			failure = error;
 		}
 		co_await transaction.onError(failure);
