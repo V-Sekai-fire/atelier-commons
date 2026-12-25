@@ -168,7 +168,7 @@ struct World {
 		now_us += STEP_US;
 		tick += 2;
 		std::map<uint64_t, Received> received;
-		std::optional<std::vector<PersonSeen>> shown = people.step_due(ZONE, tick, now_us);
+		std::optional<std::vector<PersonSeen>> shown = people.step_due(ZONE, now_us);
 		if (!shown.has_value()) {
 			return received;
 		}
@@ -224,7 +224,7 @@ void judge(Defects const& p_defects) {
 		for (uint64_t viewer : { 1, 2 }) {
 			Received& got = received[viewer];
 			require(got.avatars.size() == 2, "a viewer near both is not sent just the two avatars");
-			require(got.avatars[201].root == walked && got.avatars[201].tick == world.tick,
+			require(got.avatars[201].root == walked && got.avatars[201].tick == (uint64_t)turn + 1,
 			        "the walker's avatar is wrong");
 			require(got.avatars[201].input_tick == world.move_ticks[1],
 			        "the avatar does not name the MOVE it includes");
@@ -369,7 +369,7 @@ void judge_band(Defects const& p_defects, bool p_change_islands) {
 		std::set<uint32_t> avatars[2];
 		std::set<uint32_t> parts[2];
 		for (uint32_t island : { ZONE, OTHER_ZONE }) {
-			std::optional<std::vector<PersonSeen>> shown = people.step_due(island, step, now_us);
+			std::optional<std::vector<PersonSeen>> shown = people.step_due(island, now_us);
 			if (!shown.has_value()) {
 				continue;
 			}
@@ -464,7 +464,7 @@ bool shown_through_commits(bool p_wait) {
 		encode_move(Move{ ZONE, 201, ++move_tick, 32767, 0, 0 }, bytes);
 		people.take(1, bytes, sizeof bytes, [](uint32_t) { return true; });
 		uint64_t now = steady_us();
-		std::optional<std::vector<PersonSeen>> step = people.step_due(ZONE, move_tick, now);
+		std::optional<std::vector<PersonSeen>> step = people.step_due(ZONE, now);
 		if (step.has_value()) {
 			shown++;
 			farthest = std::max(farthest, step->front().avatar.root[0] - last);

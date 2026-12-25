@@ -35,6 +35,8 @@ The run of each is also in `wire.command_runs` of `core.json`, for a program to 
   Its run carries `zone` (u32), `owner` (u64, the node that holds the lease), `epoch` (u64, the fence token of
   the lease), `tick` (u64), and `durable_tick` (u64, the last committed tick). Its `class_owner` is
   `0x80000000`, and its `sub_index` is `0x00240001`. Every other byte is zero.
+- Its `tick` is that of the island's world, and says nothing of people. Their packets have
+  [a count of their own](entity_packet.md#when-a-person-is-gone).
 
 ## MOVE
 

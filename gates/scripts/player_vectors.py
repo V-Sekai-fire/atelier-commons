@@ -200,7 +200,7 @@ def build():
                       "offset_velocity": offset_velocity, "position_um": text(place), "velocity": velocity})
 
     return {"_comment": "Written by gates/scripts/player_vectors.py; don't edit. packets: each decodes to its fields and "
-                        "encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. "
+                        "encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. The tick of an avatar and of a part from the authority counts those steps, not the heartbeat's tick. "
                         "parts: a client's part as the authority relays it.",
             "packets": packets, "refused": refused, "steps": steps, "parts": parts}
 

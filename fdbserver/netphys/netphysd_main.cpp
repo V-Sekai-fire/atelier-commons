@@ -1529,8 +1529,7 @@ int main(int argc, char** argv) {
 
 	// The people of the island to each session whose player has them in halo 0, when a step of theirs is due.
 	auto publishPeople = [&](Island const& p_island, uint64_t p_nowUs) {
-		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(
-		    p_island.zone, leaseMode ? p_island.chain.tick : p_island.simTicks, p_nowUs);
+		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(p_island.zone, p_nowUs);
 		if (!shown.has_value()) {
 			return;
 		}

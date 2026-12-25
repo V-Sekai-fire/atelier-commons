@@ -433,8 +433,9 @@ public:
 	}
 
 	// The people of the zone after the steps that are due at p_now_us, which are 32 a second whatever the host's own
-	// rate is; nothing when none is due.
-	std::optional<std::vector<PersonSeen>> step_due(uint32_t p_zone, uint64_t p_tick, uint64_t p_now_us) {
+	// rate is; nothing when none is due. The tick that they carry counts these steps, and not the host's: a host that
+	// waits still has people who walk.
+	std::optional<std::vector<PersonSeen>> step_due(uint32_t p_zone, uint64_t p_now_us) {
 		std::map<uint32_t, IslandOfPeople>::iterator found = islands.find(p_zone);
 		if (found == islands.end()) {
 			return std::nullopt;
@@ -469,7 +470,7 @@ public:
 			island.stepped_us += STEP_US;
 			island.steps++;
 			steps_made++;
-			shown = island.people.step(p_zone, island.steps, p_tick, (p_tick * 1000 / 64) << 16, defects);
+			shown = island.people.step(p_zone, island.steps, island.steps, (island.steps * 1000 / 32) << 16, defects);
 			island.shown_us = p_now_us;
 		}
 		return shown;

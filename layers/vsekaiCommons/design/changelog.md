@@ -21,6 +21,9 @@ they name sections and files that no longer exist.
   no row: shapes, content storage, the look, the social layer, and more. A row says when only the
   simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't
   dead-reckon, or that the engine isn't published are corrected.
+- 2026-12-24: `tick` in an `avatar` and a `tracked_part` counts the steps of the island's people, 32 a second, and no longer
+  the heartbeat's tick, because people walk while a commit is on its way. [Who is gone](entity_packet.md#when-a-person-is-gone)
+  is read from the avatars alone. The bytes don't change.
 - 2026-12-24: the party, the Like, `LAYER`, and the session's commands have numbers and [layouts](commands.md), and so do
   the operations of a request and [the answers](commands.md#requests-and-answers) "busy" and "pending".
   `command_vectors.json` has known answers. `REDIRECT` holds the endpoint in bytes, because the authority's proposal cut

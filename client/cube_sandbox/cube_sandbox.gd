@@ -416,6 +416,7 @@ func _exit_tree() -> void:
 
 func _wait_and_retry() -> void:
 	transport.close()
+	feed.players.forget(feed)
 	_phase = Phase.WAITING
 	_retry_seconds = RECONNECT_INTERVAL_SECONDS * (1.0 + randf() * 0.25)
 	_attempt += 1
