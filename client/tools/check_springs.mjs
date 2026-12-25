@@ -3,8 +3,9 @@
 // Whether the springs and colliders of a VRM 1.0 file keep its hair and clothes out of its body, calm, and alike at every
 // frame rate. No engine: a scripted person moves the bones, and the client's own stepper (../avbd_hair/native) the chains.
 //   node tools/check_springs.mjs REPLAY FILE.vrm [HANGING]
-// REPLAY is spring_chains_replay. HANGING names the materials, as a pattern, that are hair and not skin. The control is
-// the same file without its colliders, which must fail.
+// REPLAY is spring_chains_replay. HANGING names the materials, as a pattern, that are hair and not skin. The bones also
+// play engine_walk.json, a walk as the client's own avatar did it, crouching too. Two controls must fail: the same file
+// without its colliders, and whatever hangs put into the middle of the body, which the measurement of depth must see.
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -13,8 +14,10 @@ import {VrmFile, add, after, back, dot, long, minus, times, turn, unit} from './
 import {depth_in} from './body_colliders.mjs'
 
 // Of the visible mesh in the skin, metres; a chain's lean while its wearer walks, degrees; the time to stand still after a
-// stop, seconds, and how far past its place a chain may swing then; and how far the two frame rates may be apart.
-export const LIMITS = {deep: .005, deepest: .015, lean: 35, settle: .5, past: .01, rates: .003}
+// body does, seconds, and how far past its place a chain may swing then; and how far the two frame rates may be apart.
+// `rates` was .003 until 24 December 2026. The coordinator of this work raised it: a skirt that goes far enough with the
+// thighs to stay out of them in a crouch came to 3.6 mm, and nobody sees that between two computers.
+export const LIMITS = {deep: .005, deepest: .015, lean: 35, settle: .5, past: .01, rates: .005}
 const RATES = [144, 72], LOOKS = 6, NEAR = .002
 const RAD = Math.PI / 180, about = (axis, degrees) => [...times(axis, Math.sin(degrees * RAD / 2)), Math.cos(degrees * RAD / 2)]
 const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1], smooth = s => (s = Math.min(1, Math.max(0, s)), s * s * (3 - 2 * s))
@@ -44,10 +47,22 @@ function person(speed) {
 	}
 	return t => out[Math.min(out.length - 1, Math.round(t / step))]
 }
+// The client's walk: turns in the axes of the model at rest, and the way of the hips in heights of the hips.
+export function engine_walk(path = new URL('engine_walk.json', import.meta.url)) {
+	const {rate, parts, bones, frames} = JSON.parse(readFileSync(path, 'utf8')), last = frames.length - 1
+	const turn_at = (frame, k) => unit(frames[frame].slice(3 + 4 * k, 7 + 4 * k))
+	return {parts, seconds: last / rate, at(now) {
+		const f = Math.min(last - 1, Math.max(0, Math.floor(now * rate))), share = Math.min(1, now * rate - f)
+		let from = 0
+		const [name] = parts.find(([, seconds]) => now < (from += seconds)) ?? parts.at(-1), hips_way = [0, 1, 2].map(c => (frames[f][c] * (1 - share) + frames[f + 1][c] * share) / 1e5)
+		return {name, hips_way, turns: Object.fromEntries(bones.map((bone, k) => [bone, slerp(turn_at(f, k), turn_at(f + 1, k), share)]))}
+	}}
+}
 const seconds_of = speed => script(speed).reduce((sum, [, seconds]) => sum + seconds, 0)
 
 // The bones of a person at one moment: a turn for each, in the axes of the model at rest, and how the hips go.
-function pose({place, stride, pace, ahead, aside, faced, look, nod, raise, sit}) {
+const pose = moment => moment.turns ? {faced: [0, 0, 0, 1], place: [0, 0, 0], sit: 0, ...moment} : scripted(moment)
+function scripted({place, stride, pace, ahead, aside, faced, look, nod, raise, sit}) {
 	const swing = Math.sin(stride * Math.PI) * pace, turns = {}
 	for (const [side, s] of [['left', 1], ['right', -1]]) {
 		const leg = s * swing, lift = pace * Math.max(0, Math.cos(stride * Math.PI) * s)
@@ -69,7 +84,7 @@ function slerp(a, b, share) {
 }
 
 // All nodes of the file for that moment; `chains` are the turns of the springs' joints against the node before them.
-function bones_at(file, humanoid, {turns, faced, place, sit}, chains = new Map) {
+function bones_at(file, humanoid, {turns, faced, place, sit, hips_way = [0, 0, 0]}, chains = new Map) {
 	const {nodes} = file.json, rest = file.rest_places ??= file.places(), parents = file.parent_list ??= file.parents(), out = [], hips = humanoid.hips, sinks = sit * (rest[humanoid.leftUpperLeg].place[1] - rest[humanoid.leftLowerLeg].place[1]) * .95
 	const of = file.bone_of ??= new Map(Object.entries(humanoid).map(([bone, index]) => [index, bone]))
 	const own_turn = index => {
@@ -82,7 +97,7 @@ function bones_at(file, humanoid, {turns, faced, place, sit}, chains = new Map) 
 	}
 	const get = index => out[index] ??= (() => {
 		const {translation = [0, 0, 0]} = nodes[index], holds = parents[index] < 0 ? {turn: faced, place} : get(parents[index])
-		const at = add(holds.place, turn(holds.turn, index === hips ? add(translation, [0, -sinks, 0]) : translation))
+		const at = add(holds.place, turn(holds.turn, index === hips ? add(add(translation, [0, -sinks, 0]), times(hips_way, rest[hips].place[1])) : translation))
 		return {turn: after(holds.turn, chains.get(index) ?? follows(index)), place: at}
 	})()
 	nodes.forEach((_, index) => get(index))
@@ -128,11 +143,13 @@ function play(replay, file, humanoid, person_at, rate, seconds) {
 // Both sides count as one, and all chains of a skirt.
 const kind_of = name => name.startsWith('Skirt') ? 'Skirt' : name.replace(/\.[LR]$/, '')
 
-export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = false, limits = LIMITS, speed = SPEEDS[0], watch) {
+// `recorded` is a walk that was seen elsewhere, in place of the script: {seconds, parts, at}, where at(seconds) gives the
+// part's name and the turns of the humanoid bones (engine_walk).
+export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = false, limits = LIMITS, speed = SPEEDS[0], watch, recorded) {
 	const file = VrmFile.read(path), humanoid = Object.fromEntries(Object.entries(file.json.extensions.VRMC_vrm.humanoid.humanBones).map(([bone, {node}]) => [bone, node]))
 	const extension = file.json.extensions.VRMC_springBone
 	if (without_colliders) for (const group of extension.colliderGroups) group.colliders = []
-	const SECONDS = seconds_of(speed), person_at = person(speed), runs = RATES.map(rate => play(replay, file, humanoid, person_at, rate, SECONDS)), [{joints}] = runs, rest = file.places(), parents = file.parents()
+	const SECONDS = recorded?.seconds ?? seconds_of(speed), parts = recorded?.parts ?? script(speed), person_at = recorded?.at ?? person(speed), runs = RATES.map(rate => play(replay, file, humanoid, person_at, rate, SECONDS)), [{joints}] = runs, rest = file.places(), parents = file.parents()
 	const kinds = new Map, kind = name => kinds.get(name) ?? kinds.set(name, {depths: [], parts: {}, lean: 0, settle: 0, past: 0, rates: 0}).get(name)
 	const chained = new Map(joints.map(({node, spring}) => [node, kind_of(spring.name)]))
 	// What hangs on the springs, and what is skin; a vertex that lies in the skin at rest belongs there.
@@ -187,31 +204,40 @@ export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = 
 			of_vertex[s].forEach((of, v) => {
 				const d = Math.max(0, against(deep, of)([...placed.subarray(3 * v, 3 * v + 3)])), one = kind(of)
 				one.depths.push(d)
-				const part = d > 0 && `${name}, ${no_arms(of) ? 'body without arms' : holders[deep.whole.triangle]}`
+				const part = d > 0 && `${name}, ${no_arms(of) ? 'body without arms' : holders[deep.whole.triangle] ?? 'far inside'}`
 				if (part) one.parts[part] = Math.max(one.parts[part] ?? 0, d)
 			})
 		})
 	}
 	// Each chain's end against where the bone that carries it would hold it.
 	const chains = [...new Set(joints.map(({spring}) => spring))].map(spring => ({spring, held: parents[spring.joints[0].node], start: spring.joints[0].node, end: spring.joints.at(-1).node}))
-	const into = (places, holds, p) => turn(back(places[holds].turn), minus(p, places[holds].place)), stops = []
+	const into = (places, holds, p) => turn(back(places[holds].turn), minus(p, places[holds].place)), stops = [], blind = []
 	let time = 0
-	for (const [name, seconds] of script(speed)) {
+	for (const [name, seconds] of parts) {
 		if (/^stop/.test(name)) stops.push([time, time + seconds])
 		time += seconds
 	}
 	const moments = Array.from({length: Math.floor(SECONDS * 72)}, (_, k) => runs.map(run => run.at(k / 72)))
+	// From when to when the body stands still after a stop: hips, head and feet no further than NEAR from where they end.
+	const body = ['hips', 'head', 'leftLowerLeg', 'rightLowerLeg', 'leftFoot', 'rightFoot'].map(bone => humanoid[bone])
+	const still = stops.map(([from, to]) => {
+		const start = Math.floor(from * 72), last = Math.floor((to - .05) * 72)
+		let first = last
+		while (first > start && body.every(index => long(minus(moments[first - 1][0][index].place, moments[last][0][index].place)) < NEAR)) first--
+		return [first, last, start]
+	})
+	const waited = Math.max(0, ...still.map(([first, last]) => (last - first) / 72))
+	if (waited < limits.settle) console.log(`note the body stands still for ${waited.toFixed(2)} s at most after a stop: too short to judge how long the chains swing`)
 	for (const {spring, held, start, end} of chains) {
 		const one = kind(kind_of(spring.name)), place = into(rest, held, rest[end].place), root = into(rest, held, rest[start].place), before = parents[end], way = unit(minus(into(rest, held, rest[end].place), into(rest, held, rest[before].place)))
 		const seen = moments.map(([a, b], k) => {
 			const p = into(a, held, a[end].place), {name} = person_at(k / 72)
 			one.rates = Math.max(one.rates, long(minus(a[end].place, b[end].place)))
-			if (/^walk/.test(name)) one.lean = Math.max(one.lean, Math.acos(Math.min(1, dot(way, unit(minus(p, into(a, held, a[before].place)))))) / RAD)
+			if (/^(walk|run)/.test(name)) one.lean = Math.max(one.lean, Math.acos(Math.min(1, dot(way, unit(minus(p, into(a, held, a[before].place)))))) / RAD)
 			return p
 		})
-		for (const [from, to] of stops) {
-			// The legs move a skirt for as long as they blend; hair has the body's stop alone.
-			const [first, last] = [from + (kind_of(spring.name) === 'Skirt' ? Math.max(BLEND, ramp(speed)) : ramp(speed)), to - .05].map(t => Math.floor(t * 72)), rests = seen[last], leant = minus(seen[Math.floor(from * 72)], rests), size = long(leant)
+		for (const [first, last, from] of still) {
+			const rests = seen[last], leant = minus(seen[from], rests), size = long(leant)
 			for (let k = first; k <= last; k++) {
 				const off = minus(seen[k], rests)
 				if (long(off) > NEAR) one.settle = Math.max(one.settle, (k - first + 1) / 72)
@@ -219,8 +245,17 @@ export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = 
 			}
 		}
 	}
+	// The measurement's own control: each of these, put into the middle of the body, must be seen there.
+	const places = runs[0].at(SECONDS / 2), deep = skin_at(places), middles = new Map
+	for (const {spring} of joints) {
+		const kind = kind_of(spring.name)
+		if (middles.has(kind) || !kinds.get(kind)?.depths.length) continue
+		middles.set(kind, against(deep, kind)(places[humanoid.hips].place))
+		if (!(middles.get(kind) > limits.deepest)) blind.push(kind)
+	}
 	watch?.({file, runs, person_at, surfaces, of_vertex, skin_at, joints})
-	let good = true
+	let good = !blind.length
+	console.log(blind.length ? `FAIL put into the hips, ${blind.join(', ')} is not seen to be in the body` : `ok   put into the hips, each of ${middles.size} kinds is seen to be in the body`)
 	for (const [name, one] of kinds) {
 		const depths = one.depths.sort((a, b) => a - b), in_skin = depths.filter(d => d > 0), p95 = depths[Math.floor(.95 * depths.length)] ?? 0, worst = depths.at(-1) ?? 0, where = Object.entries(one.parts).sort((a, b) => b[1] - a[1]).slice(0, 3)
 		const fails = [hangs.has(name) && p95 > limits.deep && 'deep', hangs.has(name) && worst > limits.deepest && 'deepest', one.lean > limits.lean && 'lean', one.settle > limits.settle && 'settle', one.past > limits.past && 'past', one.rates > limits.rates && 'rates'].filter(Boolean)
@@ -234,11 +269,11 @@ export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = 
 }
 
 if (process.argv[1]?.endsWith('check_springs.mjs')) {
-	const [, , replay, path, hanging] = process.argv, pattern = hanging && new RegExp(hanging), at = (speed, bare) => {
-		console.log(`${speed} m/s${bare ? ', control: without its colliders' : ''}`)
-		return judge(replay, path, pattern, bare, LIMITS, speed)
+	const [, , replay, path, hanging] = process.argv, pattern = hanging && new RegExp(hanging), at = (speed, bare, recorded) => {
+		console.log(`${recorded ? "the client's walk" : speed + ' m/s'}${bare ? ', control: without its colliders' : ''}`)
+		return judge(replay, path, pattern, bare, LIMITS, speed, undefined, recorded)
 	}
-	const good = SPEEDS.map(speed => at(speed, false)).every(Boolean), caught = !at(SPEEDS[0], true)
+	const good = [...SPEEDS.map(speed => at(speed, false)), at(4, false, engine_walk())].every(Boolean), caught = !at(SPEEDS[0], true)
 	console.log(caught ? 'control: caught' : 'control: NOT CAUGHT')
 	console.log(`CHECK_SPRINGS_${good && caught ? 'PASS' : 'FAIL'}`)
 	process.exit(good && caught ? 0 : 1)

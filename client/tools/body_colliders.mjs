@@ -74,8 +74,8 @@ function outermost(points, from, to, along, around) {
 	return [...best.values()].map(([, p]) => p)
 }
 
-/* A surface to ask how deep a place is in it, positive inside; -Infinity farther than `cell`. `ask.triangle` is then the
- * nearest one. A place is inside when more than half of all round it is the back of the surface (its winding number):
+/* A surface to ask how deep a place is in it, positive inside. Farther than `cell` from all of it that is `cell` inside
+ * and -Infinity outside. `ask.triangle` is the nearest one, or -1 when it is that far. A place is inside when more than half of all round it is the back of the surface (its winding number):
  * the side of the nearest triangle would call the place behind a collar or a bow the inside of the body. */
 export function depth_in(pieces, cell = .03) {
 	const cells = new Map, size = pieces.reduce((sum, {indices}) => sum + indices.length, 0), corner = new Float64Array(3 * size), blocks = new Map
@@ -143,7 +143,8 @@ export function depth_in(pieces, cell = .03) {
 				if (far < best) best = far, ask.triangle = index
 			}
 		}
-		return ask.triangle < 0 ? -Infinity : (inside(px, py, pz) ? 1 : -1) * Math.sqrt(best)
+		if (ask.triangle < 0) return inside(px, py, pz) ? cell : -Infinity
+		return (inside(px, py, pz) ? 1 : -1) * Math.sqrt(best)
 	}
 	return ask
 }
