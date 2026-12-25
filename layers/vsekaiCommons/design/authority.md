@@ -486,11 +486,9 @@ authority's first schedule, with sixteen fixed directions and a start at the ori
 and committed state. A holder that takes the island announces the period its tick is in, with at most the
 durability window lost, and two instances would announce the same party for one island.
 
-**The announcement, agreed between the two sides and proposed for the contract.** It is the layout the client
-already reads (`client/cube_sandbox/provisional_commands.gd`), which the authority now sends. It is a `command`
-of type `0x7F01`, from the top of the range, clear of the numbers the contract will assign. The authority sends
-it to every session as it sends the heartbeat, at most once in a heartbeat's period; a newer one replaces one
-that hasn't left. Its `sub_index` is `0x002c7f01`. Its run is 44 bytes, little-endian:
+**The announcement.** Its layout is [the party's in `commands.md`](commands.md#the-party): a `command` of type 4. The
+authority sends it to every session as it sends the heartbeat, at most once in a heartbeat's period; a newer one replaces
+one that hasn't left. Its `sub_index` is `0x002c0004`. Its run is 44 bytes, little-endian:
 
 | Bytes of the run | Field | Type |
 | --- | --- | --- |
@@ -556,7 +554,7 @@ them.
 A Like is given to a committed build, once by each giver. There is nothing that takes one back and nothing
 that gives one against: no such command exists, and the transaction only ever adds.
 
-The command is the client's provisional one, taken as the starting proposal: type `0x7f02`, a run of 20
+The command is [the Like of `commands.md`](commands.md#the-like): type `5`, a run of 20
 bytes, little-endian: zone u32, gid u32, the build's commit counter u64, the giver's player u32. On the role a
 build's commit counter is the island tick in its row. A Like that names 0 is for whatever build stands on the
 cube; one that names another number than the row's is refused.
@@ -625,7 +623,7 @@ was featured, and announcing it with the party are not built.
 
 Entering is the verb that [overlays](overlays.md) calls `LAYER`: one act with one question, asked of the rules
 on the one path every action uses. No wire had it, so the command is a proposal, with numbers that aren't
-reserved: type `0x7f03`, a run of 16 bytes, little-endian: zone u32, player u32, overlay u32, identity u32.
+reserved: type `6`, a run of 16 bytes, little-endian: zone u32, player u32, overlay u32, identity u32.
 Overlay 0 is the default overlay. The answer is the 9 bytes of an answer that repeats an identity: it names the
 overlay where an answer names a cube, and repeats the entering's identity.
 
@@ -763,10 +761,10 @@ Now a connection says who it is first, and is bound.
 
 | Command | From | What it carries |
 | --- | --- | --- |
-| `HELLO`, `0x7f04` | A connection, before anything else | The zone it asks for, a player number, and a token: 0 for a new session |
-| `WELCOME`, `0x7f05` | The holder of that zone | The zone, the session's player, and the session's token. A token of 0 says the session is ended |
-| `REDIRECT`, `0x7f06` | An instance that doesn't hold that zone | The zone, the id of the instance in the zone's lease, and that instance's endpoint row as it was read |
-| `BYE`, `0x7f07` | A connection | Its token. The session ends and its rows are removed |
+| `HELLO`, `7` | A connection, before anything else | The zone it asks for, a player number, and a token: 0 for a new session |
+| `WELCOME`, `8` | The holder of that zone | The zone, the session's player, and the session's token. A token of 0 says the session is ended |
+| `REDIRECT`, `9` | An instance that doesn't hold that zone | The zone, the id of the instance in the zone's lease, and that instance's address, ports and certificate hash |
+| `BYE`, `10` | A connection | Its token. The session ends and its rows are removed |
 
 **What a session is bound to.** A row: the tuple (`session`, token) holds the player and the zone, and is
 written by the `HELLO` that made the session, in a transaction fenced by the lease. The token is the secret,

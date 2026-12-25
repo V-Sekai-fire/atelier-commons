@@ -1624,7 +1624,7 @@ struct IslandRelayWorkload : TestWorkload {
 					p_participant->redirects.push_back(Participant::Redirected{ now(), redirect });
 				}
 				// It goes where it was sent, and from then on asks the directory for the zone it names.
-				p_participant->redirected_to = island_authority::parse_endpoint(redirect.endpoint);
+				p_participant->redirected_to = island_authority::parse_endpoint(island_authority::endpoint_of(redirect));
 				p_participant->asks_directory_for = redirect.zone;
 				p_participant->misdirected = true;
 				continue;
@@ -3415,7 +3415,7 @@ struct IslandRelayWorkload : TestWorkload {
 						named =
 						    named || (redirected.redirect.zone == 1 && redirected.redirect.owner == holder.owner &&
 						              holder.edge.present() &&
-						              island_authority::parse_endpoint(redirected.redirect.endpoint) == holder.edge);
+						              island_authority::parse_endpoint(island_authority::endpoint_of(redirected.redirect)) == holder.edge);
 					}
 				}
 				if ((named && sent_on->welcomed) || p_self->plant_wrong_zone_served || now() > sent_on_by) {

@@ -1195,10 +1195,8 @@ Future<Void> redirect_session(IslandShell* p_shell, uint64_t p_session, uint32_t
 			if (redirect.owner != 0) {
 				std::optional<netphys::ByteString> endpoint =
 				    co_await netphys::nodeEndpointRead(adapter, redirect.owner);
-				redirect.endpoint = endpoint.has_value() ? *endpoint : std::string();
-				if (redirect.endpoint.size() > REDIRECT_ENDPOINT_MOST) {
-					// The hash goes, whole: whoever needs it asks the discovery port that is left.
-					redirect.endpoint.resize(redirect.endpoint.rfind(':') + 1);
+				if (endpoint.has_value()) {
+					set_endpoint(redirect, *endpoint);
 				}
 			}
 			break;

@@ -27,6 +27,7 @@
 
 #include "fdbserver/netphys/NetphysWire.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -54,6 +55,8 @@ inline uint32_t identity_at(const uint8_t* p_in) {
 
 constexpr size_t COMMAND_RUN_BYTES = 78;
 
+constexpr uint32_t PLAYER_MOST = 0xffffff;
+
 // The run of a command packet, out of and into the 100 bytes of an entity packet.
 inline void run_out_of_packet(const uint8_t* p_packet, uint8_t r_run[COMMAND_RUN_BYTES]) {
 	std::memcpy(r_run, p_packet + 4, 36);
@@ -62,6 +65,12 @@ inline void run_out_of_packet(const uint8_t* p_packet, uint8_t r_run[COMMAND_RUN
 inline void run_into_packet(const uint8_t p_run[COMMAND_RUN_BYTES], uint8_t* r_packet) {
 	std::memcpy(r_packet + 4, p_run, 36);
 	std::memcpy(r_packet + 56, p_run + 36, 42);
+}
+
+// Whether the bytes are exactly the packet that the fields read out of them make: no command has a byte that none of
+// its fields has.
+inline bool is_packet(const uint8_t* p_packet, size_t p_count, const uint8_t p_made[netphys::ENTITY_PACKET_BYTES]) {
+	return p_count == (size_t)netphys::ENTITY_PACKET_BYTES && std::memcmp(p_packet, p_made, p_count) == 0;
 }
 
 // The type of a command packet, or 0 when the bytes are not a command.
@@ -100,8 +109,8 @@ inline uint64_t get_u64(const uint8_t* p_in) {
 // A session. A connection says HELLO before anything else: the zone it asks for, a player number, and a token, 0
 // for a new session. The holder of that zone answers WELCOME with the session's token and its player; a later
 // connection that says HELLO with the token goes on with the same session. An instance that does not hold the zone
-// answers REDIRECT: the zone, the id of the instance whose lease it is, and that instance's endpoint row as it was
-// read. BYE ends the session and removes its rows. A proposal, with numbers that are not reserved.
+// answers REDIRECT: the zone, the id of the instance whose lease it is, and where that instance is. BYE ends the
+// session and removes its rows. The layouts are commands.md's, and command_vectors.json has known answers.
 //
 // What a session is bound to: a row, ("session", token) -> player | zone, written by the HELLO that made it. The
 // token is the secret; whoever holds it is the session. The player in the row is the number the first HELLO
@@ -109,13 +118,14 @@ inline uint64_t get_u64(const uint8_t* p_in) {
 // that writes another player number is refused.
 //
 // HELLO, WELCOME and BYE, 16 bytes, little-endian: zone u32 | player u32 | token u64.
-// REDIRECT, 13 bytes and the endpoint: zone u32 | owner u64 | length u8 | the endpoint row's bytes, at most 64.
-constexpr uint32_t COMMAND_HELLO = 0x7f04;
-constexpr uint32_t COMMAND_WELCOME = 0x7f05;
-constexpr uint32_t COMMAND_REDIRECT = 0x7f06;
-constexpr uint32_t COMMAND_BYE = 0x7f07;
+// REDIRECT, 64 bytes, little-endian: zone u32 | owner u64 | address, 16 bytes | port u16 | discovery port u16 | the
+// SHA-256 of the certificate, 32 bytes.
+constexpr uint32_t COMMAND_HELLO = 7;
+constexpr uint32_t COMMAND_WELCOME = 8;
+constexpr uint32_t COMMAND_REDIRECT = 9;
+constexpr uint32_t COMMAND_BYE = 10;
 constexpr size_t SESSION_RUN_BYTES = 16;
-constexpr size_t REDIRECT_ENDPOINT_MOST = 64;
+constexpr size_t REDIRECT_RUN_BYTES = 64;
 struct SessionCommand {
 	uint32_t zone = 0;
 	uint32_t player = 0;
@@ -143,26 +153,30 @@ inline bool decode_session(const uint8_t* p_packet, size_t p_count, uint32_t p_t
 	r_session.zone = get_u32(run);
 	r_session.player = get_u32(run + 4);
 	r_session.token = get_u64(run + 8);
-	return true;
+	uint8_t canonical[netphys::ENTITY_PACKET_BYTES];
+	encode_session(p_type, r_session, canonical);
+	return is_packet(p_packet, p_count, canonical) && r_session.player != 0 && r_session.player <= PLAYER_MOST;
 }
 struct Redirect {
 	uint32_t zone = 0;
 	uint64_t owner = 0; // 0: no instance holds the zone now
-	std::string endpoint; // the owner's endpoint row, empty when it has none
+	std::array<uint8_t, 16> address = {}; // an IPv6 address, or an IPv4 one as ::ffff:a.b.c.d; zeros when not known
+	uint16_t port = 0;
+	uint16_t discovery_port = 0;
+	std::array<uint8_t, 32> certificate_hash = {}; // zeros when there is none
 	bool operator==(Redirect const&) const = default;
 };
 inline void encode_redirect(Redirect const& p_redirect, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
 	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
 	uint8_t run[COMMAND_RUN_BYTES] = {};
-	size_t length =
-	    p_redirect.endpoint.size() < REDIRECT_ENDPOINT_MOST ? p_redirect.endpoint.size() : REDIRECT_ENDPOINT_MOST;
 	put_u32(run, p_redirect.zone);
 	put_u64(run + 4, p_redirect.owner);
-	run[12] = (uint8_t)length;
-	std::memcpy(run + 13, p_redirect.endpoint.data(), length);
+	std::memcpy(run + 12, p_redirect.address.data(), p_redirect.address.size());
+	put_u32(run + 28, (uint32_t)p_redirect.port | ((uint32_t)p_redirect.discovery_port << 16));
+	std::memcpy(run + 32, p_redirect.certificate_hash.data(), p_redirect.certificate_hash.size());
 	run_into_packet(run, r_packet);
 	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
-	put_u32(r_packet + 52, ((uint32_t)(13 + length) << 16) | COMMAND_REDIRECT);
+	put_u32(r_packet + 52, ((uint32_t)REDIRECT_RUN_BYTES << 16) | COMMAND_REDIRECT);
 }
 inline bool decode_redirect(const uint8_t* p_packet, size_t p_count, Redirect& r_redirect) {
 	if (command_type(p_packet, p_count) != COMMAND_REDIRECT) {
@@ -170,14 +184,205 @@ inline bool decode_redirect(const uint8_t* p_packet, size_t p_count, Redirect& r
 	}
 	uint8_t run[COMMAND_RUN_BYTES];
 	run_out_of_packet(p_packet, run);
-	size_t length = run[12];
-	if (length > REDIRECT_ENDPOINT_MOST || get_u32(p_packet + 52) >> 16 != 13 + length) {
-		return false;
-	}
 	r_redirect.zone = get_u32(run);
 	r_redirect.owner = get_u64(run + 4);
-	r_redirect.endpoint.assign((const char*)run + 13, length);
-	return true;
+	std::memcpy(r_redirect.address.data(), run + 12, r_redirect.address.size());
+	r_redirect.port = (uint16_t)get_u32(run + 28);
+	r_redirect.discovery_port = (uint16_t)(get_u32(run + 28) >> 16);
+	std::memcpy(r_redirect.certificate_hash.data(), run + 32, r_redirect.certificate_hash.size());
+	uint8_t canonical[netphys::ENTITY_PACKET_BYTES];
+	encode_redirect(r_redirect, canonical);
+	return is_packet(p_packet, p_count, canonical);
+}
+
+constexpr char BASE64URL_DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+// The endpoint row "a.b.c.d:port:discovery port:certificate hash in base64url" in the fields of a redirect. An
+// address that is not IPv4 leaves the endpoint unknown, and a hash that is not 32 bytes leaves only the hash out.
+inline void set_endpoint(Redirect& r_redirect, std::string const& p_row) {
+	std::array<uint64_t, 6> numbers = {};
+	size_t at = 0;
+	for (size_t field = 0; field < numbers.size(); field++) {
+		size_t first = at;
+		while (at < p_row.size() && at - first < 5 && p_row[at] >= '0' && p_row[at] <= '9') {
+			numbers[field] = numbers[field] * 10 + (uint64_t)(p_row[at] - '0');
+			at++;
+		}
+		char ends_with = field < 3 ? '.' : ':';
+		if (at == first || at >= p_row.size() || p_row[at] != ends_with ||
+		    numbers[field] > (field < 4 ? 255u : 65535u)) {
+			return;
+		}
+		at++;
+	}
+	r_redirect.address = {};
+	r_redirect.address[10] = r_redirect.address[11] = 0xff;
+	for (size_t part = 0; part < 4; part++) {
+		r_redirect.address[12 + part] = (uint8_t)numbers[part];
+	}
+	r_redirect.port = (uint16_t)numbers[4];
+	r_redirect.discovery_port = (uint16_t)numbers[5];
+	std::string const digits = p_row.substr(at);
+	if (digits.size() != 43) {
+		return;
+	}
+	std::array<uint8_t, 32> hash = {};
+	uint32_t held = 0;
+	int held_bits = 0;
+	size_t filled = 0;
+	for (char digit : digits) {
+		const char* found = std::strchr(BASE64URL_DIGITS, digit);
+		if (found == nullptr || digit == 0) {
+			return;
+		}
+		held = (held << 6) | (uint32_t)(found - BASE64URL_DIGITS);
+		held_bits += 6;
+		if (held_bits >= 8 && filled < hash.size()) {
+			held_bits -= 8;
+			hash[filled++] = (uint8_t)(held >> held_bits);
+		}
+	}
+	r_redirect.certificate_hash = hash;
+}
+
+// The row with its hash left out, "a.b.c.d:port:discovery port:", or nothing when the redirect gives no IPv4 endpoint.
+inline std::string endpoint_of(Redirect const& p_redirect) {
+	if (p_redirect.port == 0 || p_redirect.address[10] != 0xff || p_redirect.address[11] != 0xff) {
+		return std::string();
+	}
+	std::string row;
+	for (size_t part = 0; part < 4; part++) {
+		row += (part == 0 ? "" : ".") + std::to_string(p_redirect.address[12 + part]);
+	}
+	return row + ":" + std::to_string(p_redirect.port) + ":" + std::to_string(p_redirect.discovery_port) + ":";
+}
+
+// The party's announcement, which the authority sends to every session as it sends the heartbeat: the seed of the
+// schedule, the period, where the party is in it, how wide it is, and how many island ticks until it moves
+// (commands.md, The party).
+//
+// The run, little-endian, 44 bytes: zone u32 | seed u64 | period u64 | x i64 | z i64 (micrometres, on the ground
+// plane) | radius u32 (millimetres) | ticks to the next move u32.
+constexpr uint32_t COMMAND_PARTY = 4;
+constexpr size_t PARTY_RUN_BYTES = 44;
+struct PartyAnnouncement {
+	uint32_t zone = 0;
+	uint64_t seed = 0;
+	uint64_t period = 0;
+	int64_t x = 0;
+	int64_t z = 0;
+	uint32_t radius_millimetres = 0;
+	uint32_t ticks_to_next_move = 0;
+	bool operator==(PartyAnnouncement const&) const = default;
+};
+inline void encode_party(PartyAnnouncement const& p_party, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	put_u32(run, p_party.zone);
+	put_u64(run + 4, p_party.seed);
+	put_u64(run + 12, p_party.period);
+	put_u64(run + 20, (uint64_t)p_party.x);
+	put_u64(run + 28, (uint64_t)p_party.z);
+	put_u32(run + 36, p_party.radius_millimetres);
+	put_u32(run + 40, p_party.ticks_to_next_move);
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)PARTY_RUN_BYTES << 16) | COMMAND_PARTY);
+}
+inline bool decode_party(const uint8_t* p_packet, size_t p_count, PartyAnnouncement& r_party) {
+	if (command_type(p_packet, p_count) != COMMAND_PARTY || get_u32(p_packet + 52) >> 16 != PARTY_RUN_BYTES) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	r_party.zone = get_u32(run);
+	r_party.seed = get_u64(run + 4);
+	r_party.period = get_u64(run + 12);
+	r_party.x = (int64_t)get_u64(run + 20);
+	r_party.z = (int64_t)get_u64(run + 28);
+	r_party.radius_millimetres = get_u32(run + 36);
+	r_party.ticks_to_next_move = get_u32(run + 40);
+	uint8_t canonical[netphys::ENTITY_PACKET_BYTES];
+	encode_party(r_party, canonical);
+	return is_packet(p_packet, p_count, canonical);
+}
+
+// A Like (commands.md, The Like): 20 bytes, little-endian: zone u32 | gid u32 | the build's commit
+// counter u64 | the giver's player u32. A Like is given to a committed build, once by
+// each giver, and there is no command that takes one back or gives one against. The commit counter is the island
+// tick in the build's row; 0 names whatever build stands on the cube.
+constexpr uint32_t COMMAND_LIKE = 5;
+constexpr size_t LIKE_RUN_BYTES = 20;
+struct LikeCommand {
+	uint32_t zone = 0;
+	uint32_t gid = 0;
+	uint64_t commit_counter = 0;
+	uint32_t giver = 0;
+	bool operator==(LikeCommand const&) const = default;
+};
+inline void encode_like(LikeCommand const& p_like, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	put_u32(run, p_like.zone);
+	put_u32(run + 4, p_like.gid);
+	put_u64(run + 8, p_like.commit_counter);
+	put_u32(run + 16, p_like.giver);
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)LIKE_RUN_BYTES << 16) | COMMAND_LIKE);
+}
+inline bool decode_like(const uint8_t* p_packet, size_t p_count, LikeCommand& r_like) {
+	if (command_type(p_packet, p_count) != COMMAND_LIKE || get_u32(p_packet + 52) >> 16 != LIKE_RUN_BYTES) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	r_like.zone = get_u32(run);
+	r_like.gid = get_u32(run + 4);
+	r_like.commit_counter = get_u64(run + 8);
+	r_like.giver = get_u32(run + 16);
+	uint8_t canonical[netphys::ENTITY_PACKET_BYTES];
+	encode_like(r_like, canonical);
+	return is_packet(p_packet, p_count, canonical) && r_like.giver != 0 && r_like.giver <= PLAYER_MOST;
+}
+
+// Entering an overlay: LAYER (commands.md, LAYER), 16 bytes, little-endian: zone u32 | player u32 | overlay u32 |
+// identity u32. Overlay 0 is the default overlay, which is everywhere and which everyone holds. The answer repeats the
+// identity as the answer to a request does, and names the overlay where an answer names a cube.
+constexpr uint32_t COMMAND_ENTER = 6;
+constexpr size_t ENTER_RUN_BYTES = 16;
+constexpr uint32_t DEFAULT_OVERLAY = 0;
+struct EnterCommand {
+	uint32_t zone = 0;
+	uint32_t player = 0;
+	uint32_t overlay = 0;
+	uint32_t identity = 0;
+	bool operator==(EnterCommand const&) const = default;
+};
+inline void encode_enter(EnterCommand const& p_enter, uint8_t r_packet[netphys::ENTITY_PACKET_BYTES]) {
+	std::memset(r_packet, 0, netphys::ENTITY_PACKET_BYTES);
+	uint8_t run[COMMAND_RUN_BYTES] = {};
+	put_u32(run, p_enter.zone);
+	put_u32(run + 4, p_enter.player);
+	put_u32(run + 8, p_enter.overlay);
+	put_u32(run + 12, p_enter.identity);
+	run_into_packet(run, r_packet);
+	put_u32(r_packet + 48, (uint32_t)netphys::CLASS_COMMAND << 24);
+	put_u32(r_packet + 52, ((uint32_t)ENTER_RUN_BYTES << 16) | COMMAND_ENTER);
+}
+inline bool decode_enter(const uint8_t* p_packet, size_t p_count, EnterCommand& r_enter) {
+	if (command_type(p_packet, p_count) != COMMAND_ENTER || get_u32(p_packet + 52) >> 16 != ENTER_RUN_BYTES) {
+		return false;
+	}
+	uint8_t run[COMMAND_RUN_BYTES];
+	run_out_of_packet(p_packet, run);
+	r_enter.zone = get_u32(run);
+	r_enter.player = get_u32(run + 4);
+	r_enter.overlay = get_u32(run + 8);
+	r_enter.identity = get_u32(run + 12);
+	uint8_t canonical[netphys::ENTITY_PACKET_BYTES];
+	encode_enter(r_enter, canonical);
+	return is_packet(p_packet, p_count, canonical) && r_enter.player != 0 && r_enter.player <= PLAYER_MOST;
 }
 
 } // namespace island_authority
