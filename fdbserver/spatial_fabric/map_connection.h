@@ -90,7 +90,7 @@ struct WebSocketServerConnection {
 		}
 		UpstreamFile file = co_await serve_map_file(hub, action.request);
 		if (hub->observe) {
-			hub->observe("file " + action.request.method + " " + action.request.target + " -> " +
+			hub->observe("file " + action.request.method + " " + action.request.path + " -> " +
 			             std::to_string(file.status));
 		}
 		WebSocketServerEnd::Event respond;

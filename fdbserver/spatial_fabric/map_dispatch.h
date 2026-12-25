@@ -65,6 +65,24 @@ inline std::string decimal_text(uint64_t value, int width) {
 	return text;
 }
 
+// What `observe` is told of an action. A credential must not reach a log, so nothing a client wrote is in it:
+// not the argument, whose bytes alone are counted, and not a name that is no action of the map's. Of a login the
+// answer is left out too, because it holds the session's token.
+inline std::string observed_action(std::string_view action, size_t argument_bytes, std::string_view answer) {
+	if (action == "login") {
+		return std::string("action login -> ") + (answer.rfind("{\"nResult\":0,", 0) == 0 ? "taken" : "refused");
+	}
+	bool known = action == "logout" || action == "subscribe" || action == "unsubscribe";
+	for (std::string_view handler : { "RMRoot:", "RMCObject:", "RMTObject:", "RMPObject:" }) {
+		known = known || action.rfind(handler, 0) == 0;
+	}
+	std::string told = "action ";
+	told += known ? action.substr(0, 64) : std::string_view("(unknown)");
+	told += " with " + std::to_string(argument_bytes) + " bytes -> ";
+	told += answer.substr(0, 120);
+	return told;
+}
+
 struct LogRow {
 	std::string place; // the commit's ten bytes and the event's two
 	std::string text;
@@ -368,7 +386,8 @@ inline Future<UpstreamFile> serve_map_file(MapHub* hub, HttpRequest request) {
 	if (hub->upstream != nullptr) {
 		UpstreamFile theirs = co_await fetch_upstream_file(hub->upstream, request.target);
 		if (hub->observe) {
-			hub->observe("forwarded " + request.target + " -> " + std::to_string(theirs.status) + " " +
+			// The path without the query, which can hold a token.
+			hub->observe("forwarded " + request.path + " -> " + std::to_string(theirs.status) + " " +
 			             theirs.content_type + " " + std::to_string(theirs.body.size()) + " bytes");
 		}
 		co_return theirs;
@@ -772,8 +791,8 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 			done.sets_persona = true;
 			done.persona = 1;
 		}
-		if (hub->upstream != nullptr) {
-			// Logged in here, there, or both: the answer is success if either took the key.
+		// This map's own key is not sent to another origin. A login this map does not take is the upstream's to judge.
+		if (hub->upstream != nullptr && (!ours || hub->plant == "forward_own_key")) {
 			std::string login_data = "{}";
 			if (action.has_argument) {
 				normalize_action_data(action.argument, login_data);
@@ -825,9 +844,10 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 		}
 	}
 	if (hub->observe) {
-		hub->observe("action " + action.action + " " +
-		             (action.has_argument ? action.argument.substr(0, 200) : std::string()) + " -> " +
-		             done.text.substr(0, 120));
+		// The planted defects: the argument as it came, and the answer as it goes.
+		hub->observe(hub->plant == "observe_argument" ? action.action + " " + action.argument.substr(0, 200)
+		             : hub->plant == "observe_answer" ? action.action + " " + done.text.substr(0, 120)
+		                                              : observed_action(action.action, action.argument.size(), done.text));
 	}
 	if (forwarded) {
 		// What the upstream pushed before it answered is already in the mailbox. The answer goes in behind it, so

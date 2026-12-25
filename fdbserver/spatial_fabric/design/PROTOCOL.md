@@ -508,7 +508,7 @@ this section changes until it's decided.
 | ------------------ | ------------------------------------------------------------- | ------------------------------------------ |
 | `GET <path>`       | `("msf", "file", path)` is present                            | The same request goes to the upstream.     |
 | An action          | The row of the object it names, `("msf", "object", class, index)`, is present | The action goes to the upstream, data unchanged. |
-| `login`            | Always tried here                                             | Also sent to the upstream. Success if either takes it. |
+| `login`            | This map takes the key                                        | The key goes to the upstream, which takes it or doesn't. |
 
 - The object an action names is `twRMRootIx`, `twRMCObjectIx`, `twRMTObjectIx`, or `twRMPObjectIx`, by its
   handler.
@@ -516,6 +516,9 @@ this section changes until it's decided.
 - `("msf", "index_base")` holds where the map's own indexes begin, in twenty digits. An overlay sets it to
   1099511627776 (2^40).
 - A file's value is its content type, a line feed, then its bytes.
+- A key this map takes is never sent to the upstream, so a client that's to be logged in at both sends each its key.
+- What the host tells its operator of an action is the action's name, the length of its data, and the start of its
+  answer. Of a `login` it's only whether the key was taken. Of a file it's the path without the query.
 
 | Upstream failure                 | Answer                                |
 | -------------------------------- | ------------------------------------- |

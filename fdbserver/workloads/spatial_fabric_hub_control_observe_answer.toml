@@ -1,0 +1,8 @@
+# A planted control of spatial_fabric_hub: the hub tells its operator an action's answer, the token of a login with it.
+[[test]]
+testTitle = 'spatial_fabric_hub_control_observe_answer'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'hub'
+    plant = 'observe_answer'
+    guestElf = 'map_guest.elf'
