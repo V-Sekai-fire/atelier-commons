@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {writeGlb} from '../../src/rig/sparse.js'
-import {compact,godotCalls,influences,parentsFirst,splitMoved,tangents} from '../../src/godot/scene.js'
+import {compact,godotCalls,influences,layeredShader,parentsFirst,splitMoved,tangents} from '../../src/godot/scene.js'
 import {readGlb} from '../../src/godot/glb.js'
 import {isMp3,readPcm16,pcm16,godotAudio} from '../../src/godot/audio.js'
 
@@ -124,6 +124,45 @@ test('a material that glows keeps its emission colour, texture and strength',asy
   assert.deepEqual([...values.get(sets.get('emission_operator')).bytes],[2,0,0,0,1,0,0,0],'glTF multiplies the colour by the texture')
   const dark=materialSets(await read(await godotCalls(character({alphaMode:'OPAQUE'}),{pixels}))).sets
   assert.ok(![...dark.keys()].some(key=>key.startsWith('emission')),'a material that does not glow stays dark')
+})
+test('a fabric that repeats keeps its tiling, in the standard material when it can hold it and in a shader when not',async()=>{
+  const tiled=(scale,more={})=>({index:0,extensions:{KHR_texture_transform:{scale,...more}}})
+  const weave=(color,normal)=>godotCalls(character({alphaMode:'OPAQUE',material:{name:'Weave',pbrMetallicRoughness:{baseColorTexture:color},normalTexture:normal}}),{pixels})
+  const {values,sets}=materialSets(await read(await weave(tiled([75,91.5],{offset:[.25,.5]}),tiled([75,91.5],{offset:[.25,.5]}))))
+  assert.deepEqual(floats(values.get(sets.get('uv1_scale'))),[75,91.5,1])
+  assert.deepEqual(floats(values.get(sets.get('uv1_offset'))),[.25,.5,0])
+  const plain=materialSets(await read(await weave({index:0},{index:0}))).sets
+  assert.ok(!plain.has('uv1_scale')&&!plain.has('uv1_offset'),'a texture laid once needs no tiling')
+  // A Godot material has one scale and one offset for all of its textures, and cannot turn them.
+  const shaded=async(color,normal)=>{
+    const calls=await read(await weave(color,normal))
+    assert.ok(!calls.some(c=>c.op==='resource'&&c.type==='StandardMaterial3D'),'no standard material stretches the fabric')
+    const material=calls.find(c=>c.op==='resource'&&c.type==='ShaderMaterial'),shader=calls.find(c=>c.op==='resource'&&c.type==='Shader')
+    assert.equal(calls.find(c=>c.op==='set'&&c.object===material.reg&&c.key==='shader').reg,shader.reg)
+    const code=calls.find(c=>c.op==='value'&&c.reg===calls.find(c=>c.op==='set'&&c.object===shader.reg&&c.key==='code').reg)
+    // The exporter refuses a call it does not know, set_shader_parameter among them, and takes the property.
+    assert.ok(!calls.some(c=>c.object===material.reg&&c.op==='call'),'a shader material is set by properties')
+    const named=calls.filter(c=>c.op==='set'&&c.object===material.reg&&c.key.startsWith('shader_parameter/')).map(c=>c.key.slice(17))
+    return {code:new TextDecoder().decode(code.bytes.subarray(8)).replace(/\0+$/,''),named}
+  }
+  const two=await shaded(tiled([4,4]),tiled([75,91.5],{offset:[.25,.5]}))
+  assert.ok(two.code.includes('texture(albedo_map, vec2(4.0*UV.x+0.0*UV.y+0.0,0.0*UV.x+4.0*UV.y+0.0))'),two.code)
+  assert.ok(two.code.includes('texture(normal_map, vec2(75.0*UV.x+0.0*UV.y+0.25,0.0*UV.x+91.5*UV.y+0.5))'),two.code)
+  assert.deepEqual(two.named.sort(),['albedo_map','normal_map'])
+  const one=await shaded(tiled([75,75]),{index:0})
+  assert.ok(one.code.includes('texture(normal_map, vec2(1.0*UV.x+0.0*UV.y+0.0,0.0*UV.x+1.0*UV.y+0.0))'),one.code)
+  // A quarter turn, as three.js lays it: across takes what was down.
+  const turned=await shaded(tiled([2,3],{rotation:Math.PI/2}),tiled([2,3],{rotation:Math.PI/2}))
+  assert.ok(turned.code.includes('texture(albedo_map, vec2(0.0*UV.x+2.0*UV.y+0.0,-3.0*UV.x+0.0*UV.y+0.0))'),turned.code)
+})
+test('the shader of a material says all that the standard material would',()=>{
+  const code=layeredShader({laid:{albedo:[1,1,0,0,0],packed:[2,2,0,0,0],normal:[3,3,0,0,0],emission:[1,1,0,0,0]},see:2,cutoff:.3,doubleSided:true,colored:true,
+    albedo:[.5,.5,.5,1],metallic:1,roughness:.8,normalScale:2,glow:[1,0,0],strength:4})
+  for(const part of ['cull_disabled','COLOR.rgb = mix(pow(','base *= COLOR;','ROUGHNESS = 0.8 * texture(packed_map,','.g;','METALLIC = 1.0 * texture(packed_map,','.b;',
+    'NORMAL_MAP_DEPTH = 2.0;','EMISSION = vec3(1.0,0.0,0.0) * texture(emission_map,',' * 4.0;','ALPHA = base.a;','ALPHA_SCISSOR_THRESHOLD = 0.3;'])assert.ok(code.includes(part),part+'\n'+code)
+  const bare=layeredShader({laid:{albedo:[1,1,0,0,.1]}})
+  for(const part of ['cull_back','ROUGHNESS = 1.0;','METALLIC = 1.0;'])assert.ok(bare.includes(part),part)
+  for(const part of ['ALPHA','EMISSION','NORMAL_MAP','void vertex'])assert.ok(!bare.includes(part),part)
 })
 // The root takes the recording's name, and "Voice" is the name of a file that has none.
 test('a recording named like one of the scene\'s own nodes keeps its tracks, its face and its script',async()=>{

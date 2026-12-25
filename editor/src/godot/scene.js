@@ -121,6 +121,46 @@ func _finished(clip: StringName) -> void:
 `.replace('TREE',()=>JSON.stringify(tree))
 
 // pixels(blob, {opaque}) resolves to {data, width, height} as RGBA bytes.
+// How a glTF texture slot lays its texture: scale, offset and turn (KHR_texture_transform).
+const layout=slot=>{
+  const {scale=[1,1],offset=[0,0],rotation=0}=slot.extensions?.KHR_texture_transform||{}
+  return [...scale,...offset,rotation]
+}
+const literal=v=>{const text=String(+(+v).toFixed(6));return /\./.test(text)?text:text+'.0'}
+// The place in the texture, as three.js works it out: it wrote the file, and its picture is the
+// one the author saw. The turn comes first, then the scale, then the offset.
+const placed=([across,down,right,below,turn])=>{
+  const c=Math.cos(turn),s=Math.sin(turn)
+  return 'vec2('+literal(across*c)+'*UV.x+'+literal(across*s)+'*UV.y+'+literal(right)+','+literal(-down*s)+'*UV.x+'+literal(down*c)+'*UV.y+'+literal(below)+')'
+}
+// A Godot shader that draws what StandardMaterial3D draws for the same glTF material, with each
+// texture laid its own way. `laid` has a layout for each texture the material uses.
+// Colours are linear here, as glTF has them: a shader's numbers are not read as sRGB.
+export function layeredShader({laid,see=0,cutoff=.5,doubleSided=false,colored=false,albedo=[1,1,1,1],metallic=1,roughness=1,normalScale=1,glow=null,strength=1}){
+  const vec=values=>'vec'+values.length+'('+values.map(literal).join(',')+')'
+  const sampler=(name,hint)=>'uniform sampler2D '+name+'_map : '+hint+', filter_linear_mipmap, repeat_enable;'
+  const lines=['shader_type spatial;','render_mode blend_mix, depth_draw_opaque, '+(doubleSided?'cull_disabled':'cull_back')+', diffuse_burley, specular_schlick_ggx;']
+  if(laid.albedo)lines.push(sampler('albedo','source_color'))
+  if(laid.packed)lines.push(sampler('packed','hint_default_white'))
+  if(laid.normal)lines.push(sampler('normal','hint_roughness_normal'))
+  if(laid.emission)lines.push(sampler('emission','source_color, hint_default_black'))
+  // Godot keeps vertex colours in sRGB here, as the standard material is told to read them.
+  if(colored)lines.push('void vertex() {','\tCOLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), COLOR.rgb * (1.0 / 12.92), lessThan(COLOR.rgb, vec3(0.04045)));','}')
+  lines.push('void fragment() {','\tvec4 base = '+vec(albedo)+';')
+  if(laid.albedo)lines.push('\tbase *= texture(albedo_map, '+placed(laid.albedo)+');')
+  if(colored)lines.push('\tbase *= COLOR;')
+  lines.push('\tALBEDO = base.rgb;')
+  // glTF packs roughness in green and metalness in blue.
+  lines.push('\tROUGHNESS = '+literal(roughness)+(laid.packed?' * texture(packed_map, '+placed(laid.packed)+').g':'')+';')
+  lines.push('\tMETALLIC = '+literal(metallic)+(laid.packed&&metallic?' * texture(packed_map, '+placed(laid.packed)+').b':'')+';')
+  if(laid.normal)lines.push('\tNORMAL_MAP = texture(normal_map, '+placed(laid.normal)+').rgb;','\tNORMAL_MAP_DEPTH = '+literal(normalScale)+';')
+  // glTF multiplies the colour by the texture.
+  if(glow)lines.push('\tEMISSION = '+vec(glow)+(laid.emission?' * texture(emission_map, '+placed(laid.emission)+').rgb':'')+' * '+literal(strength)+';')
+  if(see)lines.push('\tALPHA = base.a;')
+  if(see===2)lines.push('\tALPHA_SCISSOR_THRESHOLD = '+literal(cutoff)+';')
+  lines.push('}','')
+  return lines.join('\n')
+}
 export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=>{}}){
   const {json,accessor,image}=readGlb(bytes),calls=new CallList(),nodeName=unique(),boneName=unique()
   const parents=[],world=[]
@@ -190,20 +230,40 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
     if(see===2)properties.alpha_scissor_threshold=float(m.alphaCutoff??.5)
     // Godot keeps vertex colours in 8 bits. sRGB keeps dark hair smooth.
     if(colored)Object.assign(properties,{vertex_color_use_as_albedo:true,vertex_color_is_srgb:true})
-    if(pbr.baseColorTexture)properties.albedo_texture=await texture(pbr.baseColorTexture.index,see?'cutout':'color')
-    if(pbr.metallicRoughnessTexture){
-      const packed=await texture(pbr.metallicRoughnessTexture.index,'data')
-      Object.assign(properties,{roughness_texture:packed,roughness_texture_channel:1})
-      if(properties.metallic.value)Object.assign(properties,{metallic_texture:packed,metallic_texture_channel:2})
-    }
-    if(m.normalTexture)Object.assign(properties,{normal_enabled:true,normal_scale:float(m.normalTexture.scale??1),
-      normal_texture:await texture(m.normalTexture.index,'normal')})
     const glow=m.emissiveFactor||[0,0,0]
+    const slots={albedo:pbr.baseColorTexture,packed:pbr.metallicRoughnessTexture,normal:m.normalTexture,emission:glow.some(Boolean)&&m.emissiveTexture}
+    const laid=Object.fromEntries(Object.entries(slots).filter(([,slot])=>slot).map(([name,slot])=>[name,layout(slot)]))
+    const rows=Object.values(laid)
+    const maps={}
+    if(slots.albedo)maps.albedo=await texture(slots.albedo.index,see?'cutout':'color')
+    if(slots.packed)maps.packed=await texture(slots.packed.index,'data')
+    if(slots.normal)maps.normal=await texture(slots.normal.index,'normal')
+    if(slots.emission)maps.emission=await texture(slots.emission.index,'color')
+    const strength=m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1
+    // A StandardMaterial3D has one scale and one offset for all of its textures, and cannot turn
+    // them. A material that lays its textures differently, or turns one, gets a shader of its own.
+    if(rows.some(row=>row[4]||row.join()!==rows[0].join())){
+      const code=layeredShader({laid,see,cutoff:m.alphaCutoff??.5,doubleSided:!!m.doubleSided,colored,
+        albedo:base,metallic:pbr.metallicFactor??1,roughness:pbr.roughnessFactor??1,
+        normalScale:m.normalTexture?.scale??1,glow:glow.some(Boolean)?glow:null,strength})
+      const shaded=calls.resource('ShaderMaterial',{resource_name:m.name||'',shader:calls.resource('Shader',{code})})
+      for(const [name,map] of Object.entries(maps))calls.set(shaded,'shader_parameter/'+name+'_map',map)
+      materials.set(key,shaded)
+      return shaded
+    }
+    const [across=1,down=1,right=0,below=0]=rows[0]||[]
+    if(across!==1||down!==1)properties.uv1_scale=vector3(across,down,1)
+    if(right||below)properties.uv1_offset=vector3(right,below,0)
+    if(maps.albedo)properties.albedo_texture=maps.albedo
+    if(maps.packed){
+      Object.assign(properties,{roughness_texture:maps.packed,roughness_texture_channel:1})
+      if(properties.metallic.value)Object.assign(properties,{metallic_texture:maps.packed,metallic_texture_channel:2})
+    }
+    if(maps.normal)Object.assign(properties,{normal_enabled:true,normal_scale:float(m.normalTexture.scale??1),normal_texture:maps.normal})
     if(glow.some(Boolean)){
-      Object.assign(properties,{emission_enabled:true,emission:color(...glow.map(srgb),1),
-        emission_energy_multiplier:float(m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1)})
+      Object.assign(properties,{emission_enabled:true,emission:color(...glow.map(srgb),1),emission_energy_multiplier:float(strength)})
       // glTF multiplies the colour by the texture. Godot adds them unless told.
-      if(m.emissiveTexture)Object.assign(properties,{emission_operator:1,emission_texture:await texture(m.emissiveTexture.index,'color')})
+      if(maps.emission)Object.assign(properties,{emission_operator:1,emission_texture:maps.emission})
     }
     materials.set(key,calls.resource('StandardMaterial3D',properties))
     return materials.get(key)
