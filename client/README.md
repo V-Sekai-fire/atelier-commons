@@ -443,14 +443,17 @@ A raised thigh pushes the chains of a skirt off to both of its sides, and the cl
 many joints they have. So what carries each chain turns by a share of either thigh's turn (`VRMC_node_constraint`), and
 colliders do the rest; there are 14 chains of four joints where the author has seven of two.
 
-`tools/check_springs.mjs` plays 25 seconds of a scripted person (walking at 1.5 m/s, ahead and backwards, sideways, stops, a
-half turn, the head turned and nodded, arms up, sitting down) through the client's own stepper with no engine, and
-measures the visible mesh, not the joints. Allowed: 5 mm in the skin at 95% and 15 at worst, 35 degrees of lean, 0.6 s to
-stand still, 10 mm past the place, 3 mm between 144 and 72 frames a second. On her: 0.0 mm at 95% for every kind of chain;
-at worst 10.6 for the side bangs, 10.5 for the skirt (a forearm against the hem), 9.3 for the ears (arms straight up) and 0
-for the rest; the skirt leans 33 degrees, hair 27 at most; 6.0 mm past; 0.6 mm between the rates. Its control, the same file
+`tools/check_springs.mjs` plays 27 seconds of a scripted person (ahead, backwards and sideways, stops, a half turn, a corner,
+the head turned and nodded, arms up, sitting down) through the client's own stepper with no engine, at a stroll of 1.5 m/s
+and at the client's own 4 m/s with stops in an eighth of a second. It measures the visible mesh, not the joints. Allowed:
+5 mm in the skin at 95% and 15 at worst, 35 degrees of lean, 0.5 s to stand still, 10 mm past the place, 3 mm between 144
+and 72 frames a second. On her, at 4 m/s: 0.0 mm at 95% for every kind of chain; at worst 11.3 for the skirt, 10.8 for the
+side bangs, 8.1 for the ears (9.7 at a stroll) and 0 for the rest; hair leans 34 degrees at most, the side bangs 22, the
+skirt 30; 5.6 mm past; 2.4 mm between the rates. The skirt's swing is counted against the hips (the format's `center`), so
+that going fast does not press it into the thighs. Its control, the same file
 without colliders, fails with 30 mm. Counted is what hangs on the springs by more than half: the upper back hair goes with
-the head in the author's weights, and an arm held straight up goes through it.
+the head in the author's weights, and an arm held straight up goes through it. The script holds the wrists 0.30 m to the
+side, as the client does with the hands at rest; a forearm held closer presses into the hem.
 
 **Mire's hair is opaque by design**: every one of her ten materials is opaque, and 0.0% of the
 hair texture's sampled texels are soft alpha, so the client leaves it opaque and this avatar does not exercise the
