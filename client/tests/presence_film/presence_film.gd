@@ -49,6 +49,7 @@ class World extends RefCounted:
 	var session := 0
 	var next_packet := 0
 	var next_frame := 0
+	var heard := -1 # the newest tick of the people that came to this client
 	## player -> [[microseconds, whether tracked parts came with it]]
 	var offs := {} # player -> of the last seconds { usec, metres off or -1 when not drawn, limit, ring, server, drawn, late, wrong }
 	var arrivals := {}
@@ -84,6 +85,8 @@ var _facing := {}
 var _mark_planted := 0.0 # metres that the discs are put wrongly: the control of the reading
 var _ticks_planted := 0.0 # that the walker's body is older than the tick it is said to be of: the control of the distances
 var _age_planted := 0.0 # ticks that the walker is shown late, as the client itself says: the control of the age
+var _cut_planted := false # nothing comes to the viewer for a second in which nobody moves: the control of the silence
+var _cut_from := -1
 var _planted_seen := { due = 0, flagged = 0 }
 var _blank := 0 # pictures of the floor in which nothing was drawn
 var _finished := false
@@ -114,6 +117,8 @@ func _initialize() -> void:
 			_ticks_planted = float(argument.trim_prefix("--ticks-planted="))
 		elif argument.begins_with("--age-planted="):
 			_age_planted = float(argument.trim_prefix("--age-planted="))
+		elif argument == "--cut-planted":
+			_cut_planted = true
 		elif argument.begins_with("--still="):
 			_still_directory = argument.trim_prefix("--still=")
 		elif argument.begins_with("--client="):
@@ -121,10 +126,10 @@ func _initialize() -> void:
 		elif argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
 	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{real}", FileAccess.get_file_as_string(run.path_join("real_clients.txt")).strip_edges()).replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
-	if _ticks_planted > 0.0 and _age_planted > 0.0:
+	if int(_ticks_planted > 0.0) + int(_age_planted > 0.0) + int(_cut_planted) > 1:
 		push_error("plant one fault at a time")
 		quit(1)
-	if _ticks_planted > 0.0 or _age_planted > 0.0:
+	if _ticks_planted > 0.0 or _age_planted > 0.0 or _cut_planted:
 		_film.stamp = "PLANTED FAULT, NOT A RESULT"
 	root.size = Vector2i(1920, 1080)
 	if _feet_directory.is_empty() and FileAccess.file_exists(run.path_join("floor_%s.tsv" % generation)):
@@ -133,7 +138,7 @@ func _initialize() -> void:
 			_seconds_read[fields[0]] = [float(fields[1]), float(fields[2])]
 	RenderingServer.set_default_clear_color(FilmPicture.PAPER)
 	_segments = _film.segments.filter(func(p_segment: Dictionary) -> bool: return p_segment.get("client", "new") == generation and (only.is_empty() or p_segment.get("case", "") == only))
-	_shown = FileAccess.open(run.path_join("shown_%s%s.tsv" % [generation, "_planted" if _ticks_planted > 0.0 or _age_planted > 0.0 else ""]), FileAccess.WRITE)
+	_shown = FileAccess.open(run.path_join("shown_%s%s.tsv" % [generation, "_planted" if _ticks_planted > 0.0 or _age_planted > 0.0 or _cut_planted else ""]), FileAccess.WRITE)
 	if FileAccess.file_exists(run.path_join("verdicts.tsv")):
 		for line in FileAccess.get_file_as_string(run.path_join("verdicts.tsv")).split("\n", false):
 			_verdicts[line.get_slice("\t", 0)] = line.get_slice("\t", 1).strip_edges()
@@ -196,6 +201,8 @@ func _next_segment() -> void:
 		return
 	var tape: RefCounted = _tapes[segment.tape]
 	_clock = _beginning(tape, segment)
+	if _cut_planted and _cut_from < 0:
+		_cut_from = _all_stand(tape, segment)
 	_ends = _clock + int(segment.seconds * 1e6) if segment.has("seconds") else tape.cases[segment.case][1]
 	_worlds = [_new_world(tape, segment.viewer, segment, FilmPicture.MAIN), _new_world(tape, segment.second, segment, FilmPicture.OTHER)]
 	_zoom = SubViewport.new()
@@ -303,6 +310,22 @@ static func _recolour(p_avatars: Node) -> int:
 	return coloured
 
 
+## When the viewer and the walker of a case begin to stand still for over a second, or -1.
+func _all_stand(p_tape: RefCounted, p_segment: Dictionary) -> int:
+	var since := -1
+	var places: Array = []
+	for heard: Array in p_tape.first_heard:
+		if heard[0] < _clock + 500000 or heard[0] > p_tape.cases[p_segment.case][1]:
+			continue
+		var now: Array = [p_segment.viewer, p_segment.walker].map(func(p_player: float) -> Variant: return p_tape.place_at(int(p_player), float(heard[1])))
+		if now != places or now.has(null):
+			since = heard[0]
+			places = now
+		elif heard[0] - since > 1300000:
+			return since + 200000
+	return -1
+
+
 ## At 50 and 52 m of the world's origin, where the viewer of these cases stands: a gate on +X, or all round.
 func _stand_posts(p_ground: Node3D, p_segment: Dictionary) -> void:
 	var number := 0
@@ -335,7 +358,12 @@ func _step(p_tape: RefCounted, r_world: World, p_usec: int, p_stands: bool) -> A
 		shown = frames[r_world.next_frame]
 		r_world.client.begin_frame(shown[1])
 		while r_world.next_packet < packets.size() and packets[r_world.next_packet][0] <= shown[0]:
+			if _cut_from >= 0 and r_world == _worlds[0] and packets[r_world.next_packet][0] >= _cut_from and packets[r_world.next_packet][0] < _cut_from + 1000000:
+				r_world.next_packet += 1
+				continue
 			var bytes: PackedByteArray = p_tape.bytes_at(packets[r_world.next_packet][1])
+			if bytes[51] == 1:
+				r_world.heard = maxi(r_world.heard, bytes.decode_u64(68))
 			if p_stands and bytes[51] == 2:
 				bytes = _standing(p_tape, bytes)
 			_note_arrival(r_world, bytes, packets[r_world.next_packet][0])
@@ -389,11 +417,15 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 		var now: Variant = p_tape.place_at(player, float(_tick_at(p_tape, p_usec)))
 		if player == viewer or now == null:
 			continue
-		var here: Vector3 = p_tape.place_at(viewer, float(_tick_at(p_tape, p_usec)))
+		var here: Variant = p_tape.place_at(viewer, float(_tick_at(p_tape, p_usec)))
+		if here == null:
+			total.looks += 1
+			total.unmeasured += 1
+			continue
 		var ring := 0
 		while Vector2(now.x - here.x, now.z - here.z).length() > RINGS[ring][0]:
 			ring += 1
-		var off := { usec = p_usec, limit = RINGS[ring][1], ring = ring, metres = -1.0, too_old = false, drawn_at_all = body != null }
+		var off := { usec = p_usec, limit = RINGS[ring][1], ring = ring, metres = -1.0, too_old = false, silent = (_tick_at(p_tape, p_usec) - _worlds[0].heard) / 32.0, drawn_at_all = body != null }
 		var planted := _ticks_planted if player == int(p_segment.walker) else 0.0
 		var place: Vector3 = body.root_place if body != null else Vector3.ZERO
 		var aged := _age_planted > 0.0 and body != null and player == int(p_segment.walker)
@@ -408,9 +440,13 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 			off.server = server
 			off.drawn = place
 			off.late = (_tick_at(p_tape, p_usec) - tick) / 32.0
-		off.too_old = body != null and tick >= 0.0 and _tick_at(p_tape, p_usec) - tick > AGE_MOST_TICKS
+		# A client goes on by its own clock when nothing comes, and says so of no tick: what it has heard counts as well.
+		off.too_old = body != null and (off.silent * 32.0 > AGE_MOST_TICKS or tick >= 0.0 and _tick_at(p_tape, p_usec) - tick > AGE_MOST_TICKS)
 		off.wrong = body == null or off.metres > off.limit or off.too_old
 		if aged:
+			_planted_seen.due += 1
+			_planted_seen.flagged += int(off.too_old and off.metres <= off.limit)
+		if _cut_from >= 0 and player == int(p_segment.walker) and p_usec < _cut_from + 1000000 and p_usec > _cut_from + 1e6 / 32.0 * (AGE_MOST_TICKS + 3.0):
 			_planted_seen.due += 1
 			_planted_seen.flagged += int(off.too_old and off.metres <= off.limit)
 		if planted > 0.0 and server != null:
@@ -588,15 +624,9 @@ func _save_still(p_name: String) -> void:
 	root.get_texture().get_image().save_png(_still_directory.path_join(p_name + ".png"))
 
 
-## The newest tick of which anybody's own avatar had arrived.
+## The newest tick that anybody on the tape had heard of, so that a viewer cut off from everything does not stop the clock.
 func _tick_at(p_tape: RefCounted, p_usec: int) -> int:
-	for world in _worlds:
-		var newest := -1
-		for known: Dictionary in world.client.feed.players.players.values():
-			newest = maxi(newest, known.tick)
-		if newest >= 0:
-			return newest
-	return -1
+	return p_tape.newest_tick_at(p_usec)
 
 
 ## player -> { letter, colour, place, sent, wrong, large }: everybody of the tape who stands somewhere at the tick.
@@ -785,6 +815,8 @@ func _say(p_segment: Dictionary, p_tape: RefCounted, p_tick: int, p_walker: int,
 	var red: Dictionary = _totals[p_segment.case].red
 	var seconds: float = red.values().reduce(func(p_sum: float, p_one: float) -> float: return p_sum + p_one, 0.0) if p_segment.get("crowd", false) else red.get(p_walker, 0.0)
 	var late := "" if off.metres < 0.0 else "Drawn as the server had them %.2f s %s. " % [absf(off.late), "before" if off.late >= 0.0 else "later"]
+	if off.silent * 32.0 > AGE_MOST_TICKS:
+		late = "A has heard nothing for %.1f s. " % off.silent
 	state.lines.append([late + "In red so far: %.1f s" % seconds, FilmPicture.WRONG if seconds > 0.0 else FilmPicture.QUIET, 24])
 	if _speed > 1:
 		state.stamp_speed = "Played %d times as fast" % _speed
@@ -836,10 +868,13 @@ func _finish() -> bool:
 		# An age that is allowed must not be flagged at all.
 		blind = _planted_seen.due == 0 or _planted_seen.flagged != (_planted_seen.due if _age_planted > AGE_MOST_TICKS else 0)
 		print("FILM planted: shown %.0f ticks late, as the client says, in %d looks, flagged by the age alone in %d: %s" % [_age_planted, _planted_seen.due, _planted_seen.flagged, "WRONG" if blind else "RIGHT"])
+	if _cut_planted:
+		blind = _planted_seen.due == 0 or _planted_seen.flagged < _planted_seen.due
+		print("FILM planted: nothing came to the viewer for a second and nobody moved, to be flagged by the age alone in %d looks, flagged in %d: %s" % [_planted_seen.due, _planted_seen.flagged, "NOT CAUGHT" if blind else "CAUGHT"])
 	_shown.close()
 	if _truth != null:
 		_truth.close()
 	print("FILM %d times a picture of the floor was blank" % _blank)
 	_finished = true
-	quit(int(blind or _drawn_differences > 0 or _blank > (BLANK_MOST if _truth != null else 0)))
+	quit(int(blind or _drawn_differences > 0 and not _cut_planted or _blank > (BLANK_MOST if _truth != null else 0)))
 	return true
