@@ -75,6 +75,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -109,11 +110,11 @@ constexpr double PUMP_SECONDS = 0.002;
 constexpr double CONNECT_SECONDS = 3.0;
 // A client that hears no heartbeat of its island for this long treats the authority as gone.
 constexpr double SILENCE_SECONDS = 3.0;
-// A neighbour's state is held for this long after it came. The holder counts ticks of its timer, which fire late and
-// never early, from the one before the state came.
 constexpr double SAME_MOMENT_SECONDS = 0.001;
 // Two ticks of an island further apart than this, and it stood in between.
 constexpr double STOOD_SECONDS = 2.5 * island_authority::TICK_SECONDS;
+// A neighbour's state is held for this long after it came. The holder counts ticks of its timer, which fire late and
+// never early, from the one before the state came.
 constexpr double HELD_SECONDS = island_authority::NEIGHBOUR_HELD_TICKS * island_authority::TICK_SECONDS;
 constexpr double HELD_SLACK_SECONDS = island_authority::TICK_SECONDS + 0.1;
 // An instance that has just taken an island has read its neighbours' rows after this long at most.
@@ -481,7 +482,17 @@ struct VisVerdict {
 	double ring_seconds[island_authority::RING_MOST + 1] = {};
 	uint64_t ring_readings[island_authority::RING_MOST + 1] = {};
 	uint64_t ring_entered[island_authority::RING_MOST + 1] = {};
-	uint64_t readings_standing = 0; // made while the island delivered no tick, and held to their spacing alone
+	// The times an island stood at its durability bound; longer times between two ticks that the bound doesn't
+	// explain; and the readings made in a stand and on the first tick after one. Then every reading by whether it
+	// could be held to its ring, and how much later than its period the latest came.
+	uint64_t stands = 0;
+	uint64_t gaps_unexplained = 0;
+	uint64_t readings_standing = 0;
+	uint64_t readings_after_stand = 0;
+	uint64_t readings_judged = 0;
+	uint64_t readings_unjudged = 0;
+	uint64_t readings_unjudged_standing = 0;
+	double reading_latest = 0;
 	uint64_t readings_overdue = 0;
 	uint64_t readings_needless = 0;
 	uint64_t rows_behind_most = 0;
@@ -662,6 +673,54 @@ uint32_t ring_between(TickPositions const& p_island, TickPositions const& p_know
 	return ring;
 }
 
+// When each instance's island stood at its durability bound: from a tick that is the window past the last committed
+// one, to the next tick it took. The tick before and the tick after are not of the stand.
+struct Stands {
+	std::map<uint64_t, std::vector<std::pair<double, double>>> of; // by instance, in the order of time
+	uint64_t count = 0;
+	uint64_t gaps_unexplained = 0;
+
+	explicit Stands(island_authority::Observations const& p_observed) {
+		std::map<uint64_t, const TickPositions*> last;
+		for (TickPositions const& tick : p_observed.positions) {
+			const TickPositions*& before = last[tick.owner];
+			if (before != nullptr && tick.at - before->at > STOOD_SECONDS && before->epoch == tick.epoch &&
+			    before->zone == tick.zone) {
+				if (at_bound(*before)) {
+					of[tick.owner].emplace_back(before->at, tick.at);
+					count++;
+				} else {
+					gaps_unexplained++;
+				}
+			}
+			before = &tick;
+		}
+		for (std::pair<const uint64_t, const TickPositions*> const& entry : last) {
+			if (at_bound(*entry.second)) {
+				of[entry.first].emplace_back(entry.second->at, std::numeric_limits<double>::max());
+			}
+		}
+	}
+	static bool at_bound(TickPositions const& p_tick) {
+		return p_tick.tick >= p_tick.committed_tick + island_authority::DURABILITY_WINDOW_TICKS;
+	}
+	bool standing(uint64_t p_owner, double p_at) const {
+		std::map<uint64_t, std::vector<std::pair<double, double>>>::const_iterator found = of.find(p_owner);
+		return found != of.end() && std::any_of(found->second.begin(),
+		                                        found->second.end(),
+		                                        [p_at](std::pair<double, double> const& p_stand) {
+			                                        return p_at > p_stand.first && p_at < p_stand.second;
+		                                        });
+	}
+	bool first_after(uint64_t p_owner, double p_at) const {
+		std::map<uint64_t, std::vector<std::pair<double, double>>>::const_iterator found = of.find(p_owner);
+		return found != of.end() &&
+		       std::any_of(found->second.begin(),
+		                   found->second.end(),
+		                   [p_at](std::pair<double, double> const& p_stand) { return p_at == p_stand.second; });
+	}
+};
+
 // For each tick of an island, the cubes that jumped, or were first shown, in the last JUMP_TOLD_TICKS ticks under its
 // holder, by the island's own record. The ticks before `r_from` are too near the start of the record to say.
 std::map<TickOf, std::set<uint32_t>> jumped_lately(std::vector<const TickPositions*> const& p_ticks, TickOf& r_from) {
@@ -710,6 +769,132 @@ struct Newest {
 		}
 	}
 };
+
+// Holds each reading of a neighbour's rows to the ring the neighbour stood in, whether the reader's island stood still
+// or not. The ring is worked out here, and what the reader took it for isn't asked: its cubes are those of the last
+// tick it took, and stay there while it stands; the neighbour's are those of the rows that the reading before brought
+// back and of the newest state that had come. A state that came in the very moment, or that is about to be dropped, may
+// be known or not, so there is a nearest ring and a farthest.
+void judge_readings(island_authority::Observations const& p_observed,
+                    std::map<TickOf, const TickPositions*> const& p_delivered_at,
+                    Stands const& p_stands,
+                    VisVerdict& r_verdict) {
+	using Holding = std::tuple<uint32_t, uint64_t, uint64_t>; // the island, its lease's epoch, and the instance
+	std::map<Holding, std::vector<const TickPositions*>> own_ticks;
+	for (TickPositions const& tick : p_observed.positions) {
+		own_ticks[{ tick.zone, tick.epoch, tick.owner }].push_back(&tick);
+	}
+	std::map<std::pair<uint64_t, uint32_t>, std::vector<const island_authority::FeedArrival*>> came_to;
+	for (island_authority::FeedArrival const& arrival : p_observed.arrivals) {
+		came_to[{ arrival.to_owner, arrival.zone }].push_back(&arrival);
+	}
+	std::map<std::pair<Holding, uint32_t>, std::vector<const island_authority::RingReading*>> readings_of;
+	for (island_authority::RingReading const& reading : p_observed.readings) {
+		readings_of[{ Holding{ reading.of_zone, reading.of_epoch, reading.owner }, reading.zone }].push_back(&reading);
+	}
+	constexpr double TICK = island_authority::TICK_SECONDS;
+	for (std::pair<const std::pair<Holding, uint32_t>, std::vector<const island_authority::RingReading*>> const& entry :
+	     readings_of) {
+		std::vector<const TickPositions*> const& own = own_ticks[entry.first.first];
+		std::vector<const island_authority::FeedArrival*> const& came =
+		    came_to[{ std::get<2>(entry.first.first), entry.first.second }];
+		std::vector<const island_authority::RingReading*> const& readings = entry.second;
+		const island_authority::RingReading* rows = nullptr; // the last one that was answered
+		uint64_t newest_lease = 0;
+		size_t arrived = 0;
+		for (size_t index = 0; index < readings.size(); index++) {
+			island_authority::RingReading const& before = *readings[index];
+			rows = before.answered ? &before : rows;
+			const island_authority::RingReading* next = index + 1 < readings.size() ? readings[index + 1] : nullptr;
+			// With no reading after it, it is held to the last tick the island took: one was due by then or not.
+			double until = next != nullptr ? next->asked_at : own.empty() ? 0 : own.back()->at;
+			bool standing = p_stands.standing(before.owner, until);
+			std::map<TickOf, const TickPositions*>::const_iterator read =
+			    rows == nullptr ? p_delivered_at.end()
+			                    : p_delivered_at.find({ entry.first.second, rows->epoch, rows->tick });
+			if (own.empty() || own.front()->at > before.asked_at || read == p_delivered_at.end()) {
+				// Before the instance's first tick, or the rows are of a tick from before the record began.
+				r_verdict.readings_unjudged += next != nullptr ? 1 : 0;
+				r_verdict.readings_unjudged_standing += next != nullptr && standing ? 1 : 0;
+				continue;
+			}
+			// The nearest and the farthest ring at a moment.
+			std::function<std::pair<uint32_t, uint32_t>(double)> rings_at = [&](double p_at) {
+				std::vector<const TickPositions*>::const_iterator after =
+				    std::upper_bound(own.begin(), own.end(), p_at, [](double p_moment, const TickPositions* p_tick) {
+					    return p_moment < p_tick->at;
+				    });
+				TickPositions const& mine = after == own.begin() ? *own.front() : **std::prev(after);
+				Newest certain;
+				Newest possible;
+				for (const island_authority::FeedArrival* arrival : came) {
+					if (arrival->at > p_at || arrival->at < p_at - HELD_SECONDS - HELD_SLACK_SECONDS) {
+						continue;
+					}
+					possible.take(arrival);
+					if (arrival->at < p_at) {
+						certain.take(arrival);
+					}
+				}
+				uint32_t from_rows = ring_between(mine, known_cubes(read->second, nullptr, {}));
+				uint32_t nearest = from_rows;
+				uint32_t farthest = from_rows;
+				bool holds = certain.state != nullptr && certain.state->epoch >= rows->lease_epoch &&
+				             p_at - certain.state->at < HELD_SECONDS - TICK;
+				for (Newest const& candidate : { certain, possible }) {
+					if (candidate.state != nullptr) {
+						std::map<TickOf, const TickPositions*>::const_iterator sent = p_delivered_at.find(
+						    { candidate.state->zone, candidate.state->epoch, candidate.state->tick });
+						if (sent != p_delivered_at.end()) {
+							uint32_t with_it =
+							    ring_between(mine, known_cubes(read->second, sent->second, candidate.state->gids));
+							nearest = std::min(nearest, with_it);
+							farthest = holds && candidate.state == certain.state ? with_it : farthest;
+						}
+					}
+				}
+				return std::pair<uint32_t, uint32_t>{ nearest, farthest };
+			};
+			// Early: a reading comes a period after the one before it, and a timer may have been a tick late once. What
+			// has a newer lease than the rows had is read at once.
+			for (; arrived < came.size() && came[arrived]->at <= until; arrived++) {
+				newest_lease = std::max(newest_lease, came[arrived]->epoch);
+			}
+			if (next != nullptr) {
+				r_verdict.readings_judged++;
+				double least = (double)(island_authority::ring_every_ticks(rings_at(until).first) - 1) * TICK;
+				if (newest_lease <= rows->lease_epoch && until - before.asked_at + SAME_MOMENT_SECONDS < least) {
+					r_verdict.readings_needless++;
+				}
+			}
+			// Late: from the moment the reading before ended, and at each tick and each state that came, the next one
+			// is due a period of the ring of that moment after the one before was asked for.
+			std::vector<double> moments{ before.ended_at };
+			for (const TickPositions* tick : own) {
+				if (tick->at > before.ended_at && tick->at < until) {
+					moments.push_back(tick->at);
+				}
+			}
+			for (const island_authority::FeedArrival* arrival : came) {
+				if (arrival->at > before.ended_at && arrival->at < until) {
+					moments.push_back(arrival->at);
+				}
+			}
+			std::sort(moments.begin(), moments.end());
+			for (size_t moment = 0; moment < moments.size(); moment++) {
+				uint32_t ring = rings_at(moments[moment]).second;
+				double due = std::max(moments[moment],
+				                      before.asked_at + (double)island_authority::ring_every_ticks(ring) * TICK);
+				if (moment + 1 < moments.size() && due > moments[moment + 1]) {
+					continue; // the ring was another one before it was due
+				}
+				r_verdict.reading_latest = std::max(r_verdict.reading_latest, until - due);
+				r_verdict.readings_overdue += until - due > 2 * TICK + HELD_SLACK_SECONDS ? 1 : 0;
+				break;
+			}
+		}
+	}
+}
 
 VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
                             std::vector<std::vector<Holder>> const& p_holders) {
@@ -791,8 +976,9 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 	}
 	std::map<std::pair<uint64_t, uint32_t>, size_t> reading_at;
 	std::map<std::pair<uint64_t, uint32_t>, std::pair<double, uint32_t>> ring_before; // when, and which
-	// The stretches in which an instance delivered no tick: before its first, while its island stood, after its last.
-	std::map<std::pair<uint64_t, uint32_t>, std::vector<std::pair<double, double>>> stood_of;
+	Stands stands(observed);
+	verdict.stands = stands.count;
+	verdict.gaps_unexplained = stands.gaps_unexplained;
 	std::map<uint64_t, double> first_tick_of; // by instance
 	// What the oracle said each viewer of an island saw at that island's tick before, under the same holder. A
 	// viewer that was not up at that tick, and every viewer of a new holder, had seen nothing.
@@ -956,16 +1142,11 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 			    ring_before.find(pair);
 			uint32_t slower = was == ring_before.end() ? ring : std::max(ring, was->second.second);
 			if (was != ring_before.end()) {
-				// An island at its bound takes no tick, and its timer goes on reading. Where the neighbour stood in
-				// that time isn't on record, so those readings are held to their own spacing, below.
-				double passed = positions.at - was->second.first;
-				if (passed > STOOD_SECONDS) {
-					stood_of[pair].emplace_back(was->second.first, positions.at);
-				} else {
-					verdict.ring_seconds[std::min(ring, was->second.second)] += passed;
+				// The readings of a stand aren't counted with the ticks' own, and so its time isn't. Each of them is
+				// held to its ring in judge_readings.
+				if (!stands.first_after(positions.owner, positions.at)) {
+					verdict.ring_seconds[std::min(ring, was->second.second)] += positions.at - was->second.first;
 				}
-			} else {
-				stood_of[pair].emplace_back(0.0, positions.at);
 			}
 			verdict.ring_entered[ring] += was == ring_before.end() || was->second.second != ring ? 1 : 0;
 			ring_before[pair] = { positions.at, ring };
@@ -1078,34 +1259,24 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 		seen_before[positions.zone] = seen_now;
 		hidden_before[positions.zone] = hidden_now;
 	}
-	for (std::pair<const std::pair<uint64_t, uint32_t>, std::vector<const island_authority::RingReading*>> const&
-	         entry : readings_of) {
-		std::vector<std::pair<double, double>>& stood = stood_of[entry.first];
-		std::map<std::pair<uint64_t, uint32_t>, std::pair<double, uint32_t>>::const_iterator last_tick =
-		    ring_before.find(entry.first);
-		stood.emplace_back(last_tick == ring_before.end() ? 0.0 : last_tick->second.first,
-		                   std::numeric_limits<double>::max());
-		const island_authority::RingReading* before = nullptr;
-		uint64_t crowded = 0;
-		for (const island_authority::RingReading* reading : entry.second) {
-			uint32_t ring = std::min(reading->ring, island_authority::RING_MOST);
-			bool while_standing =
-			    std::any_of(stood.begin(), stood.end(), [reading](std::pair<double, double> const& p_stretch) {
-				    return reading->asked_at > p_stretch.first && reading->asked_at <= p_stretch.second;
-			    });
-			(while_standing ? verdict.readings_standing : verdict.ring_readings[ring])++;
-			// Two readings of one ring are its period apart, and a timer may be a tick late once.
-			if (before != nullptr && before->ring == reading->ring &&
-			    reading->asked_at - before->asked_at + SAME_MOMENT_SECONDS <
-			        (double)(island_authority::ring_every_ticks(ring) - 1) * island_authority::TICK_SECONDS) {
-				crowded++;
-			}
-			before = reading;
+	// And the time an instance went on reading after the last tick it took, unless its island stood from then on.
+	for (std::pair<const std::pair<uint64_t, uint32_t>, std::pair<double, uint32_t>> const& entry : ring_before) {
+		std::vector<const island_authority::RingReading*> const& readings = readings_of[entry.first];
+		if (!readings.empty() && readings.back()->asked_at > entry.second.first &&
+		    !stands.standing(entry.first.first, readings.back()->asked_at)) {
+			verdict.ring_seconds[entry.second.second] += readings.back()->asked_at - entry.second.first;
 		}
-		// A new lease of the neighbour is read at once.
-		uint64_t leases = entry.first.second < p_holders.size() ? p_holders[entry.first.second].size() : 0;
-		verdict.readings_needless += crowded > leases ? 1 : 0;
 	}
+	for (island_authority::RingReading const& reading : observed.readings) {
+		if (stands.standing(reading.owner, reading.asked_at)) {
+			verdict.readings_standing++;
+		} else if (stands.first_after(reading.owner, reading.asked_at)) {
+			verdict.readings_after_stand++;
+		} else {
+			verdict.ring_readings[std::min(reading.ring, island_authority::RING_MOST)]++;
+		}
+	}
+	judge_readings(observed, delivered_at, stands, verdict);
 	for (uint32_t ring = 1; ring <= island_authority::RING_MOST; ring++) {
 		// Once a period, once more each time a neighbour comes into the ring, and what a new lease asks for.
 		double most = verdict.ring_seconds[ring] /
@@ -1197,6 +1368,9 @@ struct IslandRelayWorkload : TestWorkload {
 	bool jump_lost;
 	bool plant_jump_untold;
 	int plant_read_as_ring;
+	int plant_read_as_ring_standing;
+	bool plant_reading_missed_standing;
+	bool plant_reading_missed_after_stand;
 	std::vector<const char*> planted; // the defects this run plants, by the names their effects are counted under
 	std::map<std::string, uint64_t> effects_judged; // the effects when the last judgement of a planted miss began
 	bool jump_now = false;
@@ -1294,6 +1468,9 @@ struct IslandRelayWorkload : TestWorkload {
 		jump_lost = getOption(options, "jump_lost"_sr, false);
 		plant_jump_untold = getOption(options, "plant_jump_untold"_sr, false);
 		plant_read_as_ring = getOption(options, "plant_read_as_ring"_sr, 0);
+		plant_read_as_ring_standing = getOption(options, "plant_read_as_ring_standing"_sr, 0);
+		plant_reading_missed_standing = getOption(options, "plant_reading_missed_standing"_sr, false);
+		plant_reading_missed_after_stand = getOption(options, "plant_reading_missed_after_stand"_sr, false);
 		feed_dropped = getOption(options, "feed_dropped"_sr, 0.0);
 		feed_delayed = getOption(options, "feed_delayed"_sr, 0.0);
 		feed_outages = getOption(options, "feed_outages"_sr, false);
@@ -3402,12 +3579,23 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 		}
 		std::printf("island_relay %s: ring readings: %llu late for their ring, %llu rings read oftener than their "
-		            "period, %llu made while an island stood; %llu messages were sent for a jump alone\n",
+		            "period; %llu messages were sent for a jump alone\n",
 		            p_self->scenario.c_str(),
 		            (unsigned long long)verdict.readings_overdue,
 		            (unsigned long long)verdict.readings_needless,
-		            (unsigned long long)verdict.readings_standing,
 		            (unsigned long long)verdict.jump_messages);
+		std::printf("island_relay %s: stands: %llu at the bound, with %llu readings in them and %llu on the first tick "
+		            "after; %llu readings held to their ring, %llu that could not be, %llu of those in a stand; the "
+		            "latest %.0f ms past its period; %llu longer gaps that the bound does not explain\n",
+		            p_self->scenario.c_str(),
+		            (unsigned long long)verdict.stands,
+		            (unsigned long long)verdict.readings_standing,
+		            (unsigned long long)verdict.readings_after_stand,
+		            (unsigned long long)verdict.readings_judged,
+		            (unsigned long long)verdict.readings_unjudged,
+		            (unsigned long long)verdict.readings_unjudged_standing,
+		            verdict.reading_latest * 1000.0,
+		            (unsigned long long)verdict.gaps_unexplained);
 		if (p_self->jumped_at > 0) {
 			uint64_t unseen = 0;
 			for (double at : verdict.without_state_at) {
@@ -3824,6 +4012,9 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.deposed_accepted = p_self->plant_deposed_accepted;
 		defects.jump_untold = p_self->plant_jump_untold;
 		defects.read_as_ring = p_self->plant_read_as_ring;
+		defects.read_as_ring_standing = p_self->plant_read_as_ring_standing;
+		defects.reading_missed_standing = p_self->plant_reading_missed_standing;
+		defects.reading_missed_after_stand = p_self->plant_reading_missed_after_stand;
 		defects.feed_dropped = p_self->feed_dropped;
 		defects.feed_delayed = p_self->feed_delayed;
 		defects.feed_outages = p_self->feed_outages;
@@ -3862,6 +4053,9 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_deposed_accepted, "deposed_accepted" },
 		       std::pair<bool, const char*>{ p_self->plant_jump_untold, "jump_untold" },
 		       std::pair<bool, const char*>{ p_self->plant_read_as_ring != 0, "read_as_ring" },
+		       std::pair<bool, const char*>{ p_self->plant_read_as_ring_standing != 0, "read_as_ring_standing" },
+		       std::pair<bool, const char*>{ p_self->plant_reading_missed_standing, "reading_missed_standing" },
+		       std::pair<bool, const char*>{ p_self->plant_reading_missed_after_stand, "reading_missed_after_stand" },
 		       std::pair<bool, const char*>{ defects.miss_viewer_left_out, "miss_viewer_left_out" },
 		       std::pair<bool, const char*>{ defects.miss_tick_twice, "miss_tick_twice" },
 		       std::pair<bool, const char*>{ defects.miss_stale_after_newer, "miss_stale_after_newer" },

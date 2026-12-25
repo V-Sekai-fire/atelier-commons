@@ -592,12 +592,25 @@ Future<Event> read_neighbours_in_transaction(IslandShell* p_shell, std::vector<s
 
 Future<Void> read_neighbours(IslandShell* p_shell, Action p_action) {
 	double asked_at = now();
+	uint64_t of_epoch = p_shell->lease_held->epoch;
 	Optional<Event> read =
 	    co_await within(read_neighbours_in_transaction(p_shell, p_action.rings), ACTION_TIMEOUT_MILLISECONDS);
 	if (observations().recording) {
 		for (std::pair<uint32_t, uint32_t> const& to_read : p_action.rings) {
-			observations().readings.push_back(
-			    RingReading{ p_shell->owner, to_read.first, to_read.second, asked_at, now() });
+			RingReading reading{ p_shell->owner, to_read.first, to_read.second, asked_at, now() };
+			reading.of_zone = p_shell->zone;
+			reading.of_epoch = of_epoch;
+			if (read.present()) {
+				for (IslandMachine::NeighbourReading const& rows : read.get().neighbours) {
+					if (rows.zone == to_read.first) {
+						reading.answered = true;
+						reading.epoch = rows.epoch;
+						reading.tick = rows.tick;
+						reading.lease_epoch = rows.lease_epoch;
+					}
+				}
+			}
+			observations().readings.push_back(reading);
 		}
 	}
 	Event event;

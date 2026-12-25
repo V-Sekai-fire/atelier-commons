@@ -322,6 +322,9 @@ struct IslandMachine {
 	std::vector<NeighbourReading> neighbours;
 	bool reading_neighbours = false;
 	bool stepped = false; // whether the timer's last firing took a tick
+	bool stands = false; // whether it found the tick at the bound
+	bool stood = false; // whether it took the first tick after a stand
+	bool missed_in_stand = false; // planted: whether this stand's first due reading was left out
 	std::map<uint32_t, uint64_t> read_asked_at; // by zone: the count of timer ticks when it was last asked for
 	std::map<uint32_t, uint64_t> jumped_at; // by gid: the tick a shown cube jumped, or was first shown, at
 	std::vector<NeighbourLive> arrived; // since the timer last fired
@@ -476,6 +479,7 @@ struct IslandMachine {
 			actions.push_back(plain(ActionKind::set_tick_timer));
 			take_arrived();
 			stepped = false;
+			stood = false;
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
 			if (!at_bound() && !quiet()) {
 				if (lawless() &&
@@ -488,6 +492,7 @@ struct IslandMachine {
 					defects->took_effect("build_shown_before_commit");
 				}
 				stepped = true;
+				stood = stands;
 				tick++;
 				move_party();
 				show();
@@ -499,6 +504,8 @@ struct IslandMachine {
 			}
 			send_shown(actions);
 			read_neighbours(actions);
+			stands = at_bound() && !stepped;
+			missed_in_stand = missed_in_stand && stands;
 			if (waits_for_bound()) {
 				span_waited_ticks++;
 			}
@@ -812,8 +819,25 @@ private:
 						ring = defects->read_as_ring;
 					}
 					std::map<uint32_t, NeighbourLive>::const_iterator sent = live.find(neighbour);
+					if (defects != nullptr && defects->read_as_ring_standing != 0 && at_bound() && !stepped &&
+					    defects->read_as_ring_standing != ring) {
+						defects->took_effect("read_as_ring_standing");
+						ring = defects->read_as_ring_standing;
+					}
 					due = timer_ticks >= read_asked_at[neighbour] + ring_every_ticks(ring) ||
 					      (sent != live.end() && sent->second.epoch > reading.lease_epoch);
+					if (due && defects != nullptr && defects->reading_missed_standing && at_bound() && !stepped &&
+					    !missed_in_stand) {
+						defects->took_effect("reading_missed_standing");
+						missed_in_stand = true;
+						read_asked_at[neighbour] = timer_ticks;
+						due = false;
+					}
+					if (due && defects != nullptr && defects->reading_missed_after_stand && stood) {
+						defects->took_effect("reading_missed_after_stand");
+						read_asked_at[neighbour] = timer_ticks;
+						due = false;
+					}
 				}
 			}
 			if (due) {
