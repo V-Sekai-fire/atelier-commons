@@ -136,6 +136,10 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     f"sent_pose {part} {step} {pose}",
                 )
             ]
+    events += [
+        (BEGIN_US + step * STEP_US, 1, 1, f"hand_at {step * 50_000} 1200000 0")
+        for step in range(1, SECONDS * 32)
+    ]
     end = BEGIN_US + SECONDS * 1_000_000
     events += [(end, 0, 0, "schedule 1 1 1"), (end + 1, 0, 0, "finished")]
     roots = {

@@ -30,8 +30,8 @@ ROSTER = {
     314: "walks from near to 215 m and back, with a cube in hand, and head and hands that turn",
     315: "walks along the edge of 50 m, turning all the time",
     316: "walks along the edge of 200 m, turning all the time",
-    317: "walks apart from 318, passes them, and passes them again",
-    318: "walks apart from 317, passes them, and passes them again",
+    317: "takes the cube beside that of 318, walks apart from them, passes them, and passes them again",
+    318: "takes the cube beside that of 317, walks apart from them, passes them, and passes them again",
     319: "to and fro over the edge of 50 m",
     320: "twenty seconds before their first MOVE",
     321: "never says MOVE",
@@ -50,6 +50,13 @@ ROSTER = {
 HAND_LOST = ["parts 6", "wait 0.5", "parts 14", "wait 1.3"] * 4
 
 
+def take(cube: int, after: float = 0, high: float = 1.2) -> list[str]:
+    """The cubes lie in rows of four, 34 cm apart. Held ones that touch drag each other, so each is taken from a corner when
+    the one before is metres away."""
+    wait = [f"wait {after:g}"] if after else []
+    return [*wait, f"hand 0 {high:g} 0", f"grab {cube}"]
+
+
 def cases() -> list[str]:
     """One centre and people about it, each with one thing to do; everybody is judged against everybody."""
     lines: list[str] = []
@@ -63,7 +70,7 @@ def cases() -> list[str]:
     def go(x: float, z: float) -> str:
         return f"go {CENTRE_X + x:g} {z:g}"
 
-    walk(CENTRE, "turn", "hand 0 1.2 0", "grab 1", go(0, 0), "wait 120")
+    walk(CENTRE, "turn", *take(1, 4), go(0, 0), "wait 120")
     walk(302, go(49, 0))
     walk(303, go(0, 8), go(0, 51))
     walk(304, go(60, -20), go(51, 0))
@@ -75,12 +82,13 @@ def cases() -> list[str]:
     walk(310, go(190, 10), "wait 30", go(207, 10))
     walk(311, go(209, -10))
     walk(312, go(700, 0))
-    walk(313, "hand 0 1.2 0", "grab 2", go(900, 0))
-    walk(314, "turn", "hand 0 1.2 0", "grab 3", go(10, 3), go(215, 3), go(10, 3))
+    walk(313, *take(4), go(900, 0))
+    walk(314, "turn", *take(13, 8), go(10, 3), go(215, 3), go(10, 3))
     walk(315, go(0, 50), f"arc {CENTRE_X} 0 50 150")
     walk(316, go(200, 20), f"arc {CENTRE_X} 0 200 150")
     walk(
         317,
+        *take(6, 16),
         go(-6, 8),
         "meet pair 2",
         go(-36, 8),
@@ -91,6 +99,7 @@ def cases() -> list[str]:
     )
     walk(
         318,
+        *take(7, 16),
         go(6, 8),
         "meet pair 2",
         go(36, 8),
@@ -114,7 +123,7 @@ def cases() -> list[str]:
         "wait 3",
         go(-10, -14),
     )
-    walk(324, "hand 0 40 0", "grab 4", go(4, -20), parts=0)
+    walk(324, *take(16, 12, 40), go(4, -20), parts=0)
     # Everybody's keyframe has a tick of its own, by their number. These and 305 are some ten ticks apart, so that whenever 322
     # is back, somebody's is not at hand to hide that they were not sent again.
     walk(325, go(14, -8), "mute 12.5", "wait 3")
@@ -136,7 +145,7 @@ def short() -> list[str]:
             for command in ["parts 14", "enter", "wait 1", *commands, "meet end 15"]
         )
 
-    walk(301, "turn", "hand 0 1.2 0", "grab 1", "wait 62")
+    walk(301, "turn", *take(1), "go -3 0", "wait 60")
     walk(302, "go 0 -6")  # stands for 40 s: gone from every client without keyframes
     walk(303, "go 60 0")  # a cut at 52 m
     walk(304, "turn", "go -70 0")
@@ -150,7 +159,7 @@ def short() -> list[str]:
         308, "go 5 -10", "mute 16", "wait 4"
     )  # leaves the world after ten seconds, and returns
     walk(309, "go -5 -10", "vanish", "wait 16", "connect", "enter", "wait 4")
-    walk(310, "go 20 20", "pass -20 20", "pass 20 20", "go -20 20")
+    walk(310, *take(16, 4), "go 20 20", "pass -20 20", "pass 20 20", "go -20 20")
     # 308, 313 and 314 come back at three times. Who stands still has keyframes some ten ticks apart, by their numbers 302,
     # 312 and 322, so that somebody's is never at hand to hide that they were not sent again.
     walk(312, "go 3 4", *HAND_LOST)
