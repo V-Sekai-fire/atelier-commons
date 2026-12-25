@@ -119,6 +119,17 @@ for page in $order; do
 			printf '\n:::\n'
 		} >"$name"
 		;;
+	CORE.md)
+		# The front page of the website offers the book as one file. The render puts both files beside it. They hold
+		# the whole book themselves, so the line isn't in them.
+		{
+			convert "$page" | sed -n '1p'
+			printf '\n::: {.content-visible when-format="html:js"}\n'
+			printf 'The whole book is also one file: [PDF](V-Sekai-Commons.pdf) or [EPUB](V-Sekai-Commons.epub).\n'
+			printf ':::\n'
+			convert "$page" | sed '1d'
+		} >"$name"
+		;;
 	*) convert "$page" >"$name" ;;
 	esac
 	chapters="$chapters    - $name"$'\n'
