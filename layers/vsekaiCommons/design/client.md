@@ -78,14 +78,16 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
   [Motion and actions](tick.md#motion-and-actions).
 - The client sends [`MOVE`](commands.md#move) and its tracked parts, and draws every person whom an authority sends as
   a VRM body, with the head and hands from the packets, the arms solved, the springs stepped locally, and the feet
-  kept on the floor. That's checked against a scripted relay only, because no authority on `main` knows players yet.
-  With an authority that doesn't, a person is three held cubes, as before. Every peer wears the same avatar, because
-  no message says which one a person wears.
+  kept on the floor. The drawing is measured against a scripted relay, and `gates/island_edge.sh` has two clients with
+  no window see each other through the recruited role. With an authority that doesn't take people, as netphysd doesn't
+  unless it's told to, a person is three held cubes. Every peer wears the same avatar, because no message says which
+  one a person wears.
 - Between two packets the client steps each person by the authority's own rule, so an authority needs to send one only
   when their walk changes, and now and then. A person goes when the authority says so, not when a few datagrams are
   lost.
-- Everybody who is sent is drawn, however far they are, and as a whole avatar. Being built: an authority that sends
-  everybody, and less detail with distance. See [Seeing everyone nearby](social.md#seeing-everyone-nearby).
+- Everybody who is sent is drawn, however far they are, and as a whole avatar. netphysd sends everybody in the island
+  when people are on, and the role those within 50 m. Being built: everybody from the role, and less detail with
+  distance. See [Seeing everyone nearby](social.md#seeing-everyone-nearby).
 - The client's goal is 144 frames a second in a headset, 6.9 ms a frame, with 500 people on the screen. It's a goal,
   and not measured with a crowd.
 - There's no shader of the look, no meshing pen, no sign-in, and no voice. The party, the Like, and what is featured

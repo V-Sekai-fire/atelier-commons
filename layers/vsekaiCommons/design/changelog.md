@@ -6,6 +6,18 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: the recruited role relays cubes and people, and is on `main`, with [a page of its own](authority.md).
+  [The plan](CORE.md#the-plan) says what of it only the simulator has tested, and that it steps no physics.
+- 2026-12-24: a person is sent when the viewer's own steps would be wrong, and once a second, and no longer in every tick.
+  See [when an avatar is sent](entity_packet.md#when-an-avatar-is-sent). Bit 15 of an avatar's `parts` says that the
+  person has left, and `players.avatar_gone_after_ticks` goes from 32 to 100. Nobody is cut off at 52 m any more:
+  [the rings](presence.md#what-every-player-sees) lower the rate and the detail alone. An authority with this rule
+  needs a client with it.
+- 2026-12-24: a session whose player a later one has taken is told so with `BYE`. See
+  [when a later connection takes the player](commands.md#when-a-later-connection-takes-the-player).
+- 2026-12-24: `tick` in an `avatar` and a `tracked_part` counts the steps of the island's people, 32 a second, and no
+  longer the heartbeat's tick, because people walk while a commit is on its way.
+  [Who is gone](entity_packet.md#when-a-person-is-gone) is read from the avatars alone. The bytes don't change.
 - 2026-12-25: the map host's 58 stock actions and the repair to FoundationDB's UDP socket are on `main`, and the
   pages say so.
 - 2026-12-25: [the plan](CORE.md#the-plan) is checked against `main`. Its table now holds what isn't started and had
