@@ -66,6 +66,10 @@ step "people_on_tick_proof (a person walks, is seen in halo 0 with their parts, 
 result-tools/bin/people_on_tick_proof layers/vsekaiCommons/design/player_vectors.json
 STEP
 
+step "sight_rings_proof (everything is sent however far, the farther the more seldom; six planted controls)" <<'STEP'
+result-tools/bin/sight_rings_proof
+STEP
+
 step "vischeck_differential" <<'STEP'
 result-tools/bin/vischeck_differential
 STEP

@@ -1037,6 +1037,7 @@
         "interest_differential"
         "people_on_tick_proof"
         "people_delivery_proof"
+        "sight_rings_proof"
         "vischeck_differential"
         "scaling_differential"
         "visgate_differential"
