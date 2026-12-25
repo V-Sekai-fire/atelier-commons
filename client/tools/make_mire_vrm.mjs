@@ -14,9 +14,9 @@ const LICENSE = 'https://www.apache.org/licenses/LICENSE-2.0'
 // The skirt hangs from here down, in metres over the soles, and goes over from the waistband in this much.
 const DRESS = 'Mire.Mt.Fleure.Dress', WAIST = 1.015, OVER = .04, SLEEVE = .025
 // Nothing here may bounce or flutter: a person is seen from close by, and calm hair is better than lively hair.
-const HAIR = {drag: .7, lean: 25, parts: ['head']}
-// Most over the thigh, a half each in the middle, less at the sides, nothing behind.
-const RIDE = round => .7 * Math.max(0, Math.cos(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, (round - .5) * .95)))) ** 1.5
+const HAIR = {drag: .7, lean: 28, parts: ['head']}
+// Most over the thigh, a half each in the middle, less at the sides, hardly any behind.
+const RIDE = round => .6 * Math.max(.1, Math.cos(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, (round - .5) * .95)))) ** 1.5
 const SKIRT = ['F', 'F.L', 'S.L', 'B.L', 'B.R', 'S.R', 'F.R']
 
 export function read_author(path) {
@@ -69,9 +69,9 @@ export function make(path) {
 	bind(file, chains.flatMap(chain => from_root(file, chain)))
 	const pair = (name, how) => ['L', 'R'].map(side => ({...how, name: `${name}.${side}`}))
 	const wanted = [
-		...pair('Hair.Middle', HAIR), ...pair('Hair.Side', HAIR), ...pair('SideBang', {...HAIR, parts: ['head', 'trunk', 'upper_arm']}), ...pair('Ear', {drag: .8, lean: 8, thick: .026, parts: ['head', 'upper_arm', 'forearm']}),
-		{...HAIR, name: 'Hair.Back', parts: ['head', 'trunk', 'upper_arm']}, {...HAIR, name: 'Ahoge'}, {name: 'Tail', drag: .8, lean: 10, parts: ['trunk', 'thigh']},
-		...chains.map(start => ({name: file.json.nodes[start].name, drag: .8, lean: 10, thick: .010, parts: ['trunk', 'thigh', 'sleeve']})),
+		...pair('Hair.Middle', HAIR), ...pair('Hair.Side', HAIR), ...pair('SideBang', {...HAIR, lean: 24, parts: ['head', 'trunk', 'upper_arm']}), ...pair('Ear', {drag: .8, lean: 15, thick: .026, parts: ['head', 'upper_arm', 'forearm']}),
+		{...HAIR, name: 'Hair.Back', parts: ['head', 'trunk', 'upper_arm']}, {...HAIR, name: 'Ahoge'}, {name: 'Tail', drag: .8, lean: 15, parts: ['trunk', 'thigh']},
+		...chains.map(start => ({name: file.json.nodes[start].name, drag: .9, lean: 14, thick: .016, center: bones.hips, parts: ['trunk', 'thigh', 'sleeve']})),
 	]
 	end_chains(file, wanted.map(({name}) => file.node(name)), [file.node('Hair.Back')]).forEach((line, k) => { wanted[k].line = line })
 	const places = file.places(), skin = file.surfaces().filter(({material}) => !/Hair|Sheep/.test(material)).map(surface => ({places: file.posed(surface, places), bones: surface.bones,

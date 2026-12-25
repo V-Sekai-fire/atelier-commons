@@ -10,7 +10,7 @@ const MIRE_URL := "https://raw.githubusercontent.com/chibifire-stages/character-
 const MIRE_SHA256 := "f55383a06b98bdd5f9858fd5eaf562d0e393badfe50744c7be991e2b911dd485"
 ## What tools/make_mire_vrm.mjs makes of that file (nix build .#mire_springs): VRM 1.0, with springs and colliders in it.
 const MIRE_SPRINGS_FILE := "mire_springs.vrm"
-const MIRE_SPRINGS_SHA256 := "8b578d2502b93a4e8bb43648fe0f7f727029d18106f64f3139de163086d2c7f2"
+const MIRE_SPRINGS_SHA256 := "f3c464d7bc08bea774ba536b7f2f24153d5b1028fbbed5eb9c2ebfe77a8bd237"
 ## Standard VRM 1.0 files, for the checks that one is read: two of the VRM consortium's own samples, by commit.
 const SEED_SAN_FILE := "Seed-san.vrm"
 const SEED_SAN_URL := "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/samples/Seed-san/vrm/Seed-san.vrm"

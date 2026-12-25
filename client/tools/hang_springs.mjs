@@ -7,8 +7,8 @@ import {record} from './vrm_one.mjs'
 
 // A joint's end keeps this far from every collider at rest, so that nothing is pushed while a person stands.
 const CLEAR = .001
-// Steps a second that a file is made for; the format has the drag act once a step.
-const STEPS = 60
+// The client's own way of going, in metres a second: no chain leans more than it may while a person goes on at it.
+const FASTEST = 4
 
 /* How stiff a chain must be to lean by no more than `degrees` in all while its wearer goes on at `speed`. Each joint leans
  * by the drag's share of the way of one step over the pull back in it, against the joint before it, so that the
@@ -204,7 +204,7 @@ export function hang(file, shapes, chains, poses) {
 		if (first < 0) return said.push(`${chain.name}: inside the body all the way, left still`), null
 		if (first > 1) said.push(`${chain.name}: its first ${first - 1} joints end inside the body and are left still`)
 		line = line.slice(first - 1)
-		const stiffness = chain.stiffness ?? stiff_enough(chain.drag, line.length - 1, chain.lean, 1.5)
+		const stiffness = chain.stiffness ?? stiff_enough(chain.drag, line.length - 1, chain.lean, FASTEST)
 		return {name: chain.name, colliderGroups: chain.parts.map(part => groups.indexOf(part)), ...(chain.center !== undefined && {center: chain.center}), joints: line.map((index, j) => {
 			const next = line[j + 1]
 			if (next === undefined) return {node: index}
