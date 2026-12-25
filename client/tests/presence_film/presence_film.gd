@@ -6,7 +6,7 @@ extends SceneTree
 ## from the tape, and read again from pictures of the floor by read_floor.py (floor.tsv). Nothing is shown
 ## that is in none of them. make_film.ps1 runs it. In client/:
 ##   godot --path . --write-movie DIR/f.png --fixed-fps 60 --script res://tests/presence_film/presence_film.gd
-##     -- --film=film.json [--run=DIR, which is {run} in the film; {server} is what its server.txt says] [--feet=DIR] [--only=CASE] [--still=DIR]
+##     -- --film=film.json [--run=DIR, which is {run} in the film; {server} is what its server.txt says] [--feet=DIR] [--client=old] [--only=CASE] [--still=DIR]
 ## --feet saves the pictures of the floor under the walkers, one for each tick, for read_floor.py.
 
 const PresenceTape := preload("presence_tape.gd")
@@ -25,9 +25,9 @@ const BLANK_MOST := 600
 const FOOT_SQUARES := 11
 ## The boards of read_floor.py: the size of a square and the master corner at the origin of the world.
 const BOARDS := { "short": [0.25, Vector2(250, 250)], "long": [0.5, Vector2(70, 250)] }
-## [to how many metres, how far a client may have somebody from the server's place]. A change is sent at every 1st, 2nd or
-## 8th tick (presence.md), and whoever turns back at 4 m/s is 25 cm wrong for each tick that the client does not know.
-const RINGS: Array = [[52.0, 0.25], [208.0, 0.5], [INF, 2.0]]
+## [to how many metres, how far a client may have somebody from the server's place, at the tick that it shows]. People are
+## sent as what they mean to do, and the client steps them as the server does, so that near ones are nearly exact.
+const RINGS: Array = [[52.0, 0.05], [208.0, 0.25], [INF, 0.5]]
 const PICTURES_EVERY := 3 # frames, of the floor
 const MARK_LAYER := 1 << 19
 const MARK_SQUARES := 0.36
@@ -83,10 +83,12 @@ var _finished := false
 var _truth: FileAccess # what the server says of the pictures of the floor
 var _posts := {} # number -> where it stands
 var _totals := {}
+var _verdicts := {}
 
 
 func _initialize() -> void:
 	var only := ""
+	var generation := "new"
 	var run := ""
 	var film_text := ""
 	for argument in OS.get_cmdline_user_args():
@@ -102,19 +104,25 @@ func _initialize() -> void:
 			_mark_planted = float(argument.trim_prefix("--mark-planted="))
 		elif argument.begins_with("--still="):
 			_still_directory = argument.trim_prefix("--still=")
+		elif argument.begins_with("--client="):
+			generation = argument.trim_prefix("--client=")
 		elif argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
-	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
+	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{real}", FileAccess.get_file_as_string(run.path_join("real_clients.txt")).strip_edges()).replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
 	root.size = Vector2i(1920, 1080)
-	if _feet_directory.is_empty() and FileAccess.file_exists(run.path_join("floor.tsv")):
-		for line in FileAccess.get_file_as_string(run.path_join("floor.tsv")).split("\n", false).slice(1):
+	if _feet_directory.is_empty() and FileAccess.file_exists(run.path_join("floor_%s.tsv" % generation)):
+		for line in FileAccess.get_file_as_string(run.path_join("floor_%s.tsv" % generation)).split("\n", false).slice(1):
 			var fields := line.split("\t")
 			_seconds_read[fields[0]] = [float(fields[1]), float(fields[2])]
 	RenderingServer.set_default_clear_color(FilmPicture.PAPER)
-	_segments = _film.segments.filter(func(p_segment: Dictionary) -> bool: return only.is_empty() or p_segment.get("case", "") == only)
-	_shown = FileAccess.open(_film.shown, FileAccess.WRITE)
-	for prefix: String in _film.tapes:
-		_load_tape(prefix, _film.tapes[prefix])
+	_segments = _film.segments.filter(func(p_segment: Dictionary) -> bool: return p_segment.get("client", "new") == generation and (only.is_empty() or p_segment.get("case", "") == only))
+	_shown = FileAccess.open(run.path_join("shown_%s.tsv" % generation), FileAccess.WRITE)
+	if FileAccess.file_exists(run.path_join("verdicts.tsv")):
+		for line in FileAccess.get_file_as_string(run.path_join("verdicts.tsv")).split("\n", false):
+			_verdicts[line.get_slice("\t", 0)] = line.get_slice("\t", 1).strip_edges()
+	for tape: String in _film.tapes:
+		if _segments.any(func(p_segment: Dictionary) -> bool: return p_segment.get("tape", "") == tape):
+			_load_tape(tape, _film.tapes[tape])
 	root.add_child(_picture)
 	_picture.size = Vector2(1920, 1080)
 	_picture.z_index = 1
@@ -152,10 +160,10 @@ func _clear_segment() -> void:
 		node.free()
 	for world in _worlds:
 		world.view.free()
-	_worlds.clear()
-	for view: SubViewport in [_zoom, _map] + _feet:
-		if is_instance_valid(view):
+	if not _worlds.is_empty():
+		for view: SubViewport in [_zoom, _map] + _feet:
 			view.free()
+	_worlds.clear()
 	_feet.clear()
 	_feet_cameras.clear()
 
@@ -321,7 +329,7 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 	var newest: Array = p_tape.own_places[viewer].keys().filter(func(p_tick: int) -> bool: return p_tick <= _tick_at(p_tape, p_usec))
 	if newest.is_empty():
 		return
-	var total: Dictionary = _totals.get_or_add(p_segment.case, { looks = 0, missing = 0, over = 0, worst = 0.0 })
+	var total: Dictionary = _totals.get_or_add(p_segment.case, { looks = 0, missing = 0, unmeasured = 0, over = 0, worst = 0.0, red = {} })
 	for player: int in p_tape.own_places:
 		var body: Variant = client.peers.bodies.get(player)
 		var tick: float = client.feed.players.shown_tick(client.feed, player, p_usec)
@@ -332,22 +340,25 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 		var ring := 0
 		while Vector2(now.x - here.x, now.z - here.z).length() > RINGS[ring][0]:
 			ring += 1
-		var off := { usec = p_usec, limit = RINGS[ring][1], ring = ring, metres = -1.0 }
+		var off := { usec = p_usec, limit = RINGS[ring][1], ring = ring, metres = -1.0, drawn_at_all = body != null }
 		var server: Variant = p_tape.place_at(player, tick) if body != null and tick >= 0.0 else null
 		if server != null:
 			off.metres = Vector2(body.root_place.x - server.x, body.root_place.z - server.z).length()
 			off.server = server
 			off.drawn = body.root_place
 			off.late = (_tick_at(p_tape, p_usec) - tick) / 32.0
-		off.wrong = off.metres < 0.0 or off.metres > off.limit
+		off.wrong = body == null or off.metres > off.limit
 		var log: Array = _worlds[0].offs.get_or_add(player, [])
 		log.append(off)
 		while log[0].usec < p_usec - FilmPicture.STRIP_SECONDS * 1e6:
 			log.pop_front()
 		total.looks += 1
-		total.missing += int(off.metres < 0.0)
+		total.missing += int(body == null)
+		total.unmeasured += int(body != null and off.metres < 0.0)
 		total.over += int(off.metres > off.limit)
 		total.worst = maxf(total.worst, off.metres)
+		if off.wrong:
+			total.red[player] = total.red.get(player, 0.0) + float(_speed) / FRAMES_A_SECOND
 
 
 func _off_now(p_player: int) -> Dictionary:
@@ -413,7 +424,7 @@ func _process(_p_delta: float) -> bool:
 		segment = _segments[_segment]
 	if segment.has("card"):
 		_picture.state = { card = segment.card.map(func(p_line: Array) -> Array: return [_filled(p_line[0]), int(p_line[1]), Color(p_line[2])]),
-				stamp = _film.stamp, footer = _film.footer }
+				stamp = [_film.stamp, FilmPicture.WRONG], footer = _film.footer }
 	else:
 		_clock += roundi(1e6 / FRAMES_A_SECOND) * _speed
 		_draw_case(segment, _clock)
@@ -422,11 +433,21 @@ func _process(_p_delta: float) -> bool:
 	return false
 
 
+## What the judge said of a tape (verdicts.tsv: tape, PASS or FAIL or NO RESULT). Nothing else on the picture is a verdict.
+func _stamp(p_tape: String) -> Array:
+	if not _film.stamp.is_empty():
+		return [_film.stamp, FilmPicture.WRONG]
+	var word: String = _verdicts.get(p_tape, "NOT JUDGED")
+	return ["Judge: " + word, FilmPicture.RIGHT if word == "PASS" else FilmPicture.WRONG]
+
+
 ## "{case still}" in a card is what was counted while that case was drawn.
 func _filled(p_text: String) -> String:
+	for tape: String in _film.tapes:
+		p_text = p_text.replace("{judge %s}" % tape, _verdicts.get(tape, "NOT JUDGED"))
 	for case: String in _totals:
 		var total: Dictionary = _totals[case]
-		p_text = p_text.replace("{case %s}" % case, "at most %d cm off, missing in %d of %d looks" % [roundi(total.worst * 100.0), total.missing, total.looks])
+		p_text = p_text.replace("{case %s}" % case, "at most %s off, missing in %d of %d looks, not measured in %d" % [_centimetres(total.worst), total.missing, total.looks, total.unmeasured])
 	return p_text
 
 
@@ -473,7 +494,7 @@ func _draw_case(p_segment: Dictionary, p_usec: int) -> void:
 	if not _feet_directory.is_empty() and feet.size() == 2 and _frame % PICTURES_EVERY == 0 and off_walker.has("server"):
 		_feet_pending = ["%s:%d" % [p_segment.case, _frame / PICTURES_EVERY], viewer.place, off_walker.server, off_walker.drawn, p_segment.get("board", "short")]
 	_picture.state = {
-		title = p_segment.title, planted = p_segment.get("planted", false), stamp = _film.stamp, footer = p_segment.get("footer", _film.footer),
+		title = p_segment.title, planted = p_segment.get("planted", false), stamp = _stamp(p_segment.tape), footer = p_segment.get("footer", _film.footer),
 		main_label = p_segment.main_label, other_label = p_segment.other_label, zoom = zoomed,
 		zoom_label = "%s, from A, enlarged" % other.get("letter", ""), viewer = int(p_segment.viewer), people = people, feet = feet,
 		large = "", lines = [], marks = [], arrivals = _strip(p_segment, people, p_usec), rings = p_segment.get("rings", [50.0, 52.0]),
@@ -676,7 +697,7 @@ func _say(p_segment: Dictionary, p_tape: RefCounted, p_tick: int, p_walker: int,
 	var updates := _updates(p_walker, p_usec)
 	var colour := FilmPicture.WRONG if off.wrong else FilmPicture.RIGHT
 	state.large = "A to %s: %.1f m" % [letter, metres]
-	state.lines = [["%s is not drawn" % letter if off.metres < 0.0 else "%d cm off" % roundi(off.metres * 100.0), colour, 54],
+	state.lines = [["%s is not drawn" % letter if not off.drawn_at_all else "%s is drawn, place not known" % letter if off.metres < 0.0 else _centimetres(off.metres) + " off", colour, 54],
 			["%ssent %d packets this second" % ["" if updates.x == 0 else "FULL DETAIL, " if updates.y > 0 else "LOWER DETAIL, " if off.ring < 2 else "FAR DETAIL, ", updates.x], ink, 34]]
 	if p_segment.get("crowd", false):
 		var everybody: Array = state.people.values().filter(func(p_person: Dictionary) -> bool: return not p_person.get("off", {}).is_empty())
@@ -684,14 +705,20 @@ func _say(p_segment: Dictionary, p_tape: RefCounted, p_tick: int, p_walker: int,
 		for person: Dictionary in everybody:
 			worst = maxf(worst, person.off.metres)
 		var wrong := everybody.filter(func(p_person: Dictionary) -> bool: return p_person.off.wrong).size()
-		state.lines.append(["Of %d people %d are missing or too far off; the worst %d cm" % [everybody.size(), wrong, roundi(worst * 100.0)], FilmPicture.WRONG if wrong > 0 else ink, 28])
+		state.lines.append(["Of %d people %d are missing or too far off; the worst %s" % [everybody.size(), wrong, _centimetres(worst)], FilmPicture.WRONG if wrong > 0 else ink, 28])
 	else:
 		var read: Variant = _seconds_read.get("%s:%d" % [p_segment.case, _frame / PICTURES_EVERY])
 		state.lines.append(["Read from the floor: %s" % ("nobody there" if off.metres < 0.0 else "out of view" if read == null else "%.1f cm off, %.2f m away" % [read[0] * 100.0, read[1]]), ink, 28])
-	if off.metres >= 0.0:
-		state.lines.append(["Drawn as the server had them %.2f s before" % off.late, FilmPicture.QUIET, 24])
+	var red: Dictionary = _totals[p_segment.case].red
+	var seconds: float = red.values().reduce(func(p_sum: float, p_one: float) -> float: return p_sum + p_one, 0.0) if p_segment.get("crowd", false) else red.get(p_walker, 0.0)
+	var late := "" if off.metres < 0.0 else "Drawn as the server had them %.2f s %s. " % [absf(off.late), "before" if off.late >= 0.0 else "later"]
+	state.lines.append([late + "In red so far: %.1f s" % seconds, FilmPicture.WRONG if seconds > 0.0 else FilmPicture.QUIET, 24])
 	if _speed > 1:
 		state.stamp_speed = "Played %d times as fast" % _speed
+
+
+static func _centimetres(p_metres: float) -> String:
+	return "%.1f cm" % (p_metres * 100.0) if p_metres < 0.0995 else "%d cm" % roundi(p_metres * 100.0)
 
 
 ## The pictures drawn in the frame before, with the tick they were of.
