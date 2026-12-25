@@ -8,6 +8,7 @@
 //   add(integers, reals)      one solver; its bytes are copied
 //   begin(bones, settings)    a frame of all of them, on the engine's worker threads. bones: 12 reals each, in the
 //                             editor's order. settings: as listed in core/frame.slang
+//   finished()                whether that frame is done, without waiting
 //   moved()                   waits for that frame. For every output x y z and a 0, as 32-bit floats
 //   memory(solver)            waits; the reals of one solver, for comparing bits
 //   milliseconds()            how long the last frame took, from begin to its last solver's end
@@ -48,7 +49,7 @@ struct Engine
     GDExtensionPtrBuiltInMethod bytes_size, bytes_resize, reals_size;
     GDExtensionPtrConstructor bytes_new;
     GDExtensionPtrDestructor bytes_free, reals_free;
-    GDExtensionVariantFromTypeConstructorFunc from_bytes, from_real;
+    GDExtensionVariantFromTypeConstructorFunc from_bytes, from_real, from_boolean;
     GDExtensionTypeFromVariantConstructorFunc to_bytes, to_reals, to_integer;
 } engine;
 
@@ -102,6 +103,7 @@ struct Solvers
     int64_t task = -1;
     std::chrono::steady_clock::time_point started;
     std::atomic<double> spent{0};
+    std::atomic<int> left{0};
 
     void wait()
     {
@@ -120,6 +122,7 @@ struct Solvers
         const double now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - self.started).count();
         double before = self.spent.load();
         while (now > before && !self.spent.compare_exchange_weak(before, now)) {}
+        self.left--;
     }
 
     void add(GDExtensionConstTypePtr integers, GDExtensionConstTypePtr reals)
@@ -153,6 +156,7 @@ struct Solvers
             return;
         static const Text about("Hair on the solver");
         spent = 0;
+        left = (int)solvers.size();
         started = std::chrono::steady_clock::now();
         task = engine.add_task(engine.threads, solve, this, (int32_t)solvers.size(), -1, true, &about.data);
     }
@@ -190,7 +194,7 @@ struct Solvers
     }
 };
 
-enum Method : intptr_t { ADD, BEGIN, MOVED, MEMORY, MILLISECONDS };
+enum Method : intptr_t { ADD, BEGIN, MOVED, MEMORY, MILLISECONDS, FINISHED };
 
 void call_typed(void* method, GDExtensionClassInstancePtr instance, const GDExtensionConstTypePtr* arguments, GDExtensionTypePtr result)
 {
@@ -202,6 +206,7 @@ void call_typed(void* method, GDExtensionClassInstancePtr instance, const GDExte
     case MOVED: self.moved(result); break;
     case MEMORY: self.memory(*static_cast<const int64_t*>(arguments[0]), result); break;
     case MILLISECONDS: self.wait(); *static_cast<double*>(result) = self.spent; break;
+    case FINISHED: *static_cast<GDExtensionBool*>(result) = self.left <= 0; break;
     }
 }
 void call(void* method, GDExtensionClassInstancePtr instance, const GDExtensionConstVariantPtr* arguments, GDExtensionInt count,
@@ -233,6 +238,13 @@ void call(void* method, GDExtensionClassInstancePtr instance, const GDExtensionC
         double value = 0;
         call_typed(method, instance, nullptr, &value);
         engine.from_real(result, &value);
+        return;
+    }
+    if (which == FINISHED)
+    {
+        GDExtensionBool value = false;
+        call_typed(method, instance, nullptr, &value);
+        engine.from_boolean(result, &value);
         return;
     }
     int64_t index = 0;
@@ -310,6 +322,7 @@ void initialize(void*, GDExtensionInitializationLevel level)
     add_method("begin", BEGIN, {reals, reals}, GDEXTENSION_VARIANT_TYPE_NIL);
     add_method("moved", MOVED, {}, bytes);
     add_method("memory", MEMORY, {GDEXTENSION_VARIANT_TYPE_INT}, bytes);
+    add_method("finished", FINISHED, {}, GDEXTENSION_VARIANT_TYPE_BOOL);
     add_method("milliseconds", MILLISECONDS, {}, GDEXTENSION_VARIANT_TYPE_FLOAT);
 }
 void deinitialize(void*, GDExtensionInitializationLevel level)
@@ -362,6 +375,7 @@ extern "C" GDExtensionBool avbd_extension_begin(GDExtensionInterfaceGetProcAddre
     engine.reals_free = destructor(reals);
     engine.from_bytes = from_type(bytes);
     engine.from_real = from_type(GDEXTENSION_VARIANT_TYPE_FLOAT);
+    engine.from_boolean = from_type(GDEXTENSION_VARIANT_TYPE_BOOL);
     engine.to_bytes = to_type(bytes);
     engine.to_reals = to_type(reals);
     engine.to_integer = to_type(GDEXTENSION_VARIANT_TYPE_INT);
