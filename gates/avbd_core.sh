@@ -6,8 +6,8 @@
 step -t 3600 "Build the core from Slang and compare WebAssembly with C++ bit for bit (.#avbd_core)" <<'STEP'
 nix build --print-build-logs '.#avbd_core' -o "$WORK/core"
 cat "$WORK/core/checks.txt"
-test "$(grep -c '^PASS .* gives the bits of the page$' "$WORK/core/checks.txt")" = 5
-test "$(grep -c '^PASS .* parts from the page in step [0-9]* (planted)$' "$WORK/core/checks.txt")" = 2
+test "$(grep -cE '^PASS (block|hair): .* gives the bits of the page$' "$WORK/core/checks.txt")" = 10
+test "$(grep -cE '^PASS (block|hair): .* parts from the page in step [0-9]* \(planted\)$' "$WORK/core/checks.txt")" = 4
 STEP
 
 step "The committed WebAssembly is the one just built (else nix run .#avbd_core_write)" <<'STEP'

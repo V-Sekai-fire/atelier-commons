@@ -10,7 +10,7 @@ stdenv.mkDerivation {
   name = "avbd_core";
   src = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [ ../src/physics ../tests/physics/core_tape.mjs ];
+    fileset = lib.fileset.unions [ ../src/physics ../tests/physics/core_tape.mjs ../tests/physics/hang_tape.mjs ];
   };
   nativeBuildInputs = [ shader-slang emscripten nodejs ];
   dontConfigure = true;
