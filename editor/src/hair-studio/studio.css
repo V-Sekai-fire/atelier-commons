@@ -71,3 +71,5 @@
 .hair-reference .stack{gap:5px;min-width:0}
 .canvas-host canvas.scissors-active,.canvas-host canvas.scissors-active:active{cursor:crosshair}
 .groom-blade{position:fixed;pointer-events:none;z-index:45}
+.groom-studio a{color:var(--accent);text-underline-offset:2px}
+.groom-starters{display:grid;grid-template-columns:1fr 1fr}

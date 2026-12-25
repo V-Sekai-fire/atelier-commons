@@ -5,10 +5,14 @@ import {saveAsset} from '../app/storage.js'
 import {settings,regions,stride,defaultAccent} from './curves.js'
 import {detailDefaults} from './strand-detail.js'
 import {adaptiveStrands} from './strand-preview.js'
-import {encodeAsset,fitDefaults,readWig,solve,finishSolve} from './import.js'
+import {encodeAsset,facialFit,fitDefaults,readWig,solve,finishSolve} from './import.js'
 import {createPanel,steps} from './create.js'
-import {applyStyle,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
+import {applyStyle,currentHair,libraryPanel,readHairFile,rememberPreview,saveRow} from './library.js'
 import {example} from './example.js'
+import {starter,starters} from './starter.js'
+import {hairMethods,knownHairMethod} from './methods.js'
+import {meshPanel} from './mesh-panel.js'
+import {cardStyles,cardBudgets} from './card-settings.js'
 import {scissors} from './scissors.js'
 import {cutBounds} from './trim.js'
 import {rootHold} from './flow.js'
@@ -27,7 +31,7 @@ const sessions=new WeakMap()
 const isCutTool=tool=>tool==='Cut'||tool==='Scissors'
 const proportional=tool=>tool==='Sculpt'||tool==='Part'
 function getUI(s){
-  if(!sessions.has(s))sessions.set(s,{mode:'Library',page:'Edit',zone:0,tool:'Orbit',size:52,strength:80,cutSize:10,cutDepth:30,rootShift:20,brushDepth:12,singleGuide:false})
+  if(!sessions.has(s))sessions.set(s,{mode:knownHairMethod(s.look.hairMethod)?s.look.hairMethod:'library',page:'Edit',zone:0,tool:'Orbit',size:52,strength:80,cutSize:10,cutDepth:30,rootShift:20,brushDepth:12,singleGuide:false})
   return sessions.get(s)
 }
 const guard=(ctx,fn)=>async()=>{try{await fn()}catch(e){ctx.error(e)}}
@@ -38,17 +42,21 @@ const portraitChoices=new WeakMap()
 export function hairPanel(ctx,colors){
   const state=ctx.s,ui=getUI(state),studio=ctx.stage.figure.studio
   const strandTool=tool=>isCutTool(tool)||tool==='Shape'||tool==='Select'||proportional(tool)||tool==='Roots'&&ui.traceRootLine
-  if(ctx.openHairGenerator){ui.mode='Generate';ctx.openHairGenerator=false}
+  if(ctx.openHairGenerator){ui.mode='generate';ctx.openHairGenerator=false}
   const area=div('groom-studio pad stack')
   const panel=()=>{ctx.panel(false);ctx.repaint()}
   const switchTo=page=>{ui.page=page;panel()}
   const mode=value=>{if(ui.mode===value&&!ui.edit)return;ui.mode=value;ui.edit=false;panel()}
+  const chooseMethod=value=>{
+    if(ctx.s.look.hairMethod!==value)ctx.edit(st=>{st.look.hairMethod=value},'commit',{scene:false})
+    mode(value)
+  }
   const abort=new AbortController()
   const alive=()=>ctx.s===state&&!abort.signal.aborted
   let cleanup=()=>{}
   ctx.clearHairPanel=()=>{
     abort.abort();cleanup();ui.token=(ui.token||0)+1;ui.busy=false
-    const editing=ctx.s===state&&ctx.tab==='Hair'&&ctx.sub==='Hairstyle'&&ui.edit&&ui.mode==='Library'&&ui.page==='Edit'
+    const editing=ctx.s===state&&ctx.tab==='Hair'&&ctx.sub==='Hairstyle'&&ui.edit&&ui.mode!=='generate'&&ui.page==='Edit'
     if(!editing&&ctx.s===state&&studio.view&&state.look.groom&&!state.look.groom.pending){
       const preferred=state.look.groom.renderMode==='strands'?'Strands':'Hybrid'
       if(studio.mode!==preferred){studio.display(preferred);studio.refresh()}
@@ -58,10 +66,10 @@ export function hairPanel(ctx,colors){
   const look=state.look
   // Older unfinished wigs can resume fitting without replacing the source.
   if(look.hair==='studio'&&look.groom?.pending&&!ui.resumed){
-    ui.resumed=true;ui.mode='Generate'
-    ui.draft={groom:structuredClone(look.groom),data:studio.asset,item:state.attachments.groom,color:look.hairColor}
+    ui.resumed=true;ui.mode='mesh'
+    ui.draft={method:'mesh',groom:structuredClone(look.groom),data:studio.asset,item:state.attachments.groom,color:look.hairColor}
   }
-  const draft=ui.mode==='Generate'&&ui.draft
+  const draft=ui.draft?.method===ui.mode&&ui.draft
   const s=draft?draft.groom:look.groom
   const redraw=(write,phase)=>{
     if(draft){write(s);studio.refresh();ctx.refresh();return}
@@ -85,22 +93,24 @@ export function hairPanel(ctx,colors){
       },p)
     },draft||target==='local'?{}:{saved})
   }
-  async function preview(groom,data,name,color=look.hairColor,checkPlacement=false,choice){
+  async function preview(groom,data,name,color=look.hairColor,checkPlacement=false,choice,method=ui.mode){
     const item=await saveAsset(encodeAsset(data),name)
     if(!alive())return
-    const next=ui.draft={groom,data,item,color,checkPlacement,name:groom.title||''}
+    const next=ui.draft={method,groom,data,item,color,checkPlacement,name:groom.title||''}
     if(choice)portraitChoices.set(next,choice)
     if(!groom.pending){
       next.recentId=crypto.randomUUID()
       next.name=groom.title||name.replace(/\.(glb|obj)$/i,'')+' · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
     }
-    ui.mode='Generate';ui.edit=false
+    ui.mode=method;ui.edit=false
     panel();ctx.focus('head')
     if(next.recentId){
       await rememberPreview(ctx,next)
     }
   }
-  async function load(file,key,generated=false){
+  // Portraits and the older mesh tools stay in Generate. Every other mesh
+  // opens under Hair mesh, also when it came from the library's Import.
+  async function load(file,key,generated=false,method=ui.mode==='generate'?'generate':'mesh'){
     if(!file||!alive())return
     if(/\.hair$/i.test(file.name)){
       const entry=await readHairFile(file)
@@ -111,12 +121,13 @@ export function hairPanel(ctx,colors){
     if(key){
       const {cleanBust}=await import('./cleanup.js')
       data=await cleanBust(file,key,abort.signal,generated,studio.scalpRadius)
-    }else data=file==='sample'?example():await readWig(file)
+    }else data=file==='sample'?example():Object.hasOwn(starters,file)?starter(file,studio.scalpRadius,studio.seat(starters[file].facial)):await readWig(file)
     if(!data||!alive())return
     const fit={...fitDefaults,...data.fit}
     if(data.up)fit.up=data.up
     const checkPlacement=!key&&file!=='sample'&&!data.fit
-    await preview({...settings('custom'),pending:true,fit},data,file.name||'Practice bob',data.color,checkPlacement)
+    const name=file.name||starters[file]?.label||'Practice bob'
+    await preview({...settings('custom'),pending:true,fit},data,name,data.color,checkPlacement,undefined,method)
   }
   async function fromPortrait(buffer,edge){
     const {fitSafeHair,portraitChoice}=await import('./safe-hair.js')
@@ -155,9 +166,9 @@ export function hairPanel(ctx,colors){
     delete st.look.groom;delete st.attachments.groom
     ui.edit=false
   },'commit',{panel:true})
-  const generate=()=>mode('Generate')
-  area.append(choose('Hairstyle',['Library','Generate'],ui.mode,mode,'hair-modes'))
-  if(ui.mode==='Library'){
+  const generate=()=>chooseMethod('generate')
+  area.append(choose('Hairstyle',Object.entries(hairMethods),ui.mode,chooseMethod,'hair-modes'))
+  if(ui.mode!=='generate'&&!draft){
     const notice=info('')
     ctx.watch(()=>{
       notice.textContent=look.hair==='none'?'':look.clothing!==false&&look.head&&look.head!=='none'?'Headwear covers this hairstyle. Remove it in Clothing.':
@@ -167,10 +178,13 @@ export function hairPanel(ctx,colors){
     area.append(notice)
     if(!ui.edit||look.hair!=='studio'||!s||s.pending){
       const forget=id=>{if(ui.draft?.recentId===id)ui.draft=null}
-      area.append(libraryPanel(ctx,{open,generate,forget,edit:()=>{ui.edit=true;ui.page='Edit';panel()},remove,signal:abort.signal}))
+      const edit=()=>{ui.edit=true;ui.page='Edit';panel()}
+      if(ui.mode==='mesh')area.append(meshPanel({current:look.hair==='none'?null:currentHair(ctx,{edit,remove}),
+        open:guard(ctx,async()=>load(await readFile('.glb,.obj'))),start:id=>guard(ctx,()=>load(id))()}))
+      else area.append(libraryPanel(ctx,{open,generate,forget,edit,remove,signal:abort.signal}))
       return area
     }
-    area.append(titleRow(s.title||'Current hairstyle',button('Back to library',()=>mode('Library'),'ChevronLeft','link')),
+    area.append(titleRow(s.title||'Current hairstyle',button(ui.mode==='mesh'?'Back':'Back to library',()=>mode(ui.mode),'ChevronLeft','link')),
       choose('Hair tools',['Edit','Motion','Bake'],ui.page,switchTo,'groom-tabs'))
   }else if(!draft){
     area.append(createPanel(ctx,ui,(file,key)=>load(file,key,true),abort.signal,fromPortrait))
@@ -192,16 +206,17 @@ export function hairPanel(ctx,colors){
         ctx.draw()
       }
     }
+    const mesh=draft.method==='mesh',backLabel=mesh?'Back to hair mesh':'Back to designs'
     const back=()=>{ui.draft=null;panel();ctx.focus('head')}
     try{
       studio.attach(token,encodeAsset(draft.data))
       ctx.hairPreview={state,look:previewLook}
       ctx.draw()
     }catch(e){
-      cleanup();area.append(info(e.message),button('Back to designs',back,'ChevronLeft','secondary fill'))
+      cleanup();area.append(info(e.message),button(backLabel,back,'ChevronLeft','secondary fill'))
       return area
     }
-    area.append(steps(s.pending?2:3))
+    area.append(mesh?steps(s.pending?1:2,['Mesh','Fit','Finish']):steps(s.pending?2:3))
     if(!s.pending){
       const color=attr(h('input'),{type:'color','aria-label':'Hair color'})
       color.value=draft.color
@@ -251,10 +266,10 @@ export function hairPanel(ctx,colors){
         }),
         saved)
       if(!s.strandOnly)area.append(button('Adjust fit',()=>{s.pending=true;panel()},'Scan','secondary fill'))
-      area.append(button('Back to designs',back,'ChevronLeft','link'))
+      area.append(button(backLabel,back,'ChevronLeft','link'))
       return area
     }
-    area.append(button('Back to designs',back,'ChevronLeft','link'))
+    area.append(button(backLabel,back,'ChevronLeft','link'))
   }
   if(s.pending){
     const msg=info(draft?.checkPlacement?
@@ -281,6 +296,7 @@ export function hairPanel(ctx,colors){
         const {positions,indices,flowMap}=studio.asset
         const curves=await solve(studio.source.geometry,s.fit,progress,signal,flowMap,flowMap?.coverage?studio.scalpRadius:null)
         if(!alive())return
+        if(draft.method==='mesh')studio.seat(s.fit.facial).settle(curves)
         stop.hidden=true
         bar.value=100
         msg.textContent='Preparing the preview…'
@@ -310,13 +326,24 @@ export function hairPanel(ctx,colors){
           if(g.fit[key]===previous)g.fit[key]=g.fit.up===up?initial:fitDefaults[key]
         }
       },'commit')))
-    const fit=div('stack',axis,toggle('Wire overlay',s.wire,v=>redraw(g=>g.wire=v,'commit')),
+    // A beard and head hair start in different places. Move only a mesh nobody placed yet.
+    const kind=row('Hair for',select('Hair for',[['head','Head'],['face','Beard or moustache']],s.fit.facial?'face':'head',value=>{
+      redraw(g=>{
+        const [from,to]=value==='face'?[fitDefaults,facialFit]:[facialFit,fitDefaults]
+        if(Object.keys(facialFit).every(key=>g.fit[key]===from[key]))
+          for(const key of Object.keys(facialFit))g.fit[key]=to[key]
+        g.fit.facial=value==='face'
+      },'commit')
+      panel()
+    }))
+    const strands=s.fit.facial?[info('A character wears one hairstyle, so this takes the place of the hair on the head.')]:[
       row('Grooming',select('Grooming',[['follow','Follow mesh'],['raw','Original flow'],['comb','Combed'],['bangs','Combed with bangs']],
         s.fit.follow?'follow':!s.fit.comb?'raw':s.fit.bangs?'bangs':'comb',
         v=>redraw(g=>{g.fit.follow=v==='follow';g.fit.comb=v==='comb'||v==='bangs';g.fit.bangs=v==='bangs'},'commit'))),
       toggle('Smooth long waves',!!s.fit.longLocks,v=>redraw(g=>g.fit.longLocks=v,'commit')),
-      row('Parting',select('Parting',['Auto','Center','Left','Right','Whorl'].map((v,i)=>[i,v]),s.fit.parting,v=>redraw(g=>g.fit.parting=+v,'commit'))),
-      ...[['Hairline','hairline',-45,55,'°'],['Over chest','drape',-150,150,'mm'],['Chest sweep','sweep',-100,100,'mm'],['Size','scale',40,220,'%'],['Height','height',40,180,'%'],['Depth','depth',40,180,'%'],['Lift','y',-130,130,'mm'],['Forward','z',-150,150,'mm'],['Across','x',-120,120,'mm'],['Rotate','yaw',-180,180,'°'],['Pitch','pitch',-180,180,'°']].map(a=>field(...a,'fit')))
+      row('Parting',select('Parting',['Auto','Center','Left','Right','Whorl'].map((v,i)=>[i,v]),s.fit.parting,v=>redraw(g=>g.fit.parting=+v,'commit')))]
+    const fit=div('stack',axis,kind,toggle('Wire overlay',s.wire,v=>redraw(g=>g.wire=v,'commit')),...strands,
+      ...[['Hairline','hairline',-45,55,'°'],['Over chest','drape',-150,150,'mm'],['Chest sweep','sweep',-100,100,'mm'],['Size','scale',40,220,'%'],['Height','height',40,180,'%'],['Depth','depth',40,180,'%'],['Lift','y',s.fit.facial?-180:-130,130,'mm'],['Forward','z',-150,150,'mm'],['Across','x',-120,120,'mm'],['Rotate','yaw',-180,180,'°'],['Pitch','pitch',-180,180,'°']].map(a=>field(...a,'fit')))
     area.append(titleRow('Fit the wig'),msg,bar,run,stop,fit)
     return area
   }
@@ -357,8 +384,8 @@ export function hairPanel(ctx,colors){
     if(s.cut==='custom'&&!s.strandOnly)area.append(button('Refit original wig',()=>{
       const refit=structuredClone(s)
       refit.fit.comb??=true
-      ui.draft={groom:{...refit,pending:true},item:state.attachments.groom,data:studio.asset,color:look.hairColor}
-      generate()
+      ui.draft={method:'mesh',groom:{...refit,pending:true},item:state.attachments.groom,data:studio.asset,color:look.hairColor}
+      mode('mesh')
     },'Scan','secondary fill'))
     const modes=['Hybrid','Strands','Locks','Guides']
     if(s.cut==='custom'&&!s.strandOnly)modes.push('Shape')
@@ -523,6 +550,10 @@ export function hairPanel(ctx,colors){
     // or invalidate the published body, hair and garment tracks.
     ui.gameTarget??='console'
     ui.gameMotion??='auto'
+    ui.cardStyle??='realistic'
+    ui.cardBudget??=15000
+    ui.xgen??='classic'
+    const fromMesh=s.cut==='custom'&&!s.strandOnly
     const gameDescription=()=>detail[ui.gameTarget]+' '+motion[ui.gameMotion]
     for(const [type,label,desc] of [
       ['style','Save editable style','Open this .hair file on another Anime Atelier character.'],
@@ -531,20 +562,25 @@ export function hairPanel(ctx,colors){
       ['live','Runtime data','Fitted fibers, motion rig, cards, texture maps and bindings in a ZIP.'],
       ['glb','Hair cards · GLB','Static cards with fitted tips, coverage and color in portrait space.'],
       ['abc','Unreal groom · ABC','Guides and fibers in centimeters. Bind to the target head in Unreal.'],
+      ['xgen','Maya XGen · ZIP','Curves, a scalp to bind them to, and a script that loads both in Maya 2020 or later.'],
+      ...(fromMesh&&!s.fit.facial?[['atlas','Textured hair cards · beta','AnyHair makes these from the source mesh, with a GLB and its textures in a ZIP. Cuts, brush strokes and other strand edits are not in them.']]:[]),
       ['motion','Bake shake · 3 sec','90 frames of guide positions at 30 fps, with the current wind.']
     ]){
       const hint=info(desc)
       const game=type==='game'
       const prefs=[]
+      const setting=(label,items,key)=>{
+        const input=select(label,items,ui[key],value=>{
+          ui[key]=value
+          if(game)hint.textContent=gameDescription()
+        })
+        prefs.push(input.querySelector('select'))
+        return row(label,input)
+      }
+      if(type==='xgen')area.append(setting('XGen type',[['classic','Classic guides'],['interactive','Interactive groom']],'xgen'))
+      if(type==='atlas')area.append(setting('Card shape',Object.entries(cardStyles),'cardStyle'),
+        setting('Triangles',cardBudgets.map(n=>[n,'Up to '+n.toLocaleString()]),'cardBudget'))
       if(game){
-        const setting=(label,items,key)=>{
-          const input=select(label,items,ui[key],value=>{
-            ui[key]=value
-            hint.textContent=gameDescription()
-          })
-          prefs.push(input.querySelector('select'))
-          return row(label,input)
-        }
         area.append(titleRow('Game export'),setting('Target',targets,'gameTarget'),setting('Animation',clips,'gameMotion'))
       }
       let exporting=false
@@ -556,7 +592,7 @@ export function hairPanel(ctx,colors){
         try{
           const {bake}=await import('./bake.js')
           await bake(ctx,type,{onProgress:text=>{hint.textContent=text},signal:abort.signal,
-            target:ui.gameTarget,animation:ui.gameMotion})
+            target:ui.gameTarget,animation:ui.gameMotion,cardStyle:ui.cardStyle,cardBudget:+ui.cardBudget,xgen:ui.xgen})
         }catch(e){if(e.name!=='AbortError')throw e}
         finally{
           exporting=false;save.disabled=!studio.root.visible

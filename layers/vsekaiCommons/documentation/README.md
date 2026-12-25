@@ -13,11 +13,35 @@ nix build .#documentation_site      # the bundle: style-guide/, commons/, docume
 nix run .#gates -- documentation    # every check, then every planted control
 ```
 
+## Links out of the pages
+
+The inventory (`innovations*.md`) and the prior-art pages link each name to where a reader can open it. A program
+writes the links; an author writes the name as plain code text. After a rebase, or a change to a file that a page links
+to, run this from a clean checkout and commit what it writes:
+
+```bash
+python3 gates/scripts/documentation_links.py refresh    # some seconds, no network
+```
+
+It marks each link again as the same file or as an earlier version of it, and settles files that are new here. If a
+page names something it can't look for, such as a new commit or a branch of another repository, it says so, writes
+nothing and exits 1; then, and before a deploy:
+
+```bash
+python3 gates/scripts/documentation_links.py resolve <a directory for clones>   # reads the network, without a sign-in
+python3 gates/scripts/documentation_links.py verify <the same directory>        # before a deploy: every link answers
+```
+
+The programs write `gates/scripts/documentation_links.tsv`, which the gate checks without the network. A link to a file
+names a full commit. This repository is never linked: a path of it links to the public repository that it continues,
+or stays plain text. The home of a third-party project is a line of
+`gates/scripts/documentation_third_party_homes.tsv`, with the file of this tree that gives it.
+
 ## Publish
 
 The documents ship in the one deployment of the web editor, under `/documents/`, `/style-guide/` and
 `/commons/` of anime-atelier.fly.dev. Nothing deploys on a push. Deploy from a clean checkout of a commit on
-which the gates `documentation` and `editor` pass:
+which the gates `documentation` and `editor` pass, after `documentation_links.py verify` has passed:
 
 ```bash
 GH_TOKEN=<a token that reads the library-v1 release> nix run .#atelier-deploy
@@ -27,6 +51,9 @@ GH_TOKEN=<a token that reads the library-v1 release> nix run .#atelier-deploy
 
 | Date       | Commit    | Release | Image                                                                |
 | ---------- | --------- | ------- | -------------------------------------------------------------------- |
+| 2026-12-24 | `af774e7` | v46     | `registry.fly.io/anime-atelier:deployment-01MAN0Y7X3TXZED37ERCYYAWB6` |
+| 2026-12-24 | `f112e2a` | v45     | `registry.fly.io/anime-atelier:deployment-01MAMVJT23WK9H0KJXV70TQKQ0` |
+| 2026-12-24 | `db64835` | v44     | `registry.fly.io/anime-atelier:deployment-01MAMQGS17NNYD72DKHCJZDK6W` |
 | 2026-12-24 | `d6f4ec9` | v43     | `registry.fly.io/anime-atelier:deployment-01MAKE9NRJ7TPZ2AK0SR1TRKY4` |
 | 2026-12-24 | `7265b01` | v42     | `registry.fly.io/anime-atelier:deployment-01MAKBM4T13TBV5W36EP6XKD7M` |
 | 2026-12-24 | `d16522e` | v41     | `registry.fly.io/anime-atelier:deployment-01MAK80HD3KHX57PHZ4P7MCE28` |
@@ -37,11 +64,11 @@ same changes under other identifiers.
 
 ## Roll back
 
-To put release v42 back, run this from the repository root. It deploys the earlier image with the settings of
+To put release v45 back, run this from the repository root. It deploys the earlier image with the settings of
 `editor/fly.toml`, and it builds nothing:
 
 ```bash
-(cd editor && FLY_API_TOKEN=$(bao-fly-token --app anime-atelier) nix run --inputs-from .. nixpkgs-editor#flyctl -- deploy --image registry.fly.io/anime-atelier:deployment-01MAKBM4T13TBV5W36EP6XKD7M)
+(cd editor && FLY_API_TOKEN=$(bao-fly-token --app anime-atelier) nix run --inputs-from .. nixpkgs-editor#flyctl -- deploy --image registry.fly.io/anime-atelier:deployment-01MAMVJT23WK9H0KJXV70TQKQ0)
 ```
 
 After a deploy, add its row to the table and change the image in the command to that of the release before it.

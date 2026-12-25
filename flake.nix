@@ -45,8 +45,34 @@
       # Shared by the hermetic derivation AND the `nix develop` shell so a shell-driven build
       # configures with byte-identical flags — same Release build, no -ffast-math/-ffp-contract=fast —
       # keeping a dev-built fdbserver determinism-equivalent to the `nix build` gate binary.
+      # Boost as FoundationDB's CompileBoost.cmake builds it (the same release, libraries, options and flags), once
+      # for every output instead of again inside each. sccache can't cover it: b2 doesn't take a launcher. The
+      # sanitizer builds don't use it, because CompileBoost compiles Boost with the sanitizer for them.
+      boostStatic = pkgs.stdenv.mkDerivation {
+        pname = "boost-static";
+        version = "1.89.0";
+        src = boostTar;
+        nativeBuildInputs = [ pkgs.which ];
+        buildInputs = [ pkgs.zlib ];
+        # bootstrap.sh calls build.sh, whose shebang is /usr/bin/env sh; the sandbox has none.
+        postPatch = ''
+          find . -name "*.sh" -exec sed -i "1s|/usr/bin/env sh|/bin/sh|" {} +
+        '';
+        dontConfigure = true;
+        buildPhase = ''
+          runHook preBuild
+          ./bootstrap.sh --with-toolset=gcc \
+            --with-libraries=context,filesystem,iostreams,serialization,program_options,url
+          echo "using gcc : : $CXX : <cxxflags>-fvisibility=hidden <cxxflags>-fPIC <cxxflags>-std=c++17 <cxxflags>--no-warnings ;" > user-config.jam
+          ./b2 -j"$NIX_BUILD_CORES" link=static -s NO_BZIP2=1 -s NO_LZMA=1 -s NO_ZSTD=1 --disable-icu \
+            --prefix="$out" --user-config=user-config.jam install
+          runHook postBuild
+        '';
+        dontInstall = true; # b2 installs in buildPhase
+      };
       fdbCmakeFlags = [
         "-DCMAKE_BUILD_TYPE=Release"
+        "-DBOOST_ROOT=${boostStatic}"
         "-DWITH_ROCKSDB=OFF" # avoids the rocksdb 11.1.2 ExternalProject; unused by libfdb_c
         "-DWITH_SWIFT=OFF"
         "-DBUILD_TESTING=OFF"
@@ -74,6 +100,7 @@
       fdbFileset = pkgs.lib.fileset.difference ./. (
         pkgs.lib.fileset.unions (map pkgs.lib.fileset.maybeMissing [
           ./gates
+          ./desk
           ./flake.nix
           ./flake.lock
           ./design
@@ -191,6 +218,66 @@
           '  fdbserver_mocks3)'
       '';
 
+      # sccache for the builds of FoundationDB's tree, when the machine shares the store of .#sccache-store with
+      # the sandbox (nix-dev.md says how). Without it a build compiles everything, as it always did.
+      # The store is a server on a socket and not a directory, because builds run as different users and sccache
+      # can't use a file that another user wrote. The flags that nixpkgs' compiler wrapper takes from the
+      # environment are in the key, because sccache doesn't see them and would return an object compiled with
+      # others.
+      compilerCache = ''
+        export SCCACHE_REDIS_ENDPOINT=redis+unix://localhost${sccacheStoreSocket}
+        export SCCACHE_REDIS_TTL=5184000 # 60 days
+        export SCCACHE_DIRECT=false
+        export SCCACHE_IDLE_TIMEOUT=0
+        export SCCACHE_IGNORE_SERVER_IO_ERROR=1
+        export SCCACHE_SERVER_UDS="$TMPDIR/sccache.sock"
+        export SCCACHE_C_CUSTOM_CACHE_BUSTER="$(env | grep -E '^NIX_(CFLAGS|CXX|HARDENING|CC_WRAPPER|ENFORCE)' \
+          | sed -E 's/-frandom-seed=[^ ]*//g' | LC_ALL=C sort | sha256sum | cut -c1-64)"
+        if [ -w ${sccacheStoreSocket} ] && sccache --start-server > sccache.log 2>&1; then
+          compilerCacheOn=1
+          export CMAKE_C_COMPILER_LAUNCHER=sccache CMAKE_CXX_COMPILER_LAUNCHER=sccache
+        else
+          echo "compiler cache: off, no store answers at ${sccacheStoreSocket}"
+        fi
+      '';
+      sccacheStoreSocket = "/var/cache/sccache-nix/store.sock";
+      # The same store for the dev shell, when this user may open it. The key holds the wrapper's flags here too. Each
+      # set of flags has a server of its own, since a server keeps the settings it was started with.
+      compilerCacheOfShell = ''
+        if [ -w ${sccacheStoreSocket} ]; then
+          export SCCACHE_REDIS_ENDPOINT=redis+unix://localhost${sccacheStoreSocket}
+          export SCCACHE_REDIS_TTL=5184000 # 60 days
+          export SCCACHE_DIRECT=false
+          export SCCACHE_IGNORE_SERVER_IO_ERROR=1
+          export SCCACHE_C_CUSTOM_CACHE_BUSTER="$(env | grep -E '^NIX_(CFLAGS|CXX|HARDENING|CC_WRAPPER|ENFORCE)' \
+            | sed -E 's/-frandom-seed=[^ ]*//g' | LC_ALL=C sort | sha256sum | cut -c1-64)"
+          export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}.sock"
+        fi
+      '';
+      # .#sccache-store: the store, run by one service on the machine. It speaks sccache's Redis protocol and keeps
+      # its data on disk. At 80 GB it refuses new entries, which costs a build its hits and nothing else; an entry
+      # goes 60 days after it was written (SCCACHE_REDIS_TTL above).
+      sccacheStoreConfig = pkgs.writeText "sccache-store.conf" ''
+        bind 127.0.0.1
+        port 46666
+        unixsocket ${sccacheStoreSocket}
+        unixsocketperm 660
+        daemonize no
+        log-dir stdout
+        workers 8
+        max-db-size 80
+        rocksdb.block_cache_size 1024
+      '';
+      sccacheStore = pkgs.writeShellScriptBin "sccache-store" ''
+        exec ${pkgs.kvrocks}/bin/kvrocks -c ${sccacheStoreConfig} --dir "''${STATE_DIRECTORY:?}"
+      '';
+      compilerCacheReport = ''
+        if [ -n "''${compilerCacheOn:-}" ]; then
+          sccache --show-stats || true
+          sccache --stop-server > /dev/null || true
+        fi
+      '';
+
       # The default nixos-unstable stdenv is already gcc 16.2.0, which has the -fcoroutines FindCoroutines
       # needs (clang 21 dropped the flag); no stdenv override required.
       # The whole tree. Every output that builds netphys code or fdbserver derives from this one.
@@ -202,6 +289,7 @@
         nativeBuildInputs = with pkgs; [
           cmake
           ninja
+          sccache # see compilerCache
           pkg-config
           git # FDB stamps the build version via git at configure (required find_package(Git))
           which # boost's bootstrap.sh calls `which` to locate the compiler when building b2
@@ -211,8 +299,8 @@
           # (the wheel target itself is never built — only lib/libfdb_c.so is).
           (python3.withPackages (ps: [ ps.jinja2 ps.markupsafe ps.build ps.wheel ps.setuptools ]))
         ];
-        # No boost/fmt/msgpack here on purpose: letting find_package fail routes each to the patched
-        # local-tarball fetch, so versions match 8.0's exact pins (boost 1.89.0 / fmt 11.1.4 / msgpack 3.3.0).
+        # No fmt/msgpack here on purpose: letting find_package fail routes each to the patched local-tarball
+        # fetch, so versions match 8.0's exact pins (fmt 11.1.4 / msgpack 3.3.0). Boost 1.89.0 is boostStatic.
         buildInputs = with pkgs; [ openssl lz4 zlib jemalloc ];
 
         # dotnet, offline + writable home (vexillographer runs during the build)
@@ -233,6 +321,13 @@
           # CMake does a sphinx venv + pip install (network). Gate the subdir out; docs aren't built here.
           substituteInPlace CMakeLists.txt \
             --replace-fail 'if(WITH_DOCUMENTATION)' 'if(FALSE)'
+          # Boost's package asks for zlib with its streams, and CompileBoost's own target doesn't. Nothing here
+          # reads zlib through Boost, so without this every program would load libz for nothing.
+          substituteInPlace cmake/CompileBoost.cmake \
+            --replace-fail 'message(STATUS "Found Boost: ''${Boost_DIR}")' 'message(STATUS "Found Boost: ''${Boost_DIR}")
+            get_target_property(iostreams_links Boost::iostreams INTERFACE_LINK_LIBRARIES)
+            list(REMOVE_ITEM iostreams_links z)
+            set_target_properties(Boost::iostreams PROPERTIES INTERFACE_LINK_LIBRARIES "''${iostreams_links}")'
           # boost's bootstrap calls ./tools/build/src/engine/build.sh, whose shebang is
           # `#!/usr/bin/env sh`; the nix sandbox has no /usr/bin/env, so the kernel reports "not found".
           # Add an ExternalProject PATCH_COMMAND that rewrites the extracted scripts' shebangs to /bin/sh.
@@ -244,7 +339,8 @@
         preConfigure = ''
           export HOME="$TMPDIR/home"; mkdir -p "$HOME"
           export DOTNET_CLI_HOME="$HOME"
-        '';
+        '' + compilerCache;
+        preInstall = compilerCacheReport;
 
         cmakeFlags = fdbCmakeFlags;
 
@@ -1493,6 +1589,7 @@ EOF
           # resource that cannot link into the Linux b2, failing the ninja loop below. fdbserver is a
           # pure gcc-16 build and needs neither, so clear them.
           unset WINDRES RC
+          ${compilerCacheOfShell}
           cat <<'LOOP'
           ── datasource-foundationdb nix dev shell ─────────────────────────────────────
           Incremental fdbserver loop (recompiles only changed TUs; ~seconds, not ~40 min):
@@ -1581,6 +1678,23 @@ EOF
           ])
         ];
       } (builtins.readFile ./gates/run.py);
+
+      # nix run .#desk -- list: the procedures of a desk as commands (desk/README.md). PATH has only programs of this
+      # nixpkgs; the caller's is kept in DESK_CALLER_PATH for nix, sudo and the desk's own token programs.
+      deskProgram = pkgs.runCommandLocal "desk" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        makeWrapper ${pkgs.python3}/bin/python3 "$out/bin/desk" \
+          --run 'export DESK_CALLER_PATH="''${DESK_CALLER_PATH:-$PATH}"' \
+          --set PATH ${pkgs.lib.makeBinPath (with pkgs; [
+            bash bpftrace coreutils findutils git gnugrep gnused gnutar gzip poppler-utils prek procps sccache
+            systemd valkey nixpkgs-editor.legacyPackages.${system}.flyctl
+          ])} \
+          --set DESK_COMPILER ${pkgs.stdenv.cc}/bin \
+          --set DESK_HOOK_PATH ${pkgs.lib.makeBinPath (with pkgs; [ bash clangFormat19 coreutils git prek python311 uv ])} \
+          --set SSL_CERT_FILE ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt \
+          --set GIT_SSL_CAINFO ${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt \
+          --set PYTHONDONTWRITEBYTECODE 1 \
+          --add-flags "-s ${./desk}/desk.py"
+      '';
       # The Atelier editor and its Companion (./editor): a dev shell, the static editor and the
       # Companion as one package, a NixOS module that runs both as services, and the Companion install
       # checks. They build on nixpkgs-editor, for every system the editor supports; the rest of this flake
@@ -1754,6 +1868,7 @@ EOF
       packages.${system} = {
         default = fdb;
         foundationdb = fdb;
+        sccache-store = sccacheStore;
         libfdb_c = fdb;
         # The combined source tree the builds use: Apple's pinned tree with this repository's files
         # over it. Exposed so a checkout can lay the same tree into itself (see `fdb-use-upstream`).
@@ -1780,6 +1895,7 @@ EOF
         godot-engine-source = godotEngineSource;
         client-engine-windows = clientEngineWindows;
         client-engine-custom-windows = customEngineWindows;
+        client-engine-custom-build = import ./desk/engine.nix { inherit pkgs; };
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         logic_language_diagrams = logicLanguageDiagrams;
@@ -1841,10 +1957,17 @@ EOF
         '';
       };
 
-      apps.${system}.gates = {
-        type = "app";
-        program = "${gatesProgram}/bin/gates";
-        meta.description = "Run this repository's gates and print a table of the results";
+      apps.${system} = {
+        gates = {
+          type = "app";
+          program = "${gatesProgram}/bin/gates";
+          meta.description = "Run this repository's gates and print a table of the results";
+        };
+        desk = {
+          type = "app";
+          program = "${deskProgram}/bin/desk";
+          meta.description = "Run a procedure of the desk: set a machine up, run gates, land a branch, publish";
+        };
       };
 
       devShells.${system} = {

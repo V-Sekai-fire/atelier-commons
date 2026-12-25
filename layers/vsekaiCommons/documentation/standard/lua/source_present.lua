@@ -3,8 +3,8 @@
 --
 -- source_present.lua
 --
--- What the PDF and the EPUB need that the website does not: a listing wrapped to the measure, a caption
--- kept with what it describes, and a callout in the standard's own form. Loaded by source_check.lua and
+-- What the PDF and the EPUB need that the website does not: a listing wrapped to the measure, a table whose
+-- columns hold their words, a caption kept with what it describes, and a callout in the standard's own form. Loaded by source_check.lua and
 -- run after the checks, so a listing is compared with its file before it is wrapped.
 
 local P = {}
@@ -26,6 +26,26 @@ local tokens = readJson("vendor/design/dist/tokens.paper-and-ink.flat.json")
 
 local function pixels(name)
 	return tonumber((tokens[name]:gsub("px", ""))) * settings["css-pixel-pt"]
+end
+
+local fitTable
+
+-- Give a table of the PDF columns that hold their longest words; nil when it is right as it is.
+local function fitted(tab)
+	if not fitTable then
+		local fonts = pandoc.path.join({ scriptDirectory(), "..", "vendor", "design", "fonts" })
+		local widths = dofile(pandoc.path.join({ scriptDirectory(), "table_widths.lua" }))
+		fitTable = widths.new(
+			{
+				text = { font = pandoc.path.join({ fonts, "IBMPlexSans.ttf" }), size = pixels("font.size.card-heading") },
+				code = { font = pandoc.path.join({ fonts, "JetBrainsMono-Regular.ttf" }), size = pixels("font.size.label") },
+			},
+			pixels("font.size.label"),
+			pixels("space.row"),
+			settings["paper-width-pt"] - 2 * (pixels("drawing.frame.border") + pixels("space.page"))
+		)
+	end
+	return fitTable(tab)
 end
 
 -- The characters of code that fit one line of the text block: its width less the padding of the block,
@@ -153,6 +173,7 @@ pdfFilter = {
 	CodeBlock = function(block)
 		return (P.wrap(block)), false
 	end,
+	Table = fitted,
 	Div = function(div)
 		if div.classes:includes("source-caption") then
 			return wrapped("#docs-source[", div.content), false
@@ -225,6 +246,51 @@ end
 
 -- The EPUB and the PDF are one document, so a link to another page of the book becomes a link to that
 -- page's first heading. A page whose heading has no identifier is named in plain text.
+--
+-- Two pages can have a heading of the same name. In the one document the second gets a number after its
+-- identifier, so a link to it by the name its page gives it would land on the first. Where the title of a page
+-- has the identifier "page-" and the name of its file, a link is looked up among the headings of that page.
+local function headingsByPage(doc)
+	local pages, current = {}, nil
+	for _, block in ipairs(doc.blocks) do
+		if block.t == "Header" then
+			local name = block.identifier:match("^page%-(.+)$")
+			if name then
+				current = {}
+				pages[name] = current
+			elseif current then
+				current[block.identifier] = block.identifier
+				local base = block.identifier:match("^(.-)%-%d+$")
+				if base and not current[base] then
+					current[base] = block.identifier
+				end
+			end
+		end
+	end
+	return pages
+end
+
+local function sectionLinks(doc)
+	local pages, current = headingsByPage(doc), nil
+	for index, block in ipairs(doc.blocks) do
+		if block.t == "Header" then
+			current = block.identifier:match("^page%-(.+)$") or current
+		end
+		doc.blocks[index] = block:walk({
+			Link = function(link)
+				local page, anchor = link.target:match("^([%w_%-%.]*)#(.+)$")
+				local name = page and (page == "" and current or page:match("^(.*)%.qmd$"))
+				local place = name and pages[name] and pages[name][anchor]
+				if place then
+					link.target = "#" .. place
+					return link
+				end
+			end,
+		})
+	end
+	return doc
+end
+
 local function pageLink(link)
 	local page, anchor = link.target:match("^([%w_%-%.]+%.qmd)#?(.*)$")
 	if not page then
@@ -261,18 +327,30 @@ local function lineCode(block)
 	return pandoc.RawBlock("html", '<pre class="docs-code"' .. language .. "><code>" .. table.concat(lines) .. "</code></pre>")
 end
 
+-- A short name in a table of the website is marked, and the stylesheet keeps it whole.
+local function shortCode(tab)
+	return tab:walk({
+		Code = function(code)
+			if utf8.len(code.text) <= settings["whole-code-characters"] then
+				code.classes:insert("short-code")
+				return code
+			end
+		end,
+	})
+end
+
 -- What a shortcode gives the page. Quarto expands a shortcode that makes blocks after the filters of the
 -- standard have run, so each shortcode sets its own part for the PDF here.
 function P.finish(block)
 	if quarto.doc.is_format("typst") then
 		return pdfBlocks({ block })
 	end
-	return pandoc.Blocks({ block }):walk({ CodeBlock = lineCode })
+	return pandoc.Blocks({ block }):walk({ CodeBlock = lineCode, Table = shortCode })
 end
 
 function P.present(doc)
 	if not (quarto.doc.is_format("html") and not quarto.doc.is_format("epub")) then
-		doc = doc:walk({ Link = pageLink })
+		doc = sectionLinks(doc):walk({ Link = pageLink })
 	end
 	-- The edition line: the build gives it from the commit of the source, so two builds of one commit
 	-- carry the same line. The PDF shows it on its title page.
@@ -292,7 +370,7 @@ function P.present(doc)
 	elseif quarto.doc.is_format("epub") then
 		doc.blocks = pandoc.Blocks(epubBlocks(doc.blocks)):walk({ CodeBlock = lineCode })
 	else
-		doc.blocks = doc.blocks:walk({ CodeBlock = lineCode })
+		doc.blocks = doc.blocks:walk({ CodeBlock = lineCode, Table = shortCode })
 	end
 	return doc
 end

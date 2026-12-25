@@ -218,13 +218,18 @@ export function fittedGeometry(data,s){
   geo.computeVertexNormals()
   return geo
 }
+// Where a beard sits when its mesh says nothing about it.
+export const facialFit={scale:60,y:-150,z:55}
+const facial={preset:2,flags:0,guideCount:850,upAxis:5,autoScaleNormalize:true,manualScaleMult:1,lengthScale:1,densityScale:1,
+  widthScale:1,launchAngleDeg:28,clumpStrength:.52,frizzStrength:.28,curlStrength:.32,edgeFeather:.8,mouthSetback:1}
 export const fitDefaults={scale:100,height:100,depth:100,x:0,y:0,z:0,pitch:0,yaw:0,parting:0,follow:true,comb:false,bangs:false}
 
 // Apply defaults only on a new solve. Imported styles keep their authored finish.
 export function finishSolve(s,curves){
   // Keep short, scalp-supported cuts in place during head turns. Only
   // the last few samples should move freely.
-  const finish=curves.widths?{frizz:0,hold:94,gloss:40,clump:0,width:133,coverage:145,renderMode:'strands'}:
+  const finish=s.fit.facial?{frizz:4,hold:90,gloss:22,clump:10,width:100,renderMode:'strands'}:
+    curves.widths?{frizz:0,hold:94,gloss:40,clump:0,width:133,coverage:145,renderMode:'strands'}:
     s.fit.follow?{frizz:2,hold:rootHold(curves.fibers),gloss:36,clump:8,width:115,coverage:132}:
     s.fit.comb?{frizz:3,hold:40,gloss:34,clump:16,width:115}:
     s.fit.longLocks?{frizz:5,hold:40,gloss:36,clump:25,width:115}:{}
@@ -233,22 +238,46 @@ export function finishSolve(s,curves){
   return {...rest,...finish,pending:false,density:curves.links.length,edits:[]}
 }
 
-export function solve(geo,fit,progress,signal,flowMap,radius){
-  if(signal.aborted)throw Error('Solve cancelled')
-  if(radius&&flowMap?.coverage&&fit.follow&&!fit.parting&&!fit.longLocks){
-    const surface=surfaceFibers(geo,flowMap,radius)
-    if(surface)return Promise.resolve({...groupFibers(surface.fibers),widths:surface.widths})
+// Join vertices at exactly the same place. An OBJ file, or a seam in a GLB,
+// repeats them, and the solver follows locks only across shared vertices.
+export function weld(positions,indices){
+  const count=positions.length/3,bits=new Uint32Array(Float32Array.from(positions,v=>v+0).buffer)
+  let size=16
+  while(size<2*count)size*=2
+  const slots=new Int32Array(size).fill(-1),ids=new Uint32Array(count),kept=[]
+  for(let i=0;i<count;i++){
+    const k=3*i,x=bits[k],y=bits[k+1],z=bits[k+2]
+    let h=Math.imul(x^Math.imul(y^Math.imul(z^z>>>15,0x2c1b3c6d)>>>12,0x297a2d39)>>>15,0x9e3779b1)
+    for(h=(h^h>>>16)&size-1;;h=h+1&size-1){
+      const other=slots[h]
+      if(other<0){slots[h]=i;ids[i]=kept.length;kept.push(i);break}
+      if(bits[3*other]===x&&bits[3*other+1]===y&&bits[3*other+2]===z){ids[i]=ids[other];break}
+    }
   }
-  const positions=geo.attributes.position.array.slice(),indices=new Int32Array(geo.index.array)
+  const joined=new Float32Array(3*kept.length)
+  kept.forEach((from,to)=>{for(let d=0;d<3;d++)joined[3*to+d]=positions[3*from+d]})
+  return {positions:joined,indices:Int32Array.from(indices,i=>ids[i])}
+}
+// The solver works Z up, facing -Y, with the origin at the head center.
+export function solverMesh(geo,flowMap,baseColorLinear=[.16,.08,.05]){
+  const {positions,indices}=weld(geo.attributes.position.array,geo.index.array)
   for(let i=0;i<positions.length;i+=3){
     const y=positions[i+1];positions[i+1]=-positions[i+2];positions[i+2]=y-1.61
   }
-  const mesh={positions,indices,vertexCount:positions.length/3,triangleCount:indices.length/3,baseColorLinear:[.16,.08,.05]}
-  if(flowMap){
-    Object.assign(mesh,unpackFlowMap(flowMap,indices.length))
+  const mesh={positions,indices,vertexCount:positions.length/3,triangleCount:indices.length/3,baseColorLinear}
+  return flowMap?Object.assign(mesh,unpackFlowMap(flowMap,indices.length)):mesh
+}
+
+export function solve(geo,fit,progress,signal,flowMap,radius){
+  if(signal.aborted)throw Error('Solve cancelled')
+  if(radius&&!fit.facial&&flowMap?.coverage&&fit.follow&&!fit.parting&&!fit.longLocks){
+    const surface=surfaceFibers(geo,flowMap,radius)
+    if(surface)return Promise.resolve({...groupFibers(surface.fibers),widths:surface.widths})
   }
+  const mesh=solverMesh(geo,flowMap)
   const params={frontAxis:4,partingMode:fit.parting,seed:317,strandCount:20000,pointsPerCurve:24,flowPrecision:2,
     rootRadiusMm:.108,tipRadiusMm:.028,volumeLoft:1,headClearanceMm:1.5,threadMode:'half'}
+  if(fit.facial)Object.assign(params,{pointsPerCurve:9,facial})
   return meshSolve(mesh,params,progress,signal).then(groom=>
-    fit.follow?followMesh(groom,fit):compressSolve(groom,fit))
+    fit.facial?compressSolve(groom):fit.follow?followMesh(groom,fit):compressSolve(groom,fit))
 }

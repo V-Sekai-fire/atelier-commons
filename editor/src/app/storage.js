@@ -35,6 +35,7 @@ import {verifiedQuality} from '../studio/quality.js'
 import {normalizeCloseLights} from '../studio/close-light.js'
 import {readViewpoint} from '../studio/view.js'
 import {validateGroom,retiredCut} from '../hair-studio/curves.js'
+import {knownHairMethod} from '../hair-studio/methods.js'
 import {project,names,faceSettings,lookFor,presetsFor} from './models.js'
 import {poses as momentumPoses} from '../body/parameters.js'
 import {presets,poses} from '../epic/index.js'
@@ -178,6 +179,8 @@ export function normalizeProject(input,library){
   // Old drafts stored the preset cut exactly like an explicit selection.
   // Hide only an unchanged default, retaining it for one-click recovery.
   if(!['none','crop','bun','studio'].includes(s.look.hair))s.look.hair='none'
+  // A file from before this choice existed opens on the library, as it did.
+  if(engine!=='epic'||!knownHairMethod(source.look?.hairMethod))delete s.look.hairMethod
   if(typeof source.look?.showHair!=='boolean'){
     const oldCut=native?(native.values[28]>0?'bun':'crop'):
       key==='neutral'?'none':'bun'

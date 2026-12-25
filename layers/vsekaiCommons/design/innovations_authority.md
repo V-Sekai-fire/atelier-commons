@@ -13,14 +13,14 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** One process that steps the physics guest of each island it holds and commits every tick under that
   island's lease. It serves sessions over WebTransport and takes GRAB, TAKE, STATE and RELEASE.
-- **Where:** `fdbserver/netphys/netphysd_main.cpp`, `fdbserver/netphys/NetphysCore.h`,
-  `fdbserver/netphys/run_local.sh`.
-- **State:** built and gated. The gates are `netphysd-seal`, `feed-gate` and `vis-gate`; their controls are in the
+- **Where:** [`fdbserver/netphys/netphysd_main.cpp`] (earlier version), [`fdbserver/netphys/NetphysCore.h`],
+  [`fdbserver/netphys/run_local.sh`].
+- **State:** [built and gated][states]. The gates are [`netphysd-seal`][gates], [`feed-gate`][gates] and [`vis-gate`][gates]; their controls are in the
   entries below.
 - **Evidence:** `tick.md` records 28 to 38 ticks a second under load, unevenly, as recorded. The fork's notes record a
   step of 4 to 13 ms and a commit of 12 to 14 ms for an island in play.
-- **Used by:** [tick](tick.md#what-each-authority-does-today); the tasks Step 1, Step 2 and `live_desk`.
-- **Easy to forget because:** the role in `fdbserver/islandauthority/` is the future home, so a reader may look there
+- **Used by:** [tick](tick.md#what-each-authority-does-today); the tasks Step 1, Step 2 and [`live_desk`][plan].
+- **Easy to forget because:** the role in [`fdbserver/islandauthority/`] is the future home, so a reader may look there
   and find an empty tick.
 - **Related:** [the recruited role](#the-island-authority-as-a-recruited-role), [the tick
   redesign](#the-tick-redesign).
@@ -31,12 +31,12 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   (`get`, `getRange`, `set`, `clear`, `commit`, `onError`, `reset`); seam B is a small input and output driver (clock,
   entropy, datagrams in and out). The same code runs over the simulator, over the client library, and over an
   in-memory transaction with planted faults.
-- **Where:** `fdbserver/netphys/INetphysTxn.h`, `fdbserver/netphys/IIoDriver.h`, `fdbserver/netphys/CARVE_MAP.md`,
-  `fdbserver/netphys/tools/MemTxn.h`, `fdbserver/workloads/NetphysFlowTxn.h`.
-- **State:** built and gated. `netphysd-seal` proves the boundary; `netphys-tools` runs the layer over `MemTxn.h`.
-- **Evidence:** `CARVE_MAP.md` lists what moved and what stays in the workload. It still describes the carve as a plan
+- **Where:** [`fdbserver/netphys/INetphysTxn.h`], [`fdbserver/netphys/IIoDriver.h`], [`fdbserver/netphys/CARVE_MAP.md`],
+  [`fdbserver/netphys/tools/MemTxn.h`], [`fdbserver/workloads/NetphysFlowTxn.h`].
+- **State:** [built and gated][states]. [`netphysd-seal`][gates] proves the boundary; [`netphys-tools`][gates] runs the layer over [`MemTxn.h`].
+- **Evidence:** [`CARVE_MAP.md`] lists what moved and what stays in the workload. It still describes the carve as a plan
   in places.
-- **Used by:** [tick](tick.md); the task `authority_on_role`.
+- **Used by:** [tick](tick.md); the task [`authority_on_role`][plan].
 - **Easy to forget because:** the in-memory transaction with armed commit faults is under `tools/`, so a new proof may
   be written against a live cluster when it needs none.
 - **Related:** [the seal](#the-seal), [the simulation driver](#the-simulation-driver-of-the-layer).
@@ -45,9 +45,9 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A check that a change to the fork's own sources rebuilds neither the client library nor the exported
   runtime, and that the program links only what it names and starts with no cluster.
-- **Where:** `gates/netphysd-seal.sh`, `gates/scripts/check_library_leaves_out_hidama.py`, `flake.nix`
+- **Where:** `gates/netphysd-seal.sh`, `gates/scripts/check_library_leaves_out_hidama.py`, [`flake.nix`] (earlier version)
   (`lib.hidamaPaths`).
-- **State:** built and gated. Gate `netphysd-seal`; planted controls: a byte appended to `flow/Error.cpp` must move
+- **State:** [built and gated][states]. Gate [`netphysd-seal`][gates]; planted controls: a byte appended to `flow/Error.cpp` must move
   all three derivations, and lease mode with no node id must exit with an error.
 - **Evidence:** The gate's own comments record that it once tested a program that was not the checkout's, because the
   wrong source was laid.
@@ -59,11 +59,11 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A simulation workload that drives the carved layer over the simulator's sockets and transactions:
   many sessions, requests routed to the access check, and a STATE feed to every session.
-- **Where:** `fdbserver/workloads/NetphysServer.cpp`, `fdbserver/workloads/NetphysServer.toml`.
-- **State:** built and ungated. No script under `gates/` names the workload.
+- **Where:** [`fdbserver/workloads/NetphysServer.cpp`], [`fdbserver/workloads/NetphysServer.toml`].
+- **State:** [built and ungated][states]. No script under `gates/` names the workload.
 - **Evidence:** The `.toml` states the pass rule (no fork, two runs with one `Unseed`). No result is recorded in the
   tree.
-- **Used by:** nothing yet. The task `authority_on_role` replaces it.
+- **Used by:** nothing yet. The task [`authority_on_role`][plan] replaces it.
 - **Easy to forget because:** it is a workload among the upstream ones and no gate runs it.
 - **Related:** [the owner loop's simulation twin](#the-program-on-the-databases-own-runtime).
 
@@ -73,15 +73,15 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   fork. It serves WebTransport with no cluster and hosts no island yet. With it come three proofs: the edge keeps no
   stale state behind a full socket, no lease call resumes a freed frame, and an owner loop that keeps one commit in
   flight while it steps the next tick.
-- **Where:** `packaging/netphys-flow/NetphysdFlow.cpp`, `packaging/netphys-flow/NetphysFlowEdge.h`,
-  `packaging/netphys-flow/NetphysFlowEdgeProof.cpp`, `packaging/netphys-flow/NetphysFlowProof.cpp`,
-  `packaging/netphys-flow/sim/NetphysFlow.cpp`.
-- **State:** built and gated. Gates `netphysd-flow`, `netphysd-flow-asan` and `netphysd-flow-sim`. Planted control: a
+- **Where:** [`packaging/netphys-flow/NetphysdFlow.cpp`], [`packaging/netphys-flow/NetphysFlowEdge.h`],
+  [`packaging/netphys-flow/NetphysFlowEdgeProof.cpp`], [`packaging/netphys-flow/NetphysFlowProof.cpp`],
+  [`packaging/netphys-flow/sim/NetphysFlow.cpp`].
+- **State:** [built and gated][states]. Gates [`netphysd-flow`][gates], [`netphysd-flow-asan`][gates] and [`netphysd-flow-sim`][gates]. Planted control: a
   resume into a freed frame must be stopped by the address sanitizer. The first and third gates have no planted
   control in their scripts.
 - **Evidence:** `tick.md` names the owner loop as "the starting point for write-behind".
-- **Used by:** [tick](tick.md#what-each-authority-does-today); the tasks `authority_on_role` and `write_behind`.
-- **Easy to forget because:** it is under `packaging/`, where a reader expects installers. The overlap of one tick's
+- **Used by:** [tick](tick.md#what-each-authority-does-today); the tasks [`authority_on_role`][plan] and [`write_behind`][plan].
+- **Easy to forget because:** it is under [`packaging/`] (earlier version), where a reader expects installers. The overlap of one tick's
   commit with the next tick's step is already written there.
 - **Related:** [the freed frame after a stall](#the-freed-frame-after-a-stall), [the tick
   redesign](#the-tick-redesign).
@@ -90,12 +90,12 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A recorded defect and its reproduction: when a database call stalls past a five-second give-up, the
   program resumes a coroutine frame that is already freed.
-- **Where:** `fdbserver/netphys/bug-a-fdb-stall-uaf.md`, `packaging/netphys-flow/NetphysFlowProof.cpp`,
+- **Where:** [`fdbserver/netphys/bug-a-fdb-stall-uaf.md`], [`packaging/netphys-flow/NetphysFlowProof.cpp`],
   `gates/netphysd-flow-asan.sh`.
-- **State:** experiment with a recorded result. The note records four crashes, each at the give-up while the database
+- **State:** [experiment with a recorded result][states]. The note records four crashes, each at the give-up while the database
   was frozen or two of three servers were killed. The fix is proved on the runtime port only.
 - **Evidence:** `gates/netphysd-flow-asan.sh` with its planted resume.
-- **Used by:** [tick](tick.md#a-database-stall); the task `write_behind`.
+- **Used by:** [tick](tick.md#a-database-stall); the task [`write_behind`][plan].
 - **Easy to forget because:** the note sits beside the sources, not in a design page.
 - **Related:** [the drive loop](#the-drive-loop).
 
@@ -103,12 +103,12 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The program's event loop on Linux and Windows: a drive sleeps while its transaction is in flight
   even with a datagram queued, in place of spinning.
-- **Where:** `fdbserver/netphys/NetphysDrive.h`, `fdbserver/netphys/NetphysHost.h`,
-  `fdbserver/netphys/tools/drive_spin_proof.cpp`.
-- **State:** built and gated. Gates `netphys-tools` and `windows-cross`; planted control: a drive that waits on the
+- **Where:** [`fdbserver/netphys/NetphysDrive.h`] (earlier version), `fdbserver/netphys/NetphysHost.h`,
+  [`fdbserver/netphys/tools/drive_spin_proof.cpp`] (earlier version).
+- **State:** [built and gated][states]. Gates [`netphys-tools`][gates] and [`windows-cross`][gates]; planted control: a drive that waits on the
   loop's whole set must wake too often.
 - **Evidence:** The audit on branch `handover/desk-notes` records a data race on the ready queue of this loop.
-- **Used by:** the task `actor_scan`, which lists it as an exception to remove.
+- **Used by:** the task [`actor_scan`][plan], which lists it as an exception to remove.
 - **Easy to forget because:** Not applicable.
 - **Related:** [the actor scan](#the-actor-scan).
 
@@ -119,15 +119,15 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** Each island has a lease row (owner, epoch, expiry) and a committed-tick counter. Every tick commit
   reads owner and epoch and moves the counter forward by exactly one, so a commit from a stale owner is refused and a
   commit that landed is never applied twice. Expiry governs only how fast a failover is.
-- **Where:** `fdbserver/netphys/NetphysLease.h`, `fdbserver/netphys/NetphysKeys.h`,
-  `fdbserver/netphys/tools/lease_differential.cpp`, `fdbserver/netphys/tools/IslandLeaseReference.h`.
-- **State:** built and gated. Gate `netphys-tools`, step `lease_differential`, which runs each operation against a
+- **Where:** [`fdbserver/netphys/NetphysLease.h`], [`fdbserver/netphys/NetphysKeys.h`],
+  [`fdbserver/netphys/tools/lease_differential.cpp`], [`fdbserver/netphys/tools/IslandLeaseReference.h`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], step [`lease_differential`], which runs each operation against a
   reference written from the Lean specification and runs planted controls that must be caught. Its ninth part runs the
   owner loop's tick commit under armed commit faults.
 - **Evidence:** `tick.md` records a term of 3000 ms, renewed every third of the term, with the expiry written from the
   wall clock.
-- **Used by:** [tick](tick.md#the-lease-under-a-stall); the tasks `authority_on_role`, `roles_together` and
-  `write_behind`.
+- **Used by:** [tick](tick.md#the-lease-under-a-stall); the tasks [`authority_on_role`][plan], [`roles_together`][plan] and
+  [`write_behind`][plan].
 - **Easy to forget because:** the one-step move of the counter already settles an unknown commit result. A new
   idempotency scheme isn't needed.
 - **Related:** [ghosts and failover](#ghosts-and-failover), [silent islands](#silent-islands).
@@ -137,11 +137,11 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** A node that does not own an island follows it as a ghost, replays its inputs, and adopts it at a
   target tick through the fence. Three proofs cover the adoption, the replay, and a cube thrown from one island to
   another.
-- **Where:** `fdbserver/netphys/tools/ghost_differential.cpp`, `fdbserver/netphys/tools/ghost_replay_proof.cpp`,
-  `fdbserver/netphys/tools/throw_across_proof.cpp`.
-- **State:** built and gated. Gate `netphys-tools`; each tool carries its own planted controls.
-- **Evidence:** `ghost_replay_proof.cpp` uses a coupling pass so that a dropped or reordered input changes the result.
-- **Used by:** [tick](tick.md#restoring-or-moving-an-island); the task `roles_together`.
+- **Where:** [`fdbserver/netphys/tools/ghost_differential.cpp`], [`fdbserver/netphys/tools/ghost_replay_proof.cpp`],
+  [`fdbserver/netphys/tools/throw_across_proof.cpp`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates]; each tool carries its own planted controls.
+- **Evidence:** [`ghost_replay_proof.cpp`] uses a coupling pass so that a dropped or reordered input changes the result.
+- **Used by:** [tick](tick.md#restoring-or-moving-an-island); the task [`roles_together`][plan].
 - **Easy to forget because:** the tools model the world with a few bodies; no live run with two nodes is in a gate.
 - **Related:** [island leases and fencing](#island-leases-and-fencing), [placement by
   position](#placement-by-position).
@@ -150,11 +150,11 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** An island whose cubes all sleep, with no hold, no pending operation, no forced snapshot and no
   staged retry, ticks once a second. Its commit carries a digest only and renews the lease.
-- **Where:** `fdbserver/netphys/NetphysSilent.h`, `fdbserver/netphys/tools/silent_island_proof.cpp`.
-- **State:** built and gated. Gate `netphys-tools`, step `silent_island_proof`.
-- **Evidence:** A scaled study in `guests/avbd/spike/cpk-sleep/README.md` projects 3137 cores awake against 710
+- **Where:** [`fdbserver/netphys/NetphysSilent.h`], [`fdbserver/netphys/tools/silent_island_proof.cpp`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], step [`silent_island_proof`].
+- **Evidence:** A scaled study in [`guests/avbd/spike/cpk-sleep/README.md`] projects 3137 cores awake against 710
   asleep, as recorded on December 7, 2026.
-- **Used by:** [tick](tick.md#what-each-authority-does-today); the task `write_behind`.
+- **Used by:** [tick](tick.md#what-each-authority-does-today); the task [`write_behind`][plan].
 - **Easy to forget because:** the saving is in the authority's loop, not in the physics guest, so a capacity estimate
   made from the guest misses it.
 - **Related:** [sleep in the physics guest](innovations_physics_and_scale.md#sleeping-islands-at-scale).
@@ -163,23 +163,23 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** An island's centroid is a Morton code, and nodes divide the code's range, so islands near each other
   land on one node. A request for an island another node owns is answered directly or forwarded.
-- **Where:** `fdbserver/netphys/NetphysMorton.h`, `fdbserver/netphys/NetphysRoute.h`,
-  `fdbserver/netphys/tools/route_differential.cpp`, `fdbserver/netphys/run_routing_gate.sh`.
-- **State:** built and gated for the encoder and the placement rule (`netphys-tools`, step `route_differential`). The
-  two-node run in `run_routing_gate.sh` is in no gate.
-- **Evidence:** `route_differential.cpp` checks the encoder against fixed vectors of the positional-key specification.
+- **Where:** [`fdbserver/netphys/NetphysMorton.h`], [`fdbserver/netphys/NetphysRoute.h`],
+  [`fdbserver/netphys/tools/route_differential.cpp`], [`fdbserver/netphys/run_routing_gate.sh`].
+- **State:** [built and gated][states] for the encoder and the placement rule ([`netphys-tools`][gates], step [`route_differential`]). The
+  two-node run in [`run_routing_gate.sh`] is in no gate.
+- **Evidence:** [`route_differential.cpp`] checks the encoder against fixed vectors of the positional-key specification.
 - **Used by:** [overlays](overlays.md#the-directory-and-islands) and [directory](directory.md); the task
-  `roles_together`.
+  [`roles_together`][plan].
 - **Easy to forget because:** a second, two-dimensional Morton code generated from Lean is under
-  `layers/vsekaiCommons/morton/`, and the two aren't the same code.
+  [`layers/vsekaiCommons/morton/`] (earlier version), and the two aren't the same code.
 - **Related:** [the proved Morton code](innovations_physics_and_scale.md#the-proved-morton-code).
 
 ### Ownership by nearness
 
 - **What it is:** A rule for which player's node should own an island: the depth of the smallest octree cell that
   holds both points, with a challenger taking over only when two levels deeper.
-- **Where:** `fdbserver/netphys/NetphysProximity.h`, `fdbserver/netphys/tools/proximity_differential.cpp`.
-- **State:** built and gated. Gate `netphys-tools`, step `proximity_differential`, against a shared vector stream with
+- **Where:** [`fdbserver/netphys/NetphysProximity.h`], [`fdbserver/netphys/tools/proximity_differential.cpp`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], step [`proximity_differential`], against a shared vector stream with
   a pinned fingerprint.
 - **Evidence:** The fingerprint is FNV and is on the allowlist of [hashing](hashing.md#the-fnv-that-is-left).
 - **Used by:** nothing yet.
@@ -190,8 +190,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A broad phase that predicts when bodies of two islands will touch, and a canonical-order digest that
   shows a merge gives the same world on every node.
-- **Where:** `fdbserver/netphys/NetphysMerge.h`, `fdbserver/netphys/tools/merge_differential.cpp`.
-- **State:** parked. The code is built and its tool runs in `netphys-tools`, but merging is switched off on the live
+- **Where:** [`fdbserver/netphys/NetphysMerge.h`], [`fdbserver/netphys/tools/merge_differential.cpp`].
+- **State:** [parked][states]. The code is built and its tool runs in [`netphys-tools`][gates], but merging is switched off on the live
   program, so a held cube does not touch the cubes of another island.
 - **Evidence:** The digest is FNV; draft pull request 41 (branch `no-fnv-and-four-forms`, commit `8f1abb2`) moves it
   to BLAKE3.
@@ -203,8 +203,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A node's lease owner id comes from an explicit number or, failing that, from a hash of a stable
   machine id.
-- **Where:** `fdbserver/netphys/NetphysNodeId.h`.
-- **State:** built and gated. Gate `netphysd-seal`, step "netphysd takes its node id from NETPHYSD_MACHINE_ID", with
+- **Where:** [`fdbserver/netphys/NetphysNodeId.h`].
+- **State:** [built and gated][states]. Gate [`netphysd-seal`][gates], step "netphysd takes its node id from NETPHYSD_MACHINE_ID", with
   the control that neither variable set must fail.
 - **Evidence:** The hash is FNV. [hashing](hashing.md#the-fnv-that-is-left) lists it as changing every owner id once
   when replaced.
@@ -220,15 +220,15 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   controls the cube, checks the grant, and writes the new holder, controller and clock. Two players grabbing one cube
   can never both succeed. A commit whose result is unknown is replayed and first asks whether its own write already
   landed.
-- **Where:** `rebacApply` in `fdbserver/netphys/NetphysCore.h`; `fdbserver/netphys/tools/rebac_differential.cpp`;
-  `fdbserver/netphys/tools/rebac_property.cpp`.
-- **State:** built and gated. Gate `netphys-tools`: `rebac_differential` (ten rows), `rebac_property` (the whole
+- **Where:** [`rebacApply`] in [`fdbserver/netphys/NetphysCore.h`]; [`fdbserver/netphys/tools/rebac_differential.cpp`];
+  [`fdbserver/netphys/tools/rebac_property.cpp`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates]: [`rebac_differential`] (ten rows), [`rebac_property`] (the whole
   matrix of state, action, player and commit fault against a model written from the specification), and two planted
   builds, `rebac_property_plant_noguard` and `rebac_property_plant_blind`, which must exit non-zero.
-- **Evidence:** `CHANGELOG.md` at the root records three passes on December 18, 2026: the first retry fix applied
+- **Evidence:** [`CHANGELOG.md`] (earlier version) at the root records three passes on December 18, 2026: the first retry fix applied
   landed commits twice and was corrected; out-of-range actions are refused.
-- **Used by:** [verbs](verbs.md) and [inventory](inventory.md#who-may-do-what); the tasks Step 1, `players_on_tick`
-  and `inventory_store`.
+- **Used by:** [verbs](verbs.md) and [inventory](inventory.md#who-may-do-what); the tasks Step 1, [`players_on_tick`][plan]
+  and [`inventory_store`][plan].
 - **Easy to forget because:** no page of the contract uses the name, and the function is inside a 726-line core
   header. Also, the live program never reads the grants, so a player granted nothing can grab a free cube: the check
   exists and its caller doesn't ask it.
@@ -239,13 +239,13 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** Access as data: membership, subgroup and grant facts with two rules, queried recursively over a
   cyclic group graph, so `can_read` follows transitive membership and still terminates.
-- **Where:** `fdbserver/workloads/FlowRVStoreRebac.toml`, `fdbserver/workloads/guests/rebac_check_guest.c`,
-  `fdbserver/workloads/RelEngine.cpp`.
-- **State:** built and gated. Gate `guestrv`: two seeds, two runs each, one `Unseed`, no severity-40 event. No planted
+- **Where:** [`fdbserver/workloads/FlowRVStoreRebac.toml`], [`fdbserver/workloads/guests/rebac_check_guest.c`],
+  [`fdbserver/workloads/RelEngine.cpp`].
+- **State:** [built and gated][states]. Gate [`guestrv`][gates]: two seeds, two runs each, one `Unseed`, no severity-40 event. No planted
   control.
 - **Evidence:** The workload's header states the facts and rules it seeds.
 - **Used by:** [logic](logic.md) and [identity](identity.md#creators-the-circle-and-the-creator-name); the task
-  `inventory_store`.
+  [`inventory_store`][plan].
 - **Easy to forget because:** it is a test definition, and the name on it is an abbreviation that no page spells out.
 - **Related:** [the relational engine](innovations_interpreter_and_logic.md#the-relational-engine).
 
@@ -253,8 +253,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A Lean statement of the question the retry asks: do the rows read back already hold what this action
   would have written? It is proved and printed as C.
-- **Where:** `layers/vsekaiCommons/morton/lean/RebacLanded.lean`.
-- **State:** model or proof only. The regeneration gate builds the proof; the C in `NetphysCore.h` is mirrored by
+- **Where:** [`layers/vsekaiCommons/morton/lean/RebacLanded.lean`].
+- **State:** [model or proof only][states]. The regeneration gate builds the proof; the C in [`NetphysCore.h`] is mirrored by
   hand, so drift between them isn't caught here.
 - **Evidence:** The file notes that equal post-state is a faithful test only for RELEASE.
 - **Used by:** [tick](tick.md#unknown-commit-results).
@@ -265,8 +265,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** Two concurrent GRAB transactions on one cube against a real cluster; exactly one commits and the
   other sees a conflict.
-- **Where:** `fdbserver/netphys/tools/conflict_probe.cpp`.
-- **State:** built and ungated. It is a build target but not in the flake's tool list and in no gate step. It uses a
+- **Where:** [`fdbserver/netphys/tools/conflict_probe.cpp`].
+- **State:** [built and ungated][states]. It is a build target but not in the flake's tool list and in no gate step. It uses a
   thread.
 - **Evidence:** None recorded in the tree.
 - **Used by:** nothing yet.
@@ -282,11 +282,11 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   layer a peer is on never decides sight.
 - **Where:** `fdbserver/netphys/NetphysVisCheck.h`, `fdbserver/netphys/tools/vischeck_differential.cpp`,
   `guests/microcKernel/lean/VisCheck.lean`.
-- **State:** built and gated. Gates `netphys-tools` (4096 vectors with a pinned fingerprint) and `tick-lanes` (the
+- **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (4096 vectors with a pinned fingerprint) and [`tick-lanes`][gates] (the
   Lean specification reproduces the fingerprint, and proves that switching off the band, or counting distance for each
   layer, changes it).
 - **Evidence:** The Lean function agrees on the corpus vectors, not for all inputs, as recorded in the file.
-- **Used by:** [presence](presence.md) and [gate](gate.md#what-the-gate-checks); the tasks Step 2 and `presence_gate`.
+- **Used by:** [presence](presence.md) and [gate](gate.md#what-the-gate-checks); the tasks Step 2 and [`presence_gate`][plan].
 - **Easy to forget because:** its proof is under the kernel guest's directory.
 - **Related:** [interest](#interest-for-each-session), [the visibility gate](#the-visibility-gate).
 
@@ -295,11 +295,11 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** Each session is sent only the cubes in its player's halo 0, from where the cubes that player holds
   are. A cube at rest isn't streamed. A session whose player holds nothing is fed everything.
 - **Where:** `fdbserver/netphys/NetphysInterest.h`, `fdbserver/netphys/tools/interest_differential.cpp`.
-- **State:** built and gated. Gate `netphys-tools`, step `interest_differential`; planted controls: a table that feeds
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], step `interest_differential`; planted controls: a table that feeds
   everyone and a table that forgets are caught.
-- **Evidence:** `CHANGELOG.md` at the root, December 21, 2026: 53,964 sends in place of 230,400, and the live run 4 of
+- **Evidence:** [`CHANGELOG.md`] (earlier version) at the root, December 21, 2026: 53,964 sends in place of 230,400, and the live run 4 of
   4, as recorded.
-- **Used by:** [presence](presence.md); the tasks Step 2, `players_on_tick` and `speech_actor`.
+- **Used by:** [presence](presence.md); the tasks Step 2, [`players_on_tick`][plan] and [`speech_actor`][plan].
 - **Easy to forget because:** a player has no position of its own; it stands where its held cubes are.
 - **Related:** [the visibility check](#the-visibility-check).
 
@@ -309,10 +309,10 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   is within 50 m, and thresholds for welcome time, jitter, rate and bandwidth.
 - **Where:** `gates/vis-gate.sh`, `fdbserver/netphys/NetphysVisGate.h`,
   `fdbserver/netphys/tools/visgate_differential.cpp`, `gates/scripts/check_vis_verdict.py`.
-- **State:** built and gated. Gate `vis-gate`; planted controls: a bot placed beside its place gets no verdict, and a
+- **State:** [built and gated][states]. Gate [`vis-gate`][gates]; planted controls: a bot placed beside its place gets no verdict, and a
   program that feeds everyone everything is caught.
 - **Evidence:** A client walk records a drop at 52.3 m and a return at 50.3 m (`client/README.md`).
-- **Used by:** [gate](gate.md#the-presence-gate); the tasks Step 2 and `presence_gate`.
+- **Used by:** [gate](gate.md#the-presence-gate); the tasks Step 2 and [`presence_gate`][plan].
 - **Easy to forget because:** Not applicable.
 - **Related:** [the load client](#the-load-client-the-bring-up-client-and-the-seeder).
 
@@ -321,7 +321,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** A count of one-way messages for each viewer in each tick as the population grows at fixed density,
   to show the cost is flat.
 - **Where:** `fdbserver/netphys/tools/scaling_differential.cpp`, `guests/microcKernel/CORE_FLOOR.md`.
-- **State:** built and gated. Gate `netphys-tools`, step `scaling_differential`; planted controls: a crowding world
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], step `scaling_differential`; planted controls: a crowding world
   and a quiet world.
 - **Evidence:** Exponents +0.002 cold and +0.026 steady; crowding +1.017; quiet exactly 0, as recorded in
   `CORE_FLOOR.md`.
@@ -334,13 +334,13 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** The stream of entity packets a session receives: each cube's state, a full state when a session
   comes up, a pacer that keeps what it has not sent, and a heartbeat command for each island carrying owner, epoch,
   tick and durable tick.
-- **Where:** `fdbserver/netphys/NetphysFeed.h`, `fdbserver/netphys/NetphysFeed.cpp`,
-  `fdbserver/netphys/tools/space_feed_proof.cpp`, `fdbserver/netphys/tools/heartbeat_golden.csv`.
-- **State:** built and gated. Gates `netphys-tools` (step `space_feed_proof`) and `feed-gate`.
+- **Where:** [`fdbserver/netphys/NetphysFeed.h`], [`fdbserver/netphys/NetphysFeed.cpp`],
+  [`fdbserver/netphys/tools/space_feed_proof.cpp`], [`fdbserver/netphys/tools/heartbeat_golden.csv`].
+- **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (step [`space_feed_proof`]) and [`feed-gate`][gates].
 - **Evidence:** The proof's header records the defect it was written for: a joining client must get all 16 cubes of
   each island.
 - **Used by:** [commands](commands.md#the-heartbeat) and [entity packet](entity_packet.md); the tasks Step 1 and
-  `live_desk`.
+  [`live_desk`][plan].
 - **Easy to forget because:** Not applicable.
 - **Related:** [the feed gate](#the-feed-gate), [the wire codec](#the-wire-codec).
 
@@ -348,21 +348,21 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The one end-to-end check: a fresh cluster, a seeded zone, the live program and a bot. A granted
   bot's grabs must commit and its cubes must come back on the feed.
-- **Where:** `gates/feed-gate.sh`, `fdbserver/netphys/run_feed_gate.sh`.
-- **State:** built and gated. Gate `feed-gate`; planted control: an ungranted player commits nothing.
+- **Where:** `gates/feed-gate.sh`, [`fdbserver/netphys/run_feed_gate.sh`].
+- **State:** [built and gated][states]. Gate [`feed-gate`][gates]; planted control: an ungranted player commits nothing.
 - **Evidence:** [the plan](CORE.md#the-plan) records that the control does not test what it names, because the program
   never reads the grants.
-- **Used by:** the tasks Step 1 and `live_desk`.
+- **Used by:** the tasks Step 1 and [`live_desk`][plan].
 - **Easy to forget because:** Not applicable.
 - **Related:** [relationship-based access control](#relationship-based-access-control).
 
 ### Coalescing of pushes
 
 - **What it is:** Of several state pushes for one cube from one session in one tick, only the newest is applied.
-- **Where:** `fdbserver/netphys/NetphysIncoming.h`.
-- **State:** built and ungated. No tool names it; it is exercised through `resident_proof` and `space_feed_proof`.
+- **Where:** [`fdbserver/netphys/NetphysIncoming.h`].
+- **State:** [built and ungated][states]. No tool names it; it is exercised through [`resident_proof`] and [`space_feed_proof`].
 - **Evidence:** None recorded.
-- **Used by:** [tick](tick.md#write-behind-commits); the task `write_behind`.
+- **Used by:** [tick](tick.md#write-behind-commits); the task [`write_behind`][plan].
 - **Easy to forget because:** coalescing is a rule of the redesigned tick, and a small form of it is already in the
   program.
 - **Related:** [the tick redesign](#the-tick-redesign).
@@ -371,11 +371,11 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The 100-byte entity packet, the class and operation numbers, and the three rotation codes (swing
   about two axes, twist about the up axis), ported from the Lean specification.
-- **Where:** `fdbserver/netphys/NetphysWire.h`, `fdbserver/netphys/NetphysWire.cpp`,
-  `fdbserver/netphys/netphys_rotation_codes.h`.
-- **State:** built and gated through the proofs that decode it (`netphys-tools`).
-- **Evidence:** The golden vectors are those of `V-Sekai-fire/contract-entity-packet`.
-- **Used by:** [entity packet](entity_packet.md); the task `wire_contract_gate`.
+- **Where:** [`fdbserver/netphys/NetphysWire.h`], [`fdbserver/netphys/NetphysWire.cpp`] (earlier version),
+  [`fdbserver/netphys/netphys_rotation_codes.h`].
+- **State:** [built and gated][states] through the proofs that decode it ([`netphys-tools`][gates]).
+- **Evidence:** The golden vectors are those of [`V-Sekai-fire/contract-entity-packet`].
+- **Used by:** [entity packet](entity_packet.md); the task [`wire_contract_gate`][plan].
 - **Easy to forget because:** three more ports of the same packet exist: in the reference game, in the client, and in
   the editor.
 - **Related:** [the reference game's codec](innovations_physics_and_scale.md#the-reference-games-codecs).
@@ -387,13 +387,13 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** Dead reckoning in whole numbers. A motion sample is 36 bytes: position in micrometres, three
   velocity codes and three rotation codes. From three consecutive velocity codes a modified Akima ("makima") curve
   predicts the position some ticks ahead, the same on every machine.
-- **Where:** `fdbserver/netphys/netphys_motion_sample.h`, `fdbserver/netphys/tools/predict_differential.cpp`,
-  `fdbserver/netphys/tools/predict_golden.csv`.
-- **State:** built and gated. Gate `netphys-tools`, step `predict_differential`, against vectors printed by
-  `Predict.lean` of `V-Sekai-fire/contract-entity-packet`; planted control: rounding toward the floor.
+- **Where:** [`fdbserver/netphys/netphys_motion_sample.h`], [`fdbserver/netphys/tools/predict_differential.cpp`],
+  [`fdbserver/netphys/tools/predict_golden.csv`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], step [`predict_differential`], against vectors printed by
+  `Predict.lean` of [`V-Sekai-fire/contract-entity-packet`]; planted control: rounding toward the floor.
 - **Evidence:** Rotation is held, not predicted; the header says an integer spherical form is to come.
-- **Used by:** [entity packet](entity_packet.md) and [tick](tick.md#motion-and-actions); the tasks `smoothness` and
-  `players_on_tick`.
+- **Used by:** [entity packet](entity_packet.md) and [tick](tick.md#motion-and-actions); the tasks [`smoothness`][plan] and
+  [`players_on_tick`][plan].
 - **Easy to forget because:** the entity packet page names the specification in one paragraph about golden tests, and
   the plan names dead reckoning only to say one use of it was replaced. No page says that a port, its vectors and a
   gate are in this tree, or that the client doesn't use them.
@@ -406,12 +406,12 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   since the last correction), so a client may send a thinned stream of pushes and the held cube still follows the path
   it would have followed with a push every tick. The held cube is welded to a target that leads the hand along its
   velocity.
-- **Where:** `fdbserver/netphys/netphys_hand_track.h`.
-- **State:** built and gated. Gate `netphys-tools`: `resident_proof holdsample`, `holdfeed`, `heldframes` and
+- **Where:** [`fdbserver/netphys/netphys_hand_track.h`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates]: `resident_proof holdsample`, `holdfeed`, `heldframes` and
   `holdinsolver`.
-- **Evidence:** A recorded drag was replayed in `guests/avbd/spike/drag-launch/README.md`: the worst neighbour's
+- **Evidence:** A recorded drag was replayed in [`guests/avbd/spike/drag-launch/README.md`][]: the worst neighbour's
   flight fell from 56.69 m to 0.34 m, as recorded.
-- **Used by:** [tick](tick.md#motion-and-actions); the tasks `headset_bot` and `players_on_tick`.
+- **Used by:** [tick](tick.md#motion-and-actions); the tasks [`headset_bot`][plan] and [`players_on_tick`][plan].
 - **Easy to forget because:** the header is C99 beside the C++ sources and is shared with the guest.
 - **Related:** [motion samples](#motion-samples-and-the-position-predictor), [the hold lease](#the-hold-lease).
 
@@ -419,8 +419,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A hold lapses after 64 island ticks with no accepted push and no GRAB, and the cube falls. A still
   hand sends a keyframe every 16 ticks. The release is retried each tick and must be idempotent.
-- **Where:** `fdbserver/netphys/NetphysHold.h`, `fdbserver/netphys/tools/hold_differential.cpp`.
-- **State:** built and gated. Gate `netphys-tools`: `hold_differential`, and `resident_proof holdlease`, `release` and
+- **Where:** [`fdbserver/netphys/NetphysHold.h`], [`fdbserver/netphys/tools/hold_differential.cpp`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates]: [`hold_differential`], and `resident_proof holdlease`, `release` and
   `throw`.
 - **Evidence:** The numbers are written for a period of 1/64 second; the contract's tick is 32 a second.
 - **Used by:** [tick](tick.md#what-derives-from-the-tick).
@@ -433,10 +433,10 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   session and proves, among other things, that a double run gives bit-identical digests for each tick, that a tick's
   frames come from memory and dead-reckon onto the island's path, and that a prop's frame carries its angular
   velocity.
-- **Where:** `fdbserver/netphys/tools/resident_proof.cpp`.
-- **State:** built and gated. Gate `netphys-tools`, twelve steps named `resident_proof`, on the pinned guest release.
-- **Evidence:** The gate runs the released guest file, not one built from `guests/avbd/`.
-- **Used by:** [tick](tick.md); the task `authority_on_role`.
+- **Where:** [`fdbserver/netphys/tools/resident_proof.cpp`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], twelve steps named [`resident_proof`], on the pinned guest release.
+- **Evidence:** The gate runs the released guest file, not one built from [`guests/avbd/`].
+- **Used by:** [tick](tick.md); the task [`authority_on_role`][plan].
 - **Easy to forget because:** one 2554-line tool holds twelve separate proofs under one name.
 - **Related:** [the physics guest](innovations_physics_and_scale.md#the-physics-guest).
 
@@ -444,8 +444,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A cube's transform row is exactly a motion sample, so what is stored and what is sent are one
   layout.
-- **Where:** `fdbserver/netphys/NetphysSnapshot.h`.
-- **State:** built and gated through `resident_proof` (`netphys-tools`).
+- **Where:** [`fdbserver/netphys/NetphysSnapshot.h`].
+- **State:** [built and gated][states] through [`resident_proof`] ([`netphys-tools`][gates]).
 - **Evidence:** None recorded beyond the proofs.
 - **Used by:** [tick](tick.md#write-behind-commits).
 - **Easy to forget because:** Not applicable.
@@ -457,12 +457,12 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A zone's start world is data: placement rows, read at RESET and applied as PLACE operations in one
   input buffer of at most 255.
-- **Where:** `fdbserver/netphys/NetphysScene.h`, `fdbserver/netphys/tools/scene_rows_proof.cpp`,
-  `fdbserver/netphys/tools/seed.cpp`.
-- **State:** built and gated. Gate `netphys-tools`, step `scene_rows_proof`.
-- **Evidence:** `guests/avbd/spike/ground-uses/README.md` records that PLACE and START give equal digests on four
+- **Where:** [`fdbserver/netphys/NetphysScene.h`], [`fdbserver/netphys/tools/scene_rows_proof.cpp`],
+  [`fdbserver/netphys/tools/seed.cpp`] (earlier version).
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], step [`scene_rows_proof`].
+- **Evidence:** [`guests/avbd/spike/ground-uses/README.md`] records that PLACE and START give equal digests on four
   islands.
-- **Used by:** [world](world.md#the-start-state); the tasks `build_and_party` and `world_import`.
+- **Used by:** [world](world.md#the-start-state); the tasks [`build_and_party`][plan] and [`world_import`][plan].
 - **Easy to forget because:** a build command needs a way to put a body in the world, and PLACE is already one.
 - **Related:** [the store's tuple codec and catalog](#the-stores-tuple-codec-and-catalog).
 
@@ -470,14 +470,14 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** Version 1 of a relational store over the database: a tuple codec with integers out to plus or minus
   2^64 - 1, and a catalog of relations whose later versions only append columns.
-- **Where:** `fdbserver/netphys/StoreTuple.h`, `fdbserver/netphys/StoreCatalog.h`,
-  `fdbserver/netphys/tools/store_tuple_differential.cpp`, `fdbserver/netphys/tools/store_catalog_differential.cpp`,
-  the corpora `fdbserver/netphys/tools/store-tuple-v1.txt` and `store-rows-v1.txt`.
-- **State:** built and gated. Gates `netphys-tools` (against corpora generated by the Lean specification) and
-  `fdb-runtime` (the codec packs as the database's own tuple layer does).
+- **Where:** [`fdbserver/netphys/StoreTuple.h`], [`fdbserver/netphys/StoreCatalog.h`],
+  [`fdbserver/netphys/tools/store_tuple_differential.cpp`], [`fdbserver/netphys/tools/store_catalog_differential.cpp`],
+  the corpora [`fdbserver/netphys/tools/store-tuple-v1.txt`] and [`store-rows-v1.txt`].
+- **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (against corpora generated by the Lean specification) and
+  [`fdb-runtime`][gates] (the codec packs as the database's own tuple layer does).
 - **Evidence:** Each corpus names the commit it came from.
 - **Used by:** [world](world.md#the-migration-path) and [inventory](inventory.md#where-it-lives); the task
-  `inventory_store`.
+  [`inventory_store`][plan].
 - **Easy to forget because:** the scene rows are its only user, so it reads as a detail of the scene.
 - **Related:** [the key inventory](#the-key-inventory).
 
@@ -485,12 +485,12 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A table of every key the program and its tools build, one row for each builder and tag, with shape,
   codec, writers and readers, and a check that the table and the code agree.
-- **Where:** `fdbserver/netphys/key_inventory.tsv`, `fdbserver/netphys/key_inventory.md`,
+- **Where:** [`fdbserver/netphys/key_inventory.tsv`], [`fdbserver/netphys/key_inventory.md`] (earlier version),
   `gates/scripts/check_netphys_key_inventory.py`.
-- **State:** built and gated. Gate `netphys-tools`, first step; the self-test runs a planted fixture and fails unless
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], first step; the self-test runs a planted fixture and fails unless
   unlisted, stale and unresolved keys are each flagged.
 - **Evidence:** Not applicable.
-- **Used by:** [world](world.md#the-migration-path); the task `interfaces`.
+- **Used by:** [world](world.md#the-migration-path); the task [`interfaces`][plan].
 - **Easy to forget because:** it has the word "inventory" in its name and is not a person's inventory.
 - **Related:** [the store's tuple codec and catalog](#the-stores-tuple-codec-and-catalog).
 
@@ -498,7 +498,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A check that the authority's sources name no hosting vendor.
 - **Where:** `gates/scripts/check_netphys_vendor_names.py`.
-- **State:** built and gated. Gate `netphys-tools`, second step, with a self-test.
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates], second step, with a self-test.
 - **Evidence:** Not applicable.
 - **Used by:** nothing in the contract.
 - **Easy to forget because:** Not applicable.
@@ -509,13 +509,13 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** The program summarises its ticks (rate, step mean and maximum, commit wait mean and maximum, awake
   cubes, sessions) and posts them to a collector only if a grant row names the node. The sink's address and attributes
   are rows too.
-- **Where:** `fdbserver/netphys/NetphysServerGauges.h`, `fdbserver/netphys/NetphysMetricsSink.h`,
-  `fdbserver/netphys/NetphysMetricsPost.h`, `fdbserver/netphys/tools/server_gauges_proof.cpp`.
-- **State:** built and gated. Gate `netphys-tools`: `server_gauges_proof check` and `control`; planted controls: a
+- **Where:** [`fdbserver/netphys/NetphysServerGauges.h`], [`fdbserver/netphys/NetphysMetricsSink.h`],
+  [`fdbserver/netphys/NetphysMetricsPost.h`] (earlier version), [`fdbserver/netphys/tools/server_gauges_proof.cpp`].
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates]: `server_gauges_proof check` and `control`; planted controls: a
   dropped step maximum is caught, and a node with no grant sends nothing.
 - **Evidence:** A window with no ticks gives zeros, never a non-number, as the proof states.
 - **Used by:** [outside](outside.md): it is the one place where a program reaches outside only under a grant; the task
-  `outside_port`.
+  [`outside_port`][plan].
 - **Easy to forget because:** it reads as monitoring, but it is the working example of "without the grant, nothing
   leaves".
 - **Related:** [the TLS glue](innovations_transport_and_hashing.md#the-second-tls-library).
@@ -526,12 +526,12 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** Three programs: bots that connect, grab, stream poses and judge what they are fed; a small client
   that brings up one session; and a seeder that writes the guest, a zone's world and the grants.
-- **Where:** `fdbserver/netphys/tools/netphys_loadclient.cpp`, `fdbserver/netphys/netphys_wtclient.cpp`,
-  `fdbserver/netphys/tools/seed.cpp`.
-- **State:** built and gated. Gate `netphys-tools` (the load client's self-test against a loopback stub; the bring-up
-  client starts), `netphysd-seal` (the seeder starts), `feed-gate` and `vis-gate`.
+- **Where:** [`fdbserver/netphys/tools/netphys_loadclient.cpp`] (earlier version), [`fdbserver/netphys/netphys_wtclient.cpp`],
+  [`fdbserver/netphys/tools/seed.cpp`] (earlier version).
+- **State:** [built and gated][states]. Gate [`netphys-tools`][gates] (the load client's self-test against a loopback stub; the bring-up
+  client starts), [`netphysd-seal`][gates] (the seeder starts), [`feed-gate`][gates] and [`vis-gate`][gates].
 - **Evidence:** Not applicable.
-- **Used by:** [bots and players](bots_and_players.md); the tasks `live_desk` and `bots_as_actors`.
+- **Used by:** [bots and players](bots_and_players.md); the tasks [`live_desk`][plan] and [`bots_as_actors`][plan].
 - **Easy to forget because:** Not applicable.
 - **Related:** [the visibility gate](#the-visibility-gate).
 
@@ -539,8 +539,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A script that tosses a box in a reference physics engine and checks inertia, contact settings and
   that two runs give one digest.
-- **Where:** `fdbserver/netphys/tools/physics_toss_test.py`.
-- **State:** built and ungated. It dates from an earlier physics guest.
+- **Where:** [`fdbserver/netphys/tools/physics_toss_test.py`].
+- **State:** [built and ungated][states]. It dates from an earlier physics guest.
 - **Evidence:** None recorded.
 - **Used by:** nothing yet.
 - **Easy to forget because:** Not applicable.
@@ -552,14 +552,14 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The cluster controller recruits a worker that claims zone 0's lease and commits an empty fenced tick
   each period. It is level 1: no guest steps yet.
-- **Where:** `fdbserver/islandauthority/IslandAuthority.cpp`, `fdbserver/workloads/IslandAuthorityGate.cpp`,
-  `fdbserver/workloads/IslandAuthorityGate.toml`, `fdbserver/workloads/IslandAuthorityGate-control.toml`.
-- **State:** built and ungated. The workload has a pass definition and a planted control (with the knob off, no role
+- **Where:** [`fdbserver/islandauthority/IslandAuthority.cpp`], [`fdbserver/workloads/IslandAuthorityGate.cpp`],
+  [`fdbserver/workloads/IslandAuthorityGate.toml`], [`fdbserver/workloads/IslandAuthorityGate-control.toml`].
+- **State:** [built and ungated][states]. The workload has a pass definition and a planted control (with the knob off, no role
   is recruited and the check fails), but no script under `gates/` runs it.
-- **Evidence:** `CHANGELOG.md` at the root, December 18, 2026: not green at first on seeds 202 and 303, then green on
+- **Evidence:** [`CHANGELOG.md`] (earlier version) at the root, December 18, 2026: not green at first on seeds 202 and 303, then green on
   101, 202 and 303, with the control failing on all three, as recorded. The same work found that a non-database
   exception becomes an unknown error in the run loop.
-- **Used by:** [tick](tick.md#what-each-authority-does-today); the task `authority_on_role`.
+- **Used by:** [tick](tick.md#what-each-authority-does-today); the task [`authority_on_role`][plan].
 - **Easy to forget because:** it is off by a knob.
 - **Related:** [the relay level](#the-relay-level-of-the-role).
 
@@ -572,12 +572,12 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   `fdbserver/islandauthority/island_relay.h`, `fdbserver/islandauthority/island_relay.cpp`,
   `fdbserver/islandauthority/island_interest.h`, `gates/island_relay.sh`; the page
   `layers/vsekaiCommons/design/authority.md` on that branch.
-- **State:** built and gated, on the branch only (draft pull request 43). Gate `island_relay`: nine situations with
+- **State:** [built and gated][states], on the branch only (draft pull request 43). Gate `island_relay`: nine situations with
   nine control files and five planted misses.
 - **Evidence:** 8 of 8 situations with one `Unseed` on both runs, and each planted miss found in 8 of 8, run on a
   development build and not through the gate runner, as recorded on the branch. No run puts a cube near the 50 m and
   52 m lines.
-- **Used by:** the task `authority_on_role`.
+- **Used by:** the task [`authority_on_role`][plan].
 - **Easy to forget because:** it is not on `main`, and its page is on the branch too. It checks grants, which the live
   program doesn't.
 - **Related:** [interest for each session](#interest-for-each-session), [state
@@ -589,11 +589,11 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   lease passes.
 - **Where:** branch `authority-on-role`, commit `6e11885`: `fdbserver/islandauthority/island_relay.cpp` and the
   cluster controller's recruitment.
-- **State:** built and gated, on the branch only. Gate `island_relay`, part `roles`: two zones, contention, and each
+- **State:** [built and gated][states], on the branch only. Gate `island_relay`, part `roles`: two zones, contention, and each
   killed in turn.
 - **Evidence:** 6 of 6 runs on a development build, as recorded on the branch. The world's oracle across islands isn't
-  exercised. The plan on `main` still says `roles_together` is not built.
-- **Used by:** the task `roles_together`.
+  exercised. The plan on `main` still says [`roles_together`][plan] is not built.
+- **Used by:** the task [`roles_together`][plan].
 - **Easy to forget because:** the plan's row disagrees with the branch.
 - **Related:** [ghosts and failover](#ghosts-and-failover).
 
@@ -604,10 +604,10 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **Where:** branch `authority-on-role`, commit `6e11885`: `gates/actor_scan.sh`, `gates/scripts/actor_scan.sh`,
   `gates/scripts/actor_scan_exceptions.tsv`. On `main`, the map host's own thread scan is a step of
   `gates/spatial_fabric.sh`.
-- **State:** built and gated, on the branch only. Planted controls: a planted thread, one more sleep in a listed file,
+- **State:** [built and gated][states], on the branch only. Planted controls: a planted thread, one more sleep in a listed file,
   and a new file with a private loop.
 - **Evidence:** 81 lines in 8 files are excepted, and the role's own directory has none, as recorded on the branch.
-- **Used by:** the task `actor_scan`.
+- **Used by:** the task [`actor_scan`][plan].
 - **Easy to forget because:** Not applicable.
 - **Related:** [the drive loop](#the-drive-loop).
 
@@ -616,11 +616,11 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** The contract for a tick that degrades when late: motion relayed at once and written behind in
   coalesced spans, one commit in flight for each island, bounded catch-up and then slower time, and a timeout for each
   transaction.
-- **Where:** [tick](tick.md), with its numbers in `layers/vsekaiCommons/design/core.json`. A small explicit-state
+- **Where:** [tick](tick.md), with its numbers in [`layers/vsekaiCommons/design/core.json`] (earlier version). A small explicit-state
   model of the commit and lease rules is on branch `handover/desk-notes`, commit `5e57fb3`, at `models/tick_model.js`.
-- **State:** model or proof only. No authority behaves this way. The model is not on `main` and no gate runs it.
+- **State:** [model or proof only][states]. No authority behaves this way. The model is not on `main` and no gate runs it.
 - **Evidence:** [The plan](CORE.md#the-plan) records that each rule removed from the model breaks it.
-- **Used by:** the tasks `tick_page` and `write_behind`.
+- **Used by:** the tasks [`tick_page`][plan] and [`write_behind`][plan].
 - **Easy to forget because:** the page reads as a description of what runs. The model that checked it is on a branch
   that isn't for merging.
 - **Related:** [the program on the database's own runtime](#the-program-on-the-databases-own-runtime),
@@ -633,9 +633,124 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   is committed with no check. The certificate's root expires with its leaf.
 - **Where:** [the plan](CORE.md#current-condition); `client/README.md`; the audit on branch `handover/desk-notes`,
   commit `5e57fb3`, at `studies/E_actor_audit.md`.
-- **State:** experiment with a recorded result. A client run as a player granted nothing grabbed a cube, as recorded
+- **State:** [experiment with a recorded result][states]. A client run as a player granted nothing grabbed a cube, as recorded
   in `client/README.md`.
 - **Evidence:** See the three sources above.
-- **Used by:** the tasks `authority_on_role`, `players_on_tick` and `front_door`.
+- **Used by:** the tasks [`authority_on_role`][plan], [`players_on_tick`][plan] and [`front_door`][plan].
 - **Easy to forget because:** the fullest list is on a branch that isn't for merging.
 - **Related:** [relationship-based access control](#relationship-based-access-control).
+
+[`CARVE_MAP.md`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/CARVE_MAP.md
+[`CHANGELOG.md`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/CHANGELOG.md
+[`fdbserver/islandauthority/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/islandauthority
+[`fdbserver/islandauthority/IslandAuthority.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/islandauthority/IslandAuthority.cpp
+[`fdbserver/netphys/bug-a-fdb-stall-uaf.md`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/bug-a-fdb-stall-uaf.md
+[`fdbserver/netphys/CARVE_MAP.md`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/CARVE_MAP.md
+[`fdbserver/netphys/IIoDriver.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/IIoDriver.h
+[`fdbserver/netphys/INetphysTxn.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/INetphysTxn.h
+[`fdbserver/netphys/key_inventory.md`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/key_inventory.md
+[`fdbserver/netphys/key_inventory.tsv`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/key_inventory.tsv
+[`fdbserver/netphys/netphys_hand_track.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphys_hand_track.h
+[`fdbserver/netphys/netphys_motion_sample.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphys_motion_sample.h
+[`fdbserver/netphys/netphys_rotation_codes.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphys_rotation_codes.h
+[`fdbserver/netphys/netphys_wtclient.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphys_wtclient.cpp
+[`fdbserver/netphys/NetphysCore.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h
+[`fdbserver/netphys/netphysd_main.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphysd_main.cpp
+[`fdbserver/netphys/NetphysDrive.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysDrive.h
+[`fdbserver/netphys/NetphysFeed.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysFeed.cpp
+[`fdbserver/netphys/NetphysFeed.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysFeed.h
+[`fdbserver/netphys/NetphysHold.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysHold.h
+[`fdbserver/netphys/NetphysIncoming.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysIncoming.h
+[`fdbserver/netphys/NetphysKeys.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysKeys.h
+[`fdbserver/netphys/NetphysLease.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysLease.h
+[`fdbserver/netphys/NetphysMerge.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysMerge.h
+[`fdbserver/netphys/NetphysMetricsPost.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysMetricsPost.h
+[`fdbserver/netphys/NetphysMetricsSink.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysMetricsSink.h
+[`fdbserver/netphys/NetphysMorton.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysMorton.h
+[`fdbserver/netphys/NetphysNodeId.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysNodeId.h
+[`fdbserver/netphys/NetphysProximity.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysProximity.h
+[`fdbserver/netphys/NetphysRoute.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysRoute.h
+[`fdbserver/netphys/NetphysScene.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysScene.h
+[`fdbserver/netphys/NetphysServerGauges.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysServerGauges.h
+[`fdbserver/netphys/NetphysSilent.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysSilent.h
+[`fdbserver/netphys/NetphysSnapshot.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysSnapshot.h
+[`fdbserver/netphys/NetphysWire.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysWire.cpp
+[`fdbserver/netphys/NetphysWire.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysWire.h
+[`fdbserver/netphys/run_feed_gate.sh`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/run_feed_gate.sh
+[`fdbserver/netphys/run_local.sh`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/run_local.sh
+[`fdbserver/netphys/run_routing_gate.sh`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/run_routing_gate.sh
+[`fdbserver/netphys/StoreCatalog.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/StoreCatalog.h
+[`fdbserver/netphys/StoreTuple.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/StoreTuple.h
+[`fdbserver/netphys/tools/conflict_probe.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/conflict_probe.cpp
+[`fdbserver/netphys/tools/drive_spin_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/drive_spin_proof.cpp
+[`fdbserver/netphys/tools/ghost_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/ghost_differential.cpp
+[`fdbserver/netphys/tools/ghost_replay_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/ghost_replay_proof.cpp
+[`fdbserver/netphys/tools/heartbeat_golden.csv`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/heartbeat_golden.csv
+[`fdbserver/netphys/tools/hold_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/hold_differential.cpp
+[`fdbserver/netphys/tools/IslandLeaseReference.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/IslandLeaseReference.h
+[`fdbserver/netphys/tools/lease_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/lease_differential.cpp
+[`fdbserver/netphys/tools/MemTxn.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/MemTxn.h
+[`fdbserver/netphys/tools/merge_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/merge_differential.cpp
+[`fdbserver/netphys/tools/netphys_loadclient.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/netphys_loadclient.cpp
+[`fdbserver/netphys/tools/physics_toss_test.py`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/physics_toss_test.py
+[`fdbserver/netphys/tools/predict_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/predict_differential.cpp
+[`fdbserver/netphys/tools/predict_golden.csv`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/predict_golden.csv
+[`fdbserver/netphys/tools/proximity_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/proximity_differential.cpp
+[`fdbserver/netphys/tools/rebac_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/rebac_differential.cpp
+[`fdbserver/netphys/tools/rebac_property.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/rebac_property.cpp
+[`fdbserver/netphys/tools/resident_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/resident_proof.cpp
+[`fdbserver/netphys/tools/route_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/route_differential.cpp
+[`fdbserver/netphys/tools/scene_rows_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/scene_rows_proof.cpp
+[`fdbserver/netphys/tools/seed.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/seed.cpp
+[`fdbserver/netphys/tools/server_gauges_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/server_gauges_proof.cpp
+[`fdbserver/netphys/tools/silent_island_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/silent_island_proof.cpp
+[`fdbserver/netphys/tools/space_feed_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/space_feed_proof.cpp
+[`fdbserver/netphys/tools/store-tuple-v1.txt`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store-tuple-v1.txt
+[`fdbserver/netphys/tools/store_catalog_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store_catalog_differential.cpp
+[`fdbserver/netphys/tools/store_tuple_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store_tuple_differential.cpp
+[`fdbserver/netphys/tools/throw_across_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/throw_across_proof.cpp
+[`fdbserver/workloads/FlowRVStoreRebac.toml`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreRebac.toml
+[`fdbserver/workloads/guests/rebac_check_guest.c`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/guests/rebac_check_guest.c
+[`fdbserver/workloads/IslandAuthorityGate-control.toml`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/IslandAuthorityGate-control.toml
+[`fdbserver/workloads/IslandAuthorityGate.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/IslandAuthorityGate.cpp
+[`fdbserver/workloads/IslandAuthorityGate.toml`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/IslandAuthorityGate.toml
+[`fdbserver/workloads/NetphysFlowTxn.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/NetphysFlowTxn.h
+[`fdbserver/workloads/NetphysServer.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/NetphysServer.cpp
+[`fdbserver/workloads/NetphysServer.toml`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/NetphysServer.toml
+[`fdbserver/workloads/RelEngine.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/RelEngine.cpp
+[`flake.nix`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/flake.nix
+[`ghost_replay_proof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/ghost_replay_proof.cpp
+[`guests/avbd/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd
+[`guests/avbd/spike/cpk-sleep/README.md`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/cpk-sleep/README.md
+[`guests/avbd/spike/drag-launch/README.md`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/drag-launch/README.md
+[`guests/avbd/spike/ground-uses/README.md`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/ground-uses/README.md
+[`hold_differential`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/hold_differential.cpp
+[`layers/vsekaiCommons/design/core.json`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/design/core.json
+[`layers/vsekaiCommons/morton/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton
+[`layers/vsekaiCommons/morton/lean/RebacLanded.lean`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/lean/RebacLanded.lean
+[`lease_differential`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/lease_differential.cpp
+[`MemTxn.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/MemTxn.h
+[`NetphysCore.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h
+[`packaging/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging
+[`packaging/netphys-flow/NetphysdFlow.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysdFlow.cpp
+[`packaging/netphys-flow/NetphysFlowEdge.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowEdge.h
+[`packaging/netphys-flow/NetphysFlowEdgeProof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowEdgeProof.cpp
+[`packaging/netphys-flow/NetphysFlowProof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowProof.cpp
+[`packaging/netphys-flow/sim/NetphysFlow.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/sim/NetphysFlow.cpp
+[`predict_differential`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/predict_differential.cpp
+[`proximity_differential`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/proximity_differential.cpp
+[`rebac_differential`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/rebac_differential.cpp
+[`rebac_property`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/rebac_property.cpp
+[`rebacApply`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h#L263
+[`resident_proof`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/resident_proof.cpp
+[`route_differential.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/route_differential.cpp
+[`route_differential`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/route_differential.cpp
+[`run_routing_gate.sh`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/run_routing_gate.sh
+[`scene_rows_proof`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/scene_rows_proof.cpp
+[`silent_island_proof`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/silent_island_proof.cpp
+[`space_feed_proof`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/space_feed_proof.cpp
+[`store-rows-v1.txt`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store-rows-v1.txt
+[`V-Sekai-fire/contract-entity-packet`]: https://github.com/V-Sekai-fire/contract-entity-packet
+[gates]: innovations_tooling.md#every-gate
+[plan]: CORE.md#countermeasures-and-plan
+[states]: innovations.md#how-to-read-an-entry

@@ -36,7 +36,8 @@ uses, in both schemes, and stops if one is lower.
   pixels; planted control "a block of fixed width on the website".*
 - A code block wraps inside its own box and keeps its padding. Inline code may break anywhere. *The check
   `web`.*
-- A table never grows past its column; its cells may break long words. *The check `web`.*
+- A table never grows past its column. A cell may break a path or a long name, and on a wide page never a short
+  word. *The check `web`; planted control "a table of the website that breaks a short word".*
 - Links and pictures are relative, so the site works from a sub-path as well as from a root. *The check
   `links`.*
 
@@ -67,6 +68,10 @@ $$m = (b + p) \cdot k$$
 - A figure is as wide as the text block. *By the template.*
 - A wide table gets its column widths from the page author. In a pipe table, the number of dashes under each
   heading sets the share of the width. *By review.*
+- No text is drawn on other text. In the PDF a column is never narrower than its longest word: the other
+  columns give up the difference. *By the Lua; the checks `pdf` and `web`; planted controls "a word of a
+  table cell of the PDF drawn over the next cell", "a word of a table cell of the PDF that touches the next
+  cell" and "a table of the website with a column too narrow for its word".*
 - Inline code and paths may break after a separator. *By the template.*
 
 ### Page breaks {#sec-formats-page-breaks}

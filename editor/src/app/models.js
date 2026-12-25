@@ -6,6 +6,7 @@ import {activeDetail} from '../epic/breasts.js'
 import {loadEpic} from '../epic/index.js'
 import {defaultRanges} from '../epic/ranges.js'
 import {studioLook} from '../studio/fabric.js'
+import {defaultHairMethod} from '../hair-studio/methods.js'
 
 import {names,presetsFor,defaultPresetFor} from './studio-presets.js'
 export {names,order,presetsFor,defaultPresetFor,engines} from './studio-presets.js'
@@ -13,7 +14,8 @@ export function lookFor(key,engine){
   const petite=key==='asian'
   const [skin,top,shorts,hairColor]=petite?['#e7bbaa','#262527','#232327','#201c1b']:['#c89173','#656477','#393749','#4f392c']
   return {...studioLook,skin,top,shorts,hairColor,shade:engine==='momentum'?'clay':'studio',
-    outer:'none',bottom:'none',head:'none',outerFit:0,bottomFit:0,bottomLength:0,scarfColor:'#98766e'}
+    outer:'none',bottom:'none',head:'none',outerFit:0,bottomFit:0,bottomLength:0,scarfColor:'#98766e',
+    ...(engine==='epic'?{hairMethod:defaultHairMethod}:{})}
 }
 export function project(key,engine='epic'){
   // 'neutral' is the unmodified solver state for resets and imported meshes.

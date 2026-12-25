@@ -13,6 +13,10 @@ const OP_RELEASE := 3
 ## Puts an island's cubes back at their start (the page's "Reset positions"); gid 0.
 const OP_RESET := 4
 const OUTCOME_COMMITTED := 0
+## Not done, and it will not be: ask again. Any other number but PENDING is a refusal.
+const OUTCOME_BUSY := 5
+## The only answer that is not the last one.
+const OUTCOME_PENDING := 6
 const REQUEST_SIZE := 13
 ## How often this client pushes what it holds, a second.
 const TICK_HZ := 64
