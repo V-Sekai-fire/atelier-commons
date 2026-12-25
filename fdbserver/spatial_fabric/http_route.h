@@ -32,6 +32,8 @@
 #include "rapidjson/document.h"
 
 #include <cstdint>
+#include <deque>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -196,37 +198,69 @@ inline bool request_cookie(const HttpRequest& request, std::string_view name, st
 	return false;
 }
 
-// Puts a form's field into `parameters`. `user[name]` is the member `name` of the object `user`, one level
+// Puts a form's fields into a request's parameters. `user[name]` is the member `name` of the object `user`, one level
 // deep, which is as deep as any request here goes. A name already there is left: the first writer wins.
-inline void put_form_field(rapidjson::Document& parameters, const FormField& field) {
-	rapidjson::Document::AllocatorType& allocator = parameters.GetAllocator();
-	rapidjson::Value* object = &parameters;
-	std::string name = field.name;
-	size_t open = field.name.find('[');
-	if (open != std::string::npos && open > 0 && field.name.back() == ']') {
-		std::string outer = field.name.substr(0, open);
-		name = field.name.substr(open + 1, field.name.size() - open - 2);
-		rapidjson::Value::MemberIterator found = parameters.FindMember(outer.c_str());
-		if (found == parameters.MemberEnd()) {
-			parameters.AddMember(
-			    rapidjson::Value(outer.data(), static_cast<rapidjson::SizeType>(outer.size()), allocator),
-			    rapidjson::Value(rapidjson::kObjectType),
-			    allocator);
-			found = parameters.FindMember(outer.c_str());
-		}
-		if (!found->value.IsObject()) {
+class FormWriter {
+public:
+	explicit FormWriter(rapidjson::Document* parameters) : parameters(parameters) { top.see(*parameters); }
+
+	void put(const FormField& field) {
+		const size_t open = field.name.find('[');
+		if (open == std::string::npos || open == 0 || field.name.back() != ']') {
+			add(*parameters, top, field.name, text_value(field.value));
 			return;
 		}
-		object = &found->value;
+		const size_t place =
+		    add(*parameters, top, field.name.substr(0, open), rapidjson::Value(rapidjson::kObjectType));
+		rapidjson::Value& object = (parameters->MemberBegin() + place)->value;
+		if (!object.IsObject()) {
+			return;
+		}
+		if (inner.size() <= place) {
+			inner.resize(place + 1);
+		}
+		if (inner[place] == nullptr) {
+			inner[place] = std::make_unique<Names>();
+			inner[place]->see(object);
+		}
+		add(object, *inner[place], field.name.substr(open + 1, field.name.size() - open - 2), text_value(field.value));
 	}
-	if (object->FindMember(name.c_str()) != object->MemberEnd()) {
-		return;
+
+private:
+	// The names of an object's members. The texts are kept here: rapidjson moves its own as the object grows.
+	struct Names {
+		std::deque<std::string> texts;
+		NamePlaces places;
+
+		void see(const rapidjson::Value& object) {
+			size_t place = 0;
+			for (rapidjson::Value::ConstMemberIterator member = object.MemberBegin(); member != object.MemberEnd();
+			     ++member) {
+				texts.emplace_back(member->name.GetString(), member->name.GetStringLength());
+				places.first_place(texts.back(), place++);
+			}
+		}
+	};
+
+	rapidjson::Value text_value(const std::string& text) {
+		return rapidjson::Value(text.data(), static_cast<rapidjson::SizeType>(text.size()), parameters->GetAllocator());
 	}
-	object->AddMember(
-	    rapidjson::Value(name.data(), static_cast<rapidjson::SizeType>(name.size()), allocator),
-	    rapidjson::Value(field.value.data(), static_cast<rapidjson::SizeType>(field.value.size()), allocator),
-	    allocator);
-}
+
+	// Where the member `name` stands, once it is there.
+	size_t add(rapidjson::Value& object, Names& names, std::string name, rapidjson::Value value) {
+		names.texts.push_back(std::move(name));
+		const size_t end = object.MemberCount();
+		const size_t place = names.places.first_place(names.texts.back(), end);
+		if (place == end) {
+			object.AddMember(text_value(names.texts.back()), std::move(value), parameters->GetAllocator());
+		}
+		return place;
+	}
+
+	rapidjson::Document* parameters;
+	Names top;
+	std::vector<std::unique_ptr<Names>> inner; // of the objects among the members, by the member's place
+};
 
 // The request's fields as one JSON object: the body's, read as JSON or as a form by its Content-Type, and
 // then the query's where the body named none. False when the body is neither, is malformed, or is JSON that
@@ -253,8 +287,9 @@ inline bool request_parameters(const HttpRequest& request, rapidjson::Document& 
 	if (!parse_form(request.query, fields)) {
 		return false;
 	}
+	FormWriter writer(&parameters);
 	for (const FormField& field : fields) {
-		put_form_field(parameters, field);
+		writer.put(field);
 	}
 	return true;
 }

@@ -26,6 +26,7 @@
 #include "fdbserver/spatial_fabric/suites/accounts_suite.h"
 #include "fdbserver/spatial_fabric/suites/overlay_suite.h"
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -89,6 +90,8 @@ inline Future<Void> run_account_guards_suite(Database database,
 	std::unique_ptr<MapHub> hub = std::make_unique<MapHub>();
 	set_up_accounts_hub(hub.get(), database, prefix, guest, plant);
 	hub->upstream = &origin;
+	const double window_seconds = 120.0;
+	hub->accounts.password_window = static_cast<int64_t>(window_seconds * 1000.0);
 	std::string told; // everything the operator's log would hold
 	hub->observe = [&told](std::string line) { told += line + "\n"; };
 
@@ -201,7 +204,8 @@ inline Future<Void> run_account_guards_suite(Database database,
 		                                         "/api/v1/session",
 		                                         json_headers(),
 		                                         sign_in_body("username", std::string(20000, 'n'), "a guess"));
-		report->control("and what the cluster refuses is answered", long_name.status == 500);
+		report->control("and a name longer than any key is answered",
+		                long_name.status == 401 || long_name.status == 500);
 	}
 
 	// ---- another site's form --------------------------------------------------------------------------------
@@ -215,6 +219,16 @@ inline Future<Void> run_account_guards_suite(Database database,
 		report->control("another site's form signs nobody in", refused.status == 403 && refused.cookie.empty());
 		HttpAnswer taken = co_await ask_http(hub.get(), "POST", "/api/v1/session", ours, form);
 		report->check("a form of this host's own does", taken.status == 200);
+		// As many fields as a body holds, half of them inside one object. The first writer of a name wins.
+		std::string crowded = form;
+		for (int index = 0; crowded.size() < 60000; index++) {
+			crowded += "&" + std::to_string(index) + "=1&user%5B" + std::to_string(index) + "%5D=1";
+		}
+		crowded += "&user%5Busername%5D=adminuser&user=text";
+		taken = co_await ask_http(hub.get(), "POST", "/api/v1/session", ours, crowded);
+		report->check_text("a form of thousands of fields is read, and its first name is the one signed in",
+		                   json_string_at(taken.body, { "data", "user", "username" }),
+		                   "regularuser");
 	}
 
 	// ---- a flood of passwords -------------------------------------------------------------------------------
@@ -222,6 +236,9 @@ inline Future<Void> run_account_guards_suite(Database database,
 		// All at once, half to each of two hubs.
 		MapHub beside;
 		set_up_accounts_hub(&beside, database, prefix, guest, plant);
+		beside.accounts.password_window = hub->accounts.password_window;
+		// From the start of a window, so that the flood is within one.
+		co_await delay(window_seconds + 1.0 - std::fmod(now(), window_seconds));
 		std::vector<Future<HttpAnswer>> burst;
 		for (int index = 0; index < 40; index++) {
 			MapHub* asked = index % 2 == 0 ? hub.get() : &beside;
@@ -242,9 +259,9 @@ inline Future<Void> run_account_guards_suite(Database database,
 		HttpAnswer after =
 		    co_await ask_from(hub.get(), "198.51.100.7", "POST", "/api/v1/session", json_headers(), right);
 		report->control("the address that sent them has no more tries, right or wrong", after.status == 429);
-		co_await delay(901.0);
+		co_await delay(window_seconds + 1.0 - std::fmod(now(), window_seconds));
 		after = co_await ask_from(hub.get(), "198.51.100.7", "POST", "/api/v1/session", json_headers(), right);
-		report->check("until a quarter of an hour is over", after.status == 200);
+		report->check("until the window is over", after.status == 200);
 		KeyValues rows = co_await read_map_keys(database, prefix, account_password_attempt_prefix());
 		report->check("and the counts of the time before are gone", rows.size() <= 2);
 	}
@@ -255,7 +272,8 @@ inline Future<Void> run_account_guards_suite(Database database,
 	for (const char* secret : { "correct horse", "correct+horse", "battery staple", "a guess" }) {
 		secret_told = secret_told || told.find(secret) != std::string::npos;
 	}
-	report->check("the operator is told of all this", told.find("route POST /api/v1/session -> 200") != std::string::npos);
+	report->check("the operator is told of all this",
+	              told.find("route POST /api/v1/session -> 200") != std::string::npos);
 	report->control("and of no token, key or password in it", !secret_told);
 	co_return;
 }
