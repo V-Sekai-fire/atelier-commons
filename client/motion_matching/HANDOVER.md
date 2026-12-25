@@ -31,11 +31,12 @@ What changed since ca76341d (figures from `legs_rate_test.cpp`, a plain avatar o
 `legs_rate_test` ends in **FAIL**, so the gate `client_legs` would fail. All its seven viewers hold every limit. The eighth, whose
 clock is off on purpose, is caught, but has both feet up in 1.06 of 100 frames while standing or stopping, and the limit is 1.0.
 
-## The question to the user
+## The easings stay
 
-The rule is no inertialization and no cross-fade between clips. The clips are not blended and a standing foot does not move,
-but the legs ease three things: a foot in the air goes to where the new clip has it in 0.22 s, the pelvis' place under the
-neck settles with 0.07 s, and between matched and plain steps the pelvis is eased over 0.3 s. Does the rule cover these?
+The rule against inertialization and cross-fades between clips was withdrawn by the project's owner on 25 December 2026. The
+three easings stay as they are: a foot in the air goes to where the new clip has it in 0.22 s, the pelvis' place under the
+neck settles with 0.07 s, and between matched and plain steps the pelvis is eased over 0.3 s. Blending between clips is
+allowed where it gives a better result; nothing asks for it today.
 
 How far each is off the way it had, within three steps after another clip begins (cm: median, 95 in 100, most; 218 changes):
 
