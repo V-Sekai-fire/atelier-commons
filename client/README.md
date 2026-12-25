@@ -464,6 +464,12 @@ about settling. The skirt's swing is counted against the hips (the format's `cen
 it into the thighs. Two controls must fail: the file without its colliders, and every kind put into the hips, which the
 measurement must see there. That second one is here because the measurement twice called what was in the body outside it.
 
+Look at her too: the numbers passed a skirt that stood up as she sat. `tools/view.mjs` draws her on the processor, springs
+at work but without the client's shaders (it needs `ffmpeg`; REPLAY is `avbd_hair/native/spring_chains_replay.cpp`, compiled).
+Sitting, from the front and the side, then in the deep crouch, from the front and from above:
+
+    node tools/view.mjs REPLAY mire_springs.vrm OUT.png 440 script@23.5@20@.95@1.9@hips script@23.5@90@.95@1.9@hips walk@13.9@0@.95@1.9@hips walk@14.17@-25@1.35@1.2@hips
+
 What it does not do:
 
 - Hands and forearms go through the skirt. With the client's hands at rest they are beside it, and as colliders they lifted
