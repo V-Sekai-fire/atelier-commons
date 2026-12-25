@@ -59,6 +59,23 @@ vector in the plane at `32767` codes per π, and a twist about Y, which is circu
 wire frame is right-handed: X is right, Y is up, and −Z is forward. Another engine's convention maps in through
 a signed permutation named `Frame`.
 
+### One frame
+
+The wire knows no local frame. Every place, velocity, acceleration, and turn in a packet or a command is in the frame of
+[the world](world.md#the-world), which is the same one on every island:
+
+- A place is measured from the world's origin, along the world's axes. A velocity, an acceleration, and an angular
+  velocity are along or about those axes too, and `rot` turns from them.
+- Nothing has a parent. No packet says that a thing is attached to another, or that its place is counted from another's.
+  A hand, a held cube, and a part of a prop each have their own place in the world.
+- A receiver steps each packet by itself, with what is in that packet. It never moves one entity because another one
+  moved. So a lost packet spoils one thing and nothing that hangs on it.
+- A sender that works in a frame of its own, such as a hand over the floor of a room, converts before it sends.
+
+One thing breaks the rule today, and is to be removed: in a `tracked_part` that a client sends, `pos` and `vel` are
+those of an offset from the avatar's root. See [the payload of a tracked part](#the-payload-of-a-tracked-part). What
+the authority sends is in the world already. No new field may do the same.
+
 ### Heartbeat and prop payload
 
 - The payload of a prop holds only what changes each tick: `ang_vel` (3 × Int16 at byte 62, at 1024 codes per
@@ -133,7 +150,7 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | 80–97 | zero   | 18 bytes | senders write zero                                                              |
 
 - From a client, `pos` is the part's offset from the avatar's root, along the world's axes, in micrometers. It
-  isn't a place in the world. `vel` is the velocity of that offset, and `hlc` is 0.
+  isn't a place in the world. That's the one exception to [the rule of one frame](#one-frame), and it's to be removed. `vel` is the velocity of that offset, and `hlc` is 0.
 - The authority clamps the offset to `players.part_reach_um` on each axis, and the velocity of an axis that it
   clamped is 0. Then it adds the root, and relays the sum: from the authority, `pos` is the part's place in the
   world, and `vel` is the sum of the root's velocity and the part's, held to the range of an Int16.
