@@ -211,6 +211,7 @@ struct Participant {
 	bool releases_first = true;
 	// Where it carries its cube, when it does not just count its pushes: from one place to another along x at
 	// a walking pace, once, or there and back for good.
+	int64_t zone_apart = ZONE_APART; // how far each zone's participants stand from the zone before
 	bool walks = false;
 	int64_t walks_from = 0;
 	int64_t walks_to = 0;
@@ -622,6 +623,16 @@ struct IslandRelayWorkload : TestWorkload {
 
 	std::string scenario;
 	int zones;
+	// The boundary situations: how far apart the zones' participants stand, who walks and from where to where, how
+	// long the two-zones scenario watches, which zone's holder the kill-one scenario restarts, and whether the
+	// simulator's own kills are let in.
+	double zone_apart_metres;
+	std::string walker;
+	double walk_from_metres;
+	double walk_to_metres;
+	double linger_seconds;
+	int kill_zone;
+	bool attrition;
 	int states_wanted;
 	double phase_seconds;
 	bool late_joiner;
@@ -687,6 +698,13 @@ struct IslandRelayWorkload : TestWorkload {
 	IslandRelayWorkload(WorkloadContext const& p_context) : TestWorkload(p_context) {
 		scenario = getOption(options, "scenario"_sr, "relay"_sr).toString();
 		zones = getOption(options, "zones"_sr, 1);
+		zone_apart_metres = getOption(options, "zone_apart_metres"_sr, (double)ZONE_APART / 1e6);
+		walker = getOption(options, "walker"_sr, ""_sr).toString();
+		walk_from_metres = getOption(options, "walk_from_metres"_sr, 0.0);
+		walk_to_metres = getOption(options, "walk_to_metres"_sr, 0.0);
+		linger_seconds = getOption(options, "linger_seconds"_sr, 3.0);
+		kill_zone = getOption(options, "kill_zone"_sr, 0);
+		attrition = getOption(options, "attrition"_sr, false);
 		states_wanted = getOption(options, "states_wanted"_sr, 64);
 		phase_seconds = getOption(options, "phase_seconds"_sr, 120.0);
 		late_joiner = getOption(options, "late_joiner"_sr, false);
@@ -737,7 +755,11 @@ struct IslandRelayWorkload : TestWorkload {
 	void getMetrics(std::vector<PerfMetric>&) override {}
 
 	// The run restarts the holders' processes itself, at chosen moments.
-	void disableFailureInjectionWorkloads(std::set<std::string>& r_out) const override { r_out.insert("Attrition"); }
+	void disableFailureInjectionWorkloads(std::set<std::string>& r_out) const override {
+		if (!attrition) {
+			r_out.insert("Attrition");
+		}
+	}
 
 	// ---- a participant ----
 
@@ -1070,7 +1092,8 @@ struct IslandRelayWorkload : TestWorkload {
 	// reached.
 	static int64_t carried_to(Participant* p_participant, double p_at) {
 		if (!p_participant->walks) {
-			return (int64_t)p_participant->zone * ZONE_APART + (int64_t)(p_participant->pushed + 1) * POSITION_STEP;
+			return (int64_t)p_participant->zone * p_participant->zone_apart +
+			       (int64_t)(p_participant->pushed + 1) * POSITION_STEP;
 		}
 		if (p_participant->walk_started == 0) {
 			p_participant->walk_started = p_at;
@@ -1242,7 +1265,7 @@ struct IslandRelayWorkload : TestWorkload {
 			} else if (at >= p_participant->next_push &&
 			           send_pose(p_participant,
 			                     p_participant->released_cube,
-			                     (int64_t)p_participant->zone * ZONE_APART + 5000000 +
+			                     (int64_t)p_participant->zone * p_participant->zone_apart + 5000000 +
 			                         p_participant->released_cube_pushes * POSITION_STEP + p_participant->zone)) {
 				p_participant->released_cube_pushes++;
 				p_participant->next_push = at + island_authority::TICK_SECONDS;
@@ -2286,7 +2309,8 @@ struct IslandRelayWorkload : TestWorkload {
 				        (p_self->plant_miss == "tick_twice" && planted.twice > 0) ||
 				        (p_self->plant_miss == "stale_after_newer" && planted.stale > 0) ||
 				        (p_self->plant_miss == "unheld_cube" && planted.wrong > 0) ||
-				        (p_self->plant_miss == "tick_zero" && planted.tick_zero > 0);
+				        (p_self->plant_miss == "tick_zero" && planted.tick_zero > 0) ||
+				        (p_self->plant_miss == "beyond_kept" && planted.kept_beyond > 0);
 			}
 			if (p_self->plant_miss == "unheld_cube") {
 				// Why a miss was not found, when it was not: whether any tick had a cube nobody holds to hand out.
@@ -2441,7 +2465,7 @@ struct IslandRelayWorkload : TestWorkload {
 		} else if (p_self->scenario == "two_zones") {
 			// The participant that names zone 1 said HELLO to zone 0's holder. It was sent on to zone 1's, by the id
 			// in zone 1's lease and that instance's endpoint row, and is welcomed there.
-			co_await delay(3.0);
+			co_await delay(p_self->linger_seconds);
 			Participant* sent_on = p_participants.back();
 			bool named = false;
 			for (Participant::Redirected const& redirected : sent_on->redirects) {
@@ -2475,6 +2499,14 @@ struct IslandRelayWorkload : TestWorkload {
 			if (!taken && !p_self->plant_relay_without_lease) {
 				co_return p_self->fail("no instance took the island of a holder that could not commit");
 			}
+		} else if (p_self->scenario == "kill_one") {
+			// One island's holder is restarted while the other island goes on: the viewer's or the peer's.
+			Participant* watcher = p_participants[2 * p_self->kill_zone + 1];
+			bool resumed = co_await restart_holder_and_wait(p_self, { (uint32_t)p_self->kill_zone }, { watcher });
+			if (!resumed) {
+				co_return false;
+			}
+			co_await delay(p_self->linger_seconds);
 		} else if (p_self->scenario == "kill_each") {
 			Participant* b_one = p_participants[3];
 			for (int turn = 0; turn < 3; turn++) {
@@ -2839,6 +2871,7 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.miss_stale_after_newer = p_self->plant_miss == "stale_after_newer";
 		defects.miss_unheld_cube = p_self->plant_miss == "unheld_cube";
 		defects.miss_tick_zero = p_self->plant_miss == "tick_zero";
+		defects.miss_beyond_kept = p_self->plant_miss == "beyond_kept";
 		observations() = island_authority::Observations{};
 		observations().recording = true;
 
@@ -2860,7 +2893,7 @@ struct IslandRelayWorkload : TestWorkload {
 		if (p_self->zones < 1 || p_self->zones > (int)ISLAND_ZONE_COUNT) {
 			p_self->zones = 1;
 		}
-		if (p_self->scenario == "two_zones" || p_self->scenario == "kill_each") {
+		if (p_self->scenario == "two_zones" || p_self->scenario == "kill_each" || p_self->scenario == "kill_one") {
 			p_self->zones = 2;
 		}
 		// In zone z, A is participant 2z and B is 2z + 1. A is granted the cubes of its zone. Nobody else is
@@ -2880,6 +2913,14 @@ struct IslandRelayWorkload : TestWorkload {
 				participant->intrudes = which == 1;
 				participant->identifies = which != 1;
 				participant->requests_paused = &p_self->requests_paused;
+				participant->zone_apart = (int64_t)std::llround(p_self->zone_apart_metres * 1e6);
+				// The viewer is zone 0's mover and the peer is zone 1's: one of them may walk.
+				if (which == 0 &&
+				    ((zone == 0 && p_self->walker == "viewer") || (zone == 1 && p_self->walker == "peer"))) {
+					participant->walks = true;
+					participant->walks_from = (int64_t)std::llround(p_self->walk_from_metres * 1e6);
+					participant->walks_to = (int64_t)std::llround(p_self->walk_to_metres * 1e6);
+				}
 				participant->conflict_pause = p_self->actions_to_land_late > 0 ? 2.0 : 0.0;
 				participant->impersonates = which == 1 ? (uint32_t)(1000 * zone + 101) : 0;
 			}

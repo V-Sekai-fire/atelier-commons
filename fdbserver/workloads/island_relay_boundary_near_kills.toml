@@ -1,0 +1,22 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 2 with the simulator's own kills.
+# The simulator's own kills are on in this run: machines are rebooted at moments the run does not choose.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryNearKills'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'
+    zone_apart_metres = 10.0
+    linger_seconds = 30.0
+    attrition = true
+
+    [[test.workload]]
+    testName = 'Attrition'
+    machinesToKill = 3
+    machinesToLeave = 3
+    reboot = true
+    testDuration = 30.0
