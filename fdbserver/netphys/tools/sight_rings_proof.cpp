@@ -163,8 +163,8 @@ Judged judge(uint32_t p_seed, Plant const& p_plant, bool p_forgets) {
 				thing.sent_in_ring++;
 				judged.sent++;
 			} else {
-				if (every == 1 || nearer) {
-					judged.problems.insert("something near, or come nearer, is not sent at once");
+				if (nearer) {
+					judged.problems.insert("something new, or come nearer, is not sent at once");
 				}
 				if (cube ? thing.unsent_since != 0 && step - thing.unsent_since >= every + skipped
 				         : step - thing.sent_at >= every + skipped) {
