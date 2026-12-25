@@ -15,7 +15,11 @@
 //   legs_weights(...)       what the matcher's scoring weighs (mm::Settings), between mm_load_clips and mm_bake
 //   legs_rest(numbers)      the avatar: for every bone of walking_legs.hpp Bone whether it is there, its place at rest in
 //                           the skeleton (12), the one of these bones above it or -1, and the place at rest of its own
-//                           parent in the skeleton (12); then the joints' ranges: knee, ankle up, ankle down, toe
+//                           parent in the skeleton (12); then the joints' ranges: knee, ankle up, ankle down, toe;
+//                           then for each foot how far the ankle is over the sole and before the heel, or 0, 0
+//   shoe_points(vertices, bones, weights, binds)  of a skinned surface, the vertices that a foot or toe bone moves
+//                           most: for each its bind and its place at rest in the skeleton (3). binds: for each bind of
+//                           the skin whether it is such a bone, and what takes the mesh to the skeleton at rest (12)
 //   legs_match(frame)       the first step, for one drawn frame. frame: seconds, the head bone's place (3), the way the
 //                           head faces, the speed of the head (3), the floor's height, whether the person was put
 //                           elsewhere, the skeleton's turn by rows (9) and its place (3), its size, whether feet are planted, and
@@ -96,11 +100,58 @@ walking_legs::Place place_of(const double* from)
 void append(std::vector<double>& to, walking_legs::Vector v) { to.insert(to.end(), {v.x, v.y, v.z}); }
 void append(std::vector<double>& to, const walking_legs::Turn& t) { to.insert(to.end(), t.m, t.m + 9); }
 
+Variant shoe_points(PackedArray<uint8_t> vertices, PackedArray<int32_t> bones, PackedArray<float> weights, PackedArray<double> binds)
+{
+    using namespace walking_legs;
+    const size_t each = binds.elements.size() / 13;
+    // The engine is built with either size of real number.
+    const size_t eight = vertices.elements.size() / 24;
+    std::vector<double> found;
+    if (weights.elements.empty() || bones.elements.size() != weights.elements.size())
+        return Variant(PackedArray<double>(found));
+    for (const bool wide : {true, false})
+    {
+        const size_t count = wide ? eight : vertices.elements.size() / 12;
+        const size_t influences = count == 0 ? 0 : weights.elements.size() / count;
+        if (count == 0 || count * influences != weights.elements.size() || (influences != 4 && influences != 8))
+            continue;
+        for (size_t vertex = 0; vertex < count; vertex++)
+        {
+            size_t most = vertex * influences;
+            for (size_t k = most; k < (vertex + 1) * influences; k++)
+                if (weights.elements[k] > weights.elements[most])
+                    most = k;
+            const size_t bind = (size_t)bones.elements[most];
+            if (bind >= each || binds.elements[bind * 13] == 0)
+                continue;
+            double at[3];
+            for (int axis = 0; axis < 3; axis++)
+            {
+                float narrow;
+                const uint8_t* from = vertices.elements.data() + (vertex * 3 + axis) * (wide ? 8 : 4);
+                if (wide)
+                    std::memcpy(&at[axis], from, 8);
+                else
+                {
+                    std::memcpy(&narrow, from, 4);
+                    at[axis] = narrow;
+                }
+            }
+            const double* to = &binds.elements[bind * 13 + 1];
+            found.push_back((double)bind);
+            for (int row = 0; row < 3; row++)
+                found.push_back(to[row * 3] * at[0] + to[row * 3 + 1] * at[1] + to[row * 3 + 2] * at[2] + to[9 + row]);
+        }
+        break;
+    }
+    return Variant(PackedArray<double>(found));
+}
+
 Variant legs_rest(PackedArray<double> numbers)
 {
     using namespace walking_legs;
     const std::vector<double>& in = numbers.elements;
-    if (in.size() != BONES * 26 + 4)
+    if (in.size() != BONES * 26 + 8)
         return Variant(String("FAIL a rest of " + std::to_string(in.size()) + " numbers"));
     matcher.wait_for(*of_call);
     Avatar avatar;
@@ -121,6 +172,11 @@ Variant legs_rest(PackedArray<double> numbers)
     avatar.ankle_up_most = ranges[1];
     avatar.ankle_down_most = ranges[2];
     avatar.toe_most = ranges[3];
+    for (int side = 0; side < 2; side++)
+    {
+        avatar.ankle_over_sole[side] = ranges[4 + 2 * side];
+        avatar.heel_back[side] = ranges[5 + 2 * side];
+    }
     of_call->avatar = avatar;
     return Variant(String("LEGS"));
 }
@@ -434,6 +490,7 @@ void initialize(void*, GDExtensionInitializationLevel level)
         ADD_API_FUNCTION(mm_pose, "PackedFloat32Array", "int clip, float time", "");
         ADD_API_FUNCTION(legs_weights, "String", "float place, float facing, float bones, float bone_speeds, float margin", "");
         ADD_API_FUNCTION(legs_rest, "String", "PackedFloat64Array numbers", "");
+        ADD_API_FUNCTION(shoe_points, "PackedFloat64Array", "PackedByteArray vertices, PackedInt32Array bones, PackedFloat32Array weights, PackedFloat64Array binds", "");
         ADD_API_FUNCTION(legs_match, "PackedFloat64Array", "PackedFloat64Array frame", "");
         ADD_API_FUNCTION(legs_fit, "PackedFloat64Array", "PackedFloat64Array parts", "");
         ADD_API_FUNCTION(legs_wait, "String", "", "");

@@ -426,6 +426,11 @@ transparency setting.
   model's spring bones. The joint display draws its skeleton, springs included.
 - Each arm reaches for its tracked hand through the engine's `TwoBoneIK3D`, from the upper arm to the hand, with
   the elbow drawn down and back. The hands keep the model's rest turn; the tracked hand's turn is not applied yet.
+- The hips and legs are not tracked. A motion matcher chooses a clip and a time in it from the way the head goes, and
+  `motion_matching/avatar_legs.gd` puts that pose under the head: feet planted by their own shoes' mesh, no bone longer or
+  shorter. Someone who stands still, steps aside or is shown a pose that is at fault gets a plain stand and short steps
+  instead. The matcher and the clips are not in the tree: `nix run .#client_motion_matching_write` builds them and puts them
+  in `motion_matching/built/`, with their licences. Without them the legs hang. The gate `client_legs` holds the limits.
 - Two things the solver needs, found the hard way. `TwoBoneIK3D` does nothing for a chain with no pole node, so
   each arm has one. And after the importer has made the skeleton, the skeleton's record of where its bones are
   is out of date (every bone as if it had no rest turn), so a bone posed later is placed from a wrong parent

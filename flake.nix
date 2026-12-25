@@ -1966,6 +1966,16 @@ EOF
           program = "${deskProgram}/bin/desk";
           meta.description = "Run a procedure of the desk: set a machine up, run gates, land a branch, publish";
         };
+        client_motion_matching_write = {
+          type = "app";
+          program = "${pkgs.writeShellScript "client_motion_matching_write" ''
+            to="$(${pkgs.git}/bin/git rev-parse --show-toplevel)/client/motion_matching/built"
+            ${pkgs.coreutils}/bin/mkdir -p "$to"
+            ${pkgs.coreutils}/bin/cp -r --no-preserve=mode,ownership ${clientMotionMatching}/client/. "$to/"
+            echo "wrote $to"
+          ''}";
+          meta.description = "Put the motion matcher's libraries and clips where the client loads them from";
+        };
       };
 
       devShells.${system} = {

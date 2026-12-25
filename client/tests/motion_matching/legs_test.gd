@@ -57,6 +57,11 @@ var _heights_before: Array = []
 var _rise_most: Array = [0.0, 0.0, 0.0]
 var _touch: Array = [{}, {}]
 var _planted_frames := 0
+## For each foot, the vertices of its lowest 3 cm at rest, in the space of the bone that moves them.
+var _shoes: Array = [{}, {}]
+var _shoe_over := 0.0
+var _shoe_over_at := ""
+var _shoe_under := 0.0
 var _glides := 0
 var _sole_before: Array = [null, null]
 var _before: Array = []
@@ -98,6 +103,16 @@ func _begin() -> bool:
 		var stretcher: SkeletonModifier3D = preload("res://cube_sandbox/avatar_pose_modifier.gd").new()
 		stretcher.set("pose", _stretch_chest)
 		_avatar.skeleton.add_child(stretcher)
+	var points: Array[Dictionary] = AvatarLegs.shoe_points(_avatar)
+	for side in 2:
+		var low := INF
+		for bone: int in points[side]:
+			for point: Vector3 in points[side][bone]:
+				low = minf(low, point.y)
+		for bone: int in points[side]:
+			var from := _avatar.skeleton.get_bone_global_rest(bone).affine_inverse()
+			_shoes[side][bone] = Array(points[side][bone]).filter(func(p_point: Vector3) -> bool: return p_point.y < low + 0.03).map(
+					func(p_point: Vector3) -> Vector3: return from * p_point)
 	_probe = SkeletonProbe.on(_avatar.skeleton)
 	_probe.read.connect(_measure)
 	return true
@@ -133,6 +148,20 @@ func _process(_p_delta: float) -> bool:
 	return false
 
 
+## The lowest of the shoes' own vertices in this frame, for each foot: the picture's sole, not the one the legs reckon with.
+func _measure_shoes(p_place: Transform3D) -> void:
+	for side in 2:
+		var lowest := INF
+		for bone: int in _shoes[side]:
+			var to: Transform3D = p_place * _probe.poses[bone]
+			for point: Vector3 in _shoes[side][bone]:
+				lowest = minf(lowest, (to * point).y)
+		_shoe_under = maxf(_shoe_under, -lowest)
+		if _avatar.legs.feet[side].planted and lowest > _shoe_over:
+			_shoe_over = lowest
+			_shoe_over_at = "%s %.2f s" % [_person.part_at(_now), _now]
+
+
 func _measure() -> void:
 	if _frame == 0:
 		return
@@ -141,6 +170,7 @@ func _measure() -> void:
 	var place := skeleton.global_transform
 	var part := _person.part_at(_now)
 	var switched: bool = legs.matched.switched and not legs.plain
+	_measure_shoes(place)
 	var line := [_now, part, legs.clip_name(), legs.matched.clip_seconds, int(legs.matched.switched), int(legs.plain), legs.pelvis_drop]
 	var head := skeleton.find_bone("Head")
 	_head_off = maxf(_head_off, (place * _probe.poses[head].origin).distance_to(place * skeleton.get_bone_global_rest(head).origin))
@@ -245,6 +275,8 @@ func _report() -> int:
 		["a planted foot slides", _slide, PLANTED_SLIDE_MOST, "m", _slide_at],
 		["a planted sole is off the floor", absf(_off_floor), SOLE_OFF_FLOOR_MOST, "m", _off_floor_at],
 		["any sole is under the floor", -_under_floor, SOLE_OFF_FLOOR_MOST, "m", _under_floor_at],
+		["the shoe's mesh is over the floor under a planted foot", _shoe_over, SOLE_OFF_FLOOR_MOST, "m", _shoe_over_at],
+		["the shoe's mesh is under the floor", _shoe_under, SOLE_OFF_FLOOR_MOST, "m", ""],
 		["a knee bends backwards", _knee_back, KNEE_BACK_MOST_DEGREES, "degrees", _knee_back_at],
 		["the head is off its place", _head_off, HEAD_OFF_MOST, "m", ""],
 		["a bone is longer or shorter than at rest", _stretch, BONE_STRETCH_MOST, "of it", _stretch_at],

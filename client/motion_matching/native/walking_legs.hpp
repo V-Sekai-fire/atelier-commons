@@ -194,6 +194,9 @@ struct Avatar
         int above = -1; // the nearest bone of these above it
         Place between; // from that bone to its own parent, at rest
     } bones[BONES];
+    // Of each shoe's mesh: how far the ankle is over the bottom of the sole, and how far behind it the heel is; 0, 0 is not known.
+    double ankle_over_sole[2] = {0, 0}, heel_back[2] = {0, 0};
+    double ankle_height(int side) const { return ankle_over_sole[side] > 0 ? ankle_over_sole[side] : bones[LEFT_FOOT + 4 * side].place.at.y; }
     // Joint ranges, in radians.
     double knee_most = 2.4, ankle_up_most = 0.52, ankle_down_most = 0.68, toe_most = 0.5;
 
@@ -210,9 +213,9 @@ struct Foot
     double yaw = 0, pitch = 0;
     Vector pole{0, 0, 1};
     bool planted = false;
-        bool alone = false; // the other foot does not stand, so this one only goes down
-        bool pulled = false; // the leg did not reach where the clip has the foot, and the foot was put nearer
-        bool early = false; // planted on such a short step, while the clip still brings its own foot down
+    bool alone = false; // the other foot does not stand, so this one only goes down
+    bool pulled = false; // the leg did not reach where the clip has the foot, and the foot was put nearer
+    bool early = false; // planted on such a short step, while the clip still brings its own foot down
     // Its print on the floor while it is planted: where the heel is, and the ball, when the sole is flat. It rolls from
     // the one to the other, and neither moves.
     Vector print[2];
@@ -476,8 +479,9 @@ struct Fit
         const Avatar::Rest& toe = avatar.bones[LEFT_TOE + 4 * side];
         const Vector ahead = toe.there ? toe.place.at - ankle : Vector{0, 0, 1.4 * ankle.y};
         const Turn turn = about_up(yaw) * about_side(pitch);
-        to[0] = turn * Vector{0, -ankle.y, -heel_behind * flat_length(ahead)} * size;
-        to[1] = turn * Vector{ahead.x, -ankle.y, ahead.z} * size;
+        const double under = avatar.ankle_height(side), heel = avatar.ankle_over_sole[side] > 0 ? avatar.heel_back[side] : heel_behind * flat_length(ahead);
+        to[0] = turn * Vector{0, -under, -heel} * size;
+        to[1] = turn * Vector{ahead.x, -under, ahead.z} * size;
     }
 
     Wanted matched_foot(const Avatar& avatar, const Pose& pose, const Frame& frame, double size, double leg, int side)
@@ -508,7 +512,7 @@ struct Fit
         if (!planting)
         {
             wanted.pitch = pitch;
-            wanted.ankle.y = pose.to_world(part_ankle.at).y + avatar.bones[LEFT_FOOT + 4 * side].place.at.y * size - pose.ankle_height * pose.size;
+            wanted.ankle.y = pose.to_world(part_ankle.at).y + avatar.ankle_height(side) * size - pose.ankle_height * pose.size;
         }
         const double scale = leg / 0.8;
         wanted.rests = clearance < (foot.planted ? low : comes_down) * scale && (foot.planted ? speed < fast * scale : speed < slow * scale);
@@ -535,7 +539,7 @@ struct Fit
         wanted.yaw = wrapped(walk.yaw + out);
         const Vector stance = about_up(walk.yaw) * Vector{rest.x - hips.x + (side == 0 ? 0.02 : -0.02), 0, rest.z - hips.z + 0.02} * size;
         wanted.ankle = walk.stand + behind * 0.6 + stance + walk.stand_velocity * (0.5 * plain_step_seconds);
-        wanted.ankle.y = frame.floor + rest.y * size;
+        wanted.ankle.y = frame.floor + avatar.ankle_height(side) * size;
         wanted.rests = true;
         wanted.pole = about_up(wanted.yaw) * Vector{0, 0, 1};
         return wanted;
@@ -790,7 +794,7 @@ struct Fit
         world[first + 2] = {foot_turn, ankle};
         // The toes stay on the floor under a heel that is up, as far as they bend.
         const Vector rest_toe = avatar.bones[first + 3].place.at;
-        const double off_floor = std::max(0.0, (foot.planted ? 0.0 : foot.ankle.y - foot.print[0].y - rest_ankle.y * size));
+        const double off_floor = std::max(0.0, (foot.planted ? 0.0 : foot.ankle.y - foot.print[0].y - avatar.ankle_height(side) * size));
         const double flat = std::clamp(pitch, 0.0, avatar.toe_most) * (1.0 - eased((off_floor - 0.05) / 0.08));
         world[first + 3] = {about_up(foot.yaw) * about_side(pitch - flat), ankle + foot_turn * (rest_toe - rest_ankle) * size};
     }
