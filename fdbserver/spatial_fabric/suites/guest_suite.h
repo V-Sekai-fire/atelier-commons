@@ -67,6 +67,89 @@ inline std::string event_at(const KeyValues& contents, size_t number) {
 	return std::string();
 }
 
+// A row of a layout the guest does not know is refused with a message and is left as it is, whatever is asked of it.
+// Before this was held, a row from an older map was read as nonsense and written back as that.
+inline Future<Void> check_row_layouts(Database database,
+                                      std::string prefix,
+                                      const std::vector<uint8_t>* guest,
+                                      GateReport* report) {
+	const std::string refused = expected_error(100, "A stored row has a layout this map does not know");
+	co_await seed_map(database, prefix, guest, "{}");
+	co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", expected_open_data("Stool"), 1, MapLimits());
+	struct Row {
+		const char* object_class;
+		const char* read;
+		const char* write;
+		std::string stored;
+	};
+	std::vector<Row> rows = {
+		{ "70",
+		  "RMRoot:update {\"twRMRootIx\":1}",
+		  "RMRoot:name {\"twRMRootIx\":1,\"Name_wsRMRootId\":\"Other\"}",
+		  "" },
+		{ "73",
+		  "RMPObject:update {\"twRMPObjectIx\":1}",
+		  "RMPObject:name {\"twRMPObjectIx\":1,\"Name_wsRMPObjectId\":\"Other\"}",
+		  "" },
+		// No object of these two is opened here: a row of nothing but zeros is as unknown as any.
+		{ "71",
+		  "RMCObject:update {\"twRMCObjectIx\":1}",
+		  "RMCObject:name {\"twRMCObjectIx\":1,\"Name_wsRMCObjectId\":\"Other\"}",
+		  std::string(400, '\0') },
+		{ "72",
+		  "RMTObject:update {\"twRMTObjectIx\":1}",
+		  "RMTObject:name {\"twRMTObjectIx\":1,\"Name_wsRMTObjectId\":\"Other\"}",
+		  std::string(400, '\0') },
+	};
+	for (Row& row : rows) {
+		const std::string key =
+		    netphys::releng::encodeTuple({ "msf", "object", row.object_class, decimal_text(1, 20) });
+		std::vector<std::string> unknown;
+		if (row.stored.empty()) {
+			KeyValues held = co_await read_map_keys(database, prefix, key);
+			row.stored = held.at(0).second;
+			report->check("a row begins with its layout's number", row.stored[0] == 1);
+			// As a map wrote it before a row had the number; of the next layout; with a column more; cut short; and
+			// longer than any row.
+			unknown.push_back(row.stored.substr(1));
+			unknown.push_back("\x02" + row.stored.substr(1));
+			unknown.push_back(row.stored + '\0');
+			unknown.push_back(row.stored.substr(0, row.stored.size() - 1));
+			unknown.push_back(row.stored + std::string(5000, '\0'));
+		} else {
+			unknown.push_back(row.stored);
+			row.stored.clear();
+		}
+		for (const std::string& stored : unknown) {
+			std::vector<MapRow> planted;
+			planted.push_back(MapRow{ key, stored });
+			co_await put_map_rows(database, prefix, planted);
+			KeyValues before = co_await map_contents(database, prefix);
+			for (const char* asked : { row.read, row.write }) {
+				const std::string request = asked;
+				size_t space = request.find(' ');
+				const std::string action = request.substr(0, space);
+				const std::string data = request.substr(space + 1);
+				MapOutcome outcome = co_await act_on_map(database, prefix, guest, action, data, 1, MapLimits());
+				report->check_text("a row of another layout is refused: " + action, outcome.result, refused);
+			}
+			KeyValues after = co_await map_contents(database, prefix);
+			report->check("and is left as it was", before == after);
+		}
+		if (row.stored.empty()) {
+			co_await clear_map_key(database, prefix, key);
+		} else {
+			std::vector<MapRow> whole;
+			whole.push_back(MapRow{ key, row.stored });
+			co_await put_map_rows(database, prefix, whole);
+		}
+	}
+	const std::string root = "{\"twRMRootIx\":1}";
+	MapOutcome read = co_await act_on_map(database, prefix, guest, "RMRoot:update", root, 0, MapLimits());
+	report->check("the rows put back are read again", read.result.rfind("{\"nResult\":0,", 0) == 0);
+	co_return;
+}
+
 inline Future<Void> run_guest_suite(Database database,
                                     const std::vector<uint8_t>* guest,
                                     std::string plant,
@@ -76,6 +159,7 @@ inline Future<Void> run_guest_suite(Database database,
 	const std::string open = expected_open_data("Stool");
 	const std::string members = expected_members("Stool");
 	co_await seed_map(database, prefix, guest, "{}");
+	co_await check_row_layouts(database, "guest_layouts/", guest, report);
 
 	KeyValues once = co_await map_contents(database, prefix);
 	co_await act_on_map(database, prefix, guest, "msf:seed", "{}", 0, limits);

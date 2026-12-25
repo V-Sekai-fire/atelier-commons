@@ -300,6 +300,7 @@ A row of a search's answer isn't an object's text. It has ten columns: `ObjectHe
 | 6    | A close with `bDeleteAll` 0 names an object that has children.        |
 | 21   | A field failed its check. These accumulate.                           |
 | 99   | A move names the parent the object already has, or one that can't be. `bCoord` isn't 0 to 3. |
+| 100  | A stored row has a layout this map doesn't know. Reported alone, for a read or a write. The stock service has no such number. |
 | −1   | A close names an object that isn't there.                             |
 
 For a write, the first four are checked in that order and at most one is reported. Field checks then all run. A
@@ -470,6 +471,11 @@ The map's own keys:
 An object's row holds the columns of its stock table (`design/stock/root.md` 2.2, `celestial.md` 1.2,
 `terrestrial.md` 1.2, `physical.md` 2.1) in the table's order, little-endian. A text is a 16-bit length and its
 bytes. A double is its 64 bits, and a single is the 64 bits of the double it widens to. The class is in the key.
+
+The row's first byte is the number of its layout, and the columns below follow it. This is layout 1. A row with
+another number, one that ends before its last column, and one that goes on after it are refused with error 100, and
+an action that meets one writes nothing. A map from before the number was kept is such a map: its rows begin with
+the parent's class, so 0 and 70 to 73 are never a layout's number.
 
 | Row      | Columns                                                                                               |
 | -------- | ----------------------------------------------------------------------------------------------------- |
