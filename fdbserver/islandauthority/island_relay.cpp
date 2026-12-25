@@ -28,6 +28,7 @@
 #include "fdbserver/islandauthority/island_discovery.h"
 #include "fdbserver/islandauthority/island_interest.h"
 #include "fdbserver/islandauthority/island_machine.h"
+#include "fdbserver/islandauthority/island_players.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/netphys/INetphysTxn.h"
 #include "fdbserver/netphys/NetphysCore.h"
@@ -83,6 +84,8 @@ constexpr uint32_t EDGE_LOCAL_NAME = 0x7f000001;
 // The cubes a holder reads back when it takes an island. More than this and the read is cut into pages, which is
 // for the move that brings the guest's world.
 constexpr int RESTORED_CUBES_MOST = 1000;
+// The players whose places a holder reads back. One past these enters as a new player does.
+constexpr int RESTORED_PEOPLE_MOST = 10000;
 
 uint64_t now_milliseconds() {
 	return (uint64_t)(g_network->now() * 1000.0);
@@ -356,6 +359,7 @@ struct IslandShell {
 	// What each session that was up was handed in the last tick: the cubes it keeps out to 52 m.
 	std::map<uint64_t, std::set<uint32_t>> seen_by_session;
 
+	std::map<uint64_t, std::set<uint32_t>> seen_people_by_session; // the same, of the people
 	std::map<uint64_t, SeenAcross> seen_across_by_session; // the same, of the neighbouring islands' cubes
 	// The neighbours' states of the last ticks delivered, the newest last, for the planted late one.
 	std::deque<std::vector<IslandMachine::NeighbourLive>> live_before;
@@ -400,6 +404,7 @@ Future<Event> restore_island(IslandShell* p_shell) {
 	std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 	std::vector<uint32_t> restored_built;
 	std::vector<IslandMachine::CubeState> restored_shown;
+	std::vector<std::pair<uint32_t, netphys::player::Place>> restored_places;
 	uint64_t party_seed = 0;
 	uint64_t party_period = 0;
 	party_schedule::Point party_point;
@@ -447,6 +452,22 @@ Future<Event> restore_island(IslandShell* p_shell) {
 			RangeResult shown_rows =
 			    co_await read.getRange(KeyRangeRef(key_of(shown), key_of(shown_end)), RESTORED_CUBES_MOST);
 			restored_shown = shown_cubes(p_shell->zone, shown_rows);
+			restored_places.clear();
+			std::string people = people_prefix(p_shell->zone);
+			std::string people_end = netphys::releng::strinc(people);
+			RangeResult people_rows =
+			    co_await read.getRange(KeyRangeRef(key_of(people), key_of(people_end)), RESTORED_PEOPLE_MOST);
+			for (KeyValueRef const& row : people_rows) {
+				std::optional<netphys::player::Place> root = parse_person(netphys::gate::toByteString(row.value));
+				if (!root.has_value()) {
+					continue;
+				}
+				uint32_t player = 0;
+				for (char digit : netphys::releng::decodeTrailingElement(netphys::gate::toByteString(row.key), people)) {
+					player = player * 10 + (uint32_t)(digit - '0');
+				}
+				restored_places.push_back({ player, *root });
+			}
 			Optional<Value> seed = co_await read.get(key_of(party_seed_key()));
 			party_seed = seed.present() ? netphys::keys::parseU64(netphys::gate::toByteString(seed.get())) : 0;
 			Optional<Value> party = co_await read.get(key_of(party_key(p_shell->zone)));
@@ -482,6 +503,7 @@ Future<Event> restore_island(IslandShell* p_shell) {
 	event.restored = std::move(restored);
 	event.restored_built = std::move(restored_built);
 	event.restored_shown = std::move(restored_shown);
+	event.restored_places = std::move(restored_places);
 	event.shown_epoch = span.shown_epoch;
 	event.party_seed = party_seed;
 	event.party_period = party_period;
@@ -1552,6 +1574,10 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 					transaction.clear(row);
 				}
 			}
+			for (std::pair<uint32_t, netphys::player::Place> const& root : p_action.roots) {
+				std::string place = person_value(root.second);
+				transaction.set(key_of(person_key(p_shell->zone, root.first)), key_of(place));
+			}
 			std::string span = span_value(p_action.span);
 			transaction.set(key_of(span_key(p_shell->zone)), key_of(span));
 			std::string advanced = netphys::keys::valueU64(durable + 1);
@@ -1879,6 +1905,8 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 	std::map<uint64_t, uint32_t> players(p_tick.players.begin(), p_tick.players.end());
 	std::map<uint64_t, std::set<uint32_t>> seen_now;
 	std::map<uint64_t, SeenAcross> seen_across_now;
+	std::map<uint64_t, std::set<uint32_t>> seen_people_now;
+	PeopleTick people_tick{ now(), p_shell->zone, p_shell->owner, p_tick.epoch, p_tick.tick, p_tick.people, {} };
 	int viewer = 0;
 	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
 	     entry != p_shell->feed->end();
@@ -1897,19 +1925,27 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		// What the viewer was handed last tick decides what it keeps past 50 m. A session that was not up last
 		// tick was handed nothing.
 		std::set<uint32_t> seen = p_shell->seen_by_session[session];
+		// A person stands at their root. Who is no person stands at a cube they hold.
+		std::optional<netphys::vischeck::Point> stands = person_stands(player, p_tick.people);
+		if (!stands.has_value()) {
+			stands = viewer_stands(player, cubes);
+		}
+		std::set<uint32_t> seen_people = p_shell->seen_people_by_session[session];
+		std::vector<PersonSeen> handed_people = people_seen(stands, p_tick.people, seen_people, defects);
+		seen_people_now[session] = seen_people;
 		std::vector<CubeSeen> handed;
 		if (defects.miss_beyond_kept && planted_now) {
 			std::set<uint32_t> everything;
 			handed = island_sees(std::nullopt, cubes, everything); // planted: distance is not asked
-			if (handed != island_sees(viewer_stands(player, cubes), cubes, seen)) {
+			if (handed != island_sees(stands, cubes, seen)) {
 				defects.took_effect("miss_beyond_kept");
 			}
 		} else {
-			handed = island_sees(viewer_stands(player, cubes), cubes, seen);
+			handed = island_sees(stands, cubes, seen);
 		}
 		seen_now[session] = seen;
 		SeenAcross seen_across = p_shell->seen_across_by_session[session];
-		std::vector<CubeAcross> across = across_for(p_shell, p_tick, viewer_stands(player, cubes), seen_across);
+		std::vector<CubeAcross> across = across_for(p_shell, p_tick, stands, seen_across);
 		seen_across_now[session] = seen_across;
 		viewer++;
 		if (defects.relay_off || (defects.miss_viewer_left_out && planted_now && viewer == 1)) {
@@ -1926,6 +1962,15 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		}
 		deliver_to(
 		    p_shell, entry->second, p_tick, defects.miss_tick_zero && planted_now ? 0 : p_tick.tick, handed, across);
+		if (!handed_people.empty()) {
+			hand_people(entry->second.outbox, player, handed_people, defects);
+			fz_quic_datagram_ready(entry->second.quic);
+		}
+		PeopleTick::Viewer viewer_handed{ positions.viewers.back(), player, {} };
+		for (PersonSeen const& person : handed_people) {
+			viewer_handed.handed.push_back(person.avatar.player);
+		}
+		people_tick.viewers.push_back(std::move(viewer_handed));
 		if (defects.miss_tick_zero && planted_now) {
 			defects.took_effect("miss_tick_zero");
 		}
@@ -1942,6 +1987,10 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 	}
 	p_shell->seen_by_session = seen_now;
 	p_shell->seen_across_by_session = seen_across_now;
+	p_shell->seen_people_by_session = seen_people_now;
+	if (observations().recording && !people_tick.people.empty()) {
+		observations().people.push_back(std::move(people_tick));
+	}
 	if (observations().recording) {
 		observations().positions.push_back(std::move(positions));
 	}
@@ -2222,7 +2271,11 @@ void service_edge(IslandShell* p_shell) {
 	for (netphys::SessionDatagram const& datagram : datagrams) {
 		Event event;
 		event.session = ((uint64_t)datagram.session->ip << 16) | datagram.session->port;
-		if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_BUILD) {
+		if (netphys::player::decode_move(datagram.bytes.data(), datagram.bytes.size(), event.move)) {
+			event.kind = EventKind::move;
+		} else if (netphys::player::decode_tracked_part(datagram.bytes.data(), datagram.bytes.size(), event.part)) {
+			event.kind = EventKind::tracked_part;
+		} else if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_BUILD) {
 			if (!decode_build(datagram.bytes.data(), datagram.bytes.size(), event.build_command)) {
 				continue;
 			}
