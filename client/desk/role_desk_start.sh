@@ -11,6 +11,8 @@
 # Binaries come from the flake, as for the live desk. Name any of FDB_SERVER, FDB_CLI, SEED, LOADCLIENT, GUEST_ELF
 # to use a path instead, in the environment or in the file ROLE_DESK_ENVIRONMENT (default
 # ~/.config/atelier-role-desk.env). ROLE_DESK_BOT=0 starts no bot.
+# ROLE_DESK_PHYSICS=1 names GUEST_ELF as the island's physics guest; without it a cube is where its holder's last push
+# put it.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,6 +36,7 @@ party_seed="${ROLE_DESK_PARTY_SEED:-7}"
 bot="${ROLE_DESK_BOT:-1}"
 bot_seconds="${ROLE_DESK_BOT_SECONDS:-3600}" # the bot runs this long, then starts again
 cpu_weight="${ROLE_DESK_CPU_WEIGHT:-2000}"
+physics="${ROLE_DESK_PHYSICS:-0}"
 
 for taken in 4595 7483 7484; do
 	for wanted in "$fdb_port" "$port" "$((port + 1))"; do
@@ -94,7 +97,9 @@ else
 	done > "$state/scene"
 fi
 SEED_ZONES="$zone" SEED_PLAYERS="$players" SEED_SCENE="$state/scene" "$SEED" "$cluster" "$GUEST_ELF"
-cli "writemode on; $("$state/island_rows" zone "$listed_zone" 0); $("$state/island_rows" party_seed "$party_seed")"
+guest_row=""
+[ "$physics" = 0 ] || guest_row="; $("$state/island_rows" guest "$(sha256sum "$GUEST_ELF" | cut -d' ' -f1)")"
+cli "writemode on; $("$state/island_rows" zone "$listed_zone" 0); $("$state/island_rows" party_seed "$party_seed")$guest_row"
 systemctl --user stop "$name-fdb.service"
 
 run_unit "$name-fdb" --property=Restart=on-failure \

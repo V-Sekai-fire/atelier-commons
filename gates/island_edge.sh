@@ -34,6 +34,11 @@ step -a "The role's desk serves its certificate's hash and zone 7777" <<'STEP'
 bash gates/scripts/island_desk.sh
 STEP
 
+step -a "People are relayed at the full rate while the role steps a pile" <<'STEP'
+. "$WORK/programs.sh"
+bash gates/scripts/island_presence.sh
+STEP
+
 # The engine is a Windows program, so this step needs WSL.
 step -a "The real client carries a cube through the role, and a second participant sees it" <<'STEP'
 . "$WORK/programs.sh"
