@@ -23,6 +23,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -70,6 +71,10 @@ inline constexpr size_t SEND_RANKS = 8;
 // With the steps between two sends of its ring (sight_rings.h) a person waits at most sixteen steps of 1/32 s. The
 // first rank needs none: it is never behind another.
 inline constexpr uint64_t PATIENCE_US[SEND_RANKS] = { 0, 375000, 4000000, 375000, 250000, 4000000, 6000000, 8000000 };
+
+// All of the parts, or all of the cubes, lose their patience in the same step. One datagram in this many is theirs
+// then, so that they don't push a step's people out.
+inline constexpr uint32_t PATIENCE_SHARE = 4;
 
 class SessionOutbox {
 public:
@@ -123,21 +128,34 @@ private:
 	std::map<Entity, PendingState> states;
 	std::array<std::deque<Place>, SEND_RANKS> order; // who has waited longest first; some have left for another rank
 	uint64_t places = 0;
+	uint32_t sincePatience = PATIENCE_SHARE; // datagrams since one of parts or cubes went out of turn
 	std::deque<PendingReply> replies; // in the order they were put
 };
 
+class SpaceFeed;
+
 struct SpaceSession {
 	fz_quic* quic = nullptr;
+	SpaceFeed* feed = nullptr;
+	uint64_t key = 0;
 	uint32_t ip = 0;
 	uint16_t port = 0;
 	SessionOutbox outbox;
+	uint64_t stream = UINT64_MAX; // the one that the client opened for its requests
+	std::vector<uint8_t> coming; // on it, of a message that is not whole yet
 };
 
 // A datagram a session that is up received, for the host to serve.
 struct SessionDatagram {
 	SpaceSession* session = nullptr;
 	std::vector<uint8_t> bytes;
+	std::optional<uint32_t> request = std::nullopt; // its number, when it came on the stream
 };
+
+// A message on the stream has its length before it, in two bytes, the higher first. A command packet is as long as
+// always; a request has its number after it, and so has its answer, and what is said later of what it asked for.
+inline constexpr size_t STREAM_REQUEST_BYTES = WIRE_REQUEST_BYTES + 4;
+inline constexpr size_t STREAM_ANSWER_BYTES = WIRE_REPLY_BYTES + 4;
 
 using DatagramSender = std::function<void(uint32_t p_toIp, uint16_t p_toPort, const uint8_t* p_bytes, size_t p_count)>;
 // Pull mode: a session has a packet to send, which the host takes with SpaceFeed::prepare.
@@ -165,6 +183,9 @@ inline IslandHeartbeat islandHeartbeat(uint32_t p_zone,
 	heartbeat.durableTick = heartbeat.tick;
 	return heartbeat;
 }
+
+// How long a connection of which nothing comes lasts. Its end is the end of the session, and of the person in it.
+inline constexpr uint64_t SESSION_IDLE_MS = 10000;
 
 class SpaceFeed {
 public:
@@ -202,6 +223,12 @@ public:
 	void publishPacket(EntityPacket const& p_packet, uint64_t p_nowUs);
 	// A reply, to one session.
 	void sendTo(SpaceSession& p_session, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
+	// The answer to a request, the way it came: on the stream with its number, where it can not be lost, or as a
+	// datagram.
+	void answer(SpaceSession& p_session,
+	            const uint8_t (&p_reply)[WIRE_REPLY_BYTES],
+	            std::optional<uint32_t> p_request,
+	            uint64_t p_nowUs);
 	// End a session: its peer is told on the wire now, and reapClosed frees it.
 	void endSession(uint64_t p_session, uint64_t p_nowUs);
 	// An island's heartbeat, to every session that is up, when one is due: none since the island came up
@@ -212,6 +239,10 @@ public:
 	void flush(uint64_t p_nowUs);
 	// Pull mode: the next packet of the sessions, taken in turn, into r_out: its length, or 0 when none has one.
 	size_t prepare(uint64_t p_nowUs, uint8_t* r_out, size_t p_capacity, uint32_t* r_toIp, uint16_t* r_toPort);
+
+	// What became of a datagram that the session sent, by its bytes. Called inside receive, flush and prepare, so it
+	// may not free a session.
+	std::function<void(uint64_t p_session, const uint8_t* p_bytes, size_t p_count, bool p_arrived)> fate;
 
 	// How many packets one flush takes from a session. What is left waits for the next, so this must be more than a
 	// turn makes: a control sets it lower.
@@ -231,10 +262,13 @@ private:
 	struct Arrival {
 		uint64_t sessionKey = 0;
 		std::vector<uint8_t> bytes;
+		std::optional<uint32_t> request = std::nullopt;
 	};
 
 	// fz's receiver: every datagram the session in receive() takes, appended in arrival order.
 	static void collectDatagram(void* p_feed, const uint8_t* p_bytes, size_t p_count);
+	static void hearStream(void* p_session, uint64_t p_stream, const uint8_t* p_bytes, size_t p_count, int p_ended);
+	static void hearFate(void* p_session, const uint8_t* p_bytes, size_t p_count, int p_arrived);
 	// An entity's state, into the outbox of every session that is up.
 	void publishState(SessionOutbox::Entity const& p_entity, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
 	// The session's outbox has a datagram for its connection.
