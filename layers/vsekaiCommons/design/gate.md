@@ -100,7 +100,8 @@ branch, which is to stand for all server code.
 
 ## At distance
 
-> Decided, not yet built. No check has run with a delay between a participant and the authority.
+> Decided, not yet built. The client was measured by hand with its own delay switched on, and the routes are
+> simulated for a desk. The level below hasn't run.
 
 The level "at distance" is the relay's eight situations again, with one participant near the authority and one
 an ocean away. It has four profiles of one-way delay, jitter, and loss: New York–Tokyo and London–Sydney, each

@@ -44,9 +44,9 @@ description. It runs beside the island authority that holds the zone's lease.
 
 ## The engine
 
-The client's engine build carries the `dev/speech` and `dev/spatial-audio` branches of
-`V-Sekai-fire/godot-4-8-stable`. Until that build passes the same play-through, the client stays on the engine
-build it has.
+The client's engine build carries the `dev/speech` branch of `V-Sekai-fire/godot-4-8-stable`, and the client
+doesn't use it yet. The `dev/spatial-audio` branch is in no build. A build that adds it replaces the present one
+when it passes the same play-through.
 
 ## Order
 

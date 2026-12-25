@@ -4,7 +4,8 @@ This page covers what comes in and what goes out: glTF, VRChat content, and file
 [content format](content_format.md) first, and then [inventory](inventory.md), where everything that comes in
 lands.
 
-> Decided, not yet built. Today a build bakes to glTF 2.0; see [geometry codes](geometry_codes.md).
+> Decided, not yet built. The web editor writes avatars, and the client takes a VRM avatar in.
+> Nothing here brings a world, a prop, or a VRChat package in or out.
 
 ## Who owns what
 

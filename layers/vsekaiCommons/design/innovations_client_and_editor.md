@@ -103,10 +103,9 @@ this page.
   `client/cube_sandbox/skeleton_probe.gd`, the add-ons `client/addons/vrm/` and [`client/addons/Godot-MToon-Shader/`].
 - **State:** [built and ungated][states].
 - **Evidence:** The head bone is 0.0 mm off; a hand in reach is 0.0 mm off; the control with swapped hands is 587 mm
-  off. Capsule colliders aren't built.
+  off. Capsule colliders on the head and arms are made at load, by `client/cube_sandbox/tapered_collider.gd`.
 - **Used by:** [avatars and props](avatars_and_props.md); the tasks [`vrm_local`][plan] and [`body_on_tick`][plan].
-- **Easy to forget because:** two pages still deny it: the plan's row says arms don't work, and the client page says
-  there is no VRM on `main`.
+- **Easy to forget because:** no gate runs its checks.
 - **Related:** [spring bones added at load](#spring-bones-added-at-load), [hiding the wearer's own
   head](#hiding-the-wearers-own-head).
 
@@ -116,14 +115,13 @@ this page.
   for everyone else, with a shadow-only copy so the head still casts a shadow. The client's use of it sets the
   camera's layers so the wearer sees no head.
 - **Where:** the add-on's part is on `main` in `client/addons/vrm/` ([`vrm_utils.gd`], `1.0/VRMC_vrm.gd`). The client's
-  use of it is on the local branch `client-next`, commit `ce00e54`: `client/cube_sandbox/avatar.gd` and
+  use of it is in `client/cube_sandbox/avatar.gd`, and its check is
   `client/tests/cube_sandbox/avatar_head_test.gd`.
-- **State:** [built and ungated][states]. The client's part isn't on `main`.
+- **State:** [built and ungated][states].
 - **Evidence:** The wearer sees 0 head triangles and 37,578 body triangles; a spectator sees 11,036 head triangles.
-  Planted controls: the avatar loaded whole, and the cull mask not set. As recorded on the branch.
+  Planted controls: the avatar loaded whole, and the cull mask not set.
 - **Used by:** [avatars and props](avatars_and_props.md); the task [`vrm_local`][plan].
-- **Easy to forget because:** the capability is inside a vendored add-on, so a search of the client's own scripts on
-  `main` finds nothing.
+- **Easy to forget because:** most of the capability is inside a vendored add-on.
 - **Related:** [the avatar and its arms](#the-avatar-and-its-arms).
 
 ### Spring bones added at load
@@ -197,14 +195,13 @@ this page.
   transparency and tapered capsule shapes.
 - **Where:** [`flake.nix`] (earlier version) (`.#godot-engine-source`, at [`V-Sekai-fire/godot-4-8-stable`] commit
   `780382cd0c1f1ab873a8af5a150882c0aba754ee`, and `.#client-engine-windows`, a release of
-  [`V-Sekai-fire/entities-godot`] that the client first ran on); [`guests/README.md`] (earlier version); `client/README.md`. A pin of the
-  custom build by digest is on the local branch `client-engine-pin`, commit `1f5b1ae`, in `flake.nix`.
-- **State:** [built and ungated][states]. The custom build is outside this repository; on `main` it is found only by a path on
-  one machine. The pin by digest isn't on `main`.
+  [`V-Sekai-fire/entities-godot`] that the client first ran on); [`guests/README.md`] (earlier version); `client/README.md`. The
+  custom build is `.#client-engine-custom-windows`, a release pinned by hash, and `.#client-engine-custom-build`
+  builds it from pinned commits (`desk/engine.nix`).
+- **State:** [built and ungated][states]. The custom build is published for Windows only.
 - **Evidence:** The client's page records that every client check passes on the custom build and that the lasso's
   cases run there. [The plan](CORE.md#current-condition) records tile-sized blocks on dense hair cards under
-  order-independent transparency, and that spatial audio is in no build. The pinned branch name on the unmerged branch
-  differs from the one the plan names.
+  order-independent transparency, and that spatial audio is in no build.
 - **Used by:** [client](client.md), [voice](voice.md#the-engine) and [logic](logic.md#pointing); the task
   [`engine_build`][plan].
 - **Easy to forget because:** the engine pinned in the flake isn't the engine the client runs on, and the client
@@ -217,12 +214,13 @@ this page.
   collision shape in the custom engine build. The plan's task is to carry it as avatar colliders in a glTF extension.
 - **Where:** [geometric IR](geometric_ir.md#the-operation-set); [geometry codes](geometry_codes.md) (code `0x05`); the
   task [`tapered_capsule_collider`][plan] in [the plan](CORE.md#the-plan).
-- **State:** [model or proof only][states], in this repository. The shape's code is in the engine build; no file of this tree
-  generates or reads one.
+- **State:** [built and ungated][states] as a collider: `client/cube_sandbox/tapered_capsule.gd` and
+  `tapered_collider.gd`, which the wearer's colliders use with one radius each. As a primitive of the geometric IR it's a
+  definition only.
 - **Evidence:** See the plan's row.
 - **Used by:** [avatars and props](avatars_and_props.md); the tasks [`tapered_capsule_collider`][plan] and [`vrm_local`][plan].
 - **Easy to forget because:** the working generator is in the engine's repository and in work elsewhere in the
-  organisation; here there is only the definition and the code number.
+  organisation; here there are the client's collider, the definition and the code number.
 - **Related:** [spring bones added at load](#spring-bones-added-at-load).
 
 ### The transparency check for hair

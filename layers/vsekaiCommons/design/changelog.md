@@ -6,6 +6,10 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: [the plan](CORE.md#the-plan) is checked against `main`. Its table now holds what isn't started and had
+  no row: shapes, the outer halos, content storage, the look, the social layer, and more. A row says when only the
+  simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't
+  dead-reckon, or that the engine isn't published are corrected.
 - 2026-12-24: the OCI registry and ORAS are left out, because object storage does the same job. Content, with its
   editable source, is kept in object storage. Programs are archives on releases. This replaces the entry below on
   two classes of format. See [storage](storage.md).

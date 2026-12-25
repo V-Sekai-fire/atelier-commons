@@ -4,8 +4,8 @@ This page covers the geometric IR: what a shape is stored as, the operation set,
 and how a build bakes to glTF. Read [verbs](verbs.md) first. The numbers of the codes are in
 [geometry codes](geometry_codes.md).
 
-> Decided. The codes are fixed on their page. No authority commits a build yet, and no client evaluates an
-> operation tree. Fitting the decode of a loop to trained motion is open.
+> Decided. The codes are fixed on their page. Nothing is built: no program here reads,
+> evaluates, meshes, or bakes an operation tree, and no authority on `main` commits a build. Fitting the decode of a loop to trained motion is open.
 
 ## What it is
 

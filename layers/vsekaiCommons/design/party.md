@@ -6,7 +6,8 @@ the core. This is the product on top of the core, not a rule that the core impos
 
 ## The party as an event
 
-> Decided, not yet built. No authority announces a party, and no client shows one.
+> Decided, not yet built. No authority on `main` announces a party. The client draws one from the seed, as a
+> preview of its own.
 
 The party turns being together into an event. It's the moving crowd that breaks any fixed split of the world
 into islands: one island must hold a dense crowd and then hand it on. Without the party, capacity is an

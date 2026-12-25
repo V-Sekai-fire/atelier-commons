@@ -76,6 +76,8 @@ path client/cube_sandbox/pose_source_openxr.gd	absent
 path client/cube_sandbox/pose_source_scripted.gd	absent
 path client/cube_sandbox/pose_track.gd	absent
 path client/cube_sandbox/skeleton_probe.gd	absent
+path client/cube_sandbox/tapered_capsule.gd	absent
+path client/cube_sandbox/tapered_collider.gd	absent
 path client/cube_sandbox/xr_rig.gd	absent
 path client/desk/client_checks.sh	absent
 path client/desk/headset_session.ps1	absent
@@ -116,6 +118,7 @@ path contrib/fz/src/transport/fz_quic.h	earlier	https://github.com/V-Sekai-fire/
 path contrib/fz/thirdparty/mbedtls	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/mbedtls	8bb05b237d77365f0c184ba4408fb305b98e24e9
 path contrib/fz/thirdparty/picoquic	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/picoquic	f30018ff9ebef54ce012a8c186a4b53724d715fe
 path contrib/fz/thirdparty/picotls	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/picotls	d7cdbb79909276262030a65d2217b1e68c106390
+path desk/engine.nix	absent
 path editor	absent
 path editor/AGENTS.md	absent
 path editor/FOSS-SWAP.md	absent

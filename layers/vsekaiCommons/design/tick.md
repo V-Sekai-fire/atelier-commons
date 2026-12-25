@@ -162,8 +162,8 @@ Every effect is one of two classes. [Verbs](verbs.md) says which verb is which.
 
 Dead reckoning already exists on the authority's side. A motion sample's velocity codes and a whole-number
 position predictor are ported and gated, and the authority tracks a holding hand so that a client's pushes can
-be thinned. The client uses none of it: it interpolates between the samples it receives. A port to the client
-isn't on `main`. See [motion samples](innovations_authority.md#motion-samples-and-the-position-predictor) and
+be thinned. The client has its own port of the predictor, which it uses past the newest sample it
+received. See [motion samples](innovations_authority.md#motion-samples-and-the-position-predictor) and
 [hand tracking](innovations_authority.md#hand-tracking).
 
 ## Write-behind commits

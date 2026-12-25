@@ -46,7 +46,8 @@ one world, and really is seen by everyone. The look that carries it is on [clien
 ## The build loop
 
 > Decided, not yet built. Today a person can grab a cube and move it, the move is committed, and the people
-> near it see it. No authority and no client has a build command or an inventory.
+> near it see it. No authority on `main` has a build command, and there's no inventory. In the client, placing a
+> piece moves a cube that exists.
 
 ```
 SCULPT → COMMIT to the one world → SEEN by everyone → SAVE AND SHARE
@@ -100,7 +101,8 @@ row, and it's gated. A build command can use it. See [scene placement rows](inno
 
 ## The Like
 
-> Decided, not yet built. No Like exists, and no command number is reserved for it.
+> Decided, not yet built. No authority on `main` keeps a Like, and no command number is reserved for it. The
+> client counts Likes for itself, as a preview.
 
 A person gives a Like to a build, a space, or the party. It's give-only and positive-only: there's never a
 dislike, it isn't currency, and it's never spent or traded. Likes accumulate as the product's state over the

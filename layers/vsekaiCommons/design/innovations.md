@@ -77,9 +77,6 @@ named is the one that should say it. Nothing here was changed in those pages.
 - Hiding the wearer's own head. The avatar add-on on `main` can do it, and a local branch uses it. [avatars and
   props](avatars_and_props.md) and the row [`vrm_local`][plan] don't mention it. See [the
   entry](innovations_client_and_editor.md#hiding-the-wearers-own-head).
-- The avatar itself. [client](client.md#what-exists-today) says there is no VRM on `main`, and the row [`vrm_local`][plan]
-  says arms don't work. An avatar loads on `main`, its arms are solved, and springs are added at load. See [the avatar
-  and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms).
 - Tapered capsules. The primitive and its wire code are in [geometric IR](geometric_ir.md) and [geometry
   codes](geometry_codes.md); [avatars and props](avatars_and_props.md) and the row [`tapered_capsule_collider`][plan] don't
   point at them. See [the entry](innovations_client_and_editor.md#tapered-capsules).

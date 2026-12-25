@@ -24,8 +24,8 @@ the `avatar` kind.
   wearer and a whole copy for everyone else. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms) and
   [head hiding](innovations_client_and_editor.md#hiding-the-wearers-own-head).
 - The tapered capsule is already a primitive of [the geometric IR](geometric_ir.md#the-operation-set), with the
-  code `0x05` on [geometry codes](geometry_codes.md). No file of this tree generates or reads one as a
-  collider. See [tapered capsules](innovations_client_and_editor.md#tapered-capsules).
+  code `0x05` on [geometry codes](geometry_codes.md). The client has a collider that can taper, and
+  makes the wearer's from it, each with one radius. No program here evaluates the primitive as a shape. See [tapered capsules](innovations_client_and_editor.md#tapered-capsules).
 - Two characters are used, Maro and Mire, and no other named sample is. See
   [the two characters](prior_art_avatars.md#the-two-characters-maro-and-mire).
 

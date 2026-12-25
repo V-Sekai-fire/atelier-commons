@@ -4,8 +4,8 @@ This page covers the world client: what it is, how a person gets in, and the loo
 [wire transport](transport.md) first, then [avatars and props](avatars_and_props.md).
 
 > Partly built. The client is in `client/`: it runs flat against a live authority and in OpenXR through a
-> stand-in runtime, and it draws the cube sandbox. The look, the avatars, and building by hand are decided, not
-> yet built. See [What exists today](#what-exists-today).
+> stand-in runtime, and it draws the cube sandbox and the wearer's own avatar. The look and building by
+> hand are decided, not yet built. See [What exists today](#what-exists-today).
 
 ## The native Godot client is the client
 
@@ -58,9 +58,10 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
 
 - The project is the cube sandbox, brought in from `V-Sekai-fire/hidama-cube-sandbox` under its MIT license.
   Its own page is [`client/README.md`](../../../client/README.md).
-- It runs on an engine build with WebTransport over picoquic, OpenXR, and glTF. That build is an editor binary.
-  The export template of the same release has no OpenXR and no glTF, so an exported build is flat only today.
-  The engine pinned at `.#godot-engine-source` is a different one, and the client doesn't build on it.
+- It runs on an engine build with WebTransport over picoquic, OpenXR, glTF, speech, the lasso, order-independent
+  transparency, and tapered capsule shapes. That build is a Windows editor binary, published on a release and
+  pinned by hash. It has no export template. The one of an earlier release has no OpenXR and no glTF, so an
+  exported build is flat only today. The engine pinned at `.#godot-engine-source` is a different one, and the client doesn't build on it.
 - It runs flat against a live authority with a bot: it grabs a cube, carries it, and sees the bot's cube move.
 - It runs in OpenXR through a stand-in runtime, with a scripted head and hands. A tracked person is three held
   cubes, which is temporary. A person in a real headset hasn't tried it.
@@ -70,13 +71,14 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
   once, in the engine. Its port to script was removed and isn't to come back.
 - A VRM avatar loads on `main`. It's sized to the person, its head turns with tracking, its arms are solved by
   a two-bone solver, and springs are added to its hair, ears, tail, and skirt at load. The wearer's own head is
-  hidden from the wearer's eyes. It's local: other participants still see three cubes. Capsule colliders aren't
-  built, and no gate runs these checks. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms),
+  hidden from the wearer's eyes. It's local: other participants still see three cubes. Capsule
+  colliders on the head and arms are made at load. No gate runs these checks. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms),
   [spring bones](innovations_client_and_editor.md#spring-bones-added-at-load), and [head hiding](innovations_client_and_editor.md#hiding-the-wearers-own-head).
-- Other participants are drawn through an interpolation buffer. The client doesn't dead-reckon: the predictor
-  that is ported and gated on the authority's side isn't in the client, and a port isn't on `main`. See
+- Other participants are drawn through an interpolation buffer. Past the newest sample they're
+  dead-reckoned by a port of the authority's predictor. See
   [Motion and actions](tick.md#motion-and-actions).
-- There's no shader of the look, no meshing pen, no `MOVE`, and no sign-in.
+- There's no shader of the look, no meshing pen, no `MOVE`, no sign-in, and no voice. The party, the Like, and
+  what is featured are local previews.
 - No gate of this repository runs a client check. See [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
 
 The tasks are in [the plan](CORE.md#the-plan): `client_flat`, `headset_bot`, `pointing`, `vrm_local`, and
