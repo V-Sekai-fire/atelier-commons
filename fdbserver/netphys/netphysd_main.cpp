@@ -1676,6 +1676,8 @@ int main(int argc, char** argv) {
 			uint32_t player = people.player_of_session(entry.first).value_or(interest.playerOf(entry.first));
 			netphys::PlayerPlaces::const_iterator stands = places.find(player);
 			if (player == 0 || stands == places.end()) {
+				people.hand(
+				    entry.first, player, {}, packets, p_nowUs, entry.second.outbox); // may come back, and knows nobody
 				continue; // stands nowhere, so has no halo, or a later session has its player
 			}
 			if (people.hand(entry.first, player, stands->second, packets, p_nowUs, entry.second.outbox) > 0) {
