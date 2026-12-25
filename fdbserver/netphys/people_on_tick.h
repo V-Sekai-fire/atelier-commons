@@ -60,6 +60,7 @@ struct Defects {
 	bool part_without_sub_index = false; // a person's parts replace each other in the outbox
 	bool avatar_beyond_halo = false; // a viewer is handed everybody, however far
 	bool written_player_accepted = false; // a packet acts for the player it writes, not for its session's
+	bool client_root_ignored = false; // a part stands where its client saw it, however wrong its root was there
 	bool no_band = false; // whom a viewer saw the step before is not remembered
 	bool seen_by_island = false; // it is remembered only while they stay in their island
 	bool owed_at_once = false; // a late host pays every step it owes in one turn
@@ -87,8 +88,12 @@ struct People {
 		player::Place root = {};
 		player::Move newest; // tick 0: none has come from the present session
 		uint64_t taken_at = 0; // the step at which it was taken
-		// By part: the newest that came of it, as the client sent it. Tick 0: none.
-		std::array<player::TrackedPart, player::PART_LAST + 1> parts;
+		struct Part {
+			uint64_t newest = 0; // the tick of the newest that came of it, or since when it is not tracked
+			std::optional<player::ClientPart> waiting; // for the MOVE of its tick
+			std::optional<player::ClientPart> stands; // in the world by our root, since it was taken up
+		};
+		std::array<Part, player::PART_LAST + 1> parts;
 	};
 
 	std::map<uint32_t, Person> people; // in the world, by player
@@ -157,18 +162,26 @@ struct People {
 		person->second.newest = p_move;
 		person->second.taken_at = p_step;
 		for (uint32_t part = player::PART_FIRST; part <= player::PART_LAST; part++) {
-			player::TrackedPart& held = person->second.parts[part];
-			if ((p_move.parts & (1u << part)) == 0 && held.tick <= p_move.tick) {
-				held = player::TrackedPart{}; // when it is tracked again it is not at its old place
-				held.tick = p_move.tick;
+			Person::Part& held = person->second.parts[part];
+			if ((p_move.parts & (1u << part)) == 0) {
+				held.stands.reset(); // when it is tracked again it is not at its old place
+				if (held.newest <= p_move.tick) {
+					held.waiting.reset();
+					held.newest = p_move.tick;
+				}
 			}
 		}
 	}
 
-	void take_part(player::TrackedPart const& p_part) {
+	void take_part(player::ClientPart const& p_part) {
 		std::map<uint32_t, Person>::iterator person = people.find(p_part.player);
-		if (person != people.end() && p_part.tick > person->second.parts[p_part.part].tick) {
-			person->second.parts[p_part.part] = p_part;
+		if (person == people.end()) {
+			return;
+		}
+		Person::Part& held = person->second.parts[p_part.part];
+		if (p_part.tick > held.newest) {
+			held.newest = p_part.tick;
+			held.waiting = p_part;
 		}
 	}
 
@@ -214,15 +227,32 @@ struct People {
 			now_seen.avatar.parts = move.parts;
 			now_seen.avatar.input_tick = move.tick;
 			for (uint32_t part = player::PART_FIRST; part <= player::PART_LAST; part++) {
-				// A part has its number only once a packet of it has come.
-				if ((move.parts & (1u << part)) == 0 || person.parts[part].part != part) {
+				Person::Part& own = person.parts[part];
+				if (own.waiting.has_value() && own.waiting->tick <= move.tick) {
+					own.stands = own.waiting;
+					own.waiting.reset();
+					if (p_defects.client_root_ignored) {
+						p_defects.took_effect("client_root_ignored");
+					} else {
+						own.stands->position = player::place_by_root(*own.stands, root);
+					}
+				} else if (own.stands.has_value() && held) {
+					own.stands->position = player::step_root(own.stands->position, own.stands->velocity);
+				}
+				if ((move.parts & (1u << part)) == 0 || !own.stands.has_value()) {
 					continue;
 				}
-				player::TrackedPart relayed = player::relayed_part(person.parts[part], root, now_seen.avatar.velocity);
-				relayed.zone = p_zone;
-				relayed.hlc = p_hlc;
-				relayed.tick = p_tick;
-				now_seen.parts.push_back(relayed);
+				// It stops in the step in which its person does, or it would go on without them.
+				player::Codes velocity = held ? own.stands->velocity : player::Codes{};
+				player::keep_in_reach(root, now_seen.avatar.velocity, own.stands->position, velocity);
+				now_seen.parts.push_back({ p_zone,
+				                           entry.first,
+				                           part,
+				                           own.stands->position,
+				                           velocity,
+				                           own.stands->rotation,
+				                           p_hlc,
+				                           p_tick });
 			}
 			seen.push_back(std::move(now_seen));
 		}
@@ -401,8 +431,8 @@ public:
 		if (packet_class != player::CLASS_TRACKED_PART) {
 			return false;
 		}
-		player::TrackedPart part;
-		if (player::decode_tracked_part(p_bytes, p_count, part) && speaks_for(p_session, part.player, false)) {
+		player::ClientPart part;
+		if (player::decode_client_part(p_bytes, p_count, part) && speaks_for(p_session, part.player, false)) {
 			std::map<uint32_t, IslandOfPeople>::iterator island = islands.find(part.zone);
 			if (island != islands.end()) {
 				island->second.people.take_part(part);

@@ -44,6 +44,7 @@ constexpr uint32_t COMMAND_MOVE = 3; // [wire.command_types.move]
 constexpr int64_t MOVE_SPEED_CODE_MAX = 4096; // [players.move_speed_code_max]
 constexpr uint64_t MOVE_HELD_TICKS = 8; // [players.move_held_ticks]
 constexpr int64_t PART_REACH_UM = 3000000; // [players.part_reach_um]
+constexpr uint8_t PART_LAYOUT = 1; // [players.part_layout]
 
 // In an avatar's `parts`, alone: this person has left.
 constexpr uint16_t PARTS_LEFT = 1u << 15; // [players.avatar_left_bit]
@@ -78,7 +79,7 @@ struct Avatar {
 	bool operator==(Avatar const&) const = default;
 };
 
-// From a client `position` is the offset from the avatar's root; from the authority it is the place in the world.
+// As the authority sends it.
 struct TrackedPart {
 	uint32_t zone = 0;
 	uint32_t player = 0;
@@ -89,6 +90,19 @@ struct TrackedPart {
 	uint64_t hlc = 0;
 	uint64_t tick = 0;
 	bool operator==(TrackedPart const&) const = default;
+};
+
+// As a client sends it: the part and the client's own root, both in the world, after its step with the MOVE of `tick`.
+struct ClientPart {
+	uint32_t zone = 0;
+	uint32_t player = 0;
+	uint32_t part = 0;
+	Place position = {};
+	Codes velocity = {};
+	Codes rotation = {};
+	Place root = {};
+	uint64_t tick = 0;
+	bool operator==(ClientPart const&) const = default;
 };
 
 namespace detail {
@@ -121,11 +135,23 @@ inline int64_t add_saturated(int64_t p_one, int64_t p_other) {
 	}
 	return p_one + p_other;
 }
+inline int64_t subtract_saturated(int64_t p_one, int64_t p_other) {
+	if (p_other < 0 && p_one > std::numeric_limits<int64_t>::max() + p_other) {
+		return std::numeric_limits<int64_t>::max();
+	}
+	if (p_other > 0 && p_one < std::numeric_limits<int64_t>::min() + p_other) {
+		return std::numeric_limits<int64_t>::min();
+	}
+	return p_one - p_other;
+}
 // The payload of the entity packet starts at byte 62.
 constexpr size_t PAYLOAD_TICK = 68 - 62;
 constexpr size_t PAYLOAD_ZONE = 76 - 62;
 constexpr size_t PAYLOAD_PARTS = 80 - 62;
 constexpr size_t PAYLOAD_INPUT_TICK = 84 - 62;
+constexpr size_t PAYLOAD_PART_LAYOUT = 80 - 62;
+constexpr size_t PAYLOAD_ROOT_Y = 82 - 62;
+constexpr size_t PAYLOAD_ROOT_Z = 90 - 62;
 // Both classes: the gid is the owner, and names a player.
 inline bool is_player_packet(const uint8_t* p_in, size_t p_count, uint8_t p_class, EntityPacket& r_packet) {
 	return p_count == (size_t)ENTITY_PACKET_BYTES && decodeEntityPacket(p_in, r_packet) &&
@@ -226,6 +252,40 @@ inline bool decode_tracked_part(const uint8_t* p_in, size_t p_count, TrackedPart
 	return true;
 }
 
+// The first axis of the root lies where the authority's packets have their hlc: a client gives none.
+inline void encode_client_part(ClientPart const& p_part, uint8_t r_out[ENTITY_PACKET_BYTES]) {
+	EntityPacket packet;
+	packet.gid = p_part.player;
+	std::copy(p_part.position.begin(), p_part.position.end(), packet.posUm);
+	std::copy(p_part.velocity.begin(), p_part.velocity.end(), packet.vel);
+	std::copy(p_part.rotation.begin(), p_part.rotation.end(), packet.rot);
+	packet.hlc = (uint64_t)p_part.root[0];
+	packet.classOwner = ((uint32_t)CLASS_TRACKED_PART << 24) | p_part.player;
+	packet.subIndex = p_part.part;
+	detail::put(packet.payload.data() + detail::PAYLOAD_TICK, p_part.tick, 8);
+	detail::put(packet.payload.data() + detail::PAYLOAD_ZONE, p_part.zone, 4);
+	detail::put(packet.payload.data() + detail::PAYLOAD_PART_LAYOUT, PART_LAYOUT, 1);
+	detail::put(packet.payload.data() + detail::PAYLOAD_ROOT_Y, (uint64_t)p_part.root[1], 8);
+	detail::put(packet.payload.data() + detail::PAYLOAD_ROOT_Z, (uint64_t)p_part.root[2], 8);
+	encodeEntityPacket(packet, r_out);
+}
+
+// False unless the bytes are exactly a part that a client could have sent, in this layout.
+inline bool decode_client_part(const uint8_t* p_in, size_t p_count, ClientPart& r_part) {
+	TrackedPart shared;
+	if (!decode_tracked_part(p_in, p_count, shared)) {
+		return false;
+	}
+	r_part = { shared.zone, shared.player, shared.part, shared.position, shared.velocity, shared.rotation, {}, shared.tick };
+	constexpr size_t PAYLOAD = 62;
+	r_part.root = { (int64_t)shared.hlc,
+		            (int64_t)detail::get(p_in + PAYLOAD + detail::PAYLOAD_ROOT_Y, 8),
+		            (int64_t)detail::get(p_in + PAYLOAD + detail::PAYLOAD_ROOT_Z, 8) };
+	uint8_t canonical[ENTITY_PACKET_BYTES];
+	encode_client_part(r_part, canonical);
+	return std::equal(canonical, canonical + ENTITY_PACKET_BYTES, p_in);
+}
+
 // The velocity code of a direction (moving.md, The step, 2 and 3).
 inline Codes velocity_of(int16_t p_direction_x, int16_t p_direction_z) {
 	int64_t x = p_direction_x;
@@ -251,16 +311,28 @@ inline Place step_root(Place p_root, Codes const& p_velocity) {
 	return p_root;
 }
 
-// A client's part as the authority relays it: the offset within reach of the root, and the root added. The caller
-// stamps it with the island's hlc and tick.
-inline TrackedPart relayed_part(TrackedPart p_part, Place const& p_root, Codes const& p_root_velocity) {
+// Where a client's part is by the authority's root. What the client's own root is wrong by, the part is wrong by too,
+// so the difference is taken out; both places are of one packet, and nothing else is made of the client's root.
+inline Place place_by_root(ClientPart const& p_part, Place const& p_root) {
+	Place place = {};
 	for (size_t axis = 0; axis < 3; axis++) {
-		int64_t offset = std::clamp(p_part.position[axis], -PART_REACH_UM, PART_REACH_UM);
-		int64_t own = offset == p_part.position[axis] ? p_part.velocity[axis] : 0;
-		p_part.position[axis] = detail::add_saturated(p_root[axis], offset);
-		p_part.velocity[axis] = (int16_t)std::clamp<int64_t>(p_root_velocity[axis] + own, INT16_MIN, INT16_MAX);
+		place[axis] =
+		    detail::add_saturated(p_root[axis], detail::subtract_saturated(p_part.position[axis], p_part.root[axis]));
 	}
-	return p_part;
+	return place;
+}
+
+// Held within reach of the root on each axis. An axis that had to be held moves as the root does.
+inline void keep_in_reach(Place const& p_root, Codes const& p_root_velocity, Place& r_position, Codes& r_velocity) {
+	for (size_t axis = 0; axis < 3; axis++) {
+		int64_t within = std::clamp(r_position[axis],
+		                            detail::add_saturated(p_root[axis], -PART_REACH_UM),
+		                            detail::add_saturated(p_root[axis], PART_REACH_UM));
+		if (within != r_position[axis]) {
+			r_position[axis] = within;
+			r_velocity[axis] = p_root_velocity[axis];
+		}
+	}
 }
 
 } // namespace netphys::player
