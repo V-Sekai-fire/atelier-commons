@@ -447,7 +447,7 @@ the head turned and nodded, arms up, sitting down) through the client's own step
 and at the client's own 4 m/s with stops in an eighth of a second. It measures the visible mesh, not the joints. Allowed:
 5 mm in the skin at 95% and 15 at worst, 35 degrees of lean, 0.5 s to stand still, 10 mm past the place, 3 mm between 144
 and 72 frames a second. On her, at 4 m/s: 0.0 mm at 95%; at worst
-11.3 for the skirt, 10.8 for the side bangs, 8.1 for the ears (9.7 at a stroll) and 0 for back hair, ahoge and tail; hair
+11.3 for the skirt, 10.8 for the side bangs, 8.1 for the ears (9.7 at a stroll) and 0 for ahoge and tail; hair
 leans 34 degrees at most, the side bangs 22, the skirt 30; 1.0 mm past; 2.4 mm between the rates. The skirt's swing is
 counted against the hips (the format's `center`), so that going fast does not press it into the thighs. The control, the
 same file without colliders, fails with 30 mm.
@@ -461,7 +461,9 @@ What it does not do:
 
 - Hands and forearms go through the skirt. With the client's hands at rest they are beside it, and as colliders they lifted
   it now from outside and now from within.
-- The upper back hair goes with the head in the author's weights: an arm held straight up goes through it.
+- The back hair goes more with the head than with its chain in the author's weights. No spring takes it out of the way:
+  looking up puts it up to 15.7 mm into the neck, and an arm held straight up goes through it. The check says so and does
+  not count it.
 - The front and side hair is all but fixed to the head in those weights (no vertex goes with its chains by a fifth), so its
   springs hardly show.
 
