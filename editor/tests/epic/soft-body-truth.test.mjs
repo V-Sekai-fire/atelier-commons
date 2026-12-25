@@ -46,7 +46,7 @@ test('standing upright shows the sculpt itself, and every other pose rests where
       const system=tissue(cages)
       system.reset(q,t0)
       const x0=system.solver.body.position,exact=world(cages)
-      const speed=exact.settle(q,t0,1/3000)
+      const speed=exact.settle(q,t0,1/12000)
       let off=0,shift=0
       exact.x.forEach((v,i)=>{off=Math.max(off,Math.abs(v-x0[i]))})
       cages.forEach((_,c)=>system.offsets(c,Array.from({length:cage_vertices},()=>new Vector3())).forEach(d=>{shift=Math.max(shift,d.length())}))

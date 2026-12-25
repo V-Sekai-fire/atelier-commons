@@ -68,7 +68,7 @@ export function tissue(cages){
   const own=c=>indices.map(ids=>ids.map(i=>i+c*cage_vertices))
   const tetrahedra=cages.flatMap((_,c)=>own(c))
   const mu=cages.flatMap(c=>indices.map(()=>c.mu))
-  const elastic=neo_hookean({position,tetrahedra,mu,bulk:cages.flatMap(c=>indices.map(()=>c.mu*c.bulk_ratio))})
+  const elastic=neo_hookean({position,tetrahedra,mu,density,bulk:cages.flatMap(c=>indices.map(()=>c.mu*c.bulk_ratio))})
   const mass=new Float64Array(count)
   tetrahedra.forEach((ids,e)=>{for(const i of ids)mass[i]+=elastic.volume[e]*density/4})
 
