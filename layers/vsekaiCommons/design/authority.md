@@ -1284,6 +1284,11 @@ What the step is, as built:
 - The gate is a script that starts the cluster on ports of its own in a scratch directory under the home
   directory, and stops and removes it whatever happens. It refuses the ports of a desk in use. It is
   `gates/scripts/island_edge_real.sh`.
+- The headless client says `HELLO` before it asks for anything, as [a session](#a-session-and-whose-a-request-is)
+  has to: the step was first built before the role had sessions, and the two are together now. Its bytes, and
+  those of its answers, are in `fdbserver/netphys/session_wire.h`, which needs nothing of FoundationDB, so that a
+  client and the role read one definition. The player that is granted nothing is welcomed, and refused when it
+  grabs.
 
 What the gate asks, and what it got once the socket was repaired in a private build, five runs of five:
 
