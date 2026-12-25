@@ -23,7 +23,9 @@
 //   legs_fit(parts)         the third, with the clip's own pose when parts is empty, else with those 12 numbers a part in
 //                           the world and the two heights. Gives: for every bone its pose against its parent (12 numbers),
 //                           then for each foot its ankle's place (3), the way it points, whether it is planted, and
-//                           where the part of the sole it stands on is (3); then how far the pelvis was let down
+//                           where the part of the sole it stands on is (3); then how far the pelvis was let down, whether the plain stand is
+//                           shown, the seconds stood still, matched and plain while moving, and how often that came: in all
+//                           and for each fault of walking_legs.hpp Fault
 //   legs_wait()             until the matcher has answered this person, for a test to be the same every time
 #include "api.hpp"
 #include "gdextension_interface.h"
@@ -158,7 +160,7 @@ Variant legs_fit(PackedArray<double> parts)
     }
     else
         take_clip_pose(person);
-    person.fit.step(person.avatar, person.pose, person.frame, person.skeleton, person.size, person.walk.stand);
+    person.fit.step(person.avatar, person.pose, person.frame, person.skeleton, person.size, person.walk);
     std::vector<double> out;
     out.reserve(BONES * 12 + 17);
     for (const Place& bone : person.fit.out)
@@ -176,6 +178,10 @@ Variant legs_fit(PackedArray<double> parts)
         append(out, foot.ankle + sole[sole[0].y < sole[1].y ? 0 : 1]);
     }
     out.push_back(person.fit.pelvis_drop);
+    const Fit& fit = person.fit;
+    out.insert(out.end(), {(double)fit.plain, fit.still_seconds, fit.matched_seconds, fit.plain_seconds, (double)fit.plain_begins});
+    out.insert(out.end(), fit.faults, fit.faults + FAULTS);
+    out.insert(out.end(), fit.fault_frames, fit.fault_frames + FAULTS);
     return Variant(PackedArray<double>(std::move(out)));
 }
 

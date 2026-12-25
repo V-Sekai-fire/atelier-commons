@@ -4,13 +4,15 @@ extends SceneTree
 ## A film of an avatar walking as another person sees them, by the scripted person: head and hands are given, the legs
 ## are the client's own. Run in client/, with a window:
 ##   godot --path . --position -4000,100 --resolution 960x720 --write-movie DIR/walk.png --fixed-fps 60 \
-##         --script res://tests/motion_matching/legs_film.gd -- [--avatar=PATH] [--from=S] [--to=S] [--view=side|front|legs]
+##         --script res://tests/motion_matching/legs_film.gd -- [--avatar=PATH] [--from=S] [--to=S] [--view=side|front|legs|talking]
 ##         [--planting=off] [--trace=FILE]
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
 const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
+const PuzzleFloor := preload("res://tests/presence_film/puzzle_floor.gd")
 const ScriptedPerson := preload("scripted_person.gd")
-const VIEWS := { "side": Vector3(3.6, -0.35, -1.0), "front": Vector3(0.9, -0.4, -3.2), "legs": Vector3(1.9, -0.9, -0.5) }
+const VIEWS := { "side": Vector3(3.6, -0.35, -1.0), "front": Vector3(0.9, -0.4, -3.2), "legs": Vector3(1.9, -0.9, -0.5),
+		"talking": Vector3(0.5, -0.05, -1.5) }
 
 
 class Part extends RefCounted:
@@ -58,7 +60,7 @@ func _initialize() -> void:
 	light.look_at_from_position(Vector3.ZERO, Vector3(0.3, -1.0, 0.5))
 	_add_floor()
 	root.add_child(_camera)
-	_camera.fov = 40.0
+	_camera.fov = 70.0 if _view == "talking" else 40.0
 	_label.position = Vector2(16, 10)
 	_label.add_theme_font_size_override("font_size", 26)
 	_label.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -67,22 +69,21 @@ func _initialize() -> void:
 	_now = maxf(_from - 1.0, 0.0)
 
 
-## Tiles of half a metre, so that a foot that slides is seen to.
+## A PuzzleBoard, so that a foot that slides is seen to, and its place can be read from a picture. The plane that
+## takes the shadow is over it.
 func _add_floor() -> void:
-	var image := Image.create(2, 2, false, Image.FORMAT_RGB8)
-	for x in 2:
-		for y in 2:
-			image.set_pixel(x, y, Color("#d8d2c4") if (x + y) % 2 == 0 else Color("#a9a294"))
-	var material := StandardMaterial3D.new()
-	material.albedo_texture = ImageTexture.create_from_image(image)
-	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	material.uv1_scale = Vector3(40, 40, 1)
+	var board: Node3D = PuzzleFloor.new().setup(PuzzleFloor.pattern_material(), 0, false, 0.1)
+	root.add_child(board)
+	var shadow := StandardMaterial3D.new()
+	shadow.albedo_color = Color.WHITE
+	shadow.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(40, 40)
-	plane.material = material
-	var floor_mesh := MeshInstance3D.new()
-	floor_mesh.mesh = plane
-	root.add_child(floor_mesh)
+	plane.material = shadow
+	var over := MeshInstance3D.new()
+	over.mesh = plane
+	over.position.y = 0.001
+	root.add_child(over)
 
 
 func _process(p_delta: float) -> bool:
@@ -106,11 +107,11 @@ func _process(p_delta: float) -> bool:
 	_avatar.follow(_parts, 0.0, p_delta)
 	_follow = _follow.lerp(Vector3(head.origin.x, ScriptedPerson.HEAD_HEIGHT, head.origin.z), 1.0 - exp(-p_delta / 0.25))
 	var at := _follow + (VIEWS[_view] as Vector3)
-	_camera.look_at_from_position(at, _follow + Vector3(0.0, -1.1 if _view == "legs" else -0.62, 0.0))
+	_camera.look_at_from_position(at, _follow + Vector3(0.0, -1.1 if _view == "legs" else (-0.45 if _view == "talking" else -0.62), 0.0))
 	var legs: Node3D = _avatar.legs
 	if legs != null:
 		_label.text = "%s   %5.2f s   clip %s %.2f s%s\nfeet %s %s   pelvis down %3.0f mm" % [_person.part_at(_now), _now, legs.clip_name(),
-				legs.matched.clip_seconds, "  SWITCH" if legs.matched.switched else "", "L" if legs.feet[0].planted else "-",
+				legs.matched.clip_seconds, "  SWITCH" if legs.matched.switched else ("  plain" if legs.plain else ""), "L" if legs.feet[0].planted else "-",
 				"R" if legs.feet[1].planted else "-", legs.pelvis_drop * 1e3]
 		if _trace != null:
 			var line := [_now, _person.part_at(_now), legs.clip_name(), legs.matched.clip_seconds, int(legs.matched.switched), legs.pelvis_drop, legs.microseconds]
