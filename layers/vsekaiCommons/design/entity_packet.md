@@ -83,8 +83,8 @@ every island. There's no local frame and no parent:
 
 ### The avatar and its parts
 
-> The layout is fixed, and the client writes and reads it. No authority on `main` sends it yet: that's the task
-> `players_on_tick` of [the plan](CORE.md#the-plan).
+> The layout is fixed, and the client and both authorities write and read it. netphysd does so only with
+> `NETPHYSD_PEOPLE=1`. See the task `players_on_tick` of [the plan](CORE.md#the-plan).
 
 A person is one `avatar` packet, which is their root, and one `tracked_part` packet for each part of their body
 that is tracked. The root is a point on the floor that the authority alone moves. The parts are where the head
