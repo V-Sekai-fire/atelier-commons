@@ -436,8 +436,7 @@ where each is thick. No number of it is in the program; places and radii are fit
   front of a sitting person's hip is where a skirt goes through, then the shoulder with the arms up, then the chin.
 - *More than one shape.* The thigh is thick above and thin below, the shin has its calf in the upper half: two capsules each.
   The pelvis is wider than high with the seat on both sides behind: four shapes. Ribs, breast and shoulder girdle are six,
-  the girdle on the shoulder bones. The hand is flat: two capsules side by side. 39 in all, and for the
-  skirt alone a wider set for forearms and hands, since a wrist is thinner than the way between two chains.
+  the girdle on the shoulder bones. The hand is flat: two capsules side by side. 39 in all.
 
 A raised thigh pushes the chains of a skirt off to both of its sides, and the cloth between them goes through it, however
 many joints they have. So what carries each chain turns by a share of either thigh's turn (`VRMC_node_constraint`), and
@@ -447,13 +446,24 @@ colliders do the rest; there are 14 chains of four joints where the author has s
 the head turned and nodded, arms up, sitting down) through the client's own stepper with no engine, at a stroll of 1.5 m/s
 and at the client's own 4 m/s with stops in an eighth of a second. It measures the visible mesh, not the joints. Allowed:
 5 mm in the skin at 95% and 15 at worst, 35 degrees of lean, 0.5 s to stand still, 10 mm past the place, 3 mm between 144
-and 72 frames a second. On her, at 4 m/s: 0.0 mm at 95% for every kind of chain; at worst 11.3 for the skirt, 10.8 for the
-side bangs, 8.1 for the ears (9.7 at a stroll) and 0 for the rest; hair leans 34 degrees at most, the side bangs 22, the
-skirt 30; 5.6 mm past; 2.4 mm between the rates. The skirt's swing is counted against the hips (the format's `center`), so
-that going fast does not press it into the thighs. Its control, the same file
-without colliders, fails with 30 mm. Counted is what hangs on the springs by more than half: the upper back hair goes with
-the head in the author's weights, and an arm held straight up goes through it. The script holds the wrists 0.30 m to the
-side, as the client does with the hands at rest; a forearm held closer presses into the hem.
+and 72 frames a second. On her, at 4 m/s: 0.0 mm at 95%; at worst
+11.3 for the skirt, 10.8 for the side bangs, 8.1 for the ears (9.7 at a stroll) and 0 for back hair, ahoge and tail; hair
+leans 34 degrees at most, the side bangs 22, the skirt 30; 1.0 mm past; 2.4 mm between the rates. The skirt's swing is
+counted against the hips (the format's `center`), so that going fast does not press it into the thighs. The control, the
+same file without colliders, fails with 30 mm.
+
+In the engine, on a scripted walk in the client at 144 and 72 frames a second (up to 4 m/s, backwards, corner, quick turn,
+crouch), nothing hanging was deeper in the skin than 1.9 mm, and in the head's frame ears, ahoge and back hair were the
+same at both rates to 0.1 mm. Side bangs, which touch the arms, differed by up to 27 mm, and the skirt more, because the
+legs of the two walks are in another phase of the stride.
+
+What it does not do:
+
+- Hands and forearms go through the skirt. With the client's hands at rest they are beside it, and as colliders they lifted
+  it now from outside and now from within.
+- The upper back hair goes with the head in the author's weights: an arm held straight up goes through it.
+- The front and side hair is all but fixed to the head in those weights (no vertex goes with its chains by a fifth), so its
+  springs hardly show.
 
 **Mire's hair is opaque by design**: every one of her ten materials is opaque, and 0.0% of the
 hair texture's sampled texels are soft alpha, so the client leaves it opaque and this avatar does not exercise the
