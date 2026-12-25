@@ -40,9 +40,9 @@ func advance(p_delta: float) -> void:
 	seconds += p_delta
 	while _next_tick < source.ticks.size() and _next_tick / 32.0 <= seconds:
 		for said: Array in source.ticks[_next_tick]:
-			crowd.heard(said[0], said[1], said[2], _next_tick / 32.0)
+			crowd.heard(said[0], said[1], said[2], _next_tick)
 		_next_tick += 1
-	crowd.step(eyes.head_transform().origin, seconds, p_delta, eyes.eyes())
+	crowd.step(eyes.head_transform().origin, { 0: seconds * 32.0 }, p_delta, eyes.eyes())
 
 
 func build() -> bool:

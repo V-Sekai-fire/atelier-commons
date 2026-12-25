@@ -8,14 +8,15 @@
 //
 // Where a person is after n ticks is root + n * step in whole micrometres, which is step_root of
 // cube_sandbox/player_packets.gd taken n times: its step is rounded once a tick, and is the same in each. What is
-// drawn goes there from where it was by a spring that keeps the speed, so that a late packet is no leap.
+// drawn goes there from where it was along a cubic that sets out at the speed it has, so that a late packet is no leap.
 layout(local_size_x = 64) in;
-const int LEVELS = 6, KINDS_MOST = 8, SHADES = LEVELS * KINDS_MOST;
+const int LEVELS = 6, KINDS_MOST = 8, SHADES = LEVELS * KINDS_MOST, ZONES = 64;
 
-struct Heard { // three texels of whole numbers, written by crowd.gd
+struct Heard { // whole numbers, written by crowd.gd
 	ivec3 metres; int flags;
-	ivec3 micrometres; int at_usec;
-	ivec3 step; int turn; // micrometres a tick; for one who is held, the turn as a float's bits
+	ivec3 micrometres; int tick;
+	ivec3 step; int turn; // micrometres a tick; the turn of one who is held or has not walked yet, as a float's bits
+	int seed; int size; int spare_one; int spare_other; // the size over the avatar's own, as a float's bits
 };
 struct Person {
 	vec4 drawn; // from the anchor; w: the heading
@@ -27,7 +28,8 @@ struct Person {
 	vec4 ankles; // where the pose had each ankle
 	vec4 stepping; // of one who stands: the time in a step of the left foot and the right; fade; covered
 	ivec4 level; // to, from, packet number, 1 once seen
-	vec4 change; // of level, 0 to 1
+	vec4 change; // of level, 0 to 1; seconds until off has run out
+	Heard now; // what they are drawn by: the newest heard whose tick has come
 };
 layout(set = 0, binding = 0, std430) readonly buffer HeardBuffer { Heard heard[]; };
 layout(set = 0, binding = 1, std430) buffer PeopleBuffer { Person persons[]; };
@@ -36,7 +38,7 @@ layout(set = 0, binding = 3, std430) buffer RankBuffer { uint bins[64]; float re
 layout(set = 0, binding = 4, rgba32f) uniform restrict writeonly image2D people_out;
 layout(set = 0, binding = 5, rgba32f) uniform restrict writeonly image2D list_out;
 layout(set = 0, binding = 6, std140) uniform Frame {
-	ivec4 anchor; // whole metres; w: the time in microseconds
+	ivec4 anchor; // whole metres; w: a time in microseconds
 	ivec4 moved; // the anchor's own move since the last frame; w: how many people
 	vec4 eyes; // from the anchor; w: seconds since the last frame
 	ivec4 wrong; // a control, or 0; y: 1 puts each person in a level by their number; z: eyes
@@ -45,20 +47,22 @@ layout(set = 0, binding = 6, std140) uniform Frame {
 	// For each level but the last: people, metres to which it goes at most, and whoever is there. w is a kind's: how much
 	// taller than most.
 	vec4 levels[8];
+	ivec4 clocks[ZONES]; // of each island: the tick drawn, its fraction and how many go by in a second, as floats' bits
 };
 layout(push_constant) uniform Stage { int stage; int a; int b; int c; };
 
 const int PRESENT = 1, COVERED = 2, HELD = 4;
-const int NUMBER_SHIFT = 8, KIND_SHIFT = 4;
+const int NUMBER_SHIFT = 16, KIND_SHIFT = 4, ZONE_SHIFT = 8;
 const int STANDING = 4, PHASES = 32, POSES = STANDING + 2 * PHASES;
 const float PI = 3.14159265358979;
-const float SPRING = 9.0;
+// As player_feed.gd corrects a near person: BLEND_SECONDS and BLEND_MOST_METRES.
+const float BLEND_SECONDS = 0.3;
 const float LEAP_METRES = 3.0;
+const float CLOCK_LEAP_METRES = 0.25;
 const float COMES_SECONDS = 0.3, COVER_SECONDS = 0.25, LEVEL_SECONDS = 0.18;
 const float STEP_SECONDS = 0.45;
 const float TIDY_METRES = 0.07, TIDY_TURN = 0.45;
 const float REACH_METRES = 0.30, REACH_TURN = 0.9;
-const int TICK_USEC = 31250;
 
 float hash(uint n) {
 	n = (n ^ 61u) ^ (n >> 16);
@@ -89,9 +93,8 @@ vec4 foot_at(int kind, int cycle, float phase, int side) {
 	return vec4(mix(from.xy, to.xy, fract(at)), from.z, mix(from.w, to.w, fract(at)));
 }
 
-// Most near the middle, as people are: from 92% to 108% of the avatar's own height.
 float size_of(int who) {
-	return 0.92 + 0.08 * (hash(uint(who) * 7u + 1u) + hash(uint(who) * 11u + 5u));
+	return intBitsToFloat(heard[who].size);
 }
 
 // As far as one of the usual height is who looks as tall.
@@ -107,57 +110,78 @@ void step_person(int who) {
 		return;
 	}
 	float seconds = eyes.w;
-	int number = news.flags >> NUMBER_SHIFT;
 	int kind = (news.flags >> KIND_SHIFT) & (KINDS_MOST - 1);
 	vec4 strides = strides_of[kind];
 	float size = size_of(who);
+	uint seed = uint(news.seed);
+
+	// What is said of a tick to come is taken when it comes; what another island says goes by that one's clock at once.
+	int zone = (news.flags >> ZONE_SHIFT) & (ZONES - 1);
+	bool held = (news.flags & HELD) != 0;
+	bool was_held = (p.now.flags & HELD) != 0;
+	bool taken = p.level.w == 0;
+	if (!taken && (news.flags >> NUMBER_SHIFT) != (p.now.flags >> NUMBER_SHIFT)) {
+		taken = held || was_held || zone != ((p.now.flags >> ZONE_SHIFT) & (ZONES - 1)) || clocks[zone].x - news.tick >= 0;
+	}
+	if (taken) {
+		p.now = news;
+	}
+	held = (p.now.flags & HELD) != 0;
 
 	// Where the packets have them: whole ticks in whole micrometres, and the part of a tick there is.
-	int age = anchor.w - news.at_usec;
-	int ticks = age >= 0 ? age / TICK_USEC : -((TICK_USEC - 1 - age) / TICK_USEC);
-	float part = float(age - ticks * TICK_USEC) / float(TICK_USEC);
-	bool held = (news.flags & HELD) != 0;
-	ivec3 step = held ? ivec3(0) : news.step;
-	vec3 target = vec3(news.metres - anchor.xyz) + vec3(news.micrometres + ticks * step) * 1e-6 + vec3(step) * part * 1e-6;
-	vec3 going = vec3(step) * 32e-6;
+	ivec4 clock = clocks[(p.now.flags >> ZONE_SHIFT) & (ZONES - 1)];
+	vec3 target = vec3(p.now.metres - anchor.xyz) + vec3(p.now.micrometres + (clock.x - p.now.tick) * p.now.step) * 1e-6 + vec3(p.now.step) * intBitsToFloat(clock.y) * 1e-6;
+	vec3 going = vec3(p.now.step) * intBitsToFloat(clock.z) * 1e-6;
 
 	vec3 before = p.drawn.xyz - vec3(moved.xyz);
 	bool anew = p.level.w == 0;
-	if (!anew && number != p.level.z) {
-		p.off.xyz = before + p.speed.xyz * seconds - target;
+	vec3 apart = before - (target - going * seconds);
+	// A clock that starts again, or stood, moves everybody as a late packet does one.
+	bool leapt = !held && length(apart - p.off.xyz) > CLOCK_LEAP_METRES;
+	if (!anew && (taken && !(held && was_held) || leapt)) {
+		p.off.xyz = apart;
 		p.off_speed.xyz = p.speed.xyz - going;
+		p.change.y = BLEND_SECONDS;
 		anew = length(p.off.xyz) > LEAP_METRES;
 		if (anew) {
 			p.stepping.z = 0.0;
 		}
 	}
-	p.level.z = number;
 	if (anew) {
 		p.off.xyz = p.off_speed.xyz = vec3(0.0);
 		p.left = p.right = vec4(0.0);
 		p.stepping.xy = vec2(0.0);
-		p.drawn.w = length(going.xz) > 0.1 ? atan(going.x, going.z) : hash(uint(who) * 7u + 2u) * 2.0 * PI;
+		p.change.y = 0.0;
+		p.drawn.w = length(going.xz) > 0.1 ? atan(going.x, going.z) : intBitsToFloat(p.now.turn) + PI;
 		if (p.level.w == 0) {
-			p.speed.w = hash(uint(who) * 7u + 3u);
+			p.speed.w = hash(seed * 7u + 3u);
 			p.stepping.zw = vec2(0.0, (news.flags & COVERED) != 0 ? 1.0 : 0.0);
 			p.off.w = length(going.xz) > 0.1 ? 1.0 : 0.0;
 			p.level.xy = ivec2(-1);
 			p.change.x = 1.0;
 		}
 	}
-	vec3 pull = p.off_speed.xyz + SPRING * p.off.xyz;
-	float left_over = exp(-SPRING * seconds);
-	p.off.xyz = held ? vec3(0.0) : (p.off.xyz + pull * seconds) * left_over;
-	p.off_speed.xyz = held ? vec3(0.0) : (p.off_speed.xyz - SPRING * pull * seconds) * left_over;
+	if (p.change.y > seconds) {
+		// The rest of a cubic is the cubic from here to the same end.
+		float to = seconds / p.change.y;
+		vec3 off = p.off.xyz * (1.0 - smoothstep(0.0, 1.0, to)) + p.off_speed.xyz * p.change.y * to * (1.0 - to) * (1.0 - to);
+		p.off_speed.xyz = p.off.xyz * 6.0 * to * (to - 1.0) / p.change.y + p.off_speed.xyz * (1.0 - to) * (1.0 - 3.0 * to);
+		p.off.xyz = off;
+		p.change.y -= seconds;
+	} else {
+		p.off.xyz = p.off_speed.xyz = vec3(0.0);
+		p.change.y = 0.0;
+	}
 	vec3 drawn = target + p.off.xyz;
 	vec3 went = anew ? vec3(0.0) : drawn - before;
-	p.speed.xyz = held && seconds > 0.0 ? went / seconds : going + p.off_speed.xyz;
+	p.speed.xyz = held && seconds > 0.0 ? mix(p.speed.xyz, went / seconds, 1.0 - exp(-seconds / 0.12)) : going + p.off_speed.xyz;
 	float speed = length(p.speed.xz);
 
 	// They face the way they go, and turn no faster than a person does.
 	float heading = p.drawn.w;
 	if (held) {
-		heading = intBitsToFloat(news.turn) + PI;
+		float way = wrapped(intBitsToFloat(p.now.turn) + PI - heading);
+		heading += way * (1.0 - exp(-seconds / 0.05));
 	} else if (speed > 0.15) {
 		float way = wrapped(atan(p.speed.x, p.speed.z) - heading);
 		heading += clamp(way * (1.0 - exp(-seconds / 0.16)), -4.5 * seconds, 4.5 * seconds);
@@ -178,7 +202,7 @@ void step_person(int who) {
 	}
 	p.speed.w = fract(p.speed.w + paces * seconds);
 
-	int stand = int(hash(uint(who) * 7u + 4u) * 3.999);
+	int stand = int(hash(seed * 7u + 4u) * 3.999);
 	vec4 ankles;
 	vec2 down;
 	bool other_steps = false;
@@ -250,8 +274,8 @@ void step_person(int who) {
 	imageStore(people_out, ivec2(who, 2), vec4(turned(p.left.xz, -heading) / size, p.left.y, p.left.w).xzyw);
 	imageStore(people_out, ivec2(who, 3), vec4(turned(p.right.xz, -heading) / size, p.right.y, p.right.w).xzyw);
 	imageStore(people_out, ivec2(who, 4), ankles);
-	imageStore(people_out, ivec2(who, 5), vec4(float(stand), hash(uint(who) * 7u + 5u) * 6.0 + float(anchor.w & 0x3ffffff) * 1e-6 * 0.8, down));
-	imageStore(people_out, ivec2(who, 6), vec4(floor(hash(uint(who) * 11u + 6u) * 7.999), 0.0, floor(hash(uint(who) * 11u + 3u) * 9.999), 0.88 + 0.16 * hash(uint(who) * 11u + 4u)));
+	imageStore(people_out, ivec2(who, 5), vec4(float(stand), hash(seed * 7u + 5u) * 6.0 + float(anchor.w & 0x3ffffff) * 1e-6 * 0.8, down));
+	imageStore(people_out, ivec2(who, 6), vec4(floor(hash(seed * 11u + 6u) * 7.999), 0.0, floor(hash(seed * 11u + 3u) * 9.999), 0.88 + 0.16 * hash(seed * 11u + 4u)));
 	persons[who] = p;
 	if (p.level.w != 0 && p.stepping.w < 1.0) {
 		atomicAdd(bins[min(int(looks_far(drawn, who, kind) * 2.0), 63)], 1u);

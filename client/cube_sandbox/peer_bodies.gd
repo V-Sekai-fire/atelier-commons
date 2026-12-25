@@ -15,11 +15,13 @@ extends Node3D
 ##
 ## What a person is drawn with goes by how far they are: the whole avatar; from CALMER_METRES the same avatar without
 ## its springs and posed in every second or third frame; and from FAR_METRES, or when more than AVATARS_MOST people
-## are nearer, one instance of a coarse mesh of the same avatar, walking (far_people.gd).
+## are nearer, one instance of a coarse mesh of the same avatar, walking (far_people.gd). Where the avatar's baked file
+## and a graphics card are, the crowd draws those instead (crowd_people.gd).
 
 const Avatar := preload("avatar.gd")
 const Nameplate := preload("nameplate.gd")
 const FarPeople := preload("far_people.gd")
+const CrowdPeople := preload("crowd_people.gd")
 const PlayerFeed := preload("player_feed.gd")
 const Packets := preload("player_packets.gd")
 const MARKER_SIZE_METRES := 0.18
@@ -121,7 +123,7 @@ class Body extends Node3D:
 	func walks(p_delta: float, p_stride_metres: float) -> void:
 		var gone := Vector2(root_place.x - _last_root.x, root_place.z - _last_root.z)
 		_last_root = root_place
-		if p_delta <= 0.0 or gone.length() > 2.0:
+		if p_delta <= 0.0 or not gone.is_finite() or gone.length() > 2.0:
 			return
 		var speed := gone.length() / p_delta
 		walk = lerpf(walk, smoothstep(0.1, 0.9, speed), 1.0 - exp(-p_delta / TURN_SECONDS))
@@ -217,6 +219,11 @@ class Body extends Node3D:
 
 ## The .vrm files that peers wear, by commas, or "none".
 var avatar_path := "none"
+## The baked files of the same avatars, by commas, or "none".
+var crowd_files := "none"
+## Who draws the far ones, or null when far_people.gd does. For a check, the node it is to draw with.
+var crowd: CrowdPeople
+var crowd_node: Node3D
 var _looks: Array[Look] = []
 ## player -> Body
 var bodies := {}
@@ -268,6 +275,11 @@ func prepare() -> void:
 			if avatar == null:
 				break
 			look.spare.append(avatar)
+	if _looks.all(func(p_look: Look) -> bool: return p_look.far != null):
+		crowd = CrowdPeople.new()
+		crowd.kind_of = func(p_player: int) -> int: return _looks.find(_look_of(p_player))
+		if not crowd.start(self, crowd_files, crowd_node):
+			crowd = null
 
 
 ## What p_player wears: everybody who has the same files sees the same.
@@ -333,7 +345,7 @@ func _leave_far(p_body: Body) -> void:
 ## Whether p_player is drawn as a person, in either way.
 func is_drawn(p_player: int) -> bool:
 	var body: Body = bodies.get(p_player)
-	return body != null and (body.slot >= 0 or body.avatar != null and body.avatar.visible) and body.share > 0.0
+	return body != null and (body.slot >= 0 or crowd != null and crowd.crowd.is_drawn(p_player) or body.avatar != null and body.avatar.visible) and body.share > 0.0
 
 
 ## Posed by hand, the skeleton keeps its pose until it is told how long has passed.
@@ -348,8 +360,12 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 	var seen_from := p_viewer != null and p_viewer.is_inside_tree()
 	var eyes := p_viewer.global_position if seen_from else Vector3.ZERO
 	_frame += 1
+	if crowd != null:
+		crowd.take_news(people, bodies, p_self, left_out)
 	for player: int in bodies.keys():
 		if not people.players.has(player) or player == p_self:
+			if crowd != null:
+				crowd.leave(player)
 			leaving.append(bodies[player])
 			bodies.erase(player)
 	for body: Body in leaving.duplicate():
@@ -360,15 +376,16 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 		if body.share <= 0.0 or p_delta <= 0.0:
 			leaving.erase(body)
 			_put_away(body)
+	var calm: Dictionary = crowd.calm if crowd != null else {}
 	for player: int in people.players:
-		if player == p_self or player == left_out:
+		if player == p_self or player == left_out or calm.has(player):
 			continue
 		var body: Body = bodies.get(player)
 		if body != null:
 			body.waited += p_delta
 			# Told apart by their number, the far ones are not all moved in one frame.
 			if body.avatar == null and body.look.far != null and body.near <= 0.0 and body.share >= 1.0 and (_frame + player) % FAR_FRAMES != 0 \
-					and not body.ranked_near and people.presence(player) >= 1.0:
+					and not body.ranked_near and people.presence(player) >= 1.0 and (crowd == null or body.metres > CALMER_METRES):
 				continue
 		var root: Variant = people.drawn(p_feed, player, PlayerFeed.ROOT, p_now_usec)
 		if root == null:
@@ -391,6 +408,8 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 	for look in _looks:
 		if look.far != null:
 			look.far.show_all()
+	if crowd != null:
+		crowd.step(people, bodies, p_viewer if seen_from else null, p_now_usec, p_delta)
 
 
 func _draw_one(p_people: RefCounted, p_feed: RefCounted, p_body: Body, p_root: Vector3, p_now_usec: int, p_viewer: Camera3D,
@@ -453,7 +472,9 @@ func _draw_one(p_people: RefCounted, p_feed: RefCounted, p_body: Body, p_root: V
 		_set_posed_by_hand(p_body.avatar, every > 1)
 		if every > 1:
 			p_body.avatar.skeleton.advance(p_body.waited)
-	if p_body.near < 1.0 and far != null:
+	if crowd != null and crowd.draw(p_people, p_body, worn and toward > 0.0, _far_scale(p_body), p_now_usec):
+		_leave_far(p_body)
+	elif p_body.near < 1.0 and far != null:
 		if p_body.slot < 0:
 			p_body.slot = far.take_slot()
 		_put_far(p_body)
@@ -478,10 +499,14 @@ func _put_far(p_body: Body) -> void:
 func _rank() -> void:
 	var by_distance: Array = []
 	for body: Body in bodies.values():
-		by_distance.append([body.metres * (NEAR_METRES / FAR_METRES if body.ranked_near else 1.0), body])
+		if body.ranked_near or body.metres < FAR_METRES:
+			by_distance.append([body.metres * (NEAR_METRES / FAR_METRES if body.ranked_near else 1.0), body])
 	by_distance.sort_custom(func(p_one: Array, p_other: Array) -> bool: return p_one[0] < p_other[0])
 	for index in by_distance.size():
-		by_distance[index][1].ranked_near = index < AVATARS_MOST and by_distance[index][0] < NEAR_METRES
+		var body: Body = by_distance[index][1]
+		body.ranked_near = index < AVATARS_MOST and by_distance[index][0] < NEAR_METRES
+		if crowd != null and body.ranked_near:
+			crowd.wake(body, body.player)
 
 
 ## Somebody who comes back while they still fade out is that body, and nobody is drawn twice.
@@ -499,6 +524,9 @@ func _new_body(p_player: int) -> Body:
 	body.player = p_player
 	body.look = _look_of(p_player)
 	body.standing = body.look.standing
+	if crowd != null:
+		body.standing *= crowd.crowd.size_of(p_player)
+		body.heading = crowd.crowd.first_turn_of(p_player)
 	add_child(body)
 	body.nameplate = Nameplate.new()
 	body.nameplate.text = name_of(p_player)

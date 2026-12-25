@@ -20,19 +20,25 @@ const LEVELS := Bake.LEVELS
 const KINDS_MOST := 8
 const SHADES := LEVELS * KINDS_MOST # the row of the shades in the list, after every kind's levels
 const SHADE := preload("crowd_shade.gdshader")
-const HEARD_NUMBERS := 12
-const PERSON_BYTES := 160
+const HEARD_NUMBERS := 16
+const PERSON_BYTES := 224
+const ZONES := 64
 const ROWS := 7
 const RANK_BYTES := 256 + 32 + (SHADES + 1) * 4 + 8 + 4
 const COUNTS_AT := 256 + 32
-const FRAME_BYTES := 64 + 16 * 16 + KINDS_MOST * 16 + 32 * 4
+const FRAME_BYTES := 64 + 16 * 16 + KINDS_MOST * 16 + 32 * 4 + ZONES * 16
 const EYES_MOST := 4
 const MICROMETRES := 1_000_000
 const PRESENT := 1
 const COVERED := 2
 const HELD := 4
-const NUMBER_SHIFT := 8
+const NUMBER_SHIFT := 16
 const KIND_SHIFT := 4
+const ZONE_SHIFT := 8
+## A clock that goes on by more ticks than this in a frame has been set anew.
+const CLOCK_LEAP_TICKS := 8.0
+const CLOCK_SETTLES_SECONDS := 0.1
+const USUAL_SIZES := Vector2(0.92, 1.08)
 const GONE_SECONDS := 0.6
 ## A level goes as far as a person of this height is Bake.PIXELS_TALL there, and with no more people in it and before it
 ## than this: HITMAN 2 has 25, 75 and 300 to 7, 15 and 22 m.
@@ -61,7 +67,10 @@ var _heard := PackedInt32Array()
 var _slots := {} # player -> slot
 var _dressed := {} # player -> kind
 var _free := PackedInt32Array()
-var _going := [] # [slot, seconds left]
+var _going := [] # [slot, seconds left, player]
+var _zones := {} # zone -> index of its clock
+var _clocks: Array = [] # [tick drawn, ticks a second], or null
+var _seconds := 0.0
 var _count := 0
 var _changed := false
 var _strides := PackedByteArray()
@@ -119,9 +128,7 @@ func prepare(p_baked: PackedStringArray) -> bool:
 	while _tall.size() < KINDS_MOST:
 		_tall.append(TALL_METRES)
 	_strides = strides.to_byte_array()
-	_heard.resize(MOST * HEARD_NUMBERS)
-	for slot in range(MOST - 1, -1, -1):
-		_free.append(slot)
+	_begin()
 	for bake in bakes:
 		var toon: bool = bake.shade_colours[0].w > 0.5
 		for level in LEVELS:
@@ -136,9 +143,17 @@ func prepare(p_baked: PackedStringArray) -> bool:
 	floor_mesh.size = Vector2.ONE * 1.4
 	var shade := ShaderMaterial.new()
 	shade.shader = SHADE
+	shade.set_shader_parameter(&"row", SHADES)
 	_draw(floor_mesh, shade)
 	RenderingServer.call_on_render_thread(_make)
 	return true
+
+
+func _begin() -> void:
+	_heard.resize(MOST * HEARD_NUMBERS)
+	for slot in range(MOST - 1, -1, -1):
+		_free.append(slot)
+	_clocks.resize(ZONES)
 
 
 ## The row of the list that the node of this index draws.
@@ -256,18 +271,18 @@ func _release() -> void:
 	_set = RID()
 
 
-## A packet of p_player's: their root in micrometres and their velocity codes, at p_seconds on the clock of step().
-func heard(p_player: int, p_position_micrometres: Array, p_velocity_codes: Array, p_seconds: float) -> void:
+## A packet of p_player's: their root in micrometres after p_tick of the island p_zone, and their velocity codes. It is
+## drawn by from that tick of step() on. False when there is no room, and somebody else has to draw them.
+func heard(p_player: int, p_position_micrometres: Array, p_velocity_codes: Array, p_tick: int, p_zone := 0) -> bool:
 	var before := Time.get_ticks_usec()
+	var zone := _clock_of(p_zone)
+	if zone < 0:
+		return false
 	var slot: int = _slots.get(p_player, -1)
 	if slot < 0:
-		if _free.is_empty():
-			return
-		slot = _free[_free.size() - 1]
-		_free.resize(_free.size() - 1)
-		_slots[p_player] = slot
-		_count = maxi(_count, slot + 1)
-		_heard[slot * HEARD_NUMBERS + 3] = kind_of(p_player) << KIND_SHIFT
+		slot = _slot_for(p_player)
+		if slot < 0:
+			return false
 	var at := slot * HEARD_NUMBERS
 	for axis in 3:
 		var place: int = p_position_micrometres[axis]
@@ -275,10 +290,79 @@ func heard(p_player: int, p_position_micrometres: Array, p_velocity_codes: Array
 		_heard[at + axis] = (place - rest) / MICROMETRES
 		_heard[at + 4 + axis] = rest
 		_heard[at + 8 + axis] = Packets.tick_micrometres(p_velocity_codes[axis])
-	_heard[at + 7] = _wrapped(roundi(p_seconds * 1e6))
-	_heard[at + 3] = _next_number(_heard[at + 3]) & ~HELD | PRESENT
+	_heard[at + 7] = _wrapped(p_tick)
+	_heard[at + 3] = _next_number(_heard[at + 3]) & ~(HELD | (ZONES - 1) << ZONE_SHIFT) | PRESENT | zone << ZONE_SHIFT
 	_changed = true
 	heard_microseconds += Time.get_ticks_usec() - before
+	return true
+
+
+## Somebody who comes back while they still fade out is that one again.
+func _slot_for(p_player: int) -> int:
+	var slot := -1
+	for index in _going.size():
+		if _going[index][2] == p_player:
+			slot = _going[index][0]
+			_going.remove_at(index)
+			break
+	if slot < 0:
+		if _free.is_empty():
+			return -1
+		slot = _free[_free.size() - 1]
+		_free.resize(_free.size() - 1)
+		var at := slot * HEARD_NUMBERS
+		_heard[at + 3] = kind_of(p_player) << KIND_SHIFT
+		_heard[at + 11] = _bits(first_turn_of(p_player))
+		_heard[at + 12] = _wrapped(hash(p_player))
+		_heard[at + 13] = _bits(size_of(p_player))
+	_slots[p_player] = slot
+	_count = maxi(_count, slot + 1)
+	return slot
+
+
+## Which clock is an island's, or -1 when there are too many islands at once.
+func _clock_of(p_zone: int) -> int:
+	var index: int = _zones.get(p_zone, -1)
+	if index >= 0:
+		return index
+	if _zones.size() >= ZONES:
+		var used := {}
+		for slot: int in _slots.values():
+			used[_heard[slot * HEARD_NUMBERS + 3] >> ZONE_SHIFT & ZONES - 1] = true
+		for zone: int in _zones.keys():
+			if not used.has(_zones[zone]):
+				_zones.erase(zone)
+		if _zones.size() >= ZONES:
+			return -1
+	var taken := _zones.values()
+	index = 0
+	while taken.has(index):
+		index += 1
+	_zones[p_zone] = index
+	_clocks[index] = null
+	return index
+
+
+static func _bits(p_number: float) -> int:
+	return PackedFloat32Array([p_number]).to_byte_array().decode_s32(0)
+
+
+## How tall p_player is over their avatar's own height while nobody has measured them, most of them near the middle, and
+## which way they face about +Y, 0 being -Z, before they have walked: by their number, the same for everybody who looks.
+static func size_of(p_player: int) -> float:
+	return lerpf(USUAL_SIZES.x, USUAL_SIZES.y, (hash([p_player, 1]) % 1000 + hash([p_player, 2]) % 1000) / 1998.0)
+
+
+static func first_turn_of(p_player: int) -> float:
+	return hash([p_player, 3]) % 1000 / 1000.0 * TAU - PI
+
+
+## Draws p_player so much larger than their avatar.
+func resize(p_player: int, p_size: float) -> void:
+	var at: int = _slots.get(p_player, -1) * HEARD_NUMBERS + 13
+	if at > 0 and _heard[at] != _bits(p_size):
+		_heard[at] = _bits(p_size)
+		_changed = true
 
 
 ## Which of the avatars given to prepare() p_player wears: the one of dress(), or one by their number, the same everywhere.
@@ -301,7 +385,7 @@ static func _wrapped(p_value: int) -> int:
 
 
 static func _next_number(p_flags: int) -> int:
-	return (p_flags & 0xff) | ((((p_flags >> NUMBER_SHIFT) + 1) & 0x3fffff) << NUMBER_SHIFT)
+	return (p_flags & 0xffff) | ((((p_flags >> NUMBER_SHIFT) + 1) & 0x7fff) << NUMBER_SHIFT)
 
 
 ## Fades p_player out where they are.
@@ -311,7 +395,7 @@ func leave(p_player: int) -> void:
 	var slot: int = _slots[p_player]
 	_slots.erase(p_player)
 	_heard[slot * HEARD_NUMBERS + 3] &= ~PRESENT
-	_going.append([slot, GONE_SECONDS])
+	_going.append([slot, GONE_SECONDS, p_player])
 	_changed = true
 
 
@@ -324,46 +408,58 @@ func cover(p_player: int, p_covered: bool) -> void:
 	_changed = true
 
 
-## Draws p_player exactly at p_root, turned p_turn about +Y with 0 facing -Z, until the next heard().
-func hold(p_player: int, p_root: Vector3, p_turn: float) -> void:
+## Draws p_player at p_root now, when the tick p_tick of their island is drawn, going on from there as their last packet
+## says, and turned p_turn about +Y with 0 facing -Z, until the next hold() or heard().
+func hold(p_player: int, p_root: Vector3, p_turn: float, p_tick := 0.0) -> void:
 	var slot: int = _slots.get(p_player, -1)
 	if slot < 0:
 		return
 	var at := slot * HEARD_NUMBERS
+	var whole := floori(p_tick)
 	for axis in 3:
-		var place := roundi(p_root[axis] * MICROMETRES)
+		var place := roundi(p_root[axis] * MICROMETRES - _heard[at + 8 + axis] * (p_tick - whole))
 		var rest := posmod(place, MICROMETRES)
 		_heard[at + axis] = (place - rest) / MICROMETRES
 		_heard[at + 4 + axis] = rest
-	_heard[at + 11] = PackedFloat32Array([p_turn]).to_byte_array().decode_s32(0)
+	_heard[at + 7] = _wrapped(whole)
+	_heard[at + 11] = _bits(p_turn)
 	_heard[at + 3] = _next_number(_heard[at + 3]) | HELD | PRESENT
 	_changed = true
+
+
+func is_there(p_player: int) -> bool:
+	return _slots.has(p_player)
+
+
+func is_held(p_player: int) -> bool:
+	return _slots.has(p_player) and _heard[_slots[p_player] * HEARD_NUMBERS + 3] & HELD != 0
 
 
 func is_drawn(p_player: int) -> bool:
 	return _slots.has(p_player) and _heard[_slots[p_player] * HEARD_NUMBERS + 3] & COVERED == 0
 
 
-## Where p_player is by the packets at p_seconds, in whole micrometres at whole ticks.
-func place_of(p_player: int, p_seconds: float) -> Vector3:
+## Where p_player is by their newest packet when p_tick of their island is drawn.
+func place_of(p_player: int, p_tick: float) -> Vector3:
 	var at: int = _slots[p_player] * HEARD_NUMBERS
-	var ticks := _wrapped(roundi(p_seconds * 1e6) - _heard[at + 7]) / 31250.0
-	var moves := 0.0 if _heard[at + 3] & HELD else ticks
+	var whole := floori(p_tick)
+	var moves := _wrapped(whole - _heard[at + 7]) + p_tick - whole
 	return Vector3(_heard[at] + (_heard[at + 4] + _heard[at + 8] * moves) * 1e-6, _heard[at + 1] + (_heard[at + 5] + _heard[at + 9] * moves) * 1e-6,
 			_heard[at + 2] + (_heard[at + 6] + _heard[at + 10] * moves) * 1e-6)
 
 
-## Draws everybody as of p_seconds, for somebody whose head is at p_eyes. Once a frame, for both eyes together: a person
+## Draws everybody as of p_ticks, the tick of each island by its number, for somebody whose head is at p_eyes. Once a frame, for both eyes together: a person
 ## has one pose and one mesh in the two. p_seen: [Transform3D, Projection] of each eye, and of every other camera there
 ## is, at most EYES_MOST; who is in the sight of none of them is not drawn. Without it everybody is drawn, wherever a
 ## camera looks.
-func step(p_eyes: Vector3, p_seconds: float, p_delta: float, p_seen := []) -> void:
+func step(p_eyes: Vector3, p_ticks: Dictionary, p_delta: float, p_seen := []) -> void:
 	var before := Time.get_ticks_usec()
 	for index in range(_going.size() - 1, -1, -1):
 		_going[index][1] -= p_delta
 		if _going[index][1] <= 0.0:
 			_free.append(_going[index][0])
 			_going.remove_at(index)
+	_seconds += p_delta
 	# Places are counted from whole metres near the eyes, where a graphics card's numbers are fine enough.
 	var anchor := Vector3i(p_eyes.floor())
 	if not _anchored:
@@ -374,7 +470,7 @@ func step(p_eyes: Vector3, p_seconds: float, p_delta: float, p_seen := []) -> vo
 	var eyes := p_eyes - Vector3(anchor)
 	for node in _nodes:
 		node.global_position = Vector3(anchor)
-	var frame := PackedInt32Array([anchor.x, anchor.y, anchor.z, _wrapped(roundi(p_seconds * 1e6)), moved.x, moved.y, moved.z, _count]).to_byte_array()
+	var frame := PackedInt32Array([anchor.x, anchor.y, anchor.z, _wrapped(roundi(_seconds * 1e6)), moved.x, moved.y, moved.z, _count]).to_byte_array()
 	frame.append_array(PackedFloat32Array([eyes.x, eyes.y, eyes.z, p_delta]).to_byte_array())
 	frame.append_array(PackedInt32Array([control, int(level_by_number), p_seen.size() if p_seen.size() <= EYES_MOST else 0, 0]).to_byte_array())
 	frame.append_array(_sides_of(p_seen, anchor))
@@ -384,9 +480,31 @@ func step(p_eyes: Vector3, p_seconds: float, p_delta: float, p_seen := []) -> vo
 	for index in 8:
 		var level := mini(index, LEVELS - 2)
 		frame.append_array(PackedFloat32Array([people_most[level], reaches[level], least[level], _tall[index] / TALL_METRES]).to_byte_array())
+	frame.append_array(_clocks_at(p_ticks, p_delta))
 	RenderingServer.call_on_render_thread(_dispatch.bind(frame, _heard.slice(0, _count * HEARD_NUMBERS).to_byte_array() if _changed else PackedByteArray(), _count))
 	_changed = false
 	microseconds = Time.get_ticks_usec() - before
+
+
+func _clocks_at(p_ticks: Dictionary, p_delta: float) -> PackedByteArray:
+	var numbers := PackedByteArray()
+	numbers.resize(ZONES * 16)
+	for zone: int in _zones:
+		var index: int = _zones[zone]
+		var clock: Variant = _clocks[index]
+		if p_ticks.has(zone):
+			var tick: float = p_ticks[zone]
+			var rate := float(Packets.TICK_HZ)
+			if clock != null and absf(tick - clock[0]) <= CLOCK_LEAP_TICKS:
+				rate = lerpf(clock[1], (tick - clock[0]) / p_delta, 1.0 - exp(-p_delta / CLOCK_SETTLES_SECONDS)) if p_delta > 0.0 else clock[1]
+			clock = [tick, rate]
+			_clocks[index] = clock
+		if clock != null:
+			var whole := floori(clock[0])
+			numbers.encode_s32(index * 16, _wrapped(whole))
+			numbers.encode_float(index * 16 + 4, clock[0] - whole)
+			numbers.encode_float(index * 16 + 8, clock[1])
+	return numbers
 
 
 ## How far each level but the last goes in a picture so many pixels high that is seen with the first of p_seen.

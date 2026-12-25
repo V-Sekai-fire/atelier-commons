@@ -198,6 +198,7 @@ func _ready() -> void:
 	for setting: StringName in [&"fixed_seconds", &"floor_ticks", &"ceiling_ticks", &"percentile"]:
 		feed.players.buffer.set(setting, feed.buffer.get(setting))
 	peers.avatar_path = configuration.peer_avatar
+	peers.crowd_files = configuration.crowd
 	peers.prepare()
 	feed.dead_reckoning = configuration.dead_reckoning
 	joints.mode = clampi(int(configuration.get("joints", 0)), 0, JointDisplay.Mode.size() - 1)

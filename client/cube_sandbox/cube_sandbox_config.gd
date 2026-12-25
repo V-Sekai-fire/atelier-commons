@@ -9,6 +9,7 @@ extends RefCounted
 const DEFAULT_ZONE := 7777
 const DEFAULT_BODY := "14,15,16"
 const AvatarCache := preload("avatar_cache.gd")
+const CrowdPeople := preload("crowd_people.gd")
 const SESSION_PATH := "/zone"
 const DISCOVERY_PATH := "/cert-hash"
 const SERVER_MISSING_MESSAGE := "No server address is set. Add ?gw=<session url> and ?disc=<discovery url> to the page address."
@@ -50,6 +51,8 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		avatar = parameters.get("avatar", AvatarCache.default_avatar()),
 		# The .vrm every other person is drawn in, or "none": no message says yet which avatar a person wears.
 		peer_avatar = parameters.get("peer-avatar", AvatarCache.default_avatar()),
+		# The baked files the crowd is drawn from, by commas, or "none"; without them people are drawn all the same.
+		crowd = parameters.get("crowd", CrowdPeople.files_beside()),
 		# dead-reckoning=0 holds a body at its newest sample; net-delay-ms, net-jitter-ms and net-loss-percent make
 		# the network worse, each way, for measuring the client at a distance.
 		dead_reckoning = parameters.get("dead-reckoning", "1") != "0",

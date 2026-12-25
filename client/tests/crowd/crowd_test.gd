@@ -73,7 +73,7 @@ func _clear(p_fault := Crowd.Fault.NONE) -> void:
 	for player: int in crowd._slots.keys():
 		crowd.leave(player)
 	for frame in 100:
-		crowd.step(eyes.global_position, seconds, 0.01)
+		crowd.step(eyes.global_position, { 0: seconds * 32.0 }, 0.01)
 		await process_frame
 	crowd.control = p_fault
 
@@ -115,9 +115,9 @@ func _steps() -> void:
 			if root_um.any(func(p_place: int) -> bool: return absi(p_place) > 1_000_000_000_000_000):
 				continue
 			await _clear()
-			crowd.heard(1, root_um, codes, 0.0)
+			crowd.heard(1, root_um, codes, 0)
 			var at := Vector3(stepped[0], stepped[1], stepped[2]) / 1e6
-			crowd.step(at, ticks / 32.0, 0.0)
+			crowd.step(at, { 0: float(ticks) }, 0.0)
 			var state := read()
 			var slot: int = crowd._slots[1]
 			var off := Vector3(state.anchor) - at
@@ -153,11 +153,11 @@ func _steps_of_the_near() -> void:
 		for tick: int in ticks:
 			while next < packets.size() and packets[next][1] <= tick:
 				var packet: Array = packets[next]
-				crowd.heard(int(packet[0]), _whole(packet[2]), _whole(packet[3]), (packet[1] + late) / 32.0)
+				crowd.heard(int(packet[0]), _whole(packet[2]), _whole(packet[3]), int(packet[1]) + late)
 				next += 1
 			var eyes := Vector3(places[tick][0][2][0], 0.0, places[tick][0][2][2]) / 1e6
 			# Far longer than an error takes to run out, so that what is left is the place itself.
-			crowd.step(eyes, tick / 32.0, 3.0)
+			crowd.step(eyes, { 0: float(tick) }, 3.0)
 			var state := read()
 			for place: Array in places[tick]:
 				var slot: int = crowd._slots.get(int(place[0]), -1)
@@ -221,7 +221,7 @@ func _everybody() -> void:
 			var around := picture.get_pixel(0, 0)
 			var missing := 0
 			for who in source.people:
-				var place: Vector3 = crowd.place_of(who + 1, seconds)
+				var place: Vector3 = crowd.place_of(who + 1, seconds * 32.0)
 				var middle := Vector2(place.x * PIXELS_A_METRE + 250.0, place.z * PIXELS_A_METRE + 1080.0)
 				var found := false
 				for y in range(floori(middle.y - MISSING_REACH_METRES * PIXELS_A_METRE), floori(middle.y + MISSING_REACH_METRES * PIXELS_A_METRE) + 1):
@@ -248,9 +248,9 @@ func _near() -> void:
 		crowd.least = least
 		for index in 60:
 			var place := Vector2.from_angle(index * 2.399963) * 3.0 * sqrt((index + 0.5) / 60.0)
-			crowd.heard(index + 1, [roundi(place.x * 1e6), 0, roundi(place.y * 1e6)], [0, 0, 0], 0.0)
+			crowd.heard(index + 1, [roundi(place.x * 1e6), 0, roundi(place.y * 1e6)], [0, 0, 0], 0)
 		for frame in 400: # until how far the levels go has settled
-			crowd.step(Vector3(0.0, 1.0, 0.0), frame * FRAME_SECONDS, FRAME_SECONDS)
+			crowd.step(Vector3(0.0, 1.0, 0.0), { 0: frame * FRAME_SECONDS * 32.0 }, FRAME_SECONDS)
 			await process_frame
 		var state := read()
 		var too_coarse := 0
@@ -333,16 +333,16 @@ func _feet() -> void:
 						var direction: Vector2 = Vector2(sin(way[1]), cos(way[1])) * way[2] / 4.0 * Packets.DIRECTION_FULL
 						var codes := Packets.velocity_of(Vector2i(direction.round()))
 						if tick == 0 or said[walker[0]] != codes or tick % 32 == 0:
-							crowd.heard(walker[0], places[walker[0]], codes, tick / 32.0)
+							crowd.heard(walker[0], places[walker[0]], codes, tick)
 						said[walker[0]] = codes
 						places[walker[0]] = Packets.step_root(places[walker[0]], codes)
 					tick += 1
-				crowd.step(Vector3(0.0, 1.6, 0.0), now, FRAME_SECONDS)
+				crowd.step(Vector3(0.0, 1.6, 0.0), { 0: now * 32.0 }, FRAME_SECONDS)
 				await RenderingServer.frame_post_draw
 				if frame % FEET_EVERY == 0 and frame > 45:
 					var about := PackedVector3Array()
 					for walker: Array in WALKERS:
-						about.append(crowd.place_of(walker[0], now))
+						about.append(crowd.place_of(walker[0], now * 32.0))
 					_follow_soles(view.get_texture().get_image(), camera, about, held, steps)
 					_lower_soles(high[0].get_texture().get_image(), about, heights)
 			for foot: Dictionary in held.values():
@@ -479,7 +479,7 @@ func _levels() -> void:
 				view.msaa_3d = Viewport.MSAA_4X
 				await _clear(fault)
 				crowd.dress(1, kind)
-				crowd.heard(1, [0, 0, 0], Packets.velocity_of(Vector2i(0, roundi(1.2 / 4.0 * Packets.DIRECTION_FULL))), 0.0)
+				crowd.heard(1, [0, 0, 0], Packets.velocity_of(Vector2i(0, roundi(1.2 / 4.0 * Packets.DIRECTION_FULL))), 0)
 				var last := PackedByteArray()
 				var before := PackedFloat64Array()
 				var during := PackedFloat64Array()
@@ -494,7 +494,7 @@ func _levels() -> void:
 					for other in Crowd.LEVELS - 1:
 						crowd.farthest[other] = far if other == level else metres * (0.1 if other < level else 4.0)
 					crowd.least = crowd.farthest
-					crowd.step(made[1].position, now, FRAME_SECONDS)
+					crowd.step(made[1].position, { 0: now * 32.0 }, FRAME_SECONDS)
 					await RenderingServer.frame_post_draw
 					var picture := view.get_texture().get_image()
 					picture.convert(Image.FORMAT_RGB8)
@@ -546,10 +546,10 @@ func _eyes() -> void:
 		for side: float in [-1.0, 1.0]:
 			places.append(Vector3(side * (0.3 + index * 0.105) * 9.0, 0.0, -9.0))
 	for index in places.size():
-		crowd.heard(index + 1, [roundi(places[index].x * 1e6), 0, roundi(places[index].z * 1e6)], [0, 0, 0], 0.0)
+		crowd.heard(index + 1, [roundi(places[index].x * 1e6), 0, roundi(places[index].z * 1e6)], [0, 0, 0], 0)
 	_floor_shown(false)
 	for frame in 200:
-		crowd.step(eyes.global_position, frame * FRAME_SECONDS, FRAME_SECONDS, eyes.eyes())
+		crowd.step(eyes.global_position, { 0: frame * FRAME_SECONDS * 32.0 }, FRAME_SECONDS, eyes.eyes())
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var pictures: Array[Image] = eyes.pictures()
