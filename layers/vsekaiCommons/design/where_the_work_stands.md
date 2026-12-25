@@ -54,7 +54,8 @@ step 2 needs it:
   [taking an island over](#taking-an-island-over-early) makes it larger.
 - The crowd, the legs, the live muscles, Mire and Maro, the hair shapes, and the film.
 
-Work on the documents' tooling, the desk's commands, and the gates stops too, but for what a landing needs.
+Work on the documents' tooling, the commands that run the procedures, and the gates stops too, but for what a
+landing needs.
 
 Once a week [the plan](CORE.md#the-plan) is rewritten, and two questions are asked of it: is this still what
 matters most to a person in the world, and is there still a way to do it?
