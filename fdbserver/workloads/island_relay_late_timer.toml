@@ -1,0 +1,11 @@
+# The holder's tick timer fires four seconds late, once: its run loop had stopped for longer than its lease lasts. An
+# instance that stood by has the island by then, and the first one says nothing more.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayLateTimer'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    timer_late_seconds = 4.0
