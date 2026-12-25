@@ -212,8 +212,8 @@ It's the only sign of it. The authority sends it until the viewer has it. A clie
 - The root is where the client has itself after its step of the same tick. It's a place in the world too, so one packet
   says how the part stands to the person and needs no other packet. It never moves the avatar: the authority alone says
   where a person is.
-- The authority drops a part in which any other byte isn't zero, and one whose `tick` isn't later than the newest that
-  came of that part.
+- The authority drops a part in which any other byte isn't zero, and one whose `tick` isn't later than that of the
+  one that it steps now, or is outside the window.
 
 What the authority does with it:
 
