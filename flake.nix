@@ -493,7 +493,6 @@
         ./fdbserver/spatial_fabric
         ./fdbserver/workloads/spatial_fabric_gate.cpp
         ./fdbserver/workloads/spatial_fabric_listen.cpp
-        (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "spatial_fabric_" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/workloads/IslandAuthorityGate.cpp
         ./fdbserver/workloads/IslandAuthorityGate.toml
         ./fdbserver/workloads/IslandAuthorityGate-control.toml
@@ -507,7 +506,13 @@
         ./fdbserver/worker/worker.cpp
         ./fdbserver/worker/CMakeLists.txt
         ./fdbserver/CMakeLists.txt
-      ];
+      ]
+      # Paths and not a fileset, because lib.hidamaPaths gives them to a script.
+      ++ map (name: ./fdbserver/workloads + "/${name}") (
+        builtins.filter (name: pkgs.lib.hasPrefix "spatial_fabric_" name && pkgs.lib.hasSuffix ".toml" name) (
+          builtins.attrNames (builtins.readDir ./fdbserver/workloads)
+        )
+      );
 
       # .#fdbserver-lib — fdbserver as a static library, for simulation programs built outside this tree:
       # libfdbserver_main.a (the objects of the fdbserver executable, main() included), every archive the
