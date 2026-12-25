@@ -400,3 +400,9 @@ add_executable(conflict_probe tools/conflict_probe.cpp)
 target_include_directories(conflict_probe PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/bindings/c)
 target_link_libraries(conflict_probe PRIVATE fdb_c)
 set_target_properties(conflict_probe PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- tick_catch_up_proof: a tick steps the world for the time that has passed, and a ghost with it ---------
+add_executable(tick_catch_up_proof tools/tick_catch_up_proof.cpp)
+target_include_directories(tick_catch_up_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(tick_catch_up_proof PRIVATE netphys)
+set_target_properties(tick_catch_up_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
