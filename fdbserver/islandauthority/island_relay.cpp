@@ -742,8 +742,10 @@ Future<Event> restore_delayed(IslandShell* p_shell) {
 	co_return event;
 }
 
-// Asks for each island in turn until one is free, and takes it.
-Future<netphys::ClaimResult> claim_free_island(IslandShell* p_shell, uint64_t* r_claimed_at) {
+// Asks for each island in turn until one is free, and takes it. r_zones is every zone there was then.
+Future<netphys::ClaimResult> claim_free_island(IslandShell* p_shell,
+                                               uint64_t* r_claimed_at,
+                                               std::vector<IslandZone>* r_zones) {
 	Transaction transaction(p_shell->database);
 	netphys::gate::FlowTxnAdapter adapter{ &transaction };
 	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
@@ -782,6 +784,7 @@ Future<netphys::ClaimResult> claim_free_island(IslandShell* p_shell, uint64_t* r
 			transaction.reset();
 		}
 		if (claim.claimed) {
+			*r_zones = zones;
 			co_return claim;
 		}
 		co_await delay(0.5); // a standby: every zone has a holder whose lease has not passed
@@ -803,8 +806,9 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	netphys::ClaimResult claim;
 	uint64_t renewed_at = 0;
 	Optional<Event> read;
+	std::vector<IslandZone> zones;
 	while (!read.present()) {
-		claim = co_await claim_free_island(p_shell, &renewed_at);
+		claim = co_await claim_free_island(p_shell, &renewed_at, &zones);
 		p_shell->lease_held->zone = p_shell->zone;
 		p_shell->lease_held->epoch = claim.epoch;
 		p_shell->lease_held->held = true;
