@@ -161,9 +161,9 @@ What separates that from the goal, in order:
 
 1. The recruited role on `main` holds an empty island: it has no relay, no scene, and no physics, and no client
    reaches it. The relay is being built, and has been tested in the simulator only, but for one cube grabbed
-   over a real port by a scripted program. A real port needs a repair to FoundationDB's UDP socket. That's
-   decided, and it lands with `map_merge`. Then the client needs sessions, and the role needs the scene and the
-   physics, which is the large part.
+   over a real port by a scripted program. The repair to FoundationDB's UDP socket that a real port needs
+   is on `main`. Next, the client needs sessions, and the role needs the scene and the physics, which is the
+   large part.
 2. Other participants are three cubes: `players_on_tick`, then `body_on_tick`.
 3. No person has been in a real headset. That needs a person.
 4. Nobody can sign in. Accounts are being built, against scripted providers only.
@@ -171,8 +171,8 @@ What separates that from the goal, in order:
    a piece is a cube.
 6. Nobody hears anybody. There's no speech actor and no spatial audio.
 
-The order to land in: `map_merge`, then `accounts`, and `authority_on_role` once `roles_together` passes. Until
-the role meets the client, no more contract pages.
+The order to land in: `accounts`, and `authority_on_role` once `roles_together` passes. Until the role meets
+the client, no more contract pages.
 
 ### Analysis
 
@@ -227,7 +227,7 @@ The table is the queue. A state is one of landed, being built, ready, not starte
 | `stand_ins` | A scripted head and hands for OpenXR, a scripted second client, a scripted sign-in provider | The session check runs with no person present | With the script stopped, the check reports no participant | Landed: a stand-in OpenXR runtime and a scripted second client. The scripted provider isn't on `main` |
 | `live_desk` | A cluster, the authority, a seeded zone, and a bot on one desk | The feed gate passes against it | An ungranted player commits nothing | Landed |
 | `client_flat` | The client in `client/`, on the engine build it already works with, flat | The play-through connects, grabs, and sees the bot's cube move | With the relay stopped, the client says so | Landed |
-| `map_merge` | The map host's integration and typed arguments, merged | Its suites and its contract gate pass on the merged head | Each suite's planted control | Being built. 58 actions of the stock map, the stock transcription and comparison, typed arguments, and the repair to FoundationDB's UDP socket. `main` serves six actions. It waits for a run of every gate on its head |
+| `map_merge` | The map host's integration and typed arguments, merged | Its suites and its contract gate pass on the merged head | Each suite's planted control | Landed, tested in the simulator only: 58 actions of the stock map, the stock transcription and comparison, and typed arguments. The repair to FoundationDB's UDP socket came with it. The listener on a real port is in no gate |
 | `headset_bot` | The client in OpenXR with a bot; head and hands as three held cubes; driven by the scripted stand-in and recorded | The recording shows the bot, and the bot's feed holds the three cubes | With the bot stopped, the check reports no peer | Landed through the stand-in runtime. A person in a real headset hasn't been tried |
 | `engine_build` | One engine build with speech, spatial audio, and the lasso | The flat play-through passes on it | With the relay stopped, the client says so | Landed: published on a release of `V-Sekai-fire/godot-4-8-stable` and pinned here by hash. Windows only. Spatial audio isn't in it |
 | `vrm_local` | A VRM on the player, with spring bones and capsule colliders, that follows head and hands | Head and hand bones are within the stated distance of the scripted poses | With tracking unbound, the check fails | Landed. A VRM 0.x or 1.0 file is taken into a scene and nothing is written back to VRM. Sized to the person, arms solved, springs, colliders on the head and arms, and the wearer's own head hidden. Its checks are run by hand: no gate runs them. Other participants still see three cubes. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms) |
