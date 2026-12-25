@@ -75,12 +75,21 @@ def string_value(literal):
     index = 0
     while index < len(body):
         character = body[index]
-        if character == "'" and body[index + 1:index + 2] == "'":
+        if character == "'" and body[index + 1 : index + 2] == "'":
             out.append("'")
             index += 2
         elif character == "\\":
             follower = body[index + 1]
-            out.append({"n": "\n", "t": "\t", "r": "\r", "0": "\0", "b": "\b", "Z": "\x1a"}.get(follower, follower))
+            out.append(
+                {
+                    "n": "\n",
+                    "t": "\t",
+                    "r": "\r",
+                    "0": "\0",
+                    "b": "\b",
+                    "Z": "\x1a",
+                }.get(follower, follower)
+            )
             if follower in "%_":
                 out[-1] = "\\" + follower
             index += 2
@@ -202,8 +211,26 @@ def layout(term, indent, room, parenthesised=False):
 
 AGGREGATES = {"MAX", "MIN"}
 KEYWORDS_ENDING_EXPRESSION = {
-    "THEN", "ELSE", "END", "FROM", "WHERE", "ORDER", "LIMIT", "INTO", "AS", "AND", "OR", "ON", "JOIN", "DO", "ASC",
-    "DESC", "UNION", "WHEN", "SET", "GROUP",
+    "THEN",
+    "ELSE",
+    "END",
+    "FROM",
+    "WHERE",
+    "ORDER",
+    "LIMIT",
+    "INTO",
+    "AS",
+    "AND",
+    "OR",
+    "ON",
+    "JOIN",
+    "DO",
+    "ASC",
+    "DESC",
+    "UNION",
+    "WHEN",
+    "SET",
+    "GROUP",
 }
 
 
@@ -220,7 +247,9 @@ class Parser:
         return self.tokens[index] if index < len(self.tokens) else Token("end", "", -1)
 
     def fail(self, message):
-        near = " ".join(token.text for token in self.tokens[self.place:self.place + 12])
+        near = " ".join(
+            token.text for token in self.tokens[self.place : self.place + 12]
+        )
         raise SyntaxError(f"{self.origin}: {message} near: {near}")
 
     def is_word(self, *words, ahead=0):
@@ -276,8 +305,19 @@ class Parser:
 
     # -- types
     def sql_type(self):
-        name = self.word("BIGINT", "INT", "SMALLINT", "TINYINT", "DOUBLE", "FLOAT", "VARCHAR", "TEXT", "BINARY",
-                         "DECIMAL", "DATETIME")
+        name = self.word(
+            "BIGINT",
+            "INT",
+            "SMALLINT",
+            "TINYINT",
+            "DOUBLE",
+            "FLOAT",
+            "VARCHAR",
+            "TEXT",
+            "BINARY",
+            "DECIMAL",
+            "DATETIME",
+        )
         if name == "TINYINT":
             self.word("UNSIGNED")
             return ".tinyint_unsigned"
@@ -327,7 +367,15 @@ class Parser:
         while True:
             if self.is_op("=", "<>", "!=", "<", "<=", ">", ">="):
                 operator = self.take().text
-                name = {"=": "eq", "<>": "ne", "!=": "ne", "<": "lt", "<=": "le", ">": "gt", ">=": "ge"}[operator]
+                name = {
+                    "=": "eq",
+                    "<>": "ne",
+                    "!=": "ne",
+                    "<": "lt",
+                    "<=": "le",
+                    ">": "gt",
+                    ">=": "ge",
+                }[operator]
                 left = app(name, left, self.bit_or())
             elif self.is_word("IS"):
                 self.take()
@@ -384,7 +432,9 @@ class Parser:
         left = self.unary()
         while self.is_op("*", "/", "%") or self.is_word("DIV", "MOD"):
             operator = self.take().text.upper()
-            name = {"*": "mul", "/": "div", "%": "mod", "MOD": "mod", "DIV": "int_div"}[operator]
+            name = {"*": "mul", "/": "div", "%": "mod", "MOD": "mod", "DIV": "int_div"}[
+                operator
+            ]
             left = app(name, left, self.unary())
         return left
 
@@ -655,7 +705,9 @@ class Parser:
             if self.accept_word("DEFAULT"):
                 default = some(self.expression())
             self.op(";")
-            return app(".declare", lst(lean_string(name) for name in names), kind, default)
+            return app(
+                ".declare", lst(lean_string(name) for name in names), kind, default
+            )
         if self.is_word("SET"):
             self.take()
             name = self.identifier()
@@ -668,13 +720,17 @@ class Parser:
             branches = []
             condition = self.expression()
             self.word("THEN")
-            branches.append(pair(condition, lst(self.statements("ELSEIF", "ELSE", "END"))))
+            branches.append(
+                pair(condition, lst(self.statements("ELSEIF", "ELSE", "END")))
+            )
             otherwise = []
             while True:
                 if self.accept_word("ELSEIF"):
                     condition = self.expression()
                     self.word("THEN")
-                    branches.append(pair(condition, lst(self.statements("ELSEIF", "ELSE", "END"))))
+                    branches.append(
+                        pair(condition, lst(self.statements("ELSEIF", "ELSE", "END")))
+                    )
                 elif self.accept_word("ELSE"):
                     otherwise = self.statements("END")
                 else:
@@ -704,7 +760,9 @@ class Parser:
             self.op(";")
             if targets is None:
                 return app(".select", term)
-            return app(".select_into", term, lst(lean_string(target) for target in targets))
+            return app(
+                ".select_into", term, lst(lean_string(target) for target in targets)
+            )
         if self.is_word("INSERT"):
             self.take()
             self.accept_word("INTO")
@@ -724,7 +782,12 @@ class Parser:
             else:
                 source = app(".query", self.query())
             self.op(";")
-            return app(".insert", lean_string(table), lst(lean_string(column) for column in columns), source)
+            return app(
+                ".insert",
+                lean_string(table),
+                lst(lean_string(column) for column in columns),
+                source,
+            )
         if self.is_word("UPDATE"):
             self.take()
             table = self.identifier()
@@ -752,8 +815,17 @@ class Parser:
             if self.accept_word("WHERE"):
                 condition = some(self.expression())
             self.op(";")
-            return app(".update", app("table", lean_string(table), some(lean_string(alias)) if alias else "none"),
-                       lst(joins), lst(assignments), condition)
+            return app(
+                ".update",
+                app(
+                    "table",
+                    lean_string(table),
+                    some(lean_string(alias)) if alias else "none",
+                ),
+                lst(joins),
+                lst(assignments),
+                condition,
+            )
         if self.is_word("DELETE"):
             self.take()
             target = None
@@ -770,7 +842,13 @@ class Parser:
             if self.accept_word("WHERE"):
                 condition = some(self.expression())
             self.op(";")
-            return app(".delete", some(lean_string(target)) if target else "none", first, lst(joins), condition)
+            return app(
+                ".delete",
+                some(lean_string(target)) if target else "none",
+                first,
+                lst(joins),
+                condition,
+            )
         if self.is_word("CREATE"):
             self.take()
             self.word("TEMPORARY")
@@ -819,7 +897,9 @@ class Parser:
         while not self.is_op(")"):
             mode = "input"
             if kind == "PROCEDURE" and self.is_word("IN", "OUT", "INOUT"):
-                mode = {"IN": "input", "OUT": "output", "INOUT": "both"}[self.take().text.upper()]
+                mode = {"IN": "input", "OUT": "output", "INOUT": "both"}[
+                    self.take().text.upper()
+                ]
             parameter = self.identifier()
             parameters.append(app(mode, lean_string(parameter), self.sql_type()))
             if not self.accept_op(","):
@@ -830,7 +910,15 @@ class Parser:
             self.word("RETURNS")
             returns = some(self.sql_type())
             while not self.is_word("BEGIN"):
-                self.word("DETERMINISTIC", "READS", "SQL", "DATA", "NO", "MODIFIES", "CONTAINS")
+                self.word(
+                    "DETERMINISTIC",
+                    "READS",
+                    "SQL",
+                    "DATA",
+                    "NO",
+                    "MODIFIES",
+                    "CONTAINS",
+                )
         self.word("BEGIN")
         body = self.statements("END")
         self.word("END")
@@ -848,7 +936,7 @@ def routines_of(path, text=None):
         start = re.search(r"CREATE\s+(PROCEDURE|FUNCTION)", body)
         if not start:
             raise SyntaxError(f"{path}: a block with no routine")
-        parser = Parser(tokens_of(body[start.start():], path), path)
+        parser = Parser(tokens_of(body[start.start() :], path), path)
         name, kind, parameters, returns, statements = parser.routine()
         if parser.peek().kind != "end":
             parser.fail("text after END")
