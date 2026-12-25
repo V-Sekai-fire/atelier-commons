@@ -31,7 +31,6 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
   x-status: draft
   x-open:
-    - netphysd answers a request for an island that another process holds with the number 5, which is reserved for busy.
     - >-
       A client's trackedPart has the offset from the person's root, which is a local frame. It is to be the place and the
       velocity in the world.
@@ -41,17 +40,7 @@ info:
   x-not-in-codec:
     authority:
       - message prop
-      - message party
-      - message like
-      - message layer
-      - message hello
-      - message welcome
-      - message redirect
-      - message bye
       - operation reset
-      - answer busy
-      - answer pending
-      - bit avatar left
       - message identifiedRequest
       - message identifiedAnswer
     client:
@@ -61,7 +50,6 @@ info:
       - answer error
       - message identifiedRequest
       - message identifiedAnswer
-      - bit avatar left
 servers:
   authority:
     host: '{name}:{port}'
@@ -274,8 +262,8 @@ components:
       summary: Where a person's root is, and at which velocity it moves.
       description: >-
         Only the authority sends it. The velocity is stepped by the receiver with the authority's own whole numbers.
-        No authority on main sends it. Being built: that it is sent when a person's walk changes and once a second,
-        and not on every tick; and that bit 15 of parts, alone, says that the person has left.
+        netphysd sends it when a person's walk changes and once a second, and the recruited role on every tick. Bit 15
+        of parts, alone, says that the person has left.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -297,7 +285,7 @@ components:
       summary: A head, a hand, or the hips of a person.
       description: >-
         From the authority, pos and vel are in the world. From a client they are of the offset from the person's root,
-        which is the one exception to the rule of one frame, and is to be removed. sub_index is the part. No authority on main takes or sends it.
+        which is the one exception to the rule of one frame, and is to be removed. sub_index is the part. Both authorities take and send it.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -312,7 +300,7 @@ components:
           - [zero, 18 bytes]
     prop:
       summary: The pose of a cube, from the authority, or from the client that holds it.
-      description: sub_index is the zone in the packets of today. The authority on main sends and takes it.
+      description: sub_index is the zone in the packets of today. Both authorities send and take it.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -325,7 +313,7 @@ components:
           - [zero, 22 bytes]
     heartbeat:
       summary: The island's lease, its tick, and the last tick committed.
-      description: The authority on main sends it.
+      description: Both authorities send it.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -339,7 +327,7 @@ components:
           - [durable_tick, u64]
     move:
       summary: Which way a person walks. It holds no position.
-      description: No authority on main takes it.
+      description: Both authorities take it.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -356,7 +344,7 @@ components:
           parts: { head: 1, left_hand: 2, right_hand: 3, hips: 4 }
     party:
       summary: Where the party is, and when it moves.
-      description: No authority on main sends it.
+      description: The recruited role sends it, and netphysd doesn't.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -372,7 +360,7 @@ components:
           - [ticks_to_next_move, u32]
     like:
       summary: A Like for a committed build.
-      description: No authority on main takes it.
+      description: The recruited role takes it, and netphysd doesn't.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -385,7 +373,7 @@ components:
           - [player, u32]
     layer:
       summary: Enter an overlay.
-      description: No authority on main takes it.
+      description: The recruited role takes it, and netphysd doesn't.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -398,7 +386,7 @@ components:
           - [identity, u32]
     hello:
       summary: The first message of a connection. Token 0 asks for a new session.
-      description: No authority on main takes it.
+      description: The recruited role takes it, and netphysd doesn't.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -410,7 +398,7 @@ components:
           - [token, u64]
     welcome:
       summary: The session's player and its token. Token 0 says that the session has ended.
-      description: No authority on main sends it.
+      description: The recruited role sends it, and netphysd doesn't.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -422,7 +410,7 @@ components:
           - [token, u64]
     redirect:
       summary: Which authority holds the zone that was asked for, and where it is.
-      description: No authority on main sends it.
+      description: Both authorities send it.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -437,7 +425,7 @@ components:
           - [certificate_hash, 32 bytes]
     bye:
       summary: The end of the session.
-      description: No authority on main takes it.
+      description: The recruited role takes it. netphysd sends it to a connection whose player a later one has.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -449,7 +437,7 @@ components:
           - [token, u64]
     request:
       summary: A request about one cube.
-      description: The authority on main takes it. The operations are in x-numbers.
+      description: Both authorities take it. The operations are in x-numbers.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 13, maxLength: 13 }
       x-wire:
@@ -462,7 +450,7 @@ components:
           - [player, u32]
     identifiedRequest:
       summary: A request with an identity, which its answer repeats.
-      description: No authority on main reads the identity.
+      description: The recruited role reads the identity, and netphysd doesn't.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 17, maxLength: 17 }
       x-wire:
@@ -473,7 +461,7 @@ components:
           - [identity, u32]
     answer:
       summary: The answer to a request.
-      description: The authority on main sends the first four answers of x-numbers.
+      description: netphysd sends the first four answers of x-numbers, and the recruited role all that are sent.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 5, maxLength: 5 }
       x-wire:
@@ -484,7 +472,7 @@ components:
           - [gid, u32]
     identifiedAnswer:
       summary: The answer to a request that had an identity.
-      description: No authority on main sends it.
+      description: The recruited role sends it, and netphysd doesn't.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 9, maxLength: 9 }
       x-wire:
