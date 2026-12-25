@@ -226,8 +226,69 @@ struct HttpResponse {
 	std::string body;
 };
 
-// A response whose body length is stated. One that states none is refused: the only responses read here
-// are a map host's own, which always state it.
+// The body of a message sent in chunks (RFC 9112 7.1): `body` is what the chunks hold, and `consumed` counts the
+// bytes up to the end of the last. Fields after the last chunk are passed over.
+inline ParseStatus parse_chunked_body(std::string_view buffer,
+                                      size_t maximum_body,
+                                      std::string& body,
+                                      size_t& consumed) {
+	size_t offset = 0;
+	body.clear();
+	for (;;) {
+		size_t line_end = buffer.find("\r\n", offset);
+		if (line_end == std::string_view::npos) {
+			return buffer.size() - offset > 16384 ? ParseStatus::invalid : ParseStatus::incomplete;
+		}
+		std::string_view line = buffer.substr(offset, line_end - offset);
+		std::string_view digits = line.substr(0, line.find(';'));
+		while (!digits.empty() && (digits.back() == ' ' || digits.back() == '\t')) {
+			digits.remove_suffix(1);
+		}
+		if (digits.empty() || digits.size() > 8) {
+			return ParseStatus::invalid;
+		}
+		size_t length = 0;
+		for (char digit : digits) {
+			int value = digit >= '0' && digit <= '9'   ? digit - '0'
+			            : digit >= 'a' && digit <= 'f' ? digit - 'a' + 10
+			            : digit >= 'A' && digit <= 'F' ? digit - 'A' + 10
+			                                           : -1;
+			if (value < 0) {
+				return ParseStatus::invalid;
+			}
+			length = length * 16 + static_cast<size_t>(value);
+		}
+		offset = line_end + 2;
+		if (length == 0) {
+			// The fields that may follow end with an empty line, as the head does.
+			for (;;) {
+				size_t field_end = buffer.find("\r\n", offset);
+				if (field_end == std::string_view::npos) {
+					return buffer.size() - offset > 16384 ? ParseStatus::invalid : ParseStatus::incomplete;
+				}
+				const bool last = field_end == offset;
+				offset = field_end + 2;
+				if (last) {
+					consumed = offset;
+					return ParseStatus::complete;
+				}
+			}
+		}
+		if (length > maximum_body - body.size()) {
+			return ParseStatus::invalid;
+		}
+		if (buffer.size() - offset < length + 2) {
+			return ParseStatus::incomplete;
+		}
+		if (buffer.substr(offset + length, 2) != "\r\n") {
+			return ParseStatus::invalid;
+		}
+		body.append(buffer.substr(offset, length));
+		offset += length + 2;
+	}
+}
+
+// A response whose body length is stated, or that is sent in chunks. One that is neither is refused.
 inline HttpResponse parse_http_response(std::string_view buffer,
                                         size_t maximum_head = 16384,
                                         size_t maximum_body = 1048576) {
@@ -252,6 +313,7 @@ inline HttpResponse parse_http_response(std::string_view buffer,
 		response.code = response.code * 10 + (status_line[index] - '0');
 	}
 	bool has_length = false;
+	bool chunked = false;
 	uint64_t body_length = 0;
 	size_t offset = line_end == std::string_view::npos ? head.size() : line_end + 2;
 	while (offset < head.size()) {
@@ -286,9 +348,24 @@ inline HttpResponse parse_http_response(std::string_view buffer,
 				body_length = body_length * 10 + static_cast<uint64_t>(digit - '0');
 			}
 			has_length = true;
+		} else if (header.name == "transfer-encoding") {
+			if (to_lowercase(header.value) != "chunked") {
+				response.status = ParseStatus::invalid;
+				return response;
+			}
+			chunked = true;
 		}
 		response.headers.push_back(std::move(header));
 		offset = next + 2;
+	}
+	if (chunked) {
+		size_t body_consumed = 0;
+		// A length beside the chunks leaves the end of the message open to two readings.
+		response.status =
+		    has_length ? ParseStatus::invalid
+		               : parse_chunked_body(buffer.substr(head_end + 4), maximum_body, response.body, body_consumed);
+		response.consumed = response.status == ParseStatus::complete ? head_end + 4 + body_consumed : 0;
+		return response;
 	}
 	if (!has_length || body_length > maximum_body) {
 		response.status = ParseStatus::invalid;

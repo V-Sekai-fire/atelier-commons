@@ -127,8 +127,8 @@
           # The Atelier editor and its companion: a web application. Only the editor outputs below
           # read it, by path; no FoundationDB build step does.
           ./editor
-          # The BLAKE3 header and its known-answer check: only .#blake3_known_answers reads them, by path.
-          ./contrib/blake3
+          # The BLAKE3 header's known-answer check: only .#blake3_known_answers reads it, by path.
+          ./contrib/blake3/test
           # The cube sandbox client: a Godot project and its desk scripts. No build step reads it; the engine it
           # runs on is fetched at .#client-engine-windows.
           ./client
@@ -438,6 +438,8 @@
       hidamaPaths = [
         ./contrib/fz
         ./contrib/grisu2
+        # Read by the map host's accounts (fdbserver/spatial_fabric/account_secret.h).
+        ./contrib/blake3
         ./fdbserver/netphys
         ./fdbserver/workloads/guests
         ./fdbserver/workloads/flowrvstore_guest.h

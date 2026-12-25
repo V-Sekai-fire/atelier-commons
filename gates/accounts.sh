@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# accounts -- signing in at the map host: sessions over HTTP, the Socket.IO login with a session's token, and the device grant, with planted controls (a cold build is long)
+# accounts -- signing in at the map host: sessions over HTTP, the Socket.IO login with a session's token, the device grant, and two scripted providers on one account, with planted controls (a cold build is long)
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 step "Build the guest and the stock files (.#spatial_fabric_tools)" <<'STEP'
@@ -16,4 +16,8 @@ STEP
 
 step -a "Suite accounts_hubs: three hubs on three processes, with clogging and machines stopped; then its planted controls" <<'STEP'
 bash gates/scripts/spatial_fabric_sim.sh accounts_hubs
+STEP
+
+step -a "Suite providers: two scripted identity providers and one account; then its planted controls" <<'STEP'
+bash gates/scripts/spatial_fabric_sim.sh providers
 STEP

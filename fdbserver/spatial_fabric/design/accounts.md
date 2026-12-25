@@ -30,8 +30,11 @@ switched on; with them off, every path is a file of the map, as before.
 | `POST /device/approve`       | Approve a user code as the signed-in account                | Landed  |
 | `POST /device/deny`          | Refuse a user code                                          | Landed  |
 | `GET /device` (no `/api/v1`) | The page a phone opens: it takes the code and approves it   | Landed  |
-| `GET /login/github`          | Start GitHub's authorisation-code flow                      | Planned |
-| `GET /login/github/callback` | Finish it                                                   | Planned |
+| `GET /login/<provider>`      | Start a provider's authorisation-code flow, in a browser    | Landed, against a scripted provider |
+| `GET /login/<provider>/callback` | Finish it                                               | Landed, against a scripted provider |
+| `GET /login/native/<provider>` | Start it for a client that opens a browser                | Landed, against a scripted provider |
+| `GET /login/native/<provider>/callback` | Finish it, with a one-time code to the client    | Landed, against a scripted provider |
+| `POST /login/native/token`   | Exchange the one-time code for a session                    | Landed, against a scripted provider |
 
 A route is "Landed" when the `accounts` gate judges it. The table is changed in the commit after the one that
 lands a route.
@@ -55,11 +58,12 @@ A sign-in also sets the cookie: `session=<token>; Path=/; Max-Age=604800; HttpOn
 A token lives 168 hours from the moment it's made. Time is the cluster process's Flow clock, read once for
 each request and handed to the machine in the event. In the simulator that's simulated time.
 
-Three things are each behind one function, so each can change in one place (`account_secret.h`):
+Four things are each behind one function, so each can change in one place (`account_secret.h`):
 
 | Function                 | Today                                              | Why it may change                         |
 | ------------------------ | -------------------------------------------------- | ----------------------------------------- |
-| `account_token_digest`   | SHA-256, lowercase hexadecimal                     | BLAKE3, when the tree has it              |
+| `account_token_digest`   | BLAKE3 (`contrib/blake3`), lowercase hexadecimal   | It was SHA-256 until the tree had BLAKE3. A session made before the change is signed in again |
+| `account_code_challenge` | SHA-256 in base64url, without padding              | Never: RFC 7636 fixes it                  |
 | `account_random_bytes`   | OpenSSL's generator; in the simulator, the seeded one | Never, but a test must be able to seed it |
 | `derive_password_key`    | PBKDF2-HMAC-SHA256, the iteration count in the row | A stronger function, row by row           |
 
@@ -207,6 +211,75 @@ A hub that stops in the middle of a grant loses nothing: the grant is its rows. 
 poll. An approval whose commit landed is in the row, and one that didn't is not; the code is approved once
 or not at all.
 
+## Signing in through a provider
+
+GitHub is a browser's provider and VRoid Hub is a native client's. What differs between them is data
+(`account_provider.h`): the addresses, the scope, the headers, and where the answer holds who the person is.
+Both take the same flow, RFC 6749's authorisation code with a verifier (RFC 7636).
+
+> Important: No real provider has been asked. The gate plays both with a script. The listening workload has no
+> option for a provider's client id and secret, so a running host names no provider and answers these routes
+> with 400. The addresses and the fields of the answers are written from the providers' documents and from
+> Uro's source, and were not tried.
+
+In a browser:
+
+1. `GET /login/github` answers `{"url","state","callback_url"}` and sets the cookie `login`, which only these
+   routes are sent.
+2. The person opens `url` and says yes. The provider sends the browser to the callback with a code.
+3. The host exchanges the code, asks who the person is, and sends the browser to `/login?provider=github` with
+   the session's cookie. If it failed, the address has `error`, and no session's cookie is set.
+   There's no page at `/login` yet: it comes with the front door.
+
+In a native client:
+
+1. The client listens on a port of the person's machine, makes a verifier, and asks
+   `GET /login/native/vroid?port=&code_challenge=`. The answer is the same three fields.
+2. It opens `url` in a browser. The callback sends that browser to `http://127.0.0.1:<port>/?code=`, or to the
+   same address with `error`.
+3. The client posts `{"code","code_verifier"}` to `/login/native/token` and is answered as `POST /session` is.
+   A code that is unknown, redeemed, older than 60 seconds, or shown without its verifier is 400
+   `{"error":"invalid_grant"}`.
+
+The code is this host's own. The provider's code and token are in one call of one hub, and in no row and no
+address.
+
+One machine for each sign-in, kept in its row (`login_machine.h`):
+
+| State     | Event                                        | Next      | Actions                                                |
+| --------- | -------------------------------------------- | --------- | ------------------------------------------------------ |
+| `none`    | `start`                                      | `waiting` | Write the row, expiring in 600 s                       |
+| `waiting` | `callback`, from the browser that asked       | `claimed` | Write the row; this request asks the provider          |
+| `waiting` | `callback`, from another browser or for another provider | `waiting` | Refuse                                      |
+| `claimed` | `callback`                                   | `claimed` | Refuse: a callback is taken once                       |
+| `claimed` | `settle`, in a browser                       | `none`    | Clear the row; link or make the account; write a session |
+| `claimed` | `settle`, for a native client                | `handed`  | Link or make the account; write the one-time code      |
+| `claimed` | `abandon`: the provider named nobody         | `none`    | Clear the row                                          |
+| `handed`  | `redeem` with the verifier                   | `none`    | Clear the rows; write a session                        |
+| any       | any, at or past the expiry                   | the same  | Refuse. The rows are left for the next `start` to sweep |
+
+The provider is asked between two transactions, because it takes a code once and may be slow. If a hub is lost
+between them, nobody can finish that sign-in: it runs out, and the person asks again. No account and no session
+is made twice.
+
+Which account a sign-in ends on:
+
+| The identity is held by | Somebody was signed in when it was asked for | It ends on                                      |
+| ----------------------- | -------------------------------------------- | ----------------------------------------------- |
+| An account              | No, or the same account                      | That account                                    |
+| Nobody                  | Yes                                          | Their account, which now holds this one too     |
+| Nobody                  | No                                           | A new account                                   |
+| An account              | Yes, another account                         | Neither: `identity_taken`                       |
+
+So a second provider is added by signing in to it while signed in, and two accounts are never merged. An
+address is no proof here of who somebody is: a person whose provider gives an address that another account has
+is told `conflict`, and signs in to that account first. A provider that gives no address leaves `email` null.
+An account made this way has no password, and no password signs in to it.
+
+The words in `error`: `invalid_state` (unknown, expired, taken, or another browser's), `invalid_code` (the
+provider refused, failed, or didn't answer in ten seconds), `access_denied`, `identity_taken`, `conflict`,
+`locked`.
+
 ## Several hubs
 
 Any number of hubs, in any number of processes, serve the same accounts, as they serve the same map. A hub
@@ -278,6 +351,11 @@ a key it's twenty decimal digits. A value is JSON, written canonically, unless i
 | `("account","device",<device code digest>)`          | `{"user_code","client_id","state","account","interval","polled_at","expires_at"}` |
 | `("account","device_by_user_code",<user code>)`      | The device code's digest                                                 |
 | `("account","device_by_expiry",<expiry>,<device code digest>)` | The device code digest, then the user code                     |
+| `("account","identity",<provider>,<provider's id>)`  | The id of the account that holds it, as text                             |
+| `("account","identity_by_account",<account id>,<provider>,<provider's id>)` | Empty                                             |
+| `("account","login_state",<state digest>)`           | `{"provider","state","native","proof","asker","account","claim","verifier","port","expires_at"}` |
+| `("account","login_by_code",<code digest>)`          | The sign-in's state digest                                               |
+| `("account","login_by_expiry",<expiry>,<state digest>)` | The state digest, then the one-time code's digest if there is one     |
 | `("account","outcome",<time>,<request name>)`        | The outcome's word                                                       |
 
 The account's row: `id` (a version 4 UUID as text), `username`, `email`, `display_name`, `persona`,
@@ -287,14 +365,11 @@ The account's row: `id` (a version 4 UUID as text), `username`, `email`, `displa
 `icon`, `banner`, `biography` or `status_message` yet: an answer sends them as `null`, and `status` as
 `offline`.
 
-No row holds a password, a session token or a device code.
-
-Rows to come, named now so that they don't collide: `("account","identity",<provider>,<provider's id>)`,
-`("account","identity_by_account",…)`, `("account","login_state",<state digest>)`.
+No row holds a password, a session token, a device code, or anything that a provider gave but who the person is.
 
 ## Seeding
 
-There's no registration yet. An account is made by the host's operator: `seed_account` writes one account if
+There's no registration yet. An account is made by a first sign-in through a provider, or by the host's operator: `seed_account` writes one account if
 its username isn't taken and leaves an account that exists as it is, as Uro's seeds do. The listening
 workload serves the routes when its option `publicBase` gives the address people reach it at, and makes one
 account from its options `accountUsername`, `accountEmail`, `accountPassword` and `accountIsAdmin`.
@@ -347,9 +422,9 @@ Different by design:
 | `POST`, `GET`, `DELETE /session`, `POST /session/renew`  | Ported  | Above                                                              |
 | `/device/code`, `/device/token`, `/device`, `approve`, `deny` | Ported | Above                                                           |
 | `POST /login`, `GET`/`DELETE /dashboard` aliases         | Planned | The browser's sign-in, with the user portal                        |
-| `GET /login/github`, its callback                        | Planned | Next: an outbound HTTPS call, then the flow, with `state` bound to the browser and checked |
-| `GET /login/native/vroid`, its callback                  | Planned | After GitHub. The client gets a one-time code, never the provider's token |
-| Several providers on one account                         | Planned | `identity` rows; linking decided in the callback's transaction     |
+| `GET /login/github`, its callback                        | Ported  | `state` is bound to the browser and checked. Not tried with GitHub itself |
+| `GET /login/native/vroid`, its callback                  | Ported  | The client gets a one-time code, never the provider's token. Not tried with VRoid Hub itself |
+| Several providers on one account                         | Ported  | `identity` rows; linking decided in the callback's transaction     |
 | `POST /registration`, `POST /users`                      | Planned | With the user portal. Until then accounts are seeded               |
 | `GET /profile`, `GET`/`PATCH /users/:id`, e-mail confirm | Planned | With the user portal                                               |
 | TOTP and backup codes                                    | Planned | After sign-in by a provider works                                  |
@@ -366,7 +441,7 @@ Different by design:
 
 ## The gate
 
-`accounts` and `accounts_hubs` run in the simulator on two seeds, twice each, and each seed's two runs must
+`accounts`, `accounts_hubs`, and `providers` run in the simulator on two seeds, twice each, and each seed's two runs must
 end on one `Unseed`. What `accounts` judges with one hub, and the defect planted to prove it can see:
 
 | Claim                                                                   | Planted control                                                   |
@@ -393,11 +468,23 @@ connections and stops and restarts the cluster's machines:
 | A hub stopped mid-redemption: the grant makes one session, not two and not none    |                                                           |
 | A token one hub gave logs a map session in at another                              |                                                           |
 
-The driver's own hub is the one that's stopped. The other two are reached over Flow, so their requests cross
+What `providers` judges, with GitHub and VRoid Hub each played by a script that checks what it's sent:
+
+| Claim                                                                              | Planted control                                           |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Two providers end on one account, and no second account is made                    | `login_forgets_asker`: who asked is forgotten, so a second account is made |
+| A sign-in that one browser started isn't finished by another                       | `login_unbound`: any browser's callback is taken          |
+| A forged state changes no row, and the provider isn't asked                         | A forged state, in the suite                              |
+| A sign-in expires after 600 simulated seconds, and a one-time code after 60        | `login_clock_held`: the sign-in's clock never moves       |
+| One new person at two hubs at one moment is one account                            |                                                           |
+| A hub lost in the middle of a sign-in: the person asks again, and has one account  |                                                           |
+| No row holds a provider's code or token, or a client's secret                       |                                                           |
+
+In `accounts_hubs`, the driver's own hub is the one that's stopped. The other two are reached over Flow, so their requests cross
 the simulator's network; a request sent again after a failed connection carries the same identifier and is
 run once.
 
-> Warning: Both gates leave the Redwood storage engine out. Redwood's page split compares keys through
+> Warning: These gates leave the Redwood storage engine out. Redwood's page split compares keys through
 > `commonPrefixLength` in `flow/Arena.h`, which reads words from unaligned bytes; this tree's compiler turns
 > that into aligned vector loads, and keys with a long shared prefix, as a session's are, end the storage
 > server with a segmentation fault. That's a defect of the tree, not of these rows, and it must be mended

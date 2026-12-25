@@ -22,8 +22,8 @@
 // JSON of their values (design/accounts.md has the table). A time is milliseconds of the Flow clock; in a
 // key it is twenty decimal digits, so key order is time order.
 //
-// No row holds a password, a session token or a device code: a password is its derived key, and the other
-// two are their digests.
+// No row holds a password, a session token, a device code or anything a provider gave: a password is its
+// derived key, and a token or a code of this host's is its digest.
 #ifndef FDBSERVER_SPATIAL_FABRIC_ACCOUNT_ROWS_H
 #define FDBSERVER_SPATIAL_FABRIC_ACCOUNT_ROWS_H
 
@@ -31,6 +31,7 @@
 #include "fdbserver/spatial_fabric/account_machine.h"
 #include "fdbserver/spatial_fabric/byte_text.h"
 #include "fdbserver/spatial_fabric/http_route.h"
+#include "fdbserver/spatial_fabric/login_machine.h"
 
 #include "rapidjson/document.h"
 
@@ -79,6 +80,30 @@ inline std::string account_device_by_expiry_prefix() {
 }
 inline std::string account_device_by_expiry_key(int64_t expires_at, std::string_view digest) {
 	return netphys::releng::encodeTuple({ "account", "device_by_expiry", account_decimal(expires_at), digest });
+}
+// The account that holds an identity: what a provider calls a person, under the provider's name.
+inline std::string account_identity_key(std::string_view provider, std::string_view subject) {
+	return netphys::releng::encodeTuple({ "account", "identity", provider, subject });
+}
+inline std::string account_identity_index_prefix(std::string_view account) {
+	return netphys::releng::encodeTuple({ "account", "identity_by_account", account });
+}
+inline std::string account_identity_index_key(std::string_view account,
+                                              std::string_view provider,
+                                              std::string_view subject) {
+	return netphys::releng::encodeTuple({ "account", "identity_by_account", account, provider, subject });
+}
+inline std::string account_login_key(std::string_view digest) {
+	return netphys::releng::encodeTuple({ "account", "login_state", digest });
+}
+inline std::string account_login_by_code_key(std::string_view digest) {
+	return netphys::releng::encodeTuple({ "account", "login_by_code", digest });
+}
+inline std::string account_login_by_expiry_prefix() {
+	return netphys::releng::encodeTuple({ "account", "login_by_expiry" });
+}
+inline std::string account_login_by_expiry_key(int64_t expires_at, std::string_view digest) {
+	return netphys::releng::encodeTuple({ "account", "login_by_expiry", account_decimal(expires_at), digest });
 }
 inline std::string account_outcome_prefix() {
 	return netphys::releng::encodeTuple({ "account", "outcome" });
@@ -294,6 +319,47 @@ inline void decode_device_row(std::string_view text, DeviceGrantMachine& grant) 
 	}
 }
 
+inline std::string encode_login_row(const LoginMachine& login) {
+	const char* state = login.state == LoginMachine::State::claimed  ? "claimed"
+	                    : login.state == LoginMachine::State::handed ? "handed"
+	                                                                 : "waiting";
+	JsonObjectText object;
+	object.string("provider", login.provider);
+	object.string("state", state);
+	object.boolean("native", login.native);
+	object.string("proof", login.proof);
+	object.string("asker", login.asker);
+	object.string("account", login.account);
+	object.string("claim", login.claim);
+	object.string("verifier", login.verifier);
+	object.integer("port", login.port);
+	object.integer("expires_at", login.expires_at);
+	return canonical_row(object);
+}
+
+inline void decode_login_row(std::string_view text, LoginMachine& login) {
+	rapidjson::Document document;
+	document.Parse<JAVASCRIPT_PARSE>(text.data(), text.size());
+	std::string state;
+	login.state = LoginMachine::State::none;
+	if (document.HasParseError() || !document.IsObject() || !row_text(document, "provider", login.provider) ||
+	    !row_text(document, "state", state) || !row_text(document, "proof", login.proof) ||
+	    !row_text(document, "asker", login.asker) || !row_text(document, "account", login.account) ||
+	    !row_text(document, "claim", login.claim) || !row_text(document, "verifier", login.verifier)) {
+		return;
+	}
+	login.native = row_boolean(document, "native");
+	login.port = static_cast<int>(row_integer(document, "port", 0));
+	login.expires_at = row_integer(document, "expires_at", 0);
+	if (state == "waiting") {
+		login.state = LoginMachine::State::waiting;
+	} else if (state == "claimed") {
+		login.state = LoginMachine::State::claimed;
+	} else if (state == "handed") {
+		login.state = LoginMachine::State::handed;
+	}
+}
+
 // The account as its owner is sent it. What the old service kept and this one does not yet is null.
 inline std::string account_ruleset_json(const AccountRow& account) {
 	JsonObjectText ruleset;
@@ -314,7 +380,12 @@ inline std::string account_user_json(const AccountRow& account) {
 	user.null("biography");
 	user.string("status", "offline");
 	user.null("status_message");
-	user.string("email", account.email);
+	// A provider may give no address, and none is made up.
+	if (account.email.empty()) {
+		user.null("email");
+	} else {
+		user.string("email", account.email);
+	}
 	if (account.email_confirmed_at > 0) {
 		user.string("email_confirmed_at", account_iso_time(account.email_confirmed_at));
 	} else {

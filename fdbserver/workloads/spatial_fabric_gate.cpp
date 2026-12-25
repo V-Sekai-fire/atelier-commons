@@ -32,6 +32,7 @@
  *   procedures                the Lean model's script of the stock procedures, replayed step by step
  *   accounts                  signing in over HTTP, the login with what that gave, and the device grant
  *   accounts_hubs             the same accounts served by three hubs, each on a process of its own
+ *   providers                 signing in through identity providers, each played by a script
  *
  * A suite tallies checks, which must hold, and planted controls, which the code under test must refuse.
  * The run passes only if every check held and every control was caught. `plant` names a defect to run the
@@ -51,6 +52,7 @@
 #include "fdbserver/spatial_fabric/suites/order_suite.h"
 #include "fdbserver/spatial_fabric/suites/overlay_suite.h"
 #include "fdbserver/spatial_fabric/suites/procedures_suite.h"
+#include "fdbserver/spatial_fabric/suites/providers_suite.h"
 #include "fdbserver/spatial_fabric/suites/rules_suite.h"
 #include "fdbserver/tester/workloads.h"
 #include "flow/Trace.h"
@@ -138,6 +140,8 @@ struct SpatialFabricGateWorkload : TestWorkload {
 			co_await spatial_fabric::run_accounts_hubs_suite(database, &guest, self->plant, self->clientCount, &report);
 		} else if (self->suite == "accounts") {
 			co_await spatial_fabric::run_accounts_suite(database, &guest, self->plant, &report);
+		} else if (self->suite == "providers") {
+			co_await spatial_fabric::run_providers_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "procedures") {
 			std::string gold;
 			report.check("the model's script of the procedures is readable",

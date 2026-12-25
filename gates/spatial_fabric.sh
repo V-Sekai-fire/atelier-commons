@@ -34,6 +34,11 @@ if bash gates/scripts/spatial_fabric_contract.sh "$WORK/planted.yaml"; then
 	echo "control: a document missing an action compared equal"
 	exit 1
 fi
+sed 's#/api/v1/device/token#/api/v1/device/tokens#' fdbserver/spatial_fabric/design/asyncapi.yaml > "$WORK/planted_route.yaml"
+if bash gates/scripts/spatial_fabric_contract.sh "$WORK/planted_route.yaml"; then
+	echo "control: a document with a route of another name compared equal"
+	exit 1
+fi
 STEP
 
 # The map prints numbers with the library the Godot engine prints them with. The copy in contrib/grisu2 must be

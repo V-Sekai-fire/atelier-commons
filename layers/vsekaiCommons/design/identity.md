@@ -3,7 +3,10 @@
 This page covers accounts, sign-in providers, and sessions. Read [bots and players](bots_and_players.md) first:
 there's one way of being someone, and a bot uses it too.
 
-> Decided, not yet built.
+> Decided. Sessions, the device grant, both provider flows, and two providers on one account are built in the map
+> host and gated in the simulator against scripted providers. No real provider has been asked, and a running host
+> has no way yet to be given a provider's client id and secret. Circles and creator names aren't built. See
+> [`fdbserver/spatial_fabric/design/accounts.md`](../../../fdbserver/spatial_fabric/design/accounts.md).
 
 ## What is decided
 
@@ -66,19 +69,21 @@ The manner of these machines is already a header: `fdbserver/spatial_fabric/stat
 named states and one event handler that touches no clock and no socket, an actor with a mailbox runs it, and a
 timeout is an event. See [state machines with mailboxes](innovations_map_host.md#state-machines-with-mailboxes).
 
-How another role is to ask whether a session is valid is written on the accounts branch, and isn't on `main`:
+How another role asks whether a session is valid:
 the role reads the session's rows in its own transaction, or asks with the digest of the token. The authority
 is to ask that way. See [accounts and the device grant](innovations_map_host.md#accounts-and-the-device-grant).
 
 ## The providers
 
-- GitHub signs in by the device grant. The callback path is `/api/v1/login/github/callback`.
+- GitHub signs in by the authorization-code flow in a browser. The callback path is
+  `/api/v1/login/github/callback`. A headset uses the host's own device grant, which a person approves from any
+  session, however they signed in.
 - VRoid Hub signs in by the native-app flow. The callback path is `/api/v1/login/native/vroid/callback`. The
   provider is `hub.vroid.com`, with the header `X-Api-Version: 11` and the scope `default`. The account is read
   from `/api/account`.
 - In the native-app flow, the client receives a one-time code and exchanges it with the service. The
   provider's access token never crosses the local port in a URL.
-- After sign-in with VRoid Hub, the client can list and download the person's avatars. They arrive as entries
+- Not built: after sign-in with VRoid Hub, the client can list and download the person's avatars. They arrive as entries
   in the [inventory](inventory.md).
 
 ## Prior art

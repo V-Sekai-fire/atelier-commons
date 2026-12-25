@@ -18,9 +18,9 @@
  * limitations under the License.
  */
 
-// Signing in, served by the map's own listener: the routes under /api/v1 and the page at /device
-// (design/accounts.md). The routes, their bodies and their refusals are those of the Godot backend this
-// replaces, so that a client written for it signs in here unchanged.
+// Signing in, served by the map's own listener: the sessions and the device grant under /api/v1, and the page
+// at /device (design/accounts.md). Signing in through a provider is login_service.h's. The routes, their bodies and
+// their refusals are those of the Godot backend this replaces, so that a client written for it signs in here unchanged.
 //
 // A request is one transaction, as an action on the map is. The machine of the token or the grant it names
 // (account_machine.h) is made from its row, handed the request as one event with the time in it, and its
@@ -34,6 +34,7 @@
 #define FDBSERVER_SPATIAL_FABRIC_ACCOUNT_SERVICE_H
 
 #include "fdbserver/spatial_fabric/account_machine.h"
+#include "fdbserver/spatial_fabric/account_provider.h"
 #include "fdbserver/spatial_fabric/account_rows.h"
 #include "fdbserver/spatial_fabric/account_secret.h"
 #include "fdbserver/spatial_fabric/http_route.h"
@@ -102,12 +103,14 @@ struct AccountService {
 	// this and a path that begins with a slash.
 	std::string public_base = "http://localhost:8480";
 	int password_iterations = PASSWORD_ITERATIONS; // of an account made here
+	std::vector<IdentityProvider> providers; // those the operator named; none unless told
 
 	PasswordDesk desk;
 	PromiseStream<PasswordDesk::Event> desk_mailbox;
 	Future<Void> desk_actor;
 	int checks_waiting = 0;
-	int64_t held_clock = -1; // the planted defect `device_clock_held`: the first time read, kept
+	int64_t held_clock =
+	    -1; // the planted defects `device_clock_held` and `login_clock_held`: the first time read, kept
 	std::vector<std::pair<std::string, SessionLookup>> planted_cache; // of `session_cached`, and no other
 
 	AccountService() = default;
@@ -162,8 +165,9 @@ inline int64_t account_clock() {
 	return static_cast<int64_t>(now() * 1000.0);
 }
 
-inline int64_t device_clock(const AccountContext& context) {
-	if (context.plant != "device_clock_held") {
+// The clock a grant and a sign-in through a provider run out by.
+inline int64_t grant_clock(const AccountContext& context) {
+	if (context.plant != "device_clock_held" && context.plant != "login_clock_held") {
 		return account_clock();
 	}
 	if (context.service->held_clock < 0) {
@@ -310,8 +314,30 @@ struct AccountSeed {
 	int iterations = PASSWORD_ITERATIONS;
 };
 
-// Makes the account unless its username is taken. True when this call made it. An administrator is given
-// the fact that lets its persona write the map, in the transaction that writes its row.
+// Writes a new account's rows, with the next persona in it. An administrator is given the fact that lets its
+// persona write the map. The caller has looked that the name and the address are nobody's.
+inline Future<Void> write_new_account(MapTransaction* writer, AccountRow* account) {
+	std::optional<std::string> counter = co_await writer->get(account_persona_counter_key());
+	// Persona 1 is the host key's.
+	int64_t last = counter.has_value() ? std::strtoll(counter.value().c_str(), nullptr, 10) : 1;
+	account->persona = last + 1;
+	writer->set(account_persona_counter_key(), std::to_string(account->persona));
+	writer->set(account_row_key(account->id), encode_account_row(*account));
+	writer->set(account_by_username_key(account->username), account->id);
+	if (!account->email.empty()) {
+		writer->set(account_by_email_key(account->email), account->id);
+	}
+	if (account->is_admin) {
+		std::vector<MapRow> facts;
+		append_map_fact(facts, "msf_admin", account_decimal(account->persona), "yes");
+		for (const MapRow& fact : facts) {
+			writer->set(fact.key, fact.value);
+		}
+	}
+	co_return;
+}
+
+// Makes the account unless its username is taken. True when this call made it.
 inline Future<bool> seed_account(Database database, std::string prefix, AccountSeed seed) {
 	AccountRow account;
 	account.id = account_random_identifier();
@@ -340,21 +366,7 @@ inline Future<bool> seed_account(Database database, std::string prefix, AccountS
 			if (taken.has_value()) {
 				co_return taken.value() == account.id;
 			}
-			std::optional<std::string> counter = co_await writer.get(account_persona_counter_key());
-			// Persona 1 is the host key's.
-			int64_t last = counter.has_value() ? std::strtoll(counter.value().c_str(), nullptr, 10) : 1;
-			account.persona = last + 1;
-			writer.set(account_persona_counter_key(), std::to_string(account.persona));
-			writer.set(account_row_key(account.id), encode_account_row(account));
-			writer.set(account_by_username_key(account.username), account.id);
-			writer.set(account_by_email_key(account.email), account.id);
-			if (account.is_admin) {
-				std::vector<MapRow> facts;
-				append_map_fact(facts, "msf_admin", account_decimal(account.persona), "yes");
-				for (const MapRow& fact : facts) {
-					writer.set(fact.key, fact.value);
-				}
-			}
+			co_await write_new_account(&writer, &account);
 			co_await writer.commit();
 			co_return true;
 		} catch (Error& error) {
@@ -511,9 +523,11 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 		co_await writer.onError(failure);
 	}
 
-	// A name nobody has costs what a wrong password costs, so the time taken says nothing of which it was.
+	// A name nobody has, and an account with no password, cost what a wrong password costs, so the time taken
+	// says nothing of which it was.
 	PasswordRecord record;
-	if (found) {
+	const bool has_password = found && account.password.scheme == PASSWORD_SCHEME;
+	if (has_password) {
 		record = account.password;
 	} else {
 		record.scheme = PASSWORD_SCHEME;
@@ -526,7 +540,7 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 	if (context.plant == "session_any_password") {
 		right = true;
 	}
-	if (!found || !right) {
+	if (!has_password || !right) {
 		co_return json_refusal(401, "Invalid credentials", "unauthorized");
 	}
 	if (account.locked_at > 0) {
@@ -750,7 +764,7 @@ inline Future<RouteResponse> serve_device_code(AccountContext context, HttpReque
 	for (int index = 0; index < 8; index++) {
 		candidates.push_back(account_random_user_code());
 	}
-	const int64_t now = device_clock(context);
+	const int64_t now = grant_clock(context);
 	std::string user_code;
 	Transaction transaction(context.database);
 	MapTransaction writer{ &transaction, context.prefix };
@@ -833,7 +847,7 @@ inline Future<RouteResponse> serve_device_token(AccountContext context, HttpRequ
 	const std::string name = encode_hex(account_random_bytes(12));
 	const std::string token = account_random_token();
 	const std::string token_digest = account_token_digest(token);
-	const int64_t now = device_clock(context);
+	const int64_t now = grant_clock(context);
 	std::string word;
 	AccountRow account;
 	Transaction transaction(context.database);
@@ -940,7 +954,7 @@ inline Future<RouteResponse> serve_device_decision(AccountContext context,
 	const std::string session_digest = account_token_digest(token.token);
 	const std::string name = encode_hex(account_random_bytes(12));
 	const int64_t now = account_clock();
-	const int64_t grant_now = device_clock(context);
+	const int64_t grant_now = grant_clock(context);
 	const bool writes = kind != DeviceGrantMachine::EventKind::look;
 	DeviceGrantMachine grant;
 	Transaction transaction(context.database);
@@ -1086,112 +1100,6 @@ inline const char* const DEVICE_PAGE =
     "</script>\n"
     "</body>\n"
     "</html>\n";
-
-// ---- the router -----------------------------------------------------------------------------------------
-
-enum AccountHandler : int {
-	ACCOUNT_SESSION_CREATE = 1,
-	ACCOUNT_SESSION_READ,
-	ACCOUNT_SESSION_DELETE,
-	ACCOUNT_SESSION_RENEW,
-	ACCOUNT_DEVICE_CODE,
-	ACCOUNT_DEVICE_TOKEN,
-	ACCOUNT_DEVICE_LOOK,
-	ACCOUNT_DEVICE_APPROVE,
-	ACCOUNT_DEVICE_DENY,
-	ACCOUNT_DEVICE_PAGE,
-};
-
-inline const Route ACCOUNT_ROUTES[] = {
-	{ "POST", "/api/v1/session", ACCOUNT_SESSION_CREATE },
-	{ "GET", "/api/v1/session", ACCOUNT_SESSION_READ },
-	{ "DELETE", "/api/v1/session", ACCOUNT_SESSION_DELETE },
-	{ "POST", "/api/v1/session/renew", ACCOUNT_SESSION_RENEW },
-	{ "POST", "/api/v1/device/code", ACCOUNT_DEVICE_CODE },
-	{ "POST", "/api/v1/device/token", ACCOUNT_DEVICE_TOKEN },
-	{ "GET", "/api/v1/device", ACCOUNT_DEVICE_LOOK },
-	{ "POST", "/api/v1/device/approve", ACCOUNT_DEVICE_APPROVE },
-	{ "POST", "/api/v1/device/deny", ACCOUNT_DEVICE_DENY },
-	{ "GET", "/device", ACCOUNT_DEVICE_PAGE },
-};
-
-// Whether a path is the router's. Every other path is a file of the map.
-inline bool account_route_claims(std::string_view path) {
-	return path == "/device" || path == "/api/v1" || path.rfind("/api/v1/", 0) == 0;
-}
-
-inline Future<RouteResponse> serve_account_request(AccountContext context, HttpRequest request) {
-	std::vector<std::string> segments;
-	std::vector<std::string> taken;
-	if (!path_segments(request.path, segments)) {
-		co_return refuse_bad_request();
-	}
-	if (request.method == "OPTIONS") {
-		RouteResponse preflight;
-		preflight.status = 204;
-		preflight.headers.push_back(HttpHeader{ "Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS" });
-		preflight.headers.push_back(HttpHeader{ "Access-Control-Allow-Headers", "Authorization, Content-Type" });
-		preflight.headers.push_back(HttpHeader{ "Access-Control-Max-Age", "600" });
-		co_return preflight;
-	}
-	const Route* route = match_route(ACCOUNT_ROUTES, request.method, segments, taken);
-	RouteResponse response = refuse_not_found();
-	switch (route == nullptr ? 0 : route->handler) {
-	case ACCOUNT_SESSION_CREATE: {
-		RouteResponse served = co_await serve_session_create(context, request);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_SESSION_READ: {
-		RouteResponse served = co_await serve_session_read(context, request);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_SESSION_DELETE: {
-		RouteResponse served = co_await serve_session_delete(context, request);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_SESSION_RENEW: {
-		RouteResponse served = co_await serve_session_renew(context, request);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_DEVICE_CODE: {
-		RouteResponse served = co_await serve_device_code(context, request);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_DEVICE_TOKEN: {
-		RouteResponse served = co_await serve_device_token(context, request);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_DEVICE_LOOK: {
-		RouteResponse served = co_await serve_device_decision(context, request, DeviceGrantMachine::EventKind::look);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_DEVICE_APPROVE: {
-		RouteResponse served = co_await serve_device_decision(context, request, DeviceGrantMachine::EventKind::approve);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_DEVICE_DENY: {
-		RouteResponse served = co_await serve_device_decision(context, request, DeviceGrantMachine::EventKind::deny);
-		response = std::move(served);
-		break;
-	}
-	case ACCOUNT_DEVICE_PAGE:
-		response = text_response(200, "text/html; charset=utf-8", DEVICE_PAGE);
-		response.headers.push_back(HttpHeader{ "X-Frame-Options", "DENY" });
-		response.headers.push_back(HttpHeader{ "Cache-Control", "no-store" });
-		break;
-	default:
-		break;
-	}
-	co_return response;
-}
 
 } // namespace spatial_fabric
 

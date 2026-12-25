@@ -360,6 +360,96 @@ channels:
     messages:
       page:
         $ref: '#/components/messages/devicePage'
+  providerLogin:
+    address: '/api/v1/login/{provider}'
+    title: The start of a browser's sign-in through a provider
+    description: >-
+      Only a provider that the operator named is known. Asked with a session, the provider is added to that account.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      provider:
+        description: The provider's name, such as github or vroid.
+    messages:
+      ask:
+        $ref: '#/components/messages/loginAsk'
+      started:
+        $ref: '#/components/messages/loginStarted'
+      unknown:
+        $ref: '#/components/messages/loginProviderUnknown'
+      forbiddenToken:
+        $ref: '#/components/messages/accountForbiddenToken'
+  providerLoginCallback:
+    address: '/api/v1/login/{provider}/callback'
+    title: Where a provider sends the browser back to
+    description: >-
+      The browser that asked is the only one that may finish.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      provider:
+        description: The provider's name, such as github or vroid.
+    messages:
+      returned:
+        $ref: '#/components/messages/loginReturned'
+      ended:
+        $ref: '#/components/messages/loginEnded'
+      unknown:
+        $ref: '#/components/messages/loginProviderUnknown'
+  nativeLogin:
+    address: '/api/v1/login/native/{provider}'
+    title: The start of a native client's sign-in through a provider
+    description: >-
+      The client opens the address in a browser and listens on a port of its own machine.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      provider:
+        description: The provider's name, such as github or vroid.
+    messages:
+      ask:
+        $ref: '#/components/messages/nativeLoginAsk'
+      started:
+        $ref: '#/components/messages/loginStarted'
+      unknown:
+        $ref: '#/components/messages/loginProviderUnknown'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
+      forbiddenToken:
+        $ref: '#/components/messages/accountForbiddenToken'
+  nativeLoginCallback:
+    address: '/api/v1/login/native/{provider}/callback'
+    title: Where a provider sends a native client's browser back to
+    description: >-
+      The browser is sent on to the client, with a code of this host or with an error. Nothing of the provider is in that address.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      provider:
+        description: The provider's name, such as github or vroid.
+    messages:
+      returned:
+        $ref: '#/components/messages/loginReturned'
+      ended:
+        $ref: '#/components/messages/nativeLoginEnded'
+      unknown:
+        $ref: '#/components/messages/loginProviderUnknown'
+  nativeLoginToken:
+    address: '/api/v1/login/native/token'
+    title: The exchange of a native client's code for a session
+    description: >-
+      The code is good for 60 seconds and for one exchange, by the client that holds the verifier.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      redeem:
+        $ref: '#/components/messages/nativeLoginRedeem'
+      signedIn:
+        $ref: '#/components/messages/accountSignedIn'
+      refused:
+        $ref: '#/components/messages/nativeLoginRefused'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
   accountOther:
     address: '/api/v1/{rest}'
     title: Every other path under /api/v1
@@ -1325,6 +1415,95 @@ operations:
         $ref: '#/channels/devicePage'
       messages:
         - $ref: '#/channels/devicePage/messages/page'
+  startProviderLogin:
+    action: send
+    channel:
+      $ref: '#/channels/providerLogin'
+    summary: >-
+      Ask for the address at the provider that the person is to open.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/providerLogin/messages/ask'
+    reply:
+      channel:
+        $ref: '#/channels/providerLogin'
+      messages:
+        - $ref: '#/channels/providerLogin/messages/started'
+        - $ref: '#/channels/providerLogin/messages/unknown'
+        - $ref: '#/channels/providerLogin/messages/forbiddenToken'
+  returnFromProvider:
+    action: send
+    channel:
+      $ref: '#/channels/providerLoginCallback'
+    summary: >-
+      The person's browser comes back from the provider.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/providerLoginCallback/messages/returned'
+    reply:
+      channel:
+        $ref: '#/channels/providerLoginCallback'
+      messages:
+        - $ref: '#/channels/providerLoginCallback/messages/ended'
+        - $ref: '#/channels/providerLoginCallback/messages/unknown'
+  startNativeLogin:
+    action: send
+    channel:
+      $ref: '#/channels/nativeLogin'
+    summary: >-
+      Ask for the address at the provider that the client is to open in a browser.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/nativeLogin/messages/ask'
+    reply:
+      channel:
+        $ref: '#/channels/nativeLogin'
+      messages:
+        - $ref: '#/channels/nativeLogin/messages/started'
+        - $ref: '#/channels/nativeLogin/messages/unknown'
+        - $ref: '#/channels/nativeLogin/messages/badRequest'
+        - $ref: '#/channels/nativeLogin/messages/forbiddenToken'
+  returnFromProviderToNative:
+    action: send
+    channel:
+      $ref: '#/channels/nativeLoginCallback'
+    summary: >-
+      The person's browser comes back from the provider.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/nativeLoginCallback/messages/returned'
+    reply:
+      channel:
+        $ref: '#/channels/nativeLoginCallback'
+      messages:
+        - $ref: '#/channels/nativeLoginCallback/messages/ended'
+        - $ref: '#/channels/nativeLoginCallback/messages/unknown'
+  redeemNativeLogin:
+    action: send
+    channel:
+      $ref: '#/channels/nativeLoginToken'
+    summary: >-
+      Exchange the code that the browser brought for a session.
+    bindings:
+      http:
+        method: POST
+    messages:
+      - $ref: '#/channels/nativeLoginToken/messages/redeem'
+    reply:
+      channel:
+        $ref: '#/channels/nativeLoginToken'
+      messages:
+        - $ref: '#/channels/nativeLoginToken/messages/signedIn'
+        - $ref: '#/channels/nativeLoginToken/messages/refused'
+        - $ref: '#/channels/nativeLoginToken/messages/badRequest'
   askUnknownRoute:
     action: send
     channel:
@@ -2381,6 +2560,119 @@ components:
       bindings:
         http:
           statusCode: 204
+    loginAsk:
+      summary: No body. A session's token may be sent, and then the provider is added to its account.
+      payload:
+        type: string
+        maxLength: 0
+    nativeLoginAsk:
+      summary: The fields are in the query. A session's token may be sent, and then the provider is added to its account.
+      payload:
+        type: object
+        required: [port, code_challenge]
+        properties:
+          port:
+            type: string
+            description: Where the client listens on the person's machine, from 1 to 65535.
+          code_challenge:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{43}$'
+            description: RFC 7636's S256 challenge of a verifier that the client keeps.
+    loginStarted:
+      summary: Where to send the person. A browser's answer also sets the cookie named login, for 600 seconds.
+      contentType: application/json
+      payload:
+        type: object
+        required: [url, state, callback_url]
+        properties:
+          url:
+            type: string
+          state:
+            type: string
+            description: 32 random bytes in base64url. The host keeps only its digest.
+          callback_url:
+            type: string
+      bindings:
+        http:
+          statusCode: 200
+    loginProviderUnknown:
+      summary: The operator named no such provider for this way of signing in.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Unknown provider","code":"bad_request"}'
+      bindings:
+        http:
+          statusCode: 400
+    loginReturned:
+      summary: What the provider puts in the query. A browser's cookie named login must be the one it was given.
+      payload:
+        type: object
+        required: [state]
+        properties:
+          state:
+            type: string
+          code:
+            type: string
+          error:
+            type: string
+    loginEnded:
+      summary: >-
+        On to /login at the host's public address, with provider in the query. A sign-in that failed has error
+        there too, one of invalid_state, invalid_code, access_denied, identity_taken, conflict and locked. One that
+        did not sets the cookie named session.
+      headers:
+        type: object
+        required: [Location]
+        properties:
+          Location:
+            type: string
+      payload:
+        type: string
+        maxLength: 0
+      bindings:
+        http:
+          statusCode: 302
+    nativeLoginEnded:
+      summary: >-
+        On to http://127.0.0.1 at the client's port, with code or error in the query, and the errors of loginEnded.
+        A sign-in that is not known is sent to /login at the host's public address, since its port is not known.
+      headers:
+        type: object
+        required: [Location]
+        properties:
+          Location:
+            type: string
+      payload:
+        type: string
+        maxLength: 0
+      bindings:
+        http:
+          statusCode: 302
+    nativeLoginRedeem:
+      summary: The code that the browser brought, and the verifier whose challenge the sign-in was started with.
+      contentType: application/json
+      payload:
+        type: object
+        required: [code, code_verifier]
+        properties:
+          code:
+            type: string
+          code_verifier:
+            type: string
+    nativeLoginRefused:
+      summary: A field is missing, or the code is unknown, spent, too old, or not this client's.
+      contentType: application/json
+      payload:
+        type: object
+        required: [error]
+        properties:
+          error:
+            type: string
+            enum: [invalid_request, invalid_grant]
+      bindings:
+        http:
+          statusCode: 400
     deviceStart:
       summary: The device's name for itself.
       contentType: application/json
@@ -3303,7 +3595,8 @@ components:
         status_message:
           type: 'null'
         email:
-          type: string
+          type: [string, 'null']
+          description: Null when a provider gave none.
         email_confirmed_at:
           type: [string, 'null']
           format: date-time
