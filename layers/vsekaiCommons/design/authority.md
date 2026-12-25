@@ -300,7 +300,7 @@ island judged by its own oracle. Its second part isn't: the world's oracle acros
   present wire's redirect yet.
 - **Within an island, a viewer is handed the cubes it sees:** halo 0 from where it stands, in at 50 m and kept
   to 52 m. A viewer stands at the cube with the lowest gid that its player controls, so it doesn't move when
-  another of its cubes does. A viewer whose player controls no cube is handed every held cube of the island.
+  another of its cubes does. A viewer whose player controls no cube, and isn't in the world, is handed nothing.
   This is built and judged in every run, but no run yet puts a cube near the 50 m and 52 m lines.
 
 ### What is judged, and the score
@@ -1377,9 +1377,10 @@ Not built: renewing the certificate while the server runs, a discovery over TLS,
 - **A cube's packet says its tick where `entity_packet.md` has it**: the island's tick is at byte 68, and the first
   eight bytes of the payload are the spin again. They held the last committed tick, which the heartbeat says too.
 
-`gates/scripts/island_desk.sh` starts a scene of 16 cubes near each other and one 60 m away. A viewer that holds nothing
-is handed all 17 where the scene has them, on 61 of 61 ticks; one that holds a cube of the 16 is handed those 16 and not
-the one at 60 m. Its control is a desk that starts in a scene one micrometre higher, which the comparison catches.
+`gates/scripts/island_desk.sh` starts a scene of 16 cubes near each other and one 60 m away. A viewer whose player stands
+in the world is handed those 16 where the scene has them, each tick, and not the one at 60 m, and so is one that holds a
+cube. A viewer that stands nowhere is handed nothing. Its control is a desk that starts in a scene one micrometre higher,
+which the comparison catches.
 
 What it costs, and isn't solved: every cube in halo 0 is sent on every tick, at rest or not, 100 bytes each and 32 times a
 second. A thousand cubes at rest are 25.6 Mbit/s to each viewer. `netphysd` sends a sleeping cube less often.
@@ -1410,6 +1411,31 @@ How the role differs from netphysd for this client, as far as it was seen:
 
 The time from a grab to its answer was 39 ms to 63 ms. The two participants and the bot were on one machine, so this says
 nothing about a network.
+
+### The edge on a real network: who may reach it, its tokens and its certificates
+
+- **Only this machine reaches it.** A `HELLO` names its player and proves nothing, so an edge on another address would
+  let anyone be anybody. With the edge's settings given and an address that isn't loopback, the role fails when it starts,
+  with an event of severity 40 (`IslandAuthority_EdgeNotLoopback`), and holds no island. This stands until
+  [sign-in](identity.md) gives a `HELLO` something to prove itself by: its run is 16 of the 78 bytes, so there is room.
+- **A session's token comes from the system's generator** (`RAND_bytes`). In the simulator it comes from the run's own, so
+  that a run repeats. FoundationDB's generator outside the simulator is seeded too, and clients see what it draws.
+- **Certificates are renewed half way through their 13 days**, and the hash and the endpoint row follow. A session that
+  is up goes on with the certificate it began with. The client's private key is written for its owner alone to read.
+
+`gates/scripts/island_edge_real.sh` starts the role on another address, in a network namespace of its own, and must find
+it refused. `gates/scripts/check_session_token.sh` reads the source and has a planted token of the run's generator.
+`gates/scripts/island_desk.sh` renews the certificates each second, and requires another hash, a session that goes on, and
+a new one that is welcomed. Each of these checks first proves which program it runs against, by its SHA-256, start and
+settings, and again at its end: when the program isn't the one named, or another one runs at the end, there's no result.
+
+### Where a viewer stands
+
+A viewer stands at its player's root when the player is in the world ([the step](moving.md#the-step)), else at the cube
+with the lowest `gid` that the player holds, and else nowhere. A viewer that stands nowhere is handed nothing. A player
+comes into the world with the first `MOVE`. The real client sends one each tick from its welcome on, with nobody tracked
+too, so it sees the start world before it holds anything. New players enter at one of eight points about the first cube
+of the island's scene, on the floor.
 
 ### The socket fault, as it could be reported to FoundationDB
 
