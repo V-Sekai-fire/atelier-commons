@@ -76,6 +76,8 @@ func _initialize() -> void:
 func _enter(p_step: Step) -> void:
 	_step = p_step
 	_step_started_ms = Time.get_ticks_msec()
+	# A run that ends with no verdict shows here how far it came.
+	print("play_through: %s %s, %.1f s after the engine started" % [Time.get_datetime_string_from_system(true), Step.keys()[p_step], _step_started_ms / 1000.0])
 
 
 func _seconds_in_step() -> float:

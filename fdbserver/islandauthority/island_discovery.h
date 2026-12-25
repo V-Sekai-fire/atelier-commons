@@ -37,7 +37,8 @@ namespace island_authority {
 std::string certificate_hash(const char* p_pem);
 
 // Serves until it is cancelled, or the address can't be listened on.
-Future<Void> serve_discovery(Database p_database, NetworkAddress p_address, std::string p_certificate_hash);
+// The hash is read for each answer, and must outlive the actor.
+Future<Void> serve_discovery(Database p_database, NetworkAddress p_address, const std::string* p_certificate_hash);
 
 } // namespace island_authority
 

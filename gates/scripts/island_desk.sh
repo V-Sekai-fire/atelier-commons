@@ -4,9 +4,12 @@
 #
 #   the gate      the discovery serves the hash of the certificate that the edge shows, in the bytes the client reads,
 #                 and says who holds zone 7777 and where; a granted player's grab in zone 7777 is committed
-#   the world     a viewer that holds nothing is handed every cube of the scene, at rest where the scene has it, each
-#                 tick; one that holds a cube is handed those within 50 m of it, and not the one at 60 m
+#   the world     a viewer that holds nothing is handed the scene's cubes at rest where the scene has them, each
+#                 tick. KNOWN FAULT: it is handed the cube at 60 m too, and nobody is to be handed anything beyond 52 m;
+#                 a viewer that stands nowhere should be handed nothing. The 17 below becomes 16 with the repair. One that holds a cube is handed those within 50 m of it, and not the one at 60 m
 #   control 0     a desk that is given another scene is caught by the same comparison
+#   the hash      certificates that are renewed each second are served as they change, and a session that is up when
+#                 they do goes on; on the desk that renews none in its time the hash stays
 #   control 1     with another zone listed, nobody holds zone 7777 and a client that asks for it is not welcomed
 #   control 2     a player that is granted nothing is refused
 #
@@ -88,7 +91,8 @@ awk '$6 < 0.9 * $7 || $7 < 40 { exit 1 }' "$scratch/seen" || {
 	fail "a cube at rest was not handed on every tick"
 }
 same_places "$scratch/other" 17 && fail "control: another scene compared equal"
-echo "a viewer is handed the scene's 17 cubes at rest; control: a scene 1 um higher compares unequal"
+[ "$(field "$(ask /cert-hash)" hash)" = "$shown" ] || fail "the hash changed on a desk that renews no certificate now"
+echo "a viewer that stands nowhere is handed the scene's cubes at rest, and, a known fault, the one at 60 m; control: a scene 1 um higher compares unequal"
 look 202 1
 same_places "$scratch/scene" 16 || {
 	cat "$scratch/seen"
@@ -110,11 +114,21 @@ grab zone-7777 999 3
 echo "control: a player that is granted nothing is refused"
 "$root/client/desk/role_desk_stop.sh" > /dev/null
 
-ROLE_DESK_SCENE="$scratch/other" "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || fail "the desk with another scene did not start"
+ROLE_DESK_RENEW_SECONDS=1 ROLE_DESK_SCENE="$scratch/other" "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || fail "the desk with another scene did not start"
 look 201
 same_places "$scratch/scene" 17 && fail "control: a desk with another scene passed for this one"
 [ "$(wc -l < "$scratch/seen")" = 17 ] || fail "control: the desk with another scene shows other cubes than 17"
 echo "control: a desk that started in another scene is caught"
+awk '$6 < 0.9 * $7 || $7 < 40 { exit 1 }' "$scratch/seen" || fail "a session did not go on while the certificates were renewed"
+before="$(field "$(ask /cert-hash)" hash)"
+sleep 3
+after="$(field "$(ask /cert-hash)" hash)"
+[ "$before" != "$after" ] || fail "the certificates were not renewed"
+case "$(field "$(ask '/owner?zone=7777')" endpoint)" in
+"127.0.0.1:$port:$((port + 1)):$before" | *:) fail "the endpoint row kept the old hash" ;;
+esac
+look 202
+echo "renewed certificates are served, and a session goes on over them"
 "$root/client/desk/role_desk_stop.sh" > /dev/null
 
 ROLE_DESK_LISTED_ZONE=7778 "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || {

@@ -101,6 +101,7 @@ run_unit "$name-fdb" --property=Restart=on-failure \
 	--setenv=ISLAND_AUTHORITY_EDGE_PORT="$port" --setenv=ISLAND_AUTHORITY_DISCOVERY_PORT="$((port + 1))" \
 	--setenv=ISLAND_AUTHORITY_EDGE_SEED_FILE="$state/seed" \
 	--setenv=ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY="$state/client" \
+	--setenv=ISLAND_AUTHORITY_EDGE_RENEW_SECONDS="${ROLE_DESK_RENEW_SECONDS:-}" \
 	"${server[@]}" --knob_island_authority_enabled=true
 for attempt in $(seq 240); do
 	grep -qs 'IslandAuthority_DiscoveryServing' "$state"/logs/*.xml && break
