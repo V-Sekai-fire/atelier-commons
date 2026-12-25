@@ -49,6 +49,14 @@ missing before it starts anything (`-Check` only says), and opens the project on
 that has never been opened needs before anything that names a class of the VRM add-on will load: by hand that is
 `godot --headless --path . --import`. `client/GALLS_LAW.md` is the test this came out of.
 
+## A package to hand to somebody
+
+`nix run .#test-package -- <folder>` makes `V-Sekai-Commons-Test/` and its zip: the client, the engine, the server
+programs built for Windows, Mire, and starters for a headset, for a desktop and for a check. It needs no WSL and
+installs nothing. `client/desk/test_package/run.ps1` starts the world on its own ports (14595, 17483, 17484), so it
+does not meet the live desk. `FDB_WINDOWS=` names server programs that are already built. The database runs in memory
+with its periodic statistics off: on a loaded Windows computer, gathering them stopped it for up to three seconds.
+
 ## The desk: an authority with a bot
 
 `desk/live_desk_start.sh` (Linux, or WSL on Windows) starts a one-process FoundationDB cluster, seeds zone 7777

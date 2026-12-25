@@ -1,0 +1,66 @@
+V-SEKAI COMMONS: HEADSET TEST
+
+
+WHAT THIS IS
+
+A small shared world that runs entirely on this computer. It has 16 cubes and
+one scripted visitor who moves three of them. You join it, in a headset or with
+a mouse. Nothing is installed, and nothing is reachable from another computer.
+
+You need Windows 10 or 11 (64-bit) and a graphics card with Vulkan.
+For the headset you also need its own software running (SteamVR, for example),
+set as the active OpenXR runtime.
+
+
+HOW TO RUN IT
+
+1. If you have a zip file, extract all of it first.
+2. Double-click "1 Check this computer". It takes about half a minute, and longer
+   the first time. It should end with PASS.
+3. Put the headset on, then start "2 Start in a headset".
+   Without a headset, start "3 Start on the desktop" and drag cubes with the mouse.
+4. Close the client window to stop everything.
+   If something is left running, start "Stop everything".
+
+Windows may warn about an unknown publisher, because the programs are not signed.
+The computer may also ask about the firewall. The test works if you refuse.
+
+
+TEN MINUTES IN THE HEADSET
+
+Write your answers in "MY NOTES.txt".
+
+ 1. Does the picture appear in the headset, and is it steady when you turn?
+ 2. Is the floor at your feet, and is the size of things right?
+ 3. Look at your hands. Do they follow the controllers, at the right angle?
+ 4. Watch the visitor's cubes for a minute. Do they glide, or do they jump?
+ 5. Point your right hand at a free cube and press the grip. Does it come along?
+ 6. Let go, slowly and then with a throw. Does it behave as you expect?
+ 7. Press the upper button on the left controller. It steps through the joint
+    display. Press it until the display is off again.
+ 8. Look down at your body, and bend and reach. Does anything look broken?
+ 9. Take the headset off for ten seconds and put it on again. Does it recover?
+10. How do you feel after ten minutes?
+
+
+WHAT IS NOT HERE YET
+
+- Another person cannot join from another computer.
+- Other participants see your head and hands as three cubes, not as your avatar.
+- There are no accounts, no inventory, no voice and no building that is kept.
+- Every start is a new world.
+- The hair and cloth physics of the web editor are not in this client yet.
+
+
+IF IT DOES NOT START
+
+The window says what went wrong. The logs are in
+%LOCALAPPDATA%\CommonsTest, and each start replaces them. Copy that folder
+before you start again if you want to send it. Leave out its "certificates" folder.
+
+
+LICENCES
+
+See the "licences" folder, "client\LICENSE", the LICENSE files in "client\addons",
+"client\cube_sandbox\fonts\OFL-NOTICE.txt" and the "avatar" folder.
+The avatar is Mire, by Mohka Noir (Café Mohka).

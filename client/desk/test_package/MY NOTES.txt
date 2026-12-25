@@ -1,0 +1,18 @@
+Headset:
+Controllers:
+Graphics card:
+Did "1 Check this computer" say PASS?
+
+ 1. Picture steady:
+ 2. Floor and size:
+ 3. Hands:
+ 4. Visitor's cubes:
+ 5. Picking up a cube:
+ 6. Letting go and throwing:
+ 7. Joint display:
+ 8. Body:
+ 9. Headset off and on:
+10. How I feel after ten minutes:
+
+The best thing:
+The worst thing:
