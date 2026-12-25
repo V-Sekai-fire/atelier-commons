@@ -17,6 +17,13 @@ const ArrayFile := preload("array_file.gd")
 const Strands := preload("strands.gd")
 ## In a folder the editor does not look into, so that a checkout without the built library loads without an error.
 const LIBRARY := "res://avbd_hair/native/avbd.gdextension"
+## Other people's hair: solved with fewer knots and one step a frame (the file's `far` memory), only for the MOST_OTHERS
+## nearest within OTHERS_METRES of the viewer, and at rest for everybody else. Going to rest and back takes FADE_SECONDS.
+const OTHERS_METRES := 4.0
+const MOST_OTHERS := 4
+const FADE_SECONDS := 0.3
+## Somebody whose hair moves counts as this much nearer, so that two people at one distance do not take turns.
+const KEEP_METRES := 0.5
 const GRAVITY := Vector3(0.0, -9.81, 0.0)
 
 ## An acceleration in the world that swings the hair: wind, or the editor's shake.
@@ -30,7 +37,15 @@ var strands: MultiMeshInstance3D
 var solved_in := 0.0
 var held_up := 0.0
 var late := 0
+## Whether the viewer wears it. Otherwise `avatar.viewer_metres` says how far the viewer is, where the avatar has that.
+var own_body := true
+var avatar: Node
 var _solvers: RefCounted
+var _share := 1.0
+static var _others: Array[SkeletonModifier3D] = []
+## By path: { file, look }, and the tasks that are making one.
+static var _styles := {}
+static var _tasks := {}
 var _bones := PackedInt32Array()
 var _rests: Array[Transform3D] = []
 var _hair_bone := 0
@@ -41,10 +56,112 @@ var _asked := false
 var _timing: Array = []
 
 
+## Gives an avatar that has just been set up the strand hair made for it, if there is any: the file beside the avatar's
+## own with the ending .strands. Whatever is missing, the avatar keeps the hair and the springs it has. The file is read
+## on another thread, once however many wear it, and the hair changes over when that is done.
+static func wear(p_avatar: Node3D, p_path: String, p_own_body: bool) -> void:
+	var path := p_path.get_basename() + ".strands"
+	if p_avatar.get("skeleton") == null or not FileAccess.file_exists(path) or not load_library():
+		return
+	var hair: SkeletonModifier3D = (load("res://avbd_hair/hanging_hair.gd") as GDScript).new()
+	hair.name = "HangingHair"
+	hair.own_body = p_own_body
+	hair.avatar = p_avatar
+	(p_avatar.get("skeleton") as Skeleton3D).add_child(hair)
+	if not _styles.has(path) and not _tasks.has(path):
+		_tasks[path] = WorkerThreadPool.add_task(_read.bind(path), false, "Reading a hairstyle")
+	hair._put_on(path)
+
+
+static func _read(p_path: String) -> void:
+	var file: RefCounted = ArrayFile.open(p_path)
+	var style := { file = file, look = Strands.look_of(file) if file != null and file.settings.has("motion") else {} }
+	(func() -> void: _styles[p_path] = style).call_deferred()
+
+
+func _put_on(p_path: String) -> void:
+	while not _styles.has(p_path):
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	if _tasks.has(p_path):
+		WorkerThreadPool.wait_for_task_completion(_tasks[p_path])
+		_tasks.erase(p_path)
+	if not setup(p_path, get_skeleton()):
+		return
+	var replaces: Dictionary = _styles[p_path].file.settings.get("replaces", {})
+	for instance: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
+		if instance.mesh is ArrayMesh:
+			_take_off(instance, replaces.get("materials", []))
+	var secondary: Node = avatar.get("secondary")
+	if secondary != null and secondary.get("spring_bones") != null:
+		# The add-on starts afresh when it finds another list than its own.
+		var kept: Array = secondary.spring_bones.duplicate()
+		for index in range(kept.size() - 1, -1, -1):
+			if kept[index].joint_nodes.size() > 0 and kept[index].joint_nodes[0] in replaces.get("chains", []):
+				kept.remove_at(index)
+		secondary.spring_bones = kept
+	if own_body:
+		# Not in front of the wearer's own eyes, as the rest of the head.
+		strands.layers = avatar.THIRD_PERSON_LAYERS
+
+
+## Without the surfaces of these materials: they are not drawn at all.
+static func _take_off(p_instance: MeshInstance3D, p_materials: Array) -> void:
+	var mesh: ArrayMesh = null
+	for surface in range(p_instance.mesh.get_surface_count() - 1, -1, -1):
+		var material := p_instance.mesh.surface_get_material(surface)
+		if material == null or not material.resource_name in p_materials:
+			continue
+		if mesh == null:
+			var overrides := []
+			for index in p_instance.mesh.get_surface_count():
+				overrides.append(p_instance.get_surface_override_material(index))
+				p_instance.set_surface_override_material(index, null)
+			mesh = p_instance.mesh.duplicate()
+			for index in overrides.size():
+				if overrides[index] != null:
+					mesh.surface_set_material(index, overrides[index])
+		mesh.surface_remove(surface)
+	if mesh != null:
+		p_instance.mesh = mesh
+		p_instance.visible = p_instance.visible and mesh.get_surface_count() > 0
+
+
+func _enter_tree() -> void:
+	if not own_body:
+		_others.append(self)
+
+
+func _exit_tree() -> void:
+	_others.erase(self)
+
+
+func _metres() -> float:
+	var metres: Variant = avatar.get("viewer_metres") if avatar != null else null
+	return metres if metres != null else 0.0
+
+
+## Whether this is among the hair that is moved, by how far the viewer is.
+func _is_near() -> bool:
+	if own_body:
+		return true
+	var here := _metres() - (KEEP_METRES if _share > 0.0 else 0.0)
+	var nearer := 0
+	for other in _others:
+		var there: float = other._metres() - (KEEP_METRES if other._share > 0.0 else 0.0)
+		if other != self and (there < here or (there == here and other.get_instance_id() < get_instance_id())):
+			nearer += 1
+	return here <= OTHERS_METRES and nearer < MOST_OTHERS
+
+
 ## False, with the reason printed, when the file has no motion, the skeleton lacks a bone or the library is not built.
 func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
-	var file: RefCounted = ArrayFile.open(p_path)
-	if file == null or not file.settings.has("motion"):
+	if not _styles.has(p_path):
+		var read: RefCounted = ArrayFile.open(p_path)
+		_styles[p_path] = { file = read, look = Strands.look_of(read) if read != null and read.settings.has("motion") else {} }
+	var file: RefCounted = _styles[p_path].file
+	if _styles[p_path].look.is_empty():
 		print("hair: %s holds no hair that moves" % p_path)
 		return false
 	if not load_library():
@@ -61,20 +178,22 @@ func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
 		_rests.append(Transform3D(Vector3(v[0], v[4], v[8]), Vector3(v[1], v[5], v[9]), Vector3(v[2], v[6], v[10]), Vector3(v[3], v[7], v[11])))
 	_hair_bone = int(motion.bone)
 	_metre = motion.metre
-	_timing = motion.timing
-	_solvers = ClassDB.instantiate(&"AvbdSolvers")
-	var sizes := (file.bytes("solver_sizes") as PackedByteArray).to_int32_array()
-	var integers: PackedByteArray = file.bytes("solver_integers")
-	var reals: PackedByteArray = file.bytes("solver_reals")
+	var which := "solver" if own_body or not file.has("far_sizes") else "far"
+	_timing = motion.timing if which == "solver" else motion.far_timing
+	var solvers: RefCounted = ClassDB.instantiate(&"AvbdSolvers")
+	var sizes := (file.bytes(which + "_sizes") as PackedByteArray).to_int32_array()
+	var integers: PackedByteArray = file.bytes(which + "_integers")
+	var reals: PackedByteArray = file.bytes(which + "_reals")
 	var at := Vector2i.ZERO
 	for solver in sizes.size() / 2:
 		var size := Vector2i(sizes[2 * solver] * 4, sizes[2 * solver + 1] * 8)
-		_solvers.add(integers.slice(at.x, at.x + size.x), reals.slice(at.y, at.y + size.y))
+		solvers.add(integers.slice(at.x, at.x + size.x), reals.slice(at.y, at.y + size.y))
 		at += size
 	strands = Strands.new()
-	strands.setup(file)
+	strands.setup(_styles[p_path].look)
 	strands.top_level = true
 	add_child(strands)
+	_solvers = solvers
 	return true
 
 
@@ -108,7 +227,12 @@ func _process_modification_with_delta(p_delta: float) -> void:
 	if p_delta <= 0.0:
 		# The engine runs the modifiers once more in a frame in which a bone was set: only where the head is counts then.
 		pass
+	elif not _is_near():
+		# Its time is not counted, and after so long a time the solver begins from rest.
+		_share = maxf(_share - p_delta / FADE_SECONDS, 0.0)
+		_time = INF
 	elif fixed_time > 0.0 or _solvers.finished():
+		_share = 1.0 if own_body else minf(_share + p_delta / FADE_SECONDS, 1.0)
 		if _asked:
 			strands.move(_solvers.moved())
 			solved_in = _solvers.milliseconds()
@@ -120,5 +244,6 @@ func _process_modification_with_delta(p_delta: float) -> void:
 		_time = 0.0
 	else:
 		late += 1
+	strands.show_motion(_share)
 	strands.global_transform = Transform3D(hair.basis * size, hair.origin * size)
 	held_up = (Time.get_ticks_usec() - began) / 1000.0

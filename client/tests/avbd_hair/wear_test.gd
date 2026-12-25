@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 K. S. Ernest (iFire) Lee
+extends SceneTree
+## Avatars put strand hair on (hanging_hair.gd `wear`). TAPE is made as for parity_test.gd:
+##   godot --headless --path . --script res://tests/avbd_hair/wear_test.gd -- TAPE
+## Required: the avatar's own hair surface and hair springs go, and only those; of six other people the four nearest
+## within four metres have moving hair and the rest have it at rest; hair begins to move when its wearer comes near;
+## one's own hair is only for others to see. Control: an avatar with no hairstyle beside its file is left as it was.
+
+const HangingHair := preload("res://avbd_hair/hanging_hair.gd")
+const PATH := "user://avbd_hair_wear_test.vrm"
+
+
+class Spring:
+	extends RefCounted
+	var joint_nodes := PackedStringArray()
+
+
+class Springs:
+	extends Node
+	var spring_bones: Array = []
+
+
+class Person:
+	extends Node3D
+	const THIRD_PERSON_LAYERS := 1 << 10
+	var skeleton := Skeleton3D.new()
+	var secondary := Springs.new()
+	var mesh := MeshInstance3D.new()
+	var viewer_metres := 0.0
+
+	func _init(p_metres: float) -> void:
+		viewer_metres = p_metres
+		for bone: Array in [["head", 1.5], ["chest", 1.3]]:
+			skeleton.set_bone_rest(skeleton.add_bone(bone[0]), Transform3D(Basis.IDENTITY, Vector3(0.0, bone[1], 0.0)))
+		skeleton.reset_bone_poses()
+		for chain in ["Hair.Root", "Tail"]:
+			var spring := Spring.new()
+			spring.joint_nodes = [chain, chain + ".001"]
+			secondary.spring_bones.append(spring)
+		var surfaces := ArrayMesh.new()
+		for material_name in ["Hair", "Horns"]:
+			surfaces.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, QuadMesh.new().get_mesh_arrays())
+			var material := StandardMaterial3D.new()
+			material.resource_name = material_name
+			surfaces.surface_set_material(surfaces.get_surface_count() - 1, material)
+		mesh.mesh = surfaces
+		add_child(skeleton)
+		add_child(secondary)
+		add_child(mesh)
+
+	func hair() -> SkeletonModifier3D:
+		return skeleton.get_node_or_null("HangingHair")
+
+
+var _frame := 0
+var _own: Person
+var _bare: Person
+var _others: Array[Person] = []
+var _failed := false
+
+
+func _check(p_passed: bool, p_text: String) -> void:
+	print("%s %s" % ["PASS" if p_passed else "FAIL", p_text])
+	_failed = _failed or not p_passed
+
+
+func _is_moving(p_person: Person) -> bool:
+	return p_person.hair()._share == 1.0 and p_person.hair().solved_in > 0.0
+
+
+func _process(_delta: float) -> bool:
+	if not HangingHair.load_library():
+		print("AVBD_HAIR_SKIPPED the solver's library is not built (avbd_hair/native)")
+		return true
+	_frame += 1
+	if _frame == 1:
+		Engine.max_fps = 90
+		if OS.get_cmdline_user_args().size() != 1 or DirAccess.copy_absolute(OS.get_cmdline_user_args()[0],
+				ProjectSettings.globalize_path(PATH.get_basename() + ".strands")) != OK:
+			print("FAIL give the recording of editor/tests/physics/hang_tape.mjs")
+			quit(1)
+			return true
+		_own = Person.new(0.0)
+		_bare = Person.new(0.0)
+		for metres in [3.0, 1.0, 2.0, 9.0, 2.5, 3.5]:
+			_others.append(Person.new(metres))
+		for person: Person in [_own, _bare] + _others:
+			root.add_child(person)
+			HangingHair.wear(person, PATH if person != _bare else "user://nobody.vrm", person == _own)
+		_check(_own.mesh.mesh.get_surface_count() == 2, "the avatar keeps its own hair until the new is ready")
+	for person: Person in [_own] + _others:
+		person.skeleton.set_bone_pose_rotation(0, Quaternion(Vector3.UP, sin(_frame * 0.1)))
+	if _frame == 180:
+		_check(_own.mesh.mesh.get_surface_count() == 1 and _own.mesh.mesh.surface_get_material(0).resource_name == "Horns"
+				and _own.secondary.spring_bones.size() == 1 and _own.secondary.spring_bones[0].joint_nodes[0] == "Tail",
+				"the hair and its springs are gone, the horns and the tail's are not")
+		_check(_bare.mesh.mesh.get_surface_count() == 2 and _bare.secondary.spring_bones.size() == 2 and _bare.hair() == null,
+				"control: an avatar with no hairstyle is left as it was")
+		_check(_own.hair().strands.layers == Person.THIRD_PERSON_LAYERS and _others[0].hair().strands.layers == 1,
+				"one's own hair is only for others to see")
+		_check(_is_moving(_own), "one's own hair moves")
+		_check(_others.map(_is_moving) == [true, true, true, false, true, false], "the four nearest of the others move: %s" % [_others.map(_is_moving)])
+		_others[3].viewer_metres = 0.5
+	if _frame < 300:
+		return false
+	_check(_others.map(_is_moving) == [false, true, true, true, true, false], "who comes near moves, and the fifth rests: %s" % [_others.map(_is_moving)])
+	for person: Person in [_own, _bare] + _others:
+		person.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PATH.get_basename() + ".strands"))
+	print("AVBD_HAIR %s" % ("FAIL" if _failed else "PASS"))
+	quit(1 if _failed else 0)
+	return true

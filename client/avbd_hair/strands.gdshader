@@ -23,7 +23,8 @@ uniform highp sampler2D fibers : filter_nearest, repeat_disable;
 // Per guide and knot: how far it has moved.
 uniform highp sampler2D motion : filter_nearest, repeat_disable;
 uniform int per_row = 40;
-uniform bool moving = false;
+// How much of that is shown: 0 is the hair at rest.
+uniform float moving = 0.0;
 // The skin about `skull` as a radius by direction, and the body as distances in a box: 0.5 mm a step from 128.
 uniform sampler2D skin_radius : filter_linear, repeat_enable;
 uniform highp sampler3D body_field : filter_linear, repeat_disable;
@@ -55,7 +56,7 @@ vec4 center(int p_strand, int p_knot) {
 }
 
 vec3 moved(int p_guide, int p_knot) {
-	return texelFetch(motion, ivec2(clamp(p_knot, 0, KNOTS - 1), p_guide), 0).xyz;
+	return texelFetch(motion, ivec2(clamp(p_knot, 0, KNOTS - 1), p_guide), 0).xyz * moving;
 }
 
 float gap(vec3 p_place) {
@@ -130,7 +131,7 @@ void vertex() {
 	vec3 rest = here.xyz;
 	vec3 p = rest;
 	vec3 along = center(strand, j + 1).xyz - center(strand, j - 1).xyz;
-	if (moving) {
+	if (moving > 0.0) {
 		p += moved(guide, j);
 		along += moved(guide, j + 1) - moved(guide, j - 1);
 	}
