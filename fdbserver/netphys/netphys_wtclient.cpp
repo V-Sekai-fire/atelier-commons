@@ -127,7 +127,7 @@ int sendAndAwaitReply(Session& s,
 		uint32_t gid = 0;
 		bool identified = n == (size_t)netphys::WIRE_REPLY_BYTES + 4;
 		if ((n == (size_t)netphys::WIRE_REPLY_BYTES || identified) && netphys::decodeReply(dg, outcome, gid) &&
-		    gid == expectGid) {
+		    outcome != netphys::ANSWER_PENDING && gid == expectGid) {
 			if (identified && outIdentity != nullptr)
 				*outIdentity = ((uint32_t)dg[5] << 24) | ((uint32_t)dg[6] << 16) | ((uint32_t)dg[7] << 8) | dg[8];
 			return outcome;
