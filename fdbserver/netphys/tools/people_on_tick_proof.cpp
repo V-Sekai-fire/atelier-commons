@@ -89,7 +89,12 @@ Codes codes_of(std::vector<int64_t> const& p_numbers) {
 }
 
 // A client whose own root is at the origin: only the difference counts.
-ClientPart part_of(uint32_t p_zone, uint32_t p_player, uint32_t p_part, Place p_offset, Codes p_velocity, uint64_t p_tick) {
+ClientPart part_of(uint32_t p_zone,
+                   uint32_t p_player,
+                   uint32_t p_part,
+                   Place p_offset,
+                   Codes p_velocity,
+                   uint64_t p_tick) {
 	return { p_zone, p_player, p_part, p_offset, p_velocity, {}, {}, p_tick };
 }
 
@@ -120,8 +125,8 @@ void known_answers(const char* p_path) {
 				continue;
 			}
 			// The root of a relayed part is the root after the step, so only a standing person has the vector's own.
-			ClientPart part =
-			    part_of(ZONE, 201, 1, place_of(numbers(line, "client_um")), codes_of(numbers(line, "client_velocity")), 1);
+			ClientPart part = part_of(
+			    ZONE, 201, 1, place_of(numbers(line, "client_um")), codes_of(numbers(line, "client_velocity")), 1);
 			part.root = place_of(numbers(line, "client_root_um"));
 			Codes velocity = codes_of(numbers(line, "root_velocity"));
 			if (velocity != Codes{}) {
@@ -160,8 +165,7 @@ struct Viewer {
 		TrackedPart part;
 		if (decode_avatar(p_bytes, p_count, avatar)) {
 			Avatar& known = avatars[avatar.player];
-			if (std::tuple(avatar.crossings, avatar.tick, avatar.hlc) >=
-			    std::tuple(known.crossings, known.tick, known.hlc)) {
+			if (known.player == 0 || !netphys::player::is_later(known, avatar)) {
 				known = avatar;
 			}
 		} else if (decode_tracked_part(p_bytes, p_count, part)) {
@@ -178,7 +182,8 @@ struct Viewer {
 			if (avatar.parts == netphys::player::PARTS_LEFT) {
 				continue;
 			}
-			avatar.root = Motion{ avatar.tick, avatar.root, avatar.velocity }.at(std::max(p_tick, avatar.tick)).position;
+			avatar.root =
+			    Motion{ avatar.tick, avatar.root, avatar.velocity }.at(std::max(p_tick, avatar.tick)).position;
 			avatar.tick = p_tick;
 			now.avatars[entry.first] = avatar;
 			for (uint32_t number = 1; number <= netphys::player::PART_LAST; number++) {
@@ -240,10 +245,12 @@ struct World {
 	std::map<uint64_t, Viewer> viewers;
 	std::map<uint64_t, Link> links;
 	uint64_t now_us = 1000000;
+	uint32_t crossings_at = 0xfffffff0u; // when the world begins; they go round soon
 
 	explicit World(Defects const& p_defects) {
 		people.defects = p_defects;
 		people.start_points = { { 0, 0, 0 }, { 1200000, 0, 0 }, { 2400000, 0, 0 }, { 62400000, 0, 0 } };
+		people.crossings_clock = [this]() { return crossings_at + (uint32_t)(now_us / STEP_US); };
 		for (uint64_t session = 1; session <= 4; session++) {
 			sessions[session];
 		}
@@ -287,7 +294,6 @@ struct World {
 			links[session.first].carry(session.second.outbox, viewers[session.first], now_us);
 			if (places.empty()) {
 				require(viewers[session.first].packets == before, "a session that stands nowhere is sent somebody");
-				viewers.erase(session.first);
 				continue;
 			}
 			received[session.first] = viewers[session.first].believes(people.tick());
@@ -330,7 +336,8 @@ void judge(Defects const& p_defects) {
 			}
 		}
 		Place head = received[2].parts[{ 201, 1 }].position;
-		require(head[0] == walked[0] && std::abs(head[1] - (1100000 + turn * 10000)) <= 5000, "the head is not on the root");
+		require(head[0] == walked[0] && std::abs(head[1] - (1100000 + turn * 10000)) <= 5000,
+		        "the head is not on the root");
 		require(received[3].avatars.size() == 3, "a viewer sixty metres off is not sent everybody");
 		require(received[3].parts.empty() &&
 		            (world.viewers[3].avatars[201].parts | world.viewers[3].avatars[202].parts) == 0,
@@ -347,7 +354,8 @@ void judge(Defects const& p_defects) {
 	world.step(60 * STEP_US);
 	require(world.people.tick() == tick + 60, "a late host has lost ticks");
 	require(world.root(201)[0] == before[0] + 8 * A_STEP_UM, "a MOVE older than eight steps still moves its player");
-	require(world.step()[2].avatars[201].root == world.root(201), "a viewer does not know where a silent person stopped");
+	require(world.step()[2].avatars[201].root == world.root(201),
+	        "a viewer does not know where a silent person stopped");
 	world.now_us += STEP_US / 2;
 
 	// Packets that act for somebody else, are of the past, or are a position.
@@ -468,13 +476,14 @@ void judge_walk(Defects const& p_defects) {
 			world.move(1 + person, 201 + person, (int16_t)(person * direction), 1u << 1);
 			std::vector<uint8_t> bytes(netphys::ENTITY_PACKET_BYTES);
 			Codes velocity = netphys::player::velocity_of((int16_t)(person * direction), 0);
-			encode_client_part(
-			    part_of(ZONE, 201 + person, 1, { 0, 1600000, 0 }, velocity, world.people.tick() + 1), bytes.data());
+			encode_client_part(part_of(ZONE, 201 + person, 1, { 0, 1600000, 0 }, velocity, world.people.tick() + 1),
+			                   bytes.data());
 			world.take(1 + person, bytes);
 		}
 		place += direction > 0 ? A_STEP_UM : -A_STEP_UM;
 		Received now = world.step()[1];
-		require(now.avatars.contains(202) && now.avatars[202].root[0] == place, "walk: a person is drawn somewhere else");
+		require(now.avatars.contains(202) && now.avatars[202].root[0] == place,
+		        "walk: a person is drawn somewhere else");
 		near = place <= 50000000 || (near && place <= 52000000);
 		require(now.parts.contains({ 202, 1 }) == near, "walk: a head is there far off, or is not near by");
 		require(!near || now.parts[{ 202, 1 }].position == Place{ place, 1600000, 0 },
@@ -567,7 +576,8 @@ void judge_crowd(Defects const& p_defects,
 			for (TrackedPart const& part : person.parts) {
 				if (with_parts.contains(player) && p_loses == 0 && p_most == SIZE_MAX) {
 					TrackedPart const& drawn = now.parts[{ player, part.part }];
-					require(std::abs(drawn.position[1] - part.position[1]) <= 5000 && drawn.position[2] == part.position[2],
+					require(std::abs(drawn.position[1] - part.position[1]) <= 5000 &&
+					            drawn.position[2] == part.position[2],
 					        "crowd: a hand is not where it is");
 				}
 			}
@@ -657,6 +667,36 @@ void judge_crossing(Defects const& p_defects) {
 			received = world.step();
 		}
 		require(received[2].avatars.contains(201), "crossing: who crossed and left is not seen when they are back");
+	}
+}
+
+// The host ends and begins again, and counts its ticks from 0. A viewer who keeps what they had sees everybody.
+void judge_restart(Defects const& p_defects) {
+	Viewer kept;
+	uint32_t zone = ZONE;
+	for (int run = 0; run < 3; run++) {
+		World world(p_defects);
+		world.now_us += run * 10000000;
+		world.viewers[2] = kept;
+		std::map<uint64_t, Received> received;
+		int steps = run == 0 ? 200 : 60; // so that each run ends at a tick that is less than the one before
+		for (int step = 0; step < steps; step++) {
+			zone = step % 20 == 19 ? (zone == ZONE ? OTHER_ZONE : ZONE) : zone;
+			world.move(1, 201, 0, 0, zone);
+			world.move(2, 202, 0, 0);
+			received = world.step();
+			require(step < 3 || received[2].avatars.contains(201), "restart: somebody is not seen");
+			require(step < 3 || (world.viewers[2].avatars[201].tick <= world.people.tick() &&
+			                     received[2].avatars[201].root == world.root(201)),
+			        "restart: a viewer keeps the word of the host before");
+		}
+		world.people.ended(1);
+		for (int step = 0; step < 4; step++) {
+			world.move(2, 202, 0, 0);
+			received = world.step();
+		}
+		require(!received[2].avatars.contains(201), "restart: whoever left is still there");
+		kept = world.viewers[2];
 	}
 }
 
@@ -866,11 +906,11 @@ int64_t jump_when_late(uint64_t p_late, bool p_turns, bool p_swings, bool p_offs
 		PersonSeen now = seen[0];
 		if (p_offsets) {
 			ClientPart const& newest = sent[taken - 1].second;
-			Codes walk = netphys::player::velocity_of(sent[taken - 1].first.direction_x, sent[taken - 1].first.direction_z);
+			Codes walk =
+			    netphys::player::velocity_of(sent[taken - 1].first.direction_x, sent[taken - 1].first.direction_z);
 			for (size_t axis = 0; axis < 3; axis++) {
 				now.parts[0].position[axis] = now.avatar.root[axis] + newest.position[axis] - newest.root[axis];
-				now.parts[0].velocity[axis] =
-				    (int16_t)(now.avatar.velocity[axis] + newest.velocity[axis] - walk[axis]);
+				now.parts[0].velocity[axis] = (int16_t)(now.avatar.velocity[axis] + newest.velocity[axis] - walk[axis]);
 			}
 		}
 		if (before.has_value() && tick >= 40) {
@@ -902,7 +942,8 @@ void judge_parts(Defects const& p_defects, bool p_print) {
 				            turns ? "turning" : "straight",
 				            (double)still / 1000,
 				            (double)jump_when_late(late, turns, false, true, p_defects) / 1000,
-				            (double)jump_when_late(late, turns, false, false, Defects{ .client_root_ignored = true }) / 1000,
+				            (double)jump_when_late(late, turns, false, false, Defects{ .client_root_ignored = true }) /
+				                1000,
 				            (double)jump_when_late(late, turns, true, false, p_defects) / 1000,
 				            (double)jump_when_late(late, turns, true, true, p_defects) / 1000);
 			}
@@ -931,6 +972,15 @@ void judge_parts(Defects const& p_defects, bool p_print) {
 			}
 		}
 	}
+
+	// The client has the person half a metre from where they are.
+	People aside;
+	aside.take_move(Move{ ZONE, 201, 1, 0, 0, 1u << 1 }, 0);
+	ClientPart held_aside = part_of(ZONE, 201, 1, { 500000, 1200000, 0 }, {}, 1);
+	held_aside.root = { 500000, 0, 0 };
+	aside.take_part(held_aside);
+	require(aside.step(ZONE, 1, 0, p_defects).at(0).parts.at(0).position == Place{ 0, 1200000, 0 },
+	        "parts: a hand is not by its person, whom the client has elsewhere");
 
 	// A person who goes silent stops, and the hand with them. A part waits for its tick, and an older one is nothing.
 	People people;
@@ -987,11 +1037,11 @@ void judge_replaced(Defects const& p_defects) {
 	require(world.step()[2].avatars.contains(201), "replaced: the person left with the earlier session");
 }
 
-// One goes away for some time and comes back: the viewer by session 1, or one of the hands of the person they see. The head and the hands must be there again within 4 steps, though nothing moves them.
+// One goes away for some time and comes back: the viewer by session 1, or one of the hands of the person they see. The
+// head and the hands must be there again within 4 steps, though nothing moves them.
 void judge_returns(Defects const& p_defects) {
 	enum class Case { viewer, viewer_while_turning, viewer_while_crossing, hand };
-	for (Case returns :
-	     { Case::viewer, Case::viewer_while_turning, Case::viewer_while_crossing, Case::hand }) {
+	for (Case returns : { Case::viewer, Case::viewer_while_turning, Case::viewer_while_crossing, Case::hand }) {
 		for (int more = 0; more < 32; more += 3) {
 			World world(p_defects);
 			std::map<uint64_t, Received> received;
@@ -1054,6 +1104,7 @@ int main(int p_count, char** p_arguments) {
 	judge(Defects{});
 	judge_band(Defects{});
 	judge_crossing(Defects{});
+	judge_restart(Defects{});
 	judge_replaced(Defects{});
 	judge_parts(Defects{}, true);
 	judge_returns(Defects{});
@@ -1106,14 +1157,9 @@ int main(int p_count, char** p_arguments) {
 		  "replaced: the earlier session is not told with each MOVE" },
 		{ "a client's part stands where the client saw it",
 		  &Defects::client_root_ignored,
-		  "parts: a head that is held still jumps on its body when a MOVE is late" },
-		{ "what a viewer was told is kept while they are away",
-		  &Defects::away_keeps_told,
-		  "returns: somebody has no head and hands 4 steps after a return" },
+		  "parts: a hand is not by its person, whom the client has elsewhere" },
 		{ "there is no band", &Defects::no_band, "band: somebody near has no head" },
-		{ "a loss is not heard",
-		  &Defects::losses_unheard,
-		  "crowd: somebody is drawn somewhere else for too long" },
+		{ "a loss is not heard", &Defects::losses_unheard, "crowd: somebody is drawn somewhere else for too long" },
 		{ "a packet acts for the player it names",
 		  &Defects::written_player_accepted,
 		  "a packet that names another player moved them" },
@@ -1155,9 +1201,12 @@ int main(int p_count, char** p_arguments) {
 		const char* must_say;
 	};
 	const SilentControl silent_controls[] = {
-		{ "how often somebody crossed is forgotten when they leave",
+		{ "whoever comes in has 0 crossings",
 		  [](Defects& r_defects) { r_defects.crossings_forgotten = true; },
 		  "crossing: who crossed and left is not seen when they are back" },
+		{ "whoever comes in after a restart has 0 crossings",
+		  [](Defects& r_defects) { r_defects.crossings_forgotten = true; },
+		  "restart: somebody is not seen" },
 		{ "what was sent counts as known",
 		  [](Defects& r_defects) { r_defects.mail.sent_is_known = true; },
 		  "crowd: somebody is drawn somewhere else for too long" },
@@ -1172,6 +1221,8 @@ int main(int p_count, char** p_arguments) {
 		problems.clear();
 		Defects planted;
 		control.plant(planted);
+		judge_crossing(planted);
+		judge_restart(planted);
 		judge_walk(planted);
 		judge_crowds(planted);
 		bool caught = std::find(problems.begin(), problems.end(), control.must_say) != problems.end();

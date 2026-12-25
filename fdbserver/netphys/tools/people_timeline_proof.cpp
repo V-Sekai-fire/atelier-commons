@@ -527,7 +527,7 @@ void judge_crossing(double p_loss, double p_burst_ms) {
 			person.step();
 		}
 		off += person.root() == truth ? 0 : 1;
-		require(person.order() > Order({ 0, there + 1000000 }), "an old holder with a higher tick is believed");
+		require(person.order().later_than(Order{ 0, there + 1000000 }), "an old holder with a higher tick is believed");
 	}
 	require(off == 0, "a person comes out of a crossing somewhere else");
 	std::printf("  %d of %d who know the other clock stood or were set back\n", off, CROSSINGS);

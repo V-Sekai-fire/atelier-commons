@@ -747,7 +747,8 @@ bool judge_stream(netphys::SessionLeaves const& p_leaves, netphys::SessionCreden
 		pass(31000);
 	}
 	double seconds = (double)(now_us - gone_us) / 1e6;
-	// The idle time is the most. With a host that goes on sending, picoquic gives up after ten probes without an answer.
+	// The idle time is the most. With a host that goes on sending, picoquic gives up after ten probes without an
+	// answer.
 	bool in_time = up_before && seconds > 5 && seconds < 11;
 	std::printf(
 	    "people_delivery_proof: %s  a client that is gone, to a host that goes on sending: closed after %.1f s\n",

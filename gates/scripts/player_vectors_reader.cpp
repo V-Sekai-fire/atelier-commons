@@ -177,10 +177,10 @@ void check_refused(std::string const& p_line) {
 	Avatar avatar;
 	Move move;
 	bool from_client = text(p_line, "from") == "client";
-	bool taken = from_client ? decode_client_part(raw.data(), raw.size(), own_part) ||
-	                               decode_move(raw.data(), raw.size(), move)
-	                         : decode_tracked_part(raw.data(), raw.size(), part) ||
-	                               decode_avatar(raw.data(), raw.size(), avatar);
+	bool taken =
+	    from_client
+	        ? decode_client_part(raw.data(), raw.size(), own_part) || decode_move(raw.data(), raw.size(), move)
+	        : decode_tracked_part(raw.data(), raw.size(), part) || decode_avatar(raw.data(), raw.size(), avatar);
 	require(!taken, "taken, and it must be refused: " + text(p_line, "name"));
 }
 
@@ -261,6 +261,19 @@ void check_draw(std::string const& p_line) {
 	require(checked > 100, "nothing is drawn: " + text(p_line, "name"));
 }
 
+void check_order(std::string const& p_line) {
+	netphys::player::Avatar avatars[2];
+	const char* names[] = { "one", "other" };
+	for (int index = 0; index < 2; index++) {
+		std::vector<std::string> order = numbers(p_line, names[index]);
+		avatars[index].crossings = (uint32_t)std::stoull(order.at(0));
+		avatars[index].tick = std::stoull(order.at(1));
+		avatars[index].hlc = std::stoull(order.at(2));
+	}
+	require(netphys::player::is_later(avatars[0], avatars[1]) == (whole(p_line, "later") == 1),
+	        "another order: " + p_line);
+}
+
 void check_depth(std::string const& p_line) {
 	std::vector<std::vector<double>> late = rows(p_line, "late");
 	std::vector<std::vector<double>> behind = rows(p_line, "behind");
@@ -293,7 +306,7 @@ int main(int p_count, char** p_arguments) {
 	std::ifstream file(p_count > 1 ? p_arguments[1] : "");
 	std::string line;
 	std::string section;
-	int packets = 0, refused = 0, steps = 0, parts = 0, motions = 0, draws = 0, depths = 0;
+	int packets = 0, refused = 0, steps = 0, parts = 0, motions = 0, draws = 0, depths = 0, orders = 0;
 	while (std::getline(file, line)) {
 		if (line.rfind("  \"", 0) == 0) {
 			section = line.substr(3, line.find('"', 3) - 3);
@@ -319,10 +332,13 @@ int main(int p_count, char** p_arguments) {
 			} else if (section == "depths") {
 				check_depth(line);
 				depths++;
+			} else if (section == "orders") {
+				check_order(line);
+				orders++;
 			}
 		}
 	}
-	std::printf("%d packets, %d refused, %d steps, %d parts, %d motions, %d draws, %d depths, %d problems\n",
+	std::printf("%d packets, %d refused, %d steps, %d parts, %d motions, %d draws, %d depths, %d orders, %d problems\n",
 	            packets,
 	            refused,
 	            steps,
@@ -330,8 +346,10 @@ int main(int p_count, char** p_arguments) {
 	            motions,
 	            draws,
 	            depths,
+	            orders,
 	            problems);
-	bool read_all = packets > 0 && refused > 0 && steps > 0 && parts > 0 && motions > 0 && draws > 0 && depths > 0;
+	bool read_all =
+	    packets > 0 && refused > 0 && steps > 0 && parts > 0 && motions > 0 && draws > 0 && depths > 0 && orders > 0;
 	std::printf("%s\n", problems == 0 && read_all ? "PASS" : "FAIL");
 	return problems == 0 && read_all ? 0 : 1;
 }

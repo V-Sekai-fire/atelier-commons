@@ -38,8 +38,6 @@ info:
     authority:
       - message prop
       - operation reset
-      - answer rests
-      - answer taken
       - message identifiedRequest
       - message identifiedAnswer
     client:
@@ -298,7 +296,7 @@ components:
         Only the authority sends it. The velocity is stepped by the receiver with the authority's own whole numbers.
         netphysd sends it when a person departs from what the viewer was told, and again when it was lost. The recruited
         role sends it on every tick. Bit 15 of parts, alone, says that the person has left. Of two avatars, the later has
-        more crossings, then the higher tick, then the higher hlc.
+        the later crossings, which go round, then the higher tick, then the higher hlc.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:

@@ -1,5 +1,5 @@
 {
-  "_comment": "Written by gates/scripts/player_vectors.py; don't edit. packets: each decodes to its fields and encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. The tick of an avatar and of a part from the authority counts those steps, not the heartbeat's tick. parts: a client's part in the step in which the authority takes it up. motions: where what was said at a tick puts a thing at a later one. draws: what a viewer draws, at each moment (a tick and its fraction) the place in micrometres and the turn in codes. depths: how many ticks behind the newest others are drawn; in each tick first comes a state that is late, if one is listed, and then in_time states of that tick; within a millionth is right. A line is its tick, the moment that was drawn when it came, place, velocity, rotation, turning; within 1 and a hundred-thousandth is right.",
+  "_comment": "Written by gates/scripts/player_vectors.py; don't edit. packets: each decodes to its fields and encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. The tick of an avatar and of a part from the authority counts those steps, not the heartbeat's tick. parts: a client's part in the step in which the authority takes it up. motions: where what was said at a tick puts a thing at a later one. draws: what a viewer draws, at each moment (a tick and its fraction) the place in micrometres and the turn in codes. orders: whether an avatar (crossings, tick, hlc) is the later word of a person than another. Crossings go round: one is after another when it is less than 2^31 ahead of it. depths: how many ticks behind the newest others are drawn; in each tick first comes a state that is late, if one is listed, and then in_time states of that tick; within a millionth is right. A line is its tick, the moment that was drawn when it came, place, velocity, rotation, turning; within 1 and a hundred-thousandth is right.",
   "packets": [
     {"name": "standing", "kind": "move", "from": "client", "zone": 7777, "player": 201, "tick": "1", "direction": [0, 0], "parts": 14, "earlier": [], "crossed": 0, "tick_there": "0", "zone_there": 0, "hex": "00000000611e0000c90000000100000000000000000000000e000000000000000000000000000000000000000000000000000080030040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},
     {"name": "ahead at full", "kind": "move", "from": "client", "zone": 7777, "player": 201, "tick": "2", "direction": [0, -32767], "parts": 14, "earlier": [], "crossed": 0, "tick_there": "0", "zone_there": 0, "hex": "00000000611e0000c90000000200000000000000000001800e000000000000000000000000000000000000000000000000000080030040000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},
@@ -111,5 +111,19 @@
     {"name": "one repair, and then it shrinks", "ticks": 400, "late": [[10, 4]], "in_time": 5, "behind": [[10, 3.05], [20, 3.55], [30, 4.05], [40, 4.55], [50, 5.05], [60, 5.356061], [70, 5.229798], [80, 5.103535], [90, 4.977273], [100, 4.85101], [110, 4.724747], [120, 4.598485], [130, 4.472222], [140, 4.34596], [150, 4.219697], [160, 4.093434], [170, 3.967172], [180, 3.840909], [190, 3.714646], [200, 3.588384], [210, 3.462121], [220, 3.335859], [230, 3.209596], [240, 3.083333], [250, 3.0], [260, 3.0], [270, 3.0], [280, 3.0], [290, 3.0], [300, 3.0], [310, 3.0], [320, 3.0], [330, 3.0], [340, 3.0], [350, 3.0], [360, 3.0], [370, 3.0], [380, 3.0], [390, 3.0], [400, 3.0]]},
     {"name": "later than the most", "ticks": 200, "late": [[10, 20]], "in_time": 0, "behind": [[10, 3.05], [20, 3.55], [30, 4.05], [40, 4.55], [50, 5.05], [60, 5.55], [70, 6.05], [80, 6.55], [90, 7.05], [100, 7.55], [110, 8.0], [120, 8.0], [130, 8.0], [140, 8.0], [150, 8.0], [160, 8.0], [170, 8.0], [180, 8.0], [190, 8.0], [200, 8.0]]},
     {"name": "a second one while the first still shows", "ticks": 300, "late": [[10, 3], [30, 5], [60, 4]], "in_time": 8, "behind": [[10, 3.05], [20, 3.55], [30, 4.05], [40, 4.55], [50, 5.05], [60, 5.55], [70, 6.05], [80, 5.969697], [90, 5.767677], [100, 5.565657], [110, 5.363636], [120, 5.161616], [130, 4.959596], [140, 4.757576], [150, 4.555556], [160, 4.353535], [170, 4.151515], [180, 3.949495], [190, 3.747475], [200, 3.545455], [210, 3.343434], [220, 3.141414], [230, 3.0], [240, 3.0], [250, 3.0], [260, 3.0], [270, 3.0], [280, 3.0], [290, 3.0], [300, 3.0]]}
+  ],
+  "orders": [
+    {"one": [7, 90, 5], "other": [7, 89, 9], "later": 1},
+    {"one": [7, 89, 9], "other": [7, 90, 5], "later": 0},
+    {"one": [7, 90, 5], "other": [7, 90, 4], "later": 1},
+    {"one": [7, 90, 4], "other": [7, 90, 5], "later": 0},
+    {"one": [8, 1, 1], "other": [7, 500, 9], "later": 1},
+    {"one": [7, 500, 9], "other": [8, 1, 1], "later": 0},
+    {"one": [0, 1, 1], "other": [4294967295, 500, 9], "later": 1},
+    {"one": [4294967295, 500, 9], "other": [0, 1, 1], "later": 0},
+    {"one": [2147483654, 1, 1], "other": [7, 500, 9], "later": 1},
+    {"one": [7, 500, 9], "other": [2147483654, 1, 1], "later": 0},
+    {"one": [5, 5, 5], "other": [5, 5, 5], "later": 0},
+    {"one": [5, 5, 5], "other": [5, 5, 5], "later": 0}
   ]
 }

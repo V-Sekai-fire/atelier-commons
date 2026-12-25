@@ -212,7 +212,7 @@ void encodeReply(uint8_t p_outcome, uint32_t p_gid, uint8_t p_out[WIRE_REPLY_BYT
 bool decodeReply(const uint8_t p_in[WIRE_REPLY_BYTES], uint8_t& r_outcome, uint32_t& r_gid) {
 	r_outcome = p_in[0];
 	r_gid = ((uint32_t)p_in[1] << 24) | ((uint32_t)p_in[2] << 16) | ((uint32_t)p_in[3] << 8) | p_in[4];
-	return r_outcome <= 3 || r_outcome == ANSWER_BUSY || r_outcome == ANSWER_PENDING; // 4 is never sent
+	return r_outcome <= 3 || (r_outcome >= ANSWER_BUSY && r_outcome <= ANSWER_TAKEN); // 4 is never sent
 }
 
 // ---- rot swing-twist (HidamaRot.lean codesToBasis / basisToCodes), on a unit quaternion ---------

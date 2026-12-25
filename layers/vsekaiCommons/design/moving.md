@@ -105,8 +105,8 @@ database, and here it's for a client and an authority.
 - The client then takes the tick and the root from its own next avatar, as after a new connection, and sets its clock by
   it. What it had walked meanwhile is corrected. The client doesn't do this yet.
 - Known limit: only netphysd carries a timeline over, and it hasn't run with this yet. The recruited role doesn't.
-- Of two states of one person, the later is the one with more crossings. Only between equal ones is it the one with the
-  higher tick. The count is `crossings` in [the avatar](entity_packet.md#the-payload-of-an-avatar).
+- Of two states of one person, the later is the one with the later `crossings`. Only between equal ones is it the one with the
+  higher tick. The number is in [the avatar](entity_packet.md#the-payload-of-an-avatar).
 
 ### How others are drawn
 

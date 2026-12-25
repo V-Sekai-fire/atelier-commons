@@ -61,11 +61,10 @@ struct Defects {
 	bool one_never_sent = false; // the last of the people is sent to nobody else
 	bool last_starved = false; // and here the last third of them
 	bool gone_never_said = false; // that somebody has left is not told
-	bool away_keeps_told = false; // what a viewer was told is kept while they stand nowhere
 	bool replaced_not_told = false; // a session that has lost its player to a later one is not told
 	bool everything = false; // everybody is sent in every step, known or not
 	bool change_swallowed = false; // a change is taken to be sent, and is not
-	bool crossings_forgotten = false; // who comes back is taken for one who never crossed
+	bool crossings_forgotten = false; // whoever comes in has 0 crossings
 	bool losses_unheard = false; // what the connection says it lost is not sent again
 	mailbox::Defects mail;
 	std::function<void(const char*)> took_effect = [](const char*) {};
@@ -126,9 +125,7 @@ struct People {
 	std::map<uint32_t, uint64_t> session_of; // by player
 	std::map<uint32_t, player::Place> places; // where each player who has left, or is yet to move, stands
 	std::set<uint32_t> moved; // whose root has changed since take_moved
-	// How often each player has crossed into another island. It outlives the person: what a viewer is told of them after
-	// they are back must be the later word.
-	std::map<uint32_t, uint32_t> crossings;
+	std::map<uint32_t, uint32_t> crossings; // by player: what the avatars of whoever comes in next say
 	// Where new players enter. With none, they enter at the origin.
 	std::vector<player::Place> start_points;
 
@@ -186,8 +183,8 @@ struct People {
 		}
 		Person& person = found->second;
 		// Those of before a crossing are ticks of another island.
-		size_t earlier = p_move.crossed != 0 ? std::min<size_t>(p_move.crossed - 1, p_move.earlier_count)
-		                                     : p_move.earlier_count;
+		size_t earlier =
+		    p_move.crossed != 0 ? std::min<size_t>(p_move.crossed - 1, p_move.earlier_count) : p_move.earlier_count;
 		person.line.tell(p_move.tick,
 		                 Direction{ p_move.direction_x, p_move.direction_z },
 		                 std::span<const Direction>(p_move.earlier.data(), earlier));
@@ -320,8 +317,8 @@ private:
 		if (!root.has_value() || p_tick > r_part.stands->tick + player::MOVE_HELD_TICKS) {
 			// Nothing has come of it for long: it goes as the body does.
 			for (size_t axis = 0; axis < 3; axis++) {
-				r_part.place[axis] = player::detail::add_saturated(r_part.place[axis],
-				                                                   r_person.line.root()[axis] - p_root_before[axis]);
+				r_part.place[axis] =
+				    player::detail::add_saturated(r_part.place[axis], r_person.line.root()[axis] - p_root_before[axis]);
 			}
 			return true;
 		}
