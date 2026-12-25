@@ -27,10 +27,10 @@ const CLOCK_RESTART_USEC := 500000
 const SILENT_SECONDS_MOST := 1.5
 ## Somebody not heard of for this many ticks begins to fade, and is gone at Packets.AVATAR_GONE_AFTER_TICKS.
 const FADES_AFTER_TICKS := 16
-## An authority from before people had a tick of their own gives an avatar the heartbeat's. After this many avatars that
-## all had it, the client says which kind it has met.
-const OLD_TICKS_TO_TELL := 96
-const OLD_TICK_APART_MOST := 1
+## Some authorities step people with the island, and give an avatar the heartbeat's tick; both kinds are drawn the same.
+## After this many avatars that all had it, the client says which kind it has met.
+const ISLAND_TICKS_TO_TELL := 96
+const ISLAND_TICK_APART_MOST := 1
 ## Of a frame no more than this counts as silence: a client that stood still did not listen.
 const SILENT_FRAME_SECONDS := 0.1
 ## The root's place in the history, beside the parts, which are from 1.
@@ -183,13 +183,13 @@ func note_heartbeat() -> void:
 func _note_kind(p_feed: RefCounted, p_avatar: Dictionary) -> void:
 	if _kind_said or p_feed.last_heartbeat.is_empty() or p_feed.last_heartbeat.zone != p_avatar.zone:
 		return
-	if absi(p_avatar.tick - p_feed.last_heartbeat.tick) > OLD_TICK_APART_MOST:
+	if absi(p_avatar.tick - p_feed.last_heartbeat.tick) > ISLAND_TICK_APART_MOST:
 		_kind_said = true
 		return
 	_avatars_on_heartbeat += 1
-	if _avatars_on_heartbeat >= OLD_TICKS_TO_TELL:
+	if _avatars_on_heartbeat >= ISLAND_TICKS_TO_TELL:
 		_kind_said = true
-		print("cube sandbox: this authority is of an older kind: it sends people on the island's tick, so they stand still while it commits and may seem to have left. Run one that steps people on their own tick")
+		print("cube sandbox: this authority steps people on the island's own tick, not on one of their own: when the island is late, so are they")
 
 
 ## How long a tick of a zone lasts, by its packets, or 0.
