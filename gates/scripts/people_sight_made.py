@@ -43,6 +43,12 @@ def step_um(code: int) -> int:
     )  # 32767 is odd, so there is no half to round
 
 
+def rotation(part: int, step: int) -> tuple[int, int, int]:
+    """As people_recorder turns the parts of whoever says `turn`; the MOVE of each step has its number."""
+    twist = (step // 16 + part) % 8 * 8192
+    return step // 16 % 4 * 2000, part * 1000, twist - 65536 if twist > 32767 else twist
+
+
 def packet(
     gid: int,
     place: tuple,
@@ -52,13 +58,15 @@ def packet(
     sub_index: int,
     tick: int,
     parts: int,
+    turned=(0, 0, 0),
 ) -> bytes:
     made = bytearray(100)
     struct.pack_into("<I3q3h", made, 0, gid, *place, *velocity)
     struct.pack_into(
         "<QII", made, 40, stamp, kind << 24 | (0 if kind == 128 else gid), sub_index
     )
-    struct.pack_into("<QIH", made, 68, tick, ZONE, parts)
+    struct.pack_into("<3h", made, 56, *turned)
+    struct.pack_into("<QIH2xQ", made, 68, tick, ZONE, parts, tick)
     return bytes(made)
 
 
@@ -70,6 +78,7 @@ class Told:
         self.again = 0
         self.ring = 2
         self.goodbyes = 0
+        self.first = 0
 
 
 def make(prefix: Path, loss: float, repeats: int) -> None:
@@ -86,6 +95,7 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
     events += [
         (BEGIN_US + leaves * STEP_US - 10_000_000, LEAVES, LEAVES, "line mute 14")
     ]
+    events += [(BEGIN_US + 5, TURNS, TURNS, "line turn")]
     end = BEGIN_US + SECONDS * 1_000_000
     events += [(end, 0, 0, "schedule 1 1 1"), (end + 1, 0, 0, "finished")]
     roots = {
@@ -116,12 +126,8 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     if near
                     else 1 if far <= 200 or (state.ring < 2 and far <= 208) else 2
                 )
-                if (
-                    LEAVES in (person, viewer)
-                    and leaves <= step < back
-                    and person != viewer
-                ):
-                    if person == LEAVES and state.goodbyes < 3:
+                if LEAVES in (person, viewer) and leaves <= step < back:
+                    if viewer != person == LEAVES and state.goodbyes < 3:
                         sent.append(
                             packet(person, place, (0, 0, 0), step, 1, 0, step, 1 << 15)
                         )
@@ -129,20 +135,29 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     state.velocity = None
                     continue
                 state.goodbyes = 0
+                if state.velocity is None:
+                    state.first = 3  # whoever is new goes out three times, however far
                 expected = state.velocity and tuple(
                     at + step_um(code) for at, code in zip(state.place, state.velocity)
                 )
-                new = expected != place or state.velocity != ways[person]
+                new = (
+                    (person == TURNS and step % 16 == 0)
+                    or expected != place
+                    or state.velocity != ways[person]
+                )
                 state.place = expected
                 turn = step % (1, 2, 8)[state.ring] == 0
                 if (new and turn) or comes_near:  # their parts are new to the viewer
                     state.again = repeats + 1
                 if (
                     (turn and state.again)
+                    or state.first > 0
                     or person == viewer
-                    or (step + person) % 32 == 0
+                    or (step + person) % 32
+                    < 1 + (repeats > 0)  # or three lost in a row are a silence
                 ):
                     state.again -= state.again > 0 and turn
+                    state.first -= state.first > 0
                     state.place, state.velocity = place, ways[person]
                     if person == viewer or chosen.random() >= loss:
                         sent.append(
@@ -151,6 +166,7 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     for part in (
                         (1, 2, 3) if state.ring == 0 and person != viewer else ()
                     ):
+                        turned = rotation(part, step) if person == TURNS else (0, 0, 0)
                         at = (
                             place[0] + part * 100_000,
                             place[1] + part * 400_000,
@@ -158,7 +174,17 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                         )
                         if chosen.random() >= loss:
                             sent.append(
-                                packet(person, at, ways[person], step, 2, part, step, 0)
+                                packet(
+                                    person,
+                                    at,
+                                    ways[person],
+                                    step,
+                                    2,
+                                    part,
+                                    step,
+                                    0,
+                                    turned,
+                                )
                             )
                 if (
                     person == 1 and step % (1, 2, 8)[state.ring] == 0
@@ -266,6 +292,7 @@ def main() -> int:
         ),
         "starved_and_right": ({}, {}, events, starved, 0, "VIS: PASS"),
     }
+    cases["half_in_a_thousand"] = ({}, {}, events, keeps_up, 0, "VIS: PASS")
     failed = False
     cases["loss"] = (
         {},
@@ -281,7 +308,7 @@ def main() -> int:
         Path(f"{directory}/loss_once.events").read_text(),
         keeps_up,
         1,
-        "EXACT: FAIL",
+        "CHECKS: FAIL",
     )
     for name, (before, after, said, steps, status, line) in cases.items():
         prefix = directory / (name if name in ("loss", "loss_once") else "made")
@@ -306,6 +333,8 @@ def main() -> int:
             ("--server-log", "server"),
         ):
             command += [option, f"{prefix}.{ending}"]
+        if name == "half_in_a_thousand":
+            command += ["--fail-share", "0.5"]
         if name == "right":
             command += ["--controls", "--ring", "0", "--ring", "1", "--ring", "2"]
         answer = subprocess.run(command, capture_output=True, text=True)

@@ -14,7 +14,7 @@ CENTRE_X = -300  # so that 900 m from the centre is 600 m from where everybody s
 
 # The case of each person of `cases`, about the centre unless it says otherwise. The script begins with them, as comments.
 ROSTER = {
-    301: "the centre, with a cube in hand",
+    301: "the centre, with a cube in hand, and head and hands that turn",
     302: "at 49 m",
     303: "at 51 m, come from inside",
     304: "at 51 m, come from outside",
@@ -27,7 +27,7 @@ ROSTER = {
     311: "at 209 m",
     312: "at 700 m",
     313: "at 900 m, with a cube in hand",
-    314: "walks from near to 215 m and back, with a cube in hand",
+    314: "walks from near to 215 m and back, with a cube in hand, and head and hands that turn",
     315: "walks along the edge of 50 m, turning all the time",
     316: "walks along the edge of 200 m, turning all the time",
     317: "walks apart from 318, passes them, and passes them again",
@@ -54,7 +54,7 @@ def cases() -> list[str]:
     def go(x: float, z: float) -> str:
         return f"go {CENTRE_X + x:g} {z:g}"
 
-    walk(CENTRE, "hand 0 1.2 0", "grab 1", go(0, 0), "wait 120")
+    walk(CENTRE, "turn", "hand 0 1.2 0", "grab 1", go(0, 0), "wait 120")
     walk(302, go(49, 0))
     walk(303, go(0, 8), go(0, 51))
     walk(304, go(60, -20), go(51, 0))
@@ -67,7 +67,7 @@ def cases() -> list[str]:
     walk(311, go(209, -10))
     walk(312, go(700, 0))
     walk(313, "hand 0 1.2 0", "grab 2", go(900, 0))
-    walk(314, "hand 0 1.2 0", "grab 3", go(10, 3), go(215, 3), go(10, 3))
+    walk(314, "turn", "hand 0 1.2 0", "grab 3", go(10, 3), go(215, 3), go(10, 3))
     walk(315, go(0, 50), f"arc {CENTRE_X} 0 50 150")
     walk(316, go(200, 20), f"arc {CENTRE_X} 0 200 150")
     walk(
@@ -106,6 +106,34 @@ def cases() -> list[str]:
         go(-10, -14),
     )
     walk(324, "hand 0 40 0", "grab 4", go(4, -20), parts=0)
+    return lines
+
+
+def short() -> list[str]:
+    """Ten people and a minute, in which each planted defect of the server shows."""
+    lines: list[str] = []
+
+    def walk(player: int, *commands: str) -> None:
+        lines.extend(
+            f"{player} {command}"
+            for command in ["parts 14", "enter", "wait 1", *commands, "meet end 10"]
+        )
+
+    walk(301, "turn", "hand 0 1.2 0", "grab 1", "wait 62")
+    walk(302, "go 0 -6")  # stands for 40 s: gone from every client without keyframes
+    walk(303, "go 60 0")  # a cut at 52 m
+    walk(304, "turn", "go -70 0")
+    for player, x in (
+        (305, 12),
+        (306, -12),
+        (307, 25),
+    ):  # news four times a second, and any that is lost shows
+        walk(player, f"go {x} 0", f"arc {x} 8 8 50")
+    walk(
+        308, "go 5 -10", "mute 16", "wait 4"
+    )  # leaves the world after ten seconds, and returns
+    walk(309, "go -5 -10", "vanish", "wait 16", "connect", "enter", "wait 4")
+    walk(310, "go 20 20", "pass -20 20", "pass 20 20", "go -20 20")
     return lines
 
 
@@ -148,7 +176,7 @@ def crowd(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("walks", choices=["cases", "crowd"])
+    parser.add_argument("walks", choices=["cases", "short", "crowd"])
     parser.add_argument("--people", type=int, default=64)
     parser.add_argument("--seconds", type=float, default=60.0)
     parser.add_argument(
@@ -164,6 +192,8 @@ def main() -> None:
     options = parser.parse_args()
     if options.walks == "cases":
         lines = cases()
+    elif options.walks == "short":
+        lines = short()
     else:
         lines = crowd(
             options.people, options.seconds, options.least, options.most, options.seed

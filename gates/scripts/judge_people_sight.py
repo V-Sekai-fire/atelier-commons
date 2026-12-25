@@ -6,20 +6,25 @@ at a tick and how they go on, and nothing more comes until they go otherwise, ex
 in a second measure nothing. What a viewer's client would draw does: at each tick of the people it steps the newest avatar
 that it has, by the step of moving.md in a port of this file's own, and that is held to where the person truly was.
 
-TOLD      a person's own avatars, one a tick, go into one another
-EXACT     the drawn place is the true one, but for the ticks after a change that LATE_TICKS allows, in 98 of 100 ticks
-          for each pair and 99 for each viewer, and it is never older than OLDEST_TICKS. And of the changes that a viewer
-          is due, 98 in 100 were known in that time: whoever turns seldom has few ticks to be wrong in
-PRESENT   nobody who stands in the world is missing for a viewer who does, for more than OLDEST_TICKS
-GONE      who has left is not drawn GONE_WITHIN_US later. Bit 15 of `parts` says so; without the word a client waits
+CHECKS    a check is one viewer, one other person and one tick at which both stand in the island. It holds when the viewer
+          draws them at the exact place, or no more than LATE_TICKS after a change, or ENTER_TICKS after one of the two
+          came. 999 in 1000 must hold, over all and for each viewer, and 995 for each pair. The first and the last of
+          these are the marks of V-Sekai-fire/mmo-server-challenge and of the operator
+CHANGES   995 in 1000 of the changes that a viewer is due are known in that time: whoever turns seldom has few checks to
+          fail
+PRESENT   whoever comes is known within ENTER_TICKS, and nobody is ever missing for more than MISSING_TICKS
+GONE      whoever leaves is taken away in the same time. Bit 15 of `parts` says so; without the word a client waits
           SILENT_TICKS
-PLACE     every packet of a person is of their true place at its tick, each part is about its root, and each cube is where
-          it rests
-DETAIL    the parts of the PARTS_OF_NEAREST people within 50 m, drawn like the people, to PART_OFF_UM
-CLOCK     the ticks of the people came at 32 a second: all of the above is counted in them, so a slow one would hide much
+PLACE     every packet of a person is of their true place at its tick, each part is about its root, each cube rests where
+          it does, and a held one is where its holder has it
+DETAIL    the parts of the nearest people within 50 m, drawn like the people, to PART_OFF_UM and half a degree
+CLOCK     the ticks of the people came at 32 a second and evenly, and each viewer had their own avatar of each
+CONNECTED sessions were welcomed within two seconds, and stayed
+TOLD      a person's own avatars, one a tick, go into one another
 STRANGERS nothing for a session that has not said MOVE
 For information: what a second brought in each ring, the kilobits a second of each viewer, and parts from beyond 52 m.
 
+A viewer whose client stood still by its script is held to all this from RECOVER_TICKS after each pause to the next one.
 The truth is a person's own avatars, which their session is sent at every tick, and where one is missing what another was
 sent. A tick is over when the first packet of it, or of a later one, has come to anybody.
 
@@ -45,15 +50,21 @@ from pathlib import Path
 
 NEAR_M, KEPT_M = (50.0, 200.0), (52.0, 208.0)  # of the rings 0 and 1; ring 2 has no end
 LATE_TICKS = (3, 4, 16)
-OLDEST_TICKS = 38  # 1.2 s
-GONE_WITHIN_US = 1_500_000
+ENTER_TICKS, MISSING_TICKS, RECOVER_TICKS = 4, 8, 8
 SILENT_TICKS = 100  # a client takes away whom it has not heard of for so long
 LEFT_THE_WORLD = 1 << 15  # in `parts`
-PARTS_OF_NEAREST, PART_OFF_UM = 32, 3_000
-CHANGES_LEAST = 50  # a viewer who was due fewer has too few for a share
-# Of the ticks due. A single pair with exactly 98 in 100 passes.
-PAIR_LEAST, VIEWER_LEAST = 0.98, 0.99
-JUDGED_FROM_TICKS = 160  # a pair that was there for less has too few ticks for a share
+PART_OFF_UM = 3_000
+PART_OFF_CODES = 92  # half a degree, of the swing and of the twist
+PARTS_OF_NEAREST = (
+    26  # the authority sends those of 32, and who is the 32nd changes at each step
+)
+LEAST, PAIR_LEAST = 0.999, 0.995
+PAIR_FREE = 5  # so many failed checks are no share of a pair that met for a moment
+CHECKS_LEAST = 100_000
+CUBE_LEAST = 0.98
+CHANGES_LEAST = 100  # a viewer who was due fewer has too few for a share
+JITTER_US = {95: 50_000, 99: 100_000}
+MISSED_MOST, CONNECTED_LEAST, WELCOME_US, WELCOMED_LEAST = 0.005, 0.99, 2_000_000, 0.999
 APPEARS_WITHIN_US = 500_000
 HEARTBEAT_GAP_US = 1_500_000  # then a client takes the island for gone
 CUBE_GAP_US = (150_000, 250_000, 500_000)
@@ -62,7 +73,7 @@ STILL_US, STILL_MOST = (
     40_000,
     5,
 )  # the recorder may stand still for longer than this so many times
-CLOCK_LEAST, CLOCK_GAP_US = 31.4, 150_000
+CLOCK_LEAST, CLOCK_MOST, CLOCK_GAP_US = 31.4, 32.6, 150_000
 STEP_US = 31_250
 BLOCK_TICKS = 8  # the distances are taken this often
 LEAVES_AFTER_US = 10_000_000  # moving.md: with no MOVE
@@ -71,9 +82,20 @@ REST_WITHIN_UM = 10_000
 CODE_FULL, FULL_STEP_UM = 32767, 1_000_000
 AVATAR, PART, PROP, COMMAND = 1, 2, 4, 128
 RECORD = struct.Struct("<QI100s")
-# gid, place, velocity codes, hlc, class_owner, sub_index, tick, zone, parts
-FIELDS = struct.Struct("<I3q3h6xQII12xQIH")
-VERDICTS = ("TOLD", "EXACT", "PRESENT", "GONE", "PLACE", "DETAIL", "CLOCK", "STRANGERS")
+# gid, place, velocity codes, hlc, class_owner, sub_index, rotation, tick, zone, parts, input tick
+FIELDS = struct.Struct("<I3q3h6xQII3h6xQIH2xQ")
+VERDICTS = (
+    "CHECKS",
+    "CHANGES",
+    "PRESENT",
+    "GONE",
+    "PLACE",
+    "DETAIL",
+    "CLOCK",
+    "CONNECTED",
+    "TOLD",
+    "STRANGERS",
+)
 WITHOUT_PROCESSOR = ("PLACE", "STRANGERS")  # what counts though the host was starved
 SHOWN = 8
 
@@ -87,6 +109,19 @@ def step_of(code: int) -> int:
     """Micrometres in a step at a velocity code: code * 1,000,000 / 32767, half away from zero."""
     way = (2 * abs(code) * FULL_STEP_UM + CODE_FULL) // (2 * CODE_FULL)
     return -way if code < 0 else way
+
+
+def turned_part(part: int, move_tick: int) -> Place:
+    """The rotation that people_recorder gives a part of whoever has said `turn`, by the tick of their MOVE."""
+    quarter = move_tick // 16
+    twist = (quarter + part) % 8 * 8192
+    return quarter % 4 * 2000, part * 1000, twist - 65536 if twist > 32767 else twist
+
+
+def rotation_is_off(one: Place, other: Place) -> bool:
+    twist = abs(one[2] - other[2]) % 65536
+    off = max(abs(one[0] - other[0]), abs(one[1] - other[1]), min(twist, 65536 - twist))
+    return off > PART_OFF_CODES
 
 
 def line_of(place: Place, codes: Place, tick: int) -> Line:
@@ -158,24 +193,19 @@ class Recording:
         self.own: set[tuple[int, int, int]] = (
             set()
         )  # the states that the person themself was sent: island, person, tick
+        self.rotations: dict[tuple[int, int, int, int], Place] = (
+            {}
+        )  # by island, person, part and tick
+        self.input: dict[tuple[int, int, int], int] = (
+            {}
+        )  # by island, person and tick: of their newest MOVE
         self.moments: dict[int, tuple[int, array]] = (
             {}
         )  # by island: its first tick, and when each was over
         self.packets_of: Counter = Counter()  # by session
-        for (
-            at,
-            session,
-            gid,
-            place,
-            codes,
-            stamp,
-            kind,
-            _,
-            sub_index,
-            tick,
-            zone,
-            parts,
-        ) in self.packets():
+        for packet in self.packets():
+            at, session, gid, place, codes, stamp, kind, _, sub_index = packet[:9]
+            rotation, tick, zone, parts, input_tick = packet[9:]
             self.packets_of[session] += 1
             if kind == AVATAR and parts & LEFT_THE_WORLD:
                 self.avatars[(session, zone, gid)].add(
@@ -191,9 +221,11 @@ class Recording:
                 states.setdefault(tick, state)
                 if own:
                     states[tick] = state
+                    self.input[(zone, gid, tick)] = input_tick
                     self.own.add((zone, gid, tick))
             elif kind == PART:
                 self.parts[(session, zone, gid, sub_index)].add(at, tick)
+                self.rotations[(zone, gid, sub_index, tick)] = rotation
             elif kind == PROP:
                 self.cubes[(session, gid)].add(at, stamp)
                 self.cube_places[(gid, stamp)] = place
@@ -210,15 +242,22 @@ class Recording:
                 for at, session, packet in RECORD.iter_unpack(
                     chunk[: len(chunk) // RECORD.size * RECORD.size]
                 ):
-                    gid, x, y, z, a, b, c, stamp, class_owner, *rest = (
-                        FIELDS.unpack_from(packet)
-                    )
+                    fields = FIELDS.unpack_from(packet)
+                    gid, stamp, class_owner, sub_index = fields[0], *fields[7:10]
                     kind, owner = class_owner >> 24, class_owner & 0xFFFFFF
-                    yield at, session, gid, (x, y, z), (
-                        a,
-                        b,
-                        c,
-                    ), stamp, kind, owner, *rest
+                    yield (
+                        at,
+                        session,
+                        gid,
+                        fields[1:4],
+                        fields[4:7],
+                        stamp,
+                        kind,
+                        owner,
+                        sub_index,
+                        fields[10:13],
+                        *fields[13:],
+                    )
 
     def tick_at(self, zone: int, at: int) -> int:
         """The first tick that was over at a moment or later: what came by then is drawn from this tick on."""
@@ -324,6 +363,9 @@ class Truth:
                 for hold in self.holds.values():
                     if hold[0] == player:
                         hold[2] = at
+        self.turning = {
+            player for _, _, player, what in recording.events if what == "line turn"
+        }
         self.sessions: dict[int, tuple[int, int]] = (
             {}
         )  # of those who said MOVE: from, to
@@ -341,24 +383,107 @@ class Truth:
                 if of == player and what == "line vanish" and at > ups[0]
             ]
             self.sessions[session] = (ups[0], min(gone, default=end))
+        # The ticks at which each player stood in each island, by their own avatars and their script.
+        self.spans: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        self.leaves: list[tuple[int, int, int, int]] = (
+            []
+        )  # island, player, the tick they left at, and came back at
+        own: dict[tuple[int, int], list[int]] = defaultdict(list)
+        for zone, player, tick in sorted(recording.own):
+            own[(zone, player)].append(tick)
+        for (zone, player), ticks in own.items():
+            self.spans[(zone, player)] = self.spans_of(zone, player, ticks)
+        self.pauses: dict[int, list[tuple[int, int]]] = defaultdict(
+            list
+        )  # by session: ticks that are not judged
+        since: dict[int, int] = {}
+        for at, session, _, what in recording.events:
+            if what == "pause":
+                since[session] = at
+            elif what == "pause_end" and session in since:
+                zone = min(recording.moments)
+                start = recording.tick_at(zone, since.pop(session))
+                self.pauses[session].append(
+                    (start, recording.tick_at(zone, at) + RECOVER_TICKS)
+                )
         self.cache: dict[tuple[int, int, int], list[tuple[int, float]]] = {}
         self.nearest: dict[tuple[int, int, int], set[int]] = {}
 
+    def spans_of(self, zone: int, player: int, own: list[int]) -> list[tuple[int, int]]:
+        recording = self.recording
+        spans: list[list[int]] = []
+        left: list[tuple[int, int]] = []
+
+        def begin(at: int) -> None:
+            index = bisect.bisect_left(own, recording.tick_at(zone, at))
+            if index < len(own):
+                spans.append(
+                    [
+                        own[index],
+                        recording.tick_at(zone, recording.end - APPEARS_WITHIN_US),
+                    ]
+                )
+
+        def last_own_before(at: int) -> int:
+            return (
+                own[max(bisect.bisect_left(own, recording.tick_at(zone, at)) - 1, 0)]
+                + 1
+            )
+
+        for at, _, of, what in recording.events:
+            words = what.split()
+            if of != player or not spans and what != "line enter":
+                continue
+            if what == "line enter":
+                begin(at)
+            elif (
+                words[:2] == ["line", "mute"]
+                and float(words[2]) * 1e6 > LEAVES_AFTER_US
+            ):
+                back = at + int(float(words[2]) * 1e6)
+                spans[-1][1] = last_own_before(
+                    min(back, at + LEAVES_AFTER_US + 1_000_000)
+                )
+                left.append((len(spans), spans[-1][1]))
+                begin(back)
+            elif what == "line vanish":
+                spans[-1][1] = recording.tick_at(zone, at)
+                left.append((len(spans), recording.tick_at(zone, at + LEAVES_AFTER_US)))
+        for index, tick in left:
+            back = spans[index][0] if index < len(spans) else 2**62
+            self.leaves.append((zone, player, tick, back))
+        return [(start, end) for start, end in spans if start < end]
+
     def due(self, session: int, person: int, zone: int) -> list[tuple[int, int]]:
         """The ticks at which a session's viewer and a person both stand in an island: from, and to before."""
-        recording = self.recording
-        viewer = recording.player[session]
-        since, until = self.sessions[session]
+        since, until = (
+            self.recording.tick_at(zone, at) for at in self.sessions[session]
+        )
         spans = []
-        for start, end in self.here[viewer]:
-            for other_start, other_end in self.here[person]:
-                low = recording.tick_at(zone, max(since, start, other_start))
-                high = recording.tick_at(
-                    zone, min(until, end, other_end, recording.end - APPEARS_WITHIN_US)
-                )
+        for start, end in self.spans.get((zone, self.recording.player[session]), []):
+            for other_start, other_end in self.spans.get((zone, person), []):
+                low, high = max(start, other_start, since), min(end, other_end, until)
                 if low < high:
                     spans.append((low, high))
         return spans
+
+    def due_alone(self, session: int, zone: int) -> list[tuple[int, int]]:
+        since, until = (
+            self.recording.tick_at(zone, at) for at in self.sessions[session]
+        )
+        spans = self.spans.get((zone, self.recording.player[session]), [])
+        return [(max(low, since), min(high, until)) for low, high in spans]
+
+    def judged(self, session: int, start: int, end: int) -> int:
+        """How many of these ticks are outside the pauses of a session."""
+        return (
+            end
+            - start
+            - sum(
+                max(min(end, b) - max(start, a), 0)
+                for a, b in self.pauses.get(session, ())
+            )
+        )
 
     def rings(self, zone: int, viewer: int, person: int) -> list[tuple[int, float]]:
         """For each block of ticks the ring whose demands are sure to hold, and the metres."""
@@ -409,6 +534,9 @@ class Verdict:
         self.oldest = [0, 0, 0]
         self.changes: Counter = Counter()  # by viewer: those that they were due
         self.changes_late: Counter = Counter()
+        self.entered: Counter = Counter()  # "due" and "late"
+        self.left: Counter = Counter()
+        self.lowest_pair = (1.0, "nobody", 0)
 
 
 def judge_pair(
@@ -423,81 +551,87 @@ def judge_pair(
         (recording.tick_at(zone, at), tick) for at, tick in zip(stream.at, stream.tick)
     ]
     for low, high in truth.due(session, person, zone):
-        judge_changes(truth, verdict, viewer, zone, person, came, low, high)
-        due, wrong, name = high - low, 0, f"{viewer} of {person}"
+        judge_changes(truth, verdict, session, zone, person, came, low, high)
+        fails: list[tuple[int, int]] = []
         known: int | None = None  # the newest tick of which an avatar came
-        heard = low
+        heard = tick = nobody_since = low
+        grace = ENTER_TICKS
         index = 0
-        tick = low
-        told = False
-        nobody_since = low
-
-        def missing(since: int, start: int, end: int) -> int:
-            nonlocal told
-            late = max(start, since + OLDEST_TICKS + 1)
-            if late < end and not told:
-                far = truth.ring(zone, viewer, person, start)[1]
-                verdict.faults["PRESENT"].append(
-                    f"{viewer} had nobody at the place of {person} for {(end - since) / 32:.1f} s, from tick {since} on, "
-                    f"{far:.2f} m away"
-                )
-                told = True
-            return max(end - late, 0)
+        verdict.entered["due"] += truth.judged(session, low, low + 1)
 
         while tick < high:
             while index < len(came) and came[index][0] <= tick:
                 of_tick = came[index][1]
                 if of_tick >= 0:
                     known = of_tick if known is None else max(known, of_tick)
-                    told = False
                 elif known is None or -of_tick >= known:  # they are said to be gone
-                    known, nobody_since = None, max(came[index][0], low)
+                    known = None
+                    if tick > low:
+                        nobody_since, grace = tick, -1
                 heard = came[index][0]
                 index += 1
             until = min(came[index][0] if index < len(came) else high, high)
-            if known is None:
-                wrong += missing(nobody_since, tick, until)
-                tick = until
-                continue
             silent = heard + SILENT_TICKS
-            if (
-                tick >= silent
-            ):  # the client has taken them away: they are missing from here on, and were not to be
-                told = False
-                wrong += missing(silent - OLDEST_TICKS - 1, tick, until)
+            if known is None or tick >= silent:
+                if (
+                    known is not None and nobody_since < silent
+                ):  # the client has taken them away
+                    nobody_since, grace = silent, -1
+                if until > nobody_since + grace + 1:
+                    start = max(tick, nobody_since + grace + 1)
+                    fails.append((start, until))
+                    if (
+                        grace == ENTER_TICKS
+                        and tick <= start
+                        and truth.judged(session, start, start + 1)
+                    ):
+                        verdict.entered["late"] += start == nobody_since + grace + 1
+                if (
+                    tick <= nobody_since + MISSING_TICKS < until
+                    and truth.judged(session, nobody_since, until) > MISSING_TICKS
+                ):
+                    far = truth.ring(zone, viewer, person, tick)[1]
+                    verdict.faults["PRESENT"].append(
+                        f"{viewer} had nobody at the place of {person} for more than 0.25 s from tick {nobody_since} on, "
+                        f"{far:.2f} m away"
+                    )
                 tick = until
                 continue
             until = min(until, silent)
-            drawn = way.piece(known)
-            piece = way.piece(tick)
+            drawn, piece = way.piece(known), way.piece(tick)
             until = min(
                 until, way.first[piece + 1] if piece + 1 < len(way.first) else until
             )
             if piece > drawn and way.line[piece] != way.line[drawn]:
                 end = way.last[drawn]
-                ring, far = truth.ring(zone, viewer, person, tick)
-                wrong += max(until - max(tick, end + LATE_TICKS[ring] + 1), 0)
-                age = until - 1 - end
-                verdict.oldest[ring] = max(verdict.oldest[ring], age)
-                if age > OLDEST_TICKS and tick - 1 - end <= OLDEST_TICKS:
-                    off = metres(
-                        place_at(way.line[drawn], until - 1), way.place(until - 1)
-                    )
-                    verdict.faults["EXACT"].append(
-                        f"{viewer} had {person} wrong for more than 1.2 s at tick {until - 1}, by {off:.3f} m, {far:.2f} m away"
-                    )
+                ring = truth.ring(zone, viewer, person, tick)[0]
+                start = max(tick, end + LATE_TICKS[ring] + 1)
+                if start < until:
+                    fails.append((start, until))
+                if truth.judged(session, tick, until) == until - tick:
+                    verdict.oldest[ring] = max(verdict.oldest[ring], until - 1 - end)
             tick = until
         for start, end in way.unknown:
-            verdict.notes["ticks not judged, since nobody was told of a change"] += max(
-                min(end, high) - max(start, low), 0
-            )
-        verdict.due[viewer] += due
-        verdict.wrong[viewer] += wrong
-        verdict.notes["ticks of a viewer and a person judged"] += due
-        if due >= JUDGED_FROM_TICKS and due - wrong < PAIR_LEAST * due:
-            verdict.faults["EXACT"].append(
-                f"{name}: right in {100 * (due - wrong) / due:.1f} of 100 ticks of {due}"
-            )
+            verdict.notes[
+                "ticks not judged, since the person's own avatars don't fit"
+            ] += max(min(end, high) - max(start, low), 0)
+        if person != viewer:
+            due = truth.judged(session, low, high)
+            wrong = sum(truth.judged(session, start, end) for start, end in fails)
+            verdict.due[viewer] += due
+            verdict.wrong[viewer] += wrong
+            verdict.notes[
+                "checks not held to the marks, in and after a pause of the client"
+            ] += (high - low - due)
+            share = 1 - wrong / due if due else 1.0
+            if wrong > PAIR_FREE:
+                verdict.lowest_pair = min(
+                    verdict.lowest_pair, (share, f"{viewer} of {person}", due)
+                )
+            if wrong > max((1 - PAIR_LEAST) * due, PAIR_FREE):
+                verdict.faults["CHECKS"].append(
+                    f"{viewer} of {person}: {100 * share:.2f} in 100 of {due} checks, the first failed at tick {fails[0][0]}"
+                )
         packets = Counter(
             (tick - recording.moments[zone][0]) // BLOCK_TICKS
             for at_tick, tick in came
@@ -527,7 +661,7 @@ def judge_pair(
 def judge_changes(
     truth: Truth,
     verdict: Verdict,
-    viewer: int,
+    session: int,
     zone: int,
     person: int,
     came: list,
@@ -535,7 +669,7 @@ def judge_changes(
     high: int,
 ) -> None:
     """Of the changes of a person's way, how many a viewer knew in time."""
-    way = truth.ways[(zone, person)]
+    viewer, way = truth.recording.player[session], truth.ways[(zone, person)]
     index, known = 0, -1
     for piece in range(1, len(way.first)):
         first = way.first[piece]
@@ -550,6 +684,8 @@ def judge_changes(
         while index < len(came) and came[index][0] <= late:
             known = max(known, came[index][1])
             index += 1
+        if truth.judged(session, first, late + 1) <= late - first:
+            continue
         verdict.changes[viewer] += 1
         verdict.changes_late[viewer] += known < first
 
@@ -576,9 +712,10 @@ def judge_parts(
         index, known, heard = 0, None, low
         due = wrong = run = missing = 0
         for block in range(low, high - BLOCK_TICKS + 1, BLOCK_TICKS):
-            near = truth.ring(zone, viewer, person, block)[
-                0
-            ] == 0 and truth.is_among_nearest(zone, viewer, person, block)
+            near = truth.ring(zone, viewer, person, block)[0] == 0 and all(
+                truth.is_among_nearest(zone, viewer, person, at)
+                for at in (max(block - 32, 0), block, block + 32)
+            )
             tracked = (
                 way.parts(block) & way.parts(block + BLOCK_TICKS - 1) & (1 << part)
             )
@@ -589,13 +726,13 @@ def judge_parts(
                     )
                     heard = came[index][0]
                     index += 1
-                if not near or not tracked:
+                if not near or not tracked or not truth.judged(session, tick, tick + 1):
                     run = missing = 0
                     continue
                 due += 1
                 if known is None or tick >= heard + SILENT_TICKS:
                     missing += 1
-                    wrong += missing > OLDEST_TICKS
+                    wrong += missing > MISSING_TICKS
                     continue
                 missing = 0
                 drawn, piece = way.line[way.piece(known)], way.line[way.piece(tick)]
@@ -604,9 +741,18 @@ def judge_parts(
                     and math.dist(place_at(drawn, tick), place_at(piece, tick))
                     > PART_OFF_UM
                 )
+                move = (
+                    recording.input.get((zone, person, tick))
+                    if person in truth.turning
+                    else None
+                )
+                if move is not None:
+                    turned = recording.rotations[(zone, person, part, known)]
+                    off = off or rotation_is_off(turned, turned_part(part, move))
+                    verdict.notes["ticks of a turning part judged"] += 1
                 run = run + 1 if off else 0
                 wrong += run > LATE_TICKS[0]
-        if due >= JUDGED_FROM_TICKS and due - wrong < PAIR_LEAST * due:
+        if wrong > max((1 - PAIR_LEAST) * due, PAIR_FREE):
             verdict.faults["DETAIL"].append(
                 f"{viewer} had part {part} of {person} right at {due - wrong} of the {due} ticks when they were due"
             )
@@ -622,33 +768,35 @@ def judge_parts(
 def judge_gone(truth: Truth, verdict: Verdict) -> None:
     """Nobody is drawn who has left: a client is told, or has not heard of them for SILENT_TICKS."""
     recording = truth.recording
-    for person, spans in truth.left.items():
-        for left, back in spans:
-            for (session, zone, of), stream in recording.avatars.items():
-                if (
-                    of != person
-                    or session not in truth.sessions
-                    or recording.player[session] == person
-                ):
-                    continue
-                since, until = truth.sessions[session]
-                index = bisect.bisect_left(stream.at, back) - 1
-                if index < 0 or not since < left + GONE_WITHIN_US < min(
-                    until, back, recording.end
-                ):
-                    continue
-                verdict.notes["people who left, by each who saw them"] += 1
-                while (
-                    index > 0 and stream.tick[index] < 0 and stream.tick[index - 1] < 0
-                ):
-                    index -= 1  # the first of the words
-                drawn_until = stream.at[index] + (
-                    SILENT_TICKS * STEP_US if stream.tick[index] >= 0 else 0
+    for zone, person, left, back in truth.leaves:
+        for session in truth.sessions:
+            viewer = recording.player[session]
+            stands = any(
+                low <= left - 32 and left + SILENT_TICKS < high
+                for low, high in truth.due_alone(session, zone)
+            )
+            stream = recording.avatars.get((session, zone, person))
+            if viewer == person or not stands or stream is None:
+                continue
+            if not truth.judged(session, left, left + 1):
+                continue
+            verdict.left["due"] += 1
+            drawn_until = left
+            for at, tick in zip(stream.at, stream.tick):
+                since = recording.tick_at(zone, at)
+                if since >= back:
+                    break
+                drawn_until = (
+                    since
+                    if tick < 0 and drawn_until > since
+                    else since + SILENT_TICKS if tick >= 0 else drawn_until
                 )
-                if drawn_until > left + GONE_WITHIN_US + 2 * STEP_US:
-                    verdict.faults["GONE"].append(
-                        f"{recording.player[session]} still drew {person} {(min(drawn_until, back) - left) / 1e6:.1f} s after they left"
-                    )
+            late = min(drawn_until, back) - left
+            verdict.left["late"] += late > ENTER_TICKS
+            if late > MISSING_TICKS:
+                verdict.faults["GONE"].append(
+                    f"{viewer} still drew {person} {late / 32:.2f} s after they left at tick {left}"
+                )
 
 
 def judge_cubes(truth: Truth, verdict: Verdict) -> None:
@@ -690,7 +838,8 @@ def judge_cubes(truth: Truth, verdict: Verdict) -> None:
                             bisect.bisect_right(stamps, (at - CUBE_GAP_US[ring], 2**63))
                             - 1
                         )
-                        if then < 0:
+                        tick = recording.tick_at(zone, at)
+                        if then < 0 or not truth.judged(session, tick, tick + 1):
                             continue
                         due += 1
                         if index >= 0:
@@ -702,8 +851,8 @@ def judge_cubes(truth: Truth, verdict: Verdict) -> None:
                             )
                             right += stamp >= wanted or same
             verdict.notes["moments of a viewer and a held cube judged"] += due
-            if due >= 40 and right < PAIR_LEAST * due:
-                verdict.faults["EXACT"].append(
+            if due >= 40 and right < CUBE_LEAST * due:
+                verdict.faults["PLACE"].append(
                     f"{viewer} had held cube {gid} late or not at all at {due - right} of {due} moments"
                 )
             at_the_end = (
@@ -754,20 +903,29 @@ def judge_clock(truth: Truth, verdict: Verdict) -> None:
     for zone, (first, moments) in recording.moments.items():
         seconds = (moments[-1] - moments[0]) / 1e6
         rate = (len(moments) - 1) / seconds if seconds else 0.0
-        gap, after = max(
-            ((b - a, index) for index, (a, b) in enumerate(zip(moments, moments[1:]))),
-            default=(0, 0),
-        )
+        apart = [b - a for a, b in zip(moments, moments[1:])] or [0]
+        jitter = sorted(abs(gap - STEP_US) for gap in apart)
+        jitters = {
+            share: jitter[min(len(jitter) * share // 100, len(jitter) - 1)]
+            for share in JITTER_US
+        }
         verdict.notes[
-            f"ticks of the people of island {zone}, {rate:.2f} a second, {gap // 1000} ms apart at most"
+            f"ticks of the people of island {zone}, {rate:.2f} a second, {max(apart) // 1000} ms apart at most, off by "
+            f"{jitters[95] / 1000:.1f} ms (95 in 100) and {jitters[99] / 1000:.1f} ms (99 in 100)"
         ] = len(moments)
-        if rate < CLOCK_LEAST:
+        if not CLOCK_LEAST <= rate <= CLOCK_MOST:
             verdict.faults["CLOCK"].append(
                 f"island {zone} made {rate:.2f} ticks of its people a second, and 32 are due"
             )
-        if gap > CLOCK_GAP_US:
+        for share, most in JITTER_US.items():
+            if jitters[share] >= most:
+                verdict.faults["CLOCK"].append(
+                    f"{share} in 100 ticks of island {zone} are up to {jitters[share] / 1000:.1f} ms off"
+                )
+        if max(apart) > CLOCK_GAP_US:
+            after = first + apart.index(max(apart))
             verdict.faults["CLOCK"].append(
-                f"nobody in island {zone} was sent anything for {gap // 1000} ms after tick {first + after}"
+                f"nobody in island {zone} was sent anything for {max(apart) // 1000} ms after tick {after}"
             )
     for session, (since, until) in truth.sessions.items():
         beats = [
@@ -782,7 +940,51 @@ def judge_clock(truth: Truth, verdict: Verdict) -> None:
                 )
 
 
-def judge(truth: Truth, clock_file=None) -> Verdict:
+def judge_connections(truth: Truth, verdict: Verdict) -> None:
+    recording = truth.recording
+    asked = {
+        session: at for at, session, _, what in recording.events if what == "connect"
+    }
+    up = {session: at for at, session, _, what in recording.events if what == "up"}
+    down = {session for _, session, _, what in recording.events if what == "down"}
+    welcomed = sum(
+        session in up and up[session] - at <= WELCOME_US
+        for session, at in asked.items()
+    )
+    slowest = max(
+        (up[session] - at for session, at in asked.items() if session in up), default=0
+    )
+    due = missed = 0
+    for session in truth.sessions:
+        for zone in recording.moments:
+            own = set(
+                recording.avatars.get(
+                    (session, zone, recording.player[session]), Stream()
+                ).tick
+            )
+            for low, high in truth.due_alone(session, zone):
+                due += max(high - low, 0)
+                missed += sum(tick not in own for tick in range(low, high))
+    share, dropped = missed / max(due, 1), len(down) / max(len(asked), 1)
+    verdict.notes[
+        f"sessions asked for: {welcomed} welcomed within 2 s, the slowest after {slowest / 1000:.0f} ms, {len(down)} dropped"
+    ] = len(asked)
+    verdict.notes[f"own avatars due, {100 * share:.3f} in 100 of them missed"] = due
+    if share + dropped >= MISSED_MOST:
+        verdict.faults["CONNECTED"].append(
+            f"{100 * share:.2f} in 100 of {due} own ticks were missed and {len(down)} of {len(asked)} sessions dropped"
+        )
+    if len(set(up) - down) < CONNECTED_LEAST * len(asked):
+        verdict.faults["CONNECTED"].append(
+            f"{len(set(up) - down)} of {len(asked)} sessions were connected and stayed"
+        )
+    if welcomed < WELCOMED_LEAST * len(asked):
+        verdict.faults["CONNECTED"].append(
+            f"{welcomed} of {len(asked)} sessions were welcomed within 2 s"
+        )
+
+
+def judge(truth: Truth, clock_file=None, fail_share: float = 0.0) -> Verdict:
     verdict = Verdict()
     recording = truth.recording
     for (zone, person), way in sorted(truth.ways.items()):
@@ -807,19 +1009,35 @@ def judge(truth: Truth, clock_file=None) -> Verdict:
             for zone in zones:
                 judge_pair(truth, verdict, session, zone, person, clock_file)
     for viewer, due in verdict.due.items():
-        if due - verdict.wrong[viewer] < VIEWER_LEAST * due:
-            verdict.faults["EXACT"].append(
-                f"{viewer} had everybody right in {100 * (due - verdict.wrong[viewer]) / due:.1f} of 100 ticks"
+        verdict.wrong[viewer] += round(due * fail_share)
+        if verdict.wrong[viewer] > (1 - LEAST) * due:
+            share = 1 - verdict.wrong[viewer] / due
+            verdict.faults["CHECKS"].append(
+                f"{viewer}: {100 * share:.3f} in 100 of {due} checks"
             )
+    due, wrong = sum(verdict.due.values()), sum(verdict.wrong.values())
+    if wrong > (1 - LEAST) * due:
+        verdict.faults["CHECKS"].insert(
+            0, f"all: {100 * (1 - wrong / due):.3f} in 100 of {due} checks"
+        )
     for viewer, due in verdict.changes.items():
         late = verdict.changes_late[viewer]
-        if due >= CHANGES_LEAST and due - late < PAIR_LEAST * due:
-            verdict.faults["EXACT"].append(
+        if due >= CHANGES_LEAST and late > max((1 - PAIR_LEAST) * due, 2):
+            verdict.faults["CHANGES"].append(
                 f"{viewer} knew {due - late} of {due} changes in time"
             )
     judge_gone(truth, verdict)
+    for kind, cases, what in (
+        ("PRESENT", verdict.entered, "came"),
+        ("GONE", verdict.left, "left"),
+    ):
+        if cases["late"] > max((1 - LEAST) * cases["due"], 1):
+            verdict.faults[kind].append(
+                f"{cases['late']} of {cases['due']} times somebody {what}, a viewer knew it later than {ENTER_TICKS} ticks"
+            )
     judge_cubes(truth, verdict)
     judge_clock(truth, verdict)
+    judge_connections(truth, verdict)
     judge_strangers(truth, verdict)
     return verdict
 
@@ -832,20 +1050,23 @@ def judge_places(
 ) -> None:
     """Every avatar and part against the way of its person."""
     recording = truth.recording
-    for (
-        _,
-        session,
-        gid,
-        place,
-        codes,
-        _,
-        kind,
-        _,
-        sub_index,
-        tick,
-        zone,
-        parts,
-    ) in recording.packets():
+    for packet in recording.packets():
+        (
+            _,
+            session,
+            gid,
+            place,
+            codes,
+            _,
+            kind,
+            _,
+            sub_index,
+            _,
+            tick,
+            zone,
+            parts,
+            _,
+        ) = packet
         if kind not in (AVATAR, PART) or (kind == AVATAR and parts & LEFT_THE_WORLD):
             continue
         viewer = recording.player[session]
@@ -958,13 +1179,15 @@ PLANTS = {
     "one_never_sent": "PRESENT",
     "cut_at_52": "PRESENT",
     "no_keyframes": "PRESENT",
-    "change_swallowed": "EXACT",
-    "no_repeats_and_loss": "EXACT",
+    "change_swallowed": "CHECKS",
+    "no_repeats_and_loss": "CHECKS",
     "gone_never_said": "GONE",
     "swapped": "PLACE",
     "parts_left_out": "DETAIL",
-    "two_of_three_ticks": "EXACT",
+    "parts_do_not_turn": "DETAIL",
+    "two_of_three_ticks": "CONNECTED",
     "stranger_served": "STRANGERS",
+    "two_in_a_thousand": "CHECKS",
 }
 
 
@@ -974,6 +1197,7 @@ def controls(truth: Truth, options: argparse.Namespace, clean: Verdict) -> bool:
     recording = truth.recording
     for name, kind in PLANTS.items():
         avatars, parts, player = recording.avatars, recording.parts, recording.player
+        rotations = recording.rotations
         if name == "swapped":
             people = sorted(person for _, person in truth.ways)
             after = Verdict()
@@ -987,6 +1211,9 @@ def controls(truth: Truth, options: argparse.Namespace, clean: Verdict) -> bool:
                     key: stream for key, stream in parts.items() if key[3] != 1
                 }
                 what = "no head is sent"
+            elif name == "parts_do_not_turn":
+                recording.rotations = dict.fromkeys(rotations, (0, 0, 0))
+                what = f"of {sorted(truth.turning)}"
             elif name == "two_of_three_ticks":
                 recording.parts = {
                     key: every_third(stream) for key, stream in parts.items()
@@ -1003,14 +1230,13 @@ def controls(truth: Truth, options: argparse.Namespace, clean: Verdict) -> bool:
                     (strange, 0, 1): next(iter(avatars.values())),
                 }
                 what = "a session that never said MOVE is sent one person"
+            elif name == "two_in_a_thousand":
+                what = "checks fail"
             else:
                 what = plant(name, truth)
-            after = judge(truth)
-            recording.avatars, recording.parts, recording.player = (
-                avatars,
-                parts,
-                player,
-            )
+            after = judge(truth, None, 0.002 if name == "two_in_a_thousand" else 0.0)
+            recording.avatars, recording.parts = avatars, parts
+            recording.player, recording.rotations = player, rotations
         fresh = sorted(set(after.faults[kind]) - set(clean.faults[kind]))
         caught = len(after.faults[kind]) > len(clean.faults[kind])
         print(
@@ -1142,6 +1368,9 @@ def main() -> int:
         help="write RECORDING.clock.tsv: what was due and came, by time",
     )
     parser.add_argument(
+        "--fail-share", type=float, default=0.0, help="fail so many checks in 1000 more"
+    )
+    parser.add_argument(
         "--controls", action="store_true", help="judge again with each defect planted"
     )
     options = parser.parse_args()
@@ -1183,9 +1412,9 @@ def main() -> int:
                 sep="\t",
                 file=file,
             )
-            verdict = judge(truth, file)
+            verdict = judge(truth, file, options.fail_share / 1000)
     else:
-        verdict = judge(truth)
+        verdict = judge(truth, None, options.fail_share / 1000)
     judge_places(truth, verdict, options.any_part_offset, None)
     seconds = (recording.end - recording.begin) / 1e6
     print(
@@ -1193,13 +1422,34 @@ def main() -> int:
     )
     for name, count in sorted(verdict.notes.items()):
         print(f"    {count:>9} {name}")
+    due, wrong = sum(verdict.due.values()), sum(verdict.wrong.values())
+    if due < CHECKS_LEAST:
+        print(f"NO RESULT: {due} checks are too few, and {CHECKS_LEAST} are needed")
+        return 3
+    print(f"{100 * (1 - wrong / due):.4f} in 100 of {due} checks hold")
+    share, viewer = min(
+        (1 - verdict.wrong[viewer] / count, viewer)
+        for viewer, count in verdict.due.items()
+        if count
+    )
+    print(
+        f"    the lowest viewer: {viewer} with {100 * share:.3f} in 100 of {verdict.due[viewer]}"
+    )
+    share, name, count = verdict.lowest_pair
+    print(f"    the lowest pair: {name} with {100 * share:.2f} in 100 of {count}")
+    late = sum(verdict.changes_late.values())
+    print(f"    {late} of {sum(verdict.changes.values())} changes were known late")
+    for cases, what in ((verdict.entered, "came"), (verdict.left, "left")):
+        print(
+            f"    {cases['late']} of {cases['due']} times that somebody {what}, a viewer knew it late"
+        )
     failed = False
     for ring in range(3):
         ticks = verdict.ring_ticks[ring]
         if ticks:
             print(
                 f"ring {ring}: {32 * verdict.ring_packets[ring] / ticks:.2f} avatars a second of each person, for "
-                f"{ticks / 32:.0f} s; one was drawn on an old way for {verdict.oldest[ring]} ticks at most"
+                f"{ticks / 32:.0f} s; one was drawn on an old way {verdict.oldest[ring]} ticks after it at most"
             )
         elif ring in options.ring:
             print(f"PROBLEM: nobody was in ring {ring}, so nothing is said of it")
