@@ -150,6 +150,81 @@ inline Future<Void> check_row_layouts(Database database,
 	co_return;
 }
 
+inline size_t times_in(const std::string& text, const std::string& part) {
+	size_t times = 0;
+	for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) {
+		times++;
+	}
+	return times;
+}
+
+// An object with more children of one class than a page of them holds, and more than the 4096 the guest once had room
+// for, is read, counted and searched like any other. The planted guest takes one page for all.
+inline Future<Void> check_many_children(Database database,
+                                        std::string prefix,
+                                        const std::vector<uint8_t>* guest,
+                                        std::string plant,
+                                        GateReport* report) {
+	const uint64_t count = 4500;
+	const uint64_t few = 200;
+	co_await seed_map(database, prefix, guest, "{}");
+	co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", expected_open_data("Stool"), 1, MapLimits());
+	co_await copy_children(database, prefix, 73, 1, 73, 1, 2, few);
+	// One read at a time, a big object takes longer than a transaction lasts. Without the reads sent ahead the rest
+	// would be tried for ever, so the planted defect ends here.
+	MapLimits ahead;
+	if (plant == "reads_one_by_one") {
+		ahead.expected = 0;
+	}
+	MapOutcome together =
+	    co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":1}", 0, ahead);
+	report->check("an object with 200 children is read in few journeys to the storage",
+	              times_in(together.result, "{\"Object\":") == few + 1 && together.reads_alone < 20);
+	if (together.reads_alone >= 20) {
+		co_return;
+	}
+	// More than a page of them, closed in one action. All 4500 would be more than one transaction
+	// holds, and such an action is answered as one that failed.
+	co_await copy_children(database, prefix, 73, 1, 73, 1, 2 + few, 1000);
+	MapOutcome closed = co_await act_on_map(database,
+	                                        prefix,
+	                                        guest,
+	                                        "RMRoot:rmpobject_close",
+	                                        "{\"twRMRootIx\":1,\"twRMPObjectIx_Close\":1,\"bDeleteAll\":1}",
+	                                        1,
+	                                        MapLimits());
+	report->check_text("an object with 1200 children is closed", closed.result, "{\"nResult\":0,\"aResultSet\":[]}");
+	KeyValues left = co_await read_map_keys(database, prefix, netphys::releng::encodeTuple({ "msf", "object", "73" }));
+	report->check("and none of them is left", left.empty());
+
+	co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", expected_open_data("Stool"), 1, MapLimits());
+	co_await copy_children(database, prefix, 73, 2, 73, 2, 3, count);
+	MapOutcome read =
+	    co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":2}", 0, MapLimits());
+	report->check("an object with 4500 children is read with all of them",
+	              times_in(read.result, "{\"Object\":") == count + 1);
+	report->check("the last of them included",
+	              times_in(read.result, "\\\"twObjectIx\\\":" + std::to_string(count + 2) + "}") == 1);
+	report->check("and with their number", times_in(read.result, "\\\"nChildren\\\":4500}") == 1);
+
+	// A star with as many planets, searched through the walk that keeps every object still to be looked at.
+	const std::string star = celestial_open_data("twRMRootIx", "Star", 9);
+	const std::string planet = celestial_open_data("twRMCObjectIx", "Planet", 10);
+	co_await act_on_map(database, prefix, guest, "RMRoot:rmcobject_open", star, 1, MapLimits());
+	co_await act_on_map(database, prefix, guest, "RMCObject:rmcobject_open", planet, 1, MapLimits());
+	co_await copy_children(database, prefix, 71, 1, 71, 2, 3, count);
+	MapOutcome found = co_await act_on_map(database,
+	                                       prefix,
+	                                       guest,
+	                                       "RMCObject:search",
+	                                       "{\"twRMCObjectIx\":1,\"dX\":0,\"dY\":0,\"dZ\":0,\"sText\":\"Comet\"}",
+	                                       0,
+	                                       MapLimits());
+	report->check("an object with 4500 children is searched to the last",
+	              found.result.rfind("{\"nResult\":0,", 0) == 0 && found.calls > 3 * count);
+	co_return;
+}
+
 inline Future<Void> run_guest_suite(Database database,
                                     const std::vector<uint8_t>* guest,
                                     std::string plant,
@@ -159,6 +234,7 @@ inline Future<Void> run_guest_suite(Database database,
 	const std::string open = expected_open_data("Stool");
 	const std::string members = expected_members("Stool");
 	co_await seed_map(database, prefix, guest, "{}");
+	co_await check_many_children(database, "guest_children/", guest, plant, report);
 	co_await check_row_layouts(database, "guest_layouts/", guest, report);
 
 	KeyValues once = co_await map_contents(database, prefix);
