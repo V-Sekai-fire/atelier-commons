@@ -315,6 +315,10 @@ class Way:
                 self.line.append(line)
             before = tick
 
+    def is_known(self, tick: int) -> bool:
+        index = bisect.bisect_right(self.unknown, (tick, 2**62)) - 1
+        return index < 0 or tick >= self.unknown[index][1]
+
     def piece(self, tick: int) -> int:
         return bisect.bisect_right(self.first, tick) - 1
 
@@ -703,30 +707,76 @@ def judge_parts(
     recording = truth.recording
     viewer = recording.player[session]
     way = truth.ways[(zone, person)]
+    turning, pauses = person in truth.turning, session in truth.pauses
+    blocks = []  # the ticks at which parts are due, each with those that are tracked
+    for block in range(low, high - BLOCK_TICKS + 1, BLOCK_TICKS):
+        if truth.ring(zone, viewer, person, block)[0] != 0:
+            continue
+        around = (max(block - 32, 0), block, block + 32)
+        if all(truth.is_among_nearest(zone, viewer, person, at) for at in around):
+            last = block + BLOCK_TICKS - 1
+            one_line = (
+                way.line[way.piece(block)]
+                if way.piece(block) == way.piece(last)
+                else None
+            )
+            blocks.append((block, way.parts(block) & way.parts(last), one_line))
     for part in range(1, 5):
         stream = recording.parts.get((session, zone, person, part), Stream())
         came = [
             (recording.tick_at(zone, at), tick)
             for at, tick in zip(stream.at, stream.tick)
         ]
-        index, known, heard = 0, None, low
+        index, known, heard, after = 0, None, low, None
         due = wrong = run = missing = 0
-        for block in range(low, high - BLOCK_TICKS + 1, BLOCK_TICKS):
-            near = truth.ring(zone, viewer, person, block)[0] == 0 and all(
-                truth.is_among_nearest(zone, viewer, person, at)
-                for at in (max(block - 32, 0), block, block + 32)
+
+        def right_at(tick: int) -> bool:
+            drawn, piece = way.line[way.piece(known)], way.line[way.piece(tick)]
+            if (
+                drawn != piece
+                and math.dist(place_at(drawn, tick), place_at(piece, tick))
+                > PART_OFF_UM
+            ):
+                return False
+            move = recording.input.get((zone, person, tick)) if turning else None
+            if move is None:
+                return True
+            verdict.notes["ticks of a turning part judged"] += 1
+            return not rotation_is_off(
+                recording.rotations[(zone, person, part, known)],
+                turned_part(part, move),
             )
-            tracked = (
-                way.parts(block) & way.parts(block + BLOCK_TICKS - 1) & (1 << part)
-            )
-            for tick in range(block, block + BLOCK_TICKS):
+
+        for block, tracked, one_line in blocks:
+            if not tracked & (1 << part):
+                after = None
+                continue
+            if after != block:
+                run = missing = 0
+            after = block + BLOCK_TICKS
+            while index < len(came) and came[index][0] <= block:
+                known = came[index][1] if known is None else max(known, came[index][1])
+                heard = came[index][0]
+                index += 1
+            if (
+                known is not None
+                and not turning
+                and not pauses
+                and one_line is not None
+                and way.line[way.piece(known)] == one_line
+                and after <= heard + SILENT_TICKS
+            ):  # nothing that can come in these ticks makes it wrong
+                due += BLOCK_TICKS
+                run = missing = 0
+                continue
+            for tick in range(block, after):
                 while index < len(came) and came[index][0] <= tick:
                     known = (
                         came[index][1] if known is None else max(known, came[index][1])
                     )
                     heard = came[index][0]
                     index += 1
-                if not near or not tracked or not truth.judged(session, tick, tick + 1):
+                if pauses and not truth.judged(session, tick, tick + 1):
                     run = missing = 0
                     continue
                 due += 1
@@ -735,22 +785,7 @@ def judge_parts(
                     wrong += missing > MISSING_TICKS
                     continue
                 missing = 0
-                drawn, piece = way.line[way.piece(known)], way.line[way.piece(tick)]
-                off = (
-                    drawn != piece
-                    and math.dist(place_at(drawn, tick), place_at(piece, tick))
-                    > PART_OFF_UM
-                )
-                move = (
-                    recording.input.get((zone, person, tick))
-                    if person in truth.turning
-                    else None
-                )
-                if move is not None:
-                    turned = recording.rotations[(zone, person, part, known)]
-                    off = off or rotation_is_off(turned, turned_part(part, move))
-                    verdict.notes["ticks of a turning part judged"] += 1
-                run = run + 1 if off else 0
+                run = 0 if right_at(tick) else run + 1
                 wrong += run > LATE_TICKS[0]
         if wrong > max((1 - PAIR_LEAST) * due, PAIR_FREE):
             verdict.faults["DETAIL"].append(
@@ -1078,7 +1113,7 @@ def judge_places(
         if (
             way is None
             or not way.first[0] <= tick <= way.last[-1]
-            or any(a <= tick < b for a, b in way.unknown)
+            or not way.is_known(tick)
         ):
             verdict.notes[
                 "not held to a place: the person's way is not known then"
