@@ -97,8 +97,8 @@ float size_of(int who) {
 	return intBitsToFloat(heard[who].size);
 }
 
-vec4 colour_of(int packed) {
-	return vec4(ivec3(packed, packed >> 10, packed >> 20) & 1023, 512.0) / 512.0;
+vec4 colour_of(int steps) {
+	return vec4(ivec3(steps, steps >> 10, steps >> 20) & 1023, 512.0) / 512.0;
 }
 
 // As far as one of the usual height is who looks as tall.

@@ -35,6 +35,16 @@ static func part_of(p_material_name: String) -> Part:
 	return Part.OTHER
 
 
+## How much of a linear colour on p_part is dyed. Horns and ribbons among the hair have a colour of their own. The shaders
+## have the same rule: dye_on() of mtoon_common.gdshaderinc, and crowd_body.gdshaderinc.
+static func dyed_share(p_part: Part, p_colour: Color) -> float:
+	if p_part == Part.CLOTHES:
+		return 1.0
+	if p_part != Part.HAIR:
+		return 0.0
+	return 1.0 - smoothstep(0.15, 0.35, maxf(p_colour.r, maxf(p_colour.g, p_colour.b)) - minf(p_colour.r, minf(p_colour.g, p_colour.b)))
+
+
 ## [what the hair is multiplied by, what the clothes are], each packed.
 static func dyes_of(p_player: int) -> PackedInt32Array:
 	if not tinted:
