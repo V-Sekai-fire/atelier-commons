@@ -161,6 +161,10 @@ step -t 600 "flowrv_differential fenv (at most 1 host fenv call per 1000 guest i
 result-tools/bin/flowrv_differential fenv result-guest/share/cube.elf
 STEP
 
+step -t 600 "netphysd_steps_differential (a step of netphysd is what it was before it could be taken in parts)" <<'STEP'
+result-tools/bin/netphysd_steps_differential result-guest/share/cube.elf fdbserver/netphys/tools/netphysd_steps_f734a880.txt
+STEP
+
 step -t 600 "resident_proof broadcast (a tick's frames come from memory and dead-reckon onto the island's path)" <<'STEP'
 result-tools/bin/resident_proof result-guest/share/cube.elf broadcast
 STEP

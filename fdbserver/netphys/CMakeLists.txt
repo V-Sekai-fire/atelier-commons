@@ -375,3 +375,10 @@ add_executable(conflict_probe tools/conflict_probe.cpp)
 target_include_directories(conflict_probe PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/bindings/c)
 target_link_libraries(conflict_probe PRIVATE fdb_c)
 set_target_properties(conflict_probe PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- netphysd_steps_differential: netphysd's step is what it was at f734a880 ----------------------------
+# The same scripted run as netphysd_steps_f734a880.txt, whose lines the headers of that commit wrote.
+add_executable(netphysd_steps_differential tools/netphysd_steps_differential.cpp)
+target_include_directories(netphysd_steps_differential PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(netphysd_steps_differential PRIVATE netphys)
+set_target_properties(netphysd_steps_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
