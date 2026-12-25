@@ -56,16 +56,15 @@ The goal is 144 frames a second, which leaves 6.9 ms for a frame. It isn't 90. T
 
 > Decided, not yet built. See [legs](where_the_work_stands.md#legs).
 
-- **No blending between clips.** When another recorded walk fits better, it takes over at once. There's no cross-fade
-  and no inertialization, so no pose is drawn that nobody ever recorded. The clip is chosen so that the change is
-  small, and a foot that stands stays where it is.
+- **A change of clip is small.** When another recorded walk fits better, it takes over at once. The clip is chosen so
+  that the change is small, and a foot that stands stays where it is. Three short easings follow a change: 0.22 s for
+  a foot in the air, 0.07 s for the pelvis under the neck, and 0.3 s for the pelvis between matched and plain steps.
+- **Blending between clips is allowed** where it gives a better result. A rule forbade it until December 25, 2026.
+  Nothing asks for it today.
 - **A hand that nobody tracks swings by the feet,** ahead with the other side's foot. It isn't taken from the clip,
   because there it jumps at every change.
 - A tracked head or hand is always where the person has it.
 - The avatar stays stylized. When the data is unsure, motion is calm and simple.
-
-Whether the rule also forbids three short easings of foot and pelvis is
-[an open question](where_the_work_stands.md#the-easing-of-foot-and-pelvis).
 
 ## Building by hand
 
