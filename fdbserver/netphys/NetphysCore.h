@@ -492,17 +492,42 @@ public:
 	typename Txn::template Result<bool> beginResidentWorld(Txn& p_txn) {
 		std::vector<uint8_t> elf;
 		co_await loadGuestElf(p_txn, elf);
+		co_return startResidentWorld(elf) && runWorldSlice(guestMaxInstrs) == WorldRun::AT_TICK;
+	}
+
+	// The parts of a begin and of a tick, for a driver that has other work on its thread: it starts one, then runs
+	// slices of as many instructions as it can spare until the guest is AT_TICK. An instruction budget cuts the run
+	// at the same places every time, and where it is cut changes nothing that the guest computes.
+	enum class WorldRun { RUNNING, AT_TICK, STOPPED };
+
+	// Loads the guest's bytes and sets it at its entry. It has a tick to take once a slice ends AT_TICK.
+	bool startResidentWorld(std::vector<uint8_t> const& p_elf) {
 		world = std::make_unique<FlowRV>();
 		world->STACK_BYTES = guestArenaBytes;
-		worldLoaded = !elf.empty() && world->loadElf(elf);
-		if (!worldLoaded) {
-			residentReady = false;
-			co_return false;
+		residentReady = false;
+		worldLoaded = !p_elf.empty() && world->loadElf(p_elf);
+		if (worldLoaded) {
+			world->begin(io);
 		}
-		world->begin(io);
-		FlowRV::RunR result = world->runSlice(io, guestMaxInstrs);
-		residentReady = (result == FlowRV::R_TICK);
-		co_return residentReady;
+		return worldLoaded;
+	}
+	WorldRun runWorldSlice(uint64_t p_instructions) {
+		if (!world || !worldLoaded) {
+			return WorldRun::STOPPED;
+		}
+		FlowRV::RunR result = world->runSlice(io, p_instructions);
+		residentReady = result == FlowRV::R_TICK;
+		if (result == FlowRV::R_BUDGET) {
+			return WorldRun::RUNNING;
+		}
+		return residentReady ? WorldRun::AT_TICK : WorldRun::STOPPED;
+	}
+	uint64_t worldInstructions() const { return world ? world->instrs : 0; }
+	// How many ops one input of the guest holds.
+	size_t worldOpsMost() const {
+		uint64_t capacity = world ? world->tickInCap : 0;
+		uint64_t header = (uint64_t)world_wire::IN_HEADER;
+		return capacity < header ? 0 : (size_t)((capacity - header) / (uint64_t)world_wire::OP_BYTES);
 	}
 
 	// Feed this tick's committed ops (in FDB commit order), resume the guest exactly one tick (it applies
@@ -510,9 +535,20 @@ public:
 	// PURE COMPUTE, no Txn: the driver gathers the committed ops from FDB (seam A), calls this, then
 	// persists/broadcasts the poses. Returns the awake-cube count, or -1 on fault/exit (world stops).
 	int stepWorldTick(std::vector<WorldOp> const& p_ops, std::vector<CubePose>& r_poses, uint64_t& r_digest) {
+		if (!startWorldTick(p_ops)) {
+			return -1;
+		}
+		if (runWorldSlice(guestMaxInstrs) != WorldRun::AT_TICK) {
+			return -1;
+		}
+		return readWorldPoses(r_poses, r_digest);
+	}
+
+	// Hands the waiting guest a tick's ops and sets it going: runWorldSlice() takes it to its next tick.
+	bool startWorldTick(std::vector<WorldOp> const& p_ops) {
 		using namespace world_wire;
 		if (!residentReady || !world) {
-			return -1;
+			return false;
 		}
 		std::vector<uint8_t> in(IN_HEADER, 0);
 		putU32(&in[0], IN_MAGIC);
@@ -523,15 +559,11 @@ public:
 			putWorldOp(&in[off], op);
 		}
 		if (in.size() > world->tickInCap || !world->writeGuest(world->tickInPtr, in.data(), in.size())) {
-			return -1;
+			return false;
 		}
 		world->resumeTick((int64_t)in.size());
-		FlowRV::RunR result = world->runSlice(io, guestMaxInstrs);
-		if (result != FlowRV::R_TICK) {
-			residentReady = false;
-			return -1;
-		}
-		return readWorldPoses(r_poses, r_digest);
+		residentReady = false;
+		return true;
 	}
 
 	// Read the poses the guest emitted at the current tick boundary; returns the awake-cube count.
