@@ -11,6 +11,7 @@ extends Node3D
 
 const Bake := preload("crowd_bake.gd")
 const Packets := preload("res://cube_sandbox/player_packets.gd")
+const Looks := preload("res://cube_sandbox/person_looks.gd")
 const BODY := preload("crowd_body.gdshader")
 const BODY_TOON := preload("crowd_body_toon.gdshader")
 const STEP := preload("crowd_step.glsl")
@@ -23,7 +24,7 @@ const SHADE := preload("crowd_shade.gdshader")
 const HEARD_NUMBERS := 16
 const PERSON_BYTES := 224
 const ZONES := 64
-const ROWS := 7
+const ROWS := 8
 const RANK_BYTES := 256 + 32 + (SHADES + 1) * 4 + 8 + 4
 const COUNTS_AT := 256 + 32
 const FRAME_BYTES := 64 + 16 * 16 + KINDS_MOST * 16 + 32 * 4 + ZONES * 16
@@ -38,7 +39,6 @@ const ZONE_SHIFT := 8
 ## A clock that goes on by more ticks than this in a frame has been set anew.
 const CLOCK_LEAP_TICKS := 8.0
 const CLOCK_SETTLES_SECONDS := 0.1
-const USUAL_SIZES := Vector2(0.92, 1.08)
 const GONE_SECONDS := 0.6
 ## A level goes as far as a person of this height is Bake.PIXELS_TALL there, and with no more people in it and before it
 ## than this: HITMAN 2 has 25, 75 and 300 to 7, 15 and 22 m.
@@ -314,7 +314,10 @@ func _slot_for(p_player: int) -> int:
 		_heard[at + 3] = kind_of(p_player) << KIND_SHIFT
 		_heard[at + 11] = _bits(first_turn_of(p_player))
 		_heard[at + 12] = _wrapped(hash(p_player))
-		_heard[at + 13] = _bits(size_of(p_player))
+		_heard[at + 13] = _bits(1.0)
+		var dyes := Looks.dyes_of(p_player)
+		_heard[at + 14] = dyes[0]
+		_heard[at + 15] = dyes[1]
 	_slots[p_player] = slot
 	_count = maxi(_count, slot + 1)
 	return slot
@@ -347,14 +350,9 @@ static func _bits(p_number: float) -> int:
 	return PackedFloat32Array([p_number]).to_byte_array().decode_s32(0)
 
 
-## How tall p_player is over their avatar's own height while nobody has measured them, most of them near the middle, and
-## which way they face about +Y, 0 being -Z, before they have walked: by their number, the same for everybody who looks.
-static func size_of(p_player: int) -> float:
-	return lerpf(USUAL_SIZES.x, USUAL_SIZES.y, (hash([p_player, 1]) % 1000 + hash([p_player, 2]) % 1000) / 1998.0)
-
-
+## Which way p_player faces about +Y, 0 being -Z, before they have walked: by their number, the same for everybody who looks.
 static func first_turn_of(p_player: int) -> float:
-	return hash([p_player, 3]) % 1000 / 1000.0 * TAU - PI
+	return Looks.drawn(p_player, 4, 1000) / 1000.0 * TAU - PI
 
 
 ## Draws p_player so much larger than their avatar.

@@ -16,7 +16,7 @@ struct Heard { // whole numbers, written by crowd.gd
 	ivec3 metres; int flags;
 	ivec3 micrometres; int tick;
 	ivec3 step; int turn; // micrometres a tick; the turn of one who is held or has not walked yet, as a float's bits
-	int seed; int size; int spare_one; int spare_other; // the size over the avatar's own, as a float's bits
+	int seed; int size; int hair; int clothes; // the size over the avatar's own, as a float's bits; two colours of person_looks.gd
 };
 struct Person {
 	vec4 drawn; // from the anchor; w: the heading
@@ -28,7 +28,7 @@ struct Person {
 	vec4 ankles; // where the pose had each ankle
 	vec4 stepping; // of one who stands: the time in a step of the left foot and the right; fade; covered
 	ivec4 level; // to, from, packet number, 1 once seen
-	vec4 change; // of level, 0 to 1; seconds until off has run out
+	vec4 change; // of level, 0 to 1; seconds until off has run out; the size
 	Heard now; // what they are drawn by: the newest heard whose tick has come
 };
 layout(set = 0, binding = 0, std430) readonly buffer HeardBuffer { Heard heard[]; };
@@ -97,6 +97,10 @@ float size_of(int who) {
 	return intBitsToFloat(heard[who].size);
 }
 
+vec4 colour_of(int packed) {
+	return vec4(ivec3(packed, packed >> 10, packed >> 20) & 1023, 512.0) / 512.0;
+}
+
 // As far as one of the usual height is who looks as tall.
 float looks_far(vec3 place, int who, int kind) {
 	return length(place - eyes.xyz) / (size_of(who) * levels[kind].w);
@@ -112,7 +116,9 @@ void step_person(int who) {
 	float seconds = eyes.w;
 	int kind = (news.flags >> KIND_SHIFT) & (KINDS_MOST - 1);
 	vec4 strides = strides_of[kind];
-	float size = size_of(who);
+	// Somebody who is measured does not grow in one frame.
+	float size = p.level.w == 0 ? size_of(who) : p.change.z + clamp(size_of(who) - p.change.z, -0.1 * eyes.w, 0.1 * eyes.w);
+	p.change.z = size;
 	uint seed = uint(news.seed);
 
 	// What is said of a tick to come is taken when it comes; what another island says goes by that one's clock at once.
@@ -275,7 +281,8 @@ void step_person(int who) {
 	imageStore(people_out, ivec2(who, 3), vec4(turned(p.right.xz, -heading) / size, p.right.y, p.right.w).xzyw);
 	imageStore(people_out, ivec2(who, 4), ankles);
 	imageStore(people_out, ivec2(who, 5), vec4(float(stand), hash(seed * 7u + 5u) * 6.0 + float(anchor.w & 0x3ffffff) * 1e-6 * 0.8, down));
-	imageStore(people_out, ivec2(who, 6), vec4(floor(hash(seed * 11u + 6u) * 7.999), 0.0, floor(hash(seed * 11u + 3u) * 9.999), 0.88 + 0.16 * hash(seed * 11u + 4u)));
+	imageStore(people_out, ivec2(who, 6), colour_of(news.hair));
+	imageStore(people_out, ivec2(who, 7), colour_of(news.clothes));
 	persons[who] = p;
 	if (p.level.w != 0 && p.stepping.w < 1.0) {
 		atomicAdd(bins[min(int(looks_far(drawn, who, kind) * 2.0), 63)], 1u);
