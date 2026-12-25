@@ -58,8 +58,8 @@ namespace spatial_fabric {
 // The parser keeps its place in lists and objects on the heap, not on the stack: a client says how deep they go,
 // before it has logged in, and JavaScript reads a text of any depth. The writer below does the same, and so must
 // anything else that walks a parsed value.
-constexpr unsigned JAVASCRIPT_PARSE = rapidjson::kParseValidateEncodingFlag | rapidjson::kParseFullPrecisionFlag |
-                                      rapidjson::kParseIterativeFlag;
+constexpr unsigned JAVASCRIPT_PARSE =
+    rapidjson::kParseValidateEncodingFlag | rapidjson::kParseFullPrecisionFlag | rapidjson::kParseIterativeFlag;
 
 inline std::string format_js_number(double value) {
 	if (value == 0) {
@@ -172,10 +172,9 @@ inline std::vector<JavascriptMember> javascript_members(const rapidjson::Value& 
 		members.push_back(entry);
 	}
 	// The indexes in rising order, then the names as they came.
-	std::stable_sort(
-	    members.begin(), members.end(), [](const JavascriptMember& left, const JavascriptMember& right) {
-		    return left.is_index != right.is_index ? left.is_index : left.is_index && left.index < right.index;
-	    });
+	std::stable_sort(members.begin(), members.end(), [](const JavascriptMember& left, const JavascriptMember& right) {
+		return left.is_index != right.is_index ? left.is_index : left.is_index && left.index < right.index;
+	});
 	return members;
 }
 

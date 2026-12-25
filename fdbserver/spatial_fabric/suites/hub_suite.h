@@ -84,7 +84,8 @@ inline Future<Void> check_credentials(Database database,
 	answer = co_await ask_over_pipe(&client, "login", quoted);
 	report->check_text(
 	    "and does as a text that holds the object", answer, "{\"nResult\":0,\"sSessionToken\":\"" + key + "\"}");
-	report->check("a login this map takes is not sent to the upstream", observed_below.empty() && lower.next_session == 0);
+	report->check("a login this map takes is not sent to the upstream",
+	              observed_below.empty() && lower.next_session == 0);
 	answer = co_await ask_over_pipe(&client, "login", "{\"acToken64U_RP1\":\"" + wrong + "\"}");
 	report->check_text("another key is refused", answer, "{\"nResult\":-1}");
 	report->check("and is the upstream's to judge", observed_below.size() == 1);
