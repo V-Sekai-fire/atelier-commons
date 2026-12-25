@@ -23,6 +23,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -140,13 +141,21 @@ struct SpaceSession {
 	uint32_t ip = 0;
 	uint16_t port = 0;
 	SessionOutbox outbox;
+	uint64_t stream = UINT64_MAX; // the one that the client opened for its requests
+	std::vector<uint8_t> coming; // on it, of a message that is not whole yet
 };
 
 // A datagram a session that is up received, for the host to serve.
 struct SessionDatagram {
 	SpaceSession* session = nullptr;
 	std::vector<uint8_t> bytes;
+	std::optional<uint32_t> request = std::nullopt; // its number, when it came on the stream
 };
+
+// A message on the stream has its length before it, in two bytes, the higher first. A command packet is as long as
+// always; a request has its number after it, and so has its answer, and what is said later of what it asked for.
+inline constexpr size_t STREAM_REQUEST_BYTES = WIRE_REQUEST_BYTES + 4;
+inline constexpr size_t STREAM_ANSWER_BYTES = WIRE_REPLY_BYTES + 4;
 
 using DatagramSender = std::function<void(uint32_t p_toIp, uint16_t p_toPort, const uint8_t* p_bytes, size_t p_count)>;
 // Pull mode: a session has a packet to send, which the host takes with SpaceFeed::prepare.
@@ -214,6 +223,12 @@ public:
 	void publishPacket(EntityPacket const& p_packet, uint64_t p_nowUs);
 	// A reply, to one session.
 	void sendTo(SpaceSession& p_session, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
+	// The answer to a request, the way it came: on the stream with its number, where it can not be lost, or as a
+	// datagram.
+	void answer(SpaceSession& p_session,
+	            const uint8_t (&p_reply)[WIRE_REPLY_BYTES],
+	            std::optional<uint32_t> p_request,
+	            uint64_t p_nowUs);
 	// End a session: its peer is told on the wire now, and reapClosed frees it.
 	void endSession(uint64_t p_session, uint64_t p_nowUs);
 	// An island's heartbeat, to every session that is up, when one is due: none since the island came up
@@ -225,8 +240,8 @@ public:
 	// Pull mode: the next packet of the sessions, taken in turn, into r_out: its length, or 0 when none has one.
 	size_t prepare(uint64_t p_nowUs, uint8_t* r_out, size_t p_capacity, uint32_t* r_toIp, uint16_t* r_toPort);
 
-	// What became of a datagram that the session sent, by its bytes. Called inside receive, flush and prepare, so it may
-	// not free a session.
+	// What became of a datagram that the session sent, by its bytes. Called inside receive, flush and prepare, so it
+	// may not free a session.
 	std::function<void(uint64_t p_session, const uint8_t* p_bytes, size_t p_count, bool p_arrived)> fate;
 
 	// How many packets one flush takes from a session. What is left waits for the next, so this must be more than a
@@ -247,10 +262,12 @@ private:
 	struct Arrival {
 		uint64_t sessionKey = 0;
 		std::vector<uint8_t> bytes;
+		std::optional<uint32_t> request = std::nullopt;
 	};
 
 	// fz's receiver: every datagram the session in receive() takes, appended in arrival order.
 	static void collectDatagram(void* p_feed, const uint8_t* p_bytes, size_t p_count);
+	static void hearStream(void* p_session, uint64_t p_stream, const uint8_t* p_bytes, size_t p_count, int p_ended);
 	static void hearFate(void* p_session, const uint8_t* p_bytes, size_t p_count, int p_arrived);
 	// An entity's state, into the outbox of every session that is up.
 	void publishState(SessionOutbox::Entity const& p_entity, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);

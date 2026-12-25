@@ -248,7 +248,9 @@
       "conflict": 2,
       "error": 3,
       "busy": 5,
-      "pending": 6
+      "pending": 6,
+      "rests": 7,
+      "taken": 8
     },
     "answers_never_sent": {
       "unknown": 4
