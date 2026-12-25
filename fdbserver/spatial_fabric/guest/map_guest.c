@@ -688,6 +688,7 @@ struct error {
 static struct error errors[MAXIMUM_ERRORS];
 static u64 error_count;
 static int action_failed; /* something no error row describes: the answer is the bare failure */
+static int layout_unknown; /* a stored row could not be read: the action has failed, and its answer says why */
 static const char* bare_answer; /* an answer the service gives without asking the database */
 
 static void add_error_bytes(i64 code, const char* subject, u64 subject_length, const char* rest) {
@@ -913,11 +914,54 @@ static u64 take_counted(struct reader* in, char* bytes, u64 capacity) {
 
 static char row_bytes[4096];
 
+/* The first byte of an object's row, which says how the rest is laid out: a change to what write_root,
+ * write_celestial, write_terrestrial or write_physical writes takes the next number. A row from before rows had
+ * the byte begins with its parent's class, so 0 and 70 to 73 are not to be used. */
+enum { ROW_LAYOUT = 1 };
+
+static struct text begin_row(void) {
+	struct text row = make_text(row_bytes, sizeof(row_bytes));
+	put_raw(&row, ROW_LAYOUT, 1);
+	return row;
+}
+
+/* The row of `length` bytes just read into row_bytes, past its layout. A row longer than that is not one of ours,
+ * and nothing of it is read. */
+static struct reader open_row(u64 length) {
+	struct reader in = { (const u8*)row_bytes, length <= sizeof(row_bytes) ? length : 0, 0, 0 };
+	u64 layout = take_raw(&in, 1);
+#ifdef MAP_GUEST_PLANT_ANY_LAYOUT
+	layout = ROW_LAYOUT;
+#endif
+	if (layout != ROW_LAYOUT) {
+		in.failed = 1;
+	}
+	return in;
+}
+
+/* 1 when a row held all its columns and nothing after them. Any other row was written by a program that lays rows
+ * out another way: the action fails and says so, and as a failed action writes nothing, the row stays as it is. */
+static int row_is_whole(const struct reader* in) {
+#ifdef MAP_GUEST_PLANT_ANY_LAYOUT
+	/* The planted build: whatever the bytes give is taken. */
+	if (!in->failed) {
+		return 1;
+	}
+#else
+	if (!in->failed && in->offset == in->length) {
+		return 1;
+	}
+#endif
+	action_failed = 1;
+	layout_unknown = 1;
+	return 0;
+}
+
 static void write_root(u64 index, const struct root_row* row) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_ROOT, index);
-	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	struct text value = begin_row();
 	put_raw(&value, row->parent_class, 2);
 	put_raw(&value, row->parent_index, 8);
 	put_raw(&value, row->event_count, 8);
@@ -933,28 +977,24 @@ static int read_root(u64 index, struct root_row* row) {
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_ROOT, index);
 	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
-	if (length < 0 || length > (i64)sizeof(row_bytes)) {
+	if (length < 0) {
 		return 0;
 	}
-	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	struct reader in = open_row((u64)length);
 	row->parent_class = take_raw(&in, 2);
 	row->parent_index = take_raw(&in, 8);
 	row->event_count = take_raw(&in, 8);
 	row->flags = take_raw(&in, 2);
 	row->name_length = take_counted(&in, row->name, sizeof(row->name));
 	row->owner = (i64)take_raw(&in, 8);
-	if (in.failed) {
-		action_failed = 1;
-		return 0;
-	}
-	return 1;
+	return row_is_whole(&in);
 }
 
 static void write_physical(u64 index, const struct physical_row* row) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_PHYSICAL, index);
-	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	struct text value = begin_row();
 	put_raw(&value, row->parent_class, 2);
 	put_raw(&value, row->parent_index, 8);
 	put_raw(&value, row->event_count, 8);
@@ -982,10 +1022,10 @@ static int read_physical(u64 index, struct physical_row* row) {
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_PHYSICAL, index);
 	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
-	if (length < 0 || length > (i64)sizeof(row_bytes)) {
+	if (length < 0) {
 		return 0;
 	}
-	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	struct reader in = open_row((u64)length);
 	row->parent_class = take_raw(&in, 2);
 	row->parent_index = take_raw(&in, 8);
 	row->event_count = take_raw(&in, 8);
@@ -1005,11 +1045,7 @@ static int read_physical(u64 index, struct physical_row* row) {
 	for (int part = 0; part < 3; part++) {
 		row->bound[part] = take_raw(&in, 8);
 	}
-	if (in.failed) {
-		action_failed = 1;
-		return 0;
-	}
-	return 1;
+	return row_is_whole(&in);
 }
 
 /* The five properties of a celestial row, in the table's order. Each is a single, held as the double it widens
@@ -1080,7 +1116,7 @@ static void write_celestial(u64 index, const struct celestial_row* row) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_CELESTIAL, index);
-	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	struct text value = begin_row();
 	put_raw(&value, row->parent_class, 2);
 	put_raw(&value, row->parent_index, 8);
 	put_raw(&value, row->event_count, 8);
@@ -1107,10 +1143,10 @@ static int read_celestial(u64 index, struct celestial_row* row) {
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_CELESTIAL, index);
 	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
-	if (length < 0 || length > (i64)sizeof(row_bytes)) {
+	if (length < 0) {
 		return 0;
 	}
-	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	struct reader in = open_row((u64)length);
 	row->parent_class = take_raw(&in, 2);
 	row->parent_index = take_raw(&in, 8);
 	row->event_count = take_raw(&in, 8);
@@ -1129,18 +1165,14 @@ static int read_celestial(u64 index, struct celestial_row* row) {
 	take_raw_list(&in, row->orbit_spin, 2, 8);
 	take_raw_list(&in, row->bound, 3, 8);
 	take_raw_list(&in, row->properties, PROPERTY_COUNT, 8);
-	if (in.failed) {
-		action_failed = 1;
-		return 0;
-	}
-	return 1;
+	return row_is_whole(&in);
 }
 
 static void write_terrestrial(u64 index, const struct terrestrial_row* row) {
 	char key_bytes[96];
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_TERRESTRIAL, index);
-	struct text value = make_text(row_bytes, sizeof(row_bytes));
+	struct text value = begin_row();
 	put_raw(&value, row->parent_class, 2);
 	put_raw(&value, row->parent_index, 8);
 	put_raw(&value, row->event_count, 8);
@@ -1164,10 +1196,10 @@ static int read_terrestrial(u64 index, struct terrestrial_row* row) {
 	struct text key = make_text(key_bytes, sizeof(key_bytes));
 	object_key(&key, CLASS_TERRESTRIAL, index);
 	i64 length = host_call(CALL_GET, (i64)key_bytes, (i64)key.length, (i64)row_bytes, sizeof(row_bytes), 0);
-	if (length < 0 || length > (i64)sizeof(row_bytes)) {
+	if (length < 0) {
 		return 0;
 	}
-	struct reader in = { (const u8*)row_bytes, (u64)length, 0, 0 };
+	struct reader in = open_row((u64)length);
 	row->parent_class = take_raw(&in, 2);
 	row->parent_index = take_raw(&in, 8);
 	row->event_count = take_raw(&in, 8);
@@ -1183,11 +1215,7 @@ static int read_terrestrial(u64 index, struct terrestrial_row* row) {
 	take_raw_list(&in, row->transform, 10, 8);
 	take_raw_list(&in, row->bound, 3, 8);
 	take_raw_list(&in, row->properties, 4, 1);
-	if (in.failed) {
-		action_failed = 1;
-		return 0;
-	}
-	return 1;
+	return row_is_whole(&in);
 }
 
 /* The three rows a terrestrial object has beside its own: RMTSubsurface, the kind of its coordinates and the
@@ -4760,6 +4788,10 @@ static void seed(void) {
 static void finish(struct text* out) {
 	if (bare_answer != 0) {
 		put(out, bare_answer);
+	} else if (layout_unknown) {
+		put(out,
+		    "{\"nResult\":-2,\"aResultSet\":[[{\"dwError\":100,\"sError\":\""
+		    "A stored row has a layout this map does not know\"}]]}");
 	} else if (request_unusable || action_failed || body.overflowed) {
 		put(out, "{\"nResult\":-1,\"aResultSet\":[]}");
 	} else if (error_count != 0) {
