@@ -99,6 +99,9 @@ for attempt in $(seq 60); do
 	fi
 	sleep 0.5
 done
+# Which program serves, before any client comes. live_desk_run.sh holds a test to it.
+authority="$(systemctl --user show -p MainPID --value "$desk_units-netphysd.service")"
+echo "live desk: authority $(readlink "/proc/$authority/exe") sha256 $(sha256sum < "/proc/$authority/exe" | cut -d' ' -f1)"
 
 printf '%s\n' "$roster" > "$state/roster"
 run_unit "$desk_units-bot" --property=Restart=always --property=RestartSec=1 \
