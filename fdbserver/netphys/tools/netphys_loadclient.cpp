@@ -719,7 +719,7 @@ void handleBotDatagram(LoadRun& r_run, BotSession& r_bot, const uint8_t* p_bytes
 	}
 }
 
-// Read every queued packet. The engine keeps one datagram, so it is taken before the next packet is read.
+// Read every queued packet. One may hold several datagrams, and all are taken before the next is read.
 void drainBot(LoadRun& r_run, BotSession& r_bot, uint64_t p_now) {
 	uint8_t packet[2048];
 	uint8_t datagram[FZ_WT_DATAGRAM_MAX];
@@ -741,8 +741,7 @@ void drainBot(LoadRun& r_run, BotSession& r_bot, uint64_t p_now) {
 		                 LOOPBACK_ADDRESS,
 		                 r_bot.localPort,
 		                 p_now);
-		size_t length = fz_quic_take_datagram(r_bot.quic, datagram, sizeof datagram);
-		if (length > 0) {
+		while (size_t length = fz_quic_take_datagram(r_bot.quic, datagram, sizeof datagram)) {
 			handleBotDatagram(r_run, r_bot, datagram, length, p_now);
 		}
 	}
@@ -1382,8 +1381,7 @@ int runStubServer(std::string const& p_certificateDirectory, uint32_t p_zone, do
 			fz_quic_incoming(
 			    peer.quic, packet, (size_t)received, sourceAddress, sourcePort, LOOPBACK_ADDRESS, port, now);
 			peer.up = peer.up || fz_quic_session(peer.quic) == FZ_WT_UP;
-			size_t length = fz_quic_take_datagram(peer.quic, datagram, sizeof datagram);
-			if (length > 0) {
+			while (size_t length = fz_quic_take_datagram(peer.quic, datagram, sizeof datagram)) {
 				handleStubDatagram(peer, stubSocket, datagram, length, now);
 			}
 			peer.link.packetsIn++;

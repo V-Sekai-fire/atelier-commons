@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <deque>
 #include <string>
 #include <time.h>
 
@@ -48,8 +49,7 @@ struct fz_quic {
 	uint64_t sessions_opened;
 	uint8_t outgoing[FZ_WT_DATAGRAM_MAX];
 	size_t outgoing_count;
-	uint8_t incoming[FZ_WT_DATAGRAM_MAX];
-	size_t incoming_count;
+	std::deque<std::string> incoming; // for fz_quic_take_datagram, the oldest first
 	fz_datagram_receiver receiver;
 	void *receiver_context;
 	uint64_t received;
@@ -152,9 +152,11 @@ int on_session_event(picoquic_cnx_t *p_cnx, uint8_t *p_bytes, size_t p_length, p
 			if (self->receiver != nullptr) {
 				self->receiver(self->receiver_context, p_bytes, p_length);
 				self->received += 1;
-			} else if (p_length <= sizeof self->incoming) {
-				memcpy(self->incoming, p_bytes, p_length);
-				self->incoming_count = p_length;
+			} else if (p_length > 0 && p_length <= FZ_WT_DATAGRAM_MAX) {
+				if (self->incoming.size() == FZ_WT_DATAGRAMS_KEPT) {
+					self->incoming.pop_front();
+				}
+				self->incoming.emplace_back((const char *)p_bytes, p_length);
 				self->received += 1;
 			}
 			return 0;
@@ -291,7 +293,6 @@ extern "C" fz_quic *fz_quic_new(int p_is_server, const char *p_cert_pem, const c
 	self->session = FZ_WT_NONE;
 	self->sessions_opened = 0;
 	self->outgoing_count = 0;
-	self->incoming_count = 0;
 	self->receiver = nullptr;
 	self->receiver_context = nullptr;
 	self->received = 0;
@@ -509,11 +510,11 @@ extern "C" int fz_quic_datagram_ready(fz_quic *p_quic) {
 }
 
 extern "C" size_t fz_quic_take_datagram(fz_quic *p_quic, uint8_t *r_out, size_t p_capacity) {
-	size_t n = p_quic->incoming_count;
-	if (n == 0 || n > p_capacity) {
+	if (p_quic->incoming.empty() || p_quic->incoming.front().size() > p_capacity) {
 		return 0;
 	}
-	memcpy(r_out, p_quic->incoming, n);
-	p_quic->incoming_count = 0;
+	size_t n = p_quic->incoming.front().size();
+	memcpy(r_out, p_quic->incoming.front().data(), n);
+	p_quic->incoming.pop_front();
 	return n;
 }
