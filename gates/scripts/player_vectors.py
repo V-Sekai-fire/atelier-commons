@@ -25,8 +25,6 @@ INT64_MOST = 2**63 - 1
 TICK_FULL_SCALE_UM = 2 * 500000
 
 # (first byte, bytes, name, type) as the tables of the pages have them; interfaces_check.py holds the two together.
-MOVE_RUN = [(0, 4, "zone", "u32"), (4, 4, "player", "u32"), (8, 8, "tick", "u64"), (16, 2, "direction_x", "Int16"),
-            (18, 2, "direction_z", "Int16"), (20, 2, "parts", "u16")]
 AVATAR_PAYLOAD = [(68, 8, "tick", "u64"), (76, 4, "zone", "u32"), (80, 2, "parts", "u16"), (84, 8, "input_tick", "u64")]
 PART_PAYLOAD = [(68, 8, "tick", "u64"), (76, 4, "zone", "u32")]
 MOVE_RUN_BYTES = 22

@@ -6,6 +6,10 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-24: the party, the Like, `LAYER`, and the session's commands have numbers and [layouts](commands.md), and so do
+  the operations of a request and [the answers](commands.md#requests-and-answers) "busy" and "pending".
+  `command_vectors.json` has known answers. `REDIRECT` holds the endpoint in bytes, because the authority's proposal cut
+  a long one short.
 - 2026-12-24: the client sends `MOVE` and its tracked parts, and draws other people as bodies when an authority sends
   them. The pages say that this is held to a scripted relay, and that no authority on `main` does it. The client's
   checks have a gate, `gates/client.sh`.

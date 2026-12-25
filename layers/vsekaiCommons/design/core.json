@@ -126,7 +126,7 @@
     "verify": "golden CSV + VERIFY.md"
   },
   "wire": {
-    "_comment": "Every number of the wire that is reserved, each once; gates/interfaces.sh holds the pages and the code to these. Append-only: a retired number stays listed and is never used again. packet_classes is the top byte of class_owner (entity_packet.md -> Classes); tracked_parts is the sub_index of a tracked_part (entity_packet.md -> The parts of a body); command_types is the low 16 bits of a command's sub_index (commands.md -> The command types). build is kept for the build command, whose layout is still a proposal. The types from 0x7f01 are the authority's proposals and aren't reserved.",
+    "_comment": "Every number of the wire that is reserved, each once; gates/interfaces.sh holds the pages and the code to these. Append-only: a retired number stays listed and is never used again. packet_classes is the top byte of class_owner (entity_packet.md -> Classes); tracked_parts is the sub_index of a tracked_part (entity_packet.md -> The parts of a body); command_types is the low 16 bits of a command's sub_index (commands.md -> The command types). build is kept for the build command, whose layout is still a proposal. command_runs is the run of each command: first byte, bytes, field, type; the bytes used are to the end of its last field. operations is the first byte of a request and answers the first byte of an answer (commands.md -> Requests and answers). answers_never_sent is a number kept off the wire. command_vectors.json holds known answers.",
     "packet_classes": {
       "unset": 0,
       "avatar": 1,
@@ -149,7 +149,102 @@
     "command_types": {
       "heartbeat": 1,
       "build": 2,
-      "move": 3
+      "move": 3,
+      "party": 4,
+      "like": 5,
+      "layer": 6,
+      "hello": 7,
+      "welcome": 8,
+      "redirect": 9,
+      "bye": 10
+    },
+    "command_runs": {
+      "heartbeat": [
+        [0, 4, "zone", "u32"],
+        [4, 8, "owner", "u64"],
+        [12, 8, "epoch", "u64"],
+        [20, 8, "tick", "u64"],
+        [28, 8, "durable_tick", "u64"]
+      ],
+      "build": [
+        [0, 4, "zone", "u32"],
+        [4, 4, "gid", "u32"],
+        [8, 4, "player", "u32"],
+        [12, 4, "circle", "u32"],
+        [16, 4, "creator", "u32"],
+        [20, 32, "content_address", "bytes"],
+        [52, 24, "position", "3 × Int64"]
+      ],
+      "move": [
+        [0, 4, "zone", "u32"],
+        [4, 4, "player", "u32"],
+        [8, 8, "tick", "u64"],
+        [16, 2, "direction_x", "Int16"],
+        [18, 2, "direction_z", "Int16"],
+        [20, 2, "parts", "u16"]
+      ],
+      "party": [
+        [0, 4, "zone", "u32"],
+        [4, 8, "seed", "u64"],
+        [12, 8, "period", "u64"],
+        [20, 8, "x", "Int64"],
+        [28, 8, "z", "Int64"],
+        [36, 4, "radius_millimeters", "u32"],
+        [40, 4, "ticks_to_next_move", "u32"]
+      ],
+      "like": [
+        [0, 4, "zone", "u32"],
+        [4, 4, "gid", "u32"],
+        [8, 8, "commit_counter", "u64"],
+        [16, 4, "player", "u32"]
+      ],
+      "layer": [
+        [0, 4, "zone", "u32"],
+        [4, 4, "player", "u32"],
+        [8, 4, "overlay", "u32"],
+        [12, 4, "identity", "u32"]
+      ],
+      "hello": [
+        [0, 4, "zone", "u32"],
+        [4, 4, "player", "u32"],
+        [8, 8, "token", "u64"]
+      ],
+      "welcome": [
+        [0, 4, "zone", "u32"],
+        [4, 4, "player", "u32"],
+        [8, 8, "token", "u64"]
+      ],
+      "redirect": [
+        [0, 4, "zone", "u32"],
+        [4, 8, "owner", "u64"],
+        [12, 16, "address", "bytes"],
+        [28, 2, "port", "u16"],
+        [30, 2, "discovery_port", "u16"],
+        [32, 32, "certificate_hash", "bytes"]
+      ],
+      "bye": [
+        [0, 4, "zone", "u32"],
+        [4, 4, "player", "u32"],
+        [8, 8, "token", "u64"]
+      ]
+    },
+    "operations": {
+      "grab": 0,
+      "take": 1,
+      "state": 2,
+      "release": 3,
+      "reset": 4
+    },
+    "answers": {
+      "committed": 0,
+      "denied": 1,
+      "conflict": 2,
+      "error": 3,
+      "busy": 5,
+      "pending": 6
+    },
+    "answers_never_sent": {
+      "unknown": 4
     }
   },
   "players": {

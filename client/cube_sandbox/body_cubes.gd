@@ -70,6 +70,8 @@ func part_holding(p_zone: int, p_gid: int) -> Part:
 func receive_reply(p_reply: Dictionary) -> bool:
 	for part in parts:
 		if part.hold.gid == p_reply.get("gid", -1):
+			if part.releasing and p_reply.outcome == CubeHold.OUTCOME_BUSY:
+				return true # it is asked again
 			part.hold.committed = p_reply.outcome == CubeHold.OUTCOME_COMMITTED and not part.releasing
 			part.releasing = false
 			return true

@@ -531,6 +531,8 @@ func _receive_reply(p_reply: Dictionary) -> void:
 			held = null # the authority did not give us the cube: back to the feed
 			_held_by_hand = false
 	elif _releasing.has(p_reply.gid):
+		if p_reply.outcome == CubeHold.OUTCOME_BUSY:
+			return # the release is sent again
 		if _releasing[p_reply.gid][4] == 0:
 			round_trip.note((Time.get_ticks_usec() - _releasing[p_reply.gid][3]) / 1e6)
 		var cube_key := "%d:%d" % [_releasing[p_reply.gid][0], p_reply.gid]
@@ -690,6 +692,8 @@ func _poll_session() -> void:
 				_feed_silent_seconds = 0.0
 				if datagram.size() == EntityPacket.REPLY_SIZE:
 					var reply := CubeHold.reply(datagram)
+					if reply.outcome == CubeHold.OUTCOME_PENDING:
+						continue
 					if not body.receive_reply(reply):
 						_receive_reply(reply)
 				else:

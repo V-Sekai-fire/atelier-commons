@@ -13,8 +13,8 @@ plant() { # name, file, sed expression, what the check must say
 	rm -rf "$WORK/planted"
 	mkdir -p "$WORK/planted/$design" "$WORK/planted/client/cube_sandbox" "$WORK/planted/fdbserver/netphys"
 	cp "$design"/*.md "$design/core.json" "$WORK/planted/$design/"
-	cp client/cube_sandbox/{entity_packet,player_packets}.gd "$WORK/planted/client/cube_sandbox/"
-	cp fdbserver/netphys/NetphysWire.h "$WORK/planted/fdbserver/netphys/"
+	cp client/cube_sandbox/{entity_packet,player_packets,command_packets,cube_hold}.gd "$WORK/planted/client/cube_sandbox/"
+	cp fdbserver/netphys/{NetphysWire,NetphysCore}.h "$WORK/planted/fdbserver/netphys/"
 	sed -i -E "$3" "$WORK/planted/$2"
 	if cmp -s "$2" "$WORK/planted/$2"; then
 		echo "control: $1: the copy was not changed"
@@ -31,6 +31,9 @@ plant "a number reserved twice" "$design/core.json" 's/"move": 3/"move": 2/' "co
 plant "a retired number used again" "$design/core.json" 's/"prop": 4,/"prop": 3,/' "packet class 3 is reserved twice"
 plant "a name reserved twice" "$design/core.json" 's/^( *)"hips": 4/\1"hips": 5,\n\1"hips": 4/' "the name hips is written 2 times"
 plant "a number twice in a page's table" "$design/commands.md" 's/^\| 3    \| `move`     /| 2    | `move`     /' "command type 2 is in the table twice"
+plant "an answer numbered as another" "$design/core.json" 's/"pending": 6/"pending": 5/' "answer 5 is reserved twice"
+plant "a widened field of a command" "$design/core.json" 's/\[16, 4, "player", "u32"\]/[16, 8, "player", "u64"]/' "commands.md, The Like"
+plant "a command of the unreserved numbers" client/cube_sandbox/command_packets.gd 's/TYPE_HELLO := 7/TYPE_HELLO := 0x7f04/' "TYPE_HELLO is 0x7f04"
 plant "a moved field" "$design/entity_packet.md" 's/^\| 80–81 \| `parts`/| 82–83 | `parts`/' "the reference has parts at 80"
 plant "a second table of numbers" "$design/presence.md" 's/^## Why rings.*/## Classes/' "a second table of numbers"
 plant "another constant in the client" client/cube_sandbox/player_packets.gd 's/PART_REACH_UM := 3000000/PART_REACH_UM := 4000000/' "PART_REACH_UM is 4000000"
@@ -41,6 +44,17 @@ vectors=layers/vsekaiCommons/design/player_vectors.json
 python3 -B gates/scripts/player_vectors.py check
 sed '0,/"hex": "00/s//"hex": "01/' "$vectors" >"$WORK/changed.json"
 if python3 -B gates/scripts/player_vectors.py check "$WORK/changed.json" >"$WORK/changed.log"; then
+	echo "NOT CAUGHT  a changed byte, by the reference"
+	exit 1
+fi
+echo "caught  a changed byte: $(head -1 "$WORK/changed.log")"
+STEP
+
+step -a "The same for the party, the Like, LAYER, the session, requests and answers" <<'STEP'
+vectors=layers/vsekaiCommons/design/command_vectors.json
+python3 -B gates/scripts/command_vectors.py check
+sed '0,/"hex": "00/s//"hex": "01/' "$vectors" >"$WORK/changed.json"
+if python3 -B gates/scripts/command_vectors.py check "$WORK/changed.json" >"$WORK/changed.log"; then
 	echo "NOT CAUGHT  a changed byte, by the reference"
 	exit 1
 fi
