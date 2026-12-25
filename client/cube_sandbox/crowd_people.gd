@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 K. S. Ernest (iFire) Lee
+extends RefCounted
+## Whoever peer_bodies.gd gives no whole avatar, drawn by the crowd (../crowd/crowd.gd) and not by far_people.gd. That
+## needs the avatars' baked files and a graphics card; without them there is no crowd and nothing changes.
+##
+## Everybody is in the crowd from their first packet, covered while a whole avatar draws them. Most are calm: the graphics
+## card takes them on from their packets alone, and the main thread only looks now and then how far they are. Whoever
+## stands under a tracked head is held where that is.
+
+const Crowd := preload("res://crowd/crowd.gd")
+const Nameplate := preload("nameplate.gd")
+const FOLDER := "crowd"
+const HEAD := 1
+const REST_SECONDS := 0.2 # as in peer_bodies.gd, in which a head that is lost comes to rest
+## All the calm are looked at once in so long, a few in each frame.
+const LOOKED_AT_SECONDS := 0.25
+const NAMED_METRES := Nameplate.FAR_GONE_METRES + 2.0
+## Farther than this a name is placed in every fourth frame.
+const EACH_FRAME_METRES := 9.0
+const FRAMES := 4
+const WALKS_CODES := 1500 # about 0.2 m/s
+
+var crowd: Node3D
+var calm := {} # player -> true
+## player -> which of the baked files they wear, when there are several
+var kind_of := Callable()
+var _named := {} # of the calm, whoever is near enough for a name
+var _turn: Array = []
+var _next := 0
+var _frame := 0
+
+
+## The baked files that come with the client, by commas: in the folder FOLDER beside the project or the program, or where
+## the avatars are kept.
+static func files_beside() -> String:
+	for beside: String in [ProjectSettings.globalize_path("res://").path_join(".."), OS.get_executable_path().get_base_dir(),
+			OS.get_data_dir().path_join("atelier-client")]:
+		var folder := beside.path_join(FOLDER).simplify_path()
+		var found := PackedStringArray()
+		for file in DirAccess.get_files_at(folder) if DirAccess.dir_exists_absolute(folder) else PackedStringArray():
+			if file.get_extension() == "crowd":
+				found.append(folder.path_join(file))
+		if not found.is_empty():
+			return ",".join(found)
+	return "none"
+
+
+## False, and nothing is made, when the crowd cannot draw them.
+func start(p_parent: Node, p_files: String, p_crowd: Node3D = null) -> bool:
+	var files := PackedStringArray() if p_files == "none" else p_files.split(",", false)
+	if files.is_empty():
+		return false
+	crowd = p_crowd if p_crowd != null else Crowd.new()
+	p_parent.add_child(crowd)
+	if crowd.prepare(files):
+		return true
+	crowd.free()
+	crowd = null
+	return false
+
+
+## What the authority said since the last frame. p_bodies: player -> Body.
+func take_news(p_people: RefCounted, p_bodies: Dictionary, p_self: int, p_left_out: int) -> void:
+	_frame += 1
+	for player: int in p_people.came:
+		var said: Dictionary = p_people.players.get(player, {})
+		if said.is_empty() or player == p_self or player == p_left_out:
+			continue
+		if crowd.bakes.size() > 1 and not crowd.is_there(player):
+			crowd.dress(player, kind_of.call(player))
+		crowd.heard(player, said.position_micrometres, said.velocity_codes, said.tick, said.zone)
+		var body: Node3D = p_bodies.get(player)
+		if said.parts & 1 << HEAD:
+			wake(body, player)
+		elif body != null and calm.has(player) and maxi(absi(said.velocity_codes[0]), absi(said.velocity_codes[2])) > WALKS_CODES:
+			body.heading = atan2(-said.velocity_codes[0], -said.velocity_codes[2])
+	p_people.came.clear()
+
+
+func leave(p_player: int) -> void:
+	crowd.leave(p_player)
+	calm.erase(p_player)
+	_named.erase(p_player)
+
+
+## p_body is asked after in each frame again.
+func wake(p_body: Node3D, p_player: int) -> void:
+	_named.erase(p_player)
+	if calm.erase(p_player) and p_body != null:
+		p_body._last_root = Vector3.INF
+
+
+## p_body as peer_bodies.gd has just drawn it. Whether the crowd draws it, or is about to.
+func draw(p_people: RefCounted, p_body: Node3D, p_whole: bool, p_size: float, p_now_usec: int) -> bool:
+	var player: int = p_body.player
+	if not crowd.is_there(player):
+		return false # there was no room
+	crowd.cover(player, p_whole)
+	if p_body.measured:
+		crowd.resize(player, p_size)
+	if p_body.parts[0].valid or p_body.shown[0].valid and p_body._head_seconds < REST_SECONDS:
+		var place: Vector3 = p_body.shown[0].pose.origin
+		crowd.hold(player, Vector3(place.x, p_body.root_place.y, place.z), p_body.heading, p_people.tick_shown_of(p_people.players[player].zone, p_now_usec))
+	elif crowd.is_held(player):
+		var said: Dictionary = p_people.players[player]
+		crowd.heard(player, said.position_micrometres, said.velocity_codes, said.tick, said.zone)
+	elif p_body.avatar == null and p_body.share >= 1.0 and not p_body.ranked_near:
+		calm[player] = true
+	return true
+
+
+## Goes on from what is known: the names, a few of those who may have come near, and then all in one step.
+func step(p_people: RefCounted, p_bodies: Dictionary, p_viewer: Camera3D, p_now_usec: int, p_delta: float) -> void:
+	var eyes := p_viewer.global_position if p_viewer != null else Vector3.ZERO
+	var ticks := {}
+	for zone: int in p_people.zones():
+		ticks[zone] = p_people.tick_shown_of(zone, p_now_usec)
+	var looks := mini(ceili(calm.size() * p_delta / LOOKED_AT_SECONDS), calm.size())
+	while looks > 0:
+		looks -= 1
+		if _next >= _turn.size():
+			_turn = calm.keys()
+			_next = 0
+		var player: int = _turn[_next]
+		_next += 1
+		var body: Node3D = p_bodies.get(player)
+		if body == null or not calm.has(player):
+			continue
+		body.metres = eyes.distance_to(_place_of(p_people, player, ticks))
+		if body.metres < NAMED_METRES:
+			_named[player] = true
+		elif _named.erase(player):
+			body.nameplate.visible = false
+	for player: int in _named:
+		var body: Node3D = p_bodies.get(player)
+		if body != null and (body.metres < EACH_FRAME_METRES or (_frame + player) % FRAMES == 0):
+			body.root_place = _place_of(p_people, player, ticks)
+			body.metres = eyes.distance_to(body.root_place)
+			body.nameplate.place(body.root_place + Vector3.UP * body.standing, eyes, body.share)
+	if p_viewer != null:
+		crowd.pixels_high = int(p_viewer.get_viewport().get_visible_rect().size.y)
+	crowd.step(eyes, ticks, p_delta, _seen_by(p_viewer))
+
+
+func _place_of(p_people: RefCounted, p_player: int, p_ticks: Dictionary) -> Vector3:
+	return crowd.place_of(p_player, p_ticks[p_people.players[p_player].zone])
+
+
+## [transform, projection] of each eye that p_viewer is, or none, and then everybody is drawn wherever they are.
+func _seen_by(p_viewer: Camera3D) -> Array:
+	if p_viewer == null or DisplayServer.get_name() == "headless":
+		return []
+	var view := p_viewer.get_viewport()
+	var size := view.get_visible_rect().size
+	if not view.use_xr:
+		return [[p_viewer.get_camera_transform(), p_viewer.get_camera_projection()]]
+	var headset := XRServer.primary_interface
+	if headset == null or not headset.is_initialized() or not p_viewer is XRCamera3D:
+		return []
+	size = headset.get_render_target_size()
+	crowd.pixels_high = int(size.y)
+	var origin := (p_viewer.get_parent() as Node3D).global_transform
+	var found: Array = []
+	for eye in headset.get_view_count():
+		found.append([headset.get_transform_for_view(eye, origin), headset.get_projection_for_view(eye, size.x / size.y, p_viewer.near, p_viewer.far)])
+	return found

@@ -5,7 +5,7 @@ shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, cull_disabled;
 uniform sampler2D people : filter_nearest, repeat_disable;
 uniform sampler2D list : filter_nearest, repeat_disable;
-const int ROW = 40; // after the levels of eight kinds
+uniform int row;
 varying vec2 at;
 varying flat vec4 soles; // the middle of each foot, x and z
 varying flat vec3 dark; // of the left foot, of the right, how much of the person is there
@@ -15,7 +15,7 @@ vec2 turned(vec2 place, float turn) {
 }
 
 void vertex() {
-	vec4 entry = texelFetch(list, ivec2(INSTANCE_ID, ROW), 0);
+	vec4 entry = texelFetch(list, ivec2(INSTANCE_ID, row), 0);
 	int person = int(entry.x);
 	vec4 root = texelFetch(people, ivec2(person, 0), 0);
 	float heading = texelFetch(people, ivec2(person, 1), 0).x;

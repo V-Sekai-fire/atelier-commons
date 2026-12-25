@@ -40,7 +40,7 @@ func _run() -> void:
 		crowd.level_by_number = true
 		for index in Crowd.LEVELS:
 			crowd.dress(index + 1, kind)
-			crowd.heard(index + 1, [roundi(spots[index + 1] * 1e6), 0, -3_000_000], [0, 0, 0], 0.0)
+			crowd.heard(index + 1, [roundi(spots[index + 1] * 1e6), 0, -3_000_000], [0, 0, 0], 0)
 		for far: float in [3.0, 12.0]:
 			camera.position = Vector3(0.55, 1.2, far - 3.0)
 			camera.rotation = Vector3(-0.08, 0.0, 0.0)
@@ -53,7 +53,7 @@ func _run() -> void:
 				# Each in a level of their own.
 				for index in Crowd.LEVELS:
 					crowd.hold(index + 1, Vector3(spots[index + 1], 0.0, -3.0), PI)
-				crowd.step(camera.global_position, 0.0, FRAME_SECONDS)
+				crowd.step(camera.global_position, { 0: 0.0 }, FRAME_SECONDS)
 				await process_frame
 			await _save(view, "beside_%d_%d" % [kind, int(far)])
 		avatar.queue_free()
@@ -61,12 +61,12 @@ func _run() -> void:
 		camera.fov = 50.0
 		for behind: bool in [false, true]:
 			for index in 5:
-				crowd.heard(index + 1, [roundi((index - 2) * 1.0e6), 0, 0], preload("res://cube_sandbox/player_packets.gd").velocity_of(Vector2i(0, 9830)), 0.0)
+				crowd.heard(index + 1, [roundi((index - 2) * 1.0e6), 0, 0], preload("res://cube_sandbox/player_packets.gd").velocity_of(Vector2i(0, 9830)), 0)
 			for frame in 200:
 				var walked := frame * FRAME_SECONDS * 1.2
 				camera.position = Vector3(1.2, 0.9, walked + (-2.6 if behind else 2.6))
 				camera.look_at(Vector3(0.0, 0.8, walked))
-				crowd.step(camera.position, frame * FRAME_SECONDS, FRAME_SECONDS)
+				crowd.step(camera.position, { 0: frame * FRAME_SECONDS * 32.0 }, FRAME_SECONDS)
 				await process_frame
 			await _save(view, "walk_%d_%s" % [kind, "behind" if behind else "before"])
 	quit()
