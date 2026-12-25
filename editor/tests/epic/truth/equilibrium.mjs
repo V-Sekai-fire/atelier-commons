@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
 // A second, separate check of the settled shape: Newton's method on the
-// conditions of rest (forces balanced by the pressure that keeps the volume
-// and by the limits that are touched), with a dense numeric Jacobian.
+// conditions of rest (forces balanced by the limits that are touched), with a dense numeric Jacobian.
 import {world} from './solve.mjs'
 
 function solve_dense(A,b){
@@ -32,22 +31,12 @@ export function equilibrium(cages,x,q,t){
   // The limits touched at `x`; their number and sign are checked at the end.
   const touched=[]
   const limits=[
-    ...cages.map((_,c)=>()=>{
-      let v=0,rest=0
-      for(const e of w.elements)if(e.cage===c){
-        const p=e.ids.map(i=>[...w.x.subarray(3*i,3*i+3)]),r=e.ids.map(i=>cages[c].rest[i%27].toArray())
-        const det=m=>{const [a,b,d]=[1,2,3].map(k=>m[k].map((s,j)=>s-m[0][j]))
-          return (a[0]*(b[1]*d[2]-b[2]*d[1])-a[1]*(b[0]*d[2]-b[2]*d[0])+a[2]*(b[0]*d[1]-b[1]*d[0]))/6}
-        v+=det(p)*Math.sign(det(r));rest+=Math.abs(det(r))
-      }
-      return (v/rest-1)*.1
-    }),
     ...w.walls.map(({i,kind})=>()=>{
       const p=w.planes[Math.floor(i/27)][kind]
       return p[0]*w.x[3*i]+p[1]*w.x[3*i+1]+p[2]*w.x[3*i+2]-p[3]
     })
   ]
-  limits.forEach((f,k)=>{if(k<cages.length||f()<1e-6)touched.push(f)})
+  limits.forEach(f=>{if(f()<1e-6)touched.push(f)})
   const at=k=>3*free[Math.floor(k/3)]+k%3,m=touched.length,lambda=new Float64Array(m),h=1e-6
   const scale=1000                                    // newtons per unit residual
   function gradients(){
@@ -84,5 +73,5 @@ export function equilibrium(cages,x,q,t){
     for(let k=0;k<3*n;k++)w.x[at(k)]+=d[k]
     for(let j=0;j<m;j++)lambda[j]+=d[3*n+j]
   }
-  return {x:w.x,residual:size,iterations,touched:m,violated:limits.slice(cages.length).some(f=>f()<-1e-7)||lambda.slice(cages.length).some(l=>l<-1e-7)}
+  return {x:w.x,residual:size,iterations,touched:m,violated:limits.some(f=>f()<-1e-7)||lambda.some(l=>l<-1e-7)}
 }

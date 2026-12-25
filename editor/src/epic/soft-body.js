@@ -8,6 +8,11 @@ const N=8
 
 // The caller supplies a local frame and the material patch. Keep the
 // particles in body space until the driving joint moves.
+// Tissue hardly compresses: it resists that 1000 times as much as shear, which
+// is Poisson's ratio 0.4995. Each cell keeps its own volume. One row over the
+// whole cage converges badly, and a hard row in every cell locks the cage.
+const bulk_ratio=1000
+
 export function makeCage({apex,normal,tangent,width,height,depth,points,positions,sign,...material},bindingCache){
   const root=apex.clone().addScaledVector(normal,-depth)
   const rest=[]
@@ -23,7 +28,7 @@ export function makeCage({apex,normal,tangent,width,height,depth,points,position
   }
   const bindings=bindingCache?.get(points)??bindPatch(points,rest,positions)
   bindingCache?.set(points,bindings)
-  return {rest,root,normal,sign,bindings,depth,height,...material}
+  return {rest,root,normal,sign,bindings,depth,height,bulk_ratio,...material}
 }
 
 // Read the cage itself: every visible vertex moves as the nearest place on the
