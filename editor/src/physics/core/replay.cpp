@@ -10,6 +10,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 static std::vector<double> read_reals(size_t count)
 {
@@ -21,6 +25,10 @@ static std::vector<double> read_reals(size_t count)
 
 int main(int argument_count, char** arguments)
 {
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
     const std::vector<double> head = read_reals(3);
     const std::vector<double> first = read_reals((size_t)head[0]);
     std::vector<int> integers_first((size_t)head[1]);
