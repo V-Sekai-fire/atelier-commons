@@ -516,7 +516,11 @@ struct IslandMachine {
 			shown_epoch = p_event.shown_epoch;
 			players.places.clear();
 			players.start_points = p_event.start_points;
-			players.places.insert(p_event.restored_places.begin(), p_event.restored_places.end());
+			if (defects == nullptr || !defects->places_not_restored) {
+				players.places.insert(p_event.restored_places.begin(), p_event.restored_places.end());
+			} else if (!p_event.restored_places.empty()) {
+				defects->took_effect("places_not_restored");
+			}
 			arrived.clear();
 			jumped_at.clear();
 			read_neighbours(actions);

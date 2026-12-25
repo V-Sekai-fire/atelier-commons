@@ -34,7 +34,8 @@
 // names is one that player's own connection sent; every viewer was handed exactly the people within its halo 0, by
 // distances worked out here; every packet a participant took says what the island had at that tick, and is of somebody
 // it was handed; the near one is sent the walker's avatar and all the parts; and the walker stood when it fell silent,
-// was gone when its connection was, and came back where it had stood.
+// was gone when its connection was, and came back where it had stood. Then the island's holder is restarted, and under
+// the next one everybody comes back where they stood in one of the last ticks before.
 //
 // Each option named plant_* plants a defect, and a run with one must fail.
 
@@ -48,6 +49,7 @@
 #include "fdbserver/netphys/player_packets.h"
 #include "fdbserver/netphys/session_wire.h"
 #include "fdbserver/tester/workloads.h"
+#include "fdbrpc/simulator.h"
 #include "flow/IUDPSocket.h"
 #include "flow/Trace.h"
 
@@ -109,6 +111,11 @@ constexpr double SECOND_CONNECTION_AT = 18.0;
 constexpr double VANISHES_AT = 21.0;
 constexpr double GONE_WITHIN = 120.0;
 constexpr double AFTER_RETURN = 3.0;
+constexpr double NEXT_HOLDER_WITHIN = 120.0;
+// A new holder goes on from the last committed tick, and no more ticks than this can have been shown after it.
+constexpr size_t TICKS_PERHAPS_LOST = 16;
+// Whoever stood nearer than this to the origin, where new players start, says nothing of what was restored.
+constexpr long double METRES_FROM_THE_START = 2.0L;
 constexpr uint64_t WANTED_OF_WALKER = 200;
 
 uint64_t now_microseconds() {
@@ -175,6 +182,7 @@ struct IslandPlayersWorkload : TestWorkload {
 	bool plant_part_without_sub_index = false;
 	bool plant_stale_move_taken = false;
 	bool plant_avatar_beyond_halo = false;
+	bool plant_places_not_restored = false;
 
 	netphys::SessionLeaves leaves;
 	Optional<NetworkAddress> edge;
@@ -186,6 +194,7 @@ struct IslandPlayersWorkload : TestWorkload {
 		plant_part_without_sub_index = getOption(options, "plant_part_without_sub_index"_sr, false);
 		plant_stale_move_taken = getOption(options, "plant_stale_move_taken"_sr, false);
 		plant_avatar_beyond_halo = getOption(options, "plant_avatar_beyond_halo"_sr, false);
+		plant_places_not_restored = getOption(options, "plant_places_not_restored"_sr, false);
 	}
 
 	Future<Void> start(Database const& p_database) override {
@@ -446,8 +455,12 @@ struct IslandPlayersWorkload : TestWorkload {
 	}
 
 	// The roots: each is the one before it, stepped by the MOVE its avatar names, which that player sent.
-	// `r_stood` counts the ticks a direction was no longer held.
-	static bool judge_steps(std::vector<Connection*> const& p_connections, uint64_t& r_stood, uint64_t& r_returns) {
+	// `r_stood` counts the ticks a direction was no longer held, and `r_restored` the people whom a new holder put back
+	// at a place that is not the start.
+	static bool judge_steps(std::vector<Connection*> const& p_connections,
+	                        uint64_t& r_stood,
+	                        uint64_t& r_returns,
+	                        uint64_t& r_restored) {
 		std::map<uint32_t, std::set<std::tuple<uint64_t, int16_t, int16_t, uint16_t>>> sent;
 		for (Connection* connection : p_connections) {
 			for (std::pair<const std::pair<uint32_t, uint64_t>, Move> const& entry : connection->sent) {
@@ -460,6 +473,7 @@ struct IslandPlayersWorkload : TestWorkload {
 			uint64_t epoch = 0;
 			uint64_t tick = 0;
 			uint64_t input_since = 0; // the tick that first included its newest MOVE
+			std::deque<netphys::player::Place> stood_at; // the newest last
 		};
 		std::map<uint32_t, Known> known;
 		for (PeopleTick const& tick : observations().people) {
@@ -508,7 +522,27 @@ struct IslandPlayersWorkload : TestWorkload {
 				if (compare && netphys::player::step_root(from, avatar.velocity) != avatar.root) {
 					return fail("a root is not the root before it, stepped");
 				}
-				known[avatar.player] = Known{ person, tick.epoch, tick.tick, since };
+				std::deque<netphys::player::Place> stood_at;
+				if (before != known.end()) {
+					stood_at = before->second.stood_at;
+				}
+				if (new_holder) {
+					bool restored = false;
+					bool away = true;
+					for (netphys::player::Place const& place : stood_at) {
+						restored = restored || netphys::player::step_root(place, avatar.velocity) == avatar.root;
+						away = away && metres_between(place, {}) > METRES_FROM_THE_START;
+					}
+					if (!restored) {
+						return fail("a player did not come back where they stood when the holder changed");
+					}
+					r_restored += away ? 1 : 0;
+				}
+				stood_at.push_back(avatar.root);
+				if (stood_at.size() > TICKS_PERHAPS_LOST) {
+					stood_at.pop_front();
+				}
+				known[avatar.player] = Known{ person, tick.epoch, tick.tick, since, stood_at };
 			}
 		}
 		return true;
@@ -629,6 +663,7 @@ struct IslandPlayersWorkload : TestWorkload {
 	static bool judge(std::vector<Connection*> const& p_connections, bool p_left, bool p_overridden) {
 		uint64_t stood = 0;
 		uint64_t returns = 0;
+		uint64_t restored = 0;
 		uint64_t out_of_sight = 0;
 		uint64_t came_back = 0;
 		uint64_t kept = 0;
@@ -643,12 +678,12 @@ struct IslandPlayersWorkload : TestWorkload {
 		for (std::pair<std::string, TrackedPart> const& came : near->tracked) {
 			parts[came.second.part] += came.second.player == WALKER ? 1 : 0;
 		}
-		bool steps = judge_steps(p_connections, stood, returns);
+		bool steps = judge_steps(p_connections, stood, returns, restored);
 		bool visible = judge_visibility(out_of_sight, came_back, kept);
 		bool wire = judge_wire(p_connections);
 		std::printf("island_players: %zu ticks with people; the near one was sent %llu avatars of the walker, %llu of "
 		            "itself, and parts %llu %llu %llu %llu; %llu ticks stood, %llu returns, %llu out of sight, %llu "
-		            "kept past 50 m, %llu seen again; %llu packets forged\n",
+		            "kept past 50 m, %llu seen again, %llu restored; %llu packets forged\n",
 		            observations().people.size(),
 		            (unsigned long long)avatars,
 		            (unsigned long long)own,
@@ -661,6 +696,7 @@ struct IslandPlayersWorkload : TestWorkload {
 		            (unsigned long long)out_of_sight,
 		            (unsigned long long)kept,
 		            (unsigned long long)came_back,
+		            (unsigned long long)restored,
 		            (unsigned long long)p_connections[3]->forged);
 		if (!steps || !visible || !wire) {
 			return false;
@@ -688,6 +724,9 @@ struct IslandPlayersWorkload : TestWorkload {
 		if (returns == 0) {
 			return fail("the walker did not come back");
 		}
+		if (restored == 0) {
+			return fail("nobody away from the start was there when the holder changed");
+		}
 		std::printf("island_players: PASS\n");
 		return true;
 	}
@@ -701,6 +740,35 @@ struct IslandPlayersWorkload : TestWorkload {
 			co_await delay(0.05);
 		}
 		co_return true;
+	}
+
+	static bool restart_process_of(NetworkAddress p_edge) {
+		for (ISimulator::ProcessInfo* process : g_simulator->getAllProcesses()) {
+			if (process->address.ip == p_edge.ip &&
+			    island_authority::island_edge_port(process->address) == p_edge.port && !process->failed) {
+				g_simulator->rebootProcess(process, ISimulator::KillType::Reboot);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Restarts the holder while the walker walks. True when the walker and the far one are in the world of the next.
+	static Future<bool> change_holder(IslandPlayersWorkload* p_self) {
+		if (observations().people.empty() || !p_self->edge.present()) {
+			co_return false;
+		}
+		uint64_t epoch = observations().people.back().epoch;
+		if (!restart_process_of(p_self->edge.get())) {
+			co_return false;
+		}
+		bool back = co_await until(
+		    [epoch]() {
+			    return observations().people.back().epoch != epoch && in_the_world(WALKER) && in_the_world(FAR);
+		    },
+		    NEXT_HOLDER_WITHIN);
+		co_await delay(AFTER_RETURN);
+		co_return back;
 	}
 
 	static Future<bool> play(std::vector<Connection*> p_connections,
@@ -753,6 +821,10 @@ struct IslandPlayersWorkload : TestWorkload {
 			third->direction = { FULL, 0 };
 			co_await until([third]() { return third->sees_itself; }, 30.0);
 			co_await delay(AFTER_RETURN);
+			bool changed = co_await change_holder(p_self);
+			if (!changed) {
+				co_return fail("the walker and the far one were not in the world of another holder");
+			}
 		}
 		co_return judge(p_connections, left, overridden);
 	}
@@ -764,6 +836,7 @@ struct IslandPlayersWorkload : TestWorkload {
 		defects.part_without_sub_index = p_self->plant_part_without_sub_index;
 		defects.stale_move_taken = p_self->plant_stale_move_taken;
 		defects.avatar_beyond_halo = p_self->plant_avatar_beyond_halo;
+		defects.places_not_restored = p_self->plant_places_not_restored;
 		observations() = island_authority::Observations{};
 		observations().recording = true;
 
