@@ -176,7 +176,7 @@ struct IslandMachine {
 		std::vector<std::pair<uint32_t, netphys::player::Place>> restored_places; // claimed: where each player stood
 		std::vector<netphys::player::Place> start_points; // claimed: where new players enter
 		netphys::player::Move move; // move
-		netphys::player::TrackedPart part; // tracked_part
+		netphys::player::ClientPart part; // tracked_part
 		BuildCommand build_command; // build, built
 		LikeCommand like_command; // like, liked
 		EnterCommand enter_command; // enter, entered
