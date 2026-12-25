@@ -55,12 +55,12 @@ export function seat({anchor,triangles},head,facial){
     for(let i=0;i<count;i++){
       const [x,y,z]=center.map((c,d)=>at[3*i+d]-c),where=[Math.atan2(x,z),Math.asin(y/Math.hypot(x,y,z))],share=grow(...where),flat=lie(...where)
       const some=(i*.6180339887)%1
-      if(some>=share)continue
+      if(some>=(share<1?share**.6:share))continue
       const path=fibers.slice(3*N*i,3*N*(i+1))
       const length=.016*(.7+.6*((i*.7548776662)%1)),down=[x/Math.hypot(x,z)*.2,-1,.35+z/Math.hypot(x,z)*.2]
       for(let k=0;k<path.length&&flat;k++)path[k]+=(skin[3*i+k%3]+down[k%3]*length*Math.floor(k/3)/(N-1)-path[k])*flat
       // Hair that counts double is the moustache, trimmed to clear the lips.
-      cut(path,share<1?.08+.92*share:1.4-.4*share)
+      cut(path,share<1?.08+.92*share**1.6:1.43-.43*share)
       kept.push(path);locks.push(renderLockId?.[i])
       // More than one: a second strand a hair's breadth beside it.
       if(some<share-1&&kept.length<20000){

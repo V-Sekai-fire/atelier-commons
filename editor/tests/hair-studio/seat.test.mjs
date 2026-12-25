@@ -200,6 +200,27 @@ test('a beard is full at the ear, the jaw and under the chin, and fades out',()=
   for(const [angle,up] of [[.6,-.1],[.4,.1],[1.7,-.3],[0,-1.2]])assert.equal(grow(angle,up),0)
   assert(grow(.8,-.36)<.3&&grow(.8,-.36)>0)
 })
+test('no hair is rooted in skin that turns with the neck',()=>{
+  // Measured on the moving body: below these elevations, by angle from the front,
+  // skin leaves the head by more than .4 mm in a turn, a nod or a tilt.
+  const line=[[0,-1.07],[.3,-1.06],[.6,-1],[.9,-.91],[1.2,-.83],[1.5,-.81],[1.8,-.66],[2.1,-.58],[2.4,-.49],[2.7,-.41],[2.9,-.36],[3.2,-.36]]
+  const moving=(angle,up)=>{
+    const a=Math.abs(angle),i=Math.max(1,line.findIndex(p=>p[0]>=a)),[b,c]=[line[i-1],line[i]]
+    return up<b[1]+(c[1]-b[1])*(a-b[0])/(c[0]-b[0])
+  }
+  for(const kind of ['short','bob','waves']){
+    const {strands}=starter(kind,scalp,seat(template,template,false)).dress,fibers=strands(3000)
+    let low=0
+    for(let i=0;i<fibers.length;i+=72){
+      const [x,y,z]=[0,1,2].map(d=>fibers[i+d]),angle=Math.atan2(x,z),up=Math.asin(y/Math.hypot(x,y,z))
+      if(moving(angle,up))low++
+    }
+    assert.equal(low,0,kind)
+  }
+  const {grow}=starter('beard',scalp,seat(template,template,true)).dress
+  for(let angle=0;angle<1.7;angle+=.05)for(let up=-1.3;up<-.6;up+=.01)
+    if(moving(angle,up))assert.equal(grow(angle,up),0,'beard at '+angle+', '+up)
+})
 test('short hair on the face keeps its shape in the studio',()=>{
   const count=600,paths=new Float32Array(72*count)
   for(let i=0;i<count;i++)for(let j=0;j<stations;j++){
