@@ -152,7 +152,7 @@ Variant legs_rest(PackedArray<double> numbers)
 {
     using namespace walking_legs;
     const std::vector<double>& in = numbers.elements;
-    if (in.size() != BONES * 26 + 12)
+    if (in.size() != BONES * 26 + 20)
         return Variant(String("FAIL a rest of " + std::to_string(in.size()) + " numbers"));
     matcher.wait_for(*of_call);
     Avatar avatar;
@@ -179,6 +179,8 @@ Variant legs_rest(PackedArray<double> numbers)
         avatar.heel_back[side] = ranges[5 + 4 * side];
         avatar.tip_ahead[side] = ranges[6 + 4 * side];
         avatar.stiff[side] = ranges[7 + 4 * side] != 0;
+        avatar.shoulder[side] = {ranges[12 + 4 * side], ranges[13 + 4 * side], ranges[14 + 4 * side]};
+        avatar.arm[side] = ranges[15 + 4 * side];
     }
     of_call->avatar = avatar;
     return Variant(String("LEGS"));
@@ -189,14 +191,16 @@ Variant legs_match(PackedArray<double> frame_numbers)
     using namespace walking_legs;
     const std::vector<double>& in = frame_numbers.elements;
     Person& person = *of_call;
-    if (in.size() != 25)
+    if (in.size() != 27)
         return Variant(PackedArray<double>({}));
     const Seen now{{in[1], in[2], in[3]}, in[4], in[5], place_of(&in[7])};
     person.size = in[19];
     person.fit.planting = in[20] != 0;
+    if (in[26] >= 0)
+        person.turn = (int)in[26];
     person.level = std::clamp((int)in[21], (int)NEAR, (int)FAR);
     std::vector<double> out;
-    if (!advance(person, now, in[0], in[6] != 0, person.avatar.bones[NECK].place.at.y * person.size, {in[22], in[23], in[24]}))
+    if (!advance(person, now, in[0], in[6] != 0, person.avatar.bones[NECK].place.at.y * person.size, {in[22], in[23], in[24]}, in[25]))
         return Variant(PackedArray<double>(out));
     out = {(double)person.clip, person.time, (double)person.switched};
     append(out, person.pose.space);
@@ -243,6 +247,14 @@ Variant legs_fit(PackedArray<double> parts)
         append(out, foot.ankle);
         out.insert(out.end(), {foot.yaw, (double)foot.planted});
         append(out, foot.ankle + sole[Fit::lowest(sole)]);
+        out.push_back((double)person.fit.latest.feet[side].turned_at);
+    }
+    for (int side = 0; side < 2; side++)
+    {
+        Place hand;
+        out.push_back((double)hand_shown(person, side, person.since_tick / tick_seconds, hand));
+        append(out, hand.turn);
+        append(out, hand.at);
     }
     out.push_back(person.fit.shown_drop);
     const Fit& fit = person.fit;

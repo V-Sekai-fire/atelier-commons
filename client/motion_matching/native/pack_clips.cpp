@@ -46,7 +46,16 @@ bool load(const std::filesystem::path& directory, Clip& clip)
         parents.push_back(parent);
     if (joints == 0 || names.size() != joints || parents.size() != joints || bytes.size() != (size_t)clip.frames * joints * 48)
         return false;
-    int source[JOINTS];
+    int source[JOINTS], arm_joints[2][4];
+    for (int side = 0; side < 2; side++)
+        for (int k = 0; k < 4; k++)
+        {
+            const std::string name = std::string(side == 0 ? "Left" : "Right") + (const char*[]){"Arm", "Hand", "HandMiddleEnd", "HandThumbEnd"}[k];
+            const std::vector<std::string>::iterator found = std::find(names.begin(), names.end(), name);
+            if (found == names.end())
+                return false;
+            arm_joints[side][k] = (int)(found - names.begin());
+        }
     for (int joint = 0; joint < JOINTS; joint++)
     {
         const std::vector<std::string>::iterator found = std::find(names.begin(), names.end(), joint_names[joint]);
@@ -93,6 +102,28 @@ bool load(const std::filesystem::path& directory, Clip& clip)
             }
             else
                 std::memcpy(out, &local[(size_t)source[joint] * 12], 48);
+        }
+        for (const int* joint : arm_joints)
+        {
+            float from_hips[4][3];
+            for (int point = 0; point < 4; point++)
+            {
+                // The fingers and the thumb from the wrist, the rest from the hips.
+                const float* place = &world[(size_t)joint[point] * 12 + 9];
+                const float* from = point < 2 ? hips + 9 : &world[(size_t)joint[1] * 12 + 9];
+                for (int k = 0; k < 3; k++)
+                    from_hips[point][k] = hips[k] * (place[0] - from[0]) + hips[3 + k] * (place[1] - from[1]) + hips[6 + k] * (place[2] - from[2]);
+            }
+            float rows[9] = {from_hips[2][0], from_hips[2][1], from_hips[2][2], from_hips[3][0], from_hips[3][1], from_hips[3][2]};
+            square_rows(rows);
+            clip.arms.insert(clip.arms.end(), from_hips[0], from_hips[0] + 3);
+            clip.arms.insert(clip.arms.end(), rows, rows + 6);
+            if (frame == 0 && joint == arm_joints[0])
+            {
+                const int fore = parents[(size_t)joint[1]];
+                const auto offset = [&](int of) { return std::hypot(local[(size_t)of * 12 + 9], local[(size_t)of * 12 + 10], local[(size_t)of * 12 + 11]); };
+                clip.arm_length = offset(fore) + offset(joint[1]);
+            }
         }
         ankles.push_back(std::min(world[(size_t)source[LEFT_FOOT] * 12 + 10], world[(size_t)source[RIGHT_FOOT] * 12 + 10]));
         toes.push_back(std::min(world[(size_t)source[LEFT_TOE] * 12 + 10], world[(size_t)source[RIGHT_TOE] * 12 + 10]));

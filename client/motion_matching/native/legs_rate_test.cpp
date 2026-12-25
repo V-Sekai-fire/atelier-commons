@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 K. S. Ernest (iFire) Lee
-// Which foot stands and which lets go must not depend on how many frames are drawn: the same scripted person, at 72, 90
-// and 144 uneven frames a second, plants and lifts the same feet at the same steps. No engine is needed.
+// Which foot stands and which lets go must not depend on who draws the person, and how often: the same scripted one, at
+// 72, 90 and 144 uneven frames a second and seen from different moments on, plants and lifts the same feet at the same
+// steps of the world. Somebody whose steps lie off the world's is to be caught. No engine is needed.
 //   legs_rate_test walk.clips [--per-frame]     --per-frame moves the steps to the drawn frames, as they once were, and
 //                                               is to end in FAIL
 // The avatar is a plain one of 1.6 m with straight legs. PASS or FAIL.
@@ -87,11 +88,13 @@ Avatar plain_avatar()
         avatar.ankle_over_sole[side] = 0.07;
         avatar.heel_back[side] = 0.07;
         avatar.tip_ahead[side] = 0.08;
+        avatar.shoulder[side] = {side == 0 ? 0.16 : -0.16, 1.32, 0};
+        avatar.arm[side] = 0.5;
     }
     return avatar;
 }
 
-const char* part_at(const std::vector<Head>& heads, long step)
+const char* part_at(const std::vector<Head>& heads, int64_t step)
 {
     return parts[heads[std::min((size_t)((double)step * tick_seconds / sample), heads.size() - 1)].part].name;
 }
@@ -99,13 +102,16 @@ struct Run
 {
     std::vector<Fit::Told> events;
     long steps = 0, glides = 0, both_up = 0;
+    // The clip's hands: how far they swing against the feet, m x m over the walk; their fastest, and how high the fingers point.
+    double hands_with_feet = 0, hand_most = 0, hand_most_at = 0, fingers_up = -1, hands_apart_least = 9, hands_high = -9;
+    long hand_changes = 0;
     double ankle_most_at = 0, slide = 0, slide_at = 0, sunk = 0, sunk_at = 0, off = 0, ankle_most = 0;
 };
 
 // A correction puts the person 3 m aside within 0.3 s of their walk, and the legs are told of it or not.
 enum Moved { NOT_MOVED, MOVED, MOVED_UNTOLD };
 
-Run run(const std::vector<Head>& heads, double rate, bool per_frame, Moved moved = NOT_MOVED)
+Run run(const std::vector<Head>& heads, double rate, bool per_frame, double start = 0, double off_grid = 0, Moved moved = NOT_MOVED)
 {
     static const double uneven[] = {1.0, 0.6, 1.4, 1.0, 0.8, 1.9, 0.3, 1.0};
     Person person;
@@ -114,8 +120,9 @@ Run run(const std::vector<Head>& heads, double rate, bool per_frame, Moved moved
     Run out;
     person.fit.told = &out.events;
     Vector ankle[2], touch[2][3], low_before[2];
-    bool touch_known[2][3] = {};
-    double now = 0, seconds = 0, put_before = 0;
+    bool touch_known[2][3] = {}, swung = false;
+    Vector hand_before[2];
+    double now = start, seconds = 0, put_before = 0;
     for (int index = 0; now < (double)(heads.size() - 2) * sample; index++, seconds = uneven[index % 8] / rate, now += seconds)
     {
         const size_t at = std::min((size_t)(now / sample), heads.size() - 2);
@@ -130,9 +137,8 @@ Run run(const std::vector<Head>& heads, double rate, bool per_frame, Moved moved
         put_before = put;
         seen.head.x += put;
         seen.skeleton.at.x += put;
-        if (per_frame)
-            person.since_tick = 0;
-        if (!advance(person, seen, per_frame && index > 0 ? tick_seconds : seconds, false, person.avatar.bones[NECK].place.at.y, moved == MOVED ? shifted : Vector()))
+        const double moment = per_frame ? index * tick_seconds : now + off_grid * tick_seconds;
+        if (!advance(person, seen, per_frame && index > 0 ? tick_seconds : seconds, false, person.avatar.bones[NECK].place.at.y, moved == MOVED ? shifted : Vector(), moment))
             std::exit(1);
         if (person.pending)
         {
@@ -144,6 +150,31 @@ Run run(const std::vector<Head>& heads, double rate, bool per_frame, Moved moved
         const Foot* feet = person.fit.shown;
         const std::string part = parts[a.part].name;
         out.both_up += !feet[0].planted && !feet[1].planted && (part.rfind("st", 0) == 0) && part != "stop_5";
+        Place hands[2];
+        const bool swing = hand_shown(person, 0, person.since_tick / tick_seconds, hands[0]) && hand_shown(person, 1, person.since_tick / tick_seconds, hands[1]);
+        out.hand_changes += swing != swung;
+        if (swing)
+        {
+            const Vector ahead = about_up(seen.head_yaw) * Vector{0, 0, 1};
+            if (part == "walk")
+                out.hands_with_feet += (hands[1].at.z - hands[0].at.z) * dot(feet[0].ankle - feet[1].ankle, ahead) * seconds;
+            for (int side = 0; side < 2; side++)
+            {
+                const double speed = length(hands[side].at - hand_before[side]) / std::max(seconds, 1e-9);
+                if (swung && speed > out.hand_most)
+                {
+                    out.hand_most = speed;
+                    out.hand_most_at = now;
+                }
+                if (part.rfind("walk", 0) == 0)
+                    out.fingers_up = std::max(out.fingers_up, -hands[side].turn.m[5]);
+                if (part.rfind("walk", 0) == 0)
+                    out.hands_high = std::max(out.hands_high, hands[side].at.y - seen.head.y);
+                out.hands_apart_least = std::min(out.hands_apart_least, std::fabs(hands[side].at.x));
+                hand_before[side] = hands[side].at;
+            }
+        }
+        swung = swing;
         for (int side = 0; side < 2; side++)
         {
             if (index > 0)
@@ -196,9 +227,11 @@ Run run(const std::vector<Head>& heads, double rate, bool per_frame, Moved moved
               }
     }
     matcher.wait_for(person);
+    // Somebody who comes into view comes down on both feet at once, at whatever moment that is.
+    std::erase_if(out.events, [](const Fit::Told& event) { return (double)event.step * tick_seconds < parts[0].seconds - 0.05; });
     for (const Fit::Told& event : out.events)
         if (std::getenv("LEGS_SAY"))
-            std::printf("    %3.0f  %7.3f %s %s %s\n", rate, (double)event.step / 60, event.side == 0 ? "left " : "right", event.plants ? "stands" : "goes  ", part_at(heads, event.step));
+            std::printf("    %3.0f  %7.3f %s %s %s\n", rate, (double)event.step * tick_seconds, event.side == 0 ? "left " : "right", event.plants ? "stands" : "goes  ", part_at(heads, event.step));
     return out;
 }
 } // namespace
@@ -226,32 +259,42 @@ int main(int count, char** words)
     const std::vector<Head> heads = path();
     std::vector<Run> runs;
     bool good = true;
-    for (const double rate : {144.0, 90.0, 72.0})
+    struct Case
     {
-        runs.push_back(run(heads, rate, per_frame));
+        double rate, start, off_grid;
+    };
+    for (const Case& of : {Case{144, 0, 0}, {144, 1.0 / 144, 0}, {90, 1.0 / 90, 0}, {72, 1.0 / 72, 0}, {72, 0.31, 0}, {90, 0.7, 0}, {144, 1.2, 0}, {90, 0, 0.4}})
+    {
+        const double rate = of.rate;
+        runs.push_back(run(heads, rate, per_frame, of.start, of.off_grid));
         const Run &first = runs.front(), &now = runs.back();
         size_t same = 0;
-        long apart = 0;
+        int64_t apart = 0;
         while (same < std::min(first.events.size(), now.events.size()) && first.events[same].side == now.events[same].side && first.events[same].plants == now.events[same].plants &&
-               std::labs(first.events[same].step - now.events[same].step) <= 1)
+               std::llabs(first.events[same].step - now.events[same].step) <= 1)
         {
-            apart = std::max(apart, std::labs(first.events[same].step - now.events[same].step));
+            apart = std::max(apart, (int64_t)std::llabs(first.events[same].step - now.events[same].step));
             same++;
         }
         const bool all = same == first.events.size() && same == now.events.size();
         const double up = 100.0 * (double)now.both_up / (double)now.steps;
-        std::printf("%3.0f a second: %zu plants and lifts, %zu as at 144 (%ld steps apart at most)%s; both feet up while standing or stopping in %.2f of 100 frames; an ankle at most %.1f m/s (%.3f s)\n",
-            rate, now.events.size(), same, apart, all ? "" : ", then others", up, now.ankle_most, now.ankle_most_at);
-        if (!all && same < now.events.size())
-            std::printf("    the first other one at %.3f s, in %s\n", (double)now.events[same].step / 60, part_at(heads, now.events[same].step));
+        std::printf("%3.0f a second, from %.3f s, steps %.1f off the world's: %zu plants and lifts, %zu as the first (%ld steps apart at most)%s; both feet up while standing or stopping in %.2f of 100 frames; an ankle at most %.1f m/s (%.3f s)\n",
+            rate, of.start, of.off_grid, now.events.size(), same, (long)apart, same == first.events.size() && same == now.events.size() ? "" : ", then others", up, now.ankle_most, now.ankle_most_at);
+        if (same < first.events.size() && same < now.events.size())
+            std::printf("    the first other one at %.3f s, in %s\n", (double)now.events[same].step * tick_seconds, part_at(heads, now.events[same].step));
         const bool stands = now.slide < 0.005 && now.off < 0.01 && now.sunk < 0.01;
         std::printf("    a planted sole slides %.1f mm at most (%.3f s) and is %.1f mm over the floor, one in the air goes along it in %.1f of 100 frames; any sole is %.1f mm under it (%.3f s)\n", 1e3 * now.slide, now.slide_at,
             1e3 * now.off, 50.0 * (double)now.glides / (double)now.steps, 1e3 * now.sunk, now.sunk_at);
-        good = good && all && up < 1.0 && stands;
+        std::printf("    hands %+.4f with the feet, at most %.1f m/s (%.3f s), at least %.3f m to the side, at most %.2f m from the head's height, fingers up by %.2f in a walk; they came or went %ld times\n",
+            now.hands_with_feet, now.hand_most, now.hand_most_at, now.hands_apart_least, now.hands_high, now.fingers_up, now.hand_changes);
+        if (of.off_grid != 0)
+            std::printf("    %s  steps off the world's\n", all ? "NOT CAUGHT" : "caught");
+        const bool hangs = now.hands_with_feet < 0 && now.hand_most < 8.0 && now.hands_apart_least > 0.15 && now.hands_high < -0.4 && now.fingers_up < 0;
+        good = good && all == (of.off_grid == 0) && up < 1.0 && stands && hangs;
     }
     for (const Moved moved : {MOVED, MOVED_UNTOLD})
     {
-        const Run now = run(heads, 144, per_frame, moved);
+        const Run now = run(heads, 144, per_frame, 0, 0, moved);
         bool same = now.events.size() == runs[0].events.size();
         for (size_t index = 0; same && index < now.events.size(); index++)
             same = now.events[index].step == runs[0].events[index].step && now.events[index].side == runs[0].events[index].side;
