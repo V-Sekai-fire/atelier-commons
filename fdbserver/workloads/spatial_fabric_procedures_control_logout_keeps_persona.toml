@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: logout_keeps_persona. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_logout_keeps_persona'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'logout_keeps_persona'
+    guestElf = 'map_guest.elf'

@@ -147,8 +147,9 @@
         hash = "sha256-3Kifr9kslQ3XGiVOBZIm1KAGvQ3Tej9bUsv6Yz6pmtM=";
       };
 
-      # The overlay laid over that tree. It is this repository's files, including the 17 upstream files
-      # the fork modifies, whose copies here take upstream's.
+      # The overlay laid over that tree. It is this repository's files, including the upstream files the fork
+      # modifies, whose copies here take upstream's. gates/scripts/upstream_overlay.tsv lists them, and the gate
+      # upstream_overlay holds that list to the tree.
       overlaySource = pkgs.lib.fileset.toSource {
         root = ./.;
         fileset = fdbFileset;
@@ -462,6 +463,7 @@
       # the outputs built from hidamaFreeSource leave it out.
       hidamaPaths = [
         ./contrib/fz
+        ./contrib/grisu2
         ./fdbserver/netphys
         ./fdbserver/workloads/guests
         ./fdbserver/workloads/flowrvstore_guest.h
@@ -1094,6 +1096,16 @@
         url = "https://cdn.rp1.com/fabric/wasm/map.wasm";
         sha256 = "a7b9b03a6bf7e88a3cd3dd65fff6dae263f7c8ad61864dbd6aedcadfbcf66718";
       };
+      # .#stock_map_database_source — the stock map database the Lean transcription was read from
+      # (fdbserver/spatial_fabric/lean/Stock*.lean), Apache-2.0, Copyright 2025 Metaversal Corporation, with its own
+      # LICENSE and NOTICE in MySQL/. Test input only, fetched at this commit and not carried in the tree:
+      # gates/spatial_fabric_model.sh reads its SQL again with fdbserver/spatial_fabric/tools/stock_transcription.py
+      # and compares what that writes with the committed files. Nothing installs or runs it as a database.
+      stockMapDatabaseSource = pkgs.fetchgit {
+        url = "https://github.com/MetaversalCorp/MSF_Map_Db.git";
+        rev = "8fd13614cf66a068da11f2593d7a855050b74df7";
+        hash = "sha256-Qg29LrJ3kY4vBlTcKrZEsouxcA1+hslQLh3WCWC8BwY=";
+      };
       # .#spatial_fabric_tools — the spatial fabric codec test, the map guest's ELF, and the corpus
       # and stock files the gates read. Built from the one tree, like .#netphys-tools; the spatial fabric gates
       # take the ELF and the files from it, and run the map itself in .#fdbserver under the simulator.
@@ -1102,8 +1114,23 @@
       # clang and lld of LLVM 21, as the dev shell's guest toolchain is: only on PATH, so cmake still takes
       # the gcc the tree builds with.
       mapGuestCompile = "clang --target=riscv64 -march=rv64imac -mabi=lp64 -ffreestanding -fno-builtin -nostdlib -nostartfiles -static -fuse-ld=lld -O2 -Wall -Wextra -Werror";
+      # What it compiles from: the tree without the Lean model, the GDScript printed from it, the notes and the reader
+      # of the stock SQL, none of which it reads. An edit to the model must not rebuild the codec test and the guest.
+      spatialFabricToolsSource = mkFdbSource (pkgs.lib.fileset.toSource {
+        root = ./.;
+        fileset = pkgs.lib.fileset.difference fdbFileset (
+          pkgs.lib.fileset.unions [
+            ./fdbserver/spatial_fabric/lean
+            ./fdbserver/spatial_fabric/gdscript
+            (pkgs.lib.fileset.fileFilter (
+              file: file.hasExt "md" || file.hasExt "yaml" || file.hasExt "py"
+            ) ./fdbserver/spatial_fabric)
+          ]
+        );
+      });
       spatialFabricToolsDrv = fdbTree.overrideAttrs (old: {
         pname = "foundationdb-vsekai-spatial-fabric-tools";
+        src = spatialFabricToolsSource;
         nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.llvmPackages_21.clang-unwrapped pkgs.llvmPackages_21.lld ];
         ninjaFlags = spatialFabricToolTargets;
         installPhase = ''
@@ -1119,6 +1146,15 @@
           mkdir -p "$out/share/spatial_fabric/guest"
           ${mapGuestCompile} "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest.elf"
+          # The same guest with one defect planted, four times over, each for the control that must catch it.
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_EXCHANGED_CELLS "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_exchanged_cells.elf"
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_IDENTITY_INVERSE "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_identity_inverse.elf"
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_STALE_INVERSE "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_stale_inverse.elf"
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_COERCED_STRING "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_coerced_string.elf"
           runHook postInstall
         '';
       });
@@ -1886,6 +1922,8 @@ EOF
         # The combined source tree the builds use: Apple's pinned tree with this repository's files
         # over it. Exposed so a checkout can lay the same tree into itself (see `fdb-use-upstream`).
         fdb-source = fdbSource;
+        # Apple's tree alone, for the gate that lists what the overlay replaces in it.
+        fdb-upstream-source = upstreamFdbSource;
         # Both come from the single combined build (bin/fdbserver + bin/fdbcli), so asking for the pair
         # compiles the shared tree once.
         fdb-tools = fdbToolsDrv;
@@ -1926,6 +1964,7 @@ EOF
         netphys-loadclient = netphysLoadclientDrv;
         netphys-tools = netphysToolsDrv;
         spatial_fabric_tools = spatialFabricToolsDrv;
+        stock_map_database_source = stockMapDatabaseSource;
         netphys-gate = netphysGateDrv;
         jaxonnxruntime = jaxonnxruntime;
         onnx-to-stablehlo = onnxToStablehlo;

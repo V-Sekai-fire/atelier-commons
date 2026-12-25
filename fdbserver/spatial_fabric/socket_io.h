@@ -28,9 +28,9 @@
 
 #include "fdbserver/spatial_fabric/byte_text.h"
 
+#include "fdbserver/spatial_fabric/canonical_json.h"
+
 #include "rapidjson/document.h"
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/writer.h"
 
 #include <cstdint>
 #include <string>
@@ -98,11 +98,13 @@ inline std::string encode_socket_io_packet(const SocketIoPacket& packet) {
 	return out;
 }
 
+// `value` as JavaScript would write it (canonical_json.h). Empty when it holds a number JavaScript cannot write.
 inline std::string serialize_json(const rapidjson::Value& value) {
-	rapidjson::StringBuffer buffer;
-	rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
-	value.Accept(writer);
-	return std::string(buffer.GetString(), buffer.GetSize());
+	std::string text;
+	if (!append_canonical_json(text, value)) {
+		text.clear();
+	}
+	return text;
 }
 
 struct SocketIoEvent {
@@ -167,7 +169,7 @@ inline std::string first_argument_text(std::string_view data) {
 // The data of an EVENT packet is a JSON array whose first element names the event.
 inline bool parse_socket_io_event(std::string_view data, SocketIoEvent& event) {
 	rapidjson::Document document;
-	document.Parse(data.data(), data.size());
+	document.Parse<JAVASCRIPT_PARSE>(data.data(), data.size());
 	if (document.HasParseError() || !document.IsArray() || document.Size() == 0 || !document[0].IsString()) {
 		return false;
 	}
@@ -196,10 +198,10 @@ inline std::string encode_socket_io_acknowledgement_data(std::string_view result
 }
 
 // What a client hands an action is a flat object, or a string holding the JSON of one (the stock service
-// parses such a string). Returns the object's JSON text, or false when it is neither.
+// parses such a string). Returns the object's JSON text as JavaScript would write it, or false when it is neither.
 inline bool normalize_action_data(std::string_view argument_json, std::string& object_json) {
 	rapidjson::Document document;
-	document.Parse(argument_json.data(), argument_json.size());
+	document.Parse<JAVASCRIPT_PARSE>(argument_json.data(), argument_json.size());
 	if (document.HasParseError()) {
 		return false;
 	}
@@ -211,7 +213,7 @@ inline bool normalize_action_data(std::string_view argument_json, std::string& o
 		return false;
 	}
 	rapidjson::Document inner;
-	inner.Parse(document.GetString(), document.GetStringLength());
+	inner.Parse<JAVASCRIPT_PARSE>(document.GetString(), document.GetStringLength());
 	if (inner.HasParseError() || !inner.IsObject()) {
 		return false;
 	}

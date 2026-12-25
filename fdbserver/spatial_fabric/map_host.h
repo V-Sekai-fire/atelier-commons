@@ -35,9 +35,25 @@
 //   4 range   (begin, begin length, end, end length, limit)   rows found, or -1 when the limit was filled
 //   5 query   (pattern, pattern length)               answers found, or -1 when the search was incomplete
 //   6 next    (out, capacity)                         the next row's full length, or -1 when none is left
-//   8 format  (double bits, out, capacity)            the length of the number's stock text
+//   8 format  (double bits, out, capacity)            the length of the number's text, as JavaScript writes it
 //   9 event   (text, text length)                     0; appends to the map's event log if the run is kept
-//  93 exit    (result length, keep)                   ends the run; the result is in the output buffer, and
+//  10 number  (text, text length, out)                0 with the double the text writes as eight bytes at out,
+//                                                     or -1 when the text is no number a double holds. The
+//                                                     guest takes no string for a number, and calls this
+//                                                     only in the build planted to
+//  11 add, 12 subtract, 13 multiply, 14 divide  (left bits, right bits, out)
+//                                                     0 with the nearest double to the result as eight bytes at
+//                                                     out, or -1 when it is not finite or the divisor is zero
+//  15 square root  (double bits, unused, out)         the same, or -1 for a negative number
+//  16 compare (left bits, right bits)                 0 when left is less, 1 when they are equal, 2 when greater
+//  17 single  (double bits, out)                      0 with the nearest single, as the double it widens to, or
+//                                                     -1 when the number is too large for a single
+//  18 single sent  (double bits, out)                 0 with the number a client reads from the stock database's
+//                                                     text of that single
+//  19 sine, 20 cosine, 21 arcsine  (double bits, out) 0 with the nearest double to the result as eight bytes at
+//                                                     out, or -1 where map_trigonometry.h has no answer: a sine
+//                                                     or a cosine past four, an arcsine past one
+//  93 exit   (result length, keep)                   ends the run; the result is in the output buffer, and
 //                                                     the run's writes are kept only when keep is not zero
 //
 // A write is held here until the guest exits cleanly and is laid over every later read of the same run, so
@@ -53,6 +69,8 @@
 #include "fdbserver/netphys/FlowRV.h"
 #include "fdbserver/netphys/INetphysTxn.h"
 #include "fdbserver/netphys/RelEngine.h"
+#include "fdbserver/spatial_fabric/canonical_json.h"
+#include "fdbserver/spatial_fabric/map_trigonometry.h"
 #include "fdbserver/spatial_fabric/object_json.h"
 #include "fdbclient/NativeAPI.h"
 #include "flow/flow.h"
@@ -61,6 +79,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -98,6 +117,13 @@ struct MapLimits {
 	uint64_t value = 90000;
 	int range_rows = 10000;
 	int query_fuel = 100000;
+	// A gate's planted defects: the run's events are not appended; the run's writes are not applied.
+	bool plant_drop_events = false;
+	bool plant_drop_writes = false;
+	// Another: a single is sent as its own digits, 0.30000001192092896 for the single nearest 0.3.
+	bool plant_single_as_stored = false;
+	// Another: the sine is given where the cosine is asked for, and the cosine for the sine.
+	bool plant_exchanged_sine_cosine = false;
 };
 
 enum class MapFailure { none, bad_guest, fault, out_of_fuel, bad_call, bad_result };
@@ -124,7 +150,7 @@ inline bool map_request_from_json(std::string_view action,
 	request.action = std::string(action);
 	request.persona = persona;
 	rapidjson::Document document;
-	document.Parse(object_json.data(), object_json.size());
+	document.Parse<JAVASCRIPT_PARSE>(object_json.data(), object_json.size());
 	if (document.HasParseError() || !document.IsObject()) {
 		return false;
 	}
@@ -132,6 +158,13 @@ inline bool map_request_from_json(std::string_view action,
 	     ++member) {
 		MapField field;
 		field.name = std::string(member->name.GetString(), member->name.GetStringLength());
+		// A name written twice has its last value, as in JavaScript.
+		for (size_t earlier = 0; earlier < request.fields.size(); earlier++) {
+			if (request.fields[earlier].name == field.name) {
+				request.fields.erase(request.fields.begin() + static_cast<std::ptrdiff_t>(earlier));
+				break;
+			}
+		}
 		if (member->value.IsNull()) {
 			field.kind = MAP_FIELD_NULL;
 		} else if (member->value.IsString()) {
@@ -143,10 +176,9 @@ inline bool map_request_from_json(std::string_view action,
 			if (!std::isfinite(field.number)) {
 				return false;
 			}
-			if (member->value.IsInt64()) {
-				field.is_integer = true;
-				field.integer = member->value.GetInt64();
-			}
+			// A number is a double, as in JavaScript: 5, 5.0 and 5e0 are the same integer, and an integer too
+			// large for a double to hold exactly is not one.
+			field.is_integer = js_safe_integer(field.number, field.integer);
 		} else {
 			return false;
 		}
@@ -174,8 +206,7 @@ inline void append_u64(std::string& out, uint64_t value) {
 
 // The request as the guest reads it, little-endian:
 //   u32 "MSFQ"; i64 persona; u16 action length, action; u16 field count; then per field
-//   u16 name length, name; u8 kind; a number adds f64 bits, u8 is-integer, i64 integer;
-//   a string adds u32 length, bytes.
+//   u16 name length, name; u8 kind; a number adds f64 bits; a string adds u32 length, bytes.
 inline std::string encode_map_request(const MapRequest& request) {
 	std::string out = "MSFQ";
 	append_u64(out, static_cast<uint64_t>(request.persona));
@@ -190,8 +221,6 @@ inline std::string encode_map_request(const MapRequest& request) {
 			uint64_t bits = 0;
 			std::memcpy(&bits, &field.number, sizeof(bits));
 			append_u64(out, bits);
-			out += static_cast<char>(field.is_integer ? 1 : 0);
-			append_u64(out, static_cast<uint64_t>(field.integer));
 		} else if (field.kind == MAP_FIELD_STRING) {
 			append_u32(out, static_cast<uint32_t>(field.text.size()));
 			out += field.text;
@@ -378,6 +407,107 @@ inline bool decode_query_pattern(std::string_view bytes,
 	return offset == bytes.size();
 }
 
+// The double a JSON number's text writes, as JavaScript reads it. False when the text is not one, or is one too
+// large for a double.
+inline bool parse_js_number(const std::string& text, double& number) {
+	if (text.empty() || text.find_first_not_of("0123456789+-.eE") != std::string::npos) {
+		return false;
+	}
+	char* end = nullptr;
+	number = std::strtod(text.c_str(), &end);
+	return end == text.c_str() + text.size() && std::isfinite(number);
+}
+
+inline std::string double_bytes(double number) {
+	uint64_t bits = 0;
+	std::memcpy(&bits, &number, sizeof(bits));
+	std::string bytes;
+	append_u64(bytes, bits);
+	return bytes;
+}
+
+// Calls 11 to 15: add, subtract, multiply, divide, square root (of `left`). False for what the stock database
+// refuses: a result that is not finite, a division by zero, the root of a negative number.
+inline bool map_arithmetic(uint64_t call, double left, double right, double& result) {
+	switch (call) {
+	case 11:
+		result = left + right;
+		break;
+	case 12:
+		result = left - right;
+		break;
+	case 13:
+		result = left * right;
+		break;
+	case 14:
+		if (right == 0) {
+			return false;
+		}
+		result = left / right;
+		break;
+	default:
+		if (left < 0) {
+			return false;
+		}
+		result = std::sqrt(left);
+		break;
+	}
+	return std::isfinite(result);
+}
+
+// The single nearest a finite double, ties to even. False when it is past the largest single: at or beyond the
+// middle of that one and the next power of two, where rounding gives infinity.
+inline bool nearest_single(double number, float& single) {
+	const double largest = 0x1.fffffep+127; // 2^128 - 2^104
+	const double overflow = 0x1.ffffffp+127; // 2^128 - 2^103
+	double magnitude = std::fabs(number);
+	if (magnitude >= overflow) {
+		return false;
+	}
+	single = magnitude > largest ? static_cast<float>(largest) : static_cast<float>(magnitude);
+	single = std::signbit(number) ? -single : single;
+	return true;
+}
+
+// What a client reads where the stock database writes a single (its Format_Float): the widened single's fewest
+// digits, rounded with a half going away from zero to six of them, or to seven or eight when the shorter text
+// does not read back as the same single, or to nine unchecked. The number a client holds is the double that
+// text reads as: for the single nearest 0.3 the text is 3e-1, and the number is the double 0.3.
+inline double single_sent(float single) {
+	if (single == 0) {
+		return 0;
+	}
+	double magnitude = std::fabs(static_cast<double>(single));
+	char digits[40];
+	int length = 0;
+	int decimal_exponent = 0;
+	shortest_digits<double>(magnitude, digits, length, decimal_exponent);
+	unsigned long long whole = 0;
+	for (int index = 0; index < length; index++) {
+		whole = whole * 10 + static_cast<unsigned long long>(digits[index] - '0');
+	}
+	double sent = magnitude;
+	for (int kept = 6; kept <= 9; kept++) {
+		unsigned long long rounded = whole;
+		int exponent = decimal_exponent;
+		if (length > kept) {
+			unsigned long long cut = 1;
+			for (int place = kept; place < length; place++) {
+				cut *= 10;
+			}
+			rounded = (whole + cut / 2) / cut;
+			exponent += length - kept;
+		}
+		std::string text = std::to_string(rounded) + "e" + std::to_string(exponent);
+		sent = std::strtod(text.c_str(), nullptr);
+		float read = 0;
+		if (kept == 9 || (nearest_single(sent, read) && std::fabs(read) == std::fabs(single))) {
+			break;
+		}
+	}
+	return std::signbit(single) ? -sent : sent;
+}
+
 // Serves one call. Returns false when the call is malformed, which ends the run.
 inline Future<bool> serve_map_call(MapTransaction& transaction,
                                    MapRun& run,
@@ -504,7 +634,7 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		if (!std::isfinite(number)) {
 			co_return false;
 		}
-		std::string text = format_double(number);
+		std::string text = format_js_number(number);
 		if (!run.copy_out(a1, a2, text)) {
 			co_return false;
 		}
@@ -515,8 +645,109 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 		if (!run.copy_in(a0, a1, limits.value, value) || run.events.size() >= 0xFFFF) {
 			co_return false;
 		}
-		run.events.push_back(std::move(value));
+		// An event goes to clients as JavaScript would write it, whatever spacing the guest gave it.
+		if (!canonical_json(value, key)) {
+			co_return false;
+		}
+		run.events.push_back(std::move(key));
 		break;
+	case 10: {
+		// The guest has no floating point, so the build of it planted to take a string for a number has the
+		// text read here. It has already held the text to the form of a JSON number; a text that is not one
+		// is refused all the same.
+		if (!run.copy_in(a0, a1, limits.key, value)) {
+			co_return false;
+		}
+		double number = 0;
+		if (!parse_js_number(value, number)) {
+			answer = -1;
+			break;
+		}
+		uint64_t bits = 0;
+		std::memcpy(&bits, &number, sizeof(bits));
+		key.clear();
+		append_u64(key, bits);
+		if (!run.copy_out(a2, key.size(), key)) {
+			co_return false;
+		}
+		break;
+	}
+	case 11:
+	case 12:
+	case 13:
+	case 14:
+	case 15: {
+		// One step of arithmetic, rounded once to the nearest double. The guest makes one call a step, so a sum
+		// of products is rounded where the guest's text of it says, and nothing here is fused or reordered.
+		double left = 0;
+		double right = 0;
+		std::memcpy(&left, &a0, sizeof(left));
+		std::memcpy(&right, &a1, sizeof(right));
+		if (!std::isfinite(left) || !std::isfinite(right)) {
+			co_return false;
+		}
+		double result = 0;
+		if (!map_arithmetic(call, left, right, result)) {
+			answer = -1;
+			break;
+		}
+		if (!run.copy_out(a2, sizeof(result), double_bytes(result))) {
+			co_return false;
+		}
+		break;
+	}
+	case 16: {
+		double left = 0;
+		double right = 0;
+		std::memcpy(&left, &a0, sizeof(left));
+		std::memcpy(&right, &a1, sizeof(right));
+		if (!std::isfinite(left) || !std::isfinite(right)) {
+			co_return false;
+		}
+		answer = left < right ? 0 : left == right ? 1 : 2;
+		break;
+	}
+	case 17:
+	case 18: {
+		double number = 0;
+		std::memcpy(&number, &a0, sizeof(number));
+		if (!std::isfinite(number)) {
+			co_return false;
+		}
+		float single = 0;
+		if (!nearest_single(number, single)) {
+			answer = -1;
+			break;
+		}
+		double result = call == 17 || limits.plant_single_as_stored ? static_cast<double>(single) : single_sent(single);
+		if (!run.copy_out(a1, sizeof(result), double_bytes(result))) {
+			co_return false;
+		}
+		break;
+	}
+	case 19:
+	case 20:
+	case 21: {
+		// Worked in whole numbers and asked of no library, so the answer is the same on every machine.
+		double number = 0;
+		std::memcpy(&number, &a0, sizeof(number));
+		if (!std::isfinite(number)) {
+			co_return false;
+		}
+		uint64_t asked = call != 21 && limits.plant_exchanged_sine_cosine ? 39 - call : call;
+		double result = 0;
+		bool answered = asked == 19   ? map_sine(number, result)
+		                : asked == 20 ? map_cosine(number, result)
+		                              : map_arcsine(number, result);
+		if (!answered) {
+			answer = -1;
+			break;
+		}
+		if (!run.copy_out(a1, sizeof(result), double_bytes(result))) {
+			co_return false;
+		}
+		break;
+	}
 	case 93:
 		exited = true;
 		result_length = a0;
@@ -528,6 +759,43 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 	machine.x[10] = answer;
 	machine.pc += 4;
 	co_return true;
+}
+
+// An answer as JavaScript would write it. An object in a result row is JSON text inside a string, `Object`; that
+// text is rewritten the same way, so nothing the map sends has a form of its own. False when the answer, or an
+// `Object` in it, is not JSON.
+inline bool canonical_answer(std::string_view answer, std::string& out) {
+	rapidjson::Document document;
+	document.Parse<JAVASCRIPT_PARSE>(answer.data(), answer.size());
+	if (document.HasParseError() || !document.IsObject()) {
+		return false;
+	}
+	rapidjson::Value::MemberIterator sets = document.FindMember("aResultSet");
+	if (sets != document.MemberEnd() && sets->value.IsArray()) {
+		for (rapidjson::Value& rows : sets->value.GetArray()) {
+			if (!rows.IsArray()) {
+				continue;
+			}
+			for (rapidjson::Value& row : rows.GetArray()) {
+				if (!row.IsObject()) {
+					continue;
+				}
+				rapidjson::Value::MemberIterator object = row.FindMember("Object");
+				if (object == row.MemberEnd() || !object->value.IsString()) {
+					continue;
+				}
+				std::string text;
+				if (!canonical_json(std::string_view(object->value.GetString(), object->value.GetStringLength()),
+				                    text)) {
+					return false;
+				}
+				object->value.SetString(
+				    text.data(), static_cast<rapidjson::SizeType>(text.size()), document.GetAllocator());
+			}
+		}
+	}
+	out.clear();
+	return append_canonical_json(out, document);
 }
 
 // Runs `request` on a fresh machine loaded with `guest`. On success the guest's writes have been applied
@@ -598,10 +866,17 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		outcome.failure = MapFailure::bad_result;
 		co_return outcome;
 	}
-	// An action that answered with errors wrote nothing that may stand: its writes go no further than here.
+	// An action that answered with errors wrote nothing that may stand: its writes go no further than here. The
+	// guest asks to keep the writes of one refusal, the one that used an index and wrote nothing else.
 	if (!keep_writes) {
 		run.pending.clear();
 		run.events.clear();
+	}
+	if (limits.plant_drop_events) {
+		run.events.clear();
+	}
+	if (limits.plant_drop_writes) {
+		run.pending.clear();
 	}
 	for (const std::pair<const std::string, std::optional<std::string>>& write : run.pending) {
 		if (write.second.has_value()) {
@@ -618,7 +893,12 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		transaction.mark_event_head();
 	}
 	outcome.events = std::move(run.events);
-	outcome.result = std::move(result);
+	// What the guest answered goes out as JavaScript would write it, and so does each object inside it.
+	if (!canonical_answer(result, outcome.result)) {
+		outcome.failure = MapFailure::bad_result;
+		outcome.result = MAP_FAILED_RESULT;
+		co_return outcome;
+	}
 	co_return outcome;
 }
 

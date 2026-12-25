@@ -41,7 +41,9 @@ def messageSubtypeNotGreater := "Type_bSubtype must be greater than its parent's
 def messageParentNotSurface := "Parent's Type_bType must be equal to SURFACE when its parent's class is RMCOBJECT"
 def messageParentNotParcel := "Parent's Type_bType must be equal to PARCEL when its parent's class is RMTOBJECT"
 
-def typeSurface := 17
+/-- The two types a bridge names, as version-003 numbers them (MSF_Map_Db at 8fd13614:
+`MVO_RMCOBJECT_TYPE_SURFACE` and `MVO_RMTOBJECT_TYPE_PARCEL`). -/
+def typeSurface := 20
 def typeParcel := 11
 
 def objectName (objectClass index : Nat) : String := padded objectClass 2 ++ ":" ++ padded index 20
@@ -115,7 +117,7 @@ def objectFacts (objectClass index : Nat) (parent : Option (Nat × Nat)) (type s
 
     root R1
     +- celestial C1  type 12 (Planet)
-       +- celestial C2  type 17 (Surface)
+       +- celestial C2  type 20 (Surface)
           +- terrestrial T1  type 3 (Land)
              +- terrestrial T2  type 11 (Parcel)
                 +- physical P1
@@ -124,8 +126,8 @@ def objectFacts (objectClass index : Nat) (parent : Option (Nat × Nat)) (type s
 
 def worldFacts : List Fact :=
   mayContain ++ objectFacts 70 1 none 0 0 ++ objectFacts 71 1 (some (70, 1)) 12 0 ++
-  objectFacts 71 2 (some (71, 1)) 17 0 ++ objectFacts 72 1 (some (71, 2)) 3 0 ++
-  objectFacts 72 2 (some (72, 1)) 11 0 ++ objectFacts 73 1 (some (72, 2)) 1 0 ++
+  objectFacts 71 2 (some (71, 1)) typeSurface 0 ++ objectFacts 72 1 (some (71, 2)) 3 0 ++
+  objectFacts 72 2 (some (72, 1)) typeParcel 0 ++ objectFacts 73 1 (some (72, 2)) 1 0 ++
   objectFacts 73 2 (some (73, 1)) 2 0 ++ [{ relation := "msf_admin", first := padded 1 20, second := "yes" }]
 
 def world : Program := { rules := rules, facts := worldFacts }

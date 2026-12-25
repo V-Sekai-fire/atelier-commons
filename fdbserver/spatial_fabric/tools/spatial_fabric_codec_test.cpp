@@ -31,10 +31,12 @@
 //
 //   spatial_fabric_codec_test <corpus directory>
 #include "fdbserver/spatial_fabric/byte_text.h"
+#include "fdbserver/spatial_fabric/canonical_json.h"
 #include "fdbserver/spatial_fabric/datagram_fragment.h"
 #include "fdbserver/spatial_fabric/engine_io.h"
 #include "fdbserver/spatial_fabric/fabric_document.h"
 #include "fdbserver/spatial_fabric/http_request.h"
+#include "fdbserver/spatial_fabric/map_trigonometry.h"
 #include "fdbserver/spatial_fabric/object_json.h"
 #include "fdbserver/spatial_fabric/session.h"
 #include "fdbserver/spatial_fabric/signed_fabric.h"
@@ -46,6 +48,7 @@
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -557,6 +560,31 @@ void test_session() {
 	done.has_identifier = false;
 	check("and its end sends nothing",
 	      socket.handle_event(done).empty() && socket.state == SocketIoServer::State::idle);
+	// A subscribe's state goes out as `recover`, just before the answer it belongs to.
+	socket.handle_event(socket_event(SocketIoServer::EventKind::message, "25[\"subscribe\"]"));
+	done.has_identifier = true;
+	done.identifier = 5;
+	done.has_recover = true;
+	done.recover = "{\"nResult\":0,\"aResultSet\":[[]]}";
+	check_text("a state to recover is sent before its answer",
+	           sent_by(socket.handle_event(done)),
+	           "2[\"recover\",{\"nResult\":0,\"aResultSet\":[[]]}]|35[{\"nResult\":0}]");
+	socket.handle_event(socket_event(SocketIoServer::EventKind::message, "26[\"subscribe\"]"));
+	done.identifier = 6;
+	done.place = answer_place;
+	done.version = 11;
+	check_text("held with its answer while the log is behind", sent_by(socket.handle_event(done)), "sync:11");
+	through.version = 11;
+	check_text("and let go with it",
+	           sent_by(socket.handle_event(through)),
+	           "2[\"recover\",{\"nResult\":0,\"aResultSet\":[[]]}]|36[{\"nResult\":0}]");
+	socket.handle_event(socket_event(SocketIoServer::EventKind::message, "27[\"next\"]"));
+	done.identifier = 7;
+	done.has_recover = false;
+	done.place.clear();
+	control("an answer after it carries no state of the one before",
+	        sent_by(socket.handle_event(done)) == "37[{\"nResult\":0}]");
+	done.has_identifier = false;
 	check_text("an event the upstream pushed is passed on",
 	           sent_by(socket.handle_event(socket_event(SocketIoServer::EventKind::relay, "{\"theirs\":1}"))),
 	           "2[\"refresh\",{\"theirs\":1}]");
@@ -576,39 +604,133 @@ void test_session() {
 	        sent_by(broken.handle_event(socket_event(SocketIoServer::EventKind::message, "x"))) == "close");
 }
 
+// JSON as JavaScript reads and writes it. Each expected text is what JSON.stringify(JSON.parse(input)) gives.
+void test_canonical_json() {
+	struct Number {
+		double value;
+		const char* text;
+	};
+	const Number numbers[] = { { 0.0, "0" },
+		                       { -0.0, "0" },
+		                       { 1.0, "1" },
+		                       { -1.5, "-1.5" },
+		                       { 150.0, "150" },
+		                       { 0.5, "0.5" },
+		                       { 0.1 + 0.2, "0.30000000000000004" },
+		                       { 1e21, "1e+21" },
+		                       { 1e20, "100000000000000000000" },
+		                       { 123456789012345680000.0, "123456789012345680000" },
+		                       { 0.000001, "0.000001" },
+		                       { 1e-7, "1e-7" },
+		                       { 1.5e-7, "1.5e-7" },
+		                       { 1.5e300, "1.5e+300" },
+		                       { 5e-324, "5e-324" },
+		                       { 6371000.0, "6371000" },
+		                       { 149598023000.0, "149598023000" },
+		                       { 0.7071067811865476, "0.7071067811865476" },
+		                       { 9007199254740991.0, "9007199254740991" },
+		                       // Numbers for which the library's own digits are not the fewest.
+		                       { 751427.20723, "751427.20723" },
+		                       { 145087.67886, "145087.67886" },
+		                       { 580.734338694521, "580.734338694521" },
+		                       { 4188.890450536353, "4188.890450536353" },
+		                       { 50795864152661500.0, "50795864152661500" },
+		                       { 914438.33223, "914438.33223" } };
+	for (const Number& one : numbers) {
+		check_text(one.text, format_js_number(one.value), one.text);
+	}
+	struct Text {
+		const char* name;
+		const char* input;
+		const char* output;
+	};
+	const Text texts[] = {
+		{ "spacing is dropped", "{ \"a\" : [ 1 , 2 ] , \"b\" : null }", "{\"a\":[1,2],\"b\":null}" },
+		{ "a number is written as JavaScript writes it",
+		  "[1.50, 1e2, 5E-1, -0, 100e-2, 1.5e+2]",
+		  "[1.5,100,0.5,0,1,150]" },
+		{ "a name written twice keeps its first place and its last value",
+		  "{\"a\":1,\"b\":2,\"a\":3}",
+		  "{\"a\":3,\"b\":2}" },
+		{ "names that are array indexes come first, in rising order",
+		  "{\"b\":1,\"10\":2,\"2\":3,\"a\":4,\"01\":5}",
+		  "{\"2\":3,\"10\":2,\"b\":1,\"a\":4,\"01\":5}" },
+		{ "an escape that need not be one is undone", "\"\\u0041\\/\\u00e9\"", "\"A/\xc3\xa9\"" },
+		{ "a control character has its short form, or lowercase hex",
+		  "\"\\u000A\\u001F\\u0008\"",
+		  "\"\\n\\u001f\\b\"" },
+		{ "nesting", "{\"o\":{\"z\":true,\"y\":[{\"x\":false}]}}", "{\"o\":{\"z\":true,\"y\":[{\"x\":false}]}}" },
+		{ "a long number is read exactly",
+		  "[123456789.123456789, 0.1, 9007199254740993, 4.9e-324, 1.7976931348623157e308]",
+		  "[123456789.12345679,0.1,9007199254740992,5e-324,1.7976931348623157e+308]" },
+	};
+	for (const Text& one : texts) {
+		std::string written;
+		check(one.name, canonical_json(one.input, written));
+		check_text(one.name, written, one.output);
+	}
+	std::string written;
+	control("text that is not JSON", !canonical_json("{\"a\":}", written));
+	control("a number too large for a double", !canonical_json("[1e999]", written));
+	control("bytes that are not UTF-8", !canonical_json(std::string("\"\xff\xfe\""), written));
+	control("a trailing comma", !canonical_json("[1,]", written));
+
+	int64_t integer = 0;
+	check("5.0 is the integer 5", js_safe_integer(5.0, integer) && integer == 5);
+	check("the largest integer a double holds exactly", js_safe_integer(9007199254740991.0, integer));
+	control("a number with a fraction is not an integer", !js_safe_integer(5.5, integer));
+	control("an integer past what a double holds exactly is not one", !js_safe_integer(9007199254740992.0, integer));
+}
+
 void test_object_json() {
-	// Worked by hand from Format_Double.sql: these scale by a power of ten that is exact in binary.
-	check_text("0", format_double(0.0), "0");
-	check_text("-0", format_double(-0.0), "0");
-	check_text("1", format_double(1.0), "1");
-	check_text("-1", format_double(-1.0), "-1");
-	check_text("5", format_double(5.0), "5");
-	check_text("10", format_double(10.0), "1e+1");
-	check_text("-300", format_double(-300.0), "-3e+2");
-	check_text("0.5", format_double(0.5), "5e-1");
-	check_text("0.25", format_double(0.25), "2.5000000000000000e-1");
-	check_text("-0.125", format_double(-0.125), "-1.2500000000000000e-1");
-	check_text("0.0625", format_double(0.0625), "6.2500000000000000e-2");
-	check_text("2.5", format_double(2.5), "2.5000000000000000");
-	check_text("float 0.25", format_float(0.25f), "2.50000000e-1");
+	// The worked examples of design/stock/physical.md section 3.1, which were read from the stock database's
+	// own number function.
+	struct Worked {
+		double value;
+		const char* text;
+	};
+	const Worked worked[] = { { 0.0, "0" },
+		                      { -0.0, "0" },
+		                      { 1.0, "1" },
+		                      { -1.0, "-1" },
+		                      { 2.5, "2.5" },
+		                      { 9.75, "9.75" },
+		                      { 10.0, "1e+1" },
+		                      { 150.0, "1.5e+2" },
+		                      { 123.456, "1.23456e+2" },
+		                      { 6371000.0, "6.371e+6" },
+		                      { 149598023000.0, "1.49598023e+11" },
+		                      { 0.5, "5e-1" },
+		                      { 0.1, "1e-1" },
+		                      { -0.000125, "-1.25e-4" },
+		                      { 1.0 / 3.0, "3.333333333333333e-1" },
+		                      { 0.1 + 0.2, "3.0000000000000004e-1" },
+		                      { 134.65382385253906, "1.3465382385253906e+2" },
+		                      { 13.596150933846705, "1.3596150933846705e+1" },
+		                      { 129.60743890149325, "1.2960743890149325e+2" },
+		                      { 1e21, "1e+21" },
+		                      { 0.7071067811865476, "7.071067811865476e-1" } };
+	for (const Worked& one : worked) {
+		check_text(one.text, format_double(one.value), one.text);
+	}
+	check_text("float 0.25", format_float(0.25f), "2.5e-1");
+	check_text("float 0.3", format_float(0.3f), "3e-1");
 	check_text("float 7", format_float(7.0f), "7");
 	const double list[3] = { 0, 0.5, 10 };
 	check_text("a list", format_double_list(list, 3), "[0,5e-1,1e+1]");
 
-	// Not exact in binary, so not derivable by hand: every text must at least read back as its number.
+	// Every text must read back as the number it was written from, bit for bit.
 	bool reads_back = true;
 	for (double value :
 	     { 134.65382385253906, 0.428, -6371000.0, 1e-7, 123456789.125, 9.999999999999999, 3.0e300, 4.9e-300 }) {
 		std::string text = format_double(value);
 		double parsed = std::strtod(text.c_str(), nullptr);
-		double error = std::fabs(parsed - value);
-		reads_back = reads_back && error <= std::fabs(value) * 1e-15;
+		reads_back = reads_back && parsed == value;
 	}
-	check("a text reads back as its number", reads_back);
-	// Not derived by hand: it pins what this arithmetic gives today, so a change to it is seen.
-	check_text("134.65382385253906", format_double(134.65382385253906), "1.3465382385253906e+2");
-	// A shortest-round-trip printer, the obvious thing to write instead, gives 134.65382385253906.
-	control("the stock form is not the shortest form", format_double(134.65382385253906) != "134.65382385253906");
+	check("a text reads back as exactly its number", reads_back);
+	// The form is the map's, not the library's own: the library alone prints 134.65382385253906.
+	control("the map's form always has one digit before the point",
+	        format_double(134.65382385253906) != "134.65382385253906");
 }
 
 struct TestIdentity {
@@ -878,6 +1000,109 @@ void test_stock_fabric(const std::string& stock) {
 	        document.modules.size() == 1 && !module_matches_pin(document.modules[0].hash, altered));
 }
 
+// A row of the Lean model's table (lean/MapTrigonometry.lean): an argument and the result there, each written
+// as the shortest decimal that reads back as its double.
+struct TrigonometryRow {
+	const char* argument;
+	const char* result;
+};
+
+using TrigonometryFunction = bool (*)(double, double&);
+
+// Whether the function gives exactly the claimed double at the argument.
+bool trigonometry_row_holds(TrigonometryFunction function, const char* argument, const char* claimed) {
+	double result = 0;
+	return function(std::strtod(argument, nullptr), result) &&
+	       double_bits_of(result) == double_bits_of(std::strtod(claimed, nullptr));
+}
+
+// How many doubles apart two doubles of one sign are.
+uint64_t doubles_apart(double left, double right) {
+	uint64_t left_bits = double_bits_of(left);
+	uint64_t right_bits = double_bits_of(right);
+	return left_bits > right_bits ? left_bits - right_bits : right_bits - left_bits;
+}
+
+void test_map_trigonometry() {
+	// The thirteen rows the model holds, proved there from a series in exact arithmetic: the radians of 0, 30, 60,
+	// 90 and 180 degrees, and the three chords the script measures.
+	const TrigonometryRow sines[] = { { "0", "0" },
+		                              { "0.5235987755982988", "0.49999999999999994" },
+		                              { "1.0471975511965976", "0.8660254037844386" },
+		                              { "1.5707963267948966", "1" },
+		                              { "3.141592653589793", "1.2246467991473532e-16" } };
+	const TrigonometryRow cosines[] = { { "0", "1" },
+		                                { "0.5235987755982988", "0.8660254037844387" },
+		                                { "1.0471975511965976", "0.5000000000000001" },
+		                                { "1.5707963267948966", "6.123233995736766e-17" },
+		                                { "3.141592653589793", "-1" } };
+	const TrigonometryRow arcsines[] = { { "0", "0" },
+		                                 { "0.7071067811865475", "0.7853981633974482" },
+		                                 { "1", "1.5707963267948966" } };
+	for (const TrigonometryRow& row : sines) {
+		check((std::string("the model's sine of ") + row.argument).c_str(),
+		      trigonometry_row_holds(map_sine, row.argument, row.result));
+	}
+	for (const TrigonometryRow& row : cosines) {
+		check((std::string("the model's cosine of ") + row.argument).c_str(),
+		      trigonometry_row_holds(map_cosine, row.argument, row.result));
+	}
+	for (const TrigonometryRow& row : arcsines) {
+		check((std::string("the model's arcsine of ") + row.argument).c_str(),
+		      trigonometry_row_holds(map_arcsine, row.argument, row.result));
+	}
+	check("the radians of a degree are the double nearest pi over 180",
+	      double_bits_of(std::strtod("0.017453292519943295", nullptr)) == 0x3F91DF46A2529D39);
+	check("thirty degrees in radians is the model's argument",
+	      30.0 * double_of_bits(0x3F91DF46A2529D39) == std::strtod("0.5235987755982988", nullptr));
+
+	double result = 0;
+	check("a sine is odd", map_sine(-0.5235987755982988, result) && result == -0.49999999999999994);
+	check("a cosine is even", map_cosine(-1.0471975511965976, result) && result == 0.5000000000000001);
+	check("an arcsine is odd", map_arcsine(-0.7071067811865475, result) && result == -0.7853981633974482);
+	check("a small angle is its own sine", map_sine(0x1p-40, result) && result == 0x1p-40);
+	check("and its cosine is one", map_cosine(0x1p-40, result) && result == 1);
+	check("a sine at four, the last angle answered", map_sine(4, result) && doubles_apart(result, std::sin(4.0)) <= 1);
+
+	// Nothing here asks the platform's library, whose last digit is its own. It is asked now, as a second
+	// opinion: a sound library is never more than one double away.
+	uint64_t seed = 20261223;
+	bool sines_near = true;
+	bool cosines_near = true;
+	bool arcsines_near = true;
+	for (int sample = 0; sample < 2000; sample++) {
+		seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+		double angle = (static_cast<double>(seed >> 11) / 9007199254740992.0) * 8 - 4;
+		double sine = 0;
+		double cosine = 0;
+		sines_near = sines_near && map_sine(angle, sine) && doubles_apart(sine, std::sin(angle)) <= 1;
+		cosines_near = cosines_near && map_cosine(angle, cosine) && doubles_apart(cosine, std::cos(angle)) <= 1;
+	}
+	for (int sample = 0; sample < 200; sample++) {
+		seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+		double chord = (static_cast<double>(seed >> 11) / 9007199254740992.0) * 2 - 1;
+		double angle = 0;
+		arcsines_near = arcsines_near && map_arcsine(chord, angle) && doubles_apart(angle, std::asin(chord)) <= 1;
+	}
+	check("2000 sines are within one double of the platform library's", sines_near);
+	check("2000 cosines are within one double of the platform library's", cosines_near);
+	check("200 arcsines are within one double of the platform library's", arcsines_near);
+
+	// The model's own planted rows, each a digit off, and the arguments past which there is no answer.
+	control("the sine of a sixth of a turn a digit up", !trigonometry_row_holds(map_sine, "0.5235987755982988", "0.5"));
+	control("the cosine of a quarter turn taken as zero",
+	        !trigonometry_row_holds(map_cosine, "1.5707963267948966", "0"));
+	control("the cosine of a quarter turn a digit off",
+	        !trigonometry_row_holds(map_cosine, "1.5707963267948966", "6.123233995736767e-17"));
+	control("the sine of a half turn taken as zero", !trigonometry_row_holds(map_sine, "3.141592653589793", "0"));
+	control("the arcsine of a quarter turn's chord a digit up",
+	        !trigonometry_row_holds(map_arcsine, "0.7071067811865475", "0.7853981633974483"));
+	control("the arcsine of one a digit up", !trigonometry_row_holds(map_arcsine, "1", "1.5707963267948968"));
+	control("a sine past four", !map_sine(4.000000000000001, result));
+	control("a cosine past four the other way", !map_cosine(-4.000000000000001, result));
+	control("an arcsine past one", !map_arcsine(1.0000000000000002, result));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -893,7 +1118,9 @@ int main(int argc, char** argv) {
 	test_engine_and_socket_io();
 	test_datagram_fragment();
 	test_session();
+	test_canonical_json();
 	test_object_json();
+	test_map_trigonometry();
 	test_signed_fabric(corpus);
 	test_fabric_document(corpus);
 

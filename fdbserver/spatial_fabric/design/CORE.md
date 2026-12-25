@@ -12,7 +12,7 @@ This document gives the plan on one sheet, and then the contract.
 
 ## The plan
 
-The plan fits on one sheet. Rewrite it when a step lands; don't add to it. It's current as of December 22, 2026.
+The plan fits on one sheet. Rewrite it when a step lands; don't add to it. It's current as of December 24, 2026.
 
 ### Background
 
@@ -35,13 +35,18 @@ It has three parts, all in this repository:
 
 - The codecs exist and pass their gate: HTTP/1.1, WebSocket frames, Engine.IO, Socket.IO, datagram fragments,
   the session, the stock number format, signed fabrics, and the fabric reader.
-- The guest covers five of the 51 stock actions: reading the root, opening a physical object under it,
-  reading that object, renaming it, and seeding the root.
+- The guest covers the 56 stock actions, in the shape of the stock map's `version-003`, and the session answers
+  `login` and `logout` beside them. A Lean model of all 58 prints a script of steps, and the guest gives the
+  model's answer at every step.
+- The stock procedures are in the tree a second time, transcribed from their SQL into Lean, and the two models
+  are compared step by step (see [The stock procedures, written twice](#the-stock-procedures-written-twice)).
 - The relational engine reports a search that was cut short, and compares numbers. The map's rights, type,
   listing, and subtree rules are rows.
 - No role is wired. A listening socket has never been opened: under the simulator the carriers run over
   an in-process pipe and the simulator's UDP.
-- No expected answer came from a running stock server. Every one was written by reading the stock source.
+- The expected answers were written by reading the stock source. The model's script was then replayed once
+  through the stock procedures on a scratch MySQL server, outside the tree, and corrected where it was wrong
+  (`design/stock/measured.md`). No stock client has met this layer yet.
 
 ### Goal
 
@@ -79,9 +84,10 @@ Take the steps in order. Each step stands on the one before it.
 
 A step is done when its gate passes and its control fails in the same run, not when it compiles. To run the
 gates and print the table, run `nix run .#gates -- spatial_fabric web_socket web_transport_unreliable reverse_proxy_overlay one_order
-spatial_fabric_model`. Step 10
-is the first contact with stock software, and until it happens every "matches the stock service" here means
-"matches our reading of its source".
+procedures spatial_fabric_model`. Step 10
+is the first contact with a stock client. Until it happens every "matches the stock service" here means
+"matches our reading of its source", and for the stored procedures also "matches what a stock database answered
+when the model's script was replayed through it once".
 
 ## Overview
 
@@ -121,19 +127,19 @@ The stock database decides these in stored procedures. Here they're rows.
 - Rights: a persona may write when the rules say so. Today that's one fact a persona, the stock `Admin` table.
 - Type order: a celestial under a celestial, or a terrestrial under a terrestrial, can't have a type below its
   parent's. If the types are equal, its subtype must be greater.
-- Bridges: a terrestrial sits on a celestial only if that celestial is a Surface (type 17). A physical sits on
+- Bridges: a terrestrial sits on a celestial only if that celestial is a Surface (type 20). A physical sits on
   a terrestrial only if that terrestrial is a Parcel (type 11).
 - Listing: reading an object returns its children of one class. A surface lists terrestrials, a parcel lists
   physicals, and any other object lists its own class. A root lists all three.
-- Subtree: everything under an object, for a close that deletes it all.
+- Subtree: everything under an object. A close doesn't ask this rule: it walks the child rows. A physical
+  object that a move made its own ancestor is not closed at all, as in the stock database.
 
 Each type rule carries the stock error message as a constant, so several broken rules come back as several
 answers.
 
 > Important: No answer from a search that was cut short isn't a "no". The engine reports whether a search
 > ran to its end. When it didn't—out of fuel, past the depth bound, a scan at its limit, a rule that doesn't
-> decode, a comparison with nothing to compare—the guest fails the action. A subtree deeper than about thirty
-> levels is past the depth bound, so its close is refused, not half done.
+> decode, a comparison with nothing to compare—the guest fails the action.
 
 A fabric file isn't held to these rules. Only the map is. A stock deployment's own scene puts comets of type
 14 under comet systems of type 135, which the type order refuses.
@@ -145,7 +151,8 @@ The guest is a freestanding `rv64imac` program. It runs once for each action and
 - It gets the action as a flat request, so it needs no JSON parser, and writes the answer as text.
 - It reads and writes rows through host calls, and sees its own writes.
 - It asks the rules through a host call. An incomplete search fails the action.
-- It computes no floating point. A number is carried as its 64 bits, and the host writes its text.
+- It computes no floating point. A number is carried as its 64 bits. The host writes its text and reads a
+  number out of text.
 - It ends by saying whether its writes may be kept. Only a clean success keeps them. An action that answers
   with errors has written nothing.
 
@@ -162,7 +169,7 @@ is the text a client receives as `refresh`. Events have one order: a counter tha
 raises, so writers go one after another, as the stock table's auto-increment makes them.
 
 Every connected session gets every event, in order. There are no per-object channels: the stock service has
-the rooms and sends nothing to them.
+the rooms and sends nothing to them. So `subscribe` only reads: it sends the object's state as `recover`.
 
 ## The wire, in one document
 
@@ -200,6 +207,47 @@ When the answer is right there, make the same change in `lean/MapRules.lean` and
 
 > Note: The cluster doesn't run the GDScript. It runs the rule rows on the relational engine. The logic
 > language's kernel is a third reading of the same rules, and the gate holds all three to the same answers.
+
+## The stock procedures, written twice
+
+The model's procedures (`lean/MapProcedures.lean`) are the map as it's served. They were written from notes
+about the stock source, with the decisions of `design/stock/README.md` made. A second model says what the stock
+text itself does, with nothing decided:
+
+| File                              | Holds                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| `lean/StockSql.lean`              | As much of MySQL as the stock procedures use, given a meaning                  |
+| `lean/StockTables.lean`, `StockFunctions`, `StockRoot`, `StockCelestial`, `StockMatrix`, `StockTerrestrial`, `StockPhysical` | The stock tables, functions and procedures, statement by statement |
+| `lean/StockRepairs.lean`          | The same routines with each decided change made, and with each one left out    |
+| `lean/StockService.lean`          | As much of the stock service as turns a request into a call and a result into an answer |
+| `lean/StockCompare.lean`          | The comparison, `spatial_fabric_stock_compare`                                 |
+| `lean/StockProofs.lean`           | What holds for every input                                                     |
+
+The transcribed files aren't written by hand. `tools/stock_transcription.py` reads the stock SQL and writes them,
+and the gate reads the pinned SQL again (`.#stock_map_database_source`) and fails when the committed files
+differ. To change one, change the reader or the pin, and write them again.
+
+The comparison runs one script through both models. For every step it says `equal`, or `departure` with the
+decision that accounts for it, or `unexplained`. A decision is one entry of the table `departures`: it names
+the rules of `design/stock/README.md` it rests on and what it changes on the stock side. A step is laid to an
+entry by running the stock side with every decision made but that one.
+
+What this proves, and what it only tests:
+
+- Proved, for every request, every map and every database: both sides read a request's member the same way, and
+  `login`, `logout`, the three `info` actions and `unsubscribe` send the same and leave the session the same.
+  These are the actions the service answers itself.
+- Tested on scripts, not proved: every action that calls a stored procedure. The SQL evaluator is written to be
+  run, not to be reasoned about. The scripts are the gold script and scripts generated from a seed.
+- Assumed: where the SQL text doesn't settle what MySQL does, the behaviour is a named assumption in
+  `StockSql.lean`. `design/stock/measured.md` holds what a real server answered for the gold script.
+
+The gate requires that no gold step is unexplained and that every entry of `departures` is needed. An entry only
+a generated script can need is marked so, and the generated run must need it. On generated scripts some steps
+differ in ways no decision accounts for yet. Each such way is a recorded finding with the shortest script that
+shows it. They're open, and the gate's output names them and says where they're followed. A step is laid to a
+finding only when taking the finding's cause out of the request removes the difference; a step no finding
+accounts for fails the gate. For the counts, read the gate's output.
 
 ## State machines and queues
 
@@ -280,6 +328,12 @@ everything else, writes included, and passes the answer back unchanged.
 This is off unless an upstream is set. With one set, requests leave the cluster for that server and for no
 other.
 
+This overlay is one case of a wider definition, which the core contract holds on its page "Overlays"
+(`layers/vsekaiCommons/design/overlays.md`). There, an overlay is a set of committed rows laid over one base,
+and an upstream origin is a base that is a service at another origin. The same rule covers the overlays of the
+world, which earlier text called strata. That page has the rules, the gates and the open choices, and this
+section doesn't repeat them.
+
 ## Trust
 
 - A published fabric is signed: an RFC 7515 signature over its JSON, with the publisher's certificate chain.
@@ -300,6 +354,9 @@ A gate that passes is a claim. A control that fails in the same run is what make
 | `web_socket`               | A client's session over WebSocket to the guest, on the simulator's cluster          |
 | `web_transport_unreliable` | The same session over real QUIC datagrams with loss, duplication, and reordering    |
 | `reverse_proxy_overlay`    | One map laid over another: two real hubs in one simulated cluster                   |
+| `one_order`                | Two hubs on one map: each client sees answers and events in one order               |
+| `procedures`               | The model's script of the stock procedures, replayed on the guest step by step      |
+| `spatial_fabric_model`     | The Lean models: what they print is what's committed, and the stock transcription agrees with the model |
 
 A simulator gate runs each seed twice and requires a bit-identical `Unseed`.
 
@@ -315,8 +372,11 @@ A simulator gate runs each seed twice and requires a bit-identical `Unseed`.
 
 ## Design notes
 
-- The expected answers come from reading the stock stored procedures (`MetaversalCorp/MSF_Map_Db`, Apache-2.0),
-  not from running them. No MySQL is used anywhere, not even for reference.
+- The expected answers come from reading the stock stored procedures (`MetaversalCorp/MSF_Map_Db`, Apache-2.0).
+  They were checked once against a scratch MySQL server kept outside the tree (`design/stock/measured.md`).
+  Nothing in the tree, the flake or a gate runs a database server.
+- The stock SQL isn't copied into this repository. The Lean transcription of it carries the stock copyright
+  notice beside the fork's, and the gate fetches the SQL at a pinned commit to check the transcription.
 - A real stock fabric and the module it pins are fetched at fixed hashes as test input
   (`https://cdn.rp1.com/fabric/artemis.msf.json`). They carry no license notice, so they aren't copied into
   this repository. They settled that a module pin is lowercase hexadecimal.

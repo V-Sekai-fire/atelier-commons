@@ -1,0 +1,8 @@
+# Planted control of spatial_fabric_procedures: single_as_stored. Must fail.
+[[test]]
+testTitle = 'spatial_fabric_procedures_control_single_as_stored'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'procedures'
+    plant = 'single_as_stored'
+    guestElf = 'map_guest.elf'

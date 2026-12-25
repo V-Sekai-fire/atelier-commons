@@ -91,6 +91,8 @@ inline Future<Void> run_overlay_suite(Database database,
 	const std::string lower_prefix = "overlay/lower/";
 	const std::string upper_prefix = "overlay/upper/";
 	const std::string base_text = std::to_string(OVERLAY_INDEX_BASE);
+	// The upper map's first object, as its root's answer names it: inside the `Object` string of a listed child.
+	const std::string listed_first = "\\\"Self\\\":{\\\"wClass\\\":73,\\\"twObjectIx\\\":" + base_text + "}";
 
 	co_await seed_map(database, lower_prefix, guest, "{}");
 	// Rows are built into named lists before a co_await: a braced list written inside one is a temporary the
@@ -205,8 +207,7 @@ inline Future<Void> run_overlay_suite(Database database,
 	report->check("it is in the upper map's keys and the lower's are as they were",
 	              upper_objects.size() == 1 && lower_objects.size() == 1);
 	answer = co_await ask_over_pipe(&client, "RMRoot:update", "{\"twRMRootIx\":" + base_text + "}");
-	report->check("the upper map's root lists it",
-	              answer.find("\\\"twRMPObjectIx\\\": " + base_text) != std::string::npos);
+	report->check("the upper map's root lists it", answer.find(listed_first) != std::string::npos);
 	report->check("the lower map was asked nothing for either", lower.actions_run == lower_ran);
 
 	// What changes in the lower map reaches the upper map's client, in order, beside the upper's own events.
@@ -218,7 +219,7 @@ inline Future<Void> run_overlay_suite(Database database,
 	std::vector<std::string> from_lower;
 	size_t own = 0;
 	for (const std::string& event : client.take_refreshes()) {
-		if (event.find("\"wClass_Object\": 70, \"twObjectIx\": 1,") != std::string::npos) {
+		if (event.find("\"pControl\":{\"Self\":{\"wClass\":70,\"twObjectIx\":1},") != std::string::npos) {
 			from_lower.push_back(event);
 		} else {
 			own++;
@@ -242,7 +243,7 @@ inline Future<Void> run_overlay_suite(Database database,
 	file = co_await get_file(&upper, "/upper.txt");
 	answer = co_await ask_over_pipe(&client, "RMRoot:update", "{\"twRMRootIx\":" + base_text + "}");
 	report->check("while what the upper map holds is still served",
-	              file.code == 200 && answer.find("\\\"twRMPObjectIx\\\": " + base_text) != std::string::npos);
+	              file.code == 200 && answer.find(listed_first) != std::string::npos);
 
 	// A map with no upstream forwards nothing: the control that the overlay is what made the above work.
 	MapHub alone;

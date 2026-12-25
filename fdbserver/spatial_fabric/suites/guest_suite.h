@@ -98,7 +98,7 @@ inline Future<Void> run_guest_suite(Database database,
 	read = co_await act_on_map(database, prefix, guest, "RMRoot:update", "{}", 0, limits);
 	report->check_text("a missing parameter cannot be made into a call", read.result, MAP_FAILED_RESULT);
 	read = co_await act_on_map(database, prefix, guest, "RMRoot:nothing", "{}", 0, limits);
-	report->check_text("an action the guest does not know", read.result, MAP_FAILED_RESULT);
+	report->check_text("an action that is no stock action", read.result, "{\"nResult\":-1}");
 	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":7}", 0, limits);
 	report->check_text("a physical object that is not there", read.result, expected_error(3, "PObject does not exist"));
 
@@ -187,9 +187,22 @@ inline Future<Void> run_guest_suite(Database database,
 	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", too_long, 1, limits);
 	report->check_text("a name longer than its column is the database's error", opened.result, MAP_FAILED_RESULT);
 	std::string wrong_kind = open;
-	wrong_kind.replace(wrong_kind.find("\"Type_bType\":1"), 14, "\"Type_bType\":\"1\"");
+	wrong_kind.replace(wrong_kind.find("\"Type_bType\":1"), 14, "\"Type_bType\":\"one\"");
 	opened = co_await act_on_map(database, prefix, guest, "RMRoot:rmpobject_open", wrong_kind, 1, limits);
-	report->check_text("a number given as a string is refused", opened.result, MAP_FAILED_RESULT);
+	report->check_text(
+	    "a string that writes no number, given for a number, is refused", opened.result, MAP_FAILED_RESULT);
+	// A member is of the type JavaScript's `typeof` gives it. The stock database would read this string as 1.
+	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":\"1\"}", 0, limits);
+	report->check_text("and so is a string that writes one", read.result, MAP_FAILED_RESULT);
+	MapOutcome numbered = co_await act_on_map(
+	    database, prefix, guest, "RMPObject:name", "{\"twRMPObjectIx\":1,\"Name_wsRMPObjectId\":5}", 1, limits);
+	report->check_text("a number, given for a name, is refused", numbered.result, MAP_FAILED_RESULT);
+	// The database rounds a number where it wants an integer.
+	read = co_await act_on_map(database, prefix, guest, "RMPObject:update", "{\"twRMPObjectIx\":1.5}", 0, limits);
+	report->check_text("an index with a fraction is rounded, a half going up",
+	                   read.result,
+	                   "{\"nResult\":0,\"aResultSet\":[[" +
+	                       expected_object_row(expected_physical_text(2, 32, 0, members, 0)) + "],[]]}");
 
 	const std::string rename = "{\"twRMPObjectIx\":1,\"Name_wsRMPObjectId\":\"Seat\"}";
 	MapOutcome named = co_await act_on_map(database, prefix, guest, "RMPObject:name", rename, 0, limits);
