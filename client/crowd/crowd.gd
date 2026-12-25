@@ -16,16 +16,16 @@ const BODY_TOON := preload("crowd_body_toon.gdshader")
 const STEP := preload("crowd_step.glsl")
 const BAKE := preload("crowd_bake.glsl")
 const MOST := 4096
-const LEVELS := 5
+const LEVELS := Bake.LEVELS
 const KINDS_MOST := 8
 const SHADES := LEVELS * KINDS_MOST # the row of the shades in the list, after every kind's levels
 const SHADE := preload("crowd_shade.gdshader")
 const HEARD_NUMBERS := 12
 const PERSON_BYTES := 160
 const ROWS := 7
-const RANK_BYTES := 256 + 16 + (SHADES + 1) * 4 + 8 + 4
-const COUNTS_AT := 256 + 16
-const FRAME_BYTES := 96 + 16 * 16 + KINDS_MOST * 16 + 16
+const RANK_BYTES := 256 + 32 + (SHADES + 1) * 4 + 8 + 4
+const COUNTS_AT := 256 + 32
+const FRAME_BYTES := 64 + 16 * 16 + KINDS_MOST * 16 + 32 * 4
 const EYES_MOST := 4
 const MICROMETRES := 1_000_000
 const PRESENT := 1
@@ -34,18 +34,22 @@ const HELD := 4
 const NUMBER_SHIFT := 8
 const KIND_SHIFT := 4
 const GONE_SECONDS := 0.6
-## How far each level but the last goes at most, and with how many people: HITMAN 2 has 25, 75 and 300 to 7, 15 and 22 m.
-const FARTHEST_METRES := Vector4(3.5, 9.0, 24.0, 60.0)
-const PEOPLE_MOST := Vector4i(10, 50, 200, 600)
+## A level goes as far as a person of this height is Bake.PIXELS_TALL there, and with no more people in it and before it
+## than this: HITMAN 2 has 25, 75 and 300 to 7, 15 and 22 m.
+const TALL_METRES := 1.65
+const PEOPLE_MOST: Array[int] = [10, 50, 150, 300, 600]
 ## But so far each goes whoever is there, however many that is: nobody close by is ever without their own mesh.
-const LEAST_METRES := Vector4(2.0, 4.0, 8.0, 18.0)
+const LEAST_METRES: Array[float] = [2.0, 4.0, 8.0, 8.0, 8.0]
 enum Fault { NONE, WRONG_PACE, UNPLANTED, ONE_LEFT_OUT, AT_ONCE, OVER_THE_FLOOR }
 
 ## Something wrong on purpose, for a check that has to see it.
 var control := Fault.NONE
 ## For a check that sees the levels side by side.
 var level_by_number := false
-var farthest := FARTHEST_METRES
+## Metres for each level but the last instead of what the pixels say; for a check.
+var farthest: Array[float] = []
+## How many pixels high the picture of an eye is.
+var pixels_high := 2208
 var people_most := PEOPLE_MOST
 var least := LEAST_METRES
 ## Microseconds that the last step() took of the main thread, and all the heard() since the one before.
@@ -61,6 +65,7 @@ var _going := [] # [slot, seconds left]
 var _count := 0
 var _changed := false
 var _strides := PackedByteArray()
+var _tall := PackedFloat32Array()
 var _anchor := Vector3i.ZERO
 var _anchored := false
 var _nodes: Array[MultiMeshInstance3D] = []
@@ -109,7 +114,10 @@ func prepare(p_baked: PackedStringArray) -> bool:
 	var strides := PackedFloat32Array()
 	for bake in bakes:
 		strides.append_array(bake.strides)
+		_tall.append(bake.tall)
 	strides.resize(KINDS_MOST * 4)
+	while _tall.size() < KINDS_MOST:
+		_tall.append(TALL_METRES)
 	_strides = strides.to_byte_array()
 	_heard.resize(MOST * HEARD_NUMBERS)
 	for slot in range(MOST - 1, -1, -1):
@@ -368,15 +376,27 @@ func step(p_eyes: Vector3, p_seconds: float, p_delta: float, p_seen := []) -> vo
 		node.global_position = Vector3(anchor)
 	var frame := PackedInt32Array([anchor.x, anchor.y, anchor.z, _wrapped(roundi(p_seconds * 1e6)), moved.x, moved.y, moved.z, _count]).to_byte_array()
 	frame.append_array(PackedFloat32Array([eyes.x, eyes.y, eyes.z, p_delta]).to_byte_array())
-	frame.append_array(PackedInt32Array([people_most.x, people_most.y, people_most.z, people_most.w]).to_byte_array())
-	frame.append_array(PackedFloat32Array([farthest.x, farthest.y, farthest.z, farthest.w]).to_byte_array())
 	frame.append_array(PackedInt32Array([control, int(level_by_number), p_seen.size() if p_seen.size() <= EYES_MOST else 0, 0]).to_byte_array())
 	frame.append_array(_sides_of(p_seen, anchor))
 	frame.append_array(_strides)
-	frame.append_array(PackedFloat32Array([least.x, least.y, least.z, least.w]).to_byte_array())
+	# std140 has a list of numbers in fours: a level's people, metres at most and at least, and a kind's height.
+	var reaches := farthest if not farthest.is_empty() else reaches_of(pixels_high, p_seen)
+	for index in 8:
+		var level := mini(index, LEVELS - 2)
+		frame.append_array(PackedFloat32Array([people_most[level], reaches[level], least[level], _tall[index] / TALL_METRES]).to_byte_array())
 	RenderingServer.call_on_render_thread(_dispatch.bind(frame, _heard.slice(0, _count * HEARD_NUMBERS).to_byte_array() if _changed else PackedByteArray(), _count))
 	_changed = false
 	microseconds = Time.get_ticks_usec() - before
+
+
+## How far each level but the last goes in a picture so many pixels high that is seen with the first of p_seen.
+static func reaches_of(p_pixels_high: int, p_seen: Array) -> Array[float]:
+	# Without it: half of a headset's 96 degrees.
+	var pixels_a_radian := p_pixels_high / 2.0 * (absf((p_seen[0][1] as Projection).y.y) if not p_seen.is_empty() else 0.9)
+	var found: Array[float] = []
+	for pixels in Bake.PIXELS_TALL:
+		found.append(TALL_METRES * pixels_a_radian / pixels)
+	return found
 
 
 ## The four sides of what each sees, each looking inward: a normal and how far the anchor is within it.
@@ -432,7 +452,7 @@ func _compute_milliseconds() -> float:
 func read_back() -> Dictionary:
 	var milliseconds := _compute_milliseconds() # reading a buffer forgets them
 	var rank := _device.buffer_get_data(_rank_buffer)
-	var counts := PackedInt32Array([0, 0, 0, 0, 0])
+	var counts := PackedInt32Array([0, 0, 0, 0, 0, 0])
 	for row in SHADES:
 		counts[row % LEVELS] += rank.decode_u32(COUNTS_AT + row * 4)
 	var after := COUNTS_AT + SHADES * 4

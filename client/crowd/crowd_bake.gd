@@ -1,25 +1,31 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
-## What a crowd is drawn from, made of an avatar, VRM 0.x or 1.0: five meshes, the first her own, and each coarser than
+## What a crowd is drawn from, made of an avatar, VRM 0.x or 1.0: six meshes, the first her own, and each coarser than
 ## the one before, and every vertex of them in every pose (crowd_bake.glsl), so that the graphics card
 ## needs no skeleton. The poses are strides.json's, by direction, on this avatar's own bones.
 
+const Fewer := preload("crowd_fewer.gd")
 const STRIDES := "res://crowd/strides.json"
 const STANDING := 4
 const PHASES := 32
 const POSES := STANDING + 2 * PHASES
 ## To be changed with whatever changes what is made of an avatar.
-const VERSION := 1
-const KEPT: Array[StringName] = [&"mesh_arrays", &"textures", &"roughness", &"colours", &"shade_colours", &"edges", &"triangles", &"feet", &"strides"]
+const VERSION := 2
+const KEPT: Array[StringName] = [&"mesh_arrays", &"textures", &"roughness", &"colours", &"shade_colours", &"edges", &"triangles", &"feet", &"strides", &"tall"]
+const LEVELS := 6
+## A person who is fewer pixels tall than this in an eye is drawn by the next mesh, and by it from there on.
+const PIXELS_TALL: Array[float] = [600.0, 320.0, 140.0, 85.0, 60.0]
 ## Vertices in a row of the textures: crowd_bake.glsl and crowd_body.gdshader have the same.
 const WIDE := 4096
 const PICTURE_SIZE := 512
 const SURFACES_MOST := 24 # as in crowd_body.gdshaderinc
 ## How far a surface may be from the avatar's own in each level: about a pixel of a headset where the level begins.
 const OFF_METRES: Array[float] = [0.0, 0.0055, 0.0125, 0.012, 0.02]
-## In the last two levels the vertices in a cell of this size are one, and paint comes with the vertex.
+## In two of them the vertices in a cell of this size are one, and paint comes with the vertex.
 const JOINED_METRES: Array[float] = [0.0, 0.0, 0.0, 0.028, 0.07]
+## The last mesh is of so many, made of the one before it.
+const LAST_TRIANGLES := 550
 ## What makers call the parts of an avatar; VRoid's own names have CLOTH in them, for shoes too.
 const NAMED: Array = [["shoe", "stocking", "boots", "socks"], ["hair", "sheep"], ["cloth", "dress", "spats", "tops", "bottoms", "skirt", "huku", "fuku", "wear"]]
 const LEGS: Array = [["LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes"], ["RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToes"]]
@@ -29,9 +35,13 @@ const HEM_SHARE := 0.6
 const CALM_KNEE := 0.86
 ## From so many sides it is asked whether a triangle can be seen.
 const WAYS := 24
+## Skin below the head that is seen from fewer of them is seen through a slit, which a coarse mesh would make a hole.
+const SKIN_WAYS := 3
 ## Skin is this much simpler than clothes, for it has the eyes in it.
 const SKIN_SHARE := 0.45
-const FACE_METRES := 0.014
+## The eyes are kept until they are smaller than a pixel.
+const FACE_METRES: Array[float] = [0.0, 0.0, 0.0, 0.014, 0.014]
+const ANKLE_METRES := 0.05
 const SAME_PLACE_METRES := 0.0005
 const COVER_METRES := 0.03
 ## The corners of a triangle, the middles of its sides and its own.
@@ -39,7 +49,7 @@ const SHARES: Array[Vector3] = [Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0), 
 	Vector3(0.5, 0.0, 0.5), Vector3(1.0, 1.0, 1.0) / 3.0]
 const ON_GROUND_METRES := [0.012, 0.03]
 
-## Five ArrayMesh, and for each its places and normals as RenderingDevice textures.
+## Six ArrayMesh, and for each its places and normals as RenderingDevice textures.
 var meshes: Array[ArrayMesh] = []
 var mesh_arrays: Array = []
 var images: Array[Image] = []
@@ -56,11 +66,12 @@ var triangles := PackedInt32Array()
 var feet := PackedFloat32Array()
 ## On the mesh: metres of a walked stride and of a jogged one, and how fast each goes.
 var strides := PackedFloat32Array()
+var tall := 0.0
 var _skeleton: Skeleton3D
 var _constraints: Array[Node] = [] # what turns the file's helper bones after the others
 var _surfaces: Array = []
 var _leg_bones := {} # bone -> 1 left, -1 right, with what hangs on them
-var _hems := {} # bones that hang on the hips
+var _hems := {} # bones that hang on the hips and that nothing in the file turns with the legs
 var _hip_height := 1.0
 var _ankle_height := 0.1
 var _head_height := 1.3
@@ -79,6 +90,11 @@ func make(p_model: Node3D) -> String:
 		for bone: String in LEGS[side]:
 			_leg_bones[_skeleton.find_bone(bone)] = 1.0 if side == 0 else -1.0
 	_leg_bones.erase(-1)
+	_constraints = p_model.find_children("*", "BoneNodeConstraintApplier", true, false)
+	var turned_by_file := {}
+	for applier in _constraints:
+		for constraint: BoneNodeConstraint in applier.constraints:
+			turned_by_file[constraint.target_bone] = true
 	var profile := SkeletonProfileHumanoid.new()
 	for bone in _skeleton.get_bone_count(): # a parent comes before its children in what the engine reads
 		var parent := _skeleton.get_bone_parent(bone)
@@ -86,12 +102,11 @@ func make(p_model: Node3D) -> String:
 			continue
 		if _leg_bones.has(parent):
 			_leg_bones[bone] = _leg_bones[parent]
-		elif parent == _skeleton.find_bone("Hips") or _hems.has(parent):
+		elif not turned_by_file.has(bone) and (parent == _skeleton.find_bone("Hips") or _hems.has(parent)):
 			_hems[bone] = true
 	_hip_height = _rest("LeftUpperLeg").y
 	_ankle_height = _rest("LeftFoot").y
 	_head_height = _rest("Head").y
-	_constraints = p_model.find_children("*", "BoneNodeConstraintApplier", true, false)
 	_read_surfaces(p_model)
 	if _surfaces.is_empty() or _surfaces.size() > SURFACES_MOST:
 		return "%d skinned surfaces" % _surfaces.size()
@@ -99,8 +114,9 @@ func make(p_model: Node3D) -> String:
 	_find_outer()
 	var table: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(STRIDES))
 	var poses := _poses(table)
-	for level in 5:
-		var arrays := _level(OFF_METRES[level]) if JOINED_METRES[level] == 0.0 else _joined(JOINED_METRES[level], OFF_METRES[level])
+	var arrays := {}
+	for level in LEVELS:
+		arrays = Fewer.than(arrays, LAST_TRIANGLES) if level == LEVELS - 1 else _level(OFF_METRES[level]) if JOINED_METRES[level] == 0.0 else _joined(JOINED_METRES[level], OFF_METRES[level], FACE_METRES[level])
 		triangles.append(arrays.indices.size() / 3)
 		_finish(arrays)
 		textures.append(_bake(arrays, poses))
@@ -389,9 +405,13 @@ func _find_outer() -> void:
 		for corner in range(0, corners.size(), 3):
 			var middle := (faces[at] + faces[at + 1] + faces[at + 2]) / 3.0
 			at += 3
+			var wanted := SKIN_WAYS if surface.kind == 0 and middle.y < _head_height else 1
 			for turn in ways.size():
 				var way := ways[(last + turn) % ways.size()]
 				if all.intersect_ray(middle + way * 0.002, way).is_empty():
+					wanted -= 1
+					if wanted > 0:
+						continue
 					kept.append_array([corners[corner], corners[corner + 1], corners[corner + 2]])
 					last = (last + turn) % ways.size() # its neighbour is likely seen from there too
 					break
@@ -459,10 +479,10 @@ static func _empty() -> Dictionary:
 		colours = PackedColorArray(), bones = PackedInt32Array(), weights = PackedFloat32Array(), indices = PackedInt32Array() }
 
 
-## The last two are painted by vertex: the vertices of a material in a cell are one. Materials are never mixed, or an eye
+## The last ones are painted by vertex: the vertices of a material in a cell are one. Materials are never mixed, or an eye
 ## would run into the face; where two of them meet they have the same places, so that no gap opens between them, and skin
 ## and stockings go on a cell's width under what covers them, a little deeper.
-func _joined(p_metres: float, p_off: float) -> Dictionary:
+func _joined(p_metres: float, p_off: float, p_face: float) -> Dictionary:
 	var cell_of := {}
 	var made := _empty()
 	var counts := PackedInt32Array()
@@ -497,11 +517,16 @@ func _joined(p_metres: float, p_off: float) -> Dictionary:
 				continue
 			var colour := texel.srgb_to_linear() * Color(surface.colour.x, surface.colour.y, surface.colour.z)
 			# A face is looked at from farther than anything else.
-			var cell_metres := minf(p_metres * 0.5, FACE_METRES) if surface.kind == 0 and places[index].y > _head_height else p_metres
+			var cell_metres := minf(p_metres * 0.5, p_face) if surface.kind == 0 and places[index].y > _head_height else p_metres
 			var cell_at := Vector3i((places[index] / cell_metres).floor())
 			# Teeth and the white of an eye are not to run into the skin around them.
 			var white: bool = surface.kind == 0 and maxf(colour.r, maxf(colour.g, colour.b)) - minf(colour.r, minf(colour.g, colour.b)) < 0.12
-			var key := Vector4i(cell_at.x, cell_at.y, cell_at.z, (((layer * 2 + int(colour.g > 0.15)) * 2 + int(white)) * 2 + int(cell_metres < p_metres)) * 2 + int(seen[index] == 2))
+			# A shoe and the stocking in it, of one colour, are one where a cell is as large as an ankle.
+			var part := layer
+			if surface.kind == 3 and p_metres > ANKLE_METRES:
+				var shown := colour.linear_to_srgb()
+				part = SURFACES_MOST + roundi(shown.r * 3.0) * 16 + roundi(shown.g * 3.0) * 4 + roundi(shown.b * 3.0)
+			var key := Vector4i(cell_at.x, cell_at.y, cell_at.z, (((part * 2 + int(colour.g > 0.15)) * 2 + int(white)) * 2 + int(cell_metres < p_metres)) * 2 + int(seen[index] == 2))
 			if not cell_of.has(key):
 				cell_of[key] = made.places.size()
 				made.places.append(Vector3.ZERO)
@@ -638,6 +663,8 @@ func _finish(p_made: Dictionary) -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = p_made.uvs
 	arrays[Mesh.ARRAY_TEX_UV2] = goes
 	arrays[Mesh.ARRAY_INDEX] = p_made.indices
+	for place: Vector3 in p_made.places:
+		tall = maxf(tall, place.y)
 	mesh_arrays.append(arrays)
 
 

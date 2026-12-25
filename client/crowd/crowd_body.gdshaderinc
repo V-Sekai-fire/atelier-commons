@@ -9,7 +9,7 @@ uniform sampler2D normals : filter_nearest, repeat_disable;
 uniform sampler2D people : filter_nearest, repeat_disable;
 uniform sampler2D list : filter_nearest, repeat_disable;
 uniform sampler2DArray pictures : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform int row = 0; // of the list: five for each kind of avatar, a level each
+uniform int row = 0; // of the list: six for each kind of avatar, a level each
 uniform int rows = 1; // of a pose in those textures
 uniform bool dyes = true;
 uniform bool marks = false; // for a check: each point has its own place at rest for a colour

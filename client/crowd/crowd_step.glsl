@@ -10,7 +10,7 @@
 // cube_sandbox/player_packets.gd taken n times: its step is rounded once a tick, and is the same in each. What is
 // drawn goes there from where it was by a spring that keeps the speed, so that a late packet is no leap.
 layout(local_size_x = 64) in;
-const int LEVELS = 5, KINDS_MOST = 8, SHADES = LEVELS * KINDS_MOST;
+const int LEVELS = 6, KINDS_MOST = 8, SHADES = LEVELS * KINDS_MOST;
 
 struct Heard { // three texels of whole numbers, written by crowd.gd
 	ivec3 metres; int flags;
@@ -32,19 +32,19 @@ struct Person {
 layout(set = 0, binding = 0, std430) readonly buffer HeardBuffer { Heard heard[]; };
 layout(set = 0, binding = 1, std430) buffer PeopleBuffer { Person persons[]; };
 layout(set = 0, binding = 2, std430) readonly buffer FeetBuffer { vec4 feet[]; }; // a pose, a foot: ankle x, z, on the ground, share of the swing
-layout(set = 0, binding = 3, std430) buffer RankBuffer { uint bins[64]; vec4 reach; uint counts[SHADES + 1]; uint ranked; uint there; };
+layout(set = 0, binding = 3, std430) buffer RankBuffer { uint bins[64]; float reach[8]; uint counts[SHADES + 1]; uint ranked; uint there; };
 layout(set = 0, binding = 4, rgba32f) uniform restrict writeonly image2D people_out;
 layout(set = 0, binding = 5, rgba32f) uniform restrict writeonly image2D list_out;
 layout(set = 0, binding = 6, std140) uniform Frame {
 	ivec4 anchor; // whole metres; w: the time in microseconds
 	ivec4 moved; // the anchor's own move since the last frame; w: how many people
 	vec4 eyes; // from the anchor; w: seconds since the last frame
-	ivec4 most; // people in each level but the last
-	vec4 farthest; // metres to which each of those goes at most
 	ivec4 wrong; // a control, or 0; y: 1 puts each person in a level by their number; z: eyes
 	vec4 planes[16]; // four sides of what each eye sees, about the anchor, looking in
 	vec4 strides_of[KINDS_MOST]; // metres of a walk, of a jog, their speeds, on the mesh as it is
-	vec4 least; // metres to which each level goes whoever is there
+	// For each level but the last: people, metres to which it goes at most, and whoever is there. w is a kind's: how much
+	// taller than most.
+	vec4 levels[8];
 };
 layout(push_constant) uniform Stage { int stage; int a; int b; int c; };
 
@@ -89,6 +89,16 @@ vec4 foot_at(int kind, int cycle, float phase, int side) {
 	return vec4(mix(from.xy, to.xy, fract(at)), from.z, mix(from.w, to.w, fract(at)));
 }
 
+// Most near the middle, as people are: from 92% to 108% of the avatar's own height.
+float size_of(int who) {
+	return 0.92 + 0.08 * (hash(uint(who) * 7u + 1u) + hash(uint(who) * 11u + 5u));
+}
+
+// As far as one of the usual height is who looks as tall.
+float looks_far(vec3 place, int who, int kind) {
+	return length(place - eyes.xyz) / (size_of(who) * levels[kind].w);
+}
+
 void step_person(int who) {
 	Heard news = heard[who];
 	Person p = persons[who];
@@ -100,8 +110,7 @@ void step_person(int who) {
 	int number = news.flags >> NUMBER_SHIFT;
 	int kind = (news.flags >> KIND_SHIFT) & (KINDS_MOST - 1);
 	vec4 strides = strides_of[kind];
-	// Most near the middle, as people are: from 92% to 108% of the avatar's own height.
-	float size = 0.92 + 0.08 * (hash(uint(who) * 7u + 1u) + hash(uint(who) * 11u + 5u));
+	float size = size_of(who);
 
 	// Where the packets have them: whole ticks in whole micrometres, and the part of a tick there is.
 	int age = anchor.w - news.at_usec;
@@ -245,25 +254,29 @@ void step_person(int who) {
 	imageStore(people_out, ivec2(who, 6), vec4(floor(hash(uint(who) * 11u + 6u) * 7.999), 0.0, floor(hash(uint(who) * 11u + 3u) * 9.999), 0.88 + 0.16 * hash(uint(who) * 11u + 4u)));
 	persons[who] = p;
 	if (p.level.w != 0 && p.stepping.w < 1.0) {
-		atomicAdd(bins[min(int(length(drawn - eyes.xyz) * 2.0), 63)], 1u);
+		atomicAdd(bins[min(int(looks_far(drawn, who, kind) * 2.0), 63)], 1u);
 	}
 }
 
 // How far each level goes: to its farthest, or to where it is full.
 void rank() {
 	uint so_far = 0u;
-	vec4 to = farthest;
+	float to[LEVELS - 1];
+	for (int k = 0; k < LEVELS - 1; k++) {
+		to[k] = levels[k].y;
+	}
 	for (int bin = 0; bin < 64; bin++) {
 		so_far += bins[bin];
-		for (int k = 0; k < 4; k++) {
-			if (so_far > uint(most[k])) {
+		for (int k = 0; k < LEVELS - 1; k++) {
+			if (float(so_far) > levels[k].x) {
 				to[k] = min(to[k], float(bin) * 0.5);
 			}
 		}
 		bins[bin] = 0u;
 	}
-	to = max(to, min(least, farthest));
-	reach = ranked == 0u ? to : mix(reach, to, 1.0 - exp(-eyes.w / 0.5));
+	for (int k = 0; k < LEVELS - 1; k++) {
+		reach[k] = ranked == 0u ? to[k] : mix(reach[k], to[k], 1.0 - exp(-eyes.w / 0.5));
+	}
 	ranked = 1u;
 	there = 0u;
 	for (int k = 0; k <= SHADES; k++) {
@@ -296,7 +309,12 @@ void list(int who) {
 		return;
 	}
 	float metres = length(p.drawn.xyz - eyes.xyz);
-	int to = metres < reach.x ? 0 : metres < reach.y ? 1 : metres < reach.z ? 2 : metres < reach.w ? 3 : 4;
+	int kind = (heard[who].flags >> KIND_SHIFT) & (KINDS_MOST - 1);
+	float looks = looks_far(p.drawn.xyz, who, kind);
+	int to = 0;
+	while (to < LEVELS - 1 && looks >= reach[to] && metres >= levels[to].z) {
+		to++;
+	}
 	if (wrong.y == 1) {
 		to = who % LEVELS; // a check sees each level beside the others
 	}
@@ -304,8 +322,9 @@ void list(int who) {
 		p.level.xy = ivec2(to);
 	} else if (p.change.x >= 1.0 && to != p.level.x) {
 		// Not back and forth at the edge.
-		float edge = reach[min(to, p.level.x)];
-		if (abs(to - p.level.x) > 1 || abs(metres - edge) > 0.04 * edge) {
+		int between = min(to, p.level.x);
+		float over = min(looks / reach[between], metres / max(levels[between].z, 0.01));
+		if (abs(to - p.level.x) > 1 || abs(over - 1.0) > 0.04) {
 			p.level.y = p.level.x;
 			p.level.x = to;
 			p.change.x = 0.0;
@@ -326,7 +345,7 @@ void list(int who) {
 	if (share <= 0.0) {
 		return;
 	}
-	int first = ((heard[who].flags >> KIND_SHIFT) & (KINDS_MOST - 1)) * LEVELS;
+	int first = kind * LEVELS;
 	put(first + p.level.x, who, vec3(share, p.change.x, 1.0));
 	if (p.change.x < 1.0 && p.level.y != p.level.x) {
 		put(first + p.level.y, who, vec3(share, p.change.x, 0.0));

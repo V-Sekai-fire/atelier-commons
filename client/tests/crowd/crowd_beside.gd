@@ -17,7 +17,7 @@ func _run() -> void:
 	for material: ShaderMaterial in crowd._materials:
 		material.set_shader_parameter(&"dyes", false)
 	var view := SubViewport.new()
-	view.size = Vector2i(2400, 1100)
+	view.size = Vector2i(2800, 1100)
 	view.msaa_3d = Viewport.MSAA_4X
 	view.world_3d = root.find_world_3d()
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -29,7 +29,7 @@ func _run() -> void:
 		parts.append(preload("res://cube_sandbox/peer_bodies.gd").Part.new())
 		parts[index].valid = true
 	var files: PackedStringArray = _options.avatars.split(",", false)
-	var spots: Array[float] = [-2.2, -1.1, 0.0, 1.1, 2.2, 3.3]
+	var spots: Array[float] = [-2.75, -1.65, -0.55, 0.55, 1.65, 2.75, 3.85]
 	for kind in files.size():
 		var avatar: Node3D = Avatar.new()
 		world.add_child(avatar)
@@ -38,7 +38,7 @@ func _run() -> void:
 		var skeleton: Skeleton3D = avatar.skeleton
 		var head_height := skeleton.get_bone_global_rest(skeleton.find_bone("Head")).origin.y
 		crowd.level_by_number = true
-		for index in 5:
+		for index in Crowd.LEVELS:
 			crowd.dress(index + 1, kind)
 			crowd.heard(index + 1, [roundi(spots[index + 1] * 1e6), 0, -3_000_000], [0, 0, 0], 0.0)
 		for far: float in [3.0, 12.0]:
@@ -50,8 +50,8 @@ func _run() -> void:
 			parts[2].pose.origin = Vector3(spots[0] - 0.25, 0.75, -3.0)
 			for frame in 60:
 				avatar.follow(parts, 0.0, FRAME_SECONDS)
-				# Each of the five in a level of its own.
-				for index in 5:
+				# Each in a level of their own.
+				for index in Crowd.LEVELS:
 					crowd.hold(index + 1, Vector3(spots[index + 1], 0.0, -3.0), PI)
 				crowd.step(camera.global_position, 0.0, FRAME_SECONDS)
 				await process_frame
