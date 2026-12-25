@@ -5,7 +5,7 @@ extends RefCounted
 ## under them at the origin, -Z ahead) and the actions held down. A part that is missing has lost tracking.
 
 const NAMES: Array[String] = ["still", "slow_head_turn", "fast_head_turn", "hands_crossing", "hand_reaching_far",
-		"tracking_lost", "button_held", "tracking_jump", "walk_about"]
+		"tracking_lost", "button_held", "tracking_jump", "walk_about", "walk_far"]
 const HEAD_REST := Vector3(0.0, 1.6, 0.0)
 const LEFT_REST := Vector3(-0.3, 1.1, -0.4)
 const RIGHT_REST := Vector3(0.3, 1.1, -0.4)
@@ -27,6 +27,10 @@ const ROUND_SECONDS := 10.0
 const WALK_SHARE := 0.3
 const WAVE_SECONDS := 3.0
 const STEPS_A_SECOND := 1.8
+## walk_far: along +X at the full 4 m/s for this long, 58 m, a wait there, and back, over and over: past the 52 m at
+## which an authority lets go of a person.
+const FAR_WALK_SECONDS := 14.5
+const FAR_WAIT_SECONDS := 4.0
 
 
 ## { head, left_hand, right_hand: Transform3D (absent when lost), actions: { name: bool }, walk: Vector2 when walking }.
@@ -71,6 +75,17 @@ static func sample(p_name: String, p_seconds: float) -> Dictionary:
 			right = Transform3D(turn, turn * Vector3(0.24, 0.9, -0.08 - swing))
 			if fposmod(p_seconds, ROUND_SECONDS) < WAVE_SECONDS:
 				right.origin = turn * Vector3(0.34 + 0.12 * sin(p_seconds * 9.0), 1.65, -0.25)
+		"walk_far":
+			var leg := FAR_WALK_SECONDS + FAR_WAIT_SECONDS
+			var along := fposmod(p_seconds, 2.0 * leg)
+			var outward := along < leg
+			var walks := fposmod(along, leg) >= FAR_WAIT_SECONDS
+			poses.walk = Vector2(1.0 if outward else -1.0, 0.0) if walks else Vector2.ZERO
+			var turn := Basis(Vector3.UP, -PI / 2.0 if outward else PI / 2.0)
+			var swing := 0.25 * sin(p_seconds * TAU * STEPS_A_SECOND) if walks else 0.0
+			head = Transform3D(turn, HEAD_REST)
+			left = Transform3D(turn, turn * Vector3(-0.24, 0.95, -0.1 + swing))
+			right = Transform3D(turn, turn * Vector3(0.24, 0.95, -0.1 - swing))
 	left.origin += sway
 	right.origin += Vector3(sway.z, sway.x, sway.y)
 	poses.head = head

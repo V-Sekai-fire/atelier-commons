@@ -22,6 +22,8 @@ const HAND_DOWN_SECONDS := 0.6
 const STANDING_HEAD_METRES := 1.5
 const HAND_BACK_SECONDS := 0.2
 const COMES_SECONDS := 0.3
+## Avatars made before anybody comes, and kept when somebody leaves: making one takes many frames.
+const SPARE_AVATARS := 4
 const LEAVES_SECONDS := 0.5
 
 
@@ -111,6 +113,7 @@ var bodies := {}
 var leaving: Array[Body] = []
 ## A control: a player that is not drawn.
 var left_out := 0
+var _spare: Array[Node3D] = []
 var _marker_mesh := BoxMesh.new()
 
 
@@ -125,10 +128,52 @@ static func name_of(p_player: int) -> String:
 	return "Guest %d" % (100 + ((p_player * 2654435761) & 0xffffffff) / 65536 % 900)
 
 
-## Reads the avatar's file before anybody comes.
+## Reads the avatar's file, and makes the first few bodies, before anybody comes.
 func prepare() -> void:
-	if avatar_path != "none":
-		Avatar.keep_model(avatar_path)
+	if avatar_path == "none":
+		return
+	Avatar.keep_model(avatar_path)
+	while _spare.size() < SPARE_AVATARS:
+		var avatar := _new_avatar()
+		if avatar == null:
+			return
+		_spare.append(avatar)
+
+
+func _new_avatar() -> Node3D:
+	var avatar := Avatar.new()
+	add_child(avatar)
+	if not avatar.setup(avatar_path, Avatar.HEAD_WHOLE):
+		avatar.queue_free()
+		return null
+	# A peer's hand is drawn where it is, so that it meets what it touches: it is not carried over to the length of the
+	# avatar's own arm.
+	avatar.calibrate_arms = false
+	# Stood up once, so that what is made at first sight of a person is made already.
+	var standing: Array[Part] = [Part.new(), Part.new(), Part.new()]
+	for index in MARKED_PARTS:
+		standing[index].valid = true
+		standing[index].pose.origin = [Vector3(0.0, 1.5, 0.0), Vector3(-0.3, 0.9, 0.0), Vector3(0.3, 0.9, 0.0)][index]
+	avatar.follow(standing, 0.0, 0.0)
+	avatar.renew()
+	_set_drawn(avatar, false)
+	return avatar
+
+
+## An avatar nobody wears is not posed either.
+static func _set_drawn(p_avatar: Node3D, p_drawn: bool) -> void:
+	p_avatar.visible = p_drawn
+	p_avatar.process_mode = Node.PROCESS_MODE_INHERIT if p_drawn else Node.PROCESS_MODE_DISABLED
+
+
+func _put_away(p_body: Body) -> void:
+	if p_body.avatar != null:
+		p_body.fade(1.0)
+		_set_drawn(p_body.avatar, false)
+		p_body.avatar.renew()
+		_spare.append(p_body.avatar)
+		p_body.avatar = null
+	p_body.queue_free()
 
 
 ## Draws everybody in p_feed but p_self at p_now_usec, as p_viewer sees them.
@@ -144,7 +189,7 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 		body.nameplate.place(body.shown[0].pose.origin, eyes, body.share)
 		if body.share <= 0.0 or p_delta <= 0.0:
 			leaving.erase(body)
-			body.queue_free()
+			_put_away(body)
 	for player: int in people.players:
 		if player == p_self or player == left_out:
 			continue
@@ -163,7 +208,8 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 		body.settle(p_delta)
 		var worn := body.avatar != null and body.shown[0].valid
 		if body.avatar != null:
-			body.avatar.visible = worn
+			if worn != body.avatar.visible:
+				_set_drawn(body.avatar, worn)
 		if worn:
 			body.avatar.viewer_metres = eyes.distance_to(body.shown[0].pose.origin)
 			body.avatar.follow(body.shown, body.root_place.y, p_delta)
@@ -200,15 +246,7 @@ func _new_body(p_player: int) -> Body:
 		body.add_child(marker)
 		body.markers.append(marker)
 	if avatar_path != "none":
-		var started := Time.get_ticks_usec()
-		var avatar := Avatar.new()
-		body.add_child(avatar)
-		if avatar.setup(avatar_path, Avatar.HEAD_WHOLE):
-			# A peer's hand is drawn where it is, so that it meets what it touches: it is not carried over to the
-			# length of the avatar's own arm.
-			avatar.calibrate_arms = false
+		var avatar: Node3D = _new_avatar() if _spare.is_empty() else _spare.pop_back()
+		if avatar != null:
 			body.avatar = avatar
-		else:
-			avatar.queue_free()
-		print("cube sandbox: a body in %.0f ms" % ((Time.get_ticks_usec() - started) / 1e3))
 	return body

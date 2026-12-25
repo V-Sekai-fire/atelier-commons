@@ -73,6 +73,7 @@ func _case(p_case: Dictionary) -> Dictionary:
 	var bodies: Node3D = PeerBodies.new()
 	bodies.avatar_path = _path
 	root.add_child(bodies)
+	bodies.prepare()
 	var random := RandomNumberGenerator.new()
 	random.seed = 5
 	var now := 5_000_000
@@ -86,6 +87,7 @@ func _case(p_case: Dictionary) -> Dictionary:
 	var name := ""
 	var longest_seen := 0.0
 	var longest_gone := 0.0
+	var longest_draw := 0.0
 	var worst := 0.0
 	var times_seen := 0
 	var walked := 0.0
@@ -139,10 +141,12 @@ func _case(p_case: Dictionary) -> Dictionary:
 			# The old one is not known again when they come back.
 			for body: Node3D in bodies.leaving:
 				body.player = 0
+		var before := Time.get_ticks_usec()
 		bodies.draw(feed, VIEWER, now, null, length / 1e6)
+		longest_draw = maxf(longest_draw, (Time.get_ticks_usec() - before) / 1e3)
 		if frame % 40 == 0:
 			await process_frame
-		var drawn: Array = bodies.get_children().filter(func(p_body: Node) -> bool: return not p_body.is_queued_for_deletion())
+		var drawn: Array = bodies.get_children().filter(func(p_body: Node) -> bool: return p_body is PeerBodies.Body and not p_body.is_queued_for_deletion())
 		if drawn.size() > 1:
 			wrong.append("%d bodies for one person at %.2f s" % [drawn.size(), walked])
 		var body: Node3D = bodies.bodies.get(WALKER)
@@ -186,8 +190,8 @@ func _case(p_case: Dictionary) -> Dictionary:
 		wrong.append("seen %d times" % times_seen)
 	bodies.queue_free()
 	await process_frame
-	return { wrong = wrong, said = "seen %d times as %s, at most %.2f s after the first packet and %.2f s after the last, %.0f mm off" % [
-			times_seen, name, longest_seen, longest_gone, worst * 1e3] }
+	return { wrong = wrong, said = "seen %d times as %s, at most %.2f s after the first packet and %.2f s after the last, %.0f mm off; the longest drawing of them took %.1f ms" % [
+			times_seen, name, longest_seen, longest_gone, worst * 1e3, longest_draw] }
 
 
 static func _packets(p_at: Vector3, p_velocity: Vector3, p_tick: int, p_parts: bool) -> Array[PackedByteArray]:

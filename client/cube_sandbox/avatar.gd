@@ -301,6 +301,15 @@ func _add_colliders() -> void:
 	secondary.set("colliders_changed", true)
 
 
+## Makes this avatar ready for another person: it is sized to them when their head is first seen.
+func renew() -> void:
+	_size = 0.0
+	_head_seen = false
+	_followed_usec = 0
+	_real_hands = [null, null]
+	calibration = ArmCalibration.new()
+
+
 ## Steps the model's spring bones, or leaves them where they are.
 func set_springs_enabled(p_enabled: bool) -> void:
 	var stepper: Node = secondary.get("internal_modifier_node") if secondary != null else null
