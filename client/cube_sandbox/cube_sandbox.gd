@@ -8,6 +8,7 @@ extends Node3D
 const EntityPacket := preload("entity_packet.gd")
 const Config := preload("cube_sandbox_config.gd")
 const Transport := preload("cube_sandbox_transport.gd")
+const SessionHello := preload("session_hello.gd")
 const CubeFeed := preload("cube_feed.gd")
 const CubeHold := preload("cube_hold.gd")
 const RoundTrip := preload("round_trip.gd")
@@ -38,9 +39,10 @@ const PENDING_ALPHA := 0.45
 const PLACE_SPEED_MOST_METRES_PER_SECOND := 0.25
 ## A placement is recorded once the authority has fed the cube in one place for this long.
 const PLACE_REST_SECONDS := 0.25
-## The authority at this desk counts 64 ticks a second where the contract counts 32 (layers/vsekaiCommons/design/
-## tick.md), so the party's period is read off its heartbeat at two of its ticks to one.
-const AUTHORITY_TICKS_PER_CONTRACT_TICK := 2
+## netphysd counts 64 ticks a second where the contract counts 32 (layers/vsekaiCommons/design/tick.md), so the party's
+## period is read off its heartbeat at two of its ticks to one. The island authority, which welcomes a session, counts
+## the contract's.
+const NETPHYSD_TICKS_PER_CONTRACT_TICK := 2
 ## The engine's lasso is taken at its word only this near the hand's aim.
 const LASSO_ANGLE_MOST_DEGREES := 45.0
 ## The hand that points and grabs.
@@ -64,6 +66,7 @@ enum Phase { IDLE, DISCOVERING, CONNECTING, UP, WAITING }
 
 var configuration := {}
 var transport: Object
+var hello := SessionHello.new()
 ## The certificate-hash fetch over HTTP/3; tests swap in a fake with the same methods.
 var discovery: Object = Discovery.new()
 var _discovery_seconds := 0.0
@@ -530,7 +533,7 @@ func _show_party() -> void:
 	if person != null and person.parts[1].valid:
 		wrist = (person.parts[1].pose as Transform3D).origin + Vector3.UP * 0.1
 	party.featured_lines = likes.featured_lines(party.seed_value, party_period())
-	party.update(int(feed.last_heartbeat.tick) / AUTHORITY_TICKS_PER_CONTRACT_TICK, wrist)
+	party.update(_contract_tick(), wrist)
 
 
 ## Records each pending placement the authority has answered and fed back as nobody's cube. One that another player
@@ -589,7 +592,12 @@ func _caption_build(p_cube_key: String, p_node: Node3D) -> void:
 func party_period() -> int:
 	if feed.last_heartbeat.is_empty():
 		return 0
-	return PartySchedule.period_of_tick(int(feed.last_heartbeat.tick) / AUTHORITY_TICKS_PER_CONTRACT_TICK)
+	return PartySchedule.period_of_tick(_contract_tick())
+
+
+## The tick of the last heartbeat, at the contract's 32 a second.
+func _contract_tick() -> int:
+	return int(feed.last_heartbeat.tick) / (1 if hello.welcomed else NETPHYSD_TICKS_PER_CONTRACT_TICK)
 
 
 ## This person gives a Like to the build standing on a cube. A cube with no confirmed build on it, a pending
@@ -658,17 +666,25 @@ func _poll_session() -> void:
 				_was_up = true
 				body.forget_holds()
 				_feed_silent_seconds = 0.0
+				hello.connected()
 				feed.forget_ticks()
 				_show("")
 				_paint_cubes()
 			for datagram in transport.take_datagrams():
 				_feed_silent_seconds = 0.0
-				if datagram.size() == EntityPacket.REPLY_SIZE:
+				var redirect := hello.receive(datagram, configuration.zone)
+				if not redirect.is_empty():
+					if _follow(redirect):
+						return
+				elif datagram.size() == EntityPacket.REPLY_SIZE:
 					var reply := CubeHold.reply(datagram)
 					if not body.receive_reply(reply):
 						_receive_reply(reply)
 				else:
 					feed.receive_datagram(datagram)
+			var greeting := hello.due(_frame_seconds, configuration.zone, player)
+			if not greeting.is_empty():
+				transport.send_datagram(greeting)
 			_push_held()
 			_push_body(_frame_seconds)
 			if _feed_silent_seconds > FEED_SILENCE_SECONDS:
@@ -677,6 +693,23 @@ func _poll_session() -> void:
 			pass
 		_:
 			_wait_and_retry()
+
+
+## Another instance holds the zone: connects to that one, at the address its endpoint row gives. False when the row
+## says nowhere to go, or here; the HELLO is then said again.
+func _follow(p_redirect: Dictionary) -> bool:
+	var fields: PackedStringArray = p_redirect.endpoint.split(":")
+	if p_redirect.zone != configuration.zone or fields.size() < 3:
+		return false
+	var url := "https://%s:%s%s" % [fields[0], fields[1], Config.SESSION_PATH]
+	if url == configuration.url:
+		return false
+	configuration.url = url
+	if fields[2] != "0" and configuration.certificate_hash.is_empty():
+		configuration.discovery_url = "http://%s:%s%s" % [fields[0], fields[2], Config.DISCOVERY_PATH]
+	_wait_and_retry()
+	_retry_seconds = 0.0
+	return true
 
 
 func _draw_cubes() -> void:
