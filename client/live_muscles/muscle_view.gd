@@ -30,9 +30,11 @@ var _last := 0
 var _image: Image
 var _words := Label3D.new()
 var _work := 0.0
+var _faced := 0.0
 
 
-func prepare(p_native: RefCounted) -> void:
+## p_size: the wearer's height as a share of the skeleton's, for the thickness.
+func prepare(p_native: RefCounted, p_size: float) -> void:
 	_native = p_native
 	var forces: PackedStringArray = (p_native.muscles() as String).split("\n", false)
 	var vertices := PackedVector3Array()
@@ -63,6 +65,7 @@ func prepare(p_native: RefCounted) -> void:
 	custom_aabb = AABB(Vector3(-1.2, -0.3, -1.2), Vector3(2.4, 2.6, 2.4))
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_material.shader = load("res://live_muscles/muscle_view.gdshader")
+	_material.set_shader_parameter("size", p_size)
 	material_override = _material
 	_image = Image.create(POINTS, forces.size(), false, Image.FORMAT_RGBAF)
 	for index in 2:
@@ -105,7 +108,7 @@ func _label(p_text: String, p_font_size: int) -> Label3D:
 
 
 ## p_moves: the muscles are those of the pose shown. If not, the last ones stay as they are and grow calm.
-func draw_new(p_place: Transform3D, p_clock: float, p_delta: float, p_moves: bool) -> void:
+func draw_new(p_origin: Vector3, p_facing: float, p_clock: float, p_delta: float, p_moves: bool) -> void:
 	var points: PackedFloat32Array = _native.points() if p_moves else PackedFloat32Array()
 	if not points.is_empty():
 		_image.set_data(POINTS, _image.get_height(), false, Image.FORMAT_RGBAF, points.to_byte_array())
@@ -120,4 +123,7 @@ func draw_new(p_place: Transform3D, p_clock: float, p_delta: float, p_moves: boo
 	_material.set_shader_parameter("work", smoothstep(0.0, 1.0, _work))
 	if p_moves:
 		_material.set_shader_parameter("share", _native.share(p_clock))
-	global_transform = p_place * Transform3D(Basis.IDENTITY, beside)
+	# The points are in the world's turn. Muscles at rest are of a while ago, and turn on with the person.
+	if p_moves:
+		_faced = p_facing
+	global_transform = Transform3D(Basis(Vector3.UP, p_facing - _faced), p_origin + Basis(Vector3.UP, p_facing) * beside)

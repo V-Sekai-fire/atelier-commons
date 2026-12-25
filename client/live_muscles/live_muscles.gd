@@ -10,7 +10,7 @@ extends Node3D
 ## that skeleton is off by. It is not calm enough for an avatar that stands (native/live_body_test.cpp has the limits).
 ## says() tells which of the two is shown. The head and the hands stay where they are tracked.
 ##
-## `nix run .#client_live_muscles_write` builds the library; the skeleton and its motions are put beside it.
+## `nix run .#client_live_muscles_write` builds the library, the skeleton and its motions; without them nothing here runs.
 
 const LIBRARY := "res://live_muscles/built/live_muscles.gdextension"
 const MODEL := "res://live_muscles/built/body.mjb"
@@ -46,6 +46,10 @@ var _legs: Node3D
 var _parts := Parts.new()
 var _played := PackedFloat64Array()
 var _plain := true
+## The skeleton and its motions are read beside the frames; until then nothing runs.
+var _opening := -1
+var _open_problem := ""
+var _wanted := false
 
 
 ## The muscles of p_avatar, or null when they are not built or its legs hang.
@@ -60,7 +64,6 @@ static func on(p_avatar: Node3D) -> Node3D:
 		muscles.free()
 		return null
 	muscles._legs = p_avatar.legs
-	p_avatar.legs.body = muscles._body
 	p_avatar.add_child(muscles)
 	return muscles
 
@@ -75,7 +78,48 @@ func _open() -> String:
 			return "%s does not load" % LIBRARY
 	native = ClassDB.instantiate(&"LiveMuscles")
 	_played.resize(17)
-	return native.open(FileAccess.get_file_as_bytes(MODEL), FileAccess.get_file_as_bytes(MOTIONS), FileAccess.get_file_as_bytes(CLIPS))
+	_opening = WorkerThreadPool.add_task(_read)
+	return ""
+
+
+func _read() -> void:
+	_open_problem = native.open(FileAccess.get_file_as_bytes(MODEL), FileAccess.get_file_as_bytes(MOTIONS), FileAccess.get_file_as_bytes(CLIPS))
+
+
+func _process(_p_delta: float) -> void:
+	if _opening >= 0 and WorkerThreadPool.is_task_completed(_opening):
+		finish_opening()
+
+
+## Waits for the reading, for a film or a test, which cannot begin without it.
+func finish_opening() -> void:
+	if _opening < 0:
+		return
+	WorkerThreadPool.wait_for_task_completion(_opening)
+	_opening = -1
+	if not _open_problem.is_empty():
+		print("cube sandbox: no live muscles: %s" % _open_problem)
+		return
+	_legs.body = _body
+	if _wanted:
+		show_view(true)
+
+
+func _exit_tree() -> void:
+	if _opening >= 0:
+		WorkerThreadPool.wait_for_task_completion(_opening)
+		_opening = -1
+
+
+## Gives the figure the avatar's own heights at rest, from its bones. Its height as a share of the skeleton's.
+func _measure() -> float:
+	var skeleton: Skeleton3D = (get_parent() as Node3D).get("skeleton")
+	var size := skeleton.global_transform.basis.get_scale().y
+	var hips := skeleton.get_bone_global_rest(skeleton.find_bone("LeftUpperLeg")).origin.y * size
+	var neck := skeleton.get_bone_global_rest(skeleton.find_bone("Neck")).origin.y * size
+	native.setting("wearer_hips", hips)
+	native.setting("wearer_neck", neck)
+	return neck / native.neck_height()
 
 
 ## avatar_legs.gd calls it each drawn frame. While the legs stand or step plainly the avatar does not have the matched
@@ -100,7 +144,7 @@ func _body(p_matched: RefCounted, p_frame: RefCounted) -> RefCounted:
 	_parts.given = native.follow(_played)
 	if view != null:
 		view.text = says()
-		view.draw_new(Transform3D(Basis(Vector3.UP, p_frame.facing + PI) * p_matched.size, p_matched.origin), clock, p_frame.delta, runs)
+		view.draw_new(p_matched.origin, p_frame.facing + PI, clock, p_frame.delta, runs)
 	microseconds = Time.get_ticks_usec() - started
 	return _parts if simulate and not _parts.given.is_empty() else null
 
@@ -108,12 +152,15 @@ func _body(p_matched: RefCounted, p_frame: RefCounted) -> RefCounted:
 ## Shows the diagram of the muscles, or takes it away.
 func show_view(p_shown: bool) -> void:
 	native.setting("show_points", float(p_shown))
+	if not _open_problem.is_empty() or _opening >= 0:
+		_wanted = p_shown
+		return
 	if p_shown and view == null:
 		view = MuscleView.new()
 		view.name = "MuscleView"
 		view.top_level = true
 		add_child(view)
-		view.prepare(native)
+		view.prepare(native, _measure())
 	elif not p_shown and view != null:
 		view.queue_free()
 		view = null

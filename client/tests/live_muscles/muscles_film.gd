@@ -91,6 +91,7 @@ func _process(p_delta: float) -> bool:
 		if _muscles == null:
 			quit(1)
 			return true
+		_muscles.finish_opening()
 		_muscles.native.setting("threaded", 0.0)
 		_muscles.native.setting("budget_seconds", 0.0)
 		_muscles.simulate = _kind == "simulated"
