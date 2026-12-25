@@ -24,10 +24,14 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var failed := false
+	var checked := 0
 	var chosen := RandomNumberGenerator.new()
 	chosen.seed = 1
 	for session: int in tape.frames:
 		var player: int = tape.players[session]
+		if tape.frames[session].is_empty() or tape.frames[session][0][2] == "?":
+			continue # nobody drew it live
+		checked += 1
 		var frame := _first_difference(tape, session, -1)
 		var ticks := {}
 		for entry: Array in tape.frames[session]:
@@ -44,12 +48,34 @@ func _initialize() -> void:
 			print("control: this client was sent nobody, so there is no packet to leave out")
 			continue
 		var noticed := 0
+		var overtaken := 0
 		for turn in controls:
-			noticed += int(_first_difference(tape, session, of_people[chosen.randi() % of_people.size()]) >= 0)
-		print("control: one packet of a person left out, %d times: noticed %d times" % [controls, noticed])
-		failed = failed or noticed < controls
+			var left_out: int = of_people[chosen.randi() % of_people.size()]
+			if _first_difference(tape, session, left_out) >= 0:
+				noticed += 1
+			elif _is_overtaken(tape, session, left_out):
+				overtaken += 1
+		print("control: one packet of a person left out, %d times: noticed %d times, and %d times a newer one had come before the client drew" % [controls, noticed, overtaken])
+		failed = failed or noticed + overtaken < controls or noticed * 2 < controls
+	failed = failed or checked == 0
 	print("REPLAY_CHECK_FAIL" if failed else "REPLAY_CHECK_PASS")
 	quit(int(failed))
+
+
+## Whether a newer packet of the same person came before the next frame, so that the one left out was never on the screen.
+func _is_overtaken(p_tape: RefCounted, p_session: int, p_left_out: int) -> bool:
+	var packets: Array = p_tape.packets[p_session]
+	var left_out: PackedByteArray = p_tape.bytes_at(packets[p_left_out][1])
+	var drawn_at := -1
+	for frame: Array in p_tape.frames[p_session]:
+		if frame[0] >= packets[p_left_out][0]:
+			drawn_at = frame[0]
+			break
+	for index in packets.size():
+		var bytes: PackedByteArray = p_tape.bytes_at(packets[index][1])
+		if packets[index][0] <= drawn_at and bytes[51] == 1 and bytes.decode_u32(0) == left_out.decode_u32(0) and bytes.decode_u64(68) > left_out.decode_u64(68):
+			return true
+	return false
 
 
 ## The first frame of which the replay without packet p_left_out shows something else, or -1.
