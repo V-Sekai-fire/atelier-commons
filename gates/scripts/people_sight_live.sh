@@ -10,7 +10,7 @@
 #   crowd      $SIGHT_PEOPLE people (64) who walk within 50 m of one another
 #   crowd_far  the same between 60 and 150 m from one who stands
 #   planted    the short walks on NETPHYSD_PLANTED with NETPHYSD_PLANT=NAME; the judge must catch each by VERDICT, or let it pass
-#              when VERDICT is pass, as with packets that are lost and repeated
+#              when VERDICT is pass, as with packets that are lost and repeated. When it is measured, nothing counts
 #   quiet      cases, short, planted, pauses and crowd one after another, for a computer that does nothing else; it ends
 #              at the first that fails among cases and short
 #   again      the controls of the judge on the recording NAME that is in WORK already; no server is started
@@ -87,10 +87,11 @@ walk() {
 	shift
 	python3 "$scripts/people_sight_script.py" "$@" > "$state/$name.script"
 	python3 "$scripts/running_server.py" "$port" > "$state/$name.before"
-	timeout 900 taskset -c "$recorder_cpus" "$PEOPLE_RECORDER" --cert-dir "$state/certs" --port "$port" --script "$state/$name.script" --out "$state/$name" ||
+	timeout 900 taskset -c "$recorder_cpus" "$PEOPLE_RECORDER" --cert-dir "$state/certs" --port "$port" --script "$state/$name.script" --out "$data/$name" ||
 		echo "the recorder ended with $?"
 	python3 "$scripts/running_server.py" "$port" > "$state/$name.after"
 	cp "$state/server.out" "$state/$name.server"
+	mv "$data/$name.packets" "$data/$name.events" "$state/" # it writes to memory, for a disk can make it wait
 }
 
 # judge NAME PROGRAM ARGUMENTS...

@@ -49,6 +49,7 @@ extern "C" void fz_set_fixed_time(int64_t when);
 
 #include <algorithm>
 #include <arpa/inet.h>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -258,6 +259,7 @@ struct Walker {
 	uint64_t move_tick = 0;
 	uint16_t parts = 0;
 	bool turning = false;
+	std::map<uint32_t, std::array<int16_t, 3>> said_pose;
 	double direction[2] = { 0, 0 };
 	double held_way[2] = { 0, 0 };
 	int held_steps = 0;
@@ -344,11 +346,20 @@ struct Walker {
 				// The judge knows these offsets: part * 100 mm to the side, part * 400 mm up.
 				Place offset = { (int64_t)part * 100000, (int64_t)part * 400000, 0 };
 				TrackedPart sent{ zone, player, part, offset, {}, {}, 0, move_tick };
-				if (turning) { // the judge knows this too, by the tick of the MOVE
+				if (turning) {
 					uint64_t quarter = move_tick / 16;
 					sent.rotation = { (int16_t)(quarter % 4 * 2000),
 						              (int16_t)(part * 1000),
 						              (int16_t)(uint16_t)((quarter + part) % 8 * 8192) };
+				}
+				std::array<int16_t, 3>& said = said_pose[part];
+				if (sent.rotation != said) { // the judge asks for what was sent
+					said = sent.rotation;
+					write_event(session->number,
+					            player,
+					            "sent_pose " + std::to_string(part) + " " + std::to_string(move_tick) + " " +
+					                std::to_string(said[0]) + " " + std::to_string(said[1]) + " " +
+					                std::to_string(said[2]));
 				}
 				encode_tracked_part(sent, packet);
 				session->send(packet, sizeof packet);
