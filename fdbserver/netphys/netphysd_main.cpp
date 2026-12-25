@@ -612,6 +612,7 @@ struct Island {
 	uint64_t lastSimTickUs = 0;
 	uint64_t simTicks = 0;
 	bool forceBroadcast = false; // a late joiner needs one FULL STATE snapshot (all cubes, asleep included)
+	uint64_t provenUs = 0; // when the lease was last renewed or committed under, by the start of that transaction
 	uint64_t heartbeatSentUs = 0; // when the island's last heartbeat went; 0: none since it came up
 	int loggedAwake = -1; // last awake count we logged (prod logs only on CHANGE, never per tick)
 	int lastAwake = 0;
@@ -1177,7 +1178,11 @@ int main(int argc, char** argv) {
 			FdbCTxn txn{ t };
 			CTask<int> renew =
 			    netphys::leaseRenew(txn, entry.second.zone, nodeId, entry.second.chain.epoch, nowMs(), leaseTtlMs);
+			uint64_t renewStartUs = ioDriver.now_us();
 			int outcome = runToCompletion(loop, renew, (int)netphys::LEASE_CONFLICT);
+			if (outcome == netphys::LEASE_COMMITTED) {
+				entry.second.provenUs = renewStartUs;
+			}
 			fdb_transaction_destroy(t);
 			if (outcome == netphys::LEASE_FENCED) {
 				lost.push_back(entry.second.zone);
@@ -1212,12 +1217,27 @@ int main(int argc, char** argv) {
 	};
 	netphys::ServerGaugeWindow gauges;
 	gauges.begin(ioDriver.now_us(), unixNano());
+#ifdef NETPHYSD_PLANTED
+	// Every tick's commit takes this much longer, as on a slow disk.
+	const int commitDelayMs = atoi(envOr("NETPHYSD_COMMIT_DELAY_MS", "0").c_str());
+	auto holdCommit = [&]() {
+		if (commitDelayMs > 0) {
+			netphys::waitCompletion(loop, commitDelayMs);
+		}
+	};
+#endif
 	auto commitStagedTick = [&](Island& p_island) -> int {
 		FDBTransaction* t3 = freshTxn();
 		FdbCTxn tx{ t3 };
 		CTask<int> commit = netphys::leaseCommitStaged(tx, p_island.zone, nodeId, p_island.chain, nowMs(), leaseTtlMs);
 		uint64_t commitStartUs = ioDriver.now_us();
 		int outcome = runToCompletion(loop, commit, (int)netphys::LEASE_CONFLICT);
+#ifdef NETPHYSD_PLANTED
+		holdCommit();
+#endif
+		if (outcome == netphys::LEASE_COMMITTED) {
+			p_island.provenUs = commitStartUs;
+		}
 		gauges.recordCommitWait(ioDriver.now_us() - commitStartUs);
 		fdb_transaction_destroy(t3);
 		p_island.chain.resolve(outcome);
@@ -1507,11 +1527,10 @@ int main(int argc, char** argv) {
 		return sent ? 1 : 0;
 	};
 
-	// The people of the island to each session whose player has them in halo 0, when a step of theirs is due. The tick
-	// they carry is the heartbeat's.
+	// The people of the island to each session whose player has them in halo 0, when a step of theirs is due.
 	auto publishPeople = [&](Island const& p_island, uint64_t p_nowUs) {
-		uint64_t tick = leaseMode ? p_island.chain.tick : p_island.simTicks;
-		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(p_island.zone, tick, p_nowUs);
+		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(
+		    p_island.zone, leaseMode ? p_island.chain.tick : p_island.simTicks, p_nowUs);
 		if (!shown.has_value()) {
 			return;
 		}
@@ -1542,19 +1561,79 @@ int main(int argc, char** argv) {
 		if (p_nowUs - peopleLoggedUs >= 10000000) {
 			std::fprintf(stderr,
 			             "netphysd: people zone=%u here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times in %.2f ms "
-			             "each, %.2f ms at most\n",
+			             "each, %.2f ms at most, %.1f ms apart at most\n",
 			             p_island.zone,
 			             shown->size(),
-			             (unsigned long long)tick,
+			             (unsigned long long)(leaseMode ? p_island.chain.tick : p_island.simTicks),
 			             (unsigned long long)people.steps_made,
 			             (unsigned long long)people.steps_lost,
 			             peopleLoggedUs == 0 ? 0.0 : (p_nowUs - peopleLoggedUs) / 1e6,
 			             (unsigned long long)peoplePublishes,
 			             peopleMicros / 1000.0 / peoplePublishes,
-			             peopleMicrosMost / 1000.0);
+			             peopleMicrosMost / 1000.0,
+			             people.widest_gap_us / 1000.0);
+			people.widest_gap_us = 0;
 			people.steps_made = people.steps_lost = peopleMicros = peopleMicrosMost = peoplePublishes = 0;
 			peopleLoggedUs = p_nowUs;
 		}
+	};
+
+	// Read the socket: each datagram to the session of its sender, which is made on first contact.
+	auto receiveUdp = [&](uint64_t p_nowUs) {
+		netphys::SessionCredentials credentials;
+		credentials.certificatePem = cert.leaves.serverCertificate;
+		credentials.keyPem = cert.leaves.serverKey;
+		credentials.rootPem = cert.leaves.root;
+		credentials.requireClientCertificate = requireClientCert != 0; // false => browsers (no client cert) OK
+		uint8_t packet[2048];
+		for (int round = 0; round < 256; round++) {
+			uint32_t fromIp = 0;
+			uint16_t fromPort = 0;
+			size_t n = ioDriver.udp_poll(&fromIp, &fromPort, packet, sizeof packet);
+			if (n == 0)
+				break;
+			if (peers.receive(packet, n, fromIp, fromPort, credentials, p_nowUs)) {
+				std::fprintf(stderr,
+				             "netphysd: new peer %u.%u.%u.%u:%u\n",
+				             (fromIp >> 24) & 255,
+				             (fromIp >> 16) & 255,
+				             (fromIp >> 8) & 255,
+				             fromIp & 255,
+				             fromPort);
+			}
+		}
+	};
+
+	auto takePeople = [&]() {
+		peers.serveDatagrams([&](uint64_t p_session, const uint8_t* p_bytes, size_t p_count) {
+			bool taken = people.take(p_session, p_bytes, p_count, [&](uint32_t p_zone) { return islands.contains(p_zone); });
+			uint32_t player = people.player_of_session(p_session).value_or(0);
+			if (taken && player != 0) {
+				interest.setPlayer(p_session, player);
+			}
+			return taken;
+		});
+	};
+	// People wait for neither the guest nor the database: this runs between two islands and inside every drive. It frees
+	// no session and starts no drive, because its caller may hold a session or an island.
+	auto servePeople = [&]() -> uint64_t {
+		uint64_t nowUs = ioDriver.now_us();
+		receiveUdp(nowUs);
+		takePeople();
+		for (std::pair<const uint64_t, netphys::SpaceSession>& entry : peers) {
+			if (fz_quic_state(entry.second.quic) == FZ_QUIC_CLOSED) {
+				people.ended(entry.first); // reapClosed frees it after this turn
+			}
+		}
+		for (std::pair<const uint32_t, Island>& entry : islands) {
+			// Past its lease the island may be another node's, whose people these then are.
+			bool ours = !leaseMode || nowUs - entry.second.provenUs < leaseTtlMs * 1000;
+			if (entry.second.worldUp && ours) {
+				publishPeople(entry.second, nowUs);
+			}
+		}
+		peers.flush(nowUs);
+		return std::max<uint64_t>(people.until_due(nowUs, netphys::TICK_PERIOD_US), 1000);
 	};
 
 	// Stage F direct-or-forward: a request reached this node for an island it does NOT host. If the lease
@@ -1815,7 +1894,14 @@ int main(int argc, char** argv) {
 		fdb_transaction_destroy(sinkTransaction);
 	};
 	int64_t deadline = runSeconds > 0 ? now + runSeconds : 0;
-	uint8_t packet[2048];
+#ifdef NETPHYSD_PLANTED
+	const bool peopleWait = plant == "people_wait"; // people are stepped and sent only after their island's commit
+#else
+	const bool peopleWait = false;
+#endif
+	if (peopleOn && !peopleWait) {
+		loop.whileDriving = servePeople;
+	}
 	uint64_t served = 0, broadcasts = 0;
 	while (!g_stop && (deadline == 0 || (int64_t)time(nullptr) < deadline)) {
 		// Stage C: renew held leases and pick up newly-idle/expired candidates on a wall-clock cadence,
@@ -1849,6 +1935,10 @@ int main(int argc, char** argv) {
 			uint64_t islandWait = nextTickUs > nowUs ? nextTickUs - nowUs : 0;
 			if (islandWait < waitUs)
 				waitUs = islandWait;
+		}
+		if (peopleOn) {
+			// Not less than a millisecond, or an island whose people are not served would keep the loop turning.
+			waitUs = std::min(waitUs, std::max<uint64_t>(people.until_due(nowUs, waitUs), 1000));
 		}
 		waitUs = peers.untilNextWakeUs(nowUs, waitUs);
 		int timeoutMs = (int)((waitUs + 999) / 1000); // round up; 0 only when a tick is due right now
@@ -1983,27 +2073,7 @@ int main(int argc, char** argv) {
 			}
 		}
 		// drain inbound UDP: demux to the session for the sending address (create one on first contact).
-		netphys::SessionCredentials credentials;
-		credentials.certificatePem = cert.leaves.serverCertificate;
-		credentials.keyPem = cert.leaves.serverKey;
-		credentials.rootPem = cert.leaves.root;
-		credentials.requireClientCertificate = requireClientCert != 0; // false => browsers (no client cert) OK
-		for (int round = 0; round < 256; round++) {
-			uint32_t fromIp = 0;
-			uint16_t fromPort = 0;
-			size_t n = ioDriver.udp_poll(&fromIp, &fromPort, packet, sizeof packet);
-			if (n == 0)
-				break;
-			if (peers.receive(packet, n, fromIp, fromPort, credentials, t)) {
-				std::fprintf(stderr,
-				             "netphysd: new peer %u.%u.%u.%u:%u\n",
-				             (fromIp >> 24) & 255,
-				             (fromIp >> 16) & 255,
-				             (fromIp >> 8) & 255,
-				             fromIp & 255,
-				             fromPort);
-			}
-		}
+		receiveUdp(t);
 		// pump every session and free the closed ones, then serve any authority request / transform push
 		// sitting on a session.
 		peers.flush(t);
@@ -2018,22 +2088,10 @@ int main(int argc, char** argv) {
 			for (std::pair<const uint32_t, Island>& island : islands)
 				island.second.forceBroadcast = true; // a session that came up gets every cube, at rest or not
 		}
-		std::vector<netphys::SessionDatagram> arrived = peers.takeDatagrams();
 		if (peopleOn) {
-			// Taken before the pushes are put together: a part names its player where a push names its cube.
-			std::erase_if(arrived, [&](netphys::SessionDatagram const& p_datagram) {
-				uint64_t session = sessionKey(*p_datagram.session);
-				bool taken = people.take(session, p_datagram.bytes.data(), p_datagram.bytes.size(), [&](uint32_t p_zone) {
-					return islands.contains(p_zone);
-				});
-				uint32_t player = people.player_of_session(session).value_or(0);
-				if (taken && player != 0) {
-					interest.setPlayer(session, player);
-				}
-				return taken;
-			});
+			takePeople(); // before the pushes are put together: a part names its player where a push names its cube
 		}
-		for (netphys::SessionDatagram& datagram : netphys::coalescePushes(std::move(arrived))) {
+		for (netphys::SessionDatagram& datagram : netphys::coalescePushes(peers.takeDatagrams())) {
 			netphys::SpaceSession& p = *datagram.session;
 			const uint8_t* got = datagram.bytes.data();
 			size_t n = datagram.bytes.size();
@@ -2192,6 +2250,9 @@ int main(int argc, char** argv) {
 		std::vector<uint32_t> fencedOut; // Stage C: zones fenced out this tick, erased after the loop
 		for (std::pair<const uint32_t, Island>& islandEntry : islands) {
 			Island& island = islandEntry.second;
+			if (peopleOn && !peopleWait) {
+				servePeople();
+			}
 			netphys::silent::IslandState state;
 			state.simTicks = island.simTicks;
 			state.lastAwake = island.lastAwake;
@@ -2349,6 +2410,9 @@ int main(int argc, char** argv) {
 					CTask<netphys::Unit> c = tx.commit();
 					uint64_t commitStartUs = ioDriver.now_us();
 					runToCompletion(loop, c, netphys::Unit{});
+#ifdef NETPHYSD_PLANTED
+					holdCommit();
+#endif
 					gauges.recordCommitWait(ioDriver.now_us() - commitStartUs);
 					fdb_transaction_destroy(t3);
 					island.commitMicrosSinceLog += ioDriver.now_us() - commitStartUs;
@@ -2364,7 +2428,9 @@ int main(int argc, char** argv) {
 						broadcasts += publishCube(island, index, changed, places, t);
 					}
 				}
-				publishPeople(island, t);
+				if (peopleOn && peopleWait) {
+					publishPeople(island, t);
+				}
 				island.publishMicrosSinceLog += ioDriver.now_us() - publishStartUs;
 				island.forceBroadcast = false; // a late joiner's full snapshot has now gone out
 				peers.beatIsland(
