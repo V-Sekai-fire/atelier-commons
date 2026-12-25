@@ -114,9 +114,11 @@ func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
+	var ran := 0
 	for name: String in CASES:
-		if not name.replace(" ", "_").contains(only):
+		if not only.is_empty() and not name.replace(" ", "_").contains(only):
 			continue
+		ran += 1
 		var bodies: Node3D = PeerBodies.new()
 		bodies.avatar_path = _path
 		root.add_child(bodies)
@@ -125,6 +127,8 @@ func _run() -> void:
 		bodies.free()
 		if found.is_empty() == name.begins_with("control"):
 			problems.append(name)
+	if ran == 0:
+		problems.append("no case is called %s" % only)
 	print("PEOPLE_FAR_PASS" if problems.is_empty() else "PEOPLE_FAR_FAIL " + ", ".join(problems))
 	quit(0 if problems.is_empty() else 1)
 
