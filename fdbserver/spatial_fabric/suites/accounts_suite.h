@@ -162,8 +162,17 @@ inline Future<std::string> sign_in(MapHub* hub, std::string username, std::strin
 	co_return answer.status == 200 ? json_string_at(answer.body, { "data", "access_token" }) : std::string();
 }
 
+// Every row of the accounts but the counts of password attempts, which a refused sign-in is meant to raise.
 inline Future<KeyValues> account_rows(Database database, std::string prefix) {
-	return read_map_keys(database, prefix, netphys::releng::encodeTuple({ "account" }));
+	KeyValues rows = co_await read_map_keys(database, prefix, netphys::releng::encodeTuple({ "account" }));
+	const std::string attempts = account_password_attempt_prefix();
+	KeyValues kept;
+	for (std::pair<std::string, std::string>& row : rows) {
+		if (row.first.rfind(attempts, 0) != 0) {
+			kept.push_back(std::move(row));
+		}
+	}
+	co_return kept;
 }
 
 inline Future<std::string> poll_device(MapHub* hub, std::string device_code, HttpAnswer* whole) {
@@ -324,7 +333,7 @@ inline Future<Void> run_accounts_suite(Database database,
 	    hub.get(), "POST", "/api/v1/session", json_headers(), sign_in_body("username", "regularuser", "correct horse"));
 	const std::string token = json_string_at(signed_in.body, { "data", "access_token" });
 	const std::string account_identifier = json_string_at(signed_in.body, { "data", "user", "id" });
-	report->check("the right password signs in", signed_in.status == 200 && token.size() == 43);
+	report->check("the right password signs in", signed_in.status == 200 && token.size() == 58);
 	report->check("the renewal token is the access token",
 	              json_string_at(signed_in.body, { "data", "renewal_token" }) == token);
 	report->check("the answer names the account",
@@ -476,7 +485,7 @@ inline Future<Void> run_accounts_suite(Database database,
 		const std::string successor = json_string_at(renewed.body, { "data", "access_token" });
 		double renewed_at = now();
 		report->check("a renewal gives another token",
-		              renewed.status == 200 && successor.size() == 43 && successor != token &&
+		              renewed.status == 200 && successor.size() == 58 && successor != token &&
 		                  json_string_at(renewed.body, { "data", "renewal_token" }) == successor);
 		HttpAnswer old_read = co_await ask_http(hub.get(), "GET", "/api/v1/session", bearer(token), "");
 		int64_t old_left = json_integer_at(old_read.body, "expires_in");

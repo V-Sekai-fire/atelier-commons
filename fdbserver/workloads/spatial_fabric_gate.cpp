@@ -31,6 +31,7 @@
  *   hub                       what a hub must do whatever it is sent
  *   procedures                the Lean model's script of the stock procedures, replayed step by step
  *   accounts                  signing in over HTTP, the login with what that gave, and the device grant
+ *   account_guards            what an account must be kept from: the upstream, a page, a socket left open, a flood
  *   accounts_hubs             the same accounts served by three hubs, each on a process of its own
  *   providers                 signing in through identity providers, each played by a script
  *   directory                 zones as map objects, and where a reader of the map joins one
@@ -45,6 +46,7 @@
  */
 
 #include "fdbclient/NativeAPI.h"
+#include "fdbserver/spatial_fabric/suites/account_guards_suite.h"
 #include "fdbserver/spatial_fabric/suites/accounts_hubs_suite.h"
 #include "fdbserver/spatial_fabric/suites/accounts_suite.h"
 #include "fdbserver/spatial_fabric/suites/carrier_suite.h"
@@ -144,6 +146,8 @@ struct SpatialFabricGateWorkload : TestWorkload {
 			co_await spatial_fabric::run_accounts_hubs_suite(database, &guest, self->plant, self->clientCount, &report);
 		} else if (self->suite == "accounts") {
 			co_await spatial_fabric::run_accounts_suite(database, &guest, self->plant, &report);
+		} else if (self->suite == "account_guards") {
+			co_await spatial_fabric::run_account_guards_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "providers") {
 			co_await spatial_fabric::run_providers_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "directory") {
