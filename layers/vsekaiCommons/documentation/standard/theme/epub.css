@@ -22,3 +22,6 @@ pre.docs-code { line-height: 1.5; }
 pre.docs-code > code { display: block; }
 pre.docs-code .line { display: block; position: relative; min-height: 1.5em; padding-left: 2em; text-indent: -2em; }
 pre.docs-code .line::before { content: "\00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A "; white-space: pre; position: absolute; left: 0; top: 1.5em; height: calc(100% - 1.5em); overflow: hidden; text-indent: 0; line-height: 1.5; }
+/* A card of an index page: its picture, then its words. */
+.term-entry { margin: 1.2em 0; padding-top: 0.6em; border-top: 1px solid; }
+.term-entry img { width: 60%; }
