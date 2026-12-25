@@ -55,6 +55,8 @@ static var _tasks := {}
 static var _shorn := {}
 var _bones := PackedInt32Array()
 var _rests: Array[Transform3D] = []
+var _unrests: Array[Transform3D] = []
+var _places := PackedFloat64Array()
 var _hair_bone := 0
 var _metre := 1.0
 var _time := 0.0
@@ -196,9 +198,11 @@ func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
 			print("hair: the avatar has no bone %s" % motion.bones[index])
 			return false
 		_bones.append(bone)
+		_unrests.append(p_skeleton.get_bone_global_rest(bone).affine_inverse())
 		var v: Array = motion.rests[index]
 		_rests.append(Transform3D(Vector3(v[0], v[4], v[8]), Vector3(v[1], v[5], v[9]), Vector3(v[2], v[6], v[10]), Vector3(v[3], v[7], v[11])))
 	_hair_bone = int(motion.bone)
+	_places.resize(12 * _bones.size())
 	_metre = motion.metre
 	var which := "solver" if own_body or not file.has("far_sizes") else "far"
 	_timing = motion.timing if which == "solver" else motion.far_timing
@@ -252,16 +256,9 @@ func _process_modification_with_delta(p_delta: float) -> void:
 		_time += fixed_time if fixed_time > 0.0 else p_delta
 	var skeleton := get_skeleton()
 	var size := skeleton.global_basis.get_scale().x * _metre
-	var bones := PackedFloat64Array()
-	var hair := Transform3D.IDENTITY
-	for index in _bones.size():
-		var bone := _bones[index]
-		var gone := skeleton.global_transform * skeleton.get_bone_global_pose(bone) * skeleton.get_bone_global_rest(bone).affine_inverse()
-		var place := Transform3D(gone.basis.orthonormalized(), gone.origin / size) * _rests[index]
-		for row in 3:
-			bones.append_array([place.basis.x[row], place.basis.y[row], place.basis.z[row], place.origin[row]])
-		if index == _hair_bone:
-			hair = place
+	var world := skeleton.global_transform
+	var gone := world * skeleton.get_bone_global_pose(_bones[_hair_bone]) * _unrests[_hair_bone]
+	var hair := Transform3D(gone.basis.orthonormalized(), gone.origin / size) * _rests[_hair_bone]
 	if p_delta <= 0.0:
 		# The engine runs the modifiers once more in a frame in which a bone was set: only where the head is counts then.
 		pass
@@ -279,9 +276,28 @@ func _process_modification_with_delta(p_delta: float) -> void:
 			solved_in = _solvers.milliseconds()
 			if not own_body and fixed_time <= 0.0:
 				_typical = lerpf(_typical, solved_in, 0.02)
+		for index in _bones.size():
+			gone = world * skeleton.get_bone_global_pose(_bones[index]) * _unrests[index]
+			var place := Transform3D(gone.basis.orthonormalized(), gone.origin / size) * _rests[index]
+			var x := place.basis.x
+			var y := place.basis.y
+			var z := place.basis.z
+			var at := 12 * index
+			_places[at] = x.x
+			_places[at + 1] = y.x
+			_places[at + 2] = z.x
+			_places[at + 3] = place.origin.x
+			_places[at + 4] = x.y
+			_places[at + 5] = y.y
+			_places[at + 6] = z.y
+			_places[at + 7] = place.origin.y
+			_places[at + 8] = x.z
+			_places[at + 9] = y.z
+			_places[at + 10] = z.z
+			_places[at + 11] = place.origin.z
 		var down := GRAVITY / size
 		var sideways := push / size
-		_solvers.begin(bones, PackedFloat64Array([_time, _timing[0], _timing[1], _timing[2],
+		_solvers.begin(_places, PackedFloat64Array([_time, _timing[0], _timing[1], _timing[2],
 				down.x, down.y, down.z, sideways.x, sideways.y, sideways.z]))
 		_asked = true
 		_time = 0.0
