@@ -25,9 +25,11 @@
 
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/people_on_tick.h"
+#include "fdbserver/netphys/sight_rings.h"
 #include "flow/network.h"
 
 #include <cmath>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -81,6 +83,27 @@ constexpr uint32_t RING_MOST = 5;
 constexpr int64_t SPEED_MOST_MICROMETRES_A_STEP = 500000; // [packet.v_max_um_per_tick]
 constexpr int64_t STEPS_A_SECOND = 64; // [world.physics_step_hz]
 constexpr int64_t WALKED_MOST_MICROMETRES_A_TICK = SPEED_MOST_MICROMETRES_A_STEP * STEPS_A_SECOND / (int64_t)TICK_HZ;
+// The whole island goes to every other holder this often, as often as what is beyond the last ring is sent to a viewer.
+constexpr uint64_t WHOLE_ISLAND_EVERY_TICKS = netphys::sight::RING_EVERY_STEPS[netphys::sight::RING_LAST];
+// What is this near anybody or anything of another island goes there on every tick: as far as a viewer keeps the ring
+// within it, and what both can move while only the whole is told.
+constexpr int64_t TOLD_EVERY_TICK_MICROMETRES = netphys::sight::RING_KEEP_UM[netphys::sight::RING_LAST - 1] +
+                                                2 * (int64_t)WHOLE_ISLAND_EVERY_TICKS * WALKED_MOST_MICROMETRES_A_TICK;
+// Within this of anybody or anything of another island, a person's tracked parts are told to its holder on every tick:
+// halo 0, and what both walk in the 8 ticks between two whole tellings.
+constexpr int64_t PARTS_TOLD_MICROMETRES =
+    netphys::sight::RING_KEEP_UM[0] + 2 * (int64_t)WHOLE_ISLAND_EVERY_TICKS * WALKED_MOST_MICROMETRES_A_TICK;
+// Of the people within halo 0 a viewer is sent the parts of the nearest, and whoever has them keeps them a little
+// longer.
+constexpr size_t PARTS_FOR_NEAREST = 32; // [players.parts_for_nearest]
+constexpr size_t PARTS_KEPT_FOR_NEAREST = 40; // [players.parts_kept_for_nearest]
+// Leaving is said. If every word of it is lost, the person is let go when their island has gone on speaking for this
+// long without them: three keyframes and a little.
+constexpr uint64_t PERSON_ABROAD_KEPT_TICKS = 100;
+// Silence is not leaving. The people of an island whose holder has said nothing go on as they last went for as long as
+// a MOVE is held, and then stand, until the next holder speaks or this long has passed: the lease's term, and time for
+// another to take the island.
+constexpr uint64_t SILENT_ISLAND_KEPT_TICKS = 5 * TICK_HZ;
 // A jump is told to every neighbour for this many ticks, so that one lost message does not hide it.
 constexpr uint64_t JUMP_TOLD_TICKS = 8;
 
@@ -240,6 +263,15 @@ struct PlantedDefects {
 	bool stale_move_taken = false; // a MOVE moves its player however long ago it was taken
 	bool part_without_sub_index = false; // a person's parts replace each other in the outbox
 	bool avatar_beyond_halo = false; // a viewer is handed everybody, however far
+	bool far_unseen = false; // nothing past halo 0 is sent to a viewer
+	bool middle_ring_unseen = false; // what stands in ring 1 is not sent
+	bool last_numbers_starved = false; // of what is past halo 0, the highest numbers are never sent
+	bool people_untold = false; // people are left out of what holders tell each other
+	bool silent_cubes_dropped = false; // the cubes of an island whose holder is not heard are forgotten
+	bool leaving_unsaid = false; // nobody is told that somebody has left
+	bool near_by_cubes_alone = false; // what is near another island is asked of its cubes and not of its people
+	bool handed_over_never = false; // a person who went on to another island is kept, and everybody is told of both
+	bool crossing_forgets_place = false; // a person who comes from another island starts where new players do
 	bool places_not_restored = false; // a holder that takes the island forgets where its people stood
 	bool refusal_not_written = false; // an action that ran out of time is answered busy with no row to stop it
 	bool conflict_unsettled = false; // a request is answered as not done though a copy of it may still land
@@ -405,6 +437,7 @@ struct TickPositions {
 	uint64_t epoch = 0;
 	uint64_t tick = 0;
 	std::vector<CubeSeen> cubes; // every cube the island has a pose for, by gid
+	std::vector<std::pair<uint32_t, netphys::player::Place>> people; // by player
 	std::vector<std::string> viewers; // every session that was up, by address
 	std::vector<uint32_t> viewer_players; // and the player each acts for, or 0
 	std::vector<NeighbourStated> neighbours; // by zone
@@ -433,6 +466,27 @@ struct PeopleTick {
 	uint64_t tick = 0;
 	std::vector<PersonSeen> people;
 	std::vector<Viewer> viewers;
+};
+// Everything a viewer was told of in a tick of its island, near or far, of its own island or another.
+struct ToldOf {
+	bool person = false; // or a cube
+	uint32_t zone = 0; // of the island that has it, and that island's tick
+	uint64_t tick = 0;
+	uint32_t number = 0; // the player, or the gid
+	std::array<int64_t, 3> position = {};
+	std::array<int16_t, 3> velocity = {}; // of a person: the code that their avatar carries
+	size_t parts = 0; // tracked parts that their avatar names
+	bool left = false; // a person, of whom this says that they have left
+};
+struct SightOfTick {
+	double at = 0;
+	uint32_t zone = 0;
+	uint64_t owner = 0;
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	std::string viewer;
+	uint32_t player = 0;
+	std::vector<ToldOf> told;
 };
 // When a build's transaction was known to have committed, by the run loop's time.
 struct BuildCommitted {
@@ -494,6 +548,7 @@ struct Observations {
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
 	std::vector<PeopleTick> people; // the ticks that had anybody
+	std::vector<SightOfTick> sights;
 	std::vector<FeedMessage> messages;
 	std::vector<FeedArrival> arrivals;
 	std::vector<RingReading> readings;

@@ -1,0 +1,10 @@
+# Planted control for island_players_border: the cubes of an island whose holder is not heard are forgotten. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlSilentCubesDropped'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'silent_cubes_dropped'
