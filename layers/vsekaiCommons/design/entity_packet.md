@@ -165,8 +165,8 @@ another:
   their body has been removed. One who is heard from in between fades back. A tick of which nothing came counts for
   nobody, because a burst of lost packets isn't a leave.
 - A viewer who has no avatar yet stands nowhere, and is sent nobody. So the client shows nobody.
-- When every avatar stops at once, the clock stops too, and this rule removes nobody. When the heartbeats have stopped
-  too, for 1.5 s, or the connection is lost, everybody goes.
+- When every avatar stops at once, the clock stops too, and this rule removes nobody. When nothing at all has come
+  for a second, people stand still where they are drawn, and stay until the connection is lost.
 - When a session ends properly, everybody is told within 0.25 s that its person has left.
   A client that vanishes without a word leaves after ten seconds of silence.
 - A client that removed people by the heartbeat's `tick` would show nobody. A check of two people fails when one is sent
