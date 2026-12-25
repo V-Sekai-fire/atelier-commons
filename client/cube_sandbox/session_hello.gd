@@ -36,6 +36,12 @@ func due(p_delta: float, p_zone: int, p_player: int) -> PackedByteArray:
 	return Commands.encode(Commands.TYPE_HELLO, { zone = p_zone, player = p_player, token = token })
 
 
+## Whether the authority says that a later connection has taken the player: a BYE that names no session.
+func is_taken(p_bytes: PackedByteArray, p_zone: int, p_player: int) -> bool:
+	var bye := Commands.decode(Commands.TYPE_BYE, p_bytes)
+	return not bye.is_empty() and bye.zone == p_zone and bye.player == p_player and bye.token == 0
+
+
 ## Reads one datagram. Returns the redirect it is, with the fields of Commands.RUNS, or an empty dictionary.
 func receive(p_bytes: PackedByteArray, p_zone: int) -> Dictionary:
 	if p_bytes.size() == EntityPacket.REPLY_SIZE:

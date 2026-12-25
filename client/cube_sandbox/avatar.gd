@@ -55,6 +55,15 @@ const COLLIDER_RADII := { head = 0.0515, upper_arm = 0.033, forearm = 0.026, han
 const HEAD_COLLIDER_FROM := 0.03
 const HEAD_COLLIDER_TO := 0.07
 const HAND_COLLIDER_LENGTH := 0.06
+## The trunk is not turned by a head that looks aside: it stays with the hands, and the head turns it only past
+## NECK_TURN_MOST. Hands this far before the head say which way the trunk faces; without them it comes round to where
+## the head looks, slowly for somebody who stands and sooner for one who walks.
+const NECK_TURN_MOST := deg_to_rad(40.0)
+const HANDS_BEFORE_METRES := 0.12
+const TRUNK_WITH_HANDS_SECONDS := 0.25
+const TRUNK_WALKING_SECONDS := 0.4
+const TRUNK_STANDING_SECONDS := 1.5
+const TRUNK_WALKS := 0.4
 const TaperedCollider := preload("tapered_collider.gd")
 const VRM_COLLIDER_GROUP := "res://addons/vrm/vrm_collider_group.gd"
 ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
@@ -92,6 +101,8 @@ var _size := 0.0
 var _head_turn := Basis.IDENTITY
 var _head_seen := false
 var _stands_anew := false
+var _trunk := 0.0
+var _trunk_known := false
 
 
 ## The scene of a .vrm file, VRM 0.x or VRM 1.0, or null. p_head_hiding is the addon's vrm_constants.HeadHidingSetting;
@@ -149,6 +160,11 @@ static func keep_model(p_path: String) -> void:
 	if packed.pack(scene) == OK:
 		_kept[p_path] = packed
 	scene.free()
+
+
+## One more whole-headed body of a kept file, posed and followed by nothing, or null.
+static func kept(p_path: String) -> Node3D:
+	return (_kept[p_path] as PackedScene).instantiate() if _kept.has(p_path) else null
 
 
 ## What a camera at the wearer's eyes draws: everything but the meshes made for others to look at.
@@ -214,6 +230,16 @@ func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER, p_engine_sp
 	if p_engine_springs:
 		springs = PeerSprings.on(self)
 	return true
+
+
+## Where the left hand of somebody who stands at ease is, from the head, over the head's height from the floor: below the
+## shoulder and a little out, the elbow bent by some twenty degrees. Of a body that looks along -Z.
+func hand_at_side() -> Vector3:
+	var upper := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[0][0])).origin
+	var lower := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[0][1])).origin
+	var hand := skeleton.get_bone_global_rest(skeleton.find_bone(ARM_BONES[0][2])).origin
+	var arm := upper.distance_to(lower) + lower.distance_to(hand)
+	return Vector3(-absf(upper.x - _head_rest.x) - 0.12 * arm, upper.y - 0.98 * arm - _head_rest.y, -0.08 * arm) / _head_rest.y
 
 
 ## The engine's TwoBoneIK3D solves each arm, from the upper arm to the hand, so that the hand is at its target. It
@@ -317,6 +343,7 @@ func renew() -> void:
 	_followed_usec = 0
 	_real_hands = [null, null]
 	calibration = ArmCalibration.new()
+	_trunk_known = false
 
 
 ## Steps the model's spring bones, or leaves them where they are.
@@ -342,21 +369,22 @@ func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 		_stands_anew = true
 		if springs != null:
 			PeerSprings.collide(self, springs, _size)
-	# The body stands under the head, turned the way the head faces; the head bone takes the head's whole turn.
-	var facing: Vector3 = -head.pose.basis.z
-	var turn := Basis(Vector3.UP, atan2(-facing.x, -facing.z)) * FACING
+	var now := Time.get_ticks_usec()
+	var passed := p_delta if p_delta >= 0.0 else (0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6)
+	# The body stands under the head; the head bone takes the head's whole turn.
+	_turn_trunk(p_parts, passed)
+	var turn := Basis(Vector3.UP, _trunk) * FACING
 	model.global_transform = Transform3D(turn.scaled(Vector3.ONE * _size), head.pose.origin - turn * (_head_rest * _size))
 	_head_turn = head.pose.basis.orthonormalized() * FACING
 	_head_seen = true
-	var now := Time.get_ticks_usec()
 	var hands: Array = [null, null]
 	for arm in 2:
 		if p_parts[arm + 1].valid:
 			hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
-	var passed := p_delta if p_delta >= 0.0 else (0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6)
 	calibration.update(passed, head.pose, hands, p_floor_height)
 	_followed_usec = now
 	frame.advance(passed, Vector3(head.pose.origin.x, p_floor_height, head.pose.origin.z), head.pose)
+	frame.facing = _trunk
 	if legs != null:
 		legs.step(frame)
 	if colliders.is_empty() and calibration.stature > 0.0:
@@ -378,6 +406,24 @@ func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 					(upper.distance_to(lower) + lower.distance_to(hand)) * _size)
 		hand_targets[arm].global_transform = target
 		_real_hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
+
+
+## Which way the trunk faces, about +Y, p_passed seconds on.
+func _turn_trunk(p_parts: Array, p_passed: float) -> void:
+	var head: Transform3D = p_parts[0].pose
+	var looks := atan2(head.basis.z.x, head.basis.z.z)
+	if _stands_anew or frame.jumped or not _trunk_known:
+		_trunk = looks
+		_trunk_known = true
+	var toward := looks
+	var seconds := TRUNK_WALKING_SECONDS if Vector2(frame.velocity.x, frame.velocity.z).length() > TRUNK_WALKS else TRUNK_STANDING_SECONDS
+	if p_parts[1].valid and p_parts[2].valid:
+		var between: Vector3 = ((p_parts[1].pose as Transform3D).origin + (p_parts[2].pose as Transform3D).origin) / 2.0 - head.origin
+		if Vector2(between.x, between.z).length() > HANDS_BEFORE_METRES:
+			toward = looks + clampf(angle_difference(looks, atan2(-between.x, -between.z)), -NECK_TURN_MOST, NECK_TURN_MOST)
+			seconds = TRUNK_WITH_HANDS_SECONDS
+	_trunk = lerp_angle(_trunk, toward, 1.0 - exp(-p_passed / seconds))
+	_trunk = looks + clampf(angle_difference(looks, _trunk), -NECK_TURN_MOST, NECK_TURN_MOST)
 
 
 ## Where a thing held in a hand is drawn for the wearer. The avatar's hand is not where the person's is when their
