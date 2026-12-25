@@ -139,6 +139,7 @@ struct IslandMachine {
 	};
 	struct Event {
 		EventKind kind = EventKind::tick_due;
+		uint64_t at = 0; // when it is handled, by the run loop's clock in milliseconds
 		uint64_t session = 0; // the connection's number, which no other connection of this instance ever has
 		netphys::WireRequest request;
 		netphys::EntityPacket packet;
@@ -150,6 +151,7 @@ struct IslandMachine {
 		uint64_t epoch = 0;
 		uint64_t sequence = 0;
 		uint64_t committed_tick = 0;
+		uint64_t lease_renewed_at = 0; // claimed: when the claim that landed was sent, by the same clock
 		// claimed: the cubes the rows have a pose for, each with who controls it.
 		std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 		std::vector<uint32_t> restored_built; // claimed: which of them are builds
@@ -284,7 +286,8 @@ struct IslandMachine {
 		bool party_moved = false;
 		uint64_t party_period = 0;
 		party_schedule::Point party_point;
-		uint64_t first_sent_at = 0; // the count of timer ticks when it was first sent
+		uint64_t first_sent_at = 0; // the clock when it was first sent
+		uint64_t first_sent_in_period = 0; // planted: the count of timer ticks then
 	};
 
 	uint32_t zone = ISLAND_ZONE;
@@ -296,11 +299,12 @@ struct IslandMachine {
 	uint64_t sequence = 0;
 	uint64_t tick = 0;
 	uint64_t committed_tick = 0;
-	// Timer ticks since the lease was last known renewed. A commit renews the lease from when it is sent, and a
-	// commit learned of late (sent again after it ran out of time, and found landed) renewed it when it was
-	// first sent: so the count goes on from that send, not from the news. Counting from the news would let the
-	// holder speak after its lease had passed.
-	uint64_t ticks_since_commit = 0;
+	uint64_t clock = 0; // the newest event's time, in milliseconds
+	// When the lease was last renewed, for all that is known: when the commit that renewed it was first sent, and not
+	// when it was heard to have landed. Counted from the news, or in timer ticks that may come late, the holder could
+	// speak after its lease had passed.
+	uint64_t lease_renewed_at = 0;
+	uint64_t renewed_in_period = 0; // planted: the count of timer ticks when it was heard of
 	uint64_t timer_ticks = 0;
 	uint64_t ticks_since_commit_started = TICKS_BETWEEN_COMMITS;
 	bool in_flight = false;
@@ -377,7 +381,8 @@ struct IslandMachine {
 			return false;
 		}
 		r_timer = 0;
-		r_seconds = TICK_SECONDS;
+		r_seconds = TICK_SECONDS + planted_defects().timer_late_seconds;
+		planted_defects().timer_late_seconds = 0;
 		return true;
 	}
 	static Event timeout_event(int) {
@@ -385,13 +390,19 @@ struct IslandMachine {
 		event.kind = EventKind::tick_due;
 		return event;
 	}
+	static void handled_at(Event& r_event, double p_seconds) { r_event.at = (uint64_t)(p_seconds * 1000.0); }
 
 	bool lawless() const { return defects != nullptr && defects->relay_without_lease; }
+	uint64_t lease_age() const {
+		return defects != nullptr && defects->lease_counted_in_ticks
+		           ? (timer_ticks - renewed_in_period) * 1000 / TICK_HZ
+		           : clock - lease_renewed_at;
+	}
 	bool quiet() const {
 		// planted: the holder speaks until the lease's whole term has passed, and not its term less its margin
-		uint64_t late = defects != nullptr && defects->quiet_late ? LEASE_MARGIN_MILLISECONDS * TICK_HZ / 1000 : 0;
+		uint64_t late = defects != nullptr && defects->quiet_late ? LEASE_MARGIN_MILLISECONDS : 0;
 		bool held = defects != nullptr && defects->held_is_quiet && defects->actions_to_hold > 0 && applying;
-		return (held || ticks_since_commit >= QUIET_AFTER_TICKS + late) && !lawless();
+		return (held || lease_age() >= QUIET_AFTER_MILLISECONDS + late) && !lawless();
 	}
 	bool at_bound() const { return tick >= committed_tick + DURABILITY_WINDOW_TICKS && !lawless(); }
 	// After a commit that took longer than the durability window, the next span is sent when the tick reaches
@@ -413,7 +424,7 @@ struct IslandMachine {
 			return waits;
 		}
 		return !at_bound() && span_waited_ticks < DURABILITY_WINDOW_TICKS &&
-		       ticks_since_commit + DURABILITY_WINDOW_TICKS < QUIET_AFTER_TICKS;
+		       lease_age() + DURABILITY_WINDOW_MILLISECONDS < QUIET_AFTER_MILLISECONDS;
 	}
 
 	std::vector<Action> handle_event(const Event& p_event) {
@@ -421,6 +432,7 @@ struct IslandMachine {
 		if (state == State::stopped) {
 			return actions;
 		}
+		clock = std::max(clock, p_event.at);
 		switch (p_event.kind) {
 		case EventKind::start:
 			actions.push_back(plain(ActionKind::claim));
@@ -432,7 +444,8 @@ struct IslandMachine {
 			sequence = p_event.sequence;
 			tick = p_event.committed_tick;
 			committed_tick = p_event.committed_tick;
-			ticks_since_commit = 0;
+			lease_renewed_at = p_event.lease_renewed_at;
+			renewed_in_period = timer_ticks;
 			cubes.clear();
 			for (std::pair<uint32_t, netphys::EntityPacket> const& restored : p_event.restored) {
 				Cube& cube = cubes[restored.second.gid];
@@ -475,7 +488,6 @@ struct IslandMachine {
 			if (state != State::held) {
 				break;
 			}
-			ticks_since_commit++;
 			timer_ticks++;
 			ticks_since_commit_started++;
 			ticks_since_sweep++;
@@ -487,10 +499,10 @@ struct IslandMachine {
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
 			if (!at_bound() && !quiet()) {
 				if (lawless() &&
-				    (ticks_since_commit >= QUIET_AFTER_TICKS || tick >= committed_tick + DURABILITY_WINDOW_TICKS)) {
+				    (lease_age() >= QUIET_AFTER_MILLISECONDS || tick >= committed_tick + DURABILITY_WINDOW_TICKS)) {
 					defects->took_effect("relay_without_lease");
-				} else if (ticks_since_commit >= QUIET_AFTER_TICKS) {
-					defects->took_effect("quiet_late");
+				} else if (clock - lease_renewed_at >= QUIET_AFTER_MILLISECONDS) {
+					defects->took_effect(defects->quiet_late ? "quiet_late" : "lease_counted_in_ticks");
 				}
 				for (size_t early = 0; early < built_early.size(); early++) {
 					defects->took_effect("build_shown_before_commit");
@@ -719,8 +731,9 @@ struct IslandMachine {
 			if (p_event.outcome == netphys::LEASE_COMMITTED) {
 				sequence = attempt->span.sequence;
 				committed_tick = attempt->span.last_tick;
-				ticks_since_commit = timer_ticks - attempt->first_sent_at;
-				last_commit_slow = ticks_since_commit > DURABILITY_WINDOW_TICKS;
+				lease_renewed_at = std::max(lease_renewed_at, attempt->first_sent_at);
+				renewed_in_period = attempt->first_sent_in_period;
+				last_commit_slow = clock - attempt->first_sent_at > DURABILITY_WINDOW_MILLISECONDS;
 				span_waited_ticks = 0;
 				attempt.reset();
 				// Two commits, not one: the first to be reported may be an attempt that landed before the action began.
@@ -1423,7 +1436,8 @@ private:
 				made.party_period = party_period;
 				made.party_point = party_point;
 				party_moved = false;
-				made.first_sent_at = timer_ticks;
+				made.first_sent_at = clock;
+				made.first_sent_in_period = timer_ticks;
 				spans_waited += span_waited_ticks > 0 ? 1 : 0;
 				made.span.sequence = sequence + 1;
 				made.span.first_tick = committed_tick < tick ? committed_tick + 1 : tick;
