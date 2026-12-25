@@ -834,16 +834,17 @@ Future<Event> restore_delayed(IslandShell* p_shell) {
 }
 
 // Asks for each island in turn until one is free, and takes it.
-Future<netphys::ClaimResult> claim_free_island(IslandShell* p_shell, uint64_t* r_claimed_at) {
+Future<netphys::ClaimResult> claim_free_island(IslandShell* p_shell,
+                                               uint64_t* r_claimed_at,
+                                               std::vector<IslandZone>* r_zones) {
 	Transaction transaction(p_shell->database);
 	netphys::gate::FlowTxnAdapter adapter{ &transaction };
 	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
 	netphys::ClaimResult claim;
-	std::vector<IslandZone> zones;
 	for (;;) {
 		// Read again at each pass, so that a standby takes a zone whose row was written after it started.
-		std::vector<IslandZone> there_are = co_await read_zones(p_shell->database);
-		zones = there_are;
+		std::vector<IslandZone> zones = co_await read_zones(p_shell->database);
+		*r_zones = zones;
 		size_t first = (size_t)(p_shell->owner % zones.size());
 		for (size_t offset = 0; offset < zones.size() && !claim.claimed; offset++) {
 			if (planted_defects().standbys_wait) {
@@ -895,8 +896,9 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	netphys::ClaimResult claim;
 	uint64_t renewed_at = 0;
 	Optional<Event> read;
+	std::vector<IslandZone> zones;
 	while (!read.present()) {
-		claim = co_await claim_free_island(p_shell, &renewed_at);
+		claim = co_await claim_free_island(p_shell, &renewed_at, &zones);
 		p_shell->lease_held->zone = p_shell->zone;
 		p_shell->lease_held->epoch = claim.epoch;
 		p_shell->lease_held->held = true;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# island_physics -- the recruited island authority steps the physics guest in the simulator: three situations with one Unseed on two runs, and five planted controls (a cold build is long)
+# island_physics -- the recruited island authority steps the physics guest in the simulator: three situations with one Unseed on two runs, and six planted controls (a cold build is long)
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 step "Build the simulation server and the physics guest (.#fdbserver, .#avbd-guest)" <<'STEP'

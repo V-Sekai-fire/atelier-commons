@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # island_physics_sim.sh -- the island authority's physics under the simulator, fault injection on.
 #
-# Three situations, each on two seeds, each run twice: both runs must pass and end on one Unseed. Then five planted
+# Three situations, each on two seeds, each run twice: both runs must pass and end on one Unseed. Then six planted
 # defects, each of which must take effect and fail the run by the workload's own reason. $GUEST is the physics guest,
 # $ROOT and $WORK are the gate's, $FDBSERVER names another server binary, and $JOBS how many simulations run at once.
 set -euo pipefail
@@ -26,7 +26,7 @@ export -f run_one
 export runs server guest tests
 
 situations="island_physics:51 island_physics:52 island_physics_resting:53 island_physics_resting:54 island_physics_late:55 island_physics_late:56"
-controls="input_changed:51:the_world_is_not_the_one_its_commands_make step_left_out:51:the_world_is_not_the_one_its_commands_make wrong_guest:51:no_holder_stepped_the_island resting_stepped:53:moved_an_island_that_nobody_had_touched tick_waits:55:ticks_waited_for_its_world"
+controls="input_changed:51:the_world_is_not_the_one_its_commands_make step_left_out:51:the_world_is_not_the_one_its_commands_make wrong_guest:51:no_holder_stepped_the_island resting_stepped:53:moved_an_island_that_nobody_had_touched tick_waits:55:ticks_waited_for_its_world sleeping_unsent:53:newcomer_to_a_sleeping_island"
 {
 	for entry in $situations; do
 		for run in a b; do

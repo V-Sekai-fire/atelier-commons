@@ -27,13 +27,15 @@
 // and must come out bit for bit. The rows of the committed span must be what the world was at the span's last tick, and
 // a new holder must have begun from the committed rows and nothing else.
 //   moving   one cube is in a hand, and the holder is lost while the others fall on it.
-//   resting  the holder is lost when the pile sleeps. The new one steps nothing, and no cube moves.
+//   resting  the holder is lost when the pile sleeps. The new one steps nothing, and no cube moves. A viewer that comes
+//            at any tick after that is handed every cube, at the place its row has.
 //   late     a step takes longer than a tick's period. The island's ticks go on at their rate without it.
 //
 // Each option named plant_* plants a defect, and a run with one must fail.
 
 #include "fdbclient/NativeAPI.h"
 #include "fdbserver/core/Knobs.h"
+#include "fdbserver/islandauthority/island_interest.h"
 #include "fdbserver/islandauthority/island_physics.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/islandauthority/island_world.h"
@@ -99,6 +101,7 @@ struct IslandPhysicsWorkload : TestWorkload {
 	bool plant_wrong_guest;
 	bool plant_resting_stepped;
 	bool plant_tick_waits;
+	bool plant_sleeping_unsent;
 	bool verified = false;
 
 	IslandPhysicsWorkload(WorkloadContext const& p_context) : TestWorkload(p_context) {
@@ -110,6 +113,7 @@ struct IslandPhysicsWorkload : TestWorkload {
 		plant_wrong_guest = getOption(options, "plant_wrong_guest"_sr, false);
 		plant_resting_stepped = getOption(options, "plant_resting_stepped"_sr, false);
 		plant_tick_waits = getOption(options, "plant_tick_waits"_sr, false);
+		plant_sleeping_unsent = getOption(options, "plant_sleeping_unsent"_sr, false);
 	}
 
 	Future<Void> start(Database const& p_database) override {
@@ -379,6 +383,34 @@ struct IslandPhysicsWorkload : TestWorkload {
 		                                                   : p_self->fail("no new holder stepped the island's world");
 	}
 
+	// Whether somebody who comes into a sleeping island at any tick after p_tick sees all of it: stands them in the
+	// scene, with nothing handed to them before, and asks the role's own interest at each tick it delivered.
+	static bool newcomer_sees_all(IslandPhysicsWorkload* p_self, Committed const& p_committed, uint64_t p_tick) {
+		size_t ticks = 0;
+		for (island_authority::TickPositions const& tick : island_authority::observations().positions) {
+			if (tick.zone != ZONE || tick.tick <= p_tick) {
+				continue;
+			}
+			std::set<uint32_t> seen_before;
+			std::vector<island_authority::CubeSeen> handed =
+			    island_authority::island_sees(netphys::vischeck::Point{ 0, 0, 0 }, tick.cubes, seen_before);
+			WorldTick shown;
+			for (island_authority::CubeSeen const& cube : handed) {
+				WorldCube place;
+				place.gid = cube.gid;
+				std::copy(std::begin(cube.position), std::end(cube.position), std::begin(place.position));
+				shown.cubes.push_back(place);
+			}
+			if (handed.size() != CUBES || !rows_are(p_committed, shown)) {
+				return p_self->fail("a newcomer to a sleeping island is handed " + std::to_string(handed.size()) +
+				                    " of its cubes in place at tick " + std::to_string(tick.tick));
+			}
+			ticks++;
+		}
+		std::printf("island_physics resting: a newcomer is handed all %u cubes at each of %zu ticks\n", CUBES, ticks);
+		return ticks >= STEPS_WANTED || p_self->fail("too few ticks of the sleeping island were delivered");
+	}
+
 	static Future<bool> judge(IslandPhysicsWorkload* p_self, Database p_database, GuestProgram const* p_program) {
 		std::vector<Observations::WorldStep> const& steps = island_authority::observations().world_steps;
 		bool rests = p_self->scenario == "resting";
@@ -425,6 +457,9 @@ struct IslandPhysicsWorkload : TestWorkload {
 			if (steps.size() != stepped_before || after.poses != before.poses) {
 				co_return p_self->fail("a new holder moved an island that nobody had touched");
 			}
+			if (!newcomer_sees_all(p_self, after, before.last_tick)) {
+				co_return false;
+			}
 			std::printf("island_physics resting: %llu ticks after the pile slept, no step and no row changed\n",
 			            (unsigned long long)(after.last_tick - before.last_tick));
 		} else {
@@ -459,6 +494,7 @@ struct IslandPhysicsWorkload : TestWorkload {
 		defects.world_step_left_out = p_self->plant_step_left_out;
 		defects.resting_world_stepped = p_self->plant_resting_stepped;
 		defects.tick_waits_for_world = p_self->plant_tick_waits;
+		defects.sleeping_cubes_unsent = p_self->plant_sleeping_unsent;
 		defects.world_step_seconds = p_self->scenario == "late" ? 0.125 : 0;
 
 		co_await seed(p_self, p_database);
