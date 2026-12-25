@@ -20,7 +20,7 @@
 # NETPHYSD; which program answers on the port is asked of the kernel before the walks and after them.
 # NETPHYSD, NETPHYSD_PLANTED, OLD_NETPHYSD (for no_result), PEOPLE_RECORDER, FDBSERVER, FDBCLI, SEED and GUEST_ELF name
 # the programs, and WORK a directory. $SIGHT_PORT and $SIGHT_FDB_PORT are its ports. $SIGHT_SERVER_CPUS and
-# $SIGHT_RECORDER_CPUS are lists of processors for taskset, apart from each other, so that neither slows the other down.
+# $SIGHT_RECORDER_CPUS, and $SIGHT_JUDGE_CPUS for quiet, are lists of processors for taskset, apart from each other, so that neither slows the other down.
 set -euo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 port="${SIGHT_PORT:-7883}"
@@ -29,6 +29,7 @@ state="${WORK:?name a directory in WORK}/people_sight"
 cluster="$state/fdb.cluster"
 every="0-$(($(nproc) - 1))"
 server_cpus="${SIGHT_SERVER_CPUS:-$every}" recorder_cpus="${SIGHT_RECORDER_CPUS:-$every}"
+judge_cpus="${SIGHT_JUDGE_CPUS:-$every}"
 database_pid="" server_pid="" data=""
 
 stop_server() {
@@ -96,10 +97,12 @@ walk() {
 judge() {
 	local name="$1" program="$2"
 	shift 2
-	python3 "$scripts/judge_people_sight.py" "$state/$name" --server-before "$state/$name.before" \
+	taskset -c "$judge_cpus" python3 "$scripts/judge_people_sight.py" "$state/$name" --server-before "$state/$name.before" \
 		--server-after "$state/$name.after" --server-log "$state/$name.server" --program "$program" --setting NETPHYSD_PEOPLE=1 "$@"
 }
 
+# In quiet each verdict goes to $state/NAME.verdict, and is made while the next walks are walked already.
+behind="" judges=()
 # live NAME PROGRAM WALKS... -- JUDGE...: a server of its own, the walks on it, and the verdict
 live() {
 	local name="$1" program="$2" walks=() status=0
@@ -113,8 +116,26 @@ live() {
 	start_server "$program" ${plant:+"NETPHYSD_PLANT=$plant"} || return 1
 	walk "$name" "${walks[@]}"
 	stop_server
+	if [ -n "$behind" ]; then
+		(judge "$name" "$program" "$@" > "$state/$name.verdict" 2>&1) &
+		judges+=("$name:$!")
+		return
+	fi
 	judge "$name" "$program" "$@" || status=$?
 	return "$status"
+}
+# verdicts: wait for those that are being made, print them, and fail if one of them did
+verdicts() {
+	local each status one=0
+	for each in "${judges[@]}"; do
+		status=0
+		wait "${each#*:}" || status=$?
+		echo "== the verdict on ${each%%:*}, exit status $status"
+		cat "$state/${each%%:*}.verdict"
+		if [ "$status" != 0 ]; then one=1; fi
+	done
+	judges=()
+	return "$one"
 }
 cases() { live cases "$NETPHYSD" cases -- --clock --ring 0 --ring 1 --ring 2 "$@"; }
 short() { live short "$NETPHYSD" short -- --clock --ring 0 --ring 1; }
@@ -148,10 +169,13 @@ planted)
 	;;
 quiet)
 	shift
-	if cases && short; then
-		planted "$@" || failed=1
-		pauses || failed=1
-		crowd || failed=1
+	behind=yes
+	cases && short || failed=1
+	if verdicts && [ "$failed" = 0 ]; then
+		for next in "planted $*" pauses crowd; do
+			$next || failed=1
+		done
+		verdicts || failed=1
 	else
 		failed=1
 		echo "the plain run did not pass, so nothing else was run"
@@ -171,7 +195,7 @@ no_result)
 	}
 	start_server "$NETPHYSD"
 	walk good crowd --people 2 --seconds 5
-	judge good "$NETPHYSD" | grep 'the server on port' || { echo "FAIL: the judge does not know the build under test"; failed=1; }
+	{ judge good "$NETPHYSD" || true; } | grep 'the server on port' || { echo "FAIL: the judge does not know the build under test"; failed=1; }
 	for name in stopped restarted; do
 		for kind in packets events server; do cp "$state/good.$kind" "$state/$name.$kind"; done
 	done
