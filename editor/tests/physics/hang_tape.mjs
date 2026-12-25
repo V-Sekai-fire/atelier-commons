@@ -22,7 +22,7 @@ export function ball(){
   const rests=[[1,0,0,0, 0,1,0,1.5, 0,0,1,0],[1,0,0,0, 0,1,0,1.3, 0,0,1,0]]
   const hair=hang({guides,holds:new Float32Array(count).fill(.05),bones:rests.flat(),numbers:numbers({stiffness:53,damping:16}),every:2,rate:240,
     shapes:[[0,0,1.5,0,radius,0,1.44,0,radius],[1,-.15,1.3,0,.05,.15,1.3,0,.05]]})
-  return {settings:{motion:{version,bones:['head','chest'],rests,bone:0,metre:1,timing:[240,.1,.5]},replaces:{materials:['Hair'],chains:['Hair.Root']},skin_size:[1,1],
+  return {settings:{motion:{version,bones:['head','chest'],rests,bone:0,metre:1,timing:[240,.1,.5],gravity:5,air:12,air_most:15},replaces:{materials:['Hair'],chains:['Hair.Root']},skin_size:[1,1],
     tint:[.1,.1,.1],accent:[.1,.1,.1],sun:[0,1,0],skull:[0,0,0],finish:[.0001,1,.3,.1],power:1},
   arrays:{fibers:guides,guides,ids:Uint16Array.from({length:count},(_,g)=>g),shade:new Float32Array(count).fill(1),skin:new Uint8Array(1),...packed(hair)}}
 }
@@ -64,7 +64,8 @@ export function play({settings,arrays},before=()=>{},after=()=>{}){
     for(const solver of solvers){
       const {ni,nd,i_at,d_at}=solver,N=new Int32Array(memory.buffer,i_at,ni),D=new Float64Array(memory.buffer,d_at,nd),frame=N[14]
       D.set(poses.subarray(12*bones*f,12*bones*(f+1)),N[frame+1]+12*bones)
-      D.set([times[f],...timing,0,-9.81/settings.motion.metre,0,...pushes.subarray(3*f,3*f+3)],N[frame+10])
+      D.set([times[f],...timing,0,-settings.motion.gravity/settings.motion.metre,0,...pushes.subarray(3*f,3*f+3),
+        settings.motion.air,settings.motion.air_most/settings.motion.metre],N[frame+10])
       N[0]=2
       before(solvers.indexOf(solver),N,D)
       exports.avbd_run(i_at,ni,d_at,nd)

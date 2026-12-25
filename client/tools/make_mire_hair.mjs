@@ -159,6 +159,6 @@ for(let v=0;v<vertices;v++){
 writeFileSync(process.argv[3],write_arrays({
   source:url,author:dump.author,license:dump.license,changes:'Guides laid along the hair; the hair mesh at rest, with the knots each vertex goes with.',
   replaces:{materials:['Mire.Mt.Hair'],chains:['Hair.Root','Hair.Back','Hair.Front','Hair.Side.L','Hair.Side.R','Hair.Middle.L','Hair.Middle.R']},
-  motion:{version,bones,rests:at_rest,bone:0,metre:1,timing:[240,.1,.5],far_timing:[144,.1,.5]}
+  motion:{version,bones,rests:at_rest,bone:0,metre:1,timing:[240,.1,.5],far_timing:[144,.1,.5],gravity:5,air:12,air_most:15}
 },{guides,holds,shell_rest:places,shell_normals:normals,shell_uv:Float32Array.from(uv),shell_indices:Int32Array.from(indices),shell_links:new Uint8Array(links.buffer),...packed(solver(2,240)),...packed(solver(6,144),'far')}))
 console.log(`PASS ${count} guides, ${vertices} vertices`)

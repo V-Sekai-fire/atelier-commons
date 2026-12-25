@@ -58,7 +58,8 @@ func _play(p_drag := 1.0, p_short_frame := -1) -> Array:
 		if frame == p_short_frame:
 			rate = (ceilf(_times[frame] * rate - 1e-6) - 1.0) / _times[frame]
 		solvers.begin(_poses.slice(bones * frame, bones * (frame + 1)), PackedFloat64Array([_times[frame], rate, motion.timing[1],
-				motion.timing[2], 0.0, -9.81 / motion.metre, 0.0, _pushes[3 * frame], _pushes[3 * frame + 1], _pushes[3 * frame + 2]]))
+				motion.timing[2], 0.0, -motion.gravity / motion.metre, 0.0, _pushes[3 * frame], _pushes[3 * frame + 1], _pushes[3 * frame + 2],
+				motion.air, motion.air_most / motion.metre]))
 		if first < 0 and solvers.moved() != _moved.slice(row * frame, row * (frame + 1)):
 			first = frame
 	var last := PackedByteArray()

@@ -157,10 +157,10 @@ struct Solvers
         for (Solver& solver : solvers)
         {
             const int* frame = solver.frame();
-            if (bone_reals != 12 * (int64_t)frame[0] || setting_reals != 10)
+            if (bone_reals != 12 * (int64_t)frame[0] || setting_reals != 12)
                 return;
             memcpy(solver.reals.data() + frame[1] + bone_reals, engine.real_of(bones, 0), (size_t)bone_reals * sizeof(double));
-            memcpy(solver.reals.data() + frame[10], engine.real_of(settings, 0), 10 * sizeof(double));
+            memcpy(solver.reals.data() + frame[10], engine.real_of(settings, 0), 12 * sizeof(double));
         }
         if (solvers.empty())
             return;

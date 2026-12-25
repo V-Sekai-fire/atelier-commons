@@ -103,7 +103,7 @@ func _process(_delta: float) -> bool:
 		_own = Person.new(0.0)
 		var whole := FileAccess.get_file_as_bytes(PATH.get_basename() + ".strands")
 		var older := whole.duplicate()
-		var at := _find(whole, '"version":1'.to_ascii_buffer())
+		var at := _find(whole, '"version":2'.to_ascii_buffer())
 		older[at + 10] = "0".unicode_at(0)
 		FileAccess.open("user://older.strands", FileAccess.WRITE).store_buffer(older)
 		FileAccess.open("user://half.strands", FileAccess.WRITE).store_buffer(whole.slice(0, whole.size() / 2))
