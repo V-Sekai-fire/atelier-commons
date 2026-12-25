@@ -30,7 +30,7 @@
 //   legs_fit(parts)         the third, with the clip's own pose when parts is empty, else with those 12 numbers a part in
 //                           the world and the two heights. Gives: for every bone its pose against its parent (12 numbers),
 //                           then for each foot its ankle's place (3), the way it points, whether it is planted, and
-//                           where the part of the sole it stands on is (3); then how far the pelvis was let down, whether the plain stand is
+//                           where the part of the sole it stands on is (3); then how far the pelvis was held up by a knee, whether the plain stand is
 //                           shown, the seconds stood still, matched and plain while moving, and how often that came: in all
 //                           and for each fault of walking_legs.hpp Fault
 //   legs_wait()             from now on each step waits for the matcher, for a test to be the same every time
@@ -194,10 +194,20 @@ Variant legs_match(PackedArray<double> frame_numbers)
     if (in.size() != 27)
         return Variant(PackedArray<double>({}));
     const Seen now{{in[1], in[2], in[3]}, in[4], in[5], place_of(&in[7])};
+    // An avatar is worn by one person after another: nothing of the last one stays.
+    if (in[26] >= 0 && (int64_t)in[26] != person.number)
+    {
+        matcher.wait_for(person);
+        const Avatar avatar = person.avatar;
+        const bool waits = person.waits;
+        person = Person();
+        person.avatar = avatar;
+        person.waits = waits;
+        person.number = (int64_t)in[26];
+        person.turn = (int)(person.number % 24);
+    }
     person.size = in[19];
     person.fit.planting = in[20] != 0;
-    if (in[26] >= 0)
-        person.turn = (int)in[26];
     person.level = std::clamp((int)in[21], (int)NEAR, (int)FAR);
     std::vector<double> out;
     if (!advance(person, now, in[0], in[6] != 0, person.avatar.bones[NECK].place.at.y * person.size, {in[22], in[23], in[24]}, in[25]))
@@ -207,7 +217,7 @@ Variant legs_match(PackedArray<double> frame_numbers)
     out.push_back(person.pose.size);
     append(out, person.pose.origin);
     append(out, person.walk.stand);
-    out.insert(out.end(), {person.walk.yaw, (double)person.walk.crouched, (double)person.walk.moving, (double)person.pending});
+    out.insert(out.end(), {person.walk.yaw, (double)person.walk.crouched, (double)person.walk.moving, (double)person.pending, person.since_tick / tick_seconds});
     return Variant(PackedArray<double>(std::move(out)));
 }
 
@@ -252,11 +262,11 @@ Variant legs_fit(PackedArray<double> parts)
     for (int side = 0; side < 2; side++)
     {
         Place hand;
-        out.push_back((double)hand_shown(person, side, person.since_tick / tick_seconds, hand));
+        out.push_back((double)hand_shown(person, side, hand));
         append(out, hand.turn);
         append(out, hand.at);
     }
-    out.push_back(person.fit.shown_drop);
+    out.push_back(person.fit.shown_lift);
     const Fit& fit = person.fit;
     out.insert(out.end(), {(double)fit.plain, fit.still_seconds, fit.matched_seconds, fit.plain_seconds, (double)fit.plain_begins});
     out.insert(out.end(), fit.faults, fit.faults + FAULTS);

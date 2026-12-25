@@ -23,8 +23,8 @@ inline std::vector<walk_clips::Clip> loaded;
 // person, and at whatever rate, takes the steps of them at the same moments.
 constexpr double tick_seconds = 1.0 / 64.0;
 constexpr int ticks_most = 15; // in one drawn frame, after a stall
-constexpr double hands_follow = 0.03; // halved in
-constexpr double runs_from = 2.0; // legs a second
+constexpr double hand_swings = 0.5; // the sine of an arm's way ahead for a foot a leg's length ahead
+constexpr double arm_hangs = 0.95; // of an arm, from the shoulder to a wrist that hangs
 constexpr double beside_thigh = 0.12; // of a leg, a wrist from the middle of the thigh
 constexpr double arm_straightens = 0.97; // of an arm
 constexpr double velocity_settles = 0.083; // halved in
@@ -41,14 +41,6 @@ inline Seen between(const Seen& a, const Seen& b, double share)
     return {a.head * (1.0 - share) + b.head * share, wrapped(a.head_yaw + wrapped(b.head_yaw - a.head_yaw) * share), a.floor + (b.floor - a.floor) * share,
         {Fit::between(a.skeleton.turn, b.skeleton.turn, share), a.skeleton.at * (1.0 - share) + b.skeleton.at * share}};
 }
-
-// The hands of the clip, for a person whose own nobody tracks: where a wrist is from its shoulder, of an arm's length,
-// and the way the fingers and the thumb point; as the body faces, +Z ahead and +X to its left.
-struct Hands
-{
-    Vector reach[2], fingers[2], thumb[2];
-    bool swing = false; // the person walks: standing, they are not the clip's
-};
 
 struct Person
 {
@@ -69,6 +61,7 @@ struct Person
     Vector asked_from; // where the person was before it, in the matcher's metres
     int asked_mode = 0;
     bool asked_search = false, asked_anew = false;
+    bool stands = true; // they stand still, or their first pose of going on has not come
     bool anew = false; // they stood still, and nothing of how they stood is to tell in which way they go on
     // How far the person was put elsewhere since the last step was asked for, and before that; in the matcher's metres.
     Vector moved, asked_moved;
@@ -90,8 +83,8 @@ struct Person
     int64_t searched = 0; // the last tenth of a second that was searched for
     Vector seen_speed; // of the head between the last two drawn frames
     Vector velocity, tick_head;
-    Hands hands_before, hands;
     double size = 1;
+    int64_t number = -1; // in the world, when it is known
     int turn = 0; // of this person among all, to spread the searches
 };
 
@@ -248,6 +241,14 @@ inline double time_in_phase(const mm::Clip& clip, double phase)
     return time;
 }
 
+// A still person's pose is the world's moment in the standing clip, there and back: who has just come into view of them
+// sees the same one as who watched them for an hour, and the same foot goes first.
+inline double standing_time(const mm::Clip& clip, int64_t step)
+{
+    const double most = std::max(clip.len_s() - 0.1, 0.1), along = std::fmod((double)step * tick_seconds, 2 * most);
+    return along < most ? along : 2 * most - along;
+}
+
 // Far away nobody is searched for: one walk, one run for all, at the person's own speed, and in the stride they were in.
 inline void play_far(Person& person, double seconds)
 {
@@ -348,8 +349,17 @@ inline bool match(Person& person, const Frame& frame, double size)
     }
     else
         play_far(person, frame.seconds); // until the matcher has taken it up
+    const bool stood_still = person.stands;
+    person.stands = (!walk.moving && !walk.turning) || (person.stands && !person.own_clip && !(came && person.asked_anew));
+    if (person.stands && person.level != FAR)
+    {
+        person.clip = standing_clip();
+        person.time = standing_time(g_db.clips[(size_t)person.clip], person.step);
+        at = here;
+        yaw = walk.yaw;
+    }
     const mm::Clip& playing = g_db.clips[(size_t)person.clip];
-    person.switched = person.clip != clip_before || (came && !person.own_clip && person.answer[8] > 0.5f);
+    person.switched = person.clip != clip_before || person.stands != stood_still || (!person.stands && came && !person.own_clip && person.answer[8] > 0.5f);
     const mm::v3 root = mm::Database::sample_root(playing, (float)person.time);
     pose.space = about_up(yaw - mm::Database::sample_yaw(playing, (float)person.time));
     pose.size = ratio;
@@ -400,72 +410,35 @@ inline void take_clip_pose(Person& person)
     person.pose.toe_height = clip.toe_height;
 }
 
-// The hands go after the clip's in a twentieth of a second, so that they do not jump where another clip begins.
-inline void step_hands(Person& person)
+// Where a hand hangs that nobody tracks: from the drawn feet alone, with nothing kept, so that it is as calm as they are.
+// It goes ahead with the foot of the other side and back with that of its own, and hangs beside the thigh between. The wrist's place
+// and turn are about the floor under the head as the person faces, -Z ahead: a hand that hangs has its own -Z down and its
+// thumb, +Y, ahead. False without arms.
+inline bool hand_shown(const Person& person, int side, Place& out)
 {
-    const walk_clips::Clip& clip = loaded[(size_t)person.clip];
-    float world[walk_clips::JOINTS * 12], arms[18];
-    walk_clips::pose_at(clip, (float)person.time, world);
-    walk_clips::arms_at(clip, (float)person.time, arms);
-    const Place hips = [&] {
-        Place place;
-        std::copy(world, world + 9, place.turn.m);
-        place.at = {world[9], world[10], world[11]};
-        return place;
-    }();
-    const Turn to_body = about_up(person.walk.yaw).transposed() * person.pose.space;
-    Hands& hands = person.hands;
-    person.hands_before = hands;
-    const bool fresh = !hands.swing;
-    hands.swing = person.walk.moving && person.level != FAR && person.avatar.arm[0] > 0 && person.avatar.arm[1] > 0;
-    const double old = fresh ? 0.0 : left_after(tick_seconds, hands_follow);
-    // Who was recorded walking also scratched their head. In a walk a hand hangs; a run and a crouch have it higher.
-    const double leg = person.avatar.leg() * person.size;
-    const double free = person.walk.crouched ? 1.0 : eased((flat_length(person.walk.stand_velocity) / leg - runs_from) / 0.8);
-    const auto hang = [&](Vector way, double highest) {
-        way.y = std::min(way.y, highest + (1.0 - highest) * free);
-        return way;
-    };
-    for (int side = 0; side < 2; side++)
-    {
-        const float *arm = arms + side * 9, *hand = world + (walk_clips::LEFT_HAND + side) * 12 + 9;
-        const Vector shoulder = hips.turn * Vector{arm[0], arm[1], arm[2]} + hips.at;
-        const Vector reach = hang(to_body * (Vector{hand[0], hand[1], hand[2]} - shoulder) * (1.0 / std::max((double)clip.arm_length, 0.01)), -0.75);
-        hands.reach[side] = hands.reach[side] * old + reach * (1.0 - old);
-        hands.fingers[side] = hands.fingers[side] * old + hang(to_body * (hips.turn * Vector{arm[3], arm[4], arm[5]}), -0.6) * (1.0 - old);
-        hands.thumb[side] = hands.thumb[side] * old + to_body * (hips.turn * Vector{arm[6], arm[7], arm[8]}) * (1.0 - old);
-    }
-    if (fresh)
-        person.hands_before = hands;
-}
-
-// A wrist and its turn in the drawn frame, about the floor under the head as the person faces, -Z ahead: a hand that
-// hangs has its -Z down and its +Y, the thumb, ahead. False when they stand, or are far away.
-inline bool hand_shown(const Person& person, int side, double share, Place& out)
-{
-    const Hands &a = person.hands_before, &b = person.hands;
     const Avatar& avatar = person.avatar;
-    if (!b.swing)
+    if (avatar.arm[side] <= 0)
         return false;
-    const auto mixed = [&](const Vector* from, const Vector* to) { return from[side] * (1.0 - share) + to[side] * share; };
     const int above = avatar.bones[UPPER_CHEST].there ? UPPER_CHEST : avatar.bones[CHEST].there ? CHEST : SPINE;
     const Place& chest = person.fit.world_shown[above];
     const Vector shoulder = chest.turn * (avatar.shoulder[side] - avatar.bones[above].place.at) * person.size + chest.at;
     const Turn back = about_up(person.seen.head_yaw).transposed();
-    const Vector root{person.seen.head.x, person.seen.floor, person.seen.head.z};
-    const Vector from = back * (shoulder - root);
-    Vector reach = mixed(a.reach, b.reach) * (avatar.arm[side] * person.size);
+    const Vector from = back * (shoulder - Vector{person.seen.head.x, person.seen.floor, person.seen.head.z});
+    const Vector chest_ahead = chest.turn * Vector{0, 0, 1}, ahead = back * unit(Vector{chest_ahead.x, 0, chest_ahead.z}, {0, 0, 1});
+    const auto before_hip = [&](int of) { return dot(back * (person.fit.shown[of].ankle - person.fit.world_shown[LEFT_LEG + 4 * of].at), ahead); };
+    // Half of it from either foot: where one comes down from a run it stops within a step, and the hand is to feel less of it.
+    const double stride = 0.5 * (before_hip(1 - side) - before_hip(side)) / (avatar.leg() * person.size);
+    const double swing = hand_swings * std::tanh(stride);
+    const Vector way = ahead * swing + Vector{0, -std::sqrt(1.0 - swing * swing), 0};
+    Vector reach = way * (arm_hangs * avatar.arm[side] * person.size);
     // Beside the hips and the thigh, however wide they are.
     const double outward = side == 0 ? 1.0 : -1.0, least = (std::fabs(avatar.bones[LEFT_LEG + 4 * side].place.at.x) + beside_thigh * avatar.leg()) * person.size;
     if ((from + reach).x * outward < least)
         reach.x = least * outward - from.x;
-    const double most = arm_straightens * avatar.arm[side] * person.size;
-    reach = reach * std::min(1.0, most / std::max(length(reach), 1e-9));
-    const Vector at = from + reach, z = unit(mixed(a.fingers, b.fingers), {0, -1, 0}) * -1.0;
-    Vector y = mixed(a.thumb, b.thumb);
-    y = unit(y - z * dot(y, z), {0, 0, 1});
+    reach = reach * std::min(1.0, arm_straightens * avatar.arm[side] * person.size / length(reach));
+    const Vector z = way * -1.0, y = unit(ahead - z * dot(ahead, z), {0, 0, 1});
     const Turn about{{-1, 0, 0, 0, 1, 0, 0, 0, -1}};
-    out = {about * columns(cross(y, z), y, z), about * at};
+    out = {about * columns(cross(y, z), y, z), about * (from + reach)};
     return true;
 }
 
@@ -474,7 +447,6 @@ inline void fit_pending(Person& person)
     if (person.pending)
     {
         person.fit.step(person.avatar, person.pose, person.frame, person.skeleton, person.size, person.walk);
-        step_hands(person);
     }
     person.pending = false;
 }

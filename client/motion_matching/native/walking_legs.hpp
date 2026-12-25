@@ -286,7 +286,7 @@ struct Fit
     // The last two steps, and what is drawn between them.
     Settled before, latest;
     Foot shown[2];
-    double pelvis_drop = 0, shown_drop = 0;
+    double pelvis_lift = 0, shown_lift = 0;
     // The hips from under the neck, along the floor: of the matched pose, and as shown.
     Vector matched_lean, lean, lean_from;
     bool planting = true; // off: a control
@@ -395,7 +395,6 @@ struct Fit
         across = across * std::min(1.0, 0.8 * trunk / std::max(flat_length(across), 1e-9));
         Vector hips = neck + across;
         hips.y = neck.y - std::sqrt(trunk * trunk - dot(across, across));
-        const double room = hips.y - (neck.y - trunk);
         hips_shown = between(hips_from, hips_wanted, taken);
         const Turn hips_turn = faces * hips_shown;
 
@@ -405,12 +404,12 @@ struct Fit
 
         for (int side = 0; side < 2; side++)
         {
-            place_foot(avatar, wanted, frame, size, leg, side, hips + sockets[side], still, room);
-            keep_in_reach(avatar, wanted[side], size, leg, side, hips + sockets[side], frame.floor, room);
+            place_foot(avatar, wanted, frame, size, leg, side, hips + sockets[side], still);
+            keep_in_reach(avatar, wanted[side], size, leg, side, hips + sockets[side], frame.floor);
         }
         started = true;
         Place world[BONES];
-        settle(avatar, wanted, skeleton, size, across, hips_turn, frame.floor, seconds, fresh, pelvis_drop, world);
+        settle(avatar, wanted, skeleton, size, across, hips_turn, frame.floor, pelvis_lift, world);
         for (int side = 0; side < 2; side++)
             if (feet[side].planted != (started_before && latest.feet[side].planted))
                 feet[side].turned_at = step_now;
@@ -446,7 +445,7 @@ struct Fit
         const Turn hips_turn = between(before.hips, latest.hips, share);
         drawing = true;
         Place (&world)[BONES] = world_shown;
-        settle(avatar, nullptr, skeleton, size, across, hips_turn, floor, seconds, !drawn, shown_drop, world);
+        settle(avatar, nullptr, skeleton, size, across, hips_turn, floor, shown_lift, world);
         drawing = false;
         drawn = true;
         write(avatar, skeleton, size, world);
@@ -468,37 +467,34 @@ struct Fit
     int64_t step_now = 0;
     bool started_before = false;
 
-    void settle(const Avatar& avatar, const Wanted* wanted, const Place& skeleton, double size, Vector across, const Turn& hips_turn, double floor, double seconds,
-        bool fresh, double& pelvis_drop, Place world[BONES])
+    void settle(const Avatar& avatar, const Wanted* wanted, const Place& skeleton, double size, Vector across, const Turn& hips_turn, double floor,
+        double& pelvis_lift, Place world[BONES])
     {
         const double leg = avatar.leg() * size;
         const Vector neck = skeleton.turn * avatar.bones[NECK].place.at * size + skeleton.at;
         const double trunk = length((avatar.bones[NECK].place.at - avatar.bones[HIPS].place.at) * size);
         Vector hips = neck + across;
         hips.y = neck.y - std::sqrt(trunk * trunk - dot(across, across));
-        const double room = hips.y - (neck.y - trunk);
         Vector sockets[2];
         for (int side = 0; side < 2; side++)
             sockets[side] = hips_turn * (avatar.bones[LEFT_LEG + 4 * side].place.at - avatar.bones[HIPS].place.at) * size;
         for (int side = 0; drawing && side < 2; side++)
-            keep_in_reach(avatar, Wanted(), size, leg, side, hips + sockets[side], floor, room);
+            keep_in_reach(avatar, Wanted(), size, leg, side, hips + sockets[side], floor);
 
-        // Body.cpp: the pelvis drops until a leg reaches its foot. A knee that would bend too far holds it up.
-        double drop = 0, lift = 0;
+        // A knee that would bend too far holds the pelvis up. A leg that is too short lifts its heel, and the pelvis does not
+        // come down to it: with a trunk that keeps its length millimetres down would be centimetres to the front or back.
+        double lift = 0;
         for (int side = 0; side < 2; side++)
         {
             const Vector socket = hips + sockets[side];
             const double flat = flat_length(feet[side].ankle - socket);
             const double thigh = segment(avatar, side, 0) * size, shin = segment(avatar, side, 1) * size;
             const double shortest = std::sqrt(thigh * thigh + shin * shin + 2 * thigh * shin * std::cos(avatar.knee_most));
-            drop = std::max(drop, needed_drop(avatar, side, size, socket, feet[side].ankle));
             if (flat < shortest)
                 lift = std::max(lift, feet[side].ankle.y + std::sqrt(shortest * shortest - flat * flat) - socket.y);
         }
-        // What comes up again comes up like a body, and not at once.
-        drop = std::min(std::max(drop, fresh || pelvis_drop <= 0 ? 0.0 : pelvis_drop * left_after(seconds, 0.05)), room);
-        pelvis_drop = lift > 0 ? -lift : drop;
-        hips.y -= pelvis_drop;
+        pelvis_lift = lift;
+        hips.y += lift;
         const double upright = std::min(neck.y - hips.y, trunk), over = std::sqrt(trunk * trunk - upright * upright);
         const Vector out_of_line = unit(across, hips_turn * Vector{0, 0, -1}) * over;
         hips.x = neck.x + out_of_line.x;
@@ -680,7 +676,7 @@ struct Fit
         return wanted;
     }
 
-    void place_foot(const Avatar& avatar, const Wanted both[2], const Frame& frame, double size, double leg, int side, Vector socket, bool still, double room)
+    void place_foot(const Avatar& avatar, const Wanted both[2], const Frame& frame, double size, double leg, int side, Vector socket, bool still)
     {
         Foot& foot = feet[side];
         const Wanted& wanted = both[side];
@@ -717,7 +713,7 @@ struct Fit
             const double other_off = flat_length(other_stray) / leg + 0.25 * std::fabs(wrapped(other.yaw - both[1 - side].yaw)) + (after ? 0.1 : 0.0);
             const bool strayed = plain ? flat_length(stray) > (still ? plain_stray_still : ahead ? 0.4 * plain_stray : plain_stray) * leg || yaw_off > plain_stray_yaw
                                        : flat_length(stray) > stray_most * leg || yaw_off > stray_yaw_most;
-            const bool far = needed_drop(avatar, side, size, socket, foot.ankle) > room + 0.02 * leg;
+            const bool far = needed_drop(avatar, side, size, socket, foot.ankle) > 0.02 * leg;
             const bool other_holds = other.known && other.planted && other.let_go > 0.04;
             const bool returns = wanted.rests && (strayed || far) && other_holds && off >= other_off;
             // Past where a leg reaches with its heel up a foot cannot stay, whatever the other does.
@@ -753,7 +749,7 @@ struct Fit
             foot.behind = length(raw - foot.goal) > 1e-6;
             foot.pulled = false;
             foot.ankle = foot.goal + foot.carry * left;
-            bring_near(avatar, size, side, socket, frame.floor, room);
+            bring_near(avatar, size, side, socket, frame.floor);
             foot.yaw = wrapped(wanted.yaw + foot.carry_yaw * left);
             foot.pitch = wanted.pitch + foot.carry_pitch * left;
             // A foot the leg took along before its clip lifts it goes over the floor, and not along it.
@@ -796,8 +792,8 @@ struct Fit
         foot.ankle = foot.print[pivot] - under[pivot];
     }
     // A foot far behind the body stands on its ball, the higher its heel the farther it is, and one far ahead on its
-    // heel. One in the air is brought nearer. room: how far the hips can still come down.
-    void keep_in_reach(const Avatar& avatar, const Wanted& wanted, double size, double leg, int side, Vector socket, double floor, double room)
+    // heel. One in the air is brought nearer. slack: how far from its foot a leg may be.
+    void keep_in_reach(const Avatar& avatar, const Wanted& wanted, double size, double leg, int side, Vector socket, double floor, double slack = 0)
     {
         Foot& foot = feet[side];
         if (!planting)
@@ -806,13 +802,13 @@ struct Fit
         const double before_hip = dot(ahead, foot.ankle - socket), had = foot.pitch;
         const bool leads = before_hip > 0.15 * leg, either = std::fabs(before_hip) < 0.3 * leg;
         // One way for the whole frame: a foot under the hip that is asked again after every turn goes to and fro.
-        for (int way = 0; foot.planted && way < (either ? 2 : 1) && needed_drop(avatar, side, size, socket, foot.ankle) > room; way++)
+        for (int way = 0; foot.planted && way < (either ? 2 : 1) && needed_drop(avatar, side, size, socket, foot.ankle) > slack; way++)
         {
             const bool toes = (way == 0) == leads;
             const double least = std::max(-toes_up_most, way ? had - 0.2 : -toes_up_most), most = std::min(heel_up_most, way ? had + 0.2 : heel_up_most);
             foot.pitch = had;
             stand_on_print(avatar, size, side);
-            while (needed_drop(avatar, side, size, socket, foot.ankle) > room && (toes ? foot.pitch > least : foot.pitch < most))
+            while (needed_drop(avatar, side, size, socket, foot.ankle) > slack && (toes ? foot.pitch > least : foot.pitch < most))
             {
                 foot.pitch += toes ? -0.02 : 0.02;
                 stand_on_print(avatar, size, side);
@@ -820,14 +816,14 @@ struct Fit
         }
         if (drawing && foot.planted)
             return;
-        if (foot.planted && needed_drop(avatar, side, size, socket, foot.ankle) > room + 1e-4)
+        if (foot.planted && needed_drop(avatar, side, size, socket, foot.ankle) > slack + 1e-4)
         {
             foot.pitch = had;
             stand_on_print(avatar, size, side);
         }
         if (foot.planted)
         {
-            if (needed_drop(avatar, side, size, socket, foot.ankle) <= room + 1e-4)
+            if (needed_drop(avatar, side, size, socket, foot.ankle) <= slack + 1e-4)
                 return;
             foot.planted = false;
             foot.steps = wanted.rests;
@@ -837,17 +833,18 @@ struct Fit
         Sole under;
         sole(avatar, side, size, foot.yaw, foot.pitch, under);
         foot.ankle.y = std::max(foot.ankle.y, floor - under[lowest(under)].y);
-        bring_near(avatar, size, side, socket, floor, room);
+        bring_near(avatar, size, side, socket, floor, slack);
     }
     // A step is as long as the leg allows at the height the hips have: the foot in the air is nearer, and not higher.
-    void bring_near(const Avatar& avatar, double size, int side, Vector socket, double floor, double room)
+    void bring_near(const Avatar& avatar, double size, int side, Vector socket, double floor, double slack = 0)
     {
         Foot& foot = feet[side];
-        const double longest = reach * (segment(avatar, side, 0) + segment(avatar, side, 1)) * size, hips = socket.y - room, least = 0.1 * longest;
+        const double longest = reach * (segment(avatar, side, 0) + segment(avatar, side, 1)) * size, hips = socket.y - slack, least = 0.1 * longest;
         foot.ankle.y = std::max(foot.ankle.y, hips - std::sqrt(longest * longest - least * least));
         // One that comes ahead is to reach the floor from where it is, and not only the air over it.
-        const bool leads = dot(foot.ankle - socket, goes) > 0;
-        const double down = hips - (leads ? std::min(foot.ankle.y, floor + avatar.ankle_height(side) * size) : foot.ankle.y);
+        // Bit by bit, as the way of somebody who all but stands is any way.
+        const double leads = std::clamp(dot(foot.ankle - socket, goes) / (0.1 * longest), 0.0, 1.0);
+        const double down = hips - foot.ankle.y + leads * std::max(0.0, foot.ankle.y - floor - avatar.ankle_height(side) * size);
         const double most = std::sqrt(std::max(longest * longest - down * down, least * least)), flat = flat_length(foot.ankle - socket);
         foot.pulled = foot.pulled || flat > most + 0.005 * longest;
         if (flat > most)

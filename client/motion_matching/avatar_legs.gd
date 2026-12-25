@@ -56,7 +56,8 @@ var number := -1
 var body := Callable()
 var matched := MatchedWalk.new()
 var feet: Array[Foot] = [Foot.new(), Foot.new()]
-var pelvis_drop := 0.0
+## By a knee that bends no further.
+var pelvis_lift := 0.0
 ## The plain stand or its short steps are shown, for a person who stands still or a matched pose that was at fault.
 var plain := true
 ## Seconds stood still, seconds matched, seconds plain while moving; how often that began, in all and by its FAULTS.
@@ -269,6 +270,7 @@ func step(p_frame: RefCounted, p_level := NEAR) -> void:
 	matched.yaw = answer[19]
 	matched.mode = int(answer[20])
 	matched.moving = answer[21] != 0.0
+	matched.step_share = answer[23]
 	var parts := PackedFloat64Array()
 	# The pose is asked for as often as the legs take a step, 64 times a second, and not in every drawn frame.
 	if body.is_valid() and answer[22] != 0.0:
@@ -293,15 +295,15 @@ func step(p_frame: RefCounted, p_level := NEAR) -> void:
 				Vector3(_fitted[at + 2], _fitted[at + 5], _fitted[at + 8]), Vector3(_fitted[at + 3], _fitted[at + 6], _fitted[at + 9])),
 				Vector3(_fitted[at + 10], _fitted[at + 11], _fitted[at + 12]))
 		at += 13
-	pelvis_drop = _fitted[at]
+	pelvis_lift = _fitted[at]
 	plain = _fitted[at + 1] != 0.0
 	counts = _fitted.slice(at + 2)
 	microseconds = Time.get_ticks_usec() - started
 
 
-## Where the recorded walk has a hand that nobody tracks, 0 the left and 1 the right: the wrist, as this avatar's own arm
-## reaches it, about the floor under the head, turned as the body faces with -Z ahead. A hand that hangs has its own -Z
-## down and its thumb, +Y, ahead. Null while the person stands, or is far away.
+## Where a hand hangs that nobody tracks, 0 the left and 1 the right: beside the thigh, and ahead with the foot of the other
+## side, by where the feet are drawn. The wrist, as this avatar's own arm reaches it, about the floor under the head, turned as
+## the head faces with -Z ahead. A hand that hangs has its own -Z down and its thumb, +Y, ahead. Null without arms.
 func hand_of_walk(p_arm: int) -> Variant:
 	return _hands[p_arm]
 
