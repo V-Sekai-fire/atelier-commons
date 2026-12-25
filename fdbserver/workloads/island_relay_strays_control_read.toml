@@ -1,0 +1,12 @@
+# Planted control for island_relay_strays: each such push has the cube's rows read, ahead of every action. This run MUST
+# fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayStraysControlRead'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    strays = true
+    plant_unknown_cubes_read = true
