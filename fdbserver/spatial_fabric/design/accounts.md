@@ -11,6 +11,9 @@ a client written for Uro signs in without change.
 > Note: A bot signs in by the same routes as a person and gets the same kind of session. No route, field or
 > branch here tells the two apart.
 
+> Parked on 25 December 2026, and not on `main`. The suites below haven't all passed: see [Where it was
+> parked](#where-it-was-parked).
+
 ## What's served
 
 Every route is under `/api/v1` unless it says otherwise. A hub serves them only when its accounts are
@@ -524,3 +527,33 @@ run once.
 > that into aligned vector loads, and keys with a long shared prefix, as a session's are, end the storage
 > server with a segmentation fault. That's a defect of the tree, not of these rows, and it must be mended
 > before a cluster on Redwood holds accounts.
+
+## Where it was parked
+
+The branch is `accounts-on-map-host`, on `map-host-repairs` at `d08cb820`. The simulator server was built once from it, in a
+cached build and not in the hermetic gates. After that build, only suites changed, with one code change: the length of the
+window for password attempts became a field of `AccountService`.
+
+| Suite            | On that server                                                                                              |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| `directory`      | Passed: two seeds, twice each, one `Unseed` a seed, and both controls caught                                |
+| `providers`      | Passed the same way, with its three controls caught                                                         |
+| `hub`            | Passed the same way, with its three controls caught                                                         |
+| `account_guards` | Passed on two seeds, twice each. One of its seven controls ran and was caught: `body_unbounded`. The rest never ran |
+| `inventory`      | Failed one check of 16: the suite expected a token of the old length. Both controls failed on the ownership and restart checks. The suite is corrected and hasn't run since |
+| `accounts`       | Failed one check of 77: the suite counted the rows of password attempts as a change. Stopped before its controls. The suite is corrected and hasn't run since |
+| `accounts_hubs`  | Stopped before a result. It passed with its controls before the account guards were written                 |
+| `web_socket`, `overlay` | Not run on this server. They passed with their controls before the directory, the inventory and the guards |
+| `rules`, `guest` | Not run whole. `rules` passed one seed with the directory's rule, and none with the inventory's. `guest` passed two seeds before the directory's reads were wired in |
+
+Never run: the gates `accounts`, `directory`, `inventory`, and `spatial_fabric_model` through `nix run .#gates`; the codec
+test with the chunked responses; and any sign-in through a real provider.
+
+Next:
+
+1. Rebase on `map-host-repairs` when it's complete. Two files conflict, `map_dispatch.h` and `flake.nix`, and both sides are kept
+   in each. The object rows then have a layout byte, and the guest lists children another way; the directory's
+   reads compiled against both.
+2. Build once, and run every suite in the table with its controls.
+3. Run the gates, `clang-format` and `documentation` among them.
+4. Give a host its providers' identifiers and secrets by file, and build the page at `/login`.
