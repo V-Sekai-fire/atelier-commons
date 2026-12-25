@@ -55,6 +55,7 @@ run pointing pointing_test.gd
 # The avatar checks need a .vrm, and none is in the tree: name one in AVATAR, or they say they are skipped.
 run avatar avatar_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}
+run calm_springs calm_springs_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 run held_in_hand held_in_hand_test.gd ${AVATAR:+--avatar=$AVATAR}
 # A VRM 1.0 avatar is held to the same checks: name the directory of the consortium's two samples in VRM1
