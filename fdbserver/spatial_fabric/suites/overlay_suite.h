@@ -234,6 +234,44 @@ inline Future<Void> run_overlay_suite(Database database,
 		    "the lower map's second event", from_lower[1], expected_open_event(2, 1, expected_members("Stool")));
 	}
 
+	// A terrestrial object in each map, and a `subscribe` through the upper map to each: the state pushed as `recover`
+	// is the object's, from the map that holds it.
+	answer = co_await ask_over_pipe(&direct, "RMRoot:rmtobject_open", expected_terrestrial_open_data("1", "Shore"));
+	report->check_text("a terrestrial object opens in the lower map",
+	                   answer,
+	                   "{\"nResult\":0,\"aResultSet\":[[{\"twRMTObjectIx\":1}]]}");
+	answer =
+	    co_await ask_over_pipe(&client, "RMRoot:rmtobject_open", expected_terrestrial_open_data(base_text, "Island"));
+	report->check_text(
+	    "and one in the upper map", answer, "{\"nResult\":0,\"aResultSet\":[[{\"twRMTObjectIx\":" + base_text + "}]]}");
+	std::vector<std::string> recovers;
+	client.client.recovered = [&recovers](std::string text) { recovers.push_back(std::move(text)); };
+	struct Held {
+		std::string where;
+		std::string root;
+		std::string index;
+		std::string name;
+	};
+	const std::vector<Held> held = { { "the upper map holds", base_text, base_text, "Island" },
+		                             { "only the lower map holds", "1", "1", "Shore" } };
+	for (const Held& object : held) {
+		recovers.clear();
+		lower_ran = lower.actions_run;
+		answer =
+		    co_await ask_over_pipe(&client, "subscribe", "{\"wClass_Object\":72,\"twObjectIx\":" + object.index + "}");
+		report->check_text("a subscribe to a terrestrial object " + object.where + " is acknowledged",
+		                   answer,
+		                   "{\"nResult\":0,\"aResultSet\":[]}");
+		report->check_text("its recover, sent before that, is the object",
+		                   recovers.size() == 1 ? recovers[0] : std::to_string(recovers.size()) + " recovers",
+		                   "{\"nResult\":0,\"aResultSet\":[[" +
+		                       expected_object_row(expected_terrestrial_text(object.root, object.index, object.name)) +
+		                       "],[]]}");
+		report->check("and the lower map was asked only for its own",
+		              (lower.actions_run != lower_ran) == (object.root == "1"));
+	}
+	client.client.recovered = nullptr;
+
 	// The lower map out of reach: what is forwarded fails as it is said to, and what is held goes on.
 	cut = true;
 	answer = co_await ask_over_pipe(&client, "RMRoot:update", lower_root);

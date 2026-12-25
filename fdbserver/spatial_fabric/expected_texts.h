@@ -85,6 +85,30 @@ inline std::string expected_physical_text(int index,
 	       ", \"nChildren\": " + std::to_string(children) + " }";
 }
 
+// The data of an RMRoot:rmtobject_open under this root, with no coordinates: the transform is kept as it is sent.
+inline std::string expected_terrestrial_open_data(const std::string& root, const std::string& name) {
+	return "{\"twRMRootIx\":" + root + ",\"Name_wsRMTObjectId\":\"" + name +
+	       "\",\"Type_bType\":1,\"Type_bSubtype\":0,\"Type_bFiction\":0,"
+	       "\"Owner_twRPersonaIx\":1,\"Resource_qwResource\":0,\"Resource_sName\":\"\",\"Resource_sReference\":\"\","
+	       "\"Transform_Position_dX\":0,\"Transform_Position_dY\":0,\"Transform_Position_dZ\":0,"
+	       "\"Transform_Rotation_dX\":0,\"Transform_Rotation_dY\":0,\"Transform_Rotation_dZ\":0,"
+	       "\"Transform_Rotation_dW\":1,\"Transform_Scale_dX\":1,\"Transform_Scale_dY\":1,\"Transform_Scale_dZ\":1,"
+	       "\"Bound_dX\":4,\"Bound_dY\":4,\"Bound_dZ\":4,\"Properties_bLockToGround\":0,\"Properties_bYouth\":0,"
+	       "\"Properties_bAdult\":0,\"Properties_bAvatar\":0,\"bCoord\":0,\"dA\":null,\"dB\":null,\"dC\":null}";
+}
+
+// Json_RMTObject for that object, asked for by itself: design/stock/terrestrial.md 4.
+inline std::string expected_terrestrial_text(const std::string& root,
+                                             const std::string& index,
+                                             const std::string& name) {
+	return "{\"ObjectHead\":{\"Parent\":{\"wClass\":70,\"twObjectIx\":" + root +
+	       "},\"Self\":{\"wClass\":72,\"twObjectIx\":" + index +
+	       "},\"twEventIz\":0,\"wFlags\":32},\"bType\":1,\"bSubtype\":0,\"bFiction\":0,\"wsName\":\"" + name +
+	       "\",\"dp3Position\":[0,0,0],\"dq4Rotation\":[0,0,0,1],\"dd3Scale\":[1,1,1],\"dd3Bound\":[4,4,4],"
+	       "\"Resource\":{\"qwResource\":0,\"sName\":\"\",\"sReference\":\"\"},"
+	       "\"bLockToGround\":0,\"bYouth\":0,\"bAdult\":0,\"bAvatar\":0,\"nChildren\":0}";
+}
+
 // One row of a record set holding an object's text.
 // An object or an event is written here as the database's text, and sent as JavaScript would write that.
 inline std::string as_sent(const std::string& text) {
