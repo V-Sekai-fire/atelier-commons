@@ -6,6 +6,10 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: [`MOVE`](commands.md#move) names the tick of the island's people at which its direction takes effect, and says
+  again those of up to seven ticks before. Its run is 64 bytes. The authority keeps
+  [a timeline for each person](moving.md#a-timeline-for-each-person), so a lost or late datagram changes nothing that's told
+  in time, and a crossing to another island is told too.
 - 2026-12-25: a [tracked part](entity_packet.md#the-payload-of-a-tracked-part) from a client has its place in the world, and
   the client's own root of the same tick, in the place of an offset. It names its layout, 1. So the wire has no local
   frame left. The authority is replaced first, or together with the client.

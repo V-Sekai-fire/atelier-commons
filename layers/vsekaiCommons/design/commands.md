@@ -42,28 +42,36 @@ with every message and who sends it, is `asyncapi.yaml` beside this page. `gates
 
 ## MOVE
 
-A client sends `MOVE` once a tick for as long as its session is up, also when the person stands still. It's
-command type 3, its `gid` is 0, its `class_owner` is `0x80000000`, and its `sub_index` is `0x00160003`. Its run is
-22 bytes:
+A client sends `MOVE` once a tick for as long as its session is up, also when the person stands still. It says which way
+the person walks in one tick of the island's people, and again what it said for up to seven ticks before. It's command
+type 3, its `gid` is 0, its `class_owner` is `0x80000000`, and its `sub_index` is `0x00400003`. Its run is 64 bytes:
 
-| Run   | Field         | Type  | Meaning                                                                 |
-| ----- | ------------- | ----- | ----------------------------------------------------------------------- |
-| 0–3   | `zone`        | u32   | the island                                                              |
-| 4–7   | `player`      | u32   | the player who moves                                                    |
-| 8–15  | `tick`        | u64   | the client's own tick, a count from 1 that rises with each `MOVE`       |
-| 16–17 | `direction_x` | Int16 | the direction along the world's X, with 32767 as full                   |
-| 18–19 | `direction_z` | Int16 | the direction along the world's Z, with 32767 as full                   |
-| 20–21 | `parts`       | u16   | the parts that are tracked now, as in [the avatar](entity_packet.md#the-parts-of-a-body) |
+| Run   | Field                | Type       | Meaning                                                                |
+| ----- | -------------------- | ---------- | ---------------------------------------------------------------------- |
+| 0–3   | `zone`               | u32        | the island whose tick `tick` is                                        |
+| 4–7   | `player`             | u32        | the player who moves                                                   |
+| 8–15  | `tick`               | u64        | the tick of the island's people at which this direction takes effect   |
+| 16–17 | `direction_x`        | Int16      | the direction along the world's X, with 32767 as full                  |
+| 18–19 | `direction_z`        | Int16      | the direction along the world's Z, with 32767 as full                  |
+| 20–21 | `parts`              | u16        | the parts that are tracked now, as in [the avatar](entity_packet.md#the-parts-of-a-body) |
+| 22    | `earlier`            | u8         | how many of the seven places at 24 are used, 0 to 7                    |
+| 23    | `crossed`            | u8         | 0, or _c_ from 1 to 8: the first tick on this island was `tick` − (_c_ − 1) |
+| 24–51 | `earlier_directions` | 14 × Int16 | seven places of an X and a Z: place _i_, from 1, is of the _i_-th tick before `tick` |
+| 52–59 | `tick_there`         | u64        | with `crossed`, the last tick on the island before                     |
+| 60–63 | `zone_there`         | u32        | with `crossed`, that island                                            |
 
-- It holds no position, and there's nowhere in it to put one. What the authority does with the direction is
-  [the step](moving.md#the-step).
-- The authority drops a `MOVE` whose player isn't its session's player, whose length isn't 22, whose `parts` has
-  a bit of no part, or in which any other byte isn't zero.
-- It drops one whose `tick` isn't later than the newest that it took from the same connection. A new connection
-  counts from the start. The same rule holds for each part's packets, whose `tick` is that of the `MOVE` they
-  belong to.
-- It has no answer. The person's own `avatar` packet shows the result, and its `input_tick` says which `MOVE` it
-  includes.
+- It holds no position, and there's nowhere in it to put one. What the authority does with the directions is
+  [the step](moving.md#the-step), over [a timeline](moving.md#a-timeline-for-each-person).
+- The earlier directions are there because a datagram may be lost: what one lost packet said is in the next seven.
+- After a person crosses to another island, the client says so in eight packets, so that a lost one doesn't lose the
+  crossing. Place _i_ is then of `tick` − _i_ on this island as long as _i_ is less than _c_, and otherwise of
+  `tick_there` − (_i_ − _c_) on the island before. See [crossing to another island](moving.md#crossing-to-another-island).
+- An unused place is zero, and so are bytes 52–63 of the run when `crossed` is 0.
+- The authority drops a `MOVE` whose player isn't its session's player, whose length isn't 64, whose `parts` has
+  a bit of no part, or in which any byte that should be zero isn't. A `MOVE` of the layout before this one had 22 bytes,
+  so it's dropped.
+- It has no answer. The person's own `avatar` packet shows the result, and its `input_tick` says the newest tick that a
+  `MOVE` has told of.
 - A client sends its `tracked_part` packets only after the authority has sent it its own avatar. An authority
   that doesn't know players drops `MOVE` and sends no avatar, and the client is then three held cubes, as today.
 

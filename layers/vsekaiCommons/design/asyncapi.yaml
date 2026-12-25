@@ -136,7 +136,7 @@ operations:
     action: send
     channel:
       $ref: '#/channels/sessionIn'
-    summary: Say which way the person walks, once a tick. It has no answer; the person's own avatar shows the result.
+    summary: Say which way the person walks in a tick, once a tick. It has no answer; the person's own avatar shows the result.
     messages:
       - $ref: '#/channels/sessionIn/messages/move'
   sendParts:
@@ -300,8 +300,8 @@ components:
     clientPart:
       summary: A head, a hand, or the hips of the person who sends it.
       description: >-
-        pos and vel are in the world. The root is where the client has itself after its step with the MOVE of the same
-        tick, in the world too. It has no hlc: root_x is there. part_layout is 1, and a part with another is dropped.
+        pos and vel are in the world, at tick, which counts the island's people as in move. The root is where the client
+        has itself after the same tick, in the world too. It has no hlc: root_x is there. part_layout is 1, and a part with another is dropped.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -346,8 +346,11 @@ components:
           - [tick, u64]
           - [durable_tick, u64]
     move:
-      summary: Which way a person walks. It holds no position.
-      description: Both authorities take it.
+      summary: Which way a person walks in a tick, and in up to seven before it. It holds no position.
+      description: >-
+        tick is that of the island's people at which the direction takes effect. earlier_directions has seven places of an
+        x and a z, the nearest tick first, and earlier says how many are used. After a crossing to another island, crossed
+        is 1 to 8, and tick_there and zone_there are the last tick on the island before. What isn't used is zero.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -360,6 +363,11 @@ components:
           - [direction_x, Int16]
           - [direction_z, Int16]
           - [parts, u16]
+          - [earlier, u8]
+          - [crossed, u8]
+          - [earlier_directions, 14 x Int16]
+          - [tick_there, u64]
+          - [zone_there, u32]
         bits:
           parts: { head: 1, left_hand: 2, right_hand: 3, hips: 4 }
     party:

@@ -17,8 +17,9 @@ friend, and where a new player starts. Read [verbs](verbs.md) first, then [world
 
 ### The step
 
-This is what the authority does with a person's newest [`MOVE`](commands.md#move) 32 times a second, in whole numbers
-only. A client does the same to show its own person at once. Its known answers are in
+This is what the authority does 32 times a second with the direction that a person has in a tick, in whole numbers
+only. Which direction that is, [the timeline](#a-timeline-for-each-person) says. A client does the same to show its own
+person at once. Its known answers are in
 `player_vectors.json`, under `steps` and `parts`.
 
 The people of an island are stepped together, and `tick` in their packets counts those steps. Walking needs neither the
@@ -31,10 +32,9 @@ physics guest nor the database, so neither may hold it up:
   So a commit that takes longer than 250 ms holds everybody still.
 - An authority that is late makes up 8 steps at most, at no more than twice the walking speed, and loses the rest.
 
-1. If the newest `MOVE` was accepted more than `players.move_held_ticks` steps ago, the direction is
-   zero, and the person stands still. After ten seconds with no `MOVE` they leave the world, because their client may
-   have vanished without a word. Their next `MOVE` brings them back to the same place. A person also leaves when
-   their session ends.
+1. The direction is that of this tick in the person's timeline. After ten seconds with no `MOVE` they leave the world,
+   because their client may have vanished without a word. Their next `MOVE` brings them back to the same place. A person
+   also leaves when their session ends.
 2. If the direction is longer than full, it's shortened. With _n_ = x² + z², when _n_ is over 32767², each of the
    two is multiplied by 32767 and divided by the whole square root of _n_, rounded toward zero.
 3. The velocity code of each axis is the direction times `players.move_speed_code_max` (4096, which is 4.0 m/s),
@@ -50,6 +50,51 @@ physics guest nor the database, so neither may hold it up:
 - Walking about a real room moves the parts and not the root, up to `players.part_reach_um` on each axis.
 - Turning with a controller turns the parts about the head. The client does that, and the authority sees only the
   parts' new places in the world.
+
+### A timeline for each person
+
+A [`MOVE`](commands.md#move) names the tick at which its direction takes effect, and says again what it said for the
+ticks just before. So the authority knows what a person did in each tick, whenever the packet came, and a lost or late
+datagram changes nothing that's told in time.
+
+1. For each person the authority keeps a sure root, and one direction for each tick from 7 before now to 8 after it
+   (`players.move_ticks_back` and `players.move_ticks_ahead`). The root at a tick is [the step](#the-step), taken from
+   the sure root over these directions.
+2. A tick is told once, and the first word stands. Nothing is taken outside the window. A new session starts with an
+   empty timeline: what the old one told of ticks to come is forgotten, and the person stands.
+3. A tick that nobody told of has the direction of the last told tick before it, for at most `players.move_held_ticks`
+   (8) ticks, and then none.
+4. A late word goes to its own tick, and the ticks after it are stepped again, for this person only.
+5. A client runs ahead of the newest avatar it has, so that its words come in time. It knows how early they come from
+   `input_tick` less `tick` in its own avatar, and changes the speed of its clock by at most 5 in 100. How often it aims
+   to be in time isn't decided: 95, 99, or 99.9 in 100.
+6. A tracked part waits for the island to reach its tick. See
+   [the payload of a tracked part](entity_packet.md#the-payload-of-a-tracked-part).
+
+What follows from it:
+
+- Nobody gets farther than time allows. A tick has one direction, and a direction is at most full speed.
+- A client can keep its words back for 8 ticks, 250 ms, see what others do, and then choose. It then stands up to 1.0 m
+  from where everybody saw it, or 2.0 m if it had seemed to run the other way. So a rule that decides a contest by where
+  a person is must use the tick 8 back, which is sure.
+- There are no walls today. Fixed ones can be stepped again tick by tick, and a pile of cubes can't. So people will have
+  to be stepped against the fixed world only.
+
+> Decided, not yet built: on the recruited role the directions are committed by tick, and a holder that takes over
+> replays them.
+
+The idea of the inputs of each tick as the stream that must arrive, with state made again from them, is that of
+[RFD66606-6009](https://github.com/V-Sekai-fire/garrison-sandbox-fire/blob/main/docs/issues/RFD66606-6009.md) of
+`V-Sekai-fire/garrison-sandbox-fire`, which names the rollback of GGPO as its own source. There it's for a server and its
+database, and here it's for a client and an authority.
+
+### Crossing to another island
+
+- Two islands count their ticks apart. A person who crosses has a last tick on the island before, `tick_there`, and a
+  first one here, and the client's `MOVE` says both.
+- After `tick_there` the root on the island before is sure, and it's carried over. The first tick here steps on from it.
+- Of two states of one person, the later is the one with more crossings. Only between equal ones is it the one with the
+  higher tick. The holders tell each other the count, and a viewer isn't sent it.
 
 Motion matching as a character controller exists as prior art, in a guest and as an engine module. See
 [every guest](prior_art_guests.md#every-guest-in-one-table).

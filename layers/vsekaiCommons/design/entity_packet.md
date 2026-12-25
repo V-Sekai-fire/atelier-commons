@@ -124,7 +124,7 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | 76–79 | `zone`       | u32     | the island                                                           |
 | 80–81 | `parts`      | u16     | the parts that this receiver is sent, or bit 15 alone: has left      |
 | 82–83 | zero         | 2 bytes | senders write zero                                                   |
-| 84–91 | `input_tick` | u64     | the `tick` of the newest `MOVE` that this pose includes, or 0        |
+| 84–91 | `input_tick` | u64     | the newest tick that a [`MOVE`](commands.md#move) has told of, or 0  |
 | 92–97 | zero         | 6 bytes | senders write zero                                                   |
 
 - `pos` is the root, and `vel` is the velocity code of [the step](moving.md#the-step) that reached it.
@@ -135,8 +135,8 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 - `rot` is zero. The root doesn't turn: which way a person faces is read from their head.
 - A part that isn't in `parts` has lost tracking, was never tracked, or isn't sent to this receiver, because the person
   is too far away. The receiver doesn't draw it at its last place, and needs no timeout to know.
-- A session is sent its own avatar too, in every tick, and not its own parts. From `input_tick`, a client knows which of its own
-  steps the authority hasn't taken yet.
+- A session is sent its own avatar too, in every tick, and not its own parts.
+  `input_tick` may be ahead of `tick`. The difference is how early the client's words come, in ticks.
 
 #### When an avatar is sent
 
@@ -145,7 +145,7 @@ with the `vel` of their avatar of tick t, puts them. Nothing stops a person toda
 does the same with what it last sent each viewer, and sends an `avatar` when that is wrong:
 
 - The velocity, `parts`, or the zone is another, or the root isn't where the steps put it. That goes at once, however far
-  away the person is, and again 1 and 3 ticks later (`players.avatar_repeated_after_ticks`), with the state of then.
+  away the person is, and again 1, 3, and 7 ticks later (`players.avatar_repeated_after_ticks`), with the state of then.
 - The next change may follow after the interval of [the ring](presence.md#what-every-player-sees) that the person is in.
 - Everybody is sent once in 32 ticks (`players.avatar_keyframe_ticks`), by player number, so that they don't all go in
   one tick. A person who stands, or walks straight, costs a viewer no more than that.
@@ -197,7 +197,7 @@ From a client:
 | ----- | ------------- | ------- | ------------------------------------------------------------------- |
 | 40–47 | `root_x`      | Int64   | the client's own root, along the world's X. It's in `hlc`'s place   |
 | 62–67 | zero          | 6 bytes | senders write zero                                                  |
-| 68–75 | `tick`        | u64     | the `tick` of [the `MOVE`](commands.md#move) that it belongs to     |
+| 68–75 | `tick`        | u64     | the tick of the island's people that this pose is of, as in [`MOVE`](commands.md#move) |
 | 76–79 | `zone`        | u32     | the island                                                          |
 | 80    | `part_layout` | u8      | 1 (`players.part_layout`). A part with another number is dropped    |
 | 81    | zero          | 1 byte  | senders write zero                                                  |
@@ -206,22 +206,20 @@ From a client:
 
 - `pos` is the part's place in the world, and `vel` its velocity in the world. `rot` is the part's turn, and is relayed
   as it came.
-- The root is where the client has itself after its step with that `MOVE`. It's a place in the world too, of the same
-  tick, so one packet says how the part stands to the person and needs no other packet. It never moves the avatar:
-  the authority alone says where a person is.
+- The root is where the client has itself after its step of the same tick. It's a place in the world too, so one packet
+  says how the part stands to the person and needs no other packet. It never moves the avatar: the authority alone says
+  where a person is.
 - The authority drops a part in which any other byte isn't zero, and one whose `tick` isn't later than the newest that
   came of that part.
 
 What the authority does with it:
 
-1. The newest part that came waits until a `MOVE` of its tick, or a later one, is taken. It waits as long as that takes,
-   and the one before it goes on meanwhile.
-2. Then the part's place less the client's root is clamped to `players.part_reach_um` on each axis, and the authority's
-   root of that step is added. The velocity of an axis that it clamped is the root's.
-3. From then on the part is stepped in the world by its own `vel`, as a root is, and clamped again about the
-   authority's root at each step.
-4. When a person stands still for want of a `MOVE`, the root and the parts stop in the same tick.
-5. A part goes on being relayed for as long as the newest `MOVE` names it in `parts` and the person is in the world.
+1. The part waits until the island reaches its tick. The one before it goes on meanwhile.
+2. There it stands at its place, plus the authority's root less the client's root, all three of that tick.
+3. From then on it's stepped in the world by its own `vel`, as a root is.
+4. On each axis it's held within `players.part_reach_um` of the authority's root. An axis that had to be held moves as the
+   root does.
+5. A part stops in the tick in which its person stops because nothing more was told.
 
 A client's part of the layout before this one had an offset in `pos` and 0 at byte 80, so it's dropped and not misread. An
 authority of before this layout does misread the new one, so the authority is replaced first, or both together.
