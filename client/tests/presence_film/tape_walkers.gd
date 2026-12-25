@@ -4,7 +4,7 @@ extends SceneTree
 ## People who walk by a script on a running authority, each a session of its own through the client's own transport,
 ## MOVE and receiving code, and a tape of every packet each of them is sent (presence_tape.gd has the format). It
 ## judges nothing. In client/:
-##   godot --headless --path . --script res://tests/presence_film/tape_walkers.gd -- --gw=URL --disc=URL --zone=N
+##   godot --headless --path . --script res://tests/presence_film/tape_walkers.gd -- --gw=URL (--disc=URL or --cert=HASH) --zone=N
 ##     --walks=FILE --out=PREFIX --watch=201,202
 ## A line of the walks is "player command arguments"; each player does its lines in order.
 ##   enter              the first MOVE                | wait S            stand still
@@ -18,7 +18,7 @@ const Transport := preload("res://cube_sandbox/cube_sandbox_transport.gd")
 const PlayerOnTick := preload("res://cube_sandbox/player_on_tick.gd")
 const Packets := preload("res://cube_sandbox/player_packets.gd")
 const EntityPacket := preload("res://cube_sandbox/entity_packet.gd")
-const WalkingPoseSource := preload("res://tests/cube_sandbox/walking_pose_source.gd")
+const FilmWalker := preload("film_walker.gd")
 const ReplayedClient := preload("replayed_client.gd")
 const FULL_METRES_A_SECOND := 4.0
 const SLOWS_WITHIN_METRES := 1.0
@@ -79,7 +79,7 @@ func _initialize() -> void:
 			var walker := Walker.new()
 			walker.player = player
 			walker.session = _walkers.size() + 1
-			walker.person = WalkingPoseSource.new().setup("generator:slow_head_turn")
+			walker.person = FilmWalker.new().setup("generator:still")
 			root.add_child(walker.person)
 			walker.person.begin()
 			if watched.has(words[0]):
@@ -91,7 +91,10 @@ func _initialize() -> void:
 	Engine.max_fps = 240
 	_began = Time.get_ticks_usec()
 	_last = _began
-	_discovery.start(_configuration.discovery_url)
+	if _configuration.certificate_hash.is_empty():
+		_discovery.start(_configuration.discovery_url)
+	else:
+		_connect(PackedStringArray([_configuration.certificate_hash]))
 
 
 ## A delta goes on the tape to the last bit, or the replay would drift from the run.
@@ -108,12 +111,10 @@ func _event(p_walker: Walker, p_what: String) -> void:
 	_events.flush()
 
 
-func _connect() -> void:
-	var hashes := Config.certificate_hashes_from_discovery(_discovery.body.get_string_from_utf8())
-	_discovery.close()
+func _connect(p_hashes: PackedStringArray) -> void:
 	for walker in _walkers:
 		_event(walker, "connect")
-		walker.transport.connect_to_url(_configuration.url, hashes)
+		walker.transport.connect_to_url(_configuration.url, p_hashes)
 	_connected = true
 
 
@@ -123,7 +124,9 @@ func _process(p_delta: float) -> bool:
 		if _discovery.poll():
 			if _discovery.response_code != 200:
 				return _end("failed: nobody answers for the certificate", 1)
-			_connect()
+			var hashes := Config.certificate_hashes_from_discovery(_discovery.body.get_string_from_utf8())
+			_discovery.close()
+			_connect(hashes)
 		return _end("failed: no certificate", 1) if now - _began > 10000000 else false
 	if now - _last > STALL_USEC:
 		_event(null, "stall %d" % (now - _last))

@@ -1,0 +1,266 @@
+# 32 people who walk at random within 32 m of the middle: people_sight_script.py crowd --people 32 --seconds 15 of
+# commit 10604af2, without its commands for tracked parts, which real clients send of themselves.
+401 enter
+401 wait 1
+401 go 0.000 0.000
+401 meet spread 32
+401 case crowd
+401 wait 14
+401 end crowd
+401 meet end 32
+402 enter
+402 wait 1
+402 go 5.056 -7.200
+402 meet spread 32
+402 pass -0.668 20.964
+402 pass -16.049 5.272
+402 pass 4.667 -18.803
+402 meet end 32
+403 enter
+403 wait 1
+403 go 7.236 1.303
+403 meet spread 32
+403 pass -20.012 8.995
+403 pass 20.952 0.277
+403 meet end 32
+404 enter
+404 wait 1
+404 go -2.849 -15.762
+404 meet spread 32
+404 pass 10.807 -3.870
+404 pass 22.367 4.353
+404 pass -3.700 -0.985
+404 pass -17.075 15.793
+404 meet end 32
+405 enter
+405 wait 1
+405 go -9.859 5.250
+405 meet spread 32
+405 pass 0.724 4.025
+405 pass -15.876 0.418
+405 pass 1.390 11.503
+405 pass -10.866 2.819
+405 meet end 32
+406 enter
+406 wait 1
+406 go 12.802 1.739
+406 meet spread 32
+406 pass -20.597 -7.629
+406 pass 7.538 17.696
+406 meet end 32
+407 enter
+407 wait 1
+407 go 15.235 -18.428
+407 meet spread 32
+407 pass -4.143 7.243
+407 pass -4.922 -19.783
+407 pass -20.498 10.918
+407 meet end 32
+408 enter
+408 wait 1
+408 go -10.497 -19.181
+408 meet spread 32
+408 pass -11.267 -6.913
+408 pass 12.812 -18.551
+408 pass -14.461 -9.051
+408 meet end 32
+409 enter
+409 wait 1
+409 go 0.203 4.455
+409 meet spread 32
+409 pass -18.400 10.989
+409 pass -9.517 -3.013
+409 pass -9.194 -17.900
+409 pass -13.624 5.497
+409 meet end 32
+410 enter
+410 wait 1
+410 go 3.042 -16.840
+410 meet spread 32
+410 pass -13.570 10.766
+410 pass 16.506 3.103
+410 meet end 32
+411 enter
+411 wait 1
+411 go -1.445 -4.792
+411 meet spread 32
+411 pass -19.834 -13.151
+411 pass 7.225 13.210
+411 pass 16.901 -1.911
+411 meet end 32
+412 enter
+412 wait 1
+412 go -20.418 -5.190
+412 meet spread 32
+412 pass 2.488 22.121
+412 pass 16.441 -5.062
+412 meet end 32
+413 enter
+413 wait 1
+413 go -17.645 4.633
+413 meet spread 32
+413 pass -11.892 -3.699
+413 pass 23.465 0.842
+413 pass 9.105 -19.196
+413 meet end 32
+414 enter
+414 wait 1
+414 go -1.347 -22.553
+414 meet spread 32
+414 pass -21.440 -2.528
+414 pass -16.077 8.054
+414 pass 3.892 -4.144
+414 meet end 32
+415 enter
+415 wait 1
+415 go 5.617 17.227
+415 meet spread 32
+415 pass -16.974 1.613
+415 pass -8.138 11.802
+415 pass -12.571 -12.334
+415 meet end 32
+416 enter
+416 wait 1
+416 go -18.137 4.882
+416 meet spread 32
+416 pass 0.513 3.981
+416 pass -8.714 -5.113
+416 pass 6.674 -21.246
+416 pass 8.687 -19.587
+416 pass 6.610 -10.167
+416 meet end 32
+417 enter
+417 wait 1
+417 go 17.059 9.835
+417 meet spread 32
+417 pass 3.088 0.283
+417 pass 0.058 20.862
+417 pass -5.622 -5.608
+417 meet end 32
+418 enter
+418 wait 1
+418 go 12.763 5.958
+418 meet spread 32
+418 pass -9.447 -1.641
+418 pass -1.412 9.739
+418 pass -19.431 5.685
+418 pass -13.434 2.234
+418 meet end 32
+419 enter
+419 wait 1
+419 go -2.791 2.413
+419 meet spread 32
+419 pass 5.910 14.406
+419 pass 6.398 -4.660
+419 pass 4.358 16.578
+419 pass 7.637 -17.045
+419 meet end 32
+420 enter
+420 wait 1
+420 go 3.441 0.388
+420 meet spread 32
+420 pass -1.787 -9.009
+420 pass -2.703 -9.219
+420 pass -18.990 -5.479
+420 pass 11.140 -1.722
+420 pass -21.320 -2.232
+420 meet end 32
+421 enter
+421 wait 1
+421 go -6.750 -9.110
+421 meet spread 32
+421 pass -13.401 -6.918
+421 pass -9.253 -9.971
+421 pass -1.750 5.550
+421 pass 16.752 -16.640
+421 pass 8.372 -10.314
+421 meet end 32
+422 enter
+422 wait 1
+422 go 12.409 -4.978
+422 meet spread 32
+422 pass -17.894 10.405
+422 pass 12.039 0.642
+422 meet end 32
+423 enter
+423 wait 1
+423 go 21.862 5.309
+423 meet spread 32
+423 pass 21.115 -5.111
+423 pass 8.580 15.965
+423 pass 22.054 -3.667
+423 pass -20.106 -1.122
+423 meet end 32
+424 enter
+424 wait 1
+424 go -8.441 12.102
+424 meet spread 32
+424 pass -4.994 -9.674
+424 pass 5.431 14.828
+424 pass -3.908 -6.699
+424 meet end 32
+425 enter
+425 wait 1
+425 go -13.059 0.016
+425 meet spread 32
+425 pass 9.472 -9.883
+425 pass 22.617 2.582
+425 pass -5.047 9.498
+425 meet end 32
+426 enter
+426 wait 1
+426 go 4.865 -23.343
+426 meet spread 32
+426 pass 3.217 13.600
+426 pass 10.320 -16.793
+426 meet end 32
+427 enter
+427 wait 1
+427 go -12.886 19.259
+427 meet spread 32
+427 pass -8.678 -20.807
+427 pass 16.636 -1.519
+427 meet end 32
+428 enter
+428 wait 1
+428 go -1.785 -11.488
+428 meet spread 32
+428 pass 3.376 6.114
+428 pass 5.282 22.290
+428 pass -16.901 -12.313
+428 meet end 32
+429 enter
+429 wait 1
+429 go -14.876 16.223
+429 meet spread 32
+429 pass -3.585 13.533
+429 pass -17.749 -13.587
+429 pass 17.805 -15.253
+429 meet end 32
+430 enter
+430 wait 1
+430 go -8.377 -2.790
+430 meet spread 32
+430 pass 7.517 1.887
+430 pass 4.330 -4.839
+430 pass 10.089 -18.766
+430 pass -10.500 -9.279
+430 meet end 32
+431 enter
+431 wait 1
+431 go -15.290 14.717
+431 meet spread 32
+431 pass 2.981 17.885
+431 pass -0.720 6.824
+431 pass -20.819 -8.924
+431 pass -22.275 6.053
+431 meet end 32
+432 enter
+432 wait 1
+432 go 2.912 -12.295
+432 meet spread 32
+432 pass 21.770 1.697
+432 pass 16.480 10.704
+432 pass 6.110 -5.382
+432 pass 0.313 4.791
+432 meet end 32
