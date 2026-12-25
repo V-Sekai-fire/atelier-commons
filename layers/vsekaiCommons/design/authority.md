@@ -1452,7 +1452,9 @@ push put it.
 - **People come before cubes.** A tick never waits for the world. It takes the world as its last finished step left it, and
   sets the next step going. So motion is relayed at 32 a second whatever the cubes cost, a cube follows its hand a tick
   later, and when a step takes longer than a period the cubes go slower.
-- **A world in which everything sleeps isn't stepped** until a hand takes or moves one of its cubes.
+- **A world in which everything sleeps isn't stepped** until a hand takes or moves one of its cubes. Its ticks go on, and
+  each carries every cube and not only those that changed. So a viewer who comes later is handed all of them within 50 m at
+  the first tick at which it stands in the world. The next holder has them from the pose rows.
 
 `role_step_differential` holds the role's steps to netphysd's: 200 ticks of 32 cubes that fall, are pushed by a carried
 one, and come to rest are the same bit for bit, at three slice sizes. It catches a push 1 mm elsewhere, a tick left out, a
@@ -1491,6 +1493,10 @@ takes back an island that nobody advanced, and with its ghost, which is off by d
   tick on average and 6.3 million when pushed, at about 50 million a second. A tick has 31 ms. The guest is the cost:
   netphysd took the same time for the same run, within what two runs differ by. A sleeping island took 0.28 million.
 - **A hold doesn't lapse yet**, and a cube that nobody has posed is in no world.
+- **People don't push cubes with their bodies.** The guest knows cubes and hands. A player who walks through a pile neither
+  moves nor wakes it, as with netphysd: only a hold, a throw or a reset does.
+- **A cube of the island more than 50 m from a viewer isn't sent at all.** The rule is that nothing disappears with distance
+  and what is far comes at a lower rate. The role's interest (`island_interest.h`) doesn't do that yet, asleep or awake.
 - **When the guest fails, the island goes on without a world**, and its cubes stay where they are.
 
 ### The socket fault, as it could be reported to FoundationDB

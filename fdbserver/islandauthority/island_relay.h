@@ -298,6 +298,8 @@ struct PlantedDefects {
 	bool world_input_changed = false; // the guest is told something that the island did not decide
 	bool world_step_left_out = false; // a tick is taken, and the world has not stepped
 	bool tick_waits_for_world = false; // the island's tick stands while the world's step takes longer than a period
+	bool sleeping_cubes_unsent =
+	    false; // a tick is delivered without the cubes that sleep, as if only a change were news
 	bool resting_world_stepped = false; // a new holder steps a world in which everything sleeps
 	bool miss_resting_cube = false; // a cube nobody holds is not delivered
 	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0

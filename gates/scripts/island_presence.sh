@@ -6,8 +6,12 @@
 #   rate          the walker's state comes at 31 or more a second, in every run. The island's tick is 32 a second
 #   delay         physics adds at most 5 ms to the median time from a MOVE to the first state that has it
 #   the cubes     with physics the walker's cube moves others; without it none moves. So the runs are what they say
+#   a newcomer    a player who joins when the pile has come to rest, and one who joins 5 s later, are handed all 32 cubes at the
+#                 same places. The next holder is asked too: the server is stopped and started, and a third player joins
 #   control 1     a record with half the states is refused, and one that is 6 ms later than without physics
 #   control 2     a run without physics that is judged as one with physics is refused
+#   control 3     what a newcomer would have if only changed cubes were sent, and a pile with one cube 1 mm away, are refused.
+#                 The simulation plants the defect itself (island_physics_control_sleeping_unsent.toml)
 #
 # The limits were written before the first run. Physics that takes longer than a tick makes the cubes slower, and that is
 # printed: the places a second at which the carried cube was shown.
@@ -47,11 +51,53 @@ judge_delay() { # without physics, with it
 }
 judge_physics() { awk '{ exit !($8 > 0 && $9 > 0) }' <<< "$1"; }
 
+newcomer() { # player, and the file for the places of the cubes it is handed
+	"$WTCLIENT" "$scratch/desk/client/zone-7777" "$port" 7777 server.fdb.fabric.internal stand "$1" > "$scratch/look.out" 2>&1 || return 1
+	{ grep '^seen ' "$scratch/look.out" || true; } | cut -d' ' -f2-5 > "$2"
+}
+judge_newcomer() { # places, and those they must be
+	[ "$(wc -l < "$1")" = 32 ] && cmp -s "$1" "$2"
+}
+newcomers() {
+	settled=0
+	for attempt in $(seq 20); do
+		newcomer 203 "$scratch/first" || fail "a newcomer was not welcomed"
+		sleep 5
+		newcomer 204 "$scratch/second" || fail "a newcomer was not welcomed"
+		judge_newcomer "$scratch/second" "$scratch/first" && settled=1 && break
+	done
+	[ "$settled" = 1 ] || {
+		diff "$scratch/first" "$scratch/second" | head -5
+		fail "two newcomers were not handed the same 32 cubes at rest"
+	}
+	echo "two newcomers, 5 s apart, are handed all 32 cubes at rest at the same places (look $attempt)"
+	systemctl --user restart "$ROLE_DESK_NAME-fdb.service"
+	welcomed=0 # no one is until the lease of the holder before has passed and the rows are read
+	for attempt in $(seq 60); do
+		newcomer 201 "$scratch/third" && welcomed=1 && break
+		sleep 1
+	done
+	[ "$welcomed" = 1 ] || fail "nobody was welcomed after the server was started again"
+	judge_newcomer "$scratch/third" "$scratch/first" || {
+		diff "$scratch/first" "$scratch/third" | head -5
+		fail "the next holder does not hand a newcomer the pile where it slept"
+	}
+	echo "the next holder hands a newcomer the same 32 cubes at the same places"
+	: > "$scratch/changed"
+	judge_newcomer "$scratch/changed" "$scratch/first" && fail "control: only the cubes that changed passed for all"
+	awk 'NR == 5 { $2 += 1000 } { print }' "$scratch/first" > "$scratch/moved"
+	judge_newcomer "$scratch/moved" "$scratch/first" && fail "control: a cube 1 mm away passed"
+	echo "controls: only the cubes that changed, and a cube 1 mm away, are each refused"
+}
+
 run() { # 0 or 1: with physics
 	ROLE_DESK_PHYSICS="$1" "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || {
 		cat "$scratch/start.out"
 		fail "the desk did not start"
 	}
+	if [ "$1" = 1 ] && [ "$round" = 1 ]; then
+		newcomers # before the program is named: it starts the server again
+	fi
 	program_is "the desk's server" "$(systemctl --user show -p MainPID --value "$ROLE_DESK_NAME-fdb.service")" "$FDB_SERVER"
 	"$WTCLIENT" "$scratch/desk/client/zone-7777" "$port" 7777 server.fdb.fabric.internal relay 201 1 202 "$SECONDS_EACH" \
 		> "$scratch/relay.out" 2>&1 || {

@@ -1347,7 +1347,12 @@ private:
 		for (std::pair<const uint64_t, Bound> const& entry : bound) {
 			action.players.push_back({ entry.first, entry.second.player });
 		}
+		// Every cube, whether it moved or not: a viewer that comes now has seen none of them.
 		for (std::pair<const uint32_t, Cube> const& entry : cubes) {
+			if (entry.second.asleep && defects != nullptr && defects->sleeping_cubes_unsent) {
+				defects->took_effect("sleeping_cubes_unsent");
+				continue;
+			}
 			if (entry.second.posed) {
 				action.cubes.push_back(state_of(entry.second));
 			}
