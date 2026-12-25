@@ -49,6 +49,7 @@
 #include "fdbserver/netphys/player_packets.h"
 #include "fdbserver/netphys/session_wire.h"
 #include "fdbserver/tester/workloads.h"
+#include "fdbrpc/SimulatorProcessInfo.h"
 #include "fdbrpc/simulator.h"
 #include "flow/IUDPSocket.h"
 #include "flow/Trace.h"
