@@ -63,8 +63,13 @@ export const pieces=[
   rule('skirts?|skort','bottom','pleats',{near:true}),
   // Legs and feet.
   rule('tights|pantyhose','legs','tights'),
-  rule('stockings|thigh-?highs?|garter\\w*|over-?knee socks','legs','tights',{near:true}),
-  rule('socks|leg warmers|legwear','socks'),
+  // One leg garment makes all of these: `band` is the height of its top edge, from just above
+  // the knee at 0 to the upper thigh at 140.
+  rule('over-?(?:the-?)?knee socks|thigh-?high socks','legs','tights',{band:60,knit:'rib'}),
+  rule('knee(?:-?high)? socks','legs','tights',{band:0,knit:'rib'}),
+  rule('stockings|thigh-?highs?|garter\\w*','legs','tights',{band:130}),
+  rule('socks','legs','tights',{band:0,knit:'rib',near:true}),
+  rule('leg warmers|legwear','leg-warmers'),
   rule('boots|booties','feet','boots'),
   rule('high-?tops?|sneakers|trainers|canvas shoes','feet','highTops'),
   rule('sandals|mules|slippers|geta|zori|flip-?flops','sandals'),
@@ -99,7 +104,7 @@ export function readPiece(text){
   const colour=colours.find(([re])=>re.test(text))?.[1]??null
   const fabric=found.fabric??fabricWords.find(([re])=>re.test(text))?.[1]??null
   const length=lengths.find(([re])=>re.test(text))?.[1]??found.length??null
-  return {text,kind:found.kind,preset:found.preset,near:!!found.near,colour,fabric:takesFabric.has(found.kind)?fabric:null,length:['dress','bottom'].includes(found.kind)&&!['cargo','cutoff','sandShorts'].includes(found.preset)?length:null}
+  return {text,kind:found.kind,preset:found.preset,near:!!found.near,band:found.band,knit:found.knit,colour,fabric:takesFabric.has(found.kind)?fabric:null,length:['dress','bottom'].includes(found.kind)&&!['cargo','cutoff','sandShorts'].includes(found.preset)?length:null}
 }
 
 // Pieces in dressing order, one to a slot.
@@ -125,7 +130,9 @@ export function garments(list){
     // A preset's own colour belongs to its own look. Unnamed colours turn a quiet charcoal.
     const colour=p.colour??(['bottom','dress','top','coat'].includes(p.kind)?'#3a3b3e':null)
     if(colour)edits.push({region:'whole',group:'material',property:'color',value:colour})
+    if(p.band!==undefined)edits.push({region:'band',group:'fit',property:'highTop',value:false},{region:'band',group:'fit',property:'height',value:p.band})
+    if(p.knit)edits.push({region:'whole',group:'material',property:'opacity',value:1})
     if(p.length&&p.length!==100)edits.push({region:'whole',group:'fit',property:'length',value:p.length})
-    return {preset:p.preset,...(p.fabric?{fabric:p.fabric}:{}),edits}
+    return {preset:p.preset,...(p.fabric??p.knit?{fabric:p.fabric??p.knit}:{}),edits}
   })
 }

@@ -113,6 +113,11 @@ order in which parts are to be built.
 Left out of the 18+ set: 19 characters whose card describes them as childlike, and 4 school swimsuits. The 19 outfits
 are kept, without the person, and the 19 characters are in the general set, without the outfit. Four college team and club swimsuits of our own design take the places of the school ones. Nothing else is left out, and no name is shortened.
 
+## Clothing, iteration 2: socks
+
+The stocking garment in an opaque rib, with its top edge released, makes knee, over-knee and thigh lengths; looked at on
+the body at five heights. No new geometry. Ankle socks are shorter than it can go, so plain "socks" are approximate.
+
 ## Poses that ship, iteration 11
 
 Upper-body poses must also have every joint within 6% and stand upright: by eye the outline alone passed poses whose

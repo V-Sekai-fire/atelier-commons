@@ -77,3 +77,15 @@ test('the name of a pose says what it rests on',()=>{
   assert.equal(restKind('蹲姿','蹲姿・托腮'),'squat')
   assert.equal(restKind('扭身','扭身・坐姿上体扭转'),'sit')
 })
+
+test('socks are an opaque knit with their own top edge, and stockings end on the thigh',()=>{
+  const build=text=>buildOutfit({pieces:garments(dress([text]).pieces)}).items[0]
+  const socks=build('white knee-high socks'),stockings=build('black stockings'),tights=build('black tights')
+  assert.equal(socks.regions.whole.fabric,'rib')
+  assert.equal(socks.regions.whole.material.opacity,1)
+  assert.deepEqual([socks.regions.band.fit.highTop,socks.regions.band.fit.height],[false,0])
+  assert.deepEqual([stockings.regions.band.fit.highTop,stockings.regions.band.fit.height],[false,130])
+  assert.ok(stockings.regions.whole.material.opacity<1)
+  assert.equal(tights.regions.band.fit.highTop,true)
+  assert.equal(dress(['white socks']).near,true)
+})
