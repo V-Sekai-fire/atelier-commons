@@ -41,6 +41,12 @@ uint64_t now_us() {
 	return (uint64_t)ts.tv_sec * 1000000ull + ts.tv_nsec / 1000ull;
 }
 
+// Between two looks at the socket.
+void rest() {
+	struct timespec pause = { 0, 300000 };
+	nanosleep(&pause, nullptr);
+}
+
 struct Session {
 	int fd = -1;
 	fz_quic* quic = nullptr;
@@ -102,8 +108,7 @@ bool handshake(Session& a, Session& b, uint16_t serverPort) {
 		pump(b, serverPort, t);
 		if (fz_quic_session(a.quic) == FZ_WT_UP && fz_quic_session(b.quic) == FZ_WT_UP)
 			return true;
-		struct timespec ns = { 0, 300000 };
-		nanosleep(&ns, nullptr);
+		rest();
 	}
 	return false;
 }
@@ -133,8 +138,7 @@ int sendAndAwaitReply(Session& s,
 				*outIdentity = ((uint32_t)dg[5] << 24) | ((uint32_t)dg[6] << 16) | ((uint32_t)dg[7] << 8) | dg[8];
 			return outcome;
 		}
-		struct timespec ns = { 0, 300000 };
-		nanosleep(&ns, nullptr);
+		rest();
 	}
 	return -1;
 }
@@ -164,8 +168,7 @@ int collectState(Session& s,
 			if (lastStamp != nullptr)
 				*lastStamp = pkt.hlc;
 		}
-		struct timespec ns = { 0, 300000 };
-		nanosleep(&ns, nullptr);
+		rest();
 	}
 	return count;
 }
@@ -197,8 +200,7 @@ int say_hello(Session& r_session,
 			    outcome == 1) {
 				return 2;
 			}
-			struct timespec pause = { 0, 300000 };
-			nanosleep(&pause, nullptr);
+			rest();
 		}
 	}
 	return -1;
@@ -253,8 +255,7 @@ bool look(Session& r_session, uint16_t p_server_port, uint32_t p_zone, uint32_t 
 		}
 		looked.begun = now_us() > began + 100000;
 		pump(r_session, p_server_port, now_us());
-		struct timespec pause = { 0, 300000 };
-		nanosleep(&pause, nullptr);
+		rest();
 	}
 	fz_quic_set_datagram_receiver(r_session.quic, nullptr, nullptr);
 	for (std::pair<const uint32_t, Seen> const& entry : looked.seen) {
