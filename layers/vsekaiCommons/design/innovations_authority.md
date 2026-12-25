@@ -20,7 +20,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **Evidence:** `tick.md` records 28 to 38 ticks a second under load, unevenly, as recorded. The fork's notes record a
   step of 4 to 13 ms and a commit of 12 to 14 ms for an island in play.
 - **Used by:** [tick](tick.md#what-each-authority-does-today); the tasks Step 1, Step 2 and [`live_desk`][plan].
-- **Easy to forget because:** the role in [`fdbserver/islandauthority/`] is the future home, so a reader may look there
+- **Easy to forget because:** the role in [`fdbserver/islandauthority/`] (earlier version) is the future home, so a reader may look there
   and find an empty tick.
 - **Related:** [the recruited role](#the-island-authority-as-a-recruited-role), [the tick
   redesign](#the-tick-redesign).
@@ -73,8 +73,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   fork. It serves WebTransport with no cluster and hosts no island yet. With it come three proofs: the edge keeps no
   stale state behind a full socket, no lease call resumes a freed frame, and an owner loop that keeps one commit in
   flight while it steps the next tick.
-- **Where:** [`packaging/netphys-flow/NetphysdFlow.cpp`], [`packaging/netphys-flow/NetphysFlowEdge.h`],
-  [`packaging/netphys-flow/NetphysFlowEdgeProof.cpp`], [`packaging/netphys-flow/NetphysFlowProof.cpp`],
+- **Where:** [`packaging/netphys-flow/NetphysdFlow.cpp`] (earlier version), `packaging/netphys-flow/NetphysFlowEdge.h`,
+  [`packaging/netphys-flow/NetphysFlowEdgeProof.cpp`] (earlier version), [`packaging/netphys-flow/NetphysFlowProof.cpp`],
   [`packaging/netphys-flow/sim/NetphysFlow.cpp`].
 - **State:** [built and gated][states]. Gates [`netphysd-flow`][gates], [`netphysd-flow-asan`][gates] and [`netphysd-flow-sim`][gates]. Planted control: a
   resume into a freed frame must be stopped by the address sanitizer. The first and third gates have no planted
@@ -334,7 +334,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** The stream of entity packets a session receives: each cube's state, a full state when a session
   comes up, a pacer that keeps what it has not sent, and a heartbeat command for each island carrying owner, epoch,
   tick and durable tick.
-- **Where:** [`fdbserver/netphys/NetphysFeed.h`], [`fdbserver/netphys/NetphysFeed.cpp`],
+- **Where:** [`fdbserver/netphys/NetphysFeed.h`] (earlier version), [`fdbserver/netphys/NetphysFeed.cpp`] (earlier version),
   [`fdbserver/netphys/tools/space_feed_proof.cpp`], [`fdbserver/netphys/tools/heartbeat_golden.csv`].
 - **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (step [`space_feed_proof`]) and [`feed-gate`][gates].
 - **Evidence:** The proof's header records the defect it was written for: a joining client must get all 16 cubes of
@@ -371,7 +371,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The 100-byte entity packet, the class and operation numbers, and the three rotation codes (swing
   about two axes, twist about the up axis), ported from the Lean specification.
-- **Where:** [`fdbserver/netphys/NetphysWire.h`], [`fdbserver/netphys/NetphysWire.cpp`] (earlier version),
+- **Where:** [`fdbserver/netphys/NetphysWire.h`] (earlier version), [`fdbserver/netphys/NetphysWire.cpp`] (earlier version),
   [`fdbserver/netphys/netphys_rotation_codes.h`].
 - **State:** [built and gated][states] through the proofs that decode it ([`netphys-tools`][gates]).
 - **Evidence:** The golden vectors are those of [`V-Sekai-fire/contract-entity-packet`].
@@ -526,7 +526,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** Three programs: bots that connect, grab, stream poses and judge what they are fed; a small client
   that brings up one session; and a seeder that writes the guest, a zone's world and the grants.
-- **Where:** [`fdbserver/netphys/tools/netphys_loadclient.cpp`] (earlier version), [`fdbserver/netphys/netphys_wtclient.cpp`],
+- **Where:** [`fdbserver/netphys/tools/netphys_loadclient.cpp`] (earlier version), [`fdbserver/netphys/netphys_wtclient.cpp`] (earlier version),
   [`fdbserver/netphys/tools/seed.cpp`] (earlier version).
 - **State:** [built and gated][states]. Gate [`netphys-tools`][gates] (the load client's self-test against a loopback stub; the bring-up
   client starts), [`netphysd-seal`][gates] (the seeder starts), [`feed-gate`][gates] and [`vis-gate`][gates].
@@ -552,7 +552,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The cluster controller recruits a worker that claims zone 0's lease and commits an empty fenced tick
   each period. It is level 1: no guest steps yet.
-- **Where:** [`fdbserver/islandauthority/IslandAuthority.cpp`], [`fdbserver/workloads/IslandAuthorityGate.cpp`],
+- **Where:** [`fdbserver/islandauthority/IslandAuthority.cpp`] (earlier version), [`fdbserver/workloads/IslandAuthorityGate.cpp`] (earlier version),
   [`fdbserver/workloads/IslandAuthorityGate.toml`], [`fdbserver/workloads/IslandAuthorityGate-control.toml`].
 - **State:** [built and ungated][states]. The workload has a pass definition and a planted control (with the knob off, no role
   is recruited and the check fails), but no script under `gates/` runs it.
@@ -572,7 +572,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   `fdbserver/islandauthority/island_relay.h`, `fdbserver/islandauthority/island_relay.cpp`,
   `fdbserver/islandauthority/island_interest.h`, `gates/island_relay.sh`; the page
   `layers/vsekaiCommons/design/authority.md` on that branch.
-- **State:** [built and gated][states], on the branch only (draft pull request 43). Gate `island_relay`: nine situations with
+- **State:** [built and gated][states], on the branch only (draft pull request 43). Gate [`island_relay`][gates]: nine situations with
   nine control files and five planted misses.
 - **Evidence:** 8 of 8 situations with one `Unseed` on both runs, and each planted miss found in 8 of 8, run on a
   development build and not through the gate runner, as recorded on the branch. No run puts a cube near the 50 m and
@@ -589,7 +589,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   lease passes.
 - **Where:** branch `authority-on-role`, commit `6e11885`: `fdbserver/islandauthority/island_relay.cpp` and the
   cluster controller's recruitment.
-- **State:** [built and gated][states], on the branch only. Gate `island_relay`, part `roles`: two zones, contention, and each
+- **State:** [built and gated][states], on the branch only. Gate [`island_relay`][gates], part `roles`: two zones, contention, and each
   killed in turn.
 - **Evidence:** 6 of 6 runs on a development build, as recorded on the branch. The world's oracle across islands isn't
   exercised. The plan on `main` still says [`roles_together`][plan] is not built.
@@ -733,7 +733,6 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 [`NetphysCore.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h
 [`packaging/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging
 [`packaging/netphys-flow/NetphysdFlow.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysdFlow.cpp
-[`packaging/netphys-flow/NetphysFlowEdge.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowEdge.h
 [`packaging/netphys-flow/NetphysFlowEdgeProof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowEdgeProof.cpp
 [`packaging/netphys-flow/NetphysFlowProof.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowProof.cpp
 [`packaging/netphys-flow/sim/NetphysFlow.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/sim/NetphysFlow.cpp

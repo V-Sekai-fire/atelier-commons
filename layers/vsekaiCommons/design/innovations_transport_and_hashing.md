@@ -40,7 +40,7 @@ entry. Nothing was run for it.
 
 - **What it is:** A small certificate authority that mints a short-lived root, a server leaf and a client leaf for a
   session, with validity capped at 13 days, and a fixed clock for the simulator.
-- **Where:** [`contrib/fz/src/ca/`], [`fdbserver/netphys/NetphysLeaves.h`], [`fdbserver/netphys/NetphysFeed.h`].
+- **Where:** [`contrib/fz/src/ca/`], [`fdbserver/netphys/NetphysLeaves.h`], [`fdbserver/netphys/NetphysFeed.h`] (earlier version).
 - **State:** [built and ungated][states]. No gate of its own; [`netphysd-flow`][gates] keeps the path tested where the authority seeds
   itself from the system.
 - **Evidence:** The root has the same short life as its leaf and rotation is off by default, as [the
