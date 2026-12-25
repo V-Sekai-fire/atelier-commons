@@ -68,6 +68,7 @@ class Track extends RefCounted:
 	var _off_from := Vector3.ZERO
 	var _off_speed := Vector3.ZERO # at _off_from, in metres a second
 	var _off_seconds := BLEND_SECONDS
+	var shifted := Vector3.ZERO # all that ever ran out: a way that was drawn and that nobody walked
 
 	## By the newest sample that is not after p_tick, stepped from its own tick to that one.
 	func place_at(p_tick: int) -> Vector3:
@@ -148,9 +149,11 @@ class Track extends RefCounted:
 	func advance(p_delta: float) -> void:
 		if _off_seconds >= BLEND_SECONDS:
 			return
+		var was := off
 		_off_seconds += p_delta
 		var at := minf(_off_seconds / BLEND_SECONDS, 1.0)
 		off = _off_from * (1.0 - smoothstep(0.0, 1.0, at)) + _off_speed * BLEND_SECONDS * at * (1.0 - at) * (1.0 - at)
+		shifted += off - was
 
 	func _speed() -> Vector3:
 		if _off_seconds >= BLEND_SECONDS:
@@ -399,6 +402,13 @@ func drawn(_feed: RefCounted, p_player: int, p_part: int, p_now_usec: int) -> Va
 	if p_part == ROOT:
 		return Transform3D(Basis.IDENTITY, place)
 	return Transform3D(Basis(track.turn_at(at)), place) if _is_of_now(p_player, track, floori(at)) else null
+
+
+## How far corrections have moved a player's root or part as it was drawn, ever since it came. Of two frames, the
+## difference is the way between them that was not walked.
+func shifted(p_player: int, p_part: int) -> Vector3:
+	var tracks: Dictionary = _tracks.get(p_player, {})
+	return (tracks[p_part] as Track).shifted if tracks.has(p_part) else Vector3.ZERO
 
 
 ## Whether p_track, a part's, may still be where its newest packet steps to.
