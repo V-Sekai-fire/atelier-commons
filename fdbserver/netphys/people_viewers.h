@@ -672,7 +672,7 @@ private:
 			break;
 		}
 		if (!in_world(p_move.player)) {
-			people.crossings[p_move.player] = next_crossing(p_move.player);
+			people.crossings[p_move.player] = defects.crossings_forgotten ? 0 : next_crossing(p_move.player);
 		}
 		for (std::pair<const uint32_t, People>& island : islands) {
 			if (island.first != p_move.zone && island.second.places.contains(p_move.player)) {
@@ -689,9 +689,6 @@ private:
 
 	// Later than any that this host, or one before it, has given this player.
 	uint32_t next_crossing(uint32_t p_player) {
-		if (defects.crossings_forgotten) {
-			return 0;
-		}
 		uint32_t number = crossings_clock();
 		std::map<uint32_t, uint32_t>::iterator last = last_crossing.find(p_player);
 		if (last != last_crossing.end() && !player::is_later_crossing(number, last->second)) {

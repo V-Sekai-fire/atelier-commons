@@ -64,7 +64,7 @@ struct Defects {
 	bool replaced_not_told = false; // a session that has lost its player to a later one is not told
 	bool everything = false; // everybody is sent in every step, known or not
 	bool change_swallowed = false; // a change is taken to be sent, and is not
-	bool crossings_forgotten = false; // whoever comes in has 0 crossings
+	bool crossings_forgotten = false; // whoever comes into the world has 0 crossings, though they crossed before
 	bool losses_unheard = false; // what the connection says it lost is not sent again
 	mailbox::Defects mail;
 	std::function<void(const char*)> took_effect = [](const char*) {};
