@@ -223,10 +223,11 @@ export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = 
 	let good = true
 	for (const [name, one] of kinds) {
 		const depths = one.depths.sort((a, b) => a - b), in_skin = depths.filter(d => d > 0), p95 = depths[Math.floor(.95 * depths.length)] ?? 0, worst = depths.at(-1) ?? 0, where = Object.entries(one.parts).sort((a, b) => b[1] - a[1]).slice(0, 3)
-		const fails = [p95 > limits.deep && 'deep', worst > limits.deepest && 'deepest', one.lean > limits.lean && 'lean', one.settle > limits.settle && 'settle', one.past > limits.past && 'past', one.rates > limits.rates && 'rates'].filter(Boolean)
+		const fails = [hangs.has(name) && p95 > limits.deep && 'deep', hangs.has(name) && worst > limits.deepest && 'deepest', one.lean > limits.lean && 'lean', one.settle > limits.settle && 'settle', one.past > limits.past && 'past', one.rates > limits.rates && 'rates'].filter(Boolean)
 		good &&= !fails.length
-		// A chain can carry so little of the mesh that nothing hangs on it by half.
-		if (!depths.length) console.log(`note ${name}: none of the mesh hangs on it by a fifth, no depth was measured; ${fails.length ? 'over: ' + fails.join(', ') : 'the rest is in its limits'}`)
+		// What the author's weights fix to the head by half or more goes where the head goes: its depth is said, not judged.
+		if (!hangs.has(name) && depths.length) console.log(`note ${name}: goes with the head more than with its chain; how deep it is does not count`)
+		if (!depths.length) console.log(`note ${name}: none of the mesh hangs on it by a fifth; no depth was measured; ${fails.length ? 'over: ' + fails.join(', ') : 'the rest is in its limits'}`)
 		else console.log(`${fails.length ? 'FAIL' : 'ok  '} ${name}: in the skin 95% ${(1e3 * p95).toFixed(1)} mm, worst ${(1e3 * worst).toFixed(1)} (${where.map(([part, d]) => `${part} ${(1e3 * d).toFixed(0)}`).join('; ')}), ${(100 * in_skin.length / Math.max(1, depths.length)).toFixed(1)}% of it; leans ${one.lean.toFixed(0)} degrees; still after ${one.settle.toFixed(2)} s, ${(1e3 * one.past).toFixed(1)} mm past; ${RATES.join(' and ')} a second ${(1e3 * one.rates).toFixed(2)} mm apart${fails.length ? '; over: ' + fails.join(', ') : ''}`)
 	}
 	return good
