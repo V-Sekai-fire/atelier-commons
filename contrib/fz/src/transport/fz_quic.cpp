@@ -337,6 +337,12 @@ extern "C" void fz_quic_free(fz_quic *p_quic) {
 	delete p_quic;
 }
 
+extern "C" void fz_quic_close(fz_quic *p_quic) {
+	if (p_quic != nullptr && p_quic->cnx != nullptr && !p_quic->closed) {
+		picoquic_close(p_quic->cnx, 0);
+	}
+}
+
 extern "C" int fz_quic_connect(fz_quic *p_quic, uint32_t p_ip, uint16_t p_port, const char *p_server_name,
 		uint64_t p_now_us) {
 	p_quic->now_us = p_now_us;

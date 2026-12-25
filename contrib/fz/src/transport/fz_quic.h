@@ -35,6 +35,8 @@ typedef struct fz_quic fz_quic;
 fz_quic *fz_quic_new(int p_is_server, const char *p_cert_pem, const char *p_key_pem, const char *p_root_pem,
 		uint64_t p_now_us);
 void fz_quic_free(fz_quic *p_quic);
+// Ends the connection. The next fz_quic_prepare has the packet that tells the peer; the state is FZ_QUIC_CLOSED at once.
+void fz_quic_close(fz_quic *p_quic);
 int fz_quic_connect(fz_quic *p_quic, uint32_t p_ip, uint16_t p_port, const char *p_server_name, uint64_t p_now_us);
 int fz_quic_incoming(fz_quic *p_quic, const uint8_t *p_bytes, size_t p_count, uint32_t p_from_ip, uint16_t p_from_port,
 		uint32_t p_to_ip, uint16_t p_to_port, uint64_t p_now_us);

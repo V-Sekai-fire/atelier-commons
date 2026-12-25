@@ -58,6 +58,7 @@ struct Defects {
 	bool no_band = false; // whom a viewer saw the step before is not remembered
 	bool seen_by_island = false; // it is remembered only while they stay in their island
 	bool owed_at_once = false; // a late host pays every step it owes in one turn
+	bool replaced_not_told = false; // a session that has lost its player to a later one is not told
 	std::function<void(const char*)> took_effect = [](const char*) {};
 };
 
@@ -324,6 +325,11 @@ public:
 	// Told when a session becomes a player's, with the session that had them until then.
 	std::function<void(uint32_t p_player, uint64_t p_session, std::optional<uint64_t> p_before)> on_player =
 	    [](uint32_t, uint64_t, std::optional<uint64_t>) {};
+	// A session has sent a MOVE though a later one has its player: the host tells it so. p_times: how often by now. It
+	// is told with each, because what tells it may be lost; and one that is asleep sends none, and is told when it
+	// wakes.
+	std::function<void(uint64_t p_session, player::Move const& p_move, uint32_t p_times)> on_replaced =
+	    [](uint64_t, player::Move const&, uint32_t) {};
 	uint64_t steps_made = 0;
 	uint64_t steps_lost = 0; // not made up, because the host stood still
 	uint64_t widest_gap_us = 0; // between two turns that showed an island's people
@@ -350,7 +356,13 @@ public:
 		}
 		player::Move move;
 		if (player::decode_move(p_bytes, p_count, move)) {
-			if (p_hosted(move.zone) && speaks_for(p_session, move.player, true)) {
+			if (replaced(p_session)) {
+				if (defects.replaced_not_told) {
+					defects.took_effect("replaced_not_told");
+				} else {
+					on_replaced(p_session, move, ++told[p_session]);
+				}
+			} else if (p_hosted(move.zone) && speaks_for(p_session, move.player, true)) {
 				enter(p_session, move.player, move.zone).take_move(move, islands[move.zone].steps);
 			}
 			return true;
@@ -388,6 +400,8 @@ public:
 		std::erase_if(seen, [&](std::pair<const uint64_t, std::set<uint32_t>> const& p_seen) {
 			return !live.contains(p_seen.first);
 		});
+		std::erase_if(told,
+		              [&](std::pair<const uint64_t, uint32_t> const& p_told) { return !live.contains(p_told.first); });
 	}
 
 	// The host steps only the islands that p_hosted holds. Whoever was in another comes in again with their next MOVE.
@@ -402,6 +416,9 @@ public:
 		std::map<uint32_t, IslandOfPeople>::const_iterator island = islands.find(p_zone);
 		return island != islands.end() && !island->second.people.people.empty();
 	}
+
+	// Whether a later session has this one's player. It acts for nobody from then on, and doesn't get them back.
+	bool replaced(uint64_t p_session) const { return player_of_session(p_session) == 0u; }
 
 	// The player a session acts for: 0 when a later session has them, nothing when it has sent no MOVE.
 	std::optional<uint32_t> player_of_session(uint64_t p_session) const {
@@ -497,6 +514,8 @@ public:
 	}
 
 private:
+	std::map<uint64_t, uint32_t> told; // by session: how often it was told that it is replaced
+
 	struct IslandOfPeople {
 		People people;
 		uint64_t steps = 0;

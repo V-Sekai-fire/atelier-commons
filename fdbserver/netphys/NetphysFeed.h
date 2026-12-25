@@ -168,6 +168,8 @@ public:
 	void publishPacket(EntityPacket const& p_packet, uint64_t p_nowUs);
 	// A reply, to one session.
 	void sendTo(SpaceSession& p_session, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
+	// End a session: its peer is told on the wire now, and reapClosed frees it.
+	void endSession(uint64_t p_session, uint64_t p_nowUs);
 	// An island's heartbeat, to every session that is up, when one is due: none since the island came up
 	// (r_sentUs 0) or the last ISLAND_HEARTBEAT_PERIOD_US ago. Call it after the frames of each tick the
 	// island commits, so a node that stops stepping it stops beating. True when the heartbeat went.
@@ -184,6 +186,7 @@ public:
 	bool empty() const { return sessions.empty(); }
 	std::map<uint64_t, SpaceSession>::iterator begin() { return sessions.begin(); }
 	std::map<uint64_t, SpaceSession>::iterator end() { return sessions.end(); }
+	std::map<uint64_t, SpaceSession>::iterator find(uint64_t p_session) { return sessions.find(p_session); }
 
 private:
 	struct Arrival {
