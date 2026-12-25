@@ -10,6 +10,7 @@ extends RefCounted
 ## file outside the editor's importer on the engine the client runs on (it looks for the skeleton before the scene
 ## has one by that name). The addon reads VRM 0.x, which the source is, at run time.
 
+const Skirt := preload("skirt.gd")
 ## A chain is every bone from a child of one of these down to its leaf.
 ## The chains of the skirt are left out: no vertex of the file hangs on them, the skirt goes with hips and thighs.
 const CHAIN_PARENTS: Array[String] = ["Hair.Root", "Hair.Front", "Ear.Root"]
@@ -22,15 +23,17 @@ const NOT_CHAINS: Array[String] = ["Hair.Front"]
 const HAIR := { stiffness = 1.0, drag = 0.4, gravity = 0.05 }
 const CALM := { Ear = { stiffness = 16.0, drag = 0.8, gravity = 0.0 }, Tail = { stiffness = 16.0, drag = 0.8, gravity = 0.0 } }
 const HIT_RADIUS_METRES := 0.02
+## The skirt is the lowest piece of this surface (skirt.gd).
+const DRESS_MATERIAL := "Mire.Mt.Fleure.Dress"
 ## The hair is alpha-blended when at least this share of its texture is neither clear nor solid.
 const SOFT_ALPHA_SHARE := 0.005
 const HAIR_MATERIAL := "Mire.Mt.Hair"
 
 
 ## Applies the recipe to a loaded model that is not in the tree yet. Returns what it did:
-## { springs: the chains' first bones, hair_soft_alpha: the share, hair_blended: bool }.
+## { springs: the chains' first bones, skirt: its vertices, hair_soft_alpha: the share, hair_blended: bool }.
 static func apply(p_model: Node3D, p_skeleton: Skeleton3D, p_secondary: Node3D) -> Dictionary:
-	var done := { springs = PackedStringArray(), hair_soft_alpha = 0.0, hair_blended = false }
+	var done := { springs = PackedStringArray(), skirt = 0, hair_soft_alpha = 0.0, hair_blended = false }
 	if p_secondary != null and p_secondary.get("spring_bones") == null:
 		var springs: Array[VRMSpringBone] = []
 		for bone in p_skeleton.get_bone_count():
@@ -64,6 +67,14 @@ static func apply(p_model: Node3D, p_skeleton: Skeleton3D, p_secondary: Node3D) 
 			p_secondary.set("skeleton", p_secondary.get_path_to(p_skeleton))
 			p_secondary.set("spring_bones", springs)
 			p_model.set("spring_bones", springs)
+	var skirt: SkeletonModifier3D = Skirt.new()
+	skirt.name = "Skirt"
+	done.skirt = skirt.wear(p_model, p_skeleton, DRESS_MATERIAL)
+	if done.skirt > 0:
+		# After whatever poses the legs.
+		p_skeleton.add_child(skirt, false, Node.INTERNAL_MODE_BACK)
+	else:
+		skirt.free()
 	for instance: MeshInstance3D in p_model.find_children("*", "MeshInstance3D", true, false):
 		for surface in instance.mesh.get_surface_count():
 			var material := instance.get_active_material(surface) as BaseMaterial3D
