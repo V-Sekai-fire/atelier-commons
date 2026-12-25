@@ -337,7 +337,7 @@ set_target_properties(interest_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 # The known answers of player_vectors.json, and what each viewer finds in its outbox; four planted controls must fail.
 add_executable(people_on_tick_proof tools/people_on_tick_proof.cpp)
 target_include_directories(people_on_tick_proof PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(people_on_tick_proof PRIVATE netphys)
+target_link_libraries(people_on_tick_proof PRIVATE Threads::Threads netphys netphys_host)
 set_target_properties(people_on_tick_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # ---- vischeck_differential: the halo-0 vis-check (NetphysVisCheck.h) ---------------------------------
