@@ -146,7 +146,8 @@ void vertex() {
 	mat3 turn = mat3(MODELVIEW_MATRIX);
 	vec3 place = (MODELVIEW_MATRIX * vec4(p, 1.0)).xyz;
 	vec3 T = normalize(turn * along + vec3(1e-8));
-	vec3 V = normalize(-place);
+	// Each eye has a place of its own: the strand is turned to the one that is drawn.
+	vec3 V = normalize(EYE_OFFSET - place);
 	vec3 lateral = normalize(cross(T, V) + vec3(1e-8));
 	float width = finish.x * here.w * fiber.w * (1.0 - 0.95 * smoothstep(0.69, 1.0, t));
 	// A physical half width in pixels, and the edge a filter's radius outside it.
