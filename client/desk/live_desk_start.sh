@@ -28,6 +28,7 @@ state="${LIVE_DESK_STATE:-$HOME/.local/state/atelier-live-desk}"
 fdb_port="${LIVE_DESK_FDB_PORT:-4595}"
 port="${LIVE_DESK_PORT:-7483}" # UDP: WebTransport. The certificate hash is on TCP port + 1.
 zone="${LIVE_DESK_ZONE:-7777}"
+zones="${LIVE_DESK_ZONES:-$zone}" # every zone the authority holds, by commas; the bot is in the one above
 # Who may grab: the bot is 101; 201 to 204 are for clients (client/README.md says which is which).
 players="${LIVE_DESK_PLAYERS:-101,201,202,203,204}"
 # The bot's place, "player x y z layer" in metres: above the cubes, in front of a person in a headset.
@@ -78,13 +79,14 @@ run_unit() { # name, then the command
 run_unit "$desk_units-fdb" \
 	"$FDB_SERVER" -p "127.0.0.1:$fdb_port" -C "$cluster" -d "$state/data" -L "$state/logs"
 timeout 90 "$FDB_CLI" -C "$cluster" --exec 'configure new single ssd' --timeout 60
-SEED_ZONES="$zone" SEED_PLAYERS="$players" "$SEED" "$cluster" "$GUEST_ELF"
+SEED_ZONES="$zones" SEED_PLAYERS="$players" "$SEED" "$cluster" "$GUEST_ELF"
 
 (umask 077 && head -c 32 /dev/urandom | base64 -w0 > "$state/certs/ca-seed.b64")
 run_unit "$desk_units-netphysd" \
 	--setenv=NETPHYSD_CLUSTER_FILE="$cluster" \
 	--setenv=NETPHYSD_GUEST_SHA="$(sha256sum "$GUEST_ELF" | cut -d' ' -f1)" \
-	--setenv=NETPHYSD_ZONE="$zone" --setenv=NETPHYSD_MTLS=0 --setenv=NETPHYSD_PEOPLE="${LIVE_DESK_PEOPLE:-1}" \
+	--setenv=NETPHYSD_ZONE="$zone" --setenv=NETPHYSD_ZONES="$zones" --setenv=NETPHYSD_MTLS=0 --setenv=NETPHYSD_PEOPLE="${LIVE_DESK_PEOPLE:-1}" \
+	--setenv=NETPHYSD_PLANT="${NETPHYSD_PLANT:-}" \
 	--setenv=NETPHYSD_CERT_DIR="$state/certs" --setenv=NETPHYSD_CA_SEED_FILE="$state/certs/ca-seed.b64" \
 	--setenv=NETPHYSD_PORT="$port" --setenv=NETPHYSD_HASH_PORT="$((port + 1))" \
 	"$NETPHYSD"

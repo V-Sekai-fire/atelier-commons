@@ -1429,6 +1429,7 @@ int main(int argc, char** argv) {
 	const std::string plant = envOr("NETPHYSD_PLANT", "");
 	people.defects.avatar_beyond_halo = plant == "distance_off";
 	people.defects.no_band = plant == "no_band";
+	people.defects.seen_by_island = plant == "seen_by_island";
 	people.defects.written_player_accepted = plant == "written_player";
 	people.defects.stale_move_taken = plant == "stale_move";
 	if (plant == "fail_open") {
