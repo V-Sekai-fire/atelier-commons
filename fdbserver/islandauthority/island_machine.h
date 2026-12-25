@@ -55,6 +55,7 @@
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_MACHINE_H
 
 #include "fdbserver/islandauthority/island_commands.h"
+#include "fdbserver/islandauthority/island_players.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/islandauthority/party_schedule.h"
 #include "fdbserver/netphys/NetphysLease.h"
@@ -118,6 +119,8 @@ struct IslandMachine {
 		tick_due,
 		request,
 		push,
+		move,
+		tracked_part,
 		build,
 		like,
 		enter,
@@ -165,6 +168,9 @@ struct IslandMachine {
 		uint64_t party_seed = 0;
 		uint64_t party_period = 0;
 		party_schedule::Point party_point;
+		std::vector<std::pair<uint32_t, netphys::player::Place>> restored_places; // claimed: where each player stood
+		netphys::player::Move move; // move
+		netphys::player::TrackedPart part; // tracked_part
 		BuildCommand build_command; // build, built
 		LikeCommand like_command; // like, liked
 		EnterCommand enter_command; // enter, entered
@@ -218,6 +224,8 @@ struct IslandMachine {
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses; // commit: the newest pose of each cube that changed
 		std::vector<ShownChange> shown_changes; // commit
+		std::vector<std::pair<uint32_t, netphys::player::Place>> roots; // commit: of each player who moved
+		std::vector<PersonSeen> people; // deliver: everybody in the island, by player
 		// deliver: each neighbour's newest reading, and its live state when there is one, by zone
 		std::vector<NeighbourReading> neighbours;
 		std::vector<NeighbourLive> live;
@@ -283,6 +291,7 @@ struct IslandMachine {
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses;
 		std::vector<ShownChange> shown_changes;
+		std::vector<std::pair<uint32_t, netphys::player::Place>> roots;
 		bool sent = false;
 		bool party_moved = false;
 		uint64_t party_period = 0;
@@ -369,6 +378,11 @@ struct IslandMachine {
 		std::map<uint32_t, uint64_t> newest_push; // each cube it moved: the newest of its ticks taken for that cube
 	};
 	std::map<uint64_t, Bound> bound;
+	netphys::people::People players;
+	std::vector<PersonSeen> people_now; // as the last tick stepped them
+	// The connection whose HELLO is in its transaction. A connection that closes meanwhile is not welcomed: another may
+	// have its address by then.
+	std::optional<uint64_t> greeting;
 	uint64_t ticks_since_sweep = 0;
 
 	bool stopped() const { return state == State::stopped; }
@@ -453,6 +467,8 @@ struct IslandMachine {
 			}
 			shown_changed.clear();
 			shown_epoch = p_event.shown_epoch;
+			players.places.clear();
+			players.places.insert(p_event.restored_places.begin(), p_event.restored_places.end());
 			arrived.clear();
 			jumped_at.clear();
 			read_neighbours(actions);
@@ -502,6 +518,7 @@ struct IslandMachine {
 				tick++;
 				move_party();
 				show();
+				people_now = players.step(zone, tick, tick, stamp_of(tick, 0), people_defects(*defects));
 				actions.push_back(deliver());
 			}
 			if (!quiet()) {
@@ -551,6 +568,13 @@ struct IslandMachine {
 			break;
 		case EventKind::session_reset:
 			bound.erase(p_event.session);
+			players.closed(p_event.session);
+			if (greeting == p_event.session) {
+				greeting.reset();
+			}
+			std::erase_if(pending_actions, [&p_event](PendingAction const& p_pending) {
+				return p_pending.is_greet && p_pending.session == p_event.session;
+			});
 			break;
 		case EventKind::greeted:
 			in_flight = false;
@@ -558,7 +582,16 @@ struct IslandMachine {
 				stop(actions);
 				break;
 			}
+			if (greeting != p_event.session) {
+				break;
+			}
+			greeting.reset();
 			if (p_event.outcome == ANSWER_COMMITTED) {
+				std::optional<uint64_t> before =
+				    players.session_is(p_event.session, p_event.session_command.player);
+				if (before.has_value()) {
+					bound.erase(*before);
+				}
 				// The same session welcomed again keeps the order of its pushes. Another one counts from its own start.
 				Bound& welcomed = bound[p_event.session];
 				if (welcomed.token != p_event.session_command.token) {
@@ -583,8 +616,12 @@ struct IslandMachine {
 			}
 			if (p_event.outcome == ANSWER_COMMITTED) {
 				for (std::map<uint64_t, Bound>::iterator entry = bound.begin(); entry != bound.end();) {
-					entry =
-					    entry->second.token == p_event.session_command.token ? bound.erase(entry) : std::next(entry);
+					if (entry->second.token == p_event.session_command.token) {
+						players.closed(entry->first);
+						entry = bound.erase(entry);
+					} else {
+						++entry;
+					}
 				}
 				Action action = plain(ActionKind::welcome);
 				action.session = p_event.session;
@@ -643,6 +680,16 @@ struct IslandMachine {
 			break;
 		case EventKind::push:
 			take_push(p_event);
+			break;
+		case EventKind::move:
+			if (may_act(p_event.session, p_event.move.zone, p_event.move.player)) {
+				players.take_move(p_event.move, tick);
+			}
+			break;
+		case EventKind::tracked_part:
+			if (may_act(p_event.session, p_event.part.zone, p_event.part.player)) {
+				players.take_part(p_event.part);
+			}
 			break;
 		case EventKind::applied:
 			in_flight = false;
@@ -1059,6 +1106,7 @@ private:
 				action.cubes.push_back(state_of(entry.second));
 			}
 		}
+		action.people = people_now;
 		action.neighbours = neighbours;
 		for (std::pair<const uint32_t, NeighbourLive> const& entry : live) {
 			action.live.push_back(entry.second);
@@ -1071,6 +1119,7 @@ private:
 		pending_actions.clear();
 		pending_loads.clear();
 		bound.clear();
+		players = netphys::people::People{};
 		loads_after_commit.clear();
 		loads_after_next_commit.clear();
 		r_actions.push_back(plain(ActionKind::fenced));
@@ -1172,6 +1221,19 @@ private:
 			return true;
 		}
 		return known->second.player == p_written;
+	}
+
+	// Whether what a person does with their body is taken: here, now, and as their connection's player.
+	bool may_act(uint64_t p_session, uint32_t p_zone, uint32_t p_player) {
+		if (p_zone != zone || !of_its_session(p_session, p_player)) {
+			refused++;
+			return false;
+		}
+		if (state != State::held || quiet()) {
+			held_back++;
+			return false;
+		}
+		return true;
 	}
 
 	// The answer to an entering names the overlay where an answer names a cube, and repeats the entering's identity.
@@ -1399,6 +1461,7 @@ private:
 					                                                 : ShownChange{ gid, true, cube->second });
 				}
 				shown_changed.clear();
+				made.roots = players.take_moved();
 				for (std::pair<const uint32_t, Cube>& entry : cubes) {
 					if (entry.second.dirty) {
 						entry.second.dirty = false;
@@ -1415,6 +1478,7 @@ private:
 			action.span = attempt->span;
 			action.poses = attempt->poses;
 			action.shown_changes = attempt->shown_changes;
+			action.roots = attempt->roots;
 			action.party_moved = attempt->party_moved;
 			action.party_period = attempt->party_period;
 			action.party_point = attempt->party_point;
@@ -1464,6 +1528,9 @@ private:
 				}
 			}
 			applying = action.kind == ActionKind::apply;
+			if (front.is_greet) {
+				greeting = front.session;
+			}
 			action.build_command = pending_actions.front().build_command;
 			oldest_begun = std::max(oldest_begun, timer_ticks - pending_actions.front().waits_since);
 			action.tick = tick;

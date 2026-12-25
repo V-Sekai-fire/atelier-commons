@@ -11,7 +11,7 @@ for name in "${names[@]}"; do
 	bot | netphysd | fdb) ;;
 	*) echo "live desk: no such unit: $name (bot, netphysd or fdb)" >&2; exit 2 ;;
 	esac
-	unit="atelier-live-desk-$name.service"
+	unit="${LIVE_DESK_UNITS:-atelier-live-desk}-$name.service"
 	if systemctl --user is-active --quiet "$unit"; then
 		systemctl --user stop "$unit"
 		echo "live desk: stopped $name"
