@@ -43,7 +43,7 @@ database() { # new|old
 	echo "film:tape@127.0.0.1:${fdb_port[$which]}" > "$cluster"
 	unit "vis-film-$which-fdb" "$FDBSERVER" -p "127.0.0.1:${fdb_port[$which]}" -C "$cluster" -d "$data" -L "$state/$which/logs"
 	timeout 120 "$FDBCLI" -C "$cluster" --timeout 100 --exec 'configure new single memory'
-	SEED_ZONES=7777 SEED_PLAYERS="201,202,203,$(seq -s , 401 432)" "$SEED" "$cluster" "$GUEST_ELF"
+	SEED_ZONES=7777 SEED_PLAYERS="$(seq -s , 201 207),$(seq -s , 401 432)" "$SEED" "$cluster" "$GUEST_ELF"
 	(umask 077 && head -c 32 /dev/urandom | base64 -w0 > "$state/$which/certs/ca-seed.b64")
 }
 

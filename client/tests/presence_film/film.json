@@ -26,7 +26,12 @@
 					"#1b2230"
 				],
 				[
-					"To 50 m: 32 steps a second, with head and hands. To 200 m: 16. Beyond: 4.",
+					"Changes are sent up to 32 times a second to 50 m, with head and hands;",
+					38,
+					"#1b2230"
+				],
+				[
+					"up to 16 to 200 m; up to 4 beyond.",
 					38,
 					"#1b2230"
 				],
@@ -36,7 +41,7 @@
 					"#1b2230"
 				]
 			],
-			"seconds": 4
+			"seconds": 5
 		},
 		{
 			"case": "far",
@@ -139,7 +144,7 @@
 			"card": [
 				[
 					"What the judge said",
-					72,
+					64,
 					"#1b2230"
 				],
 				[
@@ -148,17 +153,32 @@
 					"#1b2230"
 				],
 				[
+					"A and B alone: {pair}",
+					36,
+					"#1b2230"
+				],
+				[
 					"The crowd: {judge crowd}",
 					44,
 					"#1b2230"
 				],
 				[
-					"Measured on the picture. Long walk: {case far}. Crowd: {case crowd}.",
-					30,
+					"Judged: everybody is in the right place, and heads and hands arrive in time. Not judged: how these are turned.",
+					28,
+					"#1b2230"
+				],
+				[
+					"Measured by the film, long walk, all people: {case far}",
+					24,
+					"#1b2230"
+				],
+				[
+					"Measured by the film, crowd: {case crowd}",
+					24,
 					"#1b2230"
 				]
 			],
-			"seconds": 5
+			"seconds": 8
 		},
 		{
 			"client": "old",
