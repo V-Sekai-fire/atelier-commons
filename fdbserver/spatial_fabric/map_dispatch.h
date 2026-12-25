@@ -846,8 +846,9 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 	if (hub->observe) {
 		// The planted defects: the argument as it came, and the answer as it goes.
 		hub->observe(hub->plant == "observe_argument" ? action.action + " " + action.argument.substr(0, 200)
-		             : hub->plant == "observe_answer" ? action.action + " " + done.text.substr(0, 120)
-		                                              : observed_action(action.action, action.argument.size(), done.text));
+		             : hub->plant == "observe_answer"
+		                 ? action.action + " " + done.text.substr(0, 120)
+		                 : observed_action(action.action, action.argument.size(), done.text));
 	}
 	if (forwarded) {
 		// What the upstream pushed before it answered is already in the mailbox. The answer goes in behind it, so
