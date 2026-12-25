@@ -1055,6 +1055,8 @@
         "scaling_differential"
         "visgate_differential"
         "scene_rows_proof"
+        "build_proof"
+        "build_loop"
         "silent_island_proof"
         "ghost_differential"
         "throw_across_proof"

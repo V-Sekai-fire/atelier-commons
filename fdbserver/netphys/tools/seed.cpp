@@ -9,6 +9,7 @@
 #include "fdbserver/netphys/NetphysKeys.h" // the shared authority-key codecs
 #include "fdbserver/netphys/NetphysMetricsSink.h" // the gauge sink rows and their REBAC grant
 #include "fdbserver/netphys/NetphysMorton.h" // Stage F: the Z-order island placement code
+#include "fdbserver/netphys/NetphysBuild.h" // who may build, and the layout of a piece
 #include "fdbserver/netphys/NetphysScene.h" // the scene_place rows an island starts from
 #include "fdbserver/netphys/RelEngine.h" // the shared FDB string-tuple codec (encodeTuple)
 #include "fdbserver/netphys/Sha256.h" // the shared SHA-256
@@ -297,6 +298,20 @@ int main(int argc, char** argv) {
 		});
 		printf("zone %u: %s\n", ZONE, initialized ? "initialized" : "already initialized");
 	}
+
+	// Who may build where, and the layout of the build rows for any reader of the store. Written on every run, so a
+	// world seeded before there were builds gets them too.
+	doTxn([&](FDBTransaction* tr) {
+		for (netphys::store::Row const& row : netphys::build::schemaRows()) {
+			setKV(tr, netphys::store::rowKey(row), netphys::store::rowValue(row));
+		}
+		for (uint32_t zone : zones) {
+			for (uint32_t player : numbersFromEnvironment("SEED_BUILDERS", { 101, 201, 202, 203, 204 })) {
+				setKV(tr, netphys::build::grantKey(player, zone), "");
+			}
+		}
+		return fdb_error_t(0);
+	});
 
 	// SEED_SCENE=<file>: the start worlds as scene_place rows (NetphysScene.h). Each line is
 	// "island gid x_um y_um z_um qw qx qy qz", made by evaluating a scene's smart-object data
