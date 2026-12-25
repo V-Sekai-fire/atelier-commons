@@ -21,7 +21,7 @@ function ball(){
   const rests=[[1,0,0,0, 0,1,0,1.5, 0,0,1,0],[1,0,0,0, 0,1,0,1.3, 0,0,1,0]]
   const hair=hang({guides,holds:new Float32Array(count).fill(.05),bones:rests.flat(),numbers:numbers({stiffness:53,damping:16}),every:2,rate:240,
     shapes:[[0,0,1.5,0,radius,0,1.44,0,radius],[1,-.15,1.3,0,.05,.15,1.3,0,.05]]})
-  return {settings:{motion:{bones:['head','chest'],rests,bone:0,metre:1,timing:[240,.1,.5]},skin_size:[1,1],
+  return {settings:{motion:{bones:['head','chest'],rests,bone:0,metre:1,timing:[240,.1,.5]},replaces:{materials:['Hair'],chains:['Hair.Root']},skin_size:[1,1],
     tint:[.1,.1,.1],accent:[.1,.1,.1],sun:[0,1,0],skull:[0,0,0],finish:[.0001,1,.3,.1],power:1},
   arrays:{fibers:guides,guides,ids:Uint16Array.from({length:count},(_,g)=>g),shade:new Float32Array(count).fill(1),skin:new Uint8Array(1),...packed(hair)}}
 }

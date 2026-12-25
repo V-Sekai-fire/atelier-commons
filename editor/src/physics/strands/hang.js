@@ -87,9 +87,11 @@ export function hang({guides,holds,bones,bone=0,shapes=[],numbers:{hold,bend,dra
 }
 
 // What a program needs to go on from here, as arrays of a file (file.js): the
-// memory of every solver, one after the other, and how long each is.
-export const packed=({solvers})=>({
-  solver_sizes:Int32Array.from(solvers.flatMap(s=>[s.integers.length,s.reals.length])),
-  solver_integers:Int32Array.from(solvers.flatMap(s=>[...s.integers])),
-  solver_reals:Float64Array.from(solvers.flatMap(s=>[...s.reals]))
+// memory of every solver, one after the other, and how long each is. name:
+// `solver` for the head one wears, `far` for the same hair on others, made with
+// fewer knots and steps.
+export const packed=({solvers},name='solver')=>({
+  [name+'_sizes']:Int32Array.from(solvers.flatMap(s=>[s.integers.length,s.reals.length])),
+  [name+'_integers']:Int32Array.from(solvers.flatMap(s=>[...s.integers])),
+  [name+'_reals']:Float64Array.from(solvers.flatMap(s=>[...s.reals]))
 })
