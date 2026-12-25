@@ -214,7 +214,6 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 	std::map<uint64_t, double> first_heard;
 	Direction direction;
 	uint64_t newest_seen = 0; // by the client, in its own avatar
-	bool gap = false;
 	double lost_until = 0;
 	std::function<double(double)> arrives = [&](double p_sent) -> double { // below 0: never
 		if (p_burst_ms > 0 && p_sent > lost_until && dice.part() < TICK_MS / 10000) { // about one in 5 s, either way
@@ -312,14 +311,13 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 			constexpr double QUICK = 0.25;
 			// Settles where a late one, times QUICK, weighs what the others do: at the share it aims for.
 			wanted = std::abs(wanted - lead) > 2 ? lead + (wanted > lead ? 2 : -2) : wanted;
-			// While no word comes at all, only the first tick counts: running further ahead is no help against a gap.
+			// When no word came at all, they were lost, not late: running further ahead is no help against that.
 			bool came = avatar.newest > newest_seen;
 			if (early >= 0) {
 				wanted -= QUICK * (1 - p_aim) / p_aim;
-			} else if (came || !gap) {
+			} else if (came) {
 				wanted += QUICK * std::min(-early, 4.0);
 			}
-			gap = early < 0 && !came;
 			newest_seen = std::max(newest_seen, avatar.newest);
 			wanted = std::clamp(wanted, 0.0, p_round_trip / 2 / TICK_MS + (double)TICKS_AHEAD - 1);
 		}
