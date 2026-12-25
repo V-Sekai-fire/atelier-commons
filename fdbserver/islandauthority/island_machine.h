@@ -151,9 +151,10 @@ struct IslandMachine {
 		uint64_t epoch = 0;
 		uint64_t sequence = 0;
 		uint64_t committed_tick = 0;
-		uint64_t lease_renewed_at = 0; // claimed: when the claim that landed was sent, by the same clock
+		uint64_t lease_renewed_at = 0; // claimed: when what renewed it last was sent, by the same clock
 		// claimed: the cubes the rows have a pose for, each with who controls it.
 		std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
+		std::vector<std::pair<uint32_t, uint32_t>> restored_held; // claimed: a cube with no pose, and who controls it
 		std::vector<uint32_t> restored_built; // claimed: which of them are builds
 		// claimed: the cubes the rows show, and the epoch they were shown under
 		std::vector<CubeState> restored_shown;
@@ -453,6 +454,11 @@ struct IslandMachine {
 				cube.controller = restored.first;
 				cube.posed = true;
 				cube.pose = restored.second;
+			}
+			for (std::pair<uint32_t, uint32_t> const& held : p_event.restored_held) {
+				Cube& cube = cubes[held.first];
+				cube.known = true;
+				cube.controller = held.second;
 			}
 			for (uint32_t gid : p_event.restored_built) {
 				cubes[gid].built = true;
