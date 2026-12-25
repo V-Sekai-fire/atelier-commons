@@ -1,0 +1,52 @@
+--- a/client/cube_sandbox/avatar.gd
++++ b/client/cube_sandbox/avatar.gd
+@@ -54,6 +54,8 @@
+ const HEAD_COLLIDER_TO := 0.07
+ const HAND_COLLIDER_LENGTH := 0.06
+ const TaperedCollider := preload("tapered_collider.gd")
++const SpringChains := preload("spring_chains.gd")
++var springs: SkeletonModifier3D
+ const VRM_COLLIDER_GROUP := "res://addons/vrm/vrm_collider_group.gd"
+ ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
+ ## engine build has it; the client turns it on where it exists.
+@@ -147,7 +149,7 @@
+ 	skeleton = model.find_child("GeneralSkeleton", true, false) as Skeleton3D
+ 	secondary = model.find_child("secondary", true, false) as Node3D
+ 	# Mire's own file has chains and no springs: the client adds them as it loads it (avatar_recipe.gd).
+-	if skeleton != null and p_path == AvatarCache.mire_path():
++	if skeleton != null and p_path.get_file() == "mire.vrm":
+ 		recipe = AvatarRecipe.apply(model, skeleton, secondary)
+ 	add_child(model)
+ 	if skeleton == null or skeleton.find_bone(HEAD_BONE) < 0 or skeleton.find_bone(HAND_BONES[0]) < 0 \
+@@ -172,6 +174,10 @@
+ 	_reach_with_arms()
+ 	frame.skeleton = skeleton
+ 	legs = Legs.on(self)
++	if not OS.get_cmdline_user_args().has("--springs=addon"):
++		springs = SpringChains.on(self)
++	if not OS.get_cmdline_user_args().has("--hair=springs"):
++		(load("res://avbd_hair/hanging_hair.gd") as GDScript).call("wear", self, p_path, p_head_hiding != HEAD_WHOLE)
+ 	return true
+ 
+ 
+@@ -241,7 +247,7 @@
+ ## Gives every spring of the model the wearer's head and arms to collide with: capsules sized from the person's
+ ## stature (COLLIDER_RADII), in one group. Called once, when the stature is first known.
+ func _add_colliders() -> void:
+-	if secondary == null or secondary.get("spring_bones") == null or skeleton.find_bone(HEAD_BONE) < 0:
++	if secondary == null or secondary.get("spring_bones") == null or skeleton.find_bone(HEAD_BONE) < 0 or SpringChains.has_colliders(secondary):
+ 		return
+ 	var stature: float = calibration.stature
+ 	var head := skeleton.get_bone_global_rest(skeleton.find_bone(HEAD_BONE)).origin
+@@ -264,7 +270,10 @@
+ 		var groups: Array = spring.get("collider_groups")
+ 		groups.append(group)
+ 	# The add-on builds its colliders again, and with them its skeleton modifier.
+-	secondary.set("colliders_changed", true)
++	if springs != null:
++		springs.call("build")
++	else:
++		secondary.set("colliders_changed", true)
+ 
+ 
+ ## Steps the model's spring bones, or leaves them where they are.
