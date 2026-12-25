@@ -1489,9 +1489,10 @@ takes back an island that nobody advanced, and with its ghost, which is off by d
 
 #### What isn't solved
 
-- **A pushed pile is too slow for the tick on the machine it was measured on.** 32 cubes took 2.7 million instructions a
-  tick on average and 6.3 million when pushed, at about 50 million a second. A tick has 31 ms. The guest is the cost:
-  netphysd took the same time for the same run, within what two runs differ by. A sleeping island took 0.28 million.
+- **32 awake cubes may not fit in a tick.** Then the cubes go slower and the people do not. A tick has 31 ms. On a machine
+  that was busy with other work, a tick of 32 cubes took 53 ms on average: 2.7 million instructions, and 6.3 million when
+  pushed, at about 51 million a second. That is a warning and not a verdict: it hasn't been measured on a quiet machine.
+  The guest is the cost, and netphysd took the same time for the same run. A sleeping island took 0.28 million.
 - **A hold doesn't lapse yet**, and a cube that nobody has posed is in no world.
 - **Waking a pile moves it.** In netphysd's own world, with no hand-over, a touch that gives a sleeping pile no motion moves
   its cubes by up to 6 mm in the first tick, 24 mm after 8 and 40 mm after 64. The role steps the same guest and does the

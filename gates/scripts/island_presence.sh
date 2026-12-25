@@ -41,7 +41,8 @@ fail() {
 
 for gid in $(seq 1 32); do
 	place=$((gid - 1))
-	echo "0 $gid $(((place % 4) * 200000 - 300000)) $((90000 + place / 16 * 180000)) $((place / 4 % 4 * 200000 - 300000)) 1 0 0 0"
+	# The guest's cubes are 0.2 m wide: two layers of 16, at rest from the start.
+	echo "0 $gid $(((place % 4) * 210000 - 315000)) $((100000 + place / 16 * 200000)) $((place / 4 % 4 * 210000 - 315000)) 1 0 0 0"
 done > "$scratch/scene"
 
 # relay STATES SECONDS MEDIAN P95 LONGEST GAP HELD OTHERS
