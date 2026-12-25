@@ -1424,6 +1424,17 @@ int main(int argc, char** argv) {
 	const bool peopleOn = atoi(envOr("NETPHYSD_PEOPLE", "0").c_str()) != 0;
 	netphys::InterestTable interest(peopleOn);
 	netphys::people::SessionPeople people;
+#ifdef NETPHYSD_PLANTED
+	// The build that the live gate must fail, by NETPHYSD_PLANT.
+	const std::string plant = envOr("NETPHYSD_PLANT", "");
+	people.defects.avatar_beyond_halo = plant == "distance_off";
+	people.defects.no_band = plant == "no_band";
+	people.defects.written_player_accepted = plant == "written_player";
+	people.defects.stale_move_taken = plant == "stale_move";
+	if (plant == "fail_open") {
+		interest = netphys::InterestTable(false);
+	}
+#endif
 	for (int64_t place = 0; place < 8; place++) {
 		// Eight places 1.2 m apart in a row behind the cubes, on the floor.
 		people.start_points.push_back({ (place * 2 - 7) * 600000, 0, 1600000 });
