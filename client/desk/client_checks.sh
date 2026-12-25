@@ -69,6 +69,9 @@ run people_step people_step_test.gd
 run people_far people_far_test.gd
 run person_states person_states_test.gd
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}
+run calm_springs calm_springs_test.gd ${AVATAR:+--avatar=$AVATAR}
+run twist_constraints twist_constraints_test.gd
+run skirt skirt_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 run held_in_hand held_in_hand_test.gd ${AVATAR:+--avatar=$AVATAR}
 # A VRM 1.0 avatar is held to the same checks: name the directory of the consortium's two samples in VRM1
