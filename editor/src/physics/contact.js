@@ -17,7 +17,7 @@ export function contact({vertices:ids,surface,friction=0,margin=.005,size=.01}){
       for(let e=0;e<count;e++){
         const o=3*term.vertices[e]
         surface.sample(position[o],position[o+1],position[o+2],out)
-        term.samples.set(out,7*e)
+        for(let k=0;k<7;k++)term.samples[7*e+k]=out[k]
       }
     }}
   return term
@@ -30,7 +30,7 @@ export function plane(normal=[0,1,0],offset=0){
       const n=surface.normal
       out[0]=n[0];out[1]=n[1];out[2]=n[2]
       out[3]=n[0]*x+n[1]*y+n[2]*z-surface.offset
-      out.set(surface.velocity,4)
+      for(let k=0;k<3;k++)out[4+k]=surface.velocity[k]
     }}
   return surface
 }
@@ -50,7 +50,7 @@ export function ellipsoid(center,radii){
         out[0]=nx/slope;out[1]=ny/slope;out[2]=nz/slope
         out[3]=scale*(scale-1)/slope
       }
-      out.set(surface.velocity,4)
+      for(let k=0;k<3;k++)out[4+k]=surface.velocity[k]
     }}
   return surface
 }

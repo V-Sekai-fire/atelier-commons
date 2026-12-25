@@ -170,5 +170,5 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
   // Everything a later step depends on, besides what the host sets.
   const state=[body.position,velocity,previous_velocity,body.older,body.older_velocity,steady,D.subarray(8,9),
     ...terms.flatMap(({rows})=>[rows.penalty,rows.lambda])]
-  return {body,step,block,reset,carry,readings,state,colour,colours,colour_offsets,order:sweep_order}
+  return {body,terms,step,block,reset,carry,readings,state,colour,colours,colour_offsets,order:sweep_order}
 }
