@@ -29,6 +29,10 @@ using PlayerPlaces = std::map<uint32_t, std::vector<vischeck::Point>>;
 
 class InterestTable {
 public:
+	// p_placeNeeded: a player who stands nowhere is sent no cube. Off, such a session is sent every cube, which is what a
+	// client that sends no MOVE has relied on.
+	explicit InterestTable(bool p_placeNeeded = false) : placeNeeded(p_placeNeeded) {}
+
 	using Cube = std::pair<uint32_t, uint32_t>; // its zone and gid
 
 	// The player a session acts for, as its last committed request or push named it.
@@ -48,8 +52,9 @@ public:
 		Session& session = sessions[p_session];
 		bool hadIt = session.inHalo.contains(p_cube);
 		auto places = p_places.find(session.player);
-		bool sees = session.player == 0 || places == p_places.end();
-		if (!sees) {
+		bool stands = session.player != 0 && places != p_places.end();
+		bool sees = !stands && !placeNeeded;
+		if (stands) {
 			vischeck::Peer peer{ p_cube.second, p_point, 0, hadIt };
 			for (vischeck::Point const& place : places->second) {
 				sees = sees || vischeck::sees(place, peer, 0);
@@ -81,6 +86,7 @@ private:
 		uint32_t player = 0;
 		std::set<Cube> inHalo;
 	};
+	bool placeNeeded = false;
 	std::map<uint64_t, Session> sessions; // by the feed's session key
 };
 

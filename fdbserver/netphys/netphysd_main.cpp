@@ -1419,10 +1419,10 @@ int main(int argc, char** argv) {
 	// Each session is fed the cubes in its player's halo 0 (NetphysInterest.h). NETPHYSD_INTEREST=0 feeds every
 	// session every cube, which is the control that the live visibility gate must catch.
 	const bool interestOn = atoi(envOr("NETPHYSD_INTEREST", "1").c_str()) != 0;
-	netphys::InterestTable interest;
 	// People on the tick (people_on_tick.h): NETPHYSD_PEOPLE=1 takes MOVE and tracked parts and sends avatars. Off, those
 	// packets are what they were before it.
 	const bool peopleOn = atoi(envOr("NETPHYSD_PEOPLE", "0").c_str()) != 0;
+	netphys::InterestTable interest(peopleOn);
 	netphys::people::SessionPeople people;
 	for (int64_t place = 0; place < 8; place++) {
 		// Eight places 1.2 m apart in a row behind the cubes, on the floor.
