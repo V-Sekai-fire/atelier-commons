@@ -1019,6 +1019,9 @@
       # .#netphys-loadclient — N bot sessions that grab cubes and stream STATE at a set rate; links libnetphys only.
       netphysLoadclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-loadclient"; target = "netphys_loadclient"; linksFdbC = false; };
 
+      # .#people-recorder — people who walk by a script, and a recording of what each of them is sent.
+      peopleRecorderDrv = mkNetphysBinary { pname = "foundationdb-vsekai-people-recorder"; target = "people_recorder"; linksFdbC = false; };
+
       # .#netphys-tools — the header-only netphys gates (differential checks against the Lean oracles and
       # the determinism proofs). No FDB, no network; built with netphysd's cmake flags; gates/netphys-tools.sh runs each.
       netphysToolTargets = [
@@ -1914,6 +1917,7 @@ EOF
         seed = seedDrv;
         netphys-wtclient = netphysWtclientDrv;
         netphys-loadclient = netphysLoadclientDrv;
+        people-recorder = peopleRecorderDrv;
         netphys-tools = netphysToolsDrv;
         spatial_fabric_tools = spatialFabricToolsDrv;
         netphys-gate = netphysGateDrv;
@@ -1994,6 +1998,7 @@ EOF
         "seed"
         "netphys-wtclient"
         "netphys-loadclient"
+        "people-recorder"
         "avbd-guest"
         "tidepool-fire"
       ];
