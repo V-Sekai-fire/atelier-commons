@@ -167,6 +167,26 @@ int main() {
 	table.keepOnly(live);
 	expect("a closed session is forgotten", table.size() == 1);
 
+	// With people on the tick, whoever stands nowhere is sent nothing, near or far.
+	std::function<int(bool)> strangersSent = [&](bool p_placeNeeded) {
+		InterestTable people(p_placeNeeded);
+		people.setPlayer(2, 8);
+		int sentToThem = 0;
+		for (uint64_t session : { 1, 2 }) { // one that named nobody, and one whose player stands nowhere
+			for (int64_t distance : { 0, 49, 900 }) {
+				sentToThem += people.sends(session, { ZONE, (uint32_t)distance + 1 }, metres(distance), true, standing) ? 1 : 0;
+			}
+		}
+		return sentToThem;
+	};
+	expect("who stands nowhere is sent no cube", strangersSent(true) == 0);
+	expect("planted: a table that sends them everything is caught", strangersSent(false) > 0);
+	InterestTable people(true);
+	people.setPlayer(4, 7);
+	standing[7] = { metres(0) };
+	expect("whoever comes to stand is sent a resting cube they did not have",
+	       !people.sends(4, far, metres(10), false, {}) && people.sends(4, far, metres(10), false, standing));
+
 	std::printf("RESULT: %s\n", g_fail == 0 ? "PASS" : "FAIL");
 	return g_fail == 0 ? 0 : 1;
 }
