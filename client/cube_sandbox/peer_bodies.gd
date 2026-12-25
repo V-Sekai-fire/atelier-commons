@@ -534,7 +534,7 @@ func _new_body(p_player: int) -> Body:
 	body.look = _look_of(p_player)
 	body.standing = body.look.standing
 	if crowd != null:
-		body.heading = crowd.crowd.first_turn_of(p_player)
+		body.heading = crowd.way_of(p_player)
 	add_child(body)
 	body.nameplate = Nameplate.new()
 	body.nameplate.text = name_of(p_player)
