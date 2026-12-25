@@ -132,7 +132,7 @@ private:
 
 // Wrong passwords in one window of time: for one name from one asker, and from one asker for any name. A name
 // is not limited over every asker together: anybody could then keep its owner out.
-constexpr int64_t PASSWORD_ATTEMPT_WINDOW = 15 * 60 * 1000;
+constexpr int64_t PASSWORD_ATTEMPT_WINDOW = 15 * 60 * 1000; // unless a gate says otherwise
 constexpr int64_t PASSWORD_ATTEMPTS_OF_NAME = 10;
 constexpr int64_t PASSWORD_ATTEMPTS_OF_ASKER = 100;
 
@@ -150,6 +150,7 @@ struct AccountService {
 	// this and a path that begins with a slash.
 	std::string public_base = "http://localhost:8480";
 	int password_iterations = PASSWORD_ITERATIONS; // of an account made here
+	int64_t password_window = PASSWORD_ATTEMPT_WINDOW;
 	// The request header in which a proxy the operator runs in front of this host writes who asked, in lowercase.
 	// Empty: nobody's word is taken for it, and the asker is the far end of the connection.
 	std::string address_header;
@@ -538,9 +539,9 @@ inline Future<int64_t> persona_of_session_token(AccountContext context, std::str
 	co_return lookup.found&& lookup.account.locked_at == 0 ? lookup.account.persona : 0;
 }
 
-inline RouteResponse refuse_too_many_attempts(int64_t now) {
+inline RouteResponse refuse_too_many_attempts(int64_t now, int64_t window) {
 	RouteResponse response = json_refusal(429, "Too Many Requests", "too_many_requests");
-	const int64_t left = PASSWORD_ATTEMPT_WINDOW - now % PASSWORD_ATTEMPT_WINDOW;
+	const int64_t left = window - now % window;
 	response.headers.push_back(HttpHeader{ "Retry-After", std::to_string(left / 1000 + 1) });
 	return response;
 }
@@ -575,7 +576,7 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 		co_return json_refusal(401, "Invalid credentials", "unauthorized");
 	}
 	const int64_t asked_at = account_clock();
-	const int64_t window = asked_at / PASSWORD_ATTEMPT_WINDOW;
+	const int64_t window = asked_at / context.service->password_window;
 	const std::string asker_attempts =
 	    account_password_attempt_key(window, account_token_digest("asker " + request.asker));
 	const std::string name_attempts =
@@ -596,7 +597,7 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 				const int64_t of_asker = co_await read_password_attempts(&writer, asker_attempts);
 				const int64_t of_name = co_await read_password_attempts(&writer, name_attempts);
 				if (of_asker >= PASSWORD_ATTEMPTS_OF_ASKER || of_name >= PASSWORD_ATTEMPTS_OF_NAME) {
-					co_return refuse_too_many_attempts(asked_at);
+					co_return refuse_too_many_attempts(asked_at, context.service->password_window);
 				}
 				writer.set(asker_attempts, std::to_string(of_asker + 1));
 				writer.set(name_attempts, std::to_string(of_name + 1));
@@ -638,7 +639,7 @@ inline Future<RouteResponse> serve_session_create(AccountContext context, HttpRe
 	}
 	const PasswordDesk::Verdict verdict = co_await context.service->check_password(request.asker, password, record);
 	if (verdict == PasswordDesk::Verdict::busy) {
-		co_return refuse_too_many_attempts(asked_at);
+		co_return refuse_too_many_attempts(asked_at, context.service->password_window);
 	}
 	bool right = verdict == PasswordDesk::Verdict::right;
 	// The planted defect: the password is not looked at.
