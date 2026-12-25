@@ -36,6 +36,7 @@
 #include "fdbserver/netphys/NetphysRoute.h" // Stage F: node-endpoint + placement directory reads
 #include "fdbserver/netphys/NetphysScene.h"
 #include "fdbserver/netphys/NetphysSilent.h"
+#include "fdbserver/netphys/tick_catch_up.h"
 #include "fdbserver/netphys/NetphysMetricsPost.h"
 #include "fdbserver/netphys/NetphysServerGauges.h"
 #include "fdbserver/netphys/NetphysSnapshot.h"
@@ -622,8 +623,12 @@ struct Island {
 	std::vector<netphys::WorldOp> pendingOps;
 	std::map<uint32_t, HeldHand> held; // gid -> the holder's latest hand pose
 	std::vector<netphys::CubePose> poses;
-	uint64_t lastSimTickUs = 0;
+	uint64_t lastSimTickUs = 0; // the time the world has been stepped to (tick_catch_up.h)
 	uint64_t simTicks = 0;
+	bool wasSilent = false; // up to now, so that the time since its last tick isn't owed
+	int stepsUnmade = 0; // of a tick that went into sending the one before it again
+	uint64_t stepsLost = 0; // since it was last said
+	uint64_t stepsLostLoggedUs = 0;
 	bool forceBroadcast = false; // a late joiner needs one FULL STATE snapshot (all cubes, asleep included)
 	uint64_t provenUs = 0; // when the lease was last renewed or committed under, by the start of that transaction
 	uint64_t heartbeatSentUs = 0; // when the island's last heartbeat went; 0: none since it came up
@@ -648,9 +653,9 @@ struct Island {
 	// world staged for that tick. NetphysLease.h's IslandTickChain decides when the world steps.
 	netphys::IslandTickChain chain;
 
-	// Stage D: the previous tick's poses, so the merge broad-phase can finite-difference each cube's
-	// velocity for its 12-tick swept AABB (the guest emits pose, not velocity). A frame's velocity codes
-	// come from the same difference.
+	// Stage D: the poses one of the guest's steps before the last, so the merge broad-phase can finite-difference each
+	// cube's velocity for its 12-tick swept AABB (the guest emits pose, not velocity). A frame's velocity codes come
+	// from the same difference.
 	std::vector<netphys::CubePose> prevPoses;
 
 	// Each cube's committed authority rows (gid - 1): its holder's controls (tag 4) and its clock (tag 5).
@@ -1912,10 +1917,9 @@ int main(int argc, char** argv) {
 				std::optional<netphys::ByteString> opraw =
 				    runToCompletion(loop, opTask, std::optional<netphys::ByteString>{});
 				fdb_transaction_destroy(ot);
-				std::vector<netphys::WorldOp> ops =
-				    opraw.has_value() ? netphys::deserializeWorldOps(*opraw) : std::vector<netphys::WorldOp>{};
 				uint64_t digest = 0;
-				int awake = ghost.core.stepWorldTick(ops, ghost.poses, digest);
+				int awake = netphys::catch_up::replay(
+				    ghost.core, ghost.held, opraw.value_or(netphys::ByteString()), ghost.poses, digest);
 				if (awake < 0) {
 					std::fprintf(
 					    stderr, "netphysd: GHOST zone=%u shadow FAULTED during replay -- dropping\n", ghost.zone);
@@ -1925,7 +1929,6 @@ int main(int argc, char** argv) {
 				}
 				ghost.shadowTick++;
 				ghost.lastDigest = digest;
-				netphys::replayHoldOps(ghost.held, ops);
 			}
 			if (faulted) {
 				continue;
@@ -2406,9 +2409,9 @@ int main(int argc, char** argv) {
 			}
 		}
 		// THE RESIDENT SIM TICK (64 Hz): hand the guest this tick's committed ops IN COMMIT ORDER, step the
-		// whole world ONCE with contacts, then persist all cube poses to their transforms and push them on
-		// the STATE feed. This is the authoritative shared sim -- both sessions see the same collision +
-		// scatter. Authority (above) stays the sole gate on what becomes an input.
+		// whole world for the 64ths of a second since the last one (tick_catch_up.h), then persist all cube poses to
+		// their transforms and push them on the STATE feed. This is the authoritative shared sim -- both sessions see the
+		// same collision + scatter. Authority (above) stays the sole gate on what becomes an input.
 		//
 		// PER-ISLAND cost scaling is the GUEST's job: asleep islands have their contacts disabled and are
 		// pinned, so the step cost tracks the awake islands. netphysd just drives one step per tick and lets
@@ -2439,6 +2442,7 @@ int main(int argc, char** argv) {
 			uint64_t period = netphys::silent::tickPeriodUs(state, netphys::TICK_PERIOD_US);
 			if (!(island.worldUp && t - island.lastSimTickUs >= period)) {
 				if (island.worldUp && silent) {
+					island.wasSilent = true;
 					peers.beatIsland(netphys::islandHeartbeat(
 					                     island.zone, nodeId, leaseMode ? &island.chain : nullptr, island.simTicks),
 					                 island.heartbeatSentUs,
@@ -2446,7 +2450,20 @@ int main(int argc, char** argv) {
 				}
 				continue;
 			}
-			island.lastSimTickUs = t;
+			netphys::catch_up::Due due =
+			    netphys::catch_up::due(island.lastSimTickUs, t, island.wasSilent, island.stepsUnmade);
+			island.wasSilent = silent;
+			island.stepsLost += due.lost;
+			if (island.stepsLost > 0 && t - island.stepsLostLoggedUs >= 1000000) {
+				std::fprintf(
+				    stderr,
+				    "netphysd: WARNING island zone=%u is too slow: %llu steps of 1/64 s were owed and not made. Its "
+				    "cubes go slower than time, and one that is carried is left behind\n",
+				    island.zone,
+				    (unsigned long long)island.stepsLost);
+				island.stepsLost = 0;
+				island.stepsLostLoggedUs = t;
+			}
 			// An attempt the chain still holds goes again before the world steps.
 			if (leaseMode && !island.chain.stepsWorld()) {
 				int outcome = commitStagedTick(island);
@@ -2454,6 +2471,7 @@ int main(int argc, char** argv) {
 					fencedOut.push_back(island.zone);
 				}
 				if (outcome != netphys::LEASE_COMMITTED) {
+					island.stepsUnmade = due.steps;
 					continue;
 				}
 			}
@@ -2483,11 +2501,13 @@ int main(int argc, char** argv) {
 					break;
 				}
 			}
-			std::vector<netphys::WorldOp> tickOps = netphys::islandTickOps(island.held, island.pendingOps);
+			std::vector<netphys::WorldOp> tickOps = island.pendingOps;
 			uint64_t digest = 0;
-			island.prevPoses = island.poses; // Stage D: keep last tick's poses for the merge velocity finite-diff
 			uint64_t stepStartUs = ioDriver.now_us();
-			int awake = island.core.stepWorldTick(tickOps, island.poses, digest);
+			netphys::catch_up::Stepped stepped = netphys::catch_up::step(
+			    island.core, island.held, tickOps, due.steps, island.poses, island.prevPoses, digest);
+			int awake = stepped.awake;
+			island.forceBroadcast = island.forceBroadcast || stepped.settled;
 			uint64_t stepEndUs = ioDriver.now_us();
 			gauges.recordStep(stepEndUs - stepStartUs);
 			island.lastAwake = awake > 0 ? awake : 0;
@@ -2548,7 +2568,7 @@ int main(int argc, char** argv) {
 					stateWrites.emplace_back(netphys::detail::authKey(netphys::keys::GHOST_OPS_TAG,
 					                                                  island.zone,
 					                                                  (uint32_t)island.chain.tick),
-					                         netphys::serializeWorldOps(tickOps));
+					                         netphys::catch_up::log_entry(tickOps, due.steps));
 					if (island.chain.tick >= ghostOpWindow) {
 						stateWrites.emplace_back(
 						    netphys::detail::authKey(netphys::keys::GHOST_OPS_TAG,
