@@ -485,7 +485,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A table of every key the program and its tools build, one row for each builder and tag, with shape,
   codec, writers and readers, and a check that the table and the code agree.
-- **Where:** [`fdbserver/netphys/key_inventory.tsv`], [`fdbserver/netphys/key_inventory.md`] (earlier version),
+- **Where:** [`fdbserver/netphys/key_inventory.tsv`] (earlier version), [`fdbserver/netphys/key_inventory.md`] (earlier version),
   `gates/scripts/check_netphys_key_inventory.py`.
 - **State:** [built and gated][states]. Gate [`netphys-tools`][gates], first step; the self-test runs a planted fixture and fails unless
   unlisted, stale and unresolved keys are each flagged.
