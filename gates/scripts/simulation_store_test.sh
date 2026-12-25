@@ -24,8 +24,16 @@ killed) kill -9 $$ ;;
 halfway) echo "island_relay two_zones: PASS: as far as it got"; exit 0 ;;
 esac
 if grep -q plant_ "$4"; then
-	echo "island_relay two_zones: FAIL: planted, seed $6"
-	echo "0 tests passed; 1 tests failed."
+	# The defect acts from seed $ACTS_FROM on, and is caught unless $BLIND is set.
+	times=$(($6 >= ${ACTS_FROM:-1} ? 3 : 0))
+	echo "island_relay two_zones: effect: the planted defect changed what the role did $times times"
+	if [ "$times" = 0 ] || [ -n "${BLIND:-}" ]; then
+		echo "island_relay two_zones: PASS: seed $6"
+		echo "1 tests passed; 0 tests failed."
+	else
+		echo "island_relay two_zones: FAIL: planted, granted nothing, seed $6"
+		echo "0 tests passed; 1 tests failed."
+	fi
 else
 	echo "island_relay two_zones: PASS: seed $6"
 	echo "1 tests passed; 0 tests failed."
@@ -77,6 +85,16 @@ sed -i 's/^unseed .*/unseed Unseed: 1/' "$SIMULATION_STORE"/values/*
 asks "a wrong value in the store" 1 "FAIL: the store's value of" roles
 if ROOT="$work/tree" WORK="$(mktemp -d "$work/run.XXXXXX")" bash "$sim" roles > /dev/null 2>&1; then
 	echo "FAIL: the suite passed on a store with wrong values"
+	exit 1
+fi
+# A planted run's outcomes, by one control whose reason the stand-in gives.
+control=island_relay_control_grant_check_skipped
+SIMULATION_STORE=off asks "a defect that acts and is caught" "$controls" "control $control failed as it must" controls
+SIMULATION_STORE=off BLIND=1 asks "one that acts and is not caught" "$controls" "FAIL: $control: NOT caught although it took effect" controls
+SIMULATION_STORE=off ACTS_FROM=150 asks "one that acts on the third seed" "$((3 * controls))" "control $control failed as it must" controls
+SIMULATION_STORE=off ACTS_FROM=9000 asks "one that never acts" "$((5 * controls))" "FAIL: $control: the defect had no effect on any seed" controls
+if grep -q "control $control failed as it must" "$work/out"; then
+	echo "FAIL: a defect that never acted was taken as caught"
 	exit 1
 fi
 SIMULATION_STORE=off asks "no store" 12 "LEVEL several instances of the role.*: 6 of 6 runs" roles

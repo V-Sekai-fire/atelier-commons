@@ -1152,6 +1152,8 @@ struct IslandRelayWorkload : TestWorkload {
 	bool jump_lost;
 	bool plant_jump_untold;
 	int plant_read_as_ring;
+	std::vector<const char*> planted; // the defects this run plants, by the names their effects are counted under
+	std::map<std::string, uint64_t> effects_judged; // the effects when the last judgement of a planted miss began
 	bool jump_now = false;
 	double jumped_at = 0;
 	double feed_dropped;
@@ -1839,6 +1841,7 @@ struct IslandRelayWorkload : TestWorkload {
 			p_participant->step = 3;
 		}
 		if (p_participant->without_grab && p_participant->step < 4) {
+			planted_defects().took_effect("unheld_position"); // the grab it would make is left out
 			p_participant->step = 4;
 		}
 		switch (p_participant->step) {
@@ -2929,6 +2932,7 @@ struct IslandRelayWorkload : TestWorkload {
 					}
 				}
 				co_await delay(2.0);
+				p_self->effects_judged = planted_defects().effects;
 				planted = check_visibility(p_participants, p_self->holders);
 				found = (p_self->plant_miss == "viewer_left_out" && planted.left_out > 0) ||
 				        (p_self->plant_miss == "tick_twice" && planted.twice > 0) ||
@@ -3006,6 +3010,7 @@ struct IslandRelayWorkload : TestWorkload {
 				// With no instance recruited again, a restart of every instance leaves nobody to take the island.
 				const_cast<ServerKnobs*>(SERVER_KNOBS)->ISLAND_AUTHORITY_ENABLED = false;
 				co_await restart_every_instance(p_database);
+				planted_defects().took_effect("recruitment_off");
 			}
 			bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
 			if (!resumed) {
@@ -3680,6 +3685,57 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.feed_delayed = p_self->feed_delayed;
 		defects.feed_outages = p_self->feed_outages;
 		defects.miss_across_own_tick = p_self->plant_miss == "across_own_tick";
+		for (std::pair<bool, const char*> const& defect :
+		     { std::pair<bool, const char*>{ p_self->plant_recruitment_off, "recruitment_off" },
+		       std::pair<bool, const char*>{ p_self->plant_unheld_position, "unheld_position" },
+		       std::pair<bool, const char*>{ p_self->plant_relay_without_lease, "relay_without_lease" },
+		       std::pair<bool, const char*>{ p_self->plant_relay_off, "relay_off" },
+		       std::pair<bool, const char*>{ p_self->plant_holder_unchecked, "holder_unchecked" },
+		       std::pair<bool, const char*>{ p_self->plant_lease_read_removed, "lease_read_removed" },
+		       std::pair<bool, const char*>{ p_self->plant_sequence_check_removed, "sequence_check_removed" },
+		       std::pair<bool, const char*>{ p_self->plant_timeout_is_failure, "timeout_is_failure" },
+		       std::pair<bool, const char*>{ p_self->plant_grant_check_skipped, "grant_check_skipped" },
+		       std::pair<bool, const char*>{ p_self->plant_build_before_commit, "build_shown_before_commit" },
+		       std::pair<bool, const char*>{ p_self->plant_like_counted_twice, "like_duplicates_counted" },
+		       std::pair<bool, const char*>{ p_self->plant_wrong_zone_served, "wrong_zone_served" },
+		       std::pair<bool, const char*>{ p_self->plant_identity_not_scoped, "identity_not_scoped" },
+		       std::pair<bool, const char*>{ p_self->plant_written_player_accepted, "written_player_accepted" },
+		       std::pair<bool, const char*>{ p_self->plant_refusal_not_written, "refusal_not_written" },
+		       std::pair<bool, const char*>{ p_self->plant_conflict_unsettled, "conflict_unsettled" },
+		       std::pair<bool, const char*>{ p_self->plant_overlay_grant_unchecked, "overlay_grant_unchecked" },
+		       std::pair<bool, const char*>{ p_self->plant_like_before_commit, "like_acknowledged_before_commit" },
+		       std::pair<bool, const char*>{ p_self->plant_circle_owner_unchecked, "circle_owner_unchecked" },
+		       std::pair<bool, const char*>{ p_self->plant_work_circle_unchecked, "work_circle_unchecked" },
+		       std::pair<bool, const char*>{ p_self->plant_party_off_schedule, "party_off_schedule" },
+		       std::pair<bool, const char*>{ p_self->plant_party_restarts, "party_restarts" },
+		       std::pair<bool, const char*>{ p_self->plant_span_held_past_bound, "span_held_past_bound" },
+		       std::pair<bool, const char*>{ p_self->plant_release_without_pose, "release_without_pose" },
+		       std::pair<bool, const char*>{ p_self->plant_quiet_late, "quiet_late" },
+		       std::pair<bool, const char*>{ p_self->plant_replies_unidentified, "replies_unidentified" },
+		       std::pair<bool, const char*>{ p_self->plant_free_release_refused, "free_release_refused" },
+		       std::pair<bool, const char*>{ p_self->plant_deposed_accepted, "deposed_accepted" },
+		       std::pair<bool, const char*>{ p_self->plant_jump_untold, "jump_untold" },
+		       std::pair<bool, const char*>{ p_self->plant_read_as_ring != 0, "read_as_ring" },
+		       std::pair<bool, const char*>{ defects.miss_viewer_left_out, "miss_viewer_left_out" },
+		       std::pair<bool, const char*>{ defects.miss_tick_twice, "miss_tick_twice" },
+		       std::pair<bool, const char*>{ defects.miss_stale_after_newer, "miss_stale_after_newer" },
+		       std::pair<bool, const char*>{ defects.miss_unheld_cube, "miss_unheld_cube" },
+		       std::pair<bool, const char*>{ defects.miss_tick_zero, "miss_tick_zero" },
+		       std::pair<bool, const char*>{ defects.miss_beyond_kept, "miss_beyond_kept" },
+		       std::pair<bool, const char*>{ defects.miss_across_left_out, "miss_across_left_out" },
+		       std::pair<bool, const char*>{ defects.miss_across_beyond_kept, "miss_across_beyond_kept" },
+		       std::pair<bool, const char*>{ defects.miss_across_band_dropped, "miss_across_band_dropped" },
+		       std::pair<bool, const char*>{ defects.miss_across_twice, "miss_across_twice" },
+		       std::pair<bool, const char*>{ defects.miss_across_two_ticks_late, "miss_across_two_ticks_late" },
+		       std::pair<bool, const char*>{ defects.miss_across_from_rows, "miss_across_from_rows" },
+		       std::pair<bool, const char*>{ defects.miss_across_feed_late, "miss_across_feed_late" },
+		       std::pair<bool, const char*>{ defects.miss_across_arrival_order, "miss_across_arrival_order" },
+		       std::pair<bool, const char*>{ defects.miss_across_held_on, "miss_across_held_on" },
+		       std::pair<bool, const char*>{ defects.miss_across_own_tick, "miss_across_own_tick" } }) {
+			if (defect.first) {
+				p_self->planted.push_back(defect.second);
+			}
+		}
 		observations() = island_authority::Observations{};
 		observations().recording = true;
 
@@ -3810,6 +3866,15 @@ struct IslandRelayWorkload : TestWorkload {
 			running.push_back(run_participant(p_self, participant));
 		}
 		bool passed = co_await judge(p_self, p_database, participants);
+		std::map<std::string, uint64_t> const& effects =
+		    p_self->plant_miss.empty() ? planted_defects().effects : p_self->effects_judged;
+		for (const char* name : p_self->planted) {
+			std::map<std::string, uint64_t>::const_iterator effect = effects.find(name);
+			std::printf("island_relay %s: effect: the planted %s changed what the role did %llu times\n",
+			            p_self->scenario.c_str(),
+			            name,
+			            (unsigned long long)(effect == effects.end() ? 0 : effect->second));
+		}
 		for (size_t index = 0; index < participants.size(); index++) {
 			running[index].cancel();
 			disconnect(participants[index]);

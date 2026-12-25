@@ -274,6 +274,12 @@ struct PlantedDefects {
 	double feed_delayed = 0; // the share that comes one to four ticks late
 	bool feed_down = false; // nothing comes through while this is set
 	bool feed_outages = false; // nothing comes through for half a second in every four
+
+	// How often each defect changed what the role did, by its name above: not how often its place was reached, but how
+	// often the role would have done something else there. A run in which it never did says nothing of the check.
+	mutable std::map<std::string, uint64_t> effects;
+	std::map<std::string, uint64_t> identity_of; // which session's request a row is, where a row does not say it
+	void took_effect(const char* p_defect) const { effects[p_defect]++; }
 };
 inline PlantedDefects& planted_defects() {
 	static PlantedDefects defects;
