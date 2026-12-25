@@ -5,7 +5,7 @@ extends SceneTree
 ## player_vectors.py writes (layers/vsekaiCommons/design/player_vectors.json). Run, in client/:
 ##   godot --headless --path . --script res://tests/cube_sandbox/player_packets_test.gd [-- --vectors=DIR]
 ## Each packet decodes to the fields written beside it and encodes back to its bytes; each refused packet is refused;
-## each step and each relayed part comes out as written, and a step goes as far as the contract's dead reckoning says
+## each step and each part that is taken up comes out as written, and a step goes as far as the contract's dead reckoning says
 ## (motion_predict.gd). Control: with one byte of a packet changed, every packet must be reported.
 
 const Packets := preload("res://cube_sandbox/player_packets.gd")
@@ -49,22 +49,38 @@ static func _agrees(p_vector: Dictionary, p_bytes: PackedByteArray) -> bool:
 	if p_vector.kind == "move":
 		wanted.direction = Vector2i(int(p_vector.direction[0]), int(p_vector.direction[1]))
 		wanted.parts = int(p_vector.parts)
+		var earlier: Array[Vector2i] = []
+		for index in p_vector.earlier.size() / 2:
+			earlier.append(Vector2i(int(p_vector.earlier[2 * index]), int(p_vector.earlier[2 * index + 1])))
+		wanted.earlier = earlier
+		wanted.crossed = int(p_vector.crossed)
+		wanted.tick_there = _bits(p_vector.tick_there)
+		wanted.zone_there = int(p_vector.zone_there)
 		read = Packets.decode_move(p_bytes)
-		again = Packets.encode_move(wanted.zone, wanted.player, wanted.tick, wanted.direction, wanted.parts)
+		again = Packets.encode_move(wanted.zone, wanted.player, wanted.tick, wanted.direction, wanted.parts, earlier, wanted.crossed, wanted.tick_there,
+				wanted.zone_there)
 	else:
 		wanted.position_micrometres = _whole(p_vector.position_um)
 		wanted.velocity_codes = _whole(p_vector.velocity)
-		wanted.hlc = _bits(p_vector.hlc)
+		if p_vector.has("hlc"):
+			wanted.hlc = _bits(p_vector.hlc)
 		if p_vector.kind == "avatar":
 			wanted.parts = int(p_vector.parts)
 			wanted.input_tick = _bits(p_vector.input_tick)
+			wanted.crossings = int(p_vector.crossings)
 			read = Packets.decode_avatar(p_bytes)
 			again = Packets.encode_avatar(wanted)
 		else:
 			wanted.part = int(p_vector.part)
 			wanted.rotation_codes = _whole(p_vector.rotation)
-			read = Packets.decode_part(p_bytes)
-			again = Packets.encode_part(wanted)
+			if p_vector.from == "client":
+				wanted.root_micrometres = _whole(p_vector.root_um)
+				read = Packets.decode_client_part(p_bytes)
+				again = Packets.encode_client_part(wanted)
+			else:
+				wanted.turning = _whole(p_vector.turning)
+				read = Packets.decode_part(p_bytes)
+				again = Packets.encode_part(wanted)
 	for field: String in wanted:
 		if read.get(field) != wanted[field]:
 			return false
@@ -91,7 +107,7 @@ func _initialize() -> void:
 	_require(caught == vectors.packets.size(), "control: a changed byte was caught in %d of %d" % [caught, vectors.packets.size()])
 	for vector: Dictionary in vectors.refused:
 		var bytes := String(vector.hex).hex_decode()
-		var read := Packets.decode_part(bytes)
+		var read := Packets.decode_client_part(bytes) if vector.from == "client" else Packets.decode_part(bytes)
 		read.merge(Packets.decode_move(bytes) if vector.from == "client" else Packets.decode_avatar(bytes))
 		_require(read.is_empty(), "taken, and it must be refused: %s" % vector.name)
 	for vector: Dictionary in vectors.steps:
@@ -104,8 +120,8 @@ func _initialize() -> void:
 				_require(after[axis] - root[axis] == MotionPredict.displacement_micrometres(velocity[axis], velocity[axis],
 						velocity[axis], velocity[axis], 2), "a step is not dead reckoning's: %s" % [vector])
 	for vector: Dictionary in vectors.parts:
-		var relayed := Packets.relayed_part(_whole(vector.root_um), _whole(vector.root_velocity), _whole(vector.offset_um),
-				_whole(vector.offset_velocity))
+		var relayed := Packets.take_up_part(_whole(vector.root_um), _whole(vector.root_velocity), _whole(vector.client_root_um),
+				_whole(vector.client_um), _whole(vector.client_velocity))
 		_require(relayed[0] == _whole(vector.position_um) and relayed[1] == _whole(vector.velocity), "part %s" % [vector])
 	_require(not vectors.refused.is_empty() and not vectors.steps.is_empty() and not vectors.parts.is_empty(), "an empty list")
 	print("%d checks, %d problems; a changed byte was caught in %d of %d packets" % [_checks, _problems, caught, vectors.packets.size()])
