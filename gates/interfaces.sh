@@ -98,5 +98,5 @@ plant() { # name, sed expression, what the reader must say
 plant "a changed byte in a MOVE" '/"ahead at full"/s/"hex": "00000000611e/"hex": "00000000621e/' "move, ahead at full: a field is not the one written"
 plant "a changed byte in an avatar" '/"kind": "avatar", .*"walking"|"walking", "kind": "avatar"/s/"hex": "cb0000007929/"hex": "cb0000007829/' "avatar, walking: a field is not the one written"
 plant "a changed step" 's/"1474996"/"1474997"/' "another root"
-plant "a good packet listed as refused" '/"a MOVE of 21 bytes"/s/80030015/80030016/' "taken, and it must be refused"
+plant "a good packet listed as refused" '/"a MOVE of 22 bytes, as it was before"/s/80030016/80030040/' "taken, and it must be refused"
 STEP
