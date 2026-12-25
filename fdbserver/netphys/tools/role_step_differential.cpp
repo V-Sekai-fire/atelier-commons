@@ -37,6 +37,11 @@
 // the one its name says, and a new holder that forgets the committed velocities.
 //
 //   role_step_differential <guest.elf> <sha256>
+//   role_step_differential <guest.elf> <sha256> timing
+//
+// The second is a measurement for a quiet machine: 1, 8, 16 and 32 awake cubes in two layers, twenty seconds of the
+// island each, stepped by netphysd's core and by the role in turn within each tick. A cube is kept awake by a throw at
+// the velocity it has. It fails when the two worlds differ or a cube slept.
 #include "fdbserver/islandauthority/island_physics.h"
 #include "fdbserver/netphys/tools/netphysd_steps.h"
 
@@ -297,11 +302,144 @@ std::vector<WorldTick> run_woken(GuestProgram const& p_guest, std::string const&
 	return ticks;
 }
 
+constexpr uint32_t TIMED_CUBES[] = { 1, 8, 16, 32 };
+constexpr uint64_t TIMED_TICKS = 640;
+constexpr uint64_t TIMED_FROM = 96; // the pile has fallen by then
+constexpr uint64_t TOUCH_EVERY = 8; // under the 16 ticks in which a cube falls asleep
+
+double wall_seconds() {
+	timespec at = {};
+	clock_gettime(CLOCK_MONOTONIC, &at);
+	return (double)at.tv_sec + (double)at.tv_nsec / 1e9;
+}
+
+// NetphysCore::stepWorldTick twice a tick, as netphysd's island steps.
+struct NetphysdWorld {
+	netphysd_steps::Driver driver;
+	netphys::NetphysCore<netphysd_steps::NoTransaction> core{ driver };
+	std::vector<netphys::CubePose> poses;
+	uint64_t digest = 0;
+
+	bool load(std::vector<uint8_t> const& p_guest) {
+		std::unique_ptr<netphys::FlowRV> machine = std::make_unique<netphys::FlowRV>();
+		machine->STACK_BYTES = (uint64_t)256 * 1024 * 1024;
+		if (!machine->loadElf(p_guest)) {
+			return false;
+		}
+		machine->begin(driver);
+		if (machine->runSlice(driver, 8000000000ull) != netphys::FlowRV::R_TICK) {
+			return false;
+		}
+		core.setGuest("mujoco-guest", "", (uint64_t)256 * 1024 * 1024, 8000000000ull);
+		core.attachWorld(std::move(machine));
+		return true;
+	}
+	bool tick(std::vector<netphys::WorldOp> const& p_operations) {
+		return core.stepWorldTick(p_operations, poses, digest) >= 0 && core.stepWorldTick({}, poses, digest) >= 0;
+	}
+};
+
+double at_share(std::vector<double> p_times, double p_share) {
+	std::sort(p_times.begin(), p_times.end());
+	return p_times[(size_t)((double)(p_times.size() - 1) * p_share)] * 1000;
+}
+void print_times(uint32_t p_cubes,
+                 const char* p_way,
+                 std::vector<double> const& p_wall,
+                 std::vector<double> const& p_processor) {
+	std::printf("timing: %2u cubes, %-8s  median %6.2f ms, 95th %6.2f ms, longest %6.2f ms; of processor time %6.2f "
+	            "and %6.2f ms\n",
+	            p_cubes,
+	            p_way,
+	            at_share(p_wall, 0.5),
+	            at_share(p_wall, 0.95),
+	            at_share(p_wall, 1),
+	            at_share(p_processor, 0.5),
+	            at_share(p_processor, 0.95));
+}
+
+void time_awake(GuestProgram const& p_guest,
+                std::string const& p_name,
+                std::vector<uint8_t> const& p_bytes,
+                uint32_t p_cubes) {
+	std::unique_ptr<NetphysdWorld> netphysd = std::make_unique<NetphysdWorld>();
+	std::unique_ptr<IslandPhysics> role = std::make_unique<IslandPhysics>();
+	std::string const cubes = std::to_string(p_cubes) + " cubes: ";
+	if (!netphysd->load(p_bytes) || !role->load(p_guest, p_name) || !finish(*role, IslandPhysics::SLICE_INSTRUCTIONS)) {
+		check(false, cubes + "the guest starts");
+		return;
+	}
+	std::vector<double> times[2][2]; // netphysd's and the role's, by the clock and of the processor
+	bool alike = true;
+	bool awake = true;
+	uint64_t instructions = 0;
+	for (uint64_t tick = 1; tick <= TIMED_TICKS && alike; tick++) {
+		std::vector<WorldCommand> commands;
+		if (tick == 1) {
+			std::vector<WorldStart> start;
+			for (netphys::EntityPacket const& pose : netphysd_steps::scene()) {
+				if (pose.gid <= p_cubes) {
+					start.push_back(WorldStart{ pose.gid, 0, pose });
+				}
+			}
+			commands = island_authority::commands_of_new_world(start);
+		} else if (tick % TOUCH_EVERY == 0) {
+			for (WorldCube const& cube : role->result().cubes) {
+				WorldCommand touch{ Kind::move, cube.gid, {} };
+				for (int axis = 0; axis < 3; axis++) {
+					touch.pose.vel[axis] = cube.velocity[axis];
+					island_authority::set_spin(touch.pose, axis, cube.angular_velocity[axis]);
+				}
+				commands.push_back(touch);
+			}
+		}
+		std::vector<netphys::WorldOp> operations;
+		for (WorldCommand const& command : commands) {
+			operations.push_back(island_authority::operation_of(command));
+		}
+		if (tick == 1) { // a new world is made in a step of its own
+			alike = netphysd->core.stepWorldTick(operations, netphysd->poses, netphysd->digest) >= 0;
+			operations.clear();
+		}
+		uint64_t before = role->instructions();
+		for (int turn = 0; turn < 2; turn++) {
+			int way = (int)((tick + (uint64_t)turn) % 2); // neither always has the warm cache
+			double wall = wall_seconds();
+			double processor = processor_seconds();
+			bool stepped = way == 0 ? netphysd->tick(operations)
+			                        : role->begin_tick(commands) && finish(*role, IslandPhysics::SLICE_INSTRUCTIONS);
+			alike = alike && stepped;
+			if (tick > TIMED_FROM) {
+				times[way][0].push_back(wall_seconds() - wall);
+				times[way][1].push_back(processor_seconds() - processor);
+			}
+		}
+		alike = alike && netphysd->digest == role->result().digest;
+		if (tick > TIMED_FROM) {
+			instructions += role->instructions() - before;
+			for (WorldCube const& cube : role->result().cubes) {
+				awake = awake && !cube.asleep;
+			}
+		}
+	}
+	check(alike, cubes + "both ways make one world");
+	check(awake, cubes + "every cube was awake in every timed tick");
+	if (!alike) {
+		return;
+	}
+	print_times(p_cubes, "netphysd", times[0][0], times[0][1]);
+	print_times(p_cubes, "role", times[1][0], times[1][1]);
+	std::printf("timing: %2u cubes, %.2f million instructions a tick\n",
+	            p_cubes,
+	            (double)instructions / (double)(TIMED_TICKS - TIMED_FROM) / 1e6);
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
-	if (p_count != 3) {
-		std::printf("usage: role_step_differential <guest.elf> <sha256>\n");
+	bool timed = p_count == 4 && std::string(p_arguments[3]) == "timing";
+	if (p_count != 3 && !timed) {
+		std::printf("usage: role_step_differential <guest.elf> <sha256> [timing]\n");
 		return 2;
 	}
 	std::ifstream file(p_arguments[1], std::ios::binary);
@@ -310,6 +448,13 @@ int main(int p_count, char** p_arguments) {
 	guest.append(bytes.data(), bytes.size() / 3);
 	guest.append(bytes.data() + bytes.size() / 3, bytes.size() - bytes.size() / 3);
 	std::string name = p_arguments[2];
+	if (timed) {
+		for (uint32_t cubes : TIMED_CUBES) {
+			time_awake(guest, name, bytes, cubes);
+		}
+		std::printf("role_step_differential timing: %s\n", failures == 0 ? "PASS" : "FAIL");
+		return failures == 0 ? 0 : 1;
+	}
 
 	std::vector<WorldTick> reference = run_reference(bytes);
 	check(reference.size() == TICKS, "netphysd's path takes every tick");
