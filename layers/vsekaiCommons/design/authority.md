@@ -82,7 +82,7 @@ one seed print the same `Unseed`, and a planted control fails.
 | 1 | The edge, and the relay of held cubes with no guest: sessions come up on the role; GRAB, TAKE, and RELEASE ask the rules, are committed, and are then answered; a holder's motion is delivered at its tick and written behind | Passes its gate with three instances recruited. Not done until `roles_together` passes |
 | `roles_together` | Several instances of the role at once, judged by the visibility check against the world's oracle. See [below](#several-instances-of-the-role-judged-by-the-visibility-check) | The same-role level is built and passes. The world's oracle at a boundary is not exercised yet |
 | 2 | Interest: each session is sent only what is in its player's halo | Ready after `roles_together` |
-| 3 | The tick with the guest: the resident world, its step, and its digest | Ready after move 2 |
+| 3 | The tick with the guest: the resident world, its step, and its digest. See [below](#the-fifth-step-the-physics-guest) | The step is netphysd's bit for bit in a tool. Its simulation is written and has not been run |
 | 4 | Several zones, scene rows, hold lapse, and silent islands | Ready after move 3 |
 | 5 | Discovery and certificates: the certificate hash and the owner of a zone served by the map listener; rotation as a timer in a machine; the node's endpoint row | Ready after move 1 |
 | 6 | The gauges sent by a coroutine, which is also the outbound client that sign-in needs | Ready after move 1 |
@@ -1436,6 +1436,62 @@ with the lowest `gid` that the player holds, and else nowhere. A viewer that sta
 comes into the world with the first `MOVE`. The real client sends one each tick from its welcome on, with nobody tracked
 too, so it sees the start world before it holds anything. New players enter at one of eight points about the first cube
 of the island's scene, on the floor.
+
+### The fifth step: the physics guest
+
+An island steps the physics guest that netphysd steps, `cube.elf`, through netphysd's own code: `NetphysCore`'s
+`stepWorldTick` is now three calls, so a step can be taken a slice at a time (`fdbserver/islandauthority/island_physics.h`).
+The row `island_guest` names the guest by the SHA-256 of its bytes. The bytes are hashed as their rows are read, and a
+guest that isn't the one named never runs. With no such row the island has no world, and a cube is where its holder's last
+push put it.
+
+- **A tick is two steps of the guest**, 1/64 s each. The first takes the tick's commands.
+- **The role gives up its thread after every 50,000 instructions of the guest.** The count is of instructions so that a
+  simulation repeats. A slice took 0.79 ms on average and 3.6 ms at most, each slice timed as the least of three runs, on a
+  machine that was busy with other builds.
+- **People come before cubes.** A tick never waits for the world. It takes the world as its last finished step left it, and
+  sets the next step going. So motion is relayed at 32 a second whatever the cubes cost, a cube follows its hand a tick
+  later, and when a step takes longer than a period the cubes go slower.
+- **A world in which everything sleeps isn't stepped** until a hand takes or moves one of its cubes.
+
+`role_step_differential` holds the role's steps to netphysd's: 200 ticks of 32 cubes that fall, are pushed by a carried
+one, and come to rest are the same bit for bit, at three slice sizes. It catches a push 1 mm elsewhere, a tick left out, a
+guest with one bit changed, and a guest under another's name.
+
+#### What a new holder keeps
+
+A new holder makes its world from the committed rows: each cube's place, velocity, spin, and whether it sleeps. Two new
+holders make the same world, bit for bit. It isn't the lost holder's world, because the rows don't have the solver's
+contacts. The limits were written before the first run: no cube is more than 5 mm from where the lost holder would have had
+it in the first tick, nor more than 25 mm after a window of 8 ticks.
+
+| The holder is lost when | First tick | After 8 ticks | |
+| --- | --- | --- | --- |
+| The cubes fall | 0.02 mm | 10.0 mm | Within the limits |
+| They land | 2.1 mm | 2.9 mm | Within the limits |
+| The pile settles | 0.2 mm | 0.4 mm | Within the limits |
+| The pile sleeps | 0 mm | 0 mm | Within the limits: the world isn't stepped |
+| **A cube is carried through the pile** | **5.6 mm** | **59 mm** | **Known failure** |
+| **A cube has just been thrown** | **5.4 mm** | **112 mm** | **Known failure** |
+
+The row for a pile that sleeps is the rule and not a measurement: the simulation that shows it (`island_physics_resting`)
+has not been run.
+
+The two known failures are the missing contacts for the most part: with them given back, the carried case is at 1.0 mm and
+13 mm, and the thrown one at 1.7 mm and 19 mm. The rest is the velocity of the step before, and for a carried cube the
+hand's last pose. `role_step_differential` prints both as known failures and fails when one gets worse. The repair is a
+snapshot of the guest's memory with a replay of the commands after it, which isn't built.
+
+An ordinary takeover in netphysd starts the island from its scene again. It does better in two cases: when the same node
+takes back an island that nobody advanced, and with its ghost, which is off by default.
+
+#### What isn't solved
+
+- **A pushed pile is too slow for the tick on the machine it was measured on.** 32 cubes took 2.7 million instructions a
+  tick on average and 6.3 million when pushed, at about 50 million a second. A tick has 31 ms. The guest is the cost:
+  netphysd took the same time for the same run, within what two runs differ by. A sleeping island took 0.28 million.
+- **A hold doesn't lapse yet**, and a cube that nobody has posed is in no world.
+- **When the guest fails, the island goes on without a world**, and its cubes stay where they are.
 
 ### The socket fault, as it could be reported to FoundationDB
 
