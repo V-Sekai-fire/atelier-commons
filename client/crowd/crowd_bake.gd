@@ -1,26 +1,25 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
-## What a crowd is drawn from, made when the client runs from the avatar that near people wear: five meshes, the first
-## her own, and each
-## coarser than the one before, and every vertex of them in every pose (crowd_bake.glsl), so that the graphics card
-## needs no skeleton. The poses are strides.json's, by direction, on this avatar's own bones. No file is written.
+## What a crowd is drawn from, made of an avatar, VRM 0.x or 1.0: five meshes, the first her own, and each coarser than
+## the one before, and every vertex of them in every pose (crowd_bake.glsl), so that the graphics card
+## needs no skeleton. The poses are strides.json's, by direction, on this avatar's own bones.
 
 const STRIDES := "res://crowd/strides.json"
 const STANDING := 4
 const PHASES := 32
 const POSES := STANDING + 2 * PHASES
-## Vertices in a row of the textures: crowd_bake.glsl and crowd_body.gdshader have the same.
-## To be changed with whatever changes what is made of a file.
-const KEPT_VERSION := 1
+## To be changed with whatever changes what is made of an avatar.
+const VERSION := 1
 const KEPT: Array[StringName] = [&"mesh_arrays", &"textures", &"roughness", &"colours", &"shade_colours", &"edges", &"triangles", &"feet", &"strides"]
+## Vertices in a row of the textures: crowd_bake.glsl and crowd_body.gdshader have the same.
 const WIDE := 4096
 const PICTURE_SIZE := 512
 const SURFACES_MOST := 24 # as in crowd_body.gdshaderinc
 ## How far a surface may be from the avatar's own in each level: about a pixel of a headset where the level begins.
-const OFF_METRES: Array[float] = [0.0, 0.0055, 0.0145, 0.018, 0.06]
+const OFF_METRES: Array[float] = [0.0, 0.0055, 0.0125, 0.012, 0.02]
 ## In the last two levels the vertices in a cell of this size are one, and paint comes with the vertex.
-const JOINED_METRES: Array[float] = [0.0, 0.0, 0.0, 0.028, 0.08]
+const JOINED_METRES: Array[float] = [0.0, 0.0, 0.0, 0.028, 0.07]
 ## What makers call the parts of an avatar; VRoid's own names have CLOTH in them, for shoes too.
 const NAMED: Array = [["shoe", "stocking", "boots", "socks"], ["hair", "sheep"], ["cloth", "dress", "spats", "tops", "bottoms", "skirt", "huku", "fuku", "wear"]]
 const LEGS: Array = [["LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes"], ["RightUpperLeg", "RightLowerLeg", "RightFoot", "RightToes"]]
@@ -30,7 +29,14 @@ const HEM_SHARE := 0.6
 const CALM_KNEE := 0.86
 ## From so many sides it is asked whether a triangle can be seen.
 const WAYS := 24
+## Skin is this much simpler than clothes, for it has the eyes in it.
+const SKIN_SHARE := 0.45
+const FACE_METRES := 0.014
+const SAME_PLACE_METRES := 0.0005
 const COVER_METRES := 0.03
+## The corners of a triangle, the middles of its sides and its own.
+const SHARES: Array[Vector3] = [Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.5, 0.5, 0.0), Vector3(0.0, 0.5, 0.5),
+	Vector3(0.5, 0.0, 0.5), Vector3(1.0, 1.0, 1.0) / 3.0]
 const ON_GROUND_METRES := [0.012, 0.03]
 
 ## Five ArrayMesh, and for each its places and normals as RenderingDevice textures.
@@ -51,6 +57,7 @@ var feet := PackedFloat32Array()
 ## On the mesh: metres of a walked stride and of a jogged one, and how fast each goes.
 var strides := PackedFloat32Array()
 var _skeleton: Skeleton3D
+var _constraints: Array[Node] = [] # what turns the file's helper bones after the others
 var _surfaces: Array = []
 var _leg_bones := {} # bone -> 1 left, -1 right, with what hangs on them
 var _hems := {} # bones that hang on the hips
@@ -84,6 +91,7 @@ func make(p_model: Node3D) -> String:
 	_hip_height = _rest("LeftUpperLeg").y
 	_ankle_height = _rest("LeftFoot").y
 	_head_height = _rest("Head").y
+	_constraints = p_model.find_children("*", "BoneNodeConstraintApplier", true, false)
 	_read_surfaces(p_model)
 	if _surfaces.is_empty() or _surfaces.size() > SURFACES_MOST:
 		return "%d skinned surfaces" % _surfaces.size()
@@ -106,41 +114,41 @@ func make(p_model: Node3D) -> String:
 	return ""
 
 
-## The same, from what an earlier run kept of the same file in p_directory; what it is not kept of is read by p_read, a
-## Callable that gives the model of a path, in the tree, and made. The problem, or nothing.
-func make_kept(p_file: String, p_read: Callable, p_directory: String) -> String:
-	var kept := p_directory.path_join("%s_%s.crowd" % [FileAccess.get_sha256(p_file), KEPT_VERSION])
-	var held: Variant = null
-	if FileAccess.file_exists(kept):
-		var file := FileAccess.open_compressed(kept, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
-		held = file.get_var() if file != null else null
-	if held is Dictionary:
-		for what in KEPT:
-			set(what, held[what])
-		for layer: PackedByteArray in held.images:
-			images.append(Image.create_from_data(PICTURE_SIZE, PICTURE_SIZE, true, Image.FORMAT_RGBA8, layer))
-	else:
-		var model: Node3D = p_read.call(p_file)
-		if model == null:
-			return "%s is not read" % p_file
-		var problem := make(model)
-		model.free()
-		if not problem.is_empty():
-			return "%s: %s" % [p_file, problem]
-		held = { images = images.map(func(p_image: Image) -> PackedByteArray: return p_image.get_data()) }
-		for what in KEPT:
-			held[what] = get(what)
-		DirAccess.make_dir_recursive_absolute(p_directory)
-		var file := FileAccess.open_compressed(kept, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
-		if file != null:
-			file.store_var(held)
+## Writes what make() made to p_file. False when it cannot be written.
+func write(p_file: String) -> bool:
+	var held := { version = VERSION, pictures = images.map(func(p_image: Image) -> PackedByteArray: return p_image.save_webp_to_buffer(true, 0.92)) }
+	for what in KEPT:
+		held[what] = get(what)
+	var file := FileAccess.open_compressed(p_file, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	if file == null:
+		return false
+	file.store_var(held)
+	return file.get_error() == OK
+
+
+## Takes what write() wrote. The problem, or nothing.
+func read(p_file: String) -> String:
+	var file := FileAccess.open_compressed(p_file, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	var held: Variant = file.get_var() if file != null else null
+	if not held is Dictionary or held.get("version") != VERSION:
+		return "%s is not a baked avatar of version %d" % [p_file, VERSION]
+	for what in KEPT:
+		set(what, held[what])
+	images.clear()
+	for bytes: PackedByteArray in held.pictures:
+		var picture := Image.new()
+		if picture.load_webp_from_buffer(bytes) != OK:
+			return "%s has a picture that is not read" % p_file
+		picture.convert(Image.FORMAT_RGBA8)
+		picture.generate_mipmaps()
+		images.append(picture)
 	for arrays: Array in mesh_arrays:
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		meshes.append(mesh)
+	mesh_arrays.clear()
 	pictures = Texture2DArray.new()
 	pictures.create_from_images(images)
-	images.clear()
 	return ""
 
 
@@ -156,6 +164,41 @@ static func _kind_of(p_name: String) -> int:
 			if lower.contains(part):
 				return [3, 1, 2][kind]
 	return 0
+
+
+## A surface with no vertex that no triangle uses.
+static func _used(p_arrays: Array) -> Array:
+	var known := {}
+	var corners := PackedInt32Array()
+	for index: int in p_arrays[Mesh.ARRAY_INDEX]:
+		if not known.has(index):
+			known[index] = known.size()
+		corners.append(known[index])
+	var count: int = p_arrays[Mesh.ARRAY_VERTEX].size()
+	var made := []
+	made.resize(Mesh.ARRAY_MAX)
+	made[Mesh.ARRAY_INDEX] = corners
+	for what: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]:
+		var each: int = p_arrays[what].size() / count
+		var values: Variant = p_arrays[what].duplicate()
+		values.resize(known.size() * each)
+		for index: int in known:
+			for at in each:
+				values[known[index] * each + at] = p_arrays[what][index * each + at]
+		made[what] = values
+	return made
+
+
+static func _append(p_surface: Dictionary, p_arrays: Array, p_bones: PackedInt32Array, p_weights: PackedFloat32Array) -> void:
+	var from: int = p_surface.arrays[Mesh.ARRAY_VERTEX].size()
+	for what: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV]:
+		p_surface.arrays[what].append_array(p_arrays[what])
+	var corners: PackedInt32Array = p_surface.arrays[Mesh.ARRAY_INDEX]
+	for index: int in p_arrays[Mesh.ARRAY_INDEX]:
+		corners.append(from + index)
+	p_surface.arrays[Mesh.ARRAY_INDEX] = corners
+	p_surface.bones.append_array(p_bones)
+	p_surface.weights.append_array(p_weights)
 
 
 ## What a material looks like, of the engine's own kind or MToon's.
@@ -215,6 +258,7 @@ func _hang(p_bones: PackedInt32Array, p_weights: PackedFloat32Array, p_from: int
 
 
 func _read_surfaces(p_model: Node3D) -> void:
+	var of_material := {} # a material -> its surface: some files have one in dozens of pieces
 	for instance: MeshInstance3D in p_model.find_children("*", "MeshInstance3D", true, false):
 		if instance.mesh == null or instance.skin == null:
 			continue
@@ -229,18 +273,23 @@ func _read_surfaces(p_model: Node3D) -> void:
 			var arrays := instance.mesh.surface_get_arrays(surface)
 			if arrays[Mesh.ARRAY_BONES] == null or arrays[Mesh.ARRAY_INDEX] == null or arrays[Mesh.ARRAY_TEX_UV] == null:
 				continue
-			var look := _look_of(instance.get_active_material(surface))
+			arrays = _used(arrays)
+			var material := instance.get_active_material(surface)
+			var look := _look_of(material)
 			var picture: Image = null
-			if look.texture != null:
+			if of_material.has(material):
+				picture = of_material[material].picture
+			elif look.texture != null:
 				picture = (look.texture as Texture2D).get_image()
 				if picture.is_compressed():
 					picture.decompress()
 			else:
 				picture = Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
 				picture.fill(Color.WHITE)
-			picture.convert(Image.FORMAT_RGBA8)
-			picture.resize(PICTURE_SIZE, PICTURE_SIZE, Image.INTERPOLATE_LANCZOS)
-			picture.generate_mipmaps()
+			if not of_material.has(material):
+				picture.convert(Image.FORMAT_RGBA8)
+				picture.resize(PICTURE_SIZE, PICTURE_SIZE, Image.INTERPOLATE_LANCZOS)
+				picture.generate_mipmaps()
 			# Everything in the skeleton's space at rest, so that one set of bones moves every surface.
 			var places: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -268,12 +317,16 @@ func _read_surfaces(p_model: Node3D) -> void:
 				_hang(held_bones, held_weights, index * 4, places[index])
 			arrays[Mesh.ARRAY_VERTEX] = places
 			arrays[Mesh.ARRAY_NORMAL] = normals
+			if of_material.has(material):
+				_append(of_material[material], arrays, held_bones, held_weights)
+				continue
 			_surfaces.append({ arrays = arrays, bones = held_bones, weights = held_weights, picture = picture, roughness = look.roughness, colour = look.colour, shade = look.shade,
-				edge = look.edge, clear = look.clear, kind = _kind_of(look.name) })
+				edge = look.edge, clear = look.clear, kind = _kind_of(look.name), under = PackedInt32Array() })
+			of_material[material] = _surfaces[-1]
 
 
 ## Skin under clothes is never seen, and shows through where both are made simpler: a triangle of it goes when at every
-## corner clothes lie over it within COVER_METRES.
+## corner clothes lie over it within COVER_METRES. Where their picture is clear there are no clothes.
 func _drop_covered() -> void:
 	var over := {}
 	for surface: Dictionary in _surfaces:
@@ -281,11 +334,13 @@ func _drop_covered() -> void:
 			continue
 		var places: PackedVector3Array = surface.arrays[Mesh.ARRAY_VERTEX]
 		var corners: PackedInt32Array = surface.arrays[Mesh.ARRAY_INDEX]
+		var uvs: PackedVector2Array = surface.arrays[Mesh.ARRAY_TEX_UV]
 		for at in range(0, corners.size(), 3):
-			var one := places[corners[at]]
-			var two := places[corners[at + 1]]
-			var three := places[corners[at + 2]]
-			for place: Vector3 in [one, two, three, (one + two + three) / 3.0, (one + two) / 2.0, (two + three) / 2.0, (three + one) / 2.0]:
+			for share: Vector3 in SHARES:
+				var uv := uvs[corners[at]] * share.x + uvs[corners[at + 1]] * share.y + uvs[corners[at + 2]] * share.z
+				if surface.clear and _texel(surface.picture, uv).a * surface.colour.w < surface.edge.z:
+					continue
+				var place := places[corners[at]] * share.x + places[corners[at + 1]] * share.y + places[corners[at + 2]] * share.z
 				var cell := Vector3i((place / COVER_METRES).floor())
 				if not over.has(cell):
 					over[cell] = PackedVector3Array()
@@ -301,8 +356,11 @@ func _drop_covered() -> void:
 		var kept := PackedInt32Array()
 		var corners: PackedInt32Array = surface.arrays[Mesh.ARRAY_INDEX]
 		for at in range(0, corners.size(), 3):
+			var one := [corners[at], corners[at + 1], corners[at + 2]]
 			if covered[corners[at]] + covered[corners[at + 1]] + covered[corners[at + 2]] < 3:
-				kept.append_array([corners[at], corners[at + 1], corners[at + 2]])
+				kept.append_array(one)
+			else:
+				surface.under.append_array(one)
 		surface.arrays[Mesh.ARRAY_INDEX] = kept
 
 
@@ -337,6 +395,8 @@ func _find_outer() -> void:
 					kept.append_array([corners[corner], corners[corner + 1], corners[corner + 2]])
 					last = (last + turn) % ways.size() # its neighbour is likely seen from there too
 					break
+			if kept.is_empty() or kept[-1] != corners[corner + 2] or kept[-2] != corners[corner + 1]:
+				surface.under.append_array([corners[corner], corners[corner + 1], corners[corner + 2]])
 		surface.outer = kept
 
 
@@ -377,7 +437,7 @@ func _level(p_off: float) -> Dictionary:
 	for layer in _surfaces.size():
 		var surface: Dictionary = _surfaces[layer]
 		var arrays: Array = surface.arrays
-		var indices := _simpler(arrays, p_off)
+		var indices := _simpler(arrays, p_off * (SKIN_SHARE if surface.kind == 0 else 1.0))
 		var known := {}
 		for index in indices:
 			if not known.has(index):
@@ -399,11 +459,15 @@ static func _empty() -> Dictionary:
 		colours = PackedColorArray(), bones = PackedInt32Array(), weights = PackedFloat32Array(), indices = PackedInt32Array() }
 
 
-## The last two are painted by vertex: the vertices in a cell are one, so that no seam holds the simplifier up.
+## The last two are painted by vertex: the vertices of a material in a cell are one. Materials are never mixed, or an eye
+## would run into the face; where two of them meet they have the same places, so that no gap opens between them, and skin
+## and stockings go on a cell's width under what covers them, a little deeper.
 func _joined(p_metres: float, p_off: float) -> Dictionary:
 	var cell_of := {}
 	var made := _empty()
 	var counts := PackedInt32Array()
+	var met := {} # a place -> the cell of a vertex there
+	var joined_to := PackedInt32Array()
 	for layer in _surfaces.size():
 		var surface: Dictionary = _surfaces[layer]
 		var arrays: Array = surface.arrays
@@ -418,18 +482,26 @@ func _joined(p_metres: float, p_off: float) -> Dictionary:
 		seen.resize(places.size())
 		for index: int in surface.outer:
 			seen[index] = 1
+		var corners: PackedInt32Array = surface.outer.duplicate()
+		if surface.kind == 0 or surface.kind == 3:
+			var edge := _edge_under(surface, p_metres)
+			for index in edge:
+				if seen[index] == 0:
+					seen[index] = 2
+			corners.append_array(edge)
 		var known := PackedInt32Array()
 		for index in places.size():
-			var uv := uvs[index]
-			var texel := picture.get_pixel(posmod(int(uv.x * 256.0), 256), posmod(int(uv.y * 256.0), 256))
+			var texel := _texel(picture, uvs[index])
 			if seen[index] == 0 or texel.a * surface.colour.w < surface.edge.z:
 				known.append(-1)
 				continue
 			var colour := texel.srgb_to_linear() * Color(surface.colour.x, surface.colour.y, surface.colour.z)
 			# A face is looked at from farther than anything else.
-			var cell_metres := p_metres * 0.5 if surface.kind == 0 and places[index].y > _head_height else p_metres
+			var cell_metres := minf(p_metres * 0.5, FACE_METRES) if surface.kind == 0 and places[index].y > _head_height else p_metres
 			var cell_at := Vector3i((places[index] / cell_metres).floor())
-			var key := Vector4i(cell_at.x, cell_at.y, cell_at.z, (surface.kind * 2 + int(colour.g > 0.15)) * 2 + int(cell_metres < p_metres))
+			# Teeth and the white of an eye are not to run into the skin around them.
+			var white: bool = surface.kind == 0 and maxf(colour.r, maxf(colour.g, colour.b)) - minf(colour.r, minf(colour.g, colour.b)) < 0.12
+			var key := Vector4i(cell_at.x, cell_at.y, cell_at.z, (((layer * 2 + int(colour.g > 0.15)) * 2 + int(white)) * 2 + int(cell_metres < p_metres)) * 2 + int(seen[index] == 2))
 			if not cell_of.has(key):
 				cell_of[key] = made.places.size()
 				made.places.append(Vector3.ZERO)
@@ -438,25 +510,44 @@ func _joined(p_metres: float, p_off: float) -> Dictionary:
 				made.layers.append(layer)
 				made.colours.append(Color(0.0, 0.0, 0.0, 0.0))
 				counts.append(0)
+				joined_to.append(cell_of[key])
 				for at in range(index * 4, index * 4 + 4):
 					made.bones.append(surface.bones[at])
 					made.weights.append(surface.weights[at])
 			var cell: int = cell_of[key]
 			known.append(cell)
-			made.places[cell] += places[index]
-			made.normals[cell] += normals[index]
+			var point := Vector3i((places[index] / SAME_PLACE_METRES).round())
+			if seen[index] == 2:
+				pass
+			elif not met.has(point):
+				met[point] = cell
+			elif met[point] != cell:
+				var one := _first_of(joined_to, met[point])
+				var other := _first_of(joined_to, cell)
+				joined_to[maxi(one, other)] = mini(one, other)
+			made.places[cell] += places[index] - (normals[index] * p_metres * 0.2 if seen[index] == 2 else Vector3.ZERO)
+			# The two sides of one cloth would leave nothing of each other; the shader turns a normal to the eye.
+			made.normals[cell] += normals[index] if made.normals[cell].dot(normals[index]) >= 0.0 else -normals[index]
 			made.uvs[cell] += Vector2(surface.roughness, 0.0)
 			made.colours[cell] += Color(colour.r, colour.g, colour.b, surface.kind / 4.0)
 			counts[cell] += 1
-		var corners: PackedInt32Array = surface.outer
 		for at in range(0, corners.size(), 3):
 			var one := known[corners[at]]
 			var two := known[corners[at + 1]]
 			var three := known[corners[at + 2]]
 			if one >= 0 and two >= 0 and three >= 0 and one != two and two != three and three != one:
 				made.indices.append_array([one, two, three])
+	var sums := {}
 	for cell in counts.size():
-		made.places[cell] /= counts[cell]
+		var first := _first_of(joined_to, cell)
+		var sum: Array = sums.get(first, [Vector3.ZERO, 0])
+		sums[first] = [sum[0] + made.places[cell], sum[1] + counts[cell]]
+	for cell in counts.size():
+		# Only cells side by side share a place: a chain of them along a whole border must not end in one point.
+		var together: Array = sums[_first_of(joined_to, cell)]
+		var shared: Vector3 = together[0] / together[1]
+		var own: Vector3 = made.places[cell] / counts[cell]
+		made.places[cell] = shared if shared.distance_to(own) < p_metres else own
 		made.uvs[cell] /= counts[cell]
 		made.normals[cell] = made.normals[cell].normalized() if made.normals[cell].length() > 0.01 else Vector3.UP
 		made.colours[cell] = made.colours[cell] / counts[cell]
@@ -469,6 +560,37 @@ func _joined(p_metres: float, p_off: float) -> Dictionary:
 	arrays[Mesh.ARRAY_INDEX] = made.indices
 	made.indices = _simpler(arrays, p_off)
 	return _only_used(made)
+
+
+## The covered triangles of a surface, below the head, within p_metres of what is seen of it.
+func _edge_under(p_surface: Dictionary, p_metres: float) -> PackedInt32Array:
+	var places: PackedVector3Array = p_surface.arrays[Mesh.ARRAY_VERTEX]
+	var near := {}
+	for index: int in p_surface.outer:
+		var cell := Vector3i((places[index] / p_metres).floor())
+		if near.get(cell, false):
+			continue
+		for x in [-1, 0, 1]:
+			for y in [-1, 0, 1]:
+				for z in [-1, 0, 1]:
+					near[cell + Vector3i(x, y, z)] = near.get(cell + Vector3i(x, y, z), false)
+		near[cell] = true
+	var kept := PackedInt32Array()
+	for at in range(0, p_surface.under.size(), 3):
+		var middle: Vector3 = (places[p_surface.under[at]] + places[p_surface.under[at + 1]] + places[p_surface.under[at + 2]]) / 3.0
+		if middle.y < _head_height and near.has(Vector3i((middle / p_metres).floor())):
+			kept.append_array([p_surface.under[at], p_surface.under[at + 1], p_surface.under[at + 2]])
+	return kept
+
+
+static func _texel(p_picture: Image, p_uv: Vector2) -> Color:
+	return p_picture.get_pixel(posmod(floori(p_uv.x * p_picture.get_width()), p_picture.get_width()), posmod(floori(p_uv.y * p_picture.get_height()), p_picture.get_height()))
+
+
+static func _first_of(p_joined_to: PackedInt32Array, p_cell: int) -> int:
+	while p_joined_to[p_cell] != p_cell:
+		p_cell = p_joined_to[p_cell]
+	return p_cell
 
 
 static func _once(p_indices: PackedInt32Array) -> PackedInt32Array:
@@ -599,6 +721,8 @@ func _pose(p_row: Array, p_stand_height: float, p_size: float, p_clip_flat: floa
 		var swing := 0.0 if p_stands else clampf(-0.6 * thigh.z + 0.03, -0.4, 0.4)
 		_point(ARMS[side][0], ARMS[side][1], Vector3(0.36 * away, -1.0, swing - 0.05))
 		_point(ARMS[side][1], ARMS[side][2], Vector3(0.20 * away, -1.0, swing + (0.10 if p_stands else 0.24)))
+	for constraint in _constraints:
+		constraint.do_process()
 
 
 ## Puts each pose on the ground by its lowest vertex of a foot, and follows what touches it: while a foot is down, its

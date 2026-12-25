@@ -44,6 +44,7 @@ layout(set = 0, binding = 6, std140) uniform Frame {
 	ivec4 wrong; // a control, or 0; y: 1 puts each person in a level by their number; z: eyes
 	vec4 planes[16]; // four sides of what each eye sees, about the anchor, looking in
 	vec4 strides_of[KINDS_MOST]; // metres of a walk, of a jog, their speeds, on the mesh as it is
+	vec4 least; // metres to which each level goes whoever is there
 };
 layout(push_constant) uniform Stage { int stage; int a; int b; int c; };
 
@@ -99,7 +100,8 @@ void step_person(int who) {
 	int number = news.flags >> NUMBER_SHIFT;
 	int kind = (news.flags >> KIND_SHIFT) & (KINDS_MOST - 1);
 	vec4 strides = strides_of[kind];
-	float size = 1.0 + (hash(uint(who) * 7u + 1u) - 0.5) * 0.08;
+	// Most near the middle, as people are: from 92% to 108% of the avatar's own height.
+	float size = 0.92 + 0.08 * (hash(uint(who) * 7u + 1u) + hash(uint(who) * 11u + 5u));
 
 	// Where the packets have them: whole ticks in whole micrometres, and the part of a tick there is.
 	int age = anchor.w - news.at_usec;
@@ -234,13 +236,13 @@ void step_person(int who) {
 	p.stepping.w = clamp(p.stepping.w + ((news.flags & COVERED) != 0 ? seconds : -seconds) / COVER_SECONDS, 0.0, 1.0);
 	p.level.w = present || p.stepping.z > 0.0 ? 1 : 0;
 
-	imageStore(people_out, ivec2(who, 0), vec4(drawn, size));
+	imageStore(people_out, ivec2(who, 0), vec4(drawn + vec3(0.0, wrong.x == 5 ? 0.015 : 0.0, 0.0), size));
 	imageStore(people_out, ivec2(who, 1), vec4(heading, p.speed.w, walk, jog));
 	imageStore(people_out, ivec2(who, 2), vec4(turned(p.left.xz, -heading) / size, p.left.y, p.left.w).xzyw);
 	imageStore(people_out, ivec2(who, 3), vec4(turned(p.right.xz, -heading) / size, p.right.y, p.right.w).xzyw);
 	imageStore(people_out, ivec2(who, 4), ankles);
 	imageStore(people_out, ivec2(who, 5), vec4(float(stand), hash(uint(who) * 7u + 5u) * 6.0 + float(anchor.w & 0x3ffffff) * 1e-6 * 0.8, down));
-	imageStore(people_out, ivec2(who, 6), vec4(0.0, 0.0, floor(hash(uint(who) * 11u + 3u) * 9.999), 0.88 + 0.16 * hash(uint(who) * 11u + 4u)));
+	imageStore(people_out, ivec2(who, 6), vec4(floor(hash(uint(who) * 11u + 6u) * 7.999), 0.0, floor(hash(uint(who) * 11u + 3u) * 9.999), 0.88 + 0.16 * hash(uint(who) * 11u + 4u)));
 	persons[who] = p;
 	if (p.level.w != 0 && p.stepping.w < 1.0) {
 		atomicAdd(bins[min(int(length(drawn - eyes.xyz) * 2.0), 63)], 1u);
@@ -260,6 +262,7 @@ void rank() {
 		}
 		bins[bin] = 0u;
 	}
+	to = max(to, min(least, farthest));
 	reach = ranked == 0u ? to : mix(reach, to, 1.0 - exp(-eyes.w / 0.5));
 	ranked = 1u;
 	there = 0u;
