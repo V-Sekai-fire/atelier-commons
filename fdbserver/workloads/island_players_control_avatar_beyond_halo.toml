@@ -1,0 +1,9 @@
+# Planted control for island_players: a viewer is sent the avatars of people outside its halo 0. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersControlAvatarBeyondHalo'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    plant_avatar_beyond_halo = true

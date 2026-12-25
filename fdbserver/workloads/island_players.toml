@@ -1,0 +1,10 @@
+# island_players -- people on the tick of the recruited island authority: their MOVEs step their roots, each viewer is
+# sent the avatars and parts of those in its halo 0, and a player is moved by their own newest connection alone. Two
+# runs of one seed print one Unseed.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayers'
+    [[test.workload]]
+    testName = 'IslandPlayers'
