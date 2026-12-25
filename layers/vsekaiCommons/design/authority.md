@@ -1493,6 +1493,9 @@ takes back an island that nobody advanced, and with its ghost, which is off by d
   tick on average and 6.3 million when pushed, at about 50 million a second. A tick has 31 ms. The guest is the cost:
   netphysd took the same time for the same run, within what two runs differ by. A sleeping island took 0.28 million.
 - **A hold doesn't lapse yet**, and a cube that nobody has posed is in no world.
+- **Waking a pile moves it.** In netphysd's own world, with no hand-over, a touch that gives a sleeping pile no motion moves
+  its cubes by up to 6 mm in the first tick, 24 mm after 8 and 40 mm after 64. The role steps the same guest and does the
+  same. After a hand-over it is no worse: 6 mm and 24 mm.
 - **People don't push cubes with their bodies.** The guest knows cubes and hands. A player who walks through a pile neither
   moves nor wakes it, as with netphysd: only a hold, a throw or a reset does.
 - **Today a cube more than 50 m from a viewer isn't sent**, asleep or awake. That is a limit of `island_interest.h` as it
