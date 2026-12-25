@@ -15,8 +15,21 @@ The model's own VRM metadata, as the file carries it:
 The author's licence files for this character are in
 https://github.com/chibifire-stages/character-mille-mire-feuille (LICENSE, CITATION.cff, readme/).
 
-The client changes nothing in the file. When it loads it, in memory only, it adds spring bones on the model's
-hair, ear, tail and skirt bone chains (cube_sandbox/avatar_recipe.gd).
+That file is never changed. Where the client loads it itself, it adds spring bones in memory only
+(cube_sandbox/avatar_recipe.gd).
+
+mire_springs.vrm is made from it by tools/make_mire_vrm.mjs (nix build .#mire_springs). It is a changed form of the
+author's work, under the same Apache License 2.0, and its own metadata says so. Changed in it:
+
+    - the format is VRM 1.0 and no longer VRM 0.x; the model faces +Z and stands in the T-pose;
+    - spring bones on the hair, ear, tail and skirt chains, and bones added at the ends of those;
+    - in the skirt, bones added between the author's and turned by the thighs, the author's moved onto the cloth, and
+      new skin weights: the author's skirt went with hips and thighs;
+    - colliders on the body, fitted to the author's mesh;
+    - the author's face shapes named as VRM expressions.
+
+Shapes, textures and materials are the author's; with the arms where the author has them, no vertex is off by more than a
+thousandth of a millimetre.
 
 VRM_mire.strands, where it lies beside the model, is made from it by tools/make_mire_hair.mjs (nix build
 .#mire_hair): the hair mesh at rest, lines laid along the hair, and which vertex goes with which line. It is a

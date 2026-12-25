@@ -295,7 +295,7 @@ func _skip_without_avatar() -> void:
 		_path = AvatarCache.default_avatar()
 	if _path == "none":
 		_skipped = true
-		print("AVATAR_SKIPPED no default avatar has been fetched (tools/fetch_vrm1_samples.gd) and no --avatar=<path to a .vrm> is given")
+		print("AVATAR_SKIPPED no default avatar has been fetched (tools/fetch_mire_avatar.gd) and no --avatar=<path to a .vrm> is given")
 		quit(0)
 
 
