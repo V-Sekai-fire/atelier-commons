@@ -75,6 +75,55 @@ static VectorRun runVectors(bool p_hysteresis, bool p_crossLayers) {
 	return VectorRun{ hash, seenPeers };
 }
 
+// Distance over the whole of int64, against 128-bit arithmetic: pairs whose axes are each drawn near one another, near
+// the opposite edge, or anywhere, so that many are inside the band and many wrap an int64.
+using Within = bool (*)(Point const&, Point const&, int64_t);
+static int64_t anywhere() {
+	return (int64_t)((next() << 32) ^ next());
+}
+static uint64_t wrongPairs(Within p_within, uint64_t& r_near) {
+	g_state = 1;
+	uint64_t wrong = 0;
+	r_near = 0;
+	for (int pair = 0; pair < 400000; pair++) {
+		int64_t one[3];
+		int64_t other[3];
+		__int128 squares = 0;
+		uint64_t kind = next() % 4;
+		for (int axis = 0; axis < 3; axis++) {
+			one[axis] = kind == 3 ? INT64_MAX - (int64_t)(next() % 60000000) : anywhere();
+			__int128 wanted = (__int128)one[axis] + spread(70000000);
+			if (kind == 0) {
+				wanted = anywhere();
+			} else if (kind == 1) {
+				wanted = -(__int128)one[axis] + spread(70000000);
+			}
+			other[axis] = wanted > INT64_MAX ? INT64_MAX : wanted < INT64_MIN ? INT64_MIN : (int64_t)wanted;
+			__int128 apart = (__int128)one[axis] - other[axis];
+			apart = apart < 0 ? -apart : apart;
+			squares += apart > HALO0_KEEP_UM ? (__int128)HALO0_KEEP_UM * HALO0_KEEP_UM + 1 : apart * apart;
+		}
+		bool near = squares <= (__int128)HALO0_KEEP_UM * HALO0_KEEP_UM;
+		r_near += near ? 1 : 0;
+		bool got = p_within({ one[0], one[1], one[2] }, { other[0], other[1], other[2] }, HALO0_KEEP_UM);
+		wrong += got == near ? 0 : 1;
+	}
+	return wrong;
+}
+// The control: the difference taken in int64, as it wraps.
+static bool withinWrapped(Point const& p_a, Point const& p_b, int64_t p_limitUm) {
+	int64_t const axes[3][2] = { { p_a.x, p_b.x }, { p_a.y, p_b.y }, { p_a.z, p_b.z } };
+	int64_t squares = 0;
+	for (int64_t const(&axis)[2] : axes) {
+		int64_t apart = (int64_t)(axis[0] > axis[1] ? (uint64_t)axis[0] - (uint64_t)axis[1] : (uint64_t)axis[1] - (uint64_t)axis[0]);
+		if (apart > p_limitUm) {
+			return false;
+		}
+		squares = (int64_t)((uint64_t)squares + (uint64_t)apart * (uint64_t)apart);
+	}
+	return squares <= p_limitUm * p_limitUm;
+}
+
 int main() {
 	std::printf("vischeck_differential\n");
 	Point o{ 0, 0, 0 };
@@ -93,6 +142,11 @@ int main() {
 	expectEq("seeded vectors hash", run.hash, VISCHECK_VECTOR_HASH);
 	expectEq("planted: hysteresis off changes the picks", runVectors(false, true).hash != run.hash, 1);
 	expectEq("planted: per-layer distance changes the picks", runVectors(true, false).hash != run.hash, 1);
+
+	uint64_t near = 0;
+	expectEq("400000 pairs over all of int64 are as 128 bits say", wrongPairs(withinUm, near), 0);
+	expectEq("and many of them are within the band", near > 10000, 1);
+	expectEq("planted: a difference taken in int64 is caught", wrongPairs(withinWrapped, near) > 0, 1);
 
 	std::printf("RESULT: %s\n", g_fail == 0 ? "PASS" : "FAIL");
 	return g_fail == 0 ? 0 : 1;
