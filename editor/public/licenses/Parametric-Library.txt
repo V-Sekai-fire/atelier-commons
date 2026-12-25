@@ -1,0 +1,28 @@
+The Anime Atelier parametric library holds poses, outfits and characters as numbers:
+joint rotations, body measurements, face slider values, and the garment pieces with
+their fabric, colour and fit. Every entry was remade in Anime Atelier. The sources
+below were used as reference. No picture from them is included, in whole or in part.
+
+Collection: AI Pose Gallery (Chinese edition), maintained by Anhao
+https://github.com/anhao/ai-pose-gallery-zh
+Revision b32ad4dbb17cedd50ff4735730bc8f076552dbda
+Its program code is under the MIT license. Its license does not cover its pictures and data.
+
+Characters
+Reference: the character sheets made for that collection by Anhao.
+
+Poses, everyday outfits and names of hairstyles
+Reference: the pose, costume and portrait galleries by ギア (@giaaibusi)
+https://ai-pose-gallery.pages.dev/
+https://ai-costume-gallery.pages.dev/
+https://ai-portrait-gallery.pages.dev/
+Their terms allow use as a reference, commercial work included, and forbid redistributing
+the pictures.
+
+Anime outfits
+Reference: the tag table of CharaDB by たき AI (@taki_auto)
+https://github.com/taki-ttt/charadb
+Revision 7fe2e4b009ad6d85496101e929ac8528cb21d357
+The tag table is dedicated to the public domain under CC0 1.0 Universal.
+https://creativecommons.org/publicdomain/zero/1.0/
+Its pictures were not used.

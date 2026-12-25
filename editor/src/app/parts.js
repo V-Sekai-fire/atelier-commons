@@ -23,6 +23,8 @@ import {texturePanel} from './texture-panel.js'
 import {qualityPanel} from './quality-panel.js'
 import {closeLightPanel} from './close-light-panel.js'
 import {templateFor} from '../posing/templates.js'
+import {librarySection} from './library-section.js'
+import {applyPose} from '../content/library-apply.js'
 import {div,h,span,button,tool,choose,toggle,select,row,titleRow,info,note,slider,section,component,groupBy,picker,colorPicker,pressed,fmt,attr} from './ui.js'
 import {hairPanel} from '../hair-studio/panel.js'
 import {skinPanel} from '../skin/panel.js'
@@ -377,6 +379,10 @@ export function posePanel(ctx){
     },'Play','primary fill'))
     if(epic)stack.append(component(ctx,{id:'amount',label:'Pose strength',unit:'%',min:0,max:100,step:1,default:100},s=>s))
     stack.append(toggle('Pose correctives',s.correctives,v=>ctx.edit(s=>s.correctives=v)))
+    if(epic)stack.append(librarySection(ctx,'poses','Library poses',entry=>{
+      ctx.motion.stop(false)
+      ctx.edit(s=>applyPose(s,entry),'commit',{panel:true})
+    }))
     panel.append(stack)
   }
   if(ctx.sub==='Skeleton'){

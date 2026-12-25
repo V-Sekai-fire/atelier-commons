@@ -6,6 +6,8 @@ import {makeLook} from './atelier.js'
 import {thumbnail} from '../app/photo.js'
 import {listOutfits,removeOutfit,saveOutfit} from '../app/storage.js'
 import {changeTop,outfitName,wearOutfit} from './outfits.js'
+import {librarySection} from '../app/library-section.js'
+import {buildOutfit} from '../content/library-check.js'
 
 async function remember(ctx){
   const {wardrobe,hairHistoryId,look}=ctx.s
@@ -60,6 +62,7 @@ export function featuredLooks(ctx){
   return div('stack',titleRow('After Hours',span('hint',looks.length+' outfits')),
     div('featured-looks',looks),info('Wearing an outfit replaces all clothing layers.'))
 }
+export const libraryOutfits=ctx=>librarySection(ctx,'outfits','Library outfits',entry=>applyOutfit(ctx,buildOutfit(entry)))
 export function outfitLibrary(ctx){
   const ui=ctx.clothing,scope=ctx.s.hairHistoryId
   const current=ctx.s.wardrobe

@@ -6,10 +6,11 @@ import {createServer} from 'node:http'
 import {chownSync,createReadStream,mkdirSync} from 'node:fs'
 import {readFile,realpath,stat} from 'node:fs/promises'
 import {pipeline} from 'node:stream/promises'
-import {extname,resolve} from 'node:path'
+import {extname,relative,resolve,sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {coffeeRoutes} from './coffee.mjs'
 import {usageRoutes} from './usage.mjs'
+import {adultAllowed,adultPrefix,libraryPacks,packPath} from '../services/library-packs.mjs'
 
 const root=fileURLToPath(new URL('../output/web/',import.meta.url))
 const types={'.js':'text/javascript','.zip':'application/zip','.html':'text/html; charset=utf-8','.css':'text/css','.wasm':'application/wasm',
@@ -19,6 +20,7 @@ const types={'.js':'text/javascript','.zip':'application/zip','.html':'text/html
 // The documents ship beside the editor under these paths (layers/vsekaiCommons/documentation in the repository). Under
 // them a directory answers with its index.html and a missing page with that set's own 404.html.
 const documents=['style-guide','commons','documents']
+const packPaths=new Set(libraryPacks.map(packPath))
 
 export function webServer(download,coffeeOptions,usageOptions){
   const coffee=coffeeRoutes(coffeeOptions)
@@ -43,7 +45,9 @@ export function webServer(download,coffeeOptions,usageOptions){
       const section=documents.find(name=>key===name||key.startsWith(name+'/'))
       if(key===section)return res.writeHead(308,{Location:'/'+section+'/'}).end()
       if(section&&key.endsWith('/'))key+='index.html'
-      if(key.startsWith('library/')&&download?.library){
+      // Refuse the gated set without the reader's confirmation, wherever it is stored.
+      if(!adultAllowed(key,req.headers))return res.writeHead(403,{'Cache-Control':'no-store'}).end()
+      if(key.startsWith('library/')&&!packPaths.has(key)&&download?.library){
         // Stream only catalogued objects. Keep bucket URLs and credentials private.
         // Without a bucket signer (static deploy) fall through to serving the
         // baked output/web/library/<sha256> objects from disk.
@@ -72,6 +76,9 @@ export function webServer(download,coffeeOptions,usageOptions){
         key=section+'/404.html'
         status=404
       }
+      // Several spellings resolve to one file, so ask the gate about the file itself.
+      const served=relative(root,file).split(sep).join('/').toLowerCase()
+      if(!adultAllowed(served,req.headers))return res.writeHead(403,{'Cache-Control':'no-store'}).end()
       if(!file.startsWith(root)||key.split('/').some(p=>p.startsWith('.'))||await realpath(file)!==file)
         return res.writeHead(404).end()
       const meta=await stat(file)
@@ -79,7 +86,7 @@ export function webServer(download,coffeeOptions,usageOptions){
       res.writeHead(status,{
         'Content-Type':types[extname(file)]||'application/octet-stream',
         'Content-Length':meta.size,
-        'Cache-Control':key.startsWith('assets/')||key.startsWith('library/')?'public, max-age=31536000, immutable':'no-cache',
+        'Cache-Control':served.startsWith(adultPrefix)?'private, no-store':key.startsWith('assets/')||key.startsWith('library/')?'public, max-age=31536000, immutable':'no-cache',
         'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
         'Content-Security-Policy':"frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'self' data: blob: http://127.0.0.1:5868 ws://127.0.0.1:5867 ws://127.0.0.1:15867 ws://127.0.0.1:25867"
       })

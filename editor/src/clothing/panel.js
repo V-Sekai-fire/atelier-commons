@@ -3,7 +3,7 @@
 import {digitNames,digitLabel} from '../extremities/measure.js'
 import {hasClothing} from './visibility.js'
 import {garmentDevice,pulloverOptimizer} from './cloth-host.js'
-import {featuredLooks,outfitLibrary,switchTop} from './library.js'
+import {featuredLooks,libraryOutfits,outfitLibrary,switchTop} from './library.js'
 import {accessoryPresets,addAccessory,addGarmentPreset,garmentPresets,presetRegions,wearAccessorySet} from './atelier.js'
 import {browserAccessories,installedAccessories} from '../content/accessory-library.js'
 import {accessoryEditor,accessoryThumbnail} from './accessory-editor.js'
@@ -81,7 +81,7 @@ export function garmentLibrary(ctx){
     pieces.replaceChildren(...rows.map(card))
   })
   return div('param-body garment-inspector',div('garment-header stack',
-    featuredLooks(ctx),titleRow('Add garment',filter),pieces,
+    featuredLooks(ctx),libraryOutfits(ctx),titleRow('Add garment',filter),pieces,
     div('garment-sources',button('New accessory',()=>accessoryEditor(ctx),'Plus','secondary small'),
       button('Packages',()=>ctx.preferences('packages'),'Box','secondary small')),
     browserAccessories().active().map(collection),remote,

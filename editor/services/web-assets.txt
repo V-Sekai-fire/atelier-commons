@@ -27,6 +27,7 @@ licenses/Audio2Face-3D-Notice.txt
 licenses/NVIDIA-Open-Model-License.txt
 licenses/MediaPipe.txt
 licenses/Open-Character.txt
+licenses/Parametric-Library.txt
 licenses/Native-Web.txt
 licenses/NixieFX.txt
 licenses/OpenRigLogic.txt

@@ -18,6 +18,9 @@ import {localControls} from '../epic/sculpt.js'
 import {surveyReport} from '../survey/index.js'
 import {labelOf} from './storage.js'
 import {designControls,identityBase} from '../epic/design.js'
+import {librarySection} from './library-section.js'
+import {libraryEntries} from '../content/pack-library.js'
+import {applyCharacter} from '../content/library-apply.js'
 
 // Relative to the measured design, with the same bilateral mapping used
 // for studio presets. Keep the edited prior independent of active pins.
@@ -159,6 +162,7 @@ export function bodyParams(ctx){
       clear.disabled=n===0
     })
     panel.append(div('section-tools',count,clear,gear))
+    if(!ctx.fixed)panel.append(div('pad',librarySection(ctx,'characters','Library characters',entry=>wearCharacter(ctx,entry))))
     if(!ctx.fixed)panel.append(ctx.runtime.athletic?muscleControl(ctx):section(ctx,'Definition',[
       info('Muscle definition needs the optional Athletic shape package.'),
       button('Open Packages',()=>ctx.preferences('packages'),'Package','secondary fill')
@@ -203,6 +207,12 @@ export function bodyParams(ctx){
     panel.append(section(ctx,group,fields,false,pin))
   }
   return panel
+}
+
+async function wearCharacter(ctx,entry){
+  const find=async(kind,id)=>id?(await libraryEntries(kind)).find(e=>e.id===id&&e.state==='ready'):undefined
+  const [outfit,pose]=await Promise.all([find('outfits',entry.outfit),find('poses',entry.pose)])
+  ctx.edit(s=>applyCharacter(s,entry,{outfit,pose}),'commit',{panel:true,measure:true,resetFit:true})
 }
 
 const groups={

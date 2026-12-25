@@ -11,6 +11,7 @@ import {lipService} from './services/lips.mjs'
 import {previewVersionPlugin} from './services/preview-version.mjs'
 import {webAssets} from './services/web-assets.mjs'
 import {coffeeRoutes} from './deploy/coffee.mjs'
+import {packServer} from './services/library-local.mjs'
 import {defineConfig} from 'vite'
 import {fileURLToPath} from 'node:url'
 // Several studios launch Vite against the same package. A second optimizer
@@ -33,6 +34,7 @@ export default defineConfig(({mode})=>{
     cacheDir:'node_modules/.vite-atelier-'+cacheKey,
     base:web?'/':'./',worker:{format:'es',plugins:()=>[previewVersionPlugin(web)]},
     plugins:[previewVersionPlugin(web),...plugins,...(!web?[webAssets(false)]:[]),
+      packServer,
       {name:'atelier-coffee',configureServer:coffeeServer,configurePreviewServer:coffeeServer}],
     optimizeDeps:{include:['react','react-dom','react-dom/client','react/jsx-runtime','lucide-react','clsx','tailwind-merge','three','three/addons/loaders/GLTFLoader.js','three/addons/loaders/OBJLoader.js','three/addons/loaders/DRACOLoader.js','three/addons/libs/meshopt_decoder.module.js','three/addons/controls/OrbitControls.js','three/addons/exporters/GLTFExporter.js','three/addons/exporters/OBJExporter.js','fflate','lucide','meshoptimizer/meshopt_simplifier.module.js','three-mesh-bvh']},
     server:{hmr:false,host:'127.0.0.1',port:devPort,strictPort:true,

@@ -1,0 +1,44 @@
+{
+  "packs": [
+    {
+      "id": "characters",
+      "kind": "characters",
+      "version": 1,
+      "adult": false,
+      "entries": 1,
+      "ready": 1,
+      "bytes": 783,
+      "sha256": "ae10e1a2e08d40df8df68acfe59109c90f95e1dd0e12da878b610ad0239d7b17"
+    },
+    {
+      "id": "outfits",
+      "kind": "outfits",
+      "version": 1,
+      "adult": false,
+      "entries": 1,
+      "ready": 1,
+      "bytes": 920,
+      "sha256": "b953a96f8176de777bdc881d36c102da4415713df486988fabdf5cbd547865e4"
+    },
+    {
+      "id": "poses-adult",
+      "kind": "poses",
+      "version": 1,
+      "adult": true,
+      "entries": 1,
+      "ready": 1,
+      "bytes": 1269,
+      "sha256": "700f27f78273b01c8562386f140f6bb1c8bd9bd7cd1cde4478dff75599a0b73d"
+    },
+    {
+      "id": "poses",
+      "kind": "poses",
+      "version": 1,
+      "adult": false,
+      "entries": 1,
+      "ready": 1,
+      "bytes": 1289,
+      "sha256": "23afd3c9f67a453306ed8006afa8a34c9ad25185ce7aabf777132ebd340032f0"
+    }
+  ]
+}

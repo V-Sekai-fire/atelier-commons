@@ -8,6 +8,7 @@ import {currentCompanion} from '../../platform/companion.js'
 import {libraryStatus,librarySupport,markLibrarySeen} from '../../platform/content.js'
 import {packageSize,terms,transferPackage} from '../package-install.js'
 import {attr,button,div,h,info,span} from '../ui.js'
+import {adultSetting} from '../library-section.js'
 
 function updateGuide(signal){
   const body=div(''),guide=h('details','content-package',h('summary','','How to update Companion'),
@@ -82,7 +83,7 @@ export function contentLibrary(signal,folder){
   const rows=libraryItems.map(item=>downloadRow(item,signal,folder))
   const guide=updateGuide(signal)
   const element=div('content-library',h('h3','package-section','Anime Atelier Content Library'),
-    contents,rows.map(row=>row.element),guide,accessorySettings(signal))
+    contents,rows.map(row=>row.element),guide,adultSetting(),accessorySettings(signal))
   async function load(data){
     guide.hidden=folder||librarySupport()!=='upgrade'
     if(!folder&&element.isConnected&&!element.closest('[hidden]'))markLibrarySeen()
