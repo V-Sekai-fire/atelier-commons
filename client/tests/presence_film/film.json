@@ -163,7 +163,12 @@
 					"#1b2230"
 				],
 				[
-					"Judged: everybody is in the right place, and heads and hands arrive in time. Not judged: how these are turned.",
+					"Judged: everybody is in the right place, and heads and hands arrive in time.",
+					28,
+					"#1b2230"
+				],
+				[
+					"Not judged: exactly where heads and hands are, and how they are turned.",
 					28,
 					"#1b2230"
 				],
