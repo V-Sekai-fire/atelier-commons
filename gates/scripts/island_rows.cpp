@@ -2,6 +2,8 @@
 // for a script that seeds or reads a real cluster. It is compiled by the script that uses it and by nothing else.
 //
 //   island_rows grant ZONE PLAYER      the commands that grant a player an island: `member` and `may_grab`
+//   island_rows zone ZONE PLACE        the command that lists a zone for the island authority, at a place among its ports
+//   island_rows party_seed SEED        the command that seeds the party
 //   island_rows controller ZONE GID    the key of the row that says who controls a cube
 //   island_rows span ZONE              the key of the row of an island's last committed span
 //   island_rows number TEXT [N]        the N-th eight bytes (from 0) of a value as the command line printed it, as a
@@ -10,6 +12,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/RelEngine.h"
+#include "fdbserver/netphys/island_zones.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -74,6 +77,19 @@ int main(int p_count, char** p_arguments) {
 		    (unsigned long long)netphys::keys::parseU64(bytes.size() > group * 8 ? bytes.substr(group * 8, 8) : ""));
 		return 0;
 	}
-	std::fprintf(stderr, "usage: island_rows grant ZONE PLAYER | controller ZONE GID | span ZONE | number TEXT [N]\n");
+	if (what == "zone" && p_count == 4) {
+		std::string key = island_authority::zone_key((uint32_t)std::strtoul(p_arguments[2], nullptr, 10));
+		std::string value = island_authority::zone_value((uint32_t)std::strtoul(p_arguments[3], nullptr, 10));
+		std::printf("set %s \"%s\"\n", escaped(key).c_str(), escaped(value).c_str());
+		return 0;
+	}
+	if (what == "party_seed" && p_count == 3) {
+		std::string value = netphys::keys::valueU64(std::strtoull(p_arguments[2], nullptr, 10));
+		std::printf("set %s \"%s\"\n",
+		            escaped(netphys::releng::encodeTuple({ "party_seed" })).c_str(),
+		            escaped(value).c_str());
+		return 0;
+	}
+	std::fprintf(stderr, "usage: island_rows zone ZONE PLACE | party_seed SEED | grant ZONE PLAYER | controller ZONE GID | span ZONE | number TEXT [N]\n");
 	return 2;
 }

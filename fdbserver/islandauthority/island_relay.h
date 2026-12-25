@@ -36,8 +36,9 @@
 
 namespace island_authority {
 
-// One instance of the role holds one island: whichever of the zones below it finds free. An instance that finds
-// none stands by and keeps asking, so a zone whose holder is gone is taken when its lease has passed.
+// One instance of the role holds one island: whichever of the zones it finds free. An instance that finds none
+// stands by and keeps asking, so a zone whose holder is gone is taken when its lease has passed. The zones are the
+// island_zone rows (fdbserver/netphys/island_zones.h). Where there are none they are 0 up to this count.
 constexpr uint32_t ISLAND_ZONE_COUNT = 2;
 // The zone a test of one island uses.
 constexpr uint32_t ISLAND_ZONE = 0;
@@ -156,10 +157,12 @@ inline const unsigned char* simulation_session_seed() {
 	return seed;
 }
 
-// An instance's endpoint row, in the shape the present program writes: host:udpPort:discoveryPort:certHash. The
-// role has no discovery port and no certificate hash to give yet, so the last two are 0 and empty.
-inline std::string endpoint_value(NetworkAddress const& p_edge) {
-	return p_edge.toString() + ":0:";
+// An instance's endpoint row, in the shape netphysd writes: host:udpPort:discoveryPort:certHash. An edge with no
+// discovery has the port 0, and one under the simulator has no hash to give.
+inline std::string endpoint_value(NetworkAddress const& p_edge,
+                                  uint16_t p_discovery_port = 0,
+                                  std::string const& p_certificate_hash = std::string()) {
+	return p_edge.toString() + ":" + std::to_string(p_discovery_port) + ":" + p_certificate_hash;
 }
 inline Optional<NetworkAddress> parse_endpoint(std::string const& p_value) {
 	size_t hash = p_value.rfind(':');

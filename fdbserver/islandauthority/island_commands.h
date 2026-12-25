@@ -30,6 +30,7 @@
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/RelEngine.h"
+#include "fdbserver/netphys/island_zones.h"
 #include "fdbserver/netphys/session_wire.h"
 
 #include <array>
@@ -246,10 +247,6 @@ inline std::string party_value(uint64_t p_period, int64_t p_x, int64_t p_z, uint
 // big-endian.
 constexpr size_t BUILD_ROW_BYTES = 84;
 
-inline std::string ten_digits(uint32_t p_value) {
-	std::string text = std::to_string(p_value);
-	return std::string(10 - text.size(), '0') + text;
-}
 inline std::string builds_prefix(uint32_t p_zone) {
 	return netphys::releng::encodeTuple({ "build", std::to_string(p_zone) });
 }
