@@ -143,7 +143,7 @@ func prepare() -> void:
 func _new_avatar() -> Node3D:
 	var avatar := Avatar.new()
 	add_child(avatar)
-	if not avatar.setup(avatar_path, Avatar.HEAD_WHOLE):
+	if not avatar.setup(avatar_path, Avatar.HEAD_WHOLE, true):
 		avatar.queue_free()
 		return null
 	# A peer's hand is drawn where it is, so that it meets what it touches: it is not carried over to the length of the
