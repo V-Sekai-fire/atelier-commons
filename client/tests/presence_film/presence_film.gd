@@ -14,6 +14,8 @@ const ReplayedClient := preload("replayed_client.gd")
 const PuzzleFloor := preload("puzzle_floor.gd")
 const FilmPicture := preload("film_picture.gd")
 const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
+const RECOLOURED: Array[String] = ["Mt.Hair", "Dress"]
+const OTHER_COLOUR := Color("f0b98a")
 const PlayerFeed := preload("res://cube_sandbox/player_feed.gd")
 
 const EntityPacket := preload("res://cube_sandbox/entity_packet.gd")
@@ -250,10 +252,41 @@ func _new_world(p_tape: RefCounted, p_player: int, p_segment: Dictionary, p_box:
 	world.view.add_child(ground)
 	_stand_posts(ground, p_segment)
 	world.session = p_tape.session_of(p_player)
-	world.client = ReplayedClient.new(p_player, AvatarCache.default_avatar())
+	# A client draws everybody else in one avatar. A is Mire, and B in A's eyes is Maro, or Mire in another colour as long
+	# as the film names no file of Maro.
+	var sees_b: bool = p_player == int(p_segment.viewer) and not p_segment.get("crowd", false)
+	var maro: String = _film.get("maro", "")
+	world.client = ReplayedClient.new(p_player, maro if sees_b and not maro.is_empty() else AvatarCache.default_avatar())
 	world.view.add_child(world.client.peers)
 	world.client.peers.prepare()
+	if sees_b and maro.is_empty() and _recolour(world.client.peers) == 0:
+		push_error("no hair or dress to colour")
+		quit(1)
 	return world
+
+
+## Hair and dress alone: never the skin or the face. How many surfaces it coloured.
+static func _recolour(p_avatars: Node) -> int:
+	var coloured := 0
+	for mesh: MeshInstance3D in p_avatars.find_children("*", "MeshInstance3D", true, false):
+		if mesh.mesh == null:
+			continue
+		for surface in mesh.mesh.get_surface_count():
+			var material := mesh.get_active_material(surface)
+			if material == null or not RECOLOURED.any(func(p_name: String) -> bool: return material.resource_name.contains(p_name)):
+				continue
+			var own: Material = material.duplicate()
+			if own is ShaderMaterial:
+				for parameter: String in ["_Color", "_ShadeColor"]:
+					var before: Variant = own.get_shader_parameter(parameter)
+					own.set_shader_parameter(parameter, (before if before is Color else Color.WHITE) * OTHER_COLOUR)
+			elif own is BaseMaterial3D:
+				own.albedo_color *= OTHER_COLOUR
+			else:
+				continue
+			mesh.set_surface_override_material(surface, own)
+			coloured += 1
+	return coloured
 
 
 ## At 50 and 52 m of the world's origin, where the viewer of these cases stands: a gate on +X, or all round.
