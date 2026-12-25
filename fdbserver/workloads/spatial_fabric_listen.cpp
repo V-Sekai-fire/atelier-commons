@@ -75,7 +75,7 @@ struct SpatialFabricListenWorkload : TestWorkload {
 
 	std::string prefix;
 	std::string guest_path;
-	std::string admin_key;
+	std::string admin_key_file;
 	std::string file_root;
 	int listen_port;
 	bool listen_tls;
@@ -89,7 +89,8 @@ struct SpatialFabricListenWorkload : TestWorkload {
 	explicit SpatialFabricListenWorkload(WorkloadContext const& context) : TestWorkload(context) {
 		prefix = getOption(options, "prefix"_sr, "map/"_sr).toString();
 		guest_path = getOption(options, "guestElf"_sr, "map_guest.elf"_sr).toString();
-		admin_key = getOption(options, "adminKey"_sr, ""_sr).toString();
+		// A file and not the key itself: the tester writes every option of a test file to the trace log.
+		admin_key_file = getOption(options, "adminKeyFile"_sr, ""_sr).toString();
 		file_root = getOption(options, "fileRoot"_sr, ""_sr).toString();
 		listen_port = getOption(options, "listenPort"_sr, 8480);
 		listen_tls = getOption(options, "listenTls"_sr, false);
@@ -149,7 +150,16 @@ struct SpatialFabricListenWorkload : TestWorkload {
 		self->hub.database = database;
 		self->hub.prefix = self->prefix;
 		self->hub.guest = guest;
-		self->hub.admin_key = self->admin_key;
+		if (!self->admin_key_file.empty()) {
+			if (!read_whole_file(self->admin_key_file, self->hub.admin_key)) {
+				std::printf("spatial_fabric_listen: cannot read the admin key file %s\n", self->admin_key_file.c_str());
+				co_return;
+			}
+			while (!self->hub.admin_key.empty() &&
+			       (self->hub.admin_key.back() == '\n' || self->hub.admin_key.back() == '\r')) {
+				self->hub.admin_key.pop_back();
+			}
+		}
 		if (!self->upstream_host.empty()) {
 			self->origin.host = self->upstream_host;
 			self->origin.timeout_seconds = 60.0;
