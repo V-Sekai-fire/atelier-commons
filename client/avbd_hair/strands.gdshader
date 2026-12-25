@@ -40,6 +40,8 @@ uniform vec3 tint;
 uniform vec3 accent;
 uniform vec3 sun;
 uniform float power = 1.0;
+// How light the lower half is against the upper: the editor's dark hair lies in its own shade there.
+uniform float lower = 0.32;
 // The editor lays strands over each other in display values and the engine in linear ones, where a dark strand
 // covers less. The coverage is changed so that both give the same over what is behind it, which a shader cannot
 // know: 0.75 is assumed, the display brightness of fair skin in light. Over anything darker the hair covers a little
@@ -170,7 +172,7 @@ void vertex() {
 	c += finish.y * facing * (a * vec3(0.23, 0.217, 0.204) + b * (sqrt(pigment) * 0.32));
 	float facing_view = dot(n, V);
 	c += vec3(0.021, 0.023, 0.03) * pow(1.0 - abs(facing_view), 4.0) * diffuse;
-	c *= mix(1.0, 0.32, smoothstep(0.34, 0.67, t));
+	c *= mix(1.0, lower, smoothstep(0.34, 0.67, t));
 	c += finish.y * studio * vec3(0.127, 0.13, 0.135) * (0.3 + 0.7 * max(0.0, facing_view));
 	float visibility = mix(0.28, 1.0, smoothstep(-0.42, 0.28, facing_view));
 	visibility *= mix(smoothstep(-0.08, 0.2, facing_view), 1.0, smoothstep(0.15, 0.42, t));

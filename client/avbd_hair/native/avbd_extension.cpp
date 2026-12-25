@@ -10,6 +10,9 @@
 //                             editor's order. settings: as listed in core/frame.slang
 //   finished()                whether that frame is done, without waiting
 //   moved()                   waits for that frame. For every output x y z and a 0, as 32-bit floats
+//   bind(rest, links)         a mesh that goes with the outputs: x y z a vertex, 32-bit floats; then for each vertex
+//                             the same number of pairs, an output (32-bit integer) and its weight (32-bit float)
+//   draped(share)             that mesh, with this share of the last frame's motion
 //   memory(solver)            waits; the reals of one solver, for comparing bits
 //   milliseconds()            how long the last frame took, from begin to its last solver's end
 // Every solver has its own memory, so the number of threads cannot change a bit.
@@ -50,7 +53,7 @@ struct Engine
     GDExtensionPtrConstructor bytes_new;
     GDExtensionPtrDestructor bytes_free, reals_free;
     GDExtensionVariantFromTypeConstructorFunc from_bytes, from_real, from_boolean;
-    GDExtensionTypeFromVariantConstructorFunc to_bytes, to_reals, to_integer;
+    GDExtensionTypeFromVariantConstructorFunc to_bytes, to_reals, to_integer, to_real;
 } engine;
 
 // Names and texts live as long as the program: the engine keeps none of ours.
@@ -183,6 +186,55 @@ struct Solvers
             }
         }
     }
+    std::vector<float> rest, all;
+    struct Link { int output; float weight; };
+    std::vector<Link> links;
+    void bind(GDExtensionConstTypePtr rest_bytes, GDExtensionConstTypePtr link_bytes)
+    {
+        rest.resize((size_t)size_of_bytes(rest_bytes) / sizeof(float));
+        links.resize((size_t)size_of_bytes(link_bytes) / sizeof(Link));
+        if (rest.empty() || links.empty() || links.size() % (rest.size() / 3))
+        {
+            rest.clear();
+            links.clear();
+            return;
+        }
+        memcpy(rest.data(), engine.byte_of(rest_bytes, 0), rest.size() * sizeof(float));
+        memcpy(links.data(), engine.byte_of(link_bytes, 0), links.size() * sizeof(Link));
+    }
+    void draped(double share, GDExtensionTypePtr out)
+    {
+        wait();
+        if (rest.empty())
+            return;
+        all.clear();
+        for (const Solver& solver : solvers)
+        {
+            const int* frame = solver.frame();
+            const double* from = solver.reals.data() + frame[9] + solver.integers[1] + frame[7];
+            for (int k = 0; k < 3 * frame[7]; k++)
+                all.push_back((float)(from[k] * share));
+        }
+        resize(out, (int64_t)(rest.size() * sizeof(float)));
+        float* to = reinterpret_cast<float*>(engine.byte_at(out, 0));
+        const size_t vertices = rest.size() / 3, each = links.size() / vertices;
+        for (size_t v = 0; v < vertices; v++)
+        {
+            float x = rest[3 * v], y = rest[3 * v + 1], z = rest[3 * v + 2];
+            for (size_t k = v * each; k < (v + 1) * each; k++)
+            {
+                const size_t at = 3 * (size_t)links[k].output;
+                if (at + 2 >= all.size())
+                    continue;
+                x += links[k].weight * all[at];
+                y += links[k].weight * all[at + 1];
+                z += links[k].weight * all[at + 2];
+            }
+            to[3 * v] = x;
+            to[3 * v + 1] = y;
+            to[3 * v + 2] = z;
+        }
+    }
     void memory(int64_t index, GDExtensionTypePtr out)
     {
         wait();
@@ -194,7 +246,7 @@ struct Solvers
     }
 };
 
-enum Method : intptr_t { ADD, BEGIN, MOVED, MEMORY, MILLISECONDS, FINISHED };
+enum Method : intptr_t { ADD, BEGIN, MOVED, MEMORY, MILLISECONDS, FINISHED, BIND, DRAPED };
 
 void call_typed(void* method, GDExtensionClassInstancePtr instance, const GDExtensionConstTypePtr* arguments, GDExtensionTypePtr result)
 {
@@ -206,6 +258,8 @@ void call_typed(void* method, GDExtensionClassInstancePtr instance, const GDExte
     case MOVED: self.moved(result); break;
     case MEMORY: self.memory(*static_cast<const int64_t*>(arguments[0]), result); break;
     case MILLISECONDS: self.wait(); *static_cast<double*>(result) = self.spent; break;
+    case BIND: self.bind(arguments[0], arguments[1]); break;
+    case DRAPED: self.draped(*static_cast<const double*>(arguments[0]), result); break;
     case FINISHED: *static_cast<GDExtensionBool*>(result) = self.left <= 0; break;
     }
 }
@@ -213,17 +267,17 @@ void call(void* method, GDExtensionClassInstancePtr instance, const GDExtensionC
     GDExtensionVariantPtr result, GDExtensionCallError* error)
 {
     const Method which = (Method)(intptr_t)method;
-    const int expected = which == ADD || which == BEGIN ? 2 : which == MEMORY ? 1 : 0;
+    const int expected = which == ADD || which == BEGIN || which == BIND ? 2 : which == MEMORY || which == DRAPED ? 1 : 0;
     if (count != expected)
     {
         error->error = count < expected ? GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS : GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
         error->expected = expected;
         return;
     }
-    if (which == ADD || which == BEGIN)
+    if (which == ADD || which == BEGIN || which == BIND)
     {
-        const GDExtensionTypeFromVariantConstructorFunc convert = which == ADD ? engine.to_bytes : engine.to_reals;
-        const GDExtensionPtrDestructor destroy = which == ADD ? engine.bytes_free : engine.reals_free;
+        const GDExtensionTypeFromVariantConstructorFunc convert = which == BEGIN ? engine.to_reals : engine.to_bytes;
+        const GDExtensionPtrDestructor destroy = which == BEGIN ? engine.reals_free : engine.bytes_free;
         Packed first, second;
         convert(&first, const_cast<GDExtensionVariantPtr>(arguments[0]));
         convert(&second, const_cast<GDExtensionVariantPtr>(arguments[1]));
@@ -250,7 +304,10 @@ void call(void* method, GDExtensionClassInstancePtr instance, const GDExtensionC
     int64_t index = 0;
     if (which == MEMORY)
         engine.to_integer(&index, const_cast<GDExtensionVariantPtr>(arguments[0]));
-    const GDExtensionConstTypePtr typed[] = {&index};
+    double share = 0;
+    if (which == DRAPED)
+        engine.to_real(&share, const_cast<GDExtensionVariantPtr>(arguments[0]));
+    const GDExtensionConstTypePtr typed[] = {which == DRAPED ? (GDExtensionConstTypePtr)&share : &index};
     Packed value;
     engine.bytes_new(&value, nullptr);
     call_typed(method, instance, typed, &value);
@@ -322,6 +379,8 @@ void initialize(void*, GDExtensionInitializationLevel level)
     add_method("begin", BEGIN, {reals, reals}, GDEXTENSION_VARIANT_TYPE_NIL);
     add_method("moved", MOVED, {}, bytes);
     add_method("memory", MEMORY, {GDEXTENSION_VARIANT_TYPE_INT}, bytes);
+    add_method("bind", BIND, {bytes, bytes}, GDEXTENSION_VARIANT_TYPE_NIL);
+    add_method("draped", DRAPED, {GDEXTENSION_VARIANT_TYPE_FLOAT}, bytes);
     add_method("finished", FINISHED, {}, GDEXTENSION_VARIANT_TYPE_BOOL);
     add_method("milliseconds", MILLISECONDS, {}, GDEXTENSION_VARIANT_TYPE_FLOAT);
 }
@@ -378,6 +437,7 @@ extern "C" GDExtensionBool avbd_extension_begin(GDExtensionInterfaceGetProcAddre
     engine.from_boolean = from_type(GDEXTENSION_VARIANT_TYPE_BOOL);
     engine.to_bytes = to_type(bytes);
     engine.to_reals = to_type(reals);
+    engine.to_real = to_type(GDEXTENSION_VARIANT_TYPE_FLOAT);
     engine.to_integer = to_type(GDEXTENSION_VARIANT_TYPE_INT);
     out->minimum_initialization_level = GDEXTENSION_INITIALIZATION_SCENE;
     out->initialize = initialize;
