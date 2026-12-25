@@ -46,6 +46,8 @@ static var _others: Array[SkeletonModifier3D] = []
 ## By path: { file, look }, and the tasks that are making one.
 static var _styles := {}
 static var _tasks := {}
+## By mesh: the same without its hair.
+static var _shorn := {}
 var _bones := PackedInt32Array()
 var _rests: Array[Transform3D] = []
 var _hair_bone := 0
@@ -92,7 +94,7 @@ func _put_on(p_path: String) -> void:
 	var replaces: Dictionary = _styles[p_path].file.settings.get("replaces", {})
 	for instance: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
 		if instance.mesh is ArrayMesh:
-			_take_off(instance, replaces.get("materials", []))
+			_take_off(instance, replaces)
 	var secondary: Node = avatar.get("secondary")
 	if secondary != null and secondary.get("spring_bones") != null:
 		# The add-on starts afresh when it finds another list than its own.
@@ -106,26 +108,50 @@ func _put_on(p_path: String) -> void:
 		strands.layers = avatar.THIRD_PERSON_LAYERS
 
 
-## Without the surfaces of these materials: they are not drawn at all.
-static func _take_off(p_instance: MeshInstance3D, p_materials: Array) -> void:
-	var mesh: ArrayMesh = null
-	for surface in range(p_instance.mesh.get_surface_count() - 1, -1, -1):
-		var material := p_instance.mesh.surface_get_material(surface)
-		if material == null or not material.resource_name in p_materials:
-			continue
-		if mesh == null:
-			var overrides := []
-			for index in p_instance.mesh.get_surface_count():
-				overrides.append(p_instance.get_surface_override_material(index))
-				p_instance.set_surface_override_material(index, null)
-			mesh = p_instance.mesh.duplicate()
-			for index in overrides.size():
-				if overrides[index] != null:
-					mesh.surface_set_material(index, overrides[index])
-		mesh.surface_remove(surface)
-	if mesh != null:
-		p_instance.mesh = mesh
-		p_instance.visible = p_instance.visible and mesh.get_surface_count() > 0
+## Takes the surfaces of p_replaces.materials off, but for the triangles that lie, in the texture, in the box
+## [u, v, u, v] that p_replaces.keep gives for the material: what is drawn on a hair material and is not hair.
+## Bodies share their meshes, so the mesh without hair is another one, made once for each.
+static func _take_off(p_instance: MeshInstance3D, p_replaces: Dictionary) -> void:
+	var from: ArrayMesh = p_instance.mesh
+	if not _shorn.has(from):
+		_shorn[from] = _without(from, p_replaces)
+	var mesh: ArrayMesh = _shorn[from]
+	if mesh == from:
+		return
+	var overrides := {}
+	for surface in from.get_surface_count():
+		overrides[from.surface_get_name(surface)] = p_instance.get_surface_override_material(surface)
+	p_instance.mesh = mesh
+	for surface in mesh.get_surface_count():
+		p_instance.set_surface_override_material(surface, overrides.get(mesh.surface_get_name(surface)))
+
+
+static func _without(p_mesh: ArrayMesh, p_replaces: Dictionary) -> ArrayMesh:
+	var without := ArrayMesh.new()
+	var changed := false
+	for surface in p_mesh.get_surface_count():
+		var material := p_mesh.surface_get_material(surface)
+		var arrays := p_mesh.surface_get_arrays(surface)
+		var hair: bool = material != null and material.resource_name in p_replaces.get("materials", [])
+		changed = changed or hair
+		if hair:
+			var box: Array = p_replaces.get("keep", {}).get(material.resource_name, [])
+			var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			var kept := PackedInt32Array()
+			if box.size() == 4:
+				var place := Rect2(box[0], box[1], box[2] - box[0], box[3] - box[1])
+				for at in range(0, indices.size(), 3):
+					if place.has_point(uv[indices[at]]) and place.has_point(uv[indices[at + 1]]) and place.has_point(uv[indices[at + 2]]):
+						kept.append_array(indices.slice(at, at + 3))
+			if kept.is_empty():
+				continue
+			arrays[Mesh.ARRAY_INDEX] = kept
+		without.add_surface_from_arrays(p_mesh.surface_get_primitive_type(surface), arrays, [], {}, p_mesh.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+		var index := without.get_surface_count() - 1
+		without.surface_set_name(index, p_mesh.surface_get_name(surface))
+		without.surface_set_material(index, material)
+	return without if changed and p_mesh.get_blend_shape_count() == 0 else p_mesh
 
 
 func _enter_tree() -> void:

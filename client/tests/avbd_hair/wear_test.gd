@@ -29,6 +29,8 @@ class Person:
 	var mesh := MeshInstance3D.new()
 	var viewer_metres := 0.0
 
+	static var shared: ArrayMesh
+
 	func _init(p_metres: float) -> void:
 		viewer_metres = p_metres
 		for bone: Array in [["head", 1.5], ["chest", 1.3]]:
@@ -38,16 +40,21 @@ class Person:
 			var spring := Spring.new()
 			spring.joint_nodes = [chain, chain + ".001"]
 			secondary.spring_bones.append(spring)
+		if shared == null:
+			shared = _two_surfaces()
+		mesh.mesh = shared
+		add_child(skeleton)
+		add_child(secondary)
+		add_child(mesh)
+
+	static func _two_surfaces() -> ArrayMesh:
 		var surfaces := ArrayMesh.new()
 		for material_name in ["Hair", "Horns"]:
 			surfaces.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, QuadMesh.new().get_mesh_arrays())
 			var material := StandardMaterial3D.new()
 			material.resource_name = material_name
 			surfaces.surface_set_material(surfaces.get_surface_count() - 1, material)
-		mesh.mesh = surfaces
-		add_child(skeleton)
-		add_child(secondary)
-		add_child(mesh)
+		return surfaces
 
 	func hair() -> SkeletonModifier3D:
 		return skeleton.get_node_or_null("HangingHair")
@@ -95,6 +102,8 @@ func _process(_delta: float) -> bool:
 		_check(_own.mesh.mesh.get_surface_count() == 1 and _own.mesh.mesh.surface_get_material(0).resource_name == "Horns"
 				and _own.secondary.spring_bones.size() == 1 and _own.secondary.spring_bones[0].joint_nodes[0] == "Tail",
 				"the hair and its springs are gone, the horns and the tail's are not")
+		_check(_others.all(func(person: Person) -> bool: return person.mesh.mesh.get_surface_count() == 1) and Person.shared.get_surface_count() == 2,
+				"all bodies made from one shared mesh lose their hair, and the shared mesh is not changed")
 		_check(_bare.mesh.mesh.get_surface_count() == 2 and _bare.secondary.spring_bones.size() == 2 and _bare.hair() == null,
 				"control: an avatar with no hairstyle is left as it was")
 		_check(_own.hair().strands.layers == Person.THIRD_PERSON_LAYERS and _others[0].hair().strands.layers == 1,
