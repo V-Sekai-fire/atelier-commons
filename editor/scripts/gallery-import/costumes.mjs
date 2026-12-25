@@ -50,6 +50,15 @@ function add(source,name,zh,family,adult,texts){
 for(const c of real){const en=english[c.id]??c.关键词;add(c.id,en,c.服装名称,families[c.分类],gatedReal.has(c.分类),en.split('・'))}
 for(const c of anime){const words=c.关键词.split(/,\s*/);add(c.id,english[c.id]&&!/[\u3040-\u30ff\u4e00-\u9fff]/.test(english[c.id])?english[c.id]:words.slice(0,5).join(', '),c.服装名称,families[c.分类],!!c.敏感,words)}
 
+// Designs of our own, in the places of four school swimsuits that are not imported: what
+// adult college athletes race and train in (operator, 2026-12-25).
+for(const [name,zh,texts] of [
+  ['College athlete racing swimsuit, navy, racerback','大学运动员竞速泳衣・藏青・工字背',['navy racerback one-piece swimsuit']],
+  ['College athlete knee-length racing suit, black','大学运动员及膝竞速泳衣・黑色',['black knee-length racing swimsuit']],
+  ['College athlete training swimsuit, burgundy, open back','大学运动员训练泳衣・酒红・露背',['burgundy open-back one-piece swimsuit']],
+  ['College athlete water polo suit, royal blue, zip back','大学运动员水球泳衣・宝蓝・背拉链',['blue high-neck water polo swimsuit']]
+])add('own design',name,zh,'sport',true,texts)
+
 const characters=[]
 const hairWords=[...colours,[/\bblonde?\b|golden/i,'#d9b878'],[/\bplatinum\b/i,'#e3dccb'],[/\bchestnut\b/i,'#5a3626'],[/\bbrunette\b/i,'#4a3025'],[/\bash\b/i,'#8a8078'],[/\bjet black\b|\braven\b/i,'#17161a'],[/\bhoney\b/i,'#b07f45'],[/\bauburn\b/i,'#6e3524']]
 // An English spelling that belongs to somebody else's character gets the name's own reading.
@@ -87,4 +96,4 @@ writeFileSync(work+'/report/index.tsv',index.map(r=>r.join('\t')).join('\n'))
 const ranked=[...missing].sort((a,b)=>b[1]-a[1])
 writeFileSync(work+'/report/unmapped.tsv',ranked.map(r=>r.join('\t')).join('\n'))
 console.log('not made yet: '+ranked.slice(0,24).map(([k,n])=>k+' '+n).join(', '))
-if(dropped.length)console.log('left out of the 18+ set: '+dropped.filter(d=>d.startsWith('char_')).length+' characters described as childlike, '+dropped.filter(d=>!d.startsWith('char_')).length+' school outfits')
+if(dropped.length)console.log('left out of the 18+ set: '+dropped.filter(d=>d.startsWith('char_')).length+' characters described as childlike, '+dropped.filter(d=>!d.startsWith('char_')).length+' school swimsuits, replaced by 4 college athlete swimsuits')
