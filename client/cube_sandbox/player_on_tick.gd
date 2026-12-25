@@ -2,20 +2,18 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
 ## This person on the tick: MOVE once a tick, which says which way they walk and never where they are, and their
-## tracked parts as offsets from the avatar's root, once the authority has sent them their own avatar. Until it does
-## the authority may be one that knows no players, and the person is three held cubes (body_cubes.gd).
+## tracked parts, once the authority has sent them their own avatar. Until it does the authority may be one that knows
+## no players, and the person is three held cubes (body_cubes.gd).
 ##
 ## Where they stand is the authority's to say. So that walking does not wait a round trip, the person is drawn where
-## their own steps take them from the newest root the authority gave: it says which MOVE that root includes, and the
-## steps after it are taken again by the authority's own rule (player_packets.gd). When the two then differ, the
-## difference runs out over BLEND_SECONDS.
+## their own steps take them from the newest root the authority gave: it is of a tick, and the steps of the ticks after
+## it are taken again by the authority's own rule (player_packets.gd). When the two then differ, the difference runs
+## out over BLEND_SECONDS. Which tick a MOVE names is tick_lead.gd's.
 
 const EntityPacket := preload("entity_packet.gd")
 const Packets := preload("player_packets.gd")
 const CubeHold := preload("cube_hold.gd")
-const TICK_USEC := 1000000 / Packets.TICK_HZ
-## Further behind than this, the ticks missed are not sent.
-const TICKS_BEHIND_MOST := 4
+const TickLead := preload("tick_lead.gd")
 const STEPS_KEPT := 64
 const BLEND_SECONDS := 0.2
 const BLEND_MOST_METRES := 1.0
@@ -29,16 +27,25 @@ const WALK_LEAST := 0.12
 
 ## Whether the authority has sent this person their avatar, and so knows players.
 var up := false
+## The newest tick named.
 var tick := 0
+var lead := TickLead.new()
 ## MOVE and part packets sent.
 var moves_sent := 0
 var parts_sent := 0
 var _walk := Vector2.ZERO
-var _next_usec := -1
+var _advanced_usec := -1
 var _confirmed_tick := 0
 var _root: Array[int] = [0, 0, 0]
 var _previous := Vector3.ZERO
-var _steps: Array = [] # [tick, velocity codes] of each MOVE sent, oldest first
+var _steps: Array = [] # [tick, velocity codes] of the ticks after the newest root the authority gave, oldest first
+var _said: Array = [] # [tick, direction] of the newest ticks named, newest first
+## The island that the ticks are of, how many of its ticks were named since the person crossed into it, up to 8, or 0,
+## and the last one on the island before, and that island.
+var _zone := 0
+var _crossed := 0
+var _tick_there := 0
+var _zone_there := 0
 var _correction := Vector3.ZERO
 var _correction_usec := 0
 var _offsets := {} # part -> [its last offset in micrometres, the tick it was sent at]
@@ -48,7 +55,11 @@ var _offsets := {} # part -> [its last offset in micrometres, the tick it was se
 func reset() -> void:
 	up = false
 	tick = 0
-	_next_usec = -1
+	lead = TickLead.new()
+	_advanced_usec = -1
+	_said.clear()
+	_crossed = 0
+	_zone = 0
 	_confirmed_tick = 0
 	_steps.clear()
 	_offsets.clear()
@@ -64,7 +75,13 @@ func confirm(p_avatar: Dictionary, p_now_usec: int) -> void:
 	if up and p_avatar.tick == _confirmed_tick:
 		return
 	_confirmed_tick = p_avatar.tick
-	while not _steps.is_empty() and _steps[0][0] <= p_avatar.input_tick:
+	_advance(p_now_usec)
+	if lead.hear(p_avatar.tick, p_avatar.input_tick):
+		tick = floori(lead.now) - 1
+		_steps.clear()
+		_said.clear()
+		_crossed = 0
+	while not _steps.is_empty() and _steps[0][0] <= p_avatar.tick:
 		_steps.pop_front()
 	var before := _root
 	_root = p_avatar.position_micrometres
@@ -88,7 +105,8 @@ func _correction_left(p_now_usec: int) -> Vector3:
 
 ## Where the person's floor is drawn: on the way from one step to the next.
 func shown_root(p_now_usec: int) -> Vector3:
-	var along := clampf(1.0 - float(_next_usec - p_now_usec) / TICK_USEC, 0.0, 1.0)
+	var since := 0.0 if _advanced_usec < 0 else (p_now_usec - _advanced_usec) / 1e6 * Packets.TICK_HZ
+	var along := clampf(lead.now + since - tick, 0.0, 1.0)
 	return _previous.lerp(EntityPacket.position_metres(_root), along) + _correction_left(p_now_usec)
 
 
@@ -107,48 +125,89 @@ static func steady(p_was: Vector2, p_wanted: Vector2) -> Vector2:
 ## or null when nobody is tracked: a client stands somewhere from its first MOVE, and is sent what is near it.
 func due(p_now_usec: int, p_zone: int, p_player: int, p_person: Node3D, p_floor: Vector3) -> Array[PackedByteArray]:
 	var datagrams: Array[PackedByteArray] = []
-	if _next_usec < 0 or p_now_usec - _next_usec > TICKS_BEHIND_MOST * TICK_USEC:
-		_next_usec = p_now_usec
-	if p_now_usec < _next_usec:
+	_advance(p_now_usec)
+	if tick == 0:
+		lead.now = maxf(lead.now, 1.0)
+	var missed := floori(lead.now) - tick
+	if missed <= 0:
 		return datagrams
-	_next_usec += TICK_USEC
-	tick += 1
+	if p_zone != _zone:
+		if _zone != 0 and up:
+			_crossed = 1
+			_tick_there = tick
+			_zone_there = _zone
+			missed = 1 # the count goes on over the line, and the frame after this names the rest
+		_zone = p_zone
+	elif _crossed > 0:
+		_crossed = _crossed + missed if _crossed + missed <= Packets.EARLIER_MOST + 1 else 0
 	_walk = steady(_walk, Vector2.ZERO if p_person == null else p_person.walk)
 	var direction := Vector2i((_walk * Packets.DIRECTION_FULL).round())
+	var velocity := Packets.velocity_of(direction)
+	var earlier: Array[Vector2i] = []
+	# A frame that was longer than a tick names all the ticks that went by, in one MOVE.
+	if missed > Packets.EARLIER_MOST + 1:
+		missed = Packets.EARLIER_MOST + 1
+		tick = floori(lead.now) - missed
+	for index in missed:
+		tick += 1
+		earlier = _earlier_of(tick)
+		_said.push_front([tick, direction])
+		if up:
+			_steps.append([tick, velocity])
+			_previous = EntityPacket.position_metres(_root)
+			_root = Packets.step_root(_root, velocity)
+	while _said.size() > Packets.EARLIER_MOST:
+		_said.pop_back()
+	while _steps.size() > STEPS_KEPT:
+		_steps.pop_front()
 	var parts: Array = [] if p_person == null else p_person.parts
 	var tracked := 0
 	for index in parts.size():
 		if parts[index].valid:
 			tracked |= 1 << (index + 1)
-	datagrams.append(Packets.encode_move(p_zone, p_player, tick, direction, tracked))
+	datagrams.append(Packets.encode_move(p_zone, p_player, tick, direction, tracked, earlier, _crossed, _tick_there if _crossed > 0 else 0,
+			_zone_there if _crossed > 0 else 0))
 	moves_sent += 1
 	if not up:
 		return datagrams
-	var velocity := Packets.velocity_of(direction)
-	_steps.append([tick, velocity])
-	if _steps.size() > STEPS_KEPT:
-		_steps.pop_front()
-	_previous = EntityPacket.position_metres(_root)
-	_root = Packets.step_root(_root, velocity)
 	for index in parts.size():
 		var part := index + 1
 		if not parts[index].valid:
 			_offsets.erase(part)
 			continue
-		datagrams.append(_part(part, p_zone, p_player, parts[index].pose, p_floor))
+		datagrams.append(_part(part, p_zone, p_player, parts[index].pose, p_floor, velocity))
 		parts_sent += 1
 	return datagrams
 
 
-func _part(p_part: int, p_zone: int, p_player: int, p_pose: Transform3D, p_floor: Vector3) -> PackedByteArray:
+func _part(p_part: int, p_zone: int, p_player: int, p_pose: Transform3D, p_floor: Vector3, p_root_velocity: Array[int]) -> PackedByteArray:
 	var from_floor := p_pose.origin - p_floor
 	var offset: Array[int] = []
+	var place: Array[int] = []
 	var velocity: Array[int] = []
 	var last: Array = _offsets.get(p_part, [])
 	for axis in 3:
 		offset.append(roundi(from_floor[axis] * EntityPacket.MICROMETRES_PER_METRE))
-		velocity.append(0 if last.is_empty() else CubeHold.velocity_code(
-				(offset[axis] - last[0][axis]) / EntityPacket.MICROMETRES_PER_METRE * Packets.TICK_HZ / (tick - last[1])))
+		place.append(_root[axis] + offset[axis])
+		var own := 0 if last.is_empty() or last[1] >= tick else CubeHold.velocity_code(
+				(offset[axis] - last[0][axis]) / EntityPacket.MICROMETRES_PER_METRE * Packets.TICK_HZ / (tick - last[1]))
+		velocity.append(clampi(p_root_velocity[axis] + own, -32768, 32767))
 	_offsets[p_part] = [offset, tick]
-	return Packets.encode_part({ player = p_player, zone = p_zone, part = p_part, position_micrometres = offset,
-			velocity_codes = velocity, rotation_codes = EntityPacket.rotation_codes(p_pose.basis.orthonormalized()), hlc = 0, tick = tick })
+	return Packets.encode_client_part({ player = p_player, zone = p_zone, part = p_part, position_micrometres = place, velocity_codes = velocity,
+			rotation_codes = EntityPacket.rotation_codes(p_pose.basis.orthonormalized()), tick = tick, root_micrometres = _root })
+
+
+func _advance(p_now_usec: int) -> void:
+	if _advanced_usec >= 0:
+		lead.advance((p_now_usec - _advanced_usec) / 1e6)
+	_advanced_usec = p_now_usec
+
+
+## The directions of the ticks just before p_tick, the nearest first, as far as they were named without a gap.
+func _earlier_of(p_tick: int) -> Array[Vector2i]:
+	var earlier: Array[Vector2i] = []
+	for said: Array in _said:
+		if said[0] != p_tick - 1 - earlier.size() or earlier.size() == Packets.EARLIER_MOST:
+			break
+		earlier.append(said[1])
+	return earlier
