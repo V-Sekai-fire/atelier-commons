@@ -473,6 +473,51 @@ channels:
         $ref: '#/components/messages/directoryClosed'
       badRequest:
         $ref: '#/components/messages/accountBadRequest'
+  inventory:
+    address: '/api/v1/inventory'
+    title: A person's inventory
+    description: >-
+      The things and the logic on the account that is signed in.
+    servers:
+      - $ref: '#/servers/host'
+    messages:
+      ask:
+        $ref: '#/components/messages/inventoryAsk'
+      listed:
+        $ref: '#/components/messages/inventoryListed'
+      add:
+        $ref: '#/components/messages/inventoryAdd'
+      entry:
+        $ref: '#/components/messages/inventoryEntry'
+      invalidCredentials:
+        $ref: '#/components/messages/accountInvalidCredentials'
+      forbiddenToken:
+        $ref: '#/components/messages/accountForbiddenToken'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
+  inventoryOne:
+    address: '/api/v1/inventory/{entry}'
+    title: One entry of an inventory
+    description: >-
+      An entry that is another account's is answered as one that is not there.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      entry:
+        description: The entry's id.
+    messages:
+      ask:
+        $ref: '#/components/messages/accountTokenOnly'
+      entry:
+        $ref: '#/components/messages/inventoryEntry'
+      notFound:
+        $ref: '#/components/messages/accountNotFound'
+      invalidCredentials:
+        $ref: '#/components/messages/accountInvalidCredentials'
+      forbiddenToken:
+        $ref: '#/components/messages/accountForbiddenToken'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
   accountOther:
     address: '/api/v1/{rest}'
     title: Every other path under /api/v1
@@ -1546,6 +1591,84 @@ operations:
         - $ref: '#/channels/directoryJoin/messages/notFound'
         - $ref: '#/channels/directoryJoin/messages/closed'
         - $ref: '#/channels/directoryJoin/messages/badRequest'
+  listInventory:
+    action: send
+    channel:
+      $ref: '#/channels/inventory'
+    summary: >-
+      List the entries, a hundred at a time.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/inventory/messages/ask'
+    reply:
+      channel:
+        $ref: '#/channels/inventory'
+      messages:
+        - $ref: '#/channels/inventory/messages/listed'
+        - $ref: '#/channels/inventory/messages/invalidCredentials'
+        - $ref: '#/channels/inventory/messages/forbiddenToken'
+        - $ref: '#/channels/inventory/messages/badRequest'
+  addToInventory:
+    action: send
+    channel:
+      $ref: '#/channels/inventory'
+    summary: >-
+      Add an entry. The content it names is kept elsewhere.
+    bindings:
+      http:
+        method: POST
+    messages:
+      - $ref: '#/channels/inventory/messages/add'
+    reply:
+      channel:
+        $ref: '#/channels/inventory'
+      messages:
+        - $ref: '#/channels/inventory/messages/entry'
+        - $ref: '#/channels/inventory/messages/invalidCredentials'
+        - $ref: '#/channels/inventory/messages/forbiddenToken'
+        - $ref: '#/channels/inventory/messages/badRequest'
+  readInventoryEntry:
+    action: send
+    channel:
+      $ref: '#/channels/inventoryOne'
+    summary: >-
+      Read one entry.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/inventoryOne/messages/ask'
+    reply:
+      channel:
+        $ref: '#/channels/inventoryOne'
+      messages:
+        - $ref: '#/channels/inventoryOne/messages/entry'
+        - $ref: '#/channels/inventoryOne/messages/notFound'
+        - $ref: '#/channels/inventoryOne/messages/invalidCredentials'
+        - $ref: '#/channels/inventoryOne/messages/forbiddenToken'
+        - $ref: '#/channels/inventoryOne/messages/badRequest'
+  takeFromInventory:
+    action: send
+    channel:
+      $ref: '#/channels/inventoryOne'
+    summary: >-
+      Take one entry out. The answer is the entry, which is then no longer there.
+    bindings:
+      http:
+        method: DELETE
+    messages:
+      - $ref: '#/channels/inventoryOne/messages/ask'
+    reply:
+      channel:
+        $ref: '#/channels/inventoryOne'
+      messages:
+        - $ref: '#/channels/inventoryOne/messages/entry'
+        - $ref: '#/channels/inventoryOne/messages/notFound'
+        - $ref: '#/channels/inventoryOne/messages/invalidCredentials'
+        - $ref: '#/channels/inventoryOne/messages/forbiddenToken'
+        - $ref: '#/channels/inventoryOne/messages/badRequest'
   askUnknownRoute:
     action: send
     channel:
@@ -2763,6 +2886,64 @@ components:
       bindings:
         http:
           statusCode: 503
+    inventoryAsk:
+      summary: No body. The token is sent as in accountTokenOnly. The query may have after, the next of the last answer.
+      payload:
+        type: object
+        properties:
+          after:
+            type: string
+    inventoryListed:
+      summary: The entries, in the order of their ids.
+      contentType: application/json
+      payload:
+        type: object
+        required: [data, next]
+        properties:
+          data:
+            type: array
+            items:
+              $ref: '#/components/schemas/InventoryEntry'
+          next:
+            type: [string, 'null']
+            description: What to ask for the rest with, as after. Null when this is the end.
+      bindings:
+        http:
+          statusCode: 200
+    inventoryAdd:
+      summary: The entry to add. The host gives it its id.
+      contentType: application/json
+      payload:
+        type: object
+        required: [name, kind, content_address]
+        properties:
+          name:
+            type: string
+            minLength: 1
+          kind:
+            type: string
+            enum: [thing, logic]
+          content_address:
+            type: string
+            pattern: '^[0-9a-f]{64}$'
+          source:
+            type: string
+            pattern: '^https://'
+          picture:
+            type: string
+            pattern: '^[0-9a-f]{64}$'
+    inventoryEntry:
+      summary: One entry.
+      contentType: application/json
+      payload:
+        type: object
+        required: [data]
+        properties:
+          data:
+            $ref: '#/components/schemas/InventoryEntry'
+      bindings:
+        http:
+          statusCode: 200
     deviceStart:
       summary: The device's name for itself.
       contentType: application/json
@@ -3648,6 +3829,32 @@ components:
           type: boolean
         can_upload_props:
           type: boolean
+    InventoryEntry:
+      type: object
+      required: [id, name, kind, content_address, source, picture, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+        kind:
+          type: string
+          enum: [thing, logic]
+        content_address:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-512/256 of the content's casync index, lowercase hexadecimal. The host does not hold the content.
+        source:
+          type: [string, 'null']
+          description: Where a client gets the content by a plain GET. Null when it was not said.
+        picture:
+          type: [string, 'null']
+          description: The content address of a small picture.
+        created_at:
+          type: string
+          format: date-time
     AccountUser:
       type: object
       description: An account as its owner is sent it.

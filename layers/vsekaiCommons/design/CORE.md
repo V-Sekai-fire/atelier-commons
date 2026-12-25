@@ -117,7 +117,7 @@ three parts:
   binaries aren't published as packages, and spatial audio is in no build.
 - The documents have their tooling, a style guide, and a gate, and the contract pages build as a book as they
   are. The combined bundle is published, and the web editor's launcher links to it.
-- There's no voice, no account on `main`, no inventory, and no script made in the world. One script is gated
+- There's no voice, no inventory that a client shows, and no script made in the world. One script is gated
   in three of the four forms, and nothing lowers a glTF interactivity graph to a guest.
 
 Known defects:
@@ -244,7 +244,7 @@ after. A cut task keeps its row.
 | `directory` | Zones as map objects; the client reads the map and joins the zone it names | The client joins the zone the map names | A map object that names no zone is refused | In part. The map host answers a zone and its address for a map object, gated in the simulator. No authority announces itself, and no client asks. See [directory](directory.md#what-is-built) |
 | `front_door` | Landing page and documentation, user portal, staff portal; the certificate hash, rotated inside 14 days | The listener serves the hash of the certificate in use, which is under 14 days old | A certificate past 14 days fails the check | Not started beyond the documentation bundle; after `accounts`, `map_merge` |
 | `outside_port` | Scripts reach outside through outbox and inbox rows and one granted port | An outbox row leaves through the granted port, once | Without the grant, nothing leaves | Not started; after `four_forms` |
-| `inventory_store` | A person's inventory as rows on their account: things and logic | An entry is there after a restart; nobody takes from another's inventory | With the rule removed, they can | Not started; after `accounts`, `interfaces` |
+| `inventory_store` | A person's inventory as rows on their account: things and logic | An entry is there after a restart; nobody takes from another's inventory | With the rule removed, they can | In part. The first slice: entries as rows on an account, listed, added, read, and taken out over the map host's routes, and gated in the simulator. No content is stored, nothing is given, and no client shows it. See [inventory](inventory.md#what-is-built) |
 | `reverb_actor` | Traced reverb as a recruited actor, traced again when a build commits | The description is a function of the committed geometry and the seed | A build the tracer ignores | Not started; after `voice_heard`, `build_and_party` |
 | `script_in_3d` | Create and wire a script by hand; it runs | Three nodes and two wires on a cube: the committed effect equals the reference walk | A wire between ports of different types is accepted | Not started; after `build_and_party`, `four_forms` |
 | `inventory_in_hand` | The inventory on the wrist: pull a thing or a script out, put one back | A pulled entry is in every halo-0 feed in its tick and still in the inventory | A tampered content address is drawn; an entry whose terms forbid giving is given | Not started; after `inventory_store`, `build_and_party` |
@@ -276,7 +276,7 @@ When funding ends on December 25, 2026, three tasks are in work, each on a draft
 `write_behind`, and the authority's half of `build_and_party` go with the third. `roles_together` must pass
 before the third counts as landed.
 
-These tasks aren't started and aren't expected before then: `players_on_tick`, `body_on_tick`, `speech_actor`, `voice_heard`, `reverb_actor`, `inventory_store`, `inventory_in_hand`,
+These tasks aren't started and aren't expected before then: `players_on_tick`, `body_on_tick`, `speech_actor`, `voice_heard`, `reverb_actor`, `inventory_in_hand`,
 `script_in_3d`, `world_import`, `outside_port`, `front_door` beyond the documentation bundle,
 `sign_in_real`, `second_headset`, `vrchat_in`, `vrchat_out`, `presence_gate`,
 `character_publish`, and `character_wear`. Each keeps its row, with its gate and its control.

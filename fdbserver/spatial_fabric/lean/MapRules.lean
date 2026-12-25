@@ -96,11 +96,17 @@ def directoryOpen : Rule :=
   { head := lit "directory_open" [v 0, v 1, v 2],
     body := [lit "directory_until" [v 0, v 3], lit "lt" [v 1, v 3], lit "directory_at" [v 0, v 2]] }
 
+/-- `inventory_may(Account, Entry, Act)`: an entry of an inventory is read, and taken out, by the account it is
+on. Variables: 0 account, 1 entry. -/
+def inventoryMay : List Rule :=
+  ["read", "take"].map fun act =>
+    { head := lit "inventory_may" [v 0, v 1, c act], body := [lit "inventory_owner" [v 1, v 0]] }
+
 /-- Every rule of the map, in the order their ids are given. -/
 def rules : List Rule :=
   [mayWrite] ++ typeOrder "071" ++ typeOrder "072" ++
   [bridge "071" "072" typeSurface messageParentNotSurface, bridge "072" "073" typeParcel messageParentNotParcel] ++
-  lists ++ descendant ++ [directoryOpen]
+  lists ++ descendant ++ [directoryOpen] ++ inventoryMay
 
 /-- Which class may sit under which. Root takes all three; a thing takes only things. -/
 def mayContain : List Fact :=
@@ -141,7 +147,7 @@ def worldFacts : List Fact :=
   objectFacts 71 2 (some (71, 1)) typeSurface 0 ++ objectFacts 72 1 (some (71, 2)) 3 0 ++
   objectFacts 72 2 (some (72, 1)) typeParcel 0 ++ objectFacts 73 1 (some (72, 2)) 1 0 ++
   objectFacts 73 2 (some (73, 1)) 2 0 ++ [{ relation := "msf_admin", first := padded 1 20, second := "yes" }] ++
-  directoryFacts
+  directoryFacts ++ [{ relation := "inventory_owner", first := "chair", second := "ada" }]
 
 def world : Program := { rules := rules, facts := worldFacts }
 

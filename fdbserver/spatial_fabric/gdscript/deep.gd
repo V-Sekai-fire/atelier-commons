@@ -254,6 +254,17 @@ func directory_at(a0, a1):
 		[type_match(a0, 7778), type_match(a1, &"late.test:4433")],
 	])
 
+func inventory_may(a0, a1, a2):
+	return any([
+		given(func(v0, v1): return [type_match(a0, v0), type_match(a1, v1), type_match(a2, &"read"), inventory_owner(v1, v0)]),
+		given(func(v0, v1): return [type_match(a0, v0), type_match(a1, v1), type_match(a2, &"take"), inventory_owner(v1, v0)]),
+	])
+
+func inventory_owner(a0, a1):
+	return any([
+		[type_match(a0, &"chair"), type_match(a1, &"ada")],
+	])
+
 func msf_may_contain(a0, a1):
 	return any([
 		[type_match(a0, 70), type_match(a1, 71)],

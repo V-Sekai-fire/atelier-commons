@@ -332,7 +332,7 @@ the request's outcome under its name in the transaction that does the work. An a
 looks there before it does anything. So a sign-in makes one session, a redeemed grant makes one session, and
 a poll that was told `slow_down` adds its five seconds once.
 
-The outcome row holds a word such as `ok` or `slow_down`, never a token. Each writing transaction clears
+The outcome row holds a word such as `ok` or `slow_down`, or an inventory's entry, never a token. Each writing transaction clears
 the outcome rows older than ten minutes.
 
 ## Rows
@@ -356,7 +356,8 @@ a key it's twenty decimal digits. A value is JSON, written canonically, unless i
 | `("account","login_state",<state digest>)`           | `{"provider","state","native","proof","asker","account","claim","verifier","port","expires_at"}` |
 | `("account","login_by_code",<code digest>)`          | The sign-in's state digest                                               |
 | `("account","login_by_expiry",<expiry>,<state digest>)` | The state digest, then the one-time code's digest if there is one     |
-| `("account","outcome",<time>,<request name>)`        | The outcome's word                                                       |
+| `("account","inventory",<account id>,<entry id>)`   | An entry of the person's inventory (`inventory_service.h`)               |
+| `("account","outcome",<time>,<request name>)`        | The outcome's word, or the entry an inventory request added or took     |
 
 The account's row: `id` (a version 4 UUID as text), `username`, `email`, `display_name`, `persona`,
 `password` (`scheme`, `iterations`, `salt` and `key`, the last two in base64url), `locked_at`,

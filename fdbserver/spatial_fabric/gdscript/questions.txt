@@ -28,3 +28,6 @@ world	func solve(q0):\n\tdirectory_open(7777, 1999, q0)\n	gate.test:4433
 world	func solve(q0):\n\tdirectory_open(7777, 2000, q0)\n	
 world	func solve(q0):\n\tdirectory_open(7778, 1500, q0)\n	
 world	func solve(q0):\n\tdirectory_open(7779, 1, q0)\n	
+world	func solve(q0):\n\tinventory_may(&"ada", &"chair", q0)\n	read;take
+world	func solve(q0):\n\tinventory_may(&"bob", &"chair", q0)\n	
+world	func solve(q0):\n\tinventory_may(&"ada", &"table", q0)\n	

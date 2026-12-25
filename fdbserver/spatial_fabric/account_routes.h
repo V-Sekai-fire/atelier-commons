@@ -26,6 +26,7 @@
 #include "fdbserver/spatial_fabric/account_service.h"
 #include "fdbserver/spatial_fabric/directory_service.h"
 #include "fdbserver/spatial_fabric/http_route.h"
+#include "fdbserver/spatial_fabric/inventory_service.h"
 #include "fdbserver/spatial_fabric/login_service.h"
 #include "fdbserver/spatial_fabric/map_dispatch.h"
 
@@ -57,6 +58,10 @@ enum AccountHandler : int {
 	ACCOUNT_NATIVE_LOGIN_CALLBACK,
 	ACCOUNT_NATIVE_LOGIN_REDEEM,
 	DIRECTORY_JOIN,
+	INVENTORY_LIST,
+	INVENTORY_ADD,
+	INVENTORY_READ,
+	INVENTORY_TAKE,
 };
 
 inline const Route ACCOUNT_ROUTES[] = {
@@ -76,6 +81,10 @@ inline const Route ACCOUNT_ROUTES[] = {
 	{ "GET", "/api/v1/login/native/:provider/callback", ACCOUNT_NATIVE_LOGIN_CALLBACK },
 	{ "POST", "/api/v1/login/native/token", ACCOUNT_NATIVE_LOGIN_REDEEM },
 	{ "GET", "/api/v1/directory/:class/:index", DIRECTORY_JOIN },
+	{ "GET", "/api/v1/inventory", INVENTORY_LIST },
+	{ "POST", "/api/v1/inventory", INVENTORY_ADD },
+	{ "GET", "/api/v1/inventory/:entry", INVENTORY_READ },
+	{ "DELETE", "/api/v1/inventory/:entry", INVENTORY_TAKE },
 };
 
 // Whether a path is the router's. Every other path is a file of the map.
@@ -167,6 +176,26 @@ inline Future<RouteResponse> serve_account_request(MapHub* hub, HttpRequest requ
 	}
 	case DIRECTORY_JOIN: {
 		RouteResponse served = co_await serve_directory_join(hub, taken[0], taken[1]);
+		response = std::move(served);
+		break;
+	}
+	case INVENTORY_LIST: {
+		RouteResponse served = co_await serve_inventory(context, request, InventoryAct::list, "");
+		response = std::move(served);
+		break;
+	}
+	case INVENTORY_ADD: {
+		RouteResponse served = co_await serve_inventory(context, request, InventoryAct::add, "");
+		response = std::move(served);
+		break;
+	}
+	case INVENTORY_READ: {
+		RouteResponse served = co_await serve_inventory(context, request, InventoryAct::read, taken[0]);
+		response = std::move(served);
+		break;
+	}
+	case INVENTORY_TAKE: {
+		RouteResponse served = co_await serve_inventory(context, request, InventoryAct::take, taken[0]);
 		response = std::move(served);
 		break;
 	}

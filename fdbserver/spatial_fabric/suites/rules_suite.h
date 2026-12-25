@@ -124,6 +124,7 @@ inline Future<Void> make_rule_world(Database database, std::string prefix) {
 	append_map_object_facts(rows, 73, 1, true, 72, 2, 1, 0);
 	append_map_object_facts(rows, 73, 2, true, 73, 1, 2, 0);
 	append_map_fact(rows, "msf_admin", "00000000000000000001", "yes");
+	append_map_fact(rows, "inventory_owner", "chair", "ada");
 	append_map_fact(rows, "directory_at", "7777", "gate.test:4433");
 	append_map_fact(rows, "directory_until", "7777", "00000000000000002000");
 	append_map_fact(rows, "directory_at", "7778", "late.test:4433");

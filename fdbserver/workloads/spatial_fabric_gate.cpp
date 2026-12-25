@@ -34,6 +34,7 @@
  *   accounts_hubs             the same accounts served by three hubs, each on a process of its own
  *   providers                 signing in through identity providers, each played by a script
  *   directory                 zones as map objects, and where a reader of the map joins one
+ *   inventory                 a person's things and logic, as rows on their account
  *
  * A suite tallies checks, which must hold, and planted controls, which the code under test must refuse.
  * The run passes only if every check held and every control was caught. `plant` names a defect to run the
@@ -51,6 +52,7 @@
 #include "fdbserver/spatial_fabric/suites/directory_suite.h"
 #include "fdbserver/spatial_fabric/suites/guest_suite.h"
 #include "fdbserver/spatial_fabric/suites/hub_suite.h"
+#include "fdbserver/spatial_fabric/suites/inventory_suite.h"
 #include "fdbserver/spatial_fabric/suites/order_suite.h"
 #include "fdbserver/spatial_fabric/suites/overlay_suite.h"
 #include "fdbserver/spatial_fabric/suites/procedures_suite.h"
@@ -146,6 +148,8 @@ struct SpatialFabricGateWorkload : TestWorkload {
 			co_await spatial_fabric::run_providers_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "directory") {
 			co_await spatial_fabric::run_directory_suite(database, &guest, self->plant, &report);
+		} else if (self->suite == "inventory") {
+			co_await spatial_fabric::run_inventory_suite(database, &guest, self->plant, &report);
 		} else if (self->suite == "procedures") {
 			std::string gold;
 			report.check("the model's script of the procedures is readable",
