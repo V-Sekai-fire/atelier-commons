@@ -80,6 +80,8 @@ constexpr int ANSWER_COMMITTED = 0;
 constexpr int ANSWER_CONFLICT = 2;
 constexpr int ANSWER_ERROR = 3;
 constexpr int ANSWER_UNKNOWN = 4;
+constexpr int ANSWER_BUSY = netphys::ANSWER_BUSY; // nothing of the action was taken, and nothing of it can land
+constexpr int ANSWER_PENDING = netphys::ANSWER_PENDING; // it may have landed
 
 struct IslandMachine {
 	enum class State { claiming, held, stopped };
@@ -666,7 +668,7 @@ struct IslandMachine {
 			}
 			// Asked again, an entering whose outcome is not known finds the row it wrote, or does not.
 			actions.push_back(
-			    enter_answer(p_event, p_event.outcome == ANSWER_UNKNOWN ? ANSWER_CONFLICT : p_event.outcome));
+			    enter_answer(p_event, p_event.outcome == ANSWER_UNKNOWN ? ANSWER_PENDING : p_event.outcome));
 			break;
 		case EventKind::liked:
 			in_flight = false;
@@ -677,7 +679,7 @@ struct IslandMachine {
 			// A Like whose outcome is not known is asked again: its row is there or it is not, and the giver's
 			// second asking finds out.
 			actions.push_back(reply(p_event.session,
-			                        p_event.outcome == ANSWER_UNKNOWN ? ANSWER_CONFLICT : p_event.outcome,
+			                        p_event.outcome == ANSWER_UNKNOWN ? ANSWER_PENDING : p_event.outcome,
 			                        p_event.like_command.gid));
 			break;
 		case EventKind::built:
@@ -689,7 +691,7 @@ struct IslandMachine {
 			}
 			if (p_event.outcome == ANSWER_UNKNOWN) {
 				// The same build sent again finds its own row when it had landed, so the client may ask again.
-				actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.build_command.gid));
+				actions.push_back(reply(p_event.session, ANSWER_PENDING, p_event.build_command.gid));
 				break;
 			}
 			if (p_event.outcome == ANSWER_COMMITTED) {
@@ -747,7 +749,7 @@ struct IslandMachine {
 				cube.known = false;
 				cube.loading = true;
 				loads_after_commit.push_back(p_event.gid);
-				not_settled(p_event, actions);
+				not_settled(p_event, ANSWER_PENDING, actions);
 				break;
 			}
 			if (p_event.outcome == ANSWER_COMMITTED) {
@@ -861,12 +863,12 @@ private:
 	// for the same thing as a new request. So a request with an identity is told so only when its refusal is a row,
 	// because a copy of it may be in the island's transaction, or in its queue, or may have landed under an earlier
 	// holder. Until then it is told nothing: its client sends it again, and the row then says what became of it.
-	void not_settled(const Event& p_event, std::vector<Action>& r_actions) const {
+	void not_settled(const Event& p_event, int p_unidentified_told, std::vector<Action>& r_actions) const {
 		if (p_event.identified && defects != nullptr && defects->conflict_unsettled) {
 			defects->took_effect("conflict_unsettled");
 		}
 		if (!p_event.identified || (defects != nullptr && defects->conflict_unsettled)) {
-			r_actions.push_back(answer(p_event, ANSWER_CONFLICT));
+			r_actions.push_back(answer(p_event, p_event.identified ? ANSWER_BUSY : p_unidentified_told));
 		}
 	}
 	// Every cube known of a neighbour: as its rows had it at the last reading, and as its holder last sent it.
@@ -1206,7 +1208,7 @@ private:
 			return;
 		}
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.build_command.gid));
+			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, p_event.build_command.gid));
 			return;
 		}
 		if (defects != nullptr && defects->build_shown_before_commit) {
@@ -1254,7 +1256,7 @@ private:
 			return;
 		}
 		if (quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, 0)); // not now: it says HELLO again
+			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, 0)); // not now: it says HELLO again
 			return;
 		}
 		for (PendingAction const& pending : pending_actions) {
@@ -1311,7 +1313,7 @@ private:
 			return;
 		}
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(enter_answer(p_event, ANSWER_CONFLICT));
+			r_actions.push_back(enter_answer(p_event, ANSWER_BUSY));
 			return;
 		}
 		for (PendingAction const& waiting : pending_actions) {
@@ -1333,7 +1335,7 @@ private:
 			return;
 		}
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_CONFLICT, p_event.like_command.gid));
+			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, p_event.like_command.gid));
 			return;
 		}
 		if (defects != nullptr && defects->like_acknowledged_before_commit) {
@@ -1361,7 +1363,7 @@ private:
 		bool full = pending_actions.size() >= PENDING_ACTIONS_MOST ||
 		            (defects != nullptr && defects->actions_to_hold > 0 && applying);
 		if (state != State::held || quiet() || full) {
-			not_settled(p_event, r_actions);
+			not_settled(p_event, ANSWER_BUSY, r_actions);
 			return;
 		}
 		// A request that is already waiting in the lane isn't queued again: the one that waits will be answered,
@@ -1406,12 +1408,12 @@ private:
 			refused.request_identity = aged.request_identity;
 			refused.enter_command = aged.enter_command;
 			if (aged.is_enter) {
-				r_actions.push_back(enter_answer(refused, ANSWER_CONFLICT));
+				r_actions.push_back(enter_answer(refused, ANSWER_BUSY));
 			} else if (aged.is_build || aged.is_like || aged.is_greet) {
 				uint32_t gid = aged.is_build ? aged.build_command.gid : aged.is_like ? aged.like_command.gid : 0;
-				r_actions.push_back(reply(aged.session, ANSWER_CONFLICT, gid));
+				r_actions.push_back(reply(aged.session, ANSWER_BUSY, gid));
 			} else if (!aged.is_part) {
-				not_settled(refused, r_actions);
+				not_settled(refused, ANSWER_BUSY, r_actions);
 			}
 			pending_actions.pop_front();
 			aged_out++;
