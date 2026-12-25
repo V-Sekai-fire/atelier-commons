@@ -18,9 +18,10 @@
  * limitations under the License.
  */
 
-// The three things an account's secrets rest on, each behind one function so that each changes in one place:
+// The things an account's secrets rest on, each behind one function so that each changes in one place:
 //
-//   account_token_digest   what the cluster keeps of a token: SHA-256 today, BLAKE3 (contrib/blake3) next
+//   account_token_digest   what the cluster keeps of a token: BLAKE3
+//   account_code_challenge what a provider or a client is shown of a verifier: RFC 7636's S256
 //   account_random_bytes   where secret bytes come from: OpenSSL, and in the simulator the seeded generator
 //   derive_password_key    what the cluster keeps of a password: PBKDF2-HMAC-SHA256 (RFC 8018)
 //
@@ -28,6 +29,7 @@
 #ifndef FDBSERVER_SPATIAL_FABRIC_ACCOUNT_SECRET_H
 #define FDBSERVER_SPATIAL_FABRIC_ACCOUNT_SECRET_H
 
+#include "contrib/blake3/blake3.h"
 #include "fdbserver/spatial_fabric/byte_text.h"
 
 #include "flow/IRandom.h"
@@ -47,9 +49,16 @@
 namespace spatial_fabric {
 
 inline std::string account_token_digest(std::string_view token) {
-	unsigned char digest[SHA256_DIGEST_LENGTH];
-	SHA256(reinterpret_cast<const unsigned char*>(token.data()), token.size(), digest);
+	uint8_t digest[32];
+	blake3::digest(token.data(), token.size(), digest);
 	return encode_hex(std::string_view(reinterpret_cast<const char*>(digest), sizeof(digest)));
+}
+
+// RFC 7636 fixes the digest: SHA-256, in base64url with no padding.
+inline std::string account_code_challenge(std::string_view verifier) {
+	unsigned char digest[SHA256_DIGEST_LENGTH];
+	SHA256(reinterpret_cast<const unsigned char*>(verifier.data()), verifier.size(), digest);
+	return encode_base64(std::string_view(reinterpret_cast<const char*>(digest), sizeof(digest)), true, false);
 }
 
 inline std::string account_random_bytes(size_t count) {

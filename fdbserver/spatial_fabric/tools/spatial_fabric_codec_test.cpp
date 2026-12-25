@@ -161,6 +161,25 @@ void test_http_request() {
 	           format_http_response(200, "OK", { HttpHeader{ "Content-Type", "application/json" } }, "{}"),
 	           "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}");
 
+	const std::string chunked =
+	    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3;x=1\r\nabc\r\nA\r\n0123456789\r\n0\r\nX: y\r\n\r\n";
+	HttpResponse whole = parse_http_response(chunked + "NEXT", 16384, 13);
+	check("a response in chunks is whole",
+	      whole.status == ParseStatus::complete && whole.body == "abc0123456789" && whole.consumed == chunked.size());
+	bool all_wait = true;
+	for (size_t length = 0; length < chunked.size(); length++) {
+		all_wait =
+		    all_wait && parse_http_response(chunked.substr(0, length), 16384, 13).status == ParseStatus::incomplete;
+	}
+	check("and waits at every byte before its end", all_wait);
+	control("chunks over the limit", parse_http_response(chunked, 16384, 12).status == ParseStatus::invalid);
+	control("a chunk longer than it says",
+	        parse_http_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nab\r\n0\r\n\r\n", 16384, 99)
+	                .status == ParseStatus::invalid);
+	control("chunks and a length together",
+	        parse_http_response(
+	            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 16384, 99)
+	                .status == ParseStatus::invalid);
 	control("white space before a header's colon",
 	        parse_http_request("GET / HTTP/1.1\r\nContent-Length : 3\r\n\r\nabc").status == ParseStatus::invalid);
 	control("two lengths that disagree",

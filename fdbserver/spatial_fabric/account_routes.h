@@ -1,0 +1,178 @@
+/*
+ * account_routes.h
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// The router of a hub's HTTP face: every route under /api/v1 and the page at /device, one table, and what
+// serves each. gates/scripts/spatial_fabric_contract.sh reads the table and holds design/asyncapi.yaml to it.
+#ifndef FDBSERVER_SPATIAL_FABRIC_ACCOUNT_ROUTES_H
+#define FDBSERVER_SPATIAL_FABRIC_ACCOUNT_ROUTES_H
+
+#include "fdbserver/spatial_fabric/account_service.h"
+#include "fdbserver/spatial_fabric/http_route.h"
+#include "fdbserver/spatial_fabric/login_service.h"
+#include "fdbserver/spatial_fabric/map_dispatch.h"
+
+#include "flow/flow.h"
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace spatial_fabric {
+
+// ---- the router -----------------------------------------------------------------------------------------
+
+enum AccountHandler : int {
+	ACCOUNT_SESSION_CREATE = 1,
+	ACCOUNT_SESSION_READ,
+	ACCOUNT_SESSION_DELETE,
+	ACCOUNT_SESSION_RENEW,
+	ACCOUNT_DEVICE_CODE,
+	ACCOUNT_DEVICE_TOKEN,
+	ACCOUNT_DEVICE_LOOK,
+	ACCOUNT_DEVICE_APPROVE,
+	ACCOUNT_DEVICE_DENY,
+	ACCOUNT_DEVICE_PAGE,
+	ACCOUNT_LOGIN_START,
+	ACCOUNT_LOGIN_CALLBACK,
+	ACCOUNT_NATIVE_LOGIN_START,
+	ACCOUNT_NATIVE_LOGIN_CALLBACK,
+	ACCOUNT_NATIVE_LOGIN_REDEEM,
+};
+
+inline const Route ACCOUNT_ROUTES[] = {
+	{ "POST", "/api/v1/session", ACCOUNT_SESSION_CREATE },
+	{ "GET", "/api/v1/session", ACCOUNT_SESSION_READ },
+	{ "DELETE", "/api/v1/session", ACCOUNT_SESSION_DELETE },
+	{ "POST", "/api/v1/session/renew", ACCOUNT_SESSION_RENEW },
+	{ "POST", "/api/v1/device/code", ACCOUNT_DEVICE_CODE },
+	{ "POST", "/api/v1/device/token", ACCOUNT_DEVICE_TOKEN },
+	{ "GET", "/api/v1/device", ACCOUNT_DEVICE_LOOK },
+	{ "POST", "/api/v1/device/approve", ACCOUNT_DEVICE_APPROVE },
+	{ "POST", "/api/v1/device/deny", ACCOUNT_DEVICE_DENY },
+	{ "GET", "/device", ACCOUNT_DEVICE_PAGE },
+	{ "GET", "/api/v1/login/:provider", ACCOUNT_LOGIN_START },
+	{ "GET", "/api/v1/login/:provider/callback", ACCOUNT_LOGIN_CALLBACK },
+	{ "GET", "/api/v1/login/native/:provider", ACCOUNT_NATIVE_LOGIN_START },
+	{ "GET", "/api/v1/login/native/:provider/callback", ACCOUNT_NATIVE_LOGIN_CALLBACK },
+	{ "POST", "/api/v1/login/native/token", ACCOUNT_NATIVE_LOGIN_REDEEM },
+};
+
+// Whether a path is the router's. Every other path is a file of the map.
+inline bool account_route_claims(std::string_view path) {
+	return path == "/device" || path == "/api/v1" || path.rfind("/api/v1/", 0) == 0;
+}
+
+inline Future<RouteResponse> serve_account_request(MapHub* hub, HttpRequest request) {
+	const AccountContext context = account_context(hub);
+	std::vector<std::string> segments;
+	std::vector<std::string> taken;
+	if (!path_segments(request.path, segments)) {
+		co_return refuse_bad_request();
+	}
+	if (request.method == "OPTIONS") {
+		RouteResponse preflight;
+		preflight.status = 204;
+		preflight.headers.push_back(HttpHeader{ "Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS" });
+		preflight.headers.push_back(HttpHeader{ "Access-Control-Allow-Headers", "Authorization, Content-Type" });
+		preflight.headers.push_back(HttpHeader{ "Access-Control-Max-Age", "600" });
+		co_return preflight;
+	}
+	const Route* route = match_route(ACCOUNT_ROUTES, request.method, segments, taken);
+	RouteResponse response = refuse_not_found();
+	switch (route == nullptr ? 0 : route->handler) {
+	case ACCOUNT_SESSION_CREATE: {
+		RouteResponse served = co_await serve_session_create(context, request);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_SESSION_READ: {
+		RouteResponse served = co_await serve_session_read(context, request);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_SESSION_DELETE: {
+		RouteResponse served = co_await serve_session_delete(context, request);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_SESSION_RENEW: {
+		RouteResponse served = co_await serve_session_renew(context, request);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_DEVICE_CODE: {
+		RouteResponse served = co_await serve_device_code(context, request);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_DEVICE_TOKEN: {
+		RouteResponse served = co_await serve_device_token(context, request);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_DEVICE_LOOK: {
+		RouteResponse served = co_await serve_device_decision(context, request, DeviceGrantMachine::EventKind::look);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_DEVICE_APPROVE: {
+		RouteResponse served = co_await serve_device_decision(context, request, DeviceGrantMachine::EventKind::approve);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_DEVICE_DENY: {
+		RouteResponse served = co_await serve_device_decision(context, request, DeviceGrantMachine::EventKind::deny);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_LOGIN_START:
+	case ACCOUNT_NATIVE_LOGIN_START: {
+		RouteResponse served =
+		    co_await serve_login_start(context, request, taken[0], route->handler == ACCOUNT_NATIVE_LOGIN_START);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_LOGIN_CALLBACK:
+	case ACCOUNT_NATIVE_LOGIN_CALLBACK: {
+		RouteResponse served =
+		    co_await serve_login_callback(context, request, taken[0], route->handler == ACCOUNT_NATIVE_LOGIN_CALLBACK);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_NATIVE_LOGIN_REDEEM: {
+		RouteResponse served = co_await serve_login_redeem(context, request);
+		response = std::move(served);
+		break;
+	}
+	case ACCOUNT_DEVICE_PAGE:
+		response = text_response(200, "text/html; charset=utf-8", DEVICE_PAGE);
+		response.headers.push_back(HttpHeader{ "X-Frame-Options", "DENY" });
+		response.headers.push_back(HttpHeader{ "Cache-Control", "no-store" });
+		break;
+	default:
+		break;
+	}
+	co_return response;
+}
+
+} // namespace spatial_fabric
+
+#endif

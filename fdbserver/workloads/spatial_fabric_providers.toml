@@ -1,0 +1,14 @@
+# spatial_fabric_providers -- signing in through identity providers, each played by a script: a browser's sign-in, a native client's, and two providers on one account. Its planted runs are the _control files beside it.
+# Redwood is left out: its page split compares keys through flow/Arena.h commonPrefixLength, which reads words
+# from unaligned bytes, and this tree's compiler makes aligned vector loads of that. Keys with a long shared
+# prefix, as a session's are, then end the storage server with a segmentation fault (seed 1 of
+# spatial_fabric_accounts_control_logout_keeps_session without this line). To be taken out when that is mended.
+[configuration]
+storageEngineExcludeTypes = ["ssd-redwood-1"]
+
+[[test]]
+testTitle = 'spatial_fabric_providers'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'providers'
+    guestElf = 'map_guest.elf'

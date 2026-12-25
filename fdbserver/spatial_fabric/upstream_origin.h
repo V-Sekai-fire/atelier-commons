@@ -118,17 +118,17 @@ inline Future<std::string> forward_upstream_action(UpstreamOrigin* origin,
 	co_return answer;
 }
 
-// A file from the origin. 502 when the origin cannot be reached or answers with something that is not a
-// whole response.
-inline Future<UpstreamFile> fetch_upstream_file(UpstreamOrigin* origin, std::string target) {
-	UpstreamFile file;
+// One request on a link of its own, and the origin's whole answer. Its status is not `complete` when the origin
+// cannot be reached, does not answer in time, or answers with something else.
+inline Future<HttpResponse> exchange_with_origin(UpstreamOrigin* origin, std::string request) {
+	HttpResponse response;
 	PromiseStream<std::string> arrived;
 	Address<std::string> from_origin = [arrived](std::string bytes) mutable { arrived.send(std::move(bytes)); };
 	std::shared_ptr<ByteLink> link = origin->connect ? origin->connect(from_origin) : std::shared_ptr<ByteLink>();
 	if (!link) {
-		co_return file;
+		co_return response;
 	}
-	link->write(format_http_get(origin->host, target));
+	link->write(std::move(request));
 	std::string received;
 	Future<Void> deadline = delay(origin->timeout_seconds);
 	FutureStream<std::string> pieces = arrived.getFuture();
@@ -139,25 +139,36 @@ inline Future<UpstreamFile> fetch_upstream_file(UpstreamOrigin* origin, std::str
 		    .When(deadline, [&late](Void const&) { late = true; })
 		    .run();
 		if (late) {
-			co_return file;
+			co_return HttpResponse();
 		}
 		// Woken from inside the link's own actor: go on from the event loop, since returning lets the link go.
 		co_await delay(0);
-		HttpResponse response = parse_http_response(received, 16384, origin->maximum_file);
+		response = parse_http_response(received, 16384, origin->maximum_file);
 		if (response.status == ParseStatus::complete) {
-			file.status = response.code;
-			file.body = std::move(response.body);
-			for (const HttpHeader& header : response.headers) {
-				if (header.name == "content-type") {
-					file.content_type = header.value;
-				}
-			}
-			co_return file;
+			co_return response;
 		}
 		if (response.status == ParseStatus::invalid) {
-			co_return file;
+			co_return HttpResponse();
 		}
 	}
+}
+
+// A file from the origin. 502 when the origin cannot be reached or answers with something that is not a
+// whole response.
+inline Future<UpstreamFile> fetch_upstream_file(UpstreamOrigin* origin, std::string target) {
+	UpstreamFile file;
+	HttpResponse response = co_await exchange_with_origin(origin, format_http_get(origin->host, target));
+	if (response.status != ParseStatus::complete) {
+		co_return file;
+	}
+	file.status = response.code;
+	file.body = std::move(response.body);
+	for (const HttpHeader& header : response.headers) {
+		if (header.name == "content-type") {
+			file.content_type = header.value;
+		}
+	}
+	co_return file;
 }
 
 } // namespace spatial_fabric

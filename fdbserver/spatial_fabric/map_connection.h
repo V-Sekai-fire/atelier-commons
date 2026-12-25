@@ -29,6 +29,7 @@
 #define FDBSERVER_SPATIAL_FABRIC_MAP_CONNECTION_H
 
 #include "fdbserver/spatial_fabric/datagram_carrier.h"
+#include "fdbserver/spatial_fabric/account_routes.h"
 #include "fdbserver/spatial_fabric/map_dispatch.h"
 #include "fdbserver/spatial_fabric/web_socket_carrier.h"
 
@@ -89,7 +90,7 @@ struct WebSocketServerConnection {
 			break;
 		}
 		if (hub->accounts.enabled && account_route_claims(action.request.path)) {
-			RouteResponse answer = co_await serve_account_request(account_context(hub), action.request);
+			RouteResponse answer = co_await serve_account_request(hub, action.request);
 			if (hub->observe) {
 				hub->observe("route " + action.request.method + " " + action.request.path + " -> " +
 				             std::to_string(answer.status));

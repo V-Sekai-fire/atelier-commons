@@ -42,7 +42,8 @@ namespace spatial_fabric {
 struct HttpAnswer {
 	int status = 0; // 0: no whole answer came
 	std::string content_type;
-	std::string cookie; // the Set-Cookie header, if any
+	std::string cookie; // the last Set-Cookie header, if any
+	std::string location;
 	std::string body;
 };
 
@@ -71,6 +72,8 @@ inline HttpAnswer http_answer_of(const std::string& written) {
 				answer.content_type = header.value;
 			} else if (header.name == "set-cookie") {
 				answer.cookie = header.value;
+			} else if (header.name == "location") {
+				answer.location = header.value;
 			}
 		}
 	}
