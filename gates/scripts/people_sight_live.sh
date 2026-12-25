@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # people_sight_live.sh -- people who walk on a running netphysd, and a judge of whether everybody is shown to everybody.
 #
-#   people_sight_live.sh cases | pauses | crowd | crowd_far | planted NAME:VERDICT... | no_result
+#   people_sight_live.sh cases | short | pauses | crowd | crowd_far | planted NAME:VERDICT... | quiet NAME:VERDICT... |
+#                        no_result | again NAME
 #
 #   cases      one centre and people about it at every distance to 900 m, and the judge's controls on that recording
-#   pauses     the cases, and each third client stands still for 60 ms every two seconds, as a headset on a radio link
+#   short      ten people for a minute, in which each planted defect shows
+#   pauses     the short walks, and each third client stands still for 60 ms every two seconds, as a headset on a radio link
 #   crowd      $SIGHT_PEOPLE people (64) who walk within 50 m of one another
 #   crowd_far  the same between 60 and 150 m from one who stands
-#   planted    the cases on NETPHYSD_PLANTED with NETPHYSD_PLANT=NAME; the judge must catch each by VERDICT, or let it pass
+#   planted    the short walks on NETPHYSD_PLANTED with NETPHYSD_PLANT=NAME; the judge must catch each by VERDICT, or let it pass
 #              when VERDICT is pass, as with packets that are lost and repeated
+#   quiet      cases, short, planted, pauses and crowd one after another, for a computer that does nothing else; it ends
+#              at the first that fails among cases and short
+#   again      the controls of the judge on the recording NAME that is in WORK already; no server is started
 #   no_result  a stopped server, another build, and a server that starts again meanwhile: no verdict on any of them
 #
 # It starts a database and each server itself, on ports of its own, and stops them. The build under test is the file
@@ -95,40 +100,63 @@ judge() {
 		--server-after "$state/$name.after" --server-log "$state/$name.server" --program "$program" --setting NETPHYSD_PEOPLE=1 "$@"
 }
 
+# live NAME PROGRAM WALKS... -- JUDGE...: a server of its own, the walks on it, and the verdict
+live() {
+	local name="$1" program="$2" walks=() status=0
+	shift 2
+	while [ "$1" != -- ]; do
+		walks+=("$1")
+		shift
+	done
+	shift
+	echo "== $name, $(date +%T)"
+	start_server "$program" ${plant:+"NETPHYSD_PLANT=$plant"} || return 1
+	walk "$name" "${walks[@]}"
+	stop_server
+	judge "$name" "$program" "$@" || status=$?
+	return "$status"
+}
+cases() { live cases "$NETPHYSD" cases -- --clock --ring 0 --ring 1 --ring 2 "$@"; }
+short() { live short "$NETPHYSD" short -- --clock --ring 0 --ring 1; }
+pauses() { live pauses "$NETPHYSD" short --pauses -- --clock --ring 0 --ring 1; }
+crowd() { live crowd "$NETPHYSD" crowd --people "${SIGHT_PEOPLE:-64}" --seconds 30 -- --clock --ring 0; }
+crowd_far() {
+	live crowd_far "$NETPHYSD" crowd --people "${SIGHT_PEOPLE:-64}" --seconds 30 --least 60 --most 150 -- --clock --ring 1
+}
+planted() {
+	local each plant status=0
+	for each in "${@:?name the defects, each as NAME:VERDICT}"; do
+		plant="${each%%:*}"
+		live "planted_${plant//,/_and_}" "$NETPHYSD_PLANTED" short -- --setting "NETPHYSD_PLANT=$plant" --expect "${each#*:}" || status=1
+	done
+	return "$status"
+}
+
 part="${1:-cases}"
 failed=0
+if [ "$part" = again ]; then
+	judge "${2:?which recording}" "$NETPHYSD" --controls
+	exit
+fi
 start_database
 case "$part" in
-cases)
-	start_server "$NETPHYSD"
-	walk cases cases
-	judge cases "$NETPHYSD" --clock --controls --ring 0 --ring 1 --ring 2 || failed=$?
-	;;
-pauses)
-	start_server "$NETPHYSD"
-	walk pauses cases --pauses
-	judge pauses "$NETPHYSD" --clock --ring 0 --ring 1 --ring 2 || failed=$?
-	;;
-crowd)
-	start_server "$NETPHYSD"
-	walk crowd crowd --people "${SIGHT_PEOPLE:-64}" --seconds 30
-	judge crowd "$NETPHYSD" --clock --ring 0 || failed=$?
-	;;
-crowd_far)
-	start_server "$NETPHYSD"
-	walk crowd_far crowd --people "${SIGHT_PEOPLE:-64}" --seconds 30 --least 60 --most 150
-	judge crowd_far "$NETPHYSD" --clock --ring 1 || failed=$?
-	;;
+cases) cases --controls || failed=$? ;;
+short | pauses | crowd | crowd_far) "$part" || failed=$? ;;
 planted)
 	shift
-	for plant in "${@:?name the defects, each as NAME:VERDICT}"; do
-		echo "== a server with ${plant%%:*}"
-		start_server "$NETPHYSD_PLANTED" NETPHYSD_PLANT="${plant%%:*}"
-		walk "planted_${plant%%:*}" cases
-		judge "planted_${plant%%:*}" "$NETPHYSD_PLANTED" --setting "NETPHYSD_PLANT=${plant%%:*}" --expect "${plant#*:}" ||
-			failed=1
-		stop_server
-	done
+	planted "$@" || failed=$?
+	;;
+quiet)
+	shift
+	if cases && short; then
+		planted "$@" || failed=1
+		pauses || failed=1
+		crowd || failed=1
+	else
+		failed=1
+		echo "the plain run did not pass, so nothing else was run"
+	fi
+	echo "== the end, $(date +%T)"
 	;;
 no_result)
 	# expect_none NAME: the judge must answer NO RESULT, which is exit status 3 and neither pass nor fail

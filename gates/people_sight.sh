@@ -8,7 +8,12 @@ step "The judge passes a recording that is right, and catches each defect plante
 python3 gates/scripts/people_sight_made.py "$WORK/made"
 STEP
 
+# SIGHT_PROGRAMS names a file of exports like the one below, for programs that are built already.
 step "Build the server, the seeder, the guest and the recorder" <<'STEP'
+if [ -n "${SIGHT_PROGRAMS:-}" ]; then
+  cp "$SIGHT_PROGRAMS" "$WORK/programs.sh"
+  exit 0
+fi
 for output in fdbserver fdbcli seed netphysd avbd-guest people-recorder; do
   nix build --print-build-logs ".#$output" -o "$WORK/$output"
 done
@@ -26,9 +31,9 @@ step -t 600 "A server that is stopped, another or started again gives no result"
 WORK="$WORK/no_result" bash gates/scripts/people_sight_live.sh no_result
 STEP
 
-for part in cases pauses crowd crowd_far; do
+for part in cases short pauses crowd crowd_far; do
 	export part
-	step -t 900 "Everybody is shown to everybody: $part" <<'STEP'
+	step -a -t 900 "Everybody is shown to everybody: $part" <<'STEP'
 . "$WORK/programs.sh"
 WORK="$WORK/$part" bash gates/scripts/people_sight_live.sh "$part"
 STEP

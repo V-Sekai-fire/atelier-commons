@@ -34,6 +34,7 @@
 //   arc X Z R S         walk for S seconds round (X, Z) at R metres
 //   parts MASK          the tracked parts, as in MOVE   | zone Z          the island that MOVE names
 //   grab GID / release  a cube                          | hand X Y Z      where the cube is held, from the root
+//   turn                the head and the hands turn by 45 degrees twice a second
 //   pauses S MS         every S seconds, for MS milliseconds, nothing is read or sent, as when a radio link stands
 //   still vanish              the socket is gone, no goodbye  | connect         a new session of the same player
 extern "C" {
@@ -110,6 +111,7 @@ struct Session {
 	uint16_t server_port = 0;
 	fz_quic* quic = nullptr;
 	bool up = false;
+	bool down = false;
 	uint64_t connecting_since = 0;
 	uint32_t overflowed = 0;
 	std::optional<Avatar> own;
@@ -231,6 +233,10 @@ struct Session {
 			up = true;
 			write_event(number, player, "up");
 		}
+		if (up && !down && fz_quic_session(quic) != FZ_WT_UP) {
+			down = true;
+			write_event(number, player, "down");
+		}
 	}
 
 	// fz_quic holds one datagram, so each goes before the next is made.
@@ -251,6 +257,7 @@ struct Walker {
 	uint64_t mute_until_us = 0;
 	uint64_t move_tick = 0;
 	uint16_t parts = 0;
+	bool turning = false;
 	double direction[2] = { 0, 0 };
 	double held_way[2] = { 0, 0 };
 	int held_steps = 0;
@@ -261,14 +268,23 @@ struct Walker {
 	uint64_t pause_every_us = 0;
 	uint64_t pause_us = 0;
 	uint64_t next_pause_us = 0;
+	bool paused = false;
 
 	bool in_pause(uint64_t p_now) {
 		if (pause_every_us == 0 || p_now < next_pause_us) {
 			return false;
 		}
 		if (p_now < next_pause_us + pause_us) {
+			if (!paused && session != nullptr) {
+				write_event(session->number, player, "pause");
+				paused = true;
+			}
 			return true;
 		}
+		if (paused && session != nullptr) {
+			write_event(session->number, player, "pause_end");
+		}
+		paused = false;
 		next_pause_us += pause_every_us;
 		return false;
 	}
@@ -327,7 +343,14 @@ struct Walker {
 			if ((parts & (1u << part)) != 0) {
 				// The judge knows these offsets: part * 100 mm to the side, part * 400 mm up.
 				Place offset = { (int64_t)part * 100000, (int64_t)part * 400000, 0 };
-				encode_tracked_part(TrackedPart{ zone, player, part, offset, {}, {}, 0, move_tick }, packet);
+				TrackedPart sent{ zone, player, part, offset, {}, {}, 0, move_tick };
+				if (turning) { // the judge knows this too, by the tick of the MOVE
+					uint64_t quarter = move_tick / 16;
+					sent.rotation = { (int16_t)(quarter % 4 * 2000),
+						              (int16_t)(part * 1000),
+						              (int16_t)(uint16_t)((quarter + part) % 8 * 8192) };
+				}
+				encode_tracked_part(sent, packet);
 				session->send(packet, sizeof packet);
 			}
 		}
@@ -406,6 +429,9 @@ struct World {
 			return seconds >= p_command.number(3);
 		} else if (p_command.name == "parts") {
 			r_walker.parts = (uint16_t)p_command.number(0);
+			return true;
+		} else if (p_command.name == "turn") {
+			r_walker.turning = true;
 			return true;
 		} else if (p_command.name == "pauses") {
 			r_walker.pause_every_us = (uint64_t)(p_command.number(0) * 1e6);
