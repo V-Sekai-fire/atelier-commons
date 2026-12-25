@@ -33,7 +33,7 @@ const ramp = speed => .5 / speed
 // However short a stop is, the legs' own movement takes this long to blend into another.
 const BLEND = .3
 
-function person(speed) {
+export function person(speed) {
 	const step = 1 / 720, out = [], now = {pace: 0, ahead: 0, aside: 0, faced: 0, look: 0, nod: 0, raise: 0, sit: 0}
 	let place = [0, 0, 0], stride = 0
 	for (const [name, seconds, to] of script(speed)) {
@@ -58,7 +58,7 @@ export function engine_walk(path = new URL('engine_walk.json', import.meta.url))
 		return {name, hips_way, turns: Object.fromEntries(bones.map((bone, k) => [bone, slerp(turn_at(f, k), turn_at(f + 1, k), share)]))}
 	}}
 }
-const seconds_of = speed => script(speed).reduce((sum, [, seconds]) => sum + seconds, 0)
+export const seconds_of = speed => script(speed).reduce((sum, [, seconds]) => sum + seconds, 0)
 
 // The bones of a person at one moment: a turn for each, in the axes of the model at rest, and how the hips go.
 const pose = moment => moment.turns ? {faced: [0, 0, 0, 1], place: [0, 0, 0], sit: 0, ...moment} : scripted(moment)
@@ -123,7 +123,7 @@ function chains_of(file) {
 	return {joints, carriers, integers: [joints.length, colliders.length, entries.length, carriers.length, ...integers, ...entries], reals}
 }
 
-function play(replay, file, humanoid, person_at, rate, seconds) {
+export function play(replay, file, humanoid, person_at, rate, seconds) {
 	const {joints, carriers, integers, reals} = chains_of(file), frames = Math.floor(seconds * rate), folder = mkdtempSync(join(tmpdir(), 'springs-')), numbers = []
 	for (let k = 0; k < frames; k++) {
 		const all = bones_at(file, humanoid, pose(person_at(k / rate)))
