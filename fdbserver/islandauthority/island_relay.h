@@ -257,6 +257,8 @@ struct PlantedDefects {
 	double timer_late_seconds = 0; // not a defect: the next firing of a tick timer comes this much late, once
 	double restore_delay_seconds = 0; // not a defect: an island's rows take this much longer to read back
 	bool unknown_cubes_read = false; // a push for a cube that has no rows makes an entry and has the rows read
+	bool failures_unheard = false; // an error in a transaction of the island, or in its feed, ends nothing
+	int commits_to_fail = 0; // not a defect: this many span commits end in an error that no retry mends
 	bool restoring_unrenewed = false; // the lease is not renewed while an island's rows are read back
 	bool first_page_only = false; // of an island's rows only the first page is read
 	int rows_page_bytes = 0; // not a defect: a test's smaller page, so that a run reads several
@@ -416,6 +418,7 @@ struct Observations {
 	// Commits that a test held back until their action was settled: those that then wrote nothing, and those
 	// that landed.
 	uint64_t late_commits_refused = 0;
+	uint64_t islands_ended = 0; // instances whose island ended, but for those that were killed
 	uint64_t commits_held = 0; // span commits that a test's stop of the database kept from starting
 	uint64_t late_commits_landed = 0;
 	// An answer as it was sent: to whom, to which request, and what identity it repeated.
