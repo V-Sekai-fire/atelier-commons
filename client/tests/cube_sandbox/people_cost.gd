@@ -8,7 +8,8 @@ extends SceneTree
 ##   godot --path . --script res://tests/cube_sandbox/people_cost.gd -- [--avatar=PATH] [--people=8] [--rounds=8] [--split]
 ## Times are of the main thread: "scene" from the start of the frame to where drawing starts (scripts, modifiers, the
 ## skeletons), "drawing" what the render server says it prepared and recorded, which leaves out its wait for the
-## window: with much on the desk that wait holds every frame to 60 a second, and looked like the cost of names. The graphics card's is of one view the size of two eyes.
+## window: with much on the desk that wait holds every frame to 60 a second, and looked like the cost of names. The graphics card's is of one view the size of two eyes, or, with
+## --two-eyes, of two eyes from one transform as a headset has them (tests/two_eyes.gd, which needs its override.cfg).
 ## The limit is LIMIT_MILLISECONDS a person of the main thread; a frame at 144 a second is 6.94.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
@@ -25,6 +26,7 @@ const PHASE_USEC := 1200000
 const SETTLE_USEC := 700000
 const LIMIT_MILLISECONDS := 0.35
 const VIEW_SIZE := Vector2i(4128, 2208)
+const TwoEyes := preload("res://tests/two_eyes.gd")
 const MODIFIERS := {
 	"hair": ["HangingHair"], "springs": ["VRM_internal_skeleton_modifier", "PeerSprings"], "legs": ["Pelvis", "Legs", "Soles"], "arms": ["Arms"],
 	"every modifier": ["VRM_internal_skeleton_modifier", "PeerSprings", "Pelvis", "Legs", "Soles", "Arms", "PersonPose"],
@@ -39,7 +41,8 @@ var _feed: RefCounted = CubeFeed.new()
 var _bodies: Node3D = PeerBodies.new()
 var _senders := {}
 var _camera := Camera3D.new()
-var _view := SubViewport.new()
+var _view: Viewport = SubViewport.new()
+var _eyes: XROrigin3D
 var _light := DirectionalLight3D.new()
 var _phases: Array = [] # [people, what is off]
 var _phase := -1
@@ -65,14 +68,23 @@ func _initialize() -> void:
 			_split = true
 			_parts_to_switch = argument.trim_prefix("--split=").split(",")
 		_split = _split or argument == "--split"
+		if argument == "--two-eyes":
+			_eyes = TwoEyes.new()
 	Engine.max_fps = 0
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	_view.size = VIEW_SIZE
-	_view.msaa_3d = root.msaa_3d
-	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	root.add_child(_view)
+	if _eyes != null:
+		_view.free()
+		_view = root
+		root.add_child(_eyes)
+		_camera.free()
+		_camera = _eyes.head
+	else:
+		_view.size = VIEW_SIZE
+		_view.msaa_3d = root.msaa_3d
+		(_view as SubViewport).render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		root.add_child(_view)
+		_view.add_child(_camera)
 	_view.add_child(_bodies)
-	_view.add_child(_camera)
 	_view.add_child(_light)
 	_light.shadow_enabled = true
 	RenderingServer.viewport_set_measure_render_time(_view.get_viewport_rid(), true)
@@ -84,8 +96,15 @@ func _initialize() -> void:
 
 func _begin() -> void:
 	_bodies.prepare()
-	_camera.look_at_from_position(Vector3(0.0, 1.6, 4.0), Vector3(0.0, 1.0, 0.0))
-	_camera.current = true
+	if _eyes == null:
+		_camera.look_at_from_position(Vector3(0.0, 1.6, 4.0), Vector3(0.0, 1.0, 0.0))
+		_camera.current = true
+	elif _eyes.start():
+		_eyes.look(Vector3(0.0, 1.6, 4.0), Basis.looking_at(Vector3(0.0, -0.6, -4.0)))
+	else:
+		print("PEOPLE_COST_NO_RESULT two eyes cannot be drawn")
+		quit(3)
+		return
 	for index in _people:
 		var player := 202 + index
 		_relay.starts[player] = [(index % 4) * 1_300_000 - 1_950_000, 0, -(index / 4) * 1_500_000]
@@ -214,7 +233,7 @@ static func _at(p_times: Array, p_share: float) -> float:
 
 
 func _report() -> void:
-	print("PEOPLE_COST milliseconds, median and p95, of %s on %s, %d rounds" % [_bodies.avatar_path.get_file(), RenderingServer.get_video_adapter_name(), _rounds])
+	print("PEOPLE_COST milliseconds, median and p95, %s, of %s on %s, %d rounds" % ["two eyes from one transform" if _eyes != null else "one wide view",_bodies.avatar_path.get_file(), RenderingServer.get_video_adapter_name(), _rounds])
 	for key: String in _times:
 		var line := "PEOPLE_COST %-24s %5d frames" % [key, _times[key].scene.size()]
 		for what: String in ["scene", "draw", "drawing", "card"]:
