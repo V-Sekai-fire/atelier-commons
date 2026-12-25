@@ -66,8 +66,8 @@ datagram changes nothing that's told in time.
    (8) ticks, and then none.
 4. A late word goes to its own tick, and the ticks after it are stepped again, for this person only.
 5. A client runs ahead of the newest avatar it has, so that its words come in time. It knows how early they come from
-   `input_tick` less `tick` in its own avatar, and changes the speed of its clock by at most 5 in 100. How often it aims
-   to be in time isn't decided: 95, 99, or 99.9 in 100.
+   `input_tick` less `tick` in its own avatar, and changes the speed of its clock by at most 5 in 100. It aims at 99 in
+   100 of its words being in time.
 6. A tracked part waits for the island to reach its tick. See
    [the payload of a tracked part](entity_packet.md#the-payload-of-a-tracked-part).
 
@@ -90,9 +90,15 @@ database, and here it's for a client and an authority.
 
 ### Crossing to another island
 
-- Two islands count their ticks apart. A person who crosses has a last tick on the island before, `tick_there`, and a
+- Two islands may count their ticks apart. A person who crosses has a last tick on the island before, `tick_there`, and a
   first one here, and the client's `MOVE` says both.
-- After `tick_there` the root on the island before is sure, and it's carried over. The first tick here steps on from it.
+- The islands of one netphysd count the ticks of people together, so there the first tick here is the one after
+  `tick_there`. On the recruited role a client reads the other island's tick from that island's
+  [heartbeat](commands.md#the-heartbeat).
+- The person's whole timeline goes along and is renumbered: the sure root, the directions told, and those of ticks to
+  come. With the right tick nobody stops at a border.
+- The client may be wrong about the other island's tick by 4 at most. By as many ticks as it's wrong, the person stands
+  or is set back, so a crossing gives nobody time. A crossing that is further off is refused, and changes nothing.
 - Of two states of one person, the later is the one with more crossings. Only between equal ones is it the one with the
   higher tick. The holders tell each other the count, and a viewer isn't sent it.
 
