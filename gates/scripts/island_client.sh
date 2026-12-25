@@ -5,6 +5,9 @@
 #   the gate   a first participant connects through the discovery, must see the bot's cube move in every second, grabs a
 #              cube and carries it; a second one must see the bot's cube and the first one's carried cube move
 #   control 1  with the first participant gone, the same second one must fail, and for the carried cube alone
+#   people     two more participants, tracked and walking about, must each see the other as a body whose root, head and
+#              hands move in every second (tests/cube_sandbox/presence_client.gd)
+#   control 3  one whose other closes three seconds after it was first seen must fail, for the seconds without them
 #   control 2  with the bot stopped, the same first one must fail, and for the bot's cube alone
 #
 # ENGINE names the Windows editor's console program (.#client-engine-windows), which runs here through WSL.
@@ -70,6 +73,33 @@ for name in first second; do
 		fail "the $name participant"
 	}
 done
+
+person() { # a name, then its arguments; its verdict in the file of that name
+	local name="$1"
+	shift
+	timeout 120 "$engine" --headless --path "$project" --script res://tests/cube_sandbox/presence_client.gd -- \
+		--gw="https://127.0.0.1:$port/zone" --disc="http://127.0.0.1:$((port + 1))/cert-hash" --zone=7777 \
+		--body=1,2,3 --poses=generator:walk_about "$@" > "$scratch/$name.out" 2>&1 < /dev/null || true
+	grep -ao 'PRESENCE_CLIENT_.*' "$scratch/$name.out" | tr -d '\r' | tail -1 > "$scratch/$name" || true
+	echo "$name: $(cat "$scratch/$name")"
+	[ -s "$scratch/$name" ] || tail -20 "$scratch/$name.out"
+}
+person walker --player=201 --watch-person=202 --seconds=10 &
+person watcher --player=202 --watch-person=201 --seconds=8
+wait
+for name in walker watcher; do
+	grep -q '^PRESENCE_CLIENT_PASS' "$scratch/$name" || {
+		tail -20 "$scratch/$name.out"
+		program_still "the desk's server"
+		fail "the $name does not see the other person"
+	}
+done
+person leaver --player=203 --watch-person=204 --stop-after=3 &
+person left --player=204 --watch-person=203 --seconds=8
+wait
+grep -q '^PRESENCE_CLIENT_FAIL second [0-9]*: the body was missing' "$scratch/left" ||
+	fail "control: with the other closed, they were still seen, or something else failed"
+echo "control: a person whose other has closed fails for the seconds without them"
 
 participant alone --player=202 --grab=0 --watch=101:1,201:1 --watch-seconds=4
 grep -q '^PLAY_THROUGH_FAIL player 201: 0 cubes moved' "$scratch/alone" ||

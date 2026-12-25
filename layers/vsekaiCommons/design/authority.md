@@ -110,7 +110,7 @@ The role is written to the tick's rule that a late commit degrades and doesn't b
   queue. Taking an island and reading a cube back may use 5 s.
 - **Running out of time is never read as failure.** A transaction that gave up may still land. A span that
   gave up is kept byte for byte and sent again with its sequence number, so a late landing is recognised and
-  a changed holder is refused. An action that ended with nothing known is answered as a conflict, and the
+  a changed holder is refused. An action that ended with nothing known is answered "pending", and the
   role forgets what it knew of that cube until two spans have committed after it. Each span writes the lease
   that the action read, so by then the action can't land any more, and the cube's row is read again.
 - **What can be lost is bounded.** The island's tick never runs more than the durability window, 8 ticks
@@ -1092,7 +1092,7 @@ slowest these runs have met. From about 100 s into the run a commit takes about 
 span commit given 5 s, the island lands 125 commits in 185 s and runs at 0.11 of real time. The plain
 scenario with no delay added fails there too, at 200 ms, at 500 ms, and at 5 s: B isn't sent A's poses inside
 the time the test allows. At the contract's 200 ms almost no attempt gets as far as its commit, the holder is
-quiet nearly all the time, and it answers every request with a conflict. That is the honest worst case, a
+quiet nearly all the time, and it answers every request "busy". That is the honest worst case, a
 database slower than the timeout, and "B is sent A's poses" is the wrong thing to ask of it. Two situations
 ask the right thing, each run twice to one `Unseed` like the others:
 
