@@ -35,6 +35,7 @@ plant "an answer numbered as another" "$design/core.json" 's/"pending": 6/"pendi
 plant "a widened field of a command" "$design/core.json" 's/\[16, 4, "player", "u32"\]/[16, 8, "player", "u64"]/' "commands.md, The Like"
 plant "a command of the unreserved numbers" client/cube_sandbox/command_packets.gd 's/TYPE_HELLO := 7/TYPE_HELLO := 0x7f04/' "TYPE_HELLO is 0x7f04"
 plant "a moved field" "$design/entity_packet.md" 's/^\| 80–81 \| `parts`/| 82–83 | `parts`/' "the reference has parts at 80"
+plant "a moved root of a client's part" "$design/entity_packet.md" 's/^\| 90–97 \| `root_z`/| 88–95 | `root_z`/' "the reference has root_z at 90"
 plant "a second table of numbers" "$design/presence.md" 's/^## Why rings.*/## Classes/' "a second table of numbers"
 plant "another constant in the client" client/cube_sandbox/player_packets.gd 's/PART_REACH_UM := 3000000/PART_REACH_UM := 4000000/' "PART_REACH_UM is 4000000"
 STEP
@@ -97,5 +98,5 @@ plant() { # name, sed expression, what the reader must say
 plant "a changed byte in a MOVE" '/"ahead at full"/s/"hex": "00000000611e/"hex": "00000000621e/' "move, ahead at full: a field is not the one written"
 plant "a changed byte in an avatar" '/"kind": "avatar", .*"walking"|"walking", "kind": "avatar"/s/"hex": "cb0000007929/"hex": "cb0000007829/' "avatar, walking: a field is not the one written"
 plant "a changed step" 's/"1474996"/"1474997"/' "another root"
-plant "a good packet listed as refused" '/"a MOVE of 21 bytes"/s/80030015/80030016/' "taken, and it must be refused"
+plant "a good packet listed as refused" '/"a MOVE of 22 bytes, as it was before"/s/80030016/80030040/' "taken, and it must be refused"
 STEP

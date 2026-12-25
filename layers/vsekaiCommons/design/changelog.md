@@ -21,6 +21,23 @@ they name sections and files that no longer exist.
   no row: shapes, content storage, the look, the social layer, and more. A row says when only the
   simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't
   dead-reckon, or that the engine isn't published are corrected.
+- 2026-12-25: a person is sent when they depart from what a viewer was told, and [again when it was
+  lost](entity_packet.md#when-an-avatar-is-sent). There are no keyframes and no repeats, and silence removes nobody. An
+  `avatar` has `crossings`, and a `tracked_part` has `turning`. `players.avatar_gone_after_ticks` is gone. Requests may be
+  made [on a stream](commands.md#on-a-stream), with the answers "rests" and "taken". An authority with this rule needs a
+  client with it.
+- 2026-12-25: [`MOVE`](commands.md#move) names the tick of the island's people at which its direction takes effect, and says
+  again those of up to seven ticks before. Its run is 64 bytes. The authority keeps
+  [a timeline for each person](moving.md#a-timeline-for-each-person), so a lost or late datagram changes nothing that's told
+  in time, and a crossing to another island is told too.
+- 2026-12-25: a [tracked part](entity_packet.md#a-tracked-part-from-a-client) from a client has its place in the world, and
+  the client's own root of the same tick, in the place of an offset. It names its layout, 1. So the wire has no local
+  frame left. The authority is replaced first, or together with the client.
+- 2026-12-25: [the wire has one frame](entity_packet.md#one-frame), the world's: nothing has a parent, and a receiver never
+  moves one entity by another. The one exception, a tracked part from a client, is named and is to be removed.
+- 2026-12-25: the wire of a session is an AsyncAPI document, `asyncapi.yaml`, held in both directions to `core.json` and
+  to the codecs of the authority and the client. [Social](social.md) and [client](client.md) say that everybody is shown
+  at any distance, in less detail, that people are sent as intents, and what of it is still being built.
 - 2026-12-24: a person is sent when the viewer's own steps would be wrong, and once a second, and no longer in every tick.
   See [when an avatar is sent](entity_packet.md#when-an-avatar-is-sent). Bit 15 of an avatar's `parts` says that the
   person has left, and `players.avatar_gone_after_ticks` goes from 32 to 100. Nobody is cut off at 52 m any more:

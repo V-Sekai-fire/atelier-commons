@@ -54,8 +54,8 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
 netphysd has three rings: halo 0, halo 1, and everything beyond in the last one, at 4 a second with no outer end. A
 player stands at their root.
 
-- The interval of a ring is how soon a second change of a person may follow the first. A person whose client can step
-  them right isn't sent at all, but for a keyframe a second. See
+- The interval of a ring is that of cubes. A change of a person goes at once in every ring, and the ring says only who goes
+  first. A person whose client can step them right isn't sent at all. See
   [when an avatar is sent](entity_packet.md#when-an-avatar-is-sent).
 - A cube that moves is sent at the ring's rate. A cube at rest was sent where it came to rest, and is sent again after
   8 ticks, 16, and so on to 512, because a datagram may have been lost.

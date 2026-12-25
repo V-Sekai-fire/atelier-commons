@@ -99,10 +99,15 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
   dead-reckoned by a port of the authority's predictor. See
   [Motion and actions](tick.md#motion-and-actions).
 - The client sends [`MOVE`](commands.md#move) and its tracked parts, and draws every person whom an authority
-  sends as an `avatar` as a VRM body, with the head and hands from the packets, the arms solved, and the springs
-  stepped locally. That's checked against a scripted relay only, because no authority on `main` knows players yet.
-  With an authority that doesn't, a person is three held cubes, as before. Every peer wears the same avatar,
+  sends as a VRM body, with the head and hands from the packets, the arms solved, the springs stepped locally, and the
+  feet kept on the floor. That's checked against a scripted relay only, because no authority on `main` knows players
+  yet. With an authority that doesn't, a person is three held cubes, as before. Every peer wears the same avatar,
   because no message says which one a person wears.
+- Being built: everybody is drawn however far they are, in less detail with distance; people are sent as intents that
+  the client steps itself; and a person goes when the authority says so, not when a few datagrams are lost. See
+  [Seeing everyone nearby](social.md#seeing-everyone-nearby).
+- The client's goal is 144 frames a second in a headset, 6.9 ms a frame, with 500 people on the screen. It's a goal,
+  and not measured with a crowd.
 - There's no shader of the look, no meshing pen, no sign-in, and no voice.
   The party, the Like, and what is featured are local previews.
 - `gates/client.sh` runs the client's checks that need no server, on the pinned engine. It needs a WSL desk, because

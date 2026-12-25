@@ -161,6 +161,7 @@ for heading, name in (("MOVE", "move"), ("The party", "party"), ("The Like", "li
         fault(f"commands.md, {heading}: the sub_index of {name} is 0x{size << 16 | wire['command_types'][name]:08x}")
 layout("entity_packet.md", "The payload of an avatar", player_vectors.AVATAR_PAYLOAD)
 layout("entity_packet.md", "The payload of a tracked part", player_vectors.PART_PAYLOAD)
+layout("entity_packet.md", "A tracked part from a client", player_vectors.CLIENT_PART)
 
 
 def constant(path, name, wanted):

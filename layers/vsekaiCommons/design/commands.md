@@ -18,16 +18,18 @@ table to it.
 | ---- | ----------- | ------------- | ----------------------------------------------------------------------- |
 | 1    | `heartbeat` | the authority | sent today                                                              |
 | 2    | `build`     | a client      | the number is kept; the layout is [a proposal](#the-build-command-as-proposed) |
-| 3    | `move`      | a client      | [the layout](#move) is fixed; no authority on `main` takes it           |
-| 4    | `party`     | the authority | [the layout](#the-party) is fixed; no authority on `main` sends it      |
-| 5    | `like`      | a client      | [the layout](#the-like) is fixed; no authority on `main` takes it       |
-| 6    | `layer`     | a client      | [the layout](#layer) is fixed; no authority on `main` takes it          |
-| 7    | `hello`     | a client      | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes it |
-| 8    | `welcome`   | the authority | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` sends it |
-| 9    | `redirect`  | the authority | [the layout](#redirect) is fixed; no authority on `main` sends it       |
-| 10   | `bye`       | either        | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes or sends it |
+| 3    | `move`      | a client      | [the layout](#move) is fixed; both authorities take it                      |
+| 4    | `party`     | the authority | [the layout](#the-party) is fixed; the recruited role sends it          |
+| 5    | `like`      | a client      | [the layout](#the-like) is fixed; the recruited role takes it           |
+| 6    | `layer`     | a client      | [the layout](#layer) is fixed; the recruited role takes it              |
+| 7    | `hello`     | a client      | [the layout](#hello-welcome-and-bye) is fixed; the recruited role takes it |
+| 8    | `welcome`   | the authority | [the layout](#hello-welcome-and-bye) is fixed; the recruited role sends it |
+| 9    | `redirect`  | the authority | [the layout](#redirect) is fixed; both authorities send it              |
+| 10   | `bye`       | either        | [the layout](#hello-welcome-and-bye) is fixed; the recruited role takes it, and netphysd sends it |
 
-The run of each is also in `wire.command_runs` of `core.json`, for a program to read.
+The run of each is also in `wire.command_runs` of `core.json`, for a program to read. The whole wire of a session,
+with every message and who sends it, is `asyncapi.yaml` beside this page. `gates/wire_contract.sh` holds it to
+`core.json` and to what the codecs of the authority and the client do, in both directions.
 
 ## The heartbeat
 
@@ -40,27 +42,36 @@ The run of each is also in `wire.command_runs` of `core.json`, for a program to 
 
 ## MOVE
 
-A client sends `MOVE` once a tick for as long as its session is up, also when the person stands still. It's
-command type 3, its `gid` is 0, its `class_owner` is `0x80000000`, and its `sub_index` is `0x00160003`. Its run is
-22 bytes:
+A client sends `MOVE` once a tick for as long as its session is up, also when the person stands still. It says which way
+the person walks in one tick of the island's people, and again what it said for up to seven ticks before. It's command
+type 3, its `gid` is 0, its `class_owner` is `0x80000000`, and its `sub_index` is `0x00400003`. Its run is 64 bytes:
 
-| Run   | Field         | Type  | Meaning                                                                 |
-| ----- | ------------- | ----- | ----------------------------------------------------------------------- |
-| 0–3   | `zone`        | u32   | the island                                                              |
-| 4–7   | `player`      | u32   | the player who moves                                                    |
-| 8–15  | `tick`        | u64   | the client's own tick, a count from 1 that rises with each `MOVE`       |
-| 16–17 | `direction_x` | Int16 | the direction along the world's X, with 32767 as full                   |
-| 18–19 | `direction_z` | Int16 | the direction along the world's Z, with 32767 as full                   |
-| 20–21 | `parts`       | u16   | the parts that are tracked now, as in [the avatar](entity_packet.md#the-parts-of-a-body) |
+| Run   | Field                | Type       | Meaning                                                                |
+| ----- | -------------------- | ---------- | ---------------------------------------------------------------------- |
+| 0–3   | `zone`               | u32        | the island whose tick `tick` is                                        |
+| 4–7   | `player`             | u32        | the player who moves                                                   |
+| 8–15  | `tick`               | u64        | the tick of the island's people at which this direction takes effect   |
+| 16–17 | `direction_x`        | Int16      | the direction along the world's X, with 32767 as full                  |
+| 18–19 | `direction_z`        | Int16      | the direction along the world's Z, with 32767 as full                  |
+| 20–21 | `parts`              | u16        | the parts that are tracked now, as in [the avatar](entity_packet.md#the-parts-of-a-body) |
+| 22    | `earlier_count`      | u8         | how many of the seven places at 24 are used, 0 to 7                    |
+| 23    | `crossed`            | u8         | 0, or _c_ from 1 to 8: the first tick on this island was `tick` − (_c_ − 1) |
+| 24–51 | `earlier`            | 14 × Int16 | seven places of an X and a Z: place _i_, from 1, is of the _i_-th tick before `tick` |
+| 52–59 | `tick_there`         | u64        | with `crossed`, the last tick on the island before                     |
+| 60–63 | `zone_there`         | u32        | with `crossed`, that island                                            |
 
-- It holds no position, and there's nowhere in it to put one. What the authority does with the direction is
-  [the step](moving.md#the-step).
-- The authority drops a `MOVE` whose player isn't its session's player, whose length isn't 22, whose `parts` has
-  a bit of no part, or in which any other byte isn't zero.
-- It drops one whose `tick` isn't later than the newest that it took from the same connection. A new connection
-  counts from the start. The same rule holds for each part's packets.
-- It has no answer. The person's own `avatar` packet shows the result, and its `input_tick` says which `MOVE` it
-  includes.
+- It holds no position, and there's nowhere in it to put one. What the authority does with the directions is
+  [the step](moving.md#the-step), over [a timeline](moving.md#a-timeline-for-each-person).
+- The earlier directions are there because a datagram may be lost: what one lost packet said is in the next seven.
+- After a person crosses to another island, the client says so in eight packets, so that a lost one doesn't lose the
+  crossing. Place _i_ is then of `tick` − _i_ on this island as long as _i_ is less than _c_, and otherwise of
+  `tick_there` − (_i_ − _c_) on the island before. See [crossing to another island](moving.md#crossing-to-another-island).
+- An unused place is zero, and so are bytes 52–63 of the run when `crossed` is 0.
+- The authority drops a `MOVE` whose player isn't its session's player, whose length isn't 64, whose `parts` has
+  a bit of no part, or in which any byte that should be zero isn't. A `MOVE` of the layout before this one had 22 bytes,
+  so it's dropped.
+- It has no answer. The person's own `avatar` packet shows the result, and its `input_tick` says the newest tick that a
+  `MOVE` has told of.
 - A client sends its `tracked_part` packets only after the authority has sent it its own avatar. An authority
   that doesn't know players drops `MOVE` and sends no avatar, and the client is then three held cubes, as today.
 
@@ -166,7 +177,24 @@ and a certificate hash the row is up to 71 characters, and a run has room for 65
 A request about one cube isn't an entity packet. It's 13 bytes, or 17 with an identity: the operation (u8), then
 `zone`, `gid`, and `player` (u32 each), then the identity (u32). An answer is 5 bytes, or 9 with an identity: the
 answer (u8), then `gid` (u32), then the identity that it answers (u32). Unlike the rest of the wire, these numbers
-have the most significant byte first. netphysd takes requests of 13 bytes only.
+have the most significant byte first. As a datagram, netphysd takes requests of 13 bytes only.
+
+### On a stream
+
+> netphysd has the code, and hasn't run with it yet. The client doesn't open the stream yet, and the recruited role
+> doesn't take it.
+
+A datagram may be lost, and a request then has no answer. So a client may open one stream with both directions, and make its
+requests on it. Each message has its length before it, a u16 with the most significant byte first:
+
+| Length | Message |
+| --- | --- |
+| 100 | a command packet, as in a datagram; netphysd passes over it |
+| 17 | from the client: a request, and its number in the place of the identity |
+| 9 | from the authority: an answer, and the number of the request that it answers |
+
+- Any other length ends the stream. So does a second stream, which ends alone, and the first goes on.
+- An answer goes back the way its request came.
 
 ### The operations
 
@@ -189,13 +217,17 @@ have the most significant byte first. netphysd takes requests of 13 bytes only.
 | 4 | `unknown` | never sent; a program may use it inside for an outcome that it doesn't know |
 | 5 | `busy` | it isn't done and won't be, because the island takes no more now; ask again, as a new request |
 | 6 | `pending` | it's held, and its real answer comes later |
+| 7 | `rests` | the cube that was released has come to rest |
+| 8 | `taken` | the cube that was released is somebody's again, or was put back at its start |
 
 - "Pending" is the only answer that isn't final. A client goes on waiting, and doesn't ask for the same thing as a
   new request. An authority may send it any number of times, or never.
 - "Busy" is sent only when it's certain that the action hasn't committed and can't. See
   [unknown commit results](tick.md#unknown-commit-results). A new request has a new identity.
 - A client treats a number that it doesn't know as final and not done.
-- netphysd sends the first four only.
+- "Rests" and "taken" are news of a cube after its release was committed. One of the two comes, once, on the stream, with
+  the number of the release. A release in a datagram gets neither.
+- netphysd sends the first four, and on the stream these two. The recruited role sends neither of the two.
 
 ## Known answers
 
@@ -230,7 +262,7 @@ The build command is command type 2. Its run is 76 bytes, little-endian:
 | `circle`        | u32       | The circle it's published under                      |
 | `creator`       | u32       | The creator name it credits                          |
 | content address | 32 bytes  | The work: the SHA-512/256 of its casync index. See [The content address](content_format.md#the-content-address) |
-| position        | 3 × Int64 | Where it lands, in micrometers                       |
+| position        | 3 × Int64 | Where it lands in the world, in micrometers                       |
 
 - It writes two rows: `("build", zone, gid)`, and `("work", content address)`, whose value is the circle.
 - It's answered after its commit, as every action is. See [Motion and actions](tick.md#motion-and-actions).
