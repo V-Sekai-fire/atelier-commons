@@ -125,18 +125,48 @@ def motion_at(line, tick):
 class Drawer:
     """What a viewer draws of the lines that came. The place is in micrometres and the turn in codes, in floats."""
 
-    FASTEST = 6.0 * 1e6 / 32  # micrometres a tick: 1.5 times running
+    # Micrometres a tick.
+    FASTEST = 6.0 * 1e6 / 32
     FASTER = 2.0 * 1e6 / 32  # than the thing, when that is faster already
-    RUNS_OUT = 1.0 * 1e6 / 32
-    LEAST, MOST = 4, 64  # ticks
+    MIXED_IN = 3.0 * 1e6 / 32
+    FITS, FITS_CODES = 20000, 728
+    LEAST, RATE_IN = 4, 2  # ticks
 
     def __init__(self):
-        self.lines, self.off, self.rate, self.since, self.takes = [], [0.0] * 6, [0.0] * 6, 0.0, 0
+        self.lines, self.mixes = [], {}  # mixes: by a line's tick, from where what is drawn goes over to it
+        self.off, self.rate, self.since, self.takes = [0.0] * 6, [0.0] * 6, 0.0, 0
+
+    @staticmethod
+    def near(twist, other):
+        turns = (twist - other) / 65536
+        return twist - 65536 * math.copysign(math.floor(abs(turns) + 0.5), turns)
+
+    def of(self, line, tick):
+        position, rotation = motion_at(line, tick)
+        return [float(number) for number in position + rotation]
 
     def knot(self, tick):
-        before = [line for line in self.lines if line["tick"] <= tick]
-        position, rotation = motion_at(before[-1], tick) if before else (self.lines[0]["position"], self.lines[0]["rotation"])
-        return [float(number) for number in position + rotation]
+        for index in range(len(self.lines) - 1, -1, -1):
+            line = self.lines[index]
+            if line["tick"] <= tick:
+                return self.of(line, tick)
+            if index and tick > self.mixes[line["tick"]] and tick > self.lines[index - 1]["tick"]:
+                after, before = self.of(line, tick), self.of(self.lines[index - 1], tick)
+                before[5] = self.near(before[5], after[5])
+                start = self.mixes[line["tick"]]
+                part = 1 if start < 0 else (tick - start) / (line["tick"] - start)
+                return [one + (other - one) * part for one, other in zip(before, after)]
+        return self.of(self.lines[0], self.lines[0]["tick"])
+
+    def mixes_from(self, older, newer, at):
+        meet = newer["tick"] - 1
+        before, after = self.of(older, meet), self.of(newer, meet)
+        before[5] = self.near(before[5], after[5])
+        apart = math.hypot(*(one - other for one, other in zip(before[:3], after[:3])))
+        if apart <= self.FITS and max(abs(one - other) for one, other in zip(before[3:], after[3:])) <= self.FITS_CODES:
+            return meet
+        start = math.floor(at) + 1
+        return start if apart <= self.MIXED_IN * (meet + 1 - start) else -1
 
     @staticmethod
     def tangent(slopes):
@@ -149,6 +179,8 @@ class Drawer:
         tick = math.floor(at)
         part = at - tick
         knots = [self.knot(tick - 2 + index) for index in range(6)]
+        for index in range(1, 6):
+            knots[index][5] = self.near(knots[index][5], knots[index - 1][5])
         place, rate = [], []
         for axis in range(6):
             slopes = [knots[index + 1][axis] - knots[index][axis] for index in range(5)]
@@ -160,11 +192,11 @@ class Drawer:
         return place, rate
 
     def correction(self, passed):
-        part, fast = min(passed / self.takes, 1.0), min(passed / self.LEAST, 1.0)
-        place = [(2 * part**3 - 3 * part**2 + 1) * off + (fast**3 - 2 * fast**2 + fast) * rate * self.LEAST
-                 for off, rate in zip(self.off, self.rate)]
-        rate = [(6 * part**2 - 6 * part) * off / self.takes + (3 * fast**2 - 4 * fast + 1) * rate
-                for off, rate in zip(self.off, self.rate)]
+        part, fast = min(passed / self.takes, 1.0), min(passed / self.RATE_IN, 1.0)
+        carries = [rate * self.RATE_IN / 3 for rate in self.rate]
+        place = [(2 * part**3 - 3 * part**2 + 1) * (off + way) - (1 - fast)**3 * way for off, way in zip(self.off, carries)]
+        rate = [(6 * part**2 - 6 * part) * (off + way) / self.takes + (1 - fast)**2 * rate
+                for off, way, rate in zip(self.off, carries, self.rate)]
         return place, rate
 
     def draw(self, at):
@@ -175,32 +207,31 @@ class Drawer:
             rate = [one + other for one, other in zip(rate, off_rate)]
         return place, rate
 
-    def fastest(self, rate, ticks):
-        self.takes, most, passed = ticks, 0.0, 0.5
-        while passed < ticks:
-            off = self.correction(passed)[1]
-            most = max(most, math.hypot(*(one + other for one, other in zip(rate[:3], off[:3]))))
-            passed += 0.5 if passed < self.LEAST else 2
-        return most
-
     def take(self, line, at):
         """A line that came while the moment `at` was drawn. What is drawn does not jump."""
         if any(other["tick"] == line["tick"] for other in self.lines):
             return
         before = self.draw(at) if self.lines else None
         self.lines = sorted(self.lines + [line], key=lambda one: one["tick"])[-8:]
+        for older, newer in zip(self.lines, self.lines[1:]):
+            if line in (older, newer):
+                self.mixes[newer["tick"]] = self.mixes_from(older, newer, at)
         if before is None:
             return
         place, rate = self.curve(at)
+        before[0][5] = self.near(before[0][5], place[5])
         self.off = [one - other for one, other in zip(before[0], place)]
         self.rate = [one - other for one, other in zip(before[1], rate)]
         self.since, self.takes = at, 0
         if max(abs(off) + abs(change) for off, change in zip(self.off, self.rate)) < 1:
             return
-        most = max(self.FASTEST, math.hypot(*rate[:3]) + self.FASTER, self.fastest(rate, self.MOST) + self.RUNS_OUT)
-        ticks = self.LEAST
-        while self.fastest(rate, ticks) > most and ticks < self.MOST:
-            ticks += 1
+        thing = math.hypot(*rate[:3])
+        for kept in self.lines:
+            if kept["tick"] >= at or kept is self.lines[-1]:
+                here, after = self.of(kept, kept["tick"]), self.of(kept, kept["tick"] + 1)
+                thing = max(thing, math.hypot(*(one - other for one, other in zip(after[:3], here[:3]))))
+        way = math.hypot(*(off + rate * self.RATE_IN / 3 for off, rate in zip(self.off[:3], self.rate[:3])))
+        self.takes = max(self.LEAST, math.ceil(1.5 * way / (max(self.FASTEST, thing + self.FASTER) - thing)))
 
 
 def client_part(player, zone, part, position, velocity, rotation, root, tick):
@@ -367,6 +398,11 @@ def build():
                                                         (walk(110, (9 * running, 0, 0), (-4096, 0, 0)), 113.5)]),
             ("a stop that comes ten ticks late", [(walk(100, (0, 0, 0), (0, 0, 4096)), 100.5),
                                                   (walk(110, (0, 0, 9 * running), (0, 0, 0)), 119.5)]),
+            ("a change between two is lost", [(walk(100, (0, 0, 0), (0, 0, 0)), 100.5),
+                                              (walk(130, (12 * running, 0, 9 * running), (0, 0, 0)), 127.5)]),
+            ("a change between two is late by a tick", [(walk(100, (0, 0, 0), (4096, 0, 0)), 100.5),
+                                                        (walk(111, (9 * running, 0, running), (0, 0, 4096)), 108.5),
+                                                        (walk(110, (9 * running, 0, 0), (0, 0, 0)), 109.5)]),
             ("the older of two comes last", [(walk(100, (0, 0, 0), (4096, 0, 0)), 100.5),
                                              (walk(112, (10 * running, 0, 2 * running), (0, 0, 0)), 112.25),
                                              (walk(110, (10 * running, 0, 0), (0, 0, 4096)), 114.5)]),

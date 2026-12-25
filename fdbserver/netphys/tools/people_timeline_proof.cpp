@@ -189,6 +189,7 @@ struct Link {
 struct Measured {
 	double added_ms = 0; // from when a word could have been used to when it was
 	double late_in_100 = 0;
+	double early_in_100 = 0; // of the ticks: the direction is there a whole tick before
 	double jumps_a_minute = 0;
 	double worst_jump = 0;
 	double lead_ticks = 0;
@@ -230,7 +231,7 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 	double wanted = lead;
 	uint64_t client_tick = 0;
 	Measured result;
-	uint64_t counted = 0, late = 0, jumps = 0, wrong = 0, sure = 0, used = 0, slewing = 0;
+	uint64_t counted = 0, late = 0, early = 0, jumps = 0, wrong = 0, sure = 0, used = 0, slewing = 0;
 	double lead_sum = 0;
 	Place shown = {};
 	constexpr double WARM_MS = 60000;
@@ -269,6 +270,7 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 				counted++;
 				lead_sum += lead;
 				late += timeline.newest_told() < now ? 1 : 0;
+				early += timeline.newest_told() > now ? 1 : 0;
 				std::map<uint64_t, double>::iterator heard = first_heard.find(now);
 				if (heard != first_heard.end()) {
 					double could = std::min((double)now, std::ceil(heard->second / TICK_MS)) * TICK_MS;
@@ -325,6 +327,7 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 	double minutes = (END_MS - WARM_MS) / 60000;
 	result.added_ms /= (double)std::max<uint64_t>(used, 1);
 	result.late_in_100 = 100.0 * (double)late / (double)counted;
+	result.early_in_100 = 100.0 * (double)early / (double)counted;
 	result.jumps_a_minute = (double)jumps / minutes;
 	result.lead_ticks = lead_sum / (double)counted + p_round_trip / 2 / TICK_MS;
 	result.own_wrong_in_100 = 100.0 * (double)wrong / (double)std::max<uint64_t>(sure, 1);
@@ -338,13 +341,13 @@ void show_leads() {
 	std::printf("  link        round trip  aim    ahead of the    added for    late     jumps seen  worst   own wrong  "
 	            "clock runs\n");
 	std::printf("              ms          in 100 newest avatar   others, ms   in 100   a minute    mm      in 100     "
-	            "off, in 100\n");
+	            "off, in 100   a tick early, in 100\n");
 	for (Link const& link : links) {
 		for (double round_trip : { 20.0, 80.0, 200.0 }) {
 			double jumps_before = 1e9;
 			for (double aim : { 0.95, 0.99, 0.999 }) {
 				Measured measured = walk(round_trip, link, aim, 0.01, 0, false);
-				std::printf("  %-11s %6.0f %9.1f %11.1f ticks %11.1f %8.2f %11.2f %8.0f %9.3f %10.2f\n",
+				std::printf("  %-11s %6.0f %9.1f %11.1f ticks %11.1f %8.2f %11.2f %8.0f %9.3f %10.2f %8.2f\n",
 				            link.name,
 				            round_trip,
 				            aim * 100,
@@ -354,7 +357,8 @@ void show_leads() {
 				            measured.jumps_a_minute,
 				            measured.worst_jump * 1000,
 				            measured.own_wrong_in_100,
-				            measured.slewing_in_100);
+				            measured.slewing_in_100,
+				            measured.early_in_100);
 				require(measured.jumps_a_minute <= jumps_before + 1, "a higher aim makes more jumps");
 				jumps_before = measured.jumps_a_minute;
 			}
