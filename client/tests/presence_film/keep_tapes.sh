@@ -17,6 +17,10 @@ for record in "$run"/*.record; do
 		echo "$name: not kept, it is no good tape or does not say what it was made by"
 		continue
 	fi
+	if ! (cd "$run" && grep -E "  $name\.[a-z]+$" "$name.made_by" | sha256sum --check --quiet); then
+		echo "$name: not kept, it was changed after it was recorded"
+		exit 1
+	fi
 	mkdir -p "$kept"
 	for file in "$run/$name".*; do
 		copy="$kept/$(basename "$file")"
@@ -24,7 +28,7 @@ for record in "$run"/*.record; do
 			cmp -s "$file" "$copy" || { echo "$copy is there already and differs: it is left as it is"; exit 1; }
 			continue
 		fi
-		cp --no-clobber "$file" "$copy"
+		cp "$file" "$copy"
 		cmp "$file" "$copy"
 	done
 	(cd "$kept" && grep -E "  $name\.[a-z]+$" "$name.made_by" | sha256sum --check --quiet)
