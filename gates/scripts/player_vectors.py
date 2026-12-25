@@ -152,6 +152,8 @@ def build():
              2**64 - 1, 2**64 - 1)
 
     good_move = move(7777, 201, 2, (0, -FULL), body)
+    left = 1 << CORE["players"]["avatar_left_bit"]
+    add_avatar("has left", 7777, 203, (-1_234_567, 0, 89_012_345), (0, 0, 0), stamp, 642, left, 90_001)
     good_avatar = avatar(201, 7777, (0, 0, 0), (0, 0, 0), stamp, 640, body, 1)
     good_part = tracked_part(201, 7777, PART["head"], (0, 1_600_000, 0), (0, 0, 0), (0, 0, 0), stamp, 640)
 
@@ -167,6 +169,8 @@ def build():
     refuse("an avatar of player 0", "authority", good_avatar, (0, 0), (48, 0))
     refuse("an avatar with a sub-index", "authority", good_avatar, (52, 1))
     refuse("an avatar with a part that does not exist", "authority", good_avatar, (80, 0b100010))
+    refuse("has left, with a part", "authority", good_avatar, (80, 0b00010), (81, left >> 8))
+    refuse("a MOVE that says its player has left", "client", good_move, (24, 0), (25, left >> 8))
     refuse("part 0", "authority", good_part, (52, 0))
     refuse("part 5", "authority", good_part, (52, 5))
     refuse("a part whose gid is not its owner", "authority", good_part, (0, 202))

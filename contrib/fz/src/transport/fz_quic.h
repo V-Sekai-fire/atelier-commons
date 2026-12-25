@@ -58,12 +58,6 @@ int fz_quic_set_path(fz_quic *p_quic, const char *p_path);
 // and FZ_WT_CLOSED from then on; it refuses datagrams and takes no new connection, so free it.
 int fz_quic_state(const fz_quic *p_quic);
 uint64_t fz_quic_error(const fz_quic *p_quic);
-// The congestion algorithm of the connections made after: "newreno", "cubic", "bbr" or "c4". Returns -1 for another.
-int fz_quic_set_congestion(fz_quic *p_quic, const char *p_name);
-// The window is never less than this many bytes. A timer that ran out though nothing was lost, because the peer or this
-// host stood still, otherwise leaves two packets of it.
-void fz_quic_set_least_window(fz_quic *p_quic, uint64_t p_bytes);
-
 // What limits the connection now: the congestion window and what is under way in it, in bytes, the smoothed round trip
 // in microseconds, and the packets sent and lost so far. Zeros without a connection.
 typedef struct {
@@ -73,6 +67,7 @@ typedef struct {
 	uint64_t sent;
 	uint64_t lost;
 	uint64_t wrongly_lost; // of those, the ones that were acknowledged after all
+	uint64_t timeouts; // losses that a timer said
 } fz_quic_limits;
 fz_quic_limits fz_quic_read_limits(const fz_quic *p_quic);
 uint64_t fz_quic_next_wake(fz_quic *p_quic, uint64_t p_now_us);

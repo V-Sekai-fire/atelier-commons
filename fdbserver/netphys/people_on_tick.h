@@ -32,12 +32,17 @@
 
 #include "fdbserver/netphys/NetphysFeed.h"
 #include "fdbserver/netphys/NetphysVisCheck.h"
+#include "fdbserver/netphys/people_intents.h"
 #include "fdbserver/netphys/player_packets.h"
+#include "fdbserver/netphys/sight_rings.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -58,6 +63,14 @@ struct Defects {
 	bool no_band = false; // whom a viewer saw the step before is not remembered
 	bool seen_by_island = false; // it is remembered only while they stay in their island
 	bool owed_at_once = false; // a late host pays every step it owes in one turn
+	bool cut_at_52 = false; // who is past ring 0 is not sent
+	bool ring_left_out = false; // who is in ring 1 is not sent
+	bool parts_beyond_halo = false; // an avatar past ring 0 names the parts that the viewer is not sent
+	bool one_never_sent = false; // the last of the people is sent to nobody else
+	bool last_starved = false; // and here the last third of them
+	bool gone_never_said = false; // that somebody has left is not told
+	intents::Defects intents;
+	uint32_t loses = 0; // of a hundred packets about somebody else, on their way
 	bool replaced_not_told = false; // a session that has lost its player to a later one is not told
 	std::function<void(const char*)> took_effect = [](const char*) {};
 };
@@ -308,6 +321,21 @@ inline void hand_people(SessionOutbox& r_outbox,
 	}
 }
 
+// A person as a step shows them to every viewer there is, written once.
+struct PersonPackets {
+	using Packet = std::array<uint8_t, ENTITY_PACKET_BYTES>;
+	struct Part {
+		uint32_t part = 0;
+		bool due = false; // a viewer who has the parts already is wrong without this one
+		Packet packet;
+	};
+	intents::State state;
+	vischeck::Point place = {};
+	Packet near; // for a viewer who is sent the parts too
+	Packet far; // a client keeps the last pose of a part that an avatar names, so this one names none
+	std::vector<Part> parts;
+};
+
 // What a host that takes sessions without a HELLO keeps beside its islands (netphysd). A session is the player of its
 // first MOVE, for as long as it lasts. When a later session becomes the same player, the earlier one is nobody's and
 // stays so: a client that comes back has the person at once, and its old session can't take it again.
@@ -319,6 +347,9 @@ public:
 	// It pays them back at twice the walking speed, which is a quarter of V_MAX, and never more than this many in a
 	// turn: a viewer is shown only the last step of a turn, so they are one jump, of a quarter of a metre.
 	static constexpr uint64_t STEPS_AT_ONCE_MOST = 2;
+	// How many of the people within ring 0 a viewer is sent the parts of; whoever has them keeps them a little longer.
+	static constexpr size_t PARTS_FOR_NEAREST = 32;
+	static constexpr size_t PARTS_KEPT_FOR_NEAREST = 40;
 
 	Defects defects;
 	std::vector<player::Place> start_points;
@@ -397,7 +428,7 @@ public:
 			}
 			entry = player_of.erase(entry);
 		}
-		std::erase_if(seen, [&](std::pair<const uint64_t, std::set<uint32_t>> const& p_seen) {
+		std::erase_if(seen, [&](std::pair<const uint64_t, std::vector<ToldOf>> const& p_seen) {
 			return !live.contains(p_seen.first);
 		});
 		std::erase_if(told,
@@ -440,7 +471,7 @@ public:
 	uint64_t until_due(uint64_t p_now_us, uint64_t p_most_us) const {
 		uint64_t until = p_most_us;
 		for (std::pair<const uint32_t, IslandOfPeople> const& island : islands) {
-			if (!island.second.people.people.empty()) {
+			if (!island.second.nobody()) {
 				uint64_t at =
 				    std::max(island.second.stepped_us + STEP_US, island.second.shown_us + STEP_US / STEPS_AT_ONCE_MOST);
 				until = std::min(until, at > p_now_us ? at - p_now_us : 0);
@@ -458,7 +489,7 @@ public:
 			return std::nullopt;
 		}
 		IslandOfPeople& island = found->second;
-		if (island.people.people.empty()) {
+		if (island.nobody()) {
 			island.stepped_us = 0; // the time with nobody there is no step of anybody
 			island.shown_us = 0;
 			return std::nullopt;
@@ -487,33 +518,269 @@ public:
 			island.stepped_us += STEP_US;
 			island.steps++;
 			steps_made++;
-			shown = island.people.step(p_zone, island.steps, island.steps, (island.steps * 1000 / 32) << 16, defects);
+			shown = island.people.step(p_zone, island.steps, island.steps, hlc_of(island.steps), defects);
 			island.shown_us = p_now_us;
 		}
 		return shown;
 	}
 
-	// The people a session sees, into its outbox: how many.
+	// What the viewers of the zone may be sent of a step: those who are there, and those who have left it a while ago.
+	std::vector<PersonPackets> packets(uint32_t p_zone, std::vector<PersonSeen> const& p_shown, uint64_t p_now_us) {
+		IslandOfPeople& island = islands[p_zone];
+		std::map<uint32_t, player::Avatar> before = std::move(island.shown);
+		island.shown.clear();
+		std::vector<PersonPackets> written;
+		written.reserve(p_shown.size());
+		for (PersonSeen const& person : p_shown) {
+			before.erase(person.avatar.player);
+			island.shown[person.avatar.player] = person.avatar;
+			written.push_back(packets_of(person.avatar));
+			for (player::TrackedPart const& part : person.parts) {
+				PersonPackets::Part packet;
+				packet.part = part.part;
+				packet.due =
+				    island.parts_told[{ part.player, part.part }].look(part, p_now_us / STEP_US, defects.intents);
+				player::encode_tracked_part(part, packet.packet.data());
+				written.back().parts.push_back(packet);
+			}
+		}
+		for (std::pair<const uint32_t, player::Avatar> const& gone : before) {
+			std::erase_if(island.parts_told,
+			              [&](std::pair<const std::pair<uint32_t, uint32_t>, intents::PartTold> const& part) {
+				              return part.first.first == gone.first;
+			              });
+			if (in_world(gone.first)) {
+				continue; // in another island of this host, which speaks for them
+			}
+			if (defects.gone_never_said) {
+				defects.took_effect("gone_never_said");
+				continue;
+			}
+			player::Avatar avatar = gone.second;
+			avatar.velocity = {};
+			avatar.parts = player::PARTS_LEFT;
+			island.left[gone.first] = Left{ avatar, island.steps };
+		}
+		for (std::map<uint32_t, Left>::iterator left = island.left.begin(); left != island.left.end();) {
+			if (island.steps > left->second.at_step + intents::LEFT_TOLD_STEPS) {
+				forget(left->first);
+				left = island.left.erase(left);
+				continue;
+			}
+			left->second.avatar.tick = island.steps;
+			left->second.avatar.hlc = hlc_of(island.steps);
+			written.push_back(packets_of(left->second.avatar));
+			++left;
+		}
+		std::sort(written.begin(), written.end(), [](PersonPackets const& p_one, PersonPackets const& p_other) {
+			return p_one.state.avatar.player < p_other.state.avatar.player;
+		});
+		return written;
+	}
+
+	// The people of an island into the outbox of a session whose player stands at p_stands: how many. Everybody there
+	// is, however far; each when the viewer would otherwise be wrong about them (people_intents.h), and a change of
+	// somebody far away more seldom (sight_rings.h). The nearest ones come with their parts.
 	size_t hand(uint64_t p_session,
 	            uint32_t p_viewer_player,
 	            std::vector<vischeck::Point> const& p_stands,
-	            std::vector<PersonSeen> const& p_people,
+	            std::vector<PersonPackets> const& p_people,
+	            uint64_t p_now_us,
 	            SessionOutbox& r_outbox) {
-		// What the viewer sees is kept by person and not by island: someone at 51 m who changes islands is still seen.
-		std::set<uint32_t>& known = seen[p_session];
-		std::set<uint32_t> here = known;
-		std::vector<PersonSeen> handed = people_seen(p_stands, p_people, here, defects);
-		std::map<uint32_t, vischeck::Point> anywhere = stand();
-		std::erase_if(known, [&](uint32_t p_player) { return !anywhere.contains(p_player); });
-		for (PersonSeen const& person : p_people) {
-			known.erase(person.avatar.player);
+		std::vector<ToldOf>& told_of = seen[p_session];
+		if (p_stands.empty()) {
+			told_of.clear();
+			return 0;
 		}
-		known.insert(here.begin(), here.end());
-		hand_people(r_outbox, p_viewer_player, handed, defects);
-		return handed.size();
+		struct Look {
+			size_t known = 0;
+			uint32_t ring = 0;
+			int64_t squared = 0; // how far, for those in ring 0
+			double metres = 0; // for a viewer who has come new
+			size_t person = 0;
+		};
+		std::vector<Look> looks;
+		std::vector<int64_t> near;
+		bool newcomer = told_of.empty();
+		looks.reserve(p_people.size());
+		size_t cursor = 0;
+		for (PersonPackets const& person : p_people) { // both by player
+			uint32_t player = person.state.avatar.player;
+			while (cursor < told_of.size() && told_of[cursor].player < player) {
+				cursor++;
+			}
+			if (cursor == told_of.size() || told_of[cursor].player != player) {
+				told_of.insert(told_of.begin() + cursor, ToldOf{ player });
+			}
+			Look look{ cursor };
+			std::optional<uint32_t> before;
+			if (told_of[cursor].told.known()) {
+				before = told_of[cursor].told.ring;
+			}
+			if (before.has_value() && defects.no_band) {
+				defects.took_effect("no_band");
+				before = std::nullopt;
+			}
+			look.ring = sight::ring_seen(p_stands, person.place, before);
+			if (look.ring == 0 && player != p_viewer_player) {
+				look.squared = squared_apart(p_stands, person.place);
+				near.push_back(look.squared);
+			}
+			look.person = looks.size();
+			look.metres = newcomer ? metres_apart(p_stands, person.place) : 0;
+			looks.push_back(look);
+		}
+		if (newcomer) { // all at once is more than a new connection takes in a step
+			std::stable_sort(looks.begin(), looks.end(), [](Look const& p_one, Look const& p_other) {
+				return p_one.metres < p_other.metres;
+			});
+		}
+		int64_t gets_parts = nth_least(near, PARTS_FOR_NEAREST);
+		int64_t keeps_parts = nth_least(near, PARTS_KEPT_FOR_NEAREST);
+		uint64_t step = p_now_us / STEP_US;
+		size_t handed = 0;
+		for (Look const& look : looks) {
+			PersonPackets const& person = p_people[look.person];
+			player::Avatar const& avatar = person.state.avatar;
+			ToldOf& known = told_of[look.known];
+			SessionOutbox::Entity entity{ player::CLASS_AVATAR, avatar.zone, avatar.player };
+			if (avatar.player == p_viewer_player) {
+				// Always: it is what the client judges its own steps by, and how it counts the ticks.
+				r_outbox.putState(entity, person.near.data(), ENTITY_PACKET_BYTES, SendRank::person_near, p_now_us);
+				handed++;
+				continue;
+			}
+			bool parts = look.ring == 0 && look.squared <= (known.parts ? keeps_parts : gets_parts);
+			bool new_parts = parts && !known.parts;
+			known.parts = parts;
+			if (left_out(look.ring, look.person, p_people.size())) {
+				continue;
+			}
+			intents::State state = person.state;
+			bool near_packet = parts || avatar.parts == player::PARTS_LEFT || defects.parts_beyond_halo;
+			state.avatar.parts = near_packet ? avatar.parts : 0;
+			if (!parts && defects.parts_beyond_halo) {
+				defects.took_effect("parts_beyond_halo");
+			}
+			if (known.told.look(look.ring, state, step, defects.intents) && !lost()) {
+				r_outbox.putState(entity,
+				                  near_packet ? person.near.data() : person.far.data(),
+				                  ENTITY_PACKET_BYTES,
+				                  look.ring == 0   ? SendRank::person_near
+				                  : look.ring == 1 ? SendRank::person
+				                                   : SendRank::person_far,
+				                  p_now_us);
+				handed++;
+			}
+			for (PersonPackets::Part const& part : person.parts) {
+				if (!parts || !(part.due || new_parts) || lost()) {
+					continue;
+				}
+				uint32_t sub_index = part.part;
+				if (defects.part_without_sub_index) {
+					defects.took_effect("part_without_sub_index");
+					sub_index = 0;
+				}
+				r_outbox.putState(
+				    SessionOutbox::Entity{ player::CLASS_TRACKED_PART, avatar.zone, avatar.player, sub_index },
+				    part.packet.data(),
+				    ENTITY_PACKET_BYTES,
+				    SendRank::parts,
+				    p_now_us);
+				handed++;
+			}
+		}
+		return handed;
 	}
 
 private:
+	struct ToldOf {
+		uint32_t player = 0;
+		intents::Told told;
+		bool parts = false;
+	};
+	struct Left {
+		player::Avatar avatar;
+		uint64_t at_step = 0;
+	};
+
+	static uint64_t hlc_of(uint64_t p_steps) { return (p_steps * 1000 / 32) << 16; }
+
+	static int64_t squared_apart(std::vector<vischeck::Point> const& p_stands, vischeck::Point const& p_place) {
+		int64_t least = std::numeric_limits<int64_t>::max();
+		for (vischeck::Point const& place : p_stands) { // one of them is within 52 m, and the others may be anywhere
+			if (vischeck::withinUm(place, p_place, vischeck::HALO0_KEEP_UM)) {
+				int64_t x = place.x - p_place.x;
+				int64_t y = place.y - p_place.y;
+				int64_t z = place.z - p_place.z;
+				least = std::min(least, x * x + y * y + z * z);
+			}
+		}
+		return least;
+	}
+
+	static double metres_apart(std::vector<vischeck::Point> const& p_stands, vischeck::Point const& p_place) {
+		double least = std::numeric_limits<double>::max();
+		for (vischeck::Point const& place : p_stands) {
+			least = std::min(least,
+			                 std::hypot((double)place.x - (double)p_place.x,
+			                            (double)place.y - (double)p_place.y,
+			                            (double)place.z - (double)p_place.z) /
+			                     1e6);
+		}
+		return least;
+	}
+
+	static int64_t nth_least(std::vector<int64_t>& r_numbers, size_t p_count) {
+		if (r_numbers.size() <= p_count) {
+			return std::numeric_limits<int64_t>::max();
+		}
+		std::nth_element(r_numbers.begin(), r_numbers.begin() + (p_count - 1), r_numbers.end());
+		return r_numbers[p_count - 1];
+	}
+
+	PersonPackets packets_of(player::Avatar const& p_avatar) const {
+		PersonPackets written;
+		written.state.avatar = p_avatar;
+		written.place = point_of_root(p_avatar.root);
+		player::encode_avatar(p_avatar, written.near.data());
+		player::Avatar far = p_avatar;
+		far.parts = 0;
+		player::encode_avatar(far, written.far.data());
+		return written;
+	}
+
+	uint64_t loss_state = 0x5eed;
+	bool lost() {
+		loss_state = loss_state * 6364136223846793005ull + 1442695040888963407ull;
+		return defects.loses != 0 && (loss_state >> 33) % 100 < defects.loses;
+	}
+
+	bool in_world(uint32_t p_player) const {
+		return std::any_of(
+		    islands.begin(), islands.end(), [&](std::pair<const uint32_t, IslandOfPeople> const& p_island) {
+			    return p_island.second.people.people.contains(p_player);
+		    });
+	}
+
+	void forget(uint32_t p_player) {
+		for (std::pair<const uint64_t, std::vector<ToldOf>>& viewer : seen) {
+			std::erase_if(viewer.second, [&](ToldOf const& p_told) { return p_told.player == p_player; });
+		}
+	}
+
+	bool left_out(uint32_t p_ring, size_t p_index, size_t p_people) const {
+		const char* effect = defects.cut_at_52 && p_ring > 0                       ? "cut_at_52"
+		                     : defects.ring_left_out && p_ring == 1                ? "ring_left_out"
+		                     : defects.one_never_sent && p_index == p_people - 1   ? "one_never_sent"
+		                     : defects.last_starved && 3 * p_index >= 2 * p_people ? "last_starved"
+		                                                                           : nullptr;
+		if (effect != nullptr) {
+			defects.took_effect(effect);
+		}
+		return effect != nullptr;
+	}
+
 	std::map<uint64_t, uint32_t> told; // by session: how often it was told that it is replaced
 
 	struct IslandOfPeople {
@@ -521,6 +788,11 @@ private:
 		uint64_t steps = 0;
 		uint64_t stepped_us = 0;
 		uint64_t shown_us = 0; // the last turn with a step
+		std::map<uint32_t, player::Avatar> shown; // by player: whom the last packets were of
+		std::map<uint32_t, Left> left; // by player: who has left the world from here, for as long as it is told
+		std::map<std::pair<uint32_t, uint32_t>, intents::PartTold> parts_told; // by player and part
+
+		bool nobody() const { return people.people.empty() && shown.empty() && left.empty(); }
 	};
 
 	// Whether the session is this player's. The first MOVE of a session makes it so.
@@ -563,14 +835,15 @@ private:
 				}
 			}
 		}
+		for (std::pair<const uint32_t, IslandOfPeople>& island : islands) {
+			island.second.left.erase(p_player); // they are back
+		}
 		People& people = islands[p_zone].people;
 		if (crossed.has_value()) {
 			people.places[p_player] = *crossed; // they stand where they were, in another island
 			if (defects.seen_by_island) {
 				defects.took_effect("seen_by_island");
-				for (std::pair<const uint64_t, std::set<uint32_t>>& viewer : seen) {
-					viewer.second.erase(p_player);
-				}
+				forget(p_player);
 			}
 		}
 		people.start_points = start_points;
@@ -582,7 +855,7 @@ private:
 
 	std::map<uint32_t, IslandOfPeople> islands; // by zone
 	std::map<uint64_t, uint32_t> player_of; // by session; 0: a later session has its player
-	std::map<uint64_t, std::set<uint32_t>> seen; // by session: whom it was handed last
+	std::map<uint64_t, std::vector<ToldOf>> seen; // by session, and in it by player
 };
 
 } // namespace netphys::people

@@ -118,33 +118,56 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | 62–67 | zero         | 6 bytes | senders write zero                                                   |
 | 68–75 | `tick`       | u64     | the step of the island's people that this pose is of, 32 a second    |
 | 76–79 | `zone`       | u32     | the island                                                           |
-| 80–81 | `parts`      | u16     | the parts that are tracked now                                       |
+| 80–81 | `parts`      | u16     | the parts that this receiver is sent, or bit 15 alone: has left      |
 | 82–83 | zero         | 2 bytes | senders write zero                                                   |
 | 84–91 | `input_tick` | u64     | the `tick` of the newest `MOVE` that this pose includes, or 0        |
 | 92–97 | zero         | 6 bytes | senders write zero                                                   |
 
 - `pos` is the root, and `vel` is the velocity code of [the step](moving.md#the-step) that reached it.
-- An `avatar` whose `sub_index` isn't 0, or whose `parts` has a bit of no part, is dropped.
+- An `avatar` whose `sub_index` isn't 0, or whose `parts` has a bit of no part, is dropped. The one exception is bit 15
+  (`players.avatar_left_bit`) alone, which says that the person has left. With another bit beside it, it is dropped too.
 - `tick` counts [the steps](moving.md#the-step) of the people of one island, and starts again with a new holder of it.
   It isn't the heartbeat's `tick`, and the two aren't compared: the heartbeat's can stand still while people walk.
 - `rot` is zero. The root doesn't turn: which way a person faces is read from their head.
-- A part that isn't in `parts` has lost tracking, or was never tracked. The receiver doesn't draw it at its last
-  place, and needs no timeout to know.
-- A session is sent its own avatar too, and not its own parts. From `input_tick`, a client knows which of its own
+- A part that isn't in `parts` has lost tracking, was never tracked, or isn't sent to this receiver, because the person
+  is too far away. The receiver doesn't draw it at its last place, and needs no timeout to know.
+- A session is sent its own avatar too, in every tick, and not its own parts. From `input_tick`, a client knows which of its own
   steps the authority hasn't taken yet.
+
+#### When an avatar is sent
+
+A receiver steps everybody on by itself: at tick t + n, a person is where [the step](moving.md#the-step), taken n times
+with the `vel` of their avatar of tick t, puts them. Nothing stops a person today, no wall and no cube. The authority
+does the same with what it last sent each viewer, and sends an `avatar` when that is wrong:
+
+- The velocity, `parts`, or the zone is another, or the root isn't where the steps put it. That goes at once, however far
+  away the person is, and again 1 and 3 ticks later (`players.avatar_repeated_after_ticks`), with the state of then.
+- The next change may follow after the interval of [the ring](presence.md#what-every-player-sees) that the person is in.
+- Everybody is sent once in 32 ticks (`players.avatar_keyframe_ticks`), by player number, so that they don't all go in
+  one tick. A person who stands, or walks straight, costs a viewer no more than that.
+- A viewer's own avatar is sent in every tick. The client judges its own steps by it, and counts the ticks.
+- A tracked part follows the same rule, stepped by its own `vel`, with 3 mm of room and about half a degree. It is sent
+  for the nearest 32 people in halo 0 (`players.parts_for_nearest`). Whoever has them keeps them down to the 40th place.
+
+A client that drew a straight line between two avatars far apart in time would let somebody creep who stood for a second
+and then set off. It fills the ticks between them with steps.
 
 #### When a person is gone
 
-No packet says that a person has left, or is out of sight. A client compares the avatars of an island with one another:
+An `avatar` whose `parts` is bit 15 alone says that the person has left the world, with their last root and velocity 0.
+It is sent like any change, and at the next three keyframes. A client removes them at once, and a later `avatar`
+without the bit brings them back. Nobody says it when a person goes to another island, or to another holder. When a
+holder dies, nobody can say it. For that, and for lost packets, a client compares the avatars of an island with one
+another:
 
 - The clock is the ticks of which an `avatar` of anybody in the island came, the viewer's own included. A person who
-  isn't in 16 of them begins to fade. At `players.avatar_gone_after_ticks` (32, which is one second when none is lost)
+  isn't in 68 of them begins to fade. At `players.avatar_gone_after_ticks` (100, which is three keyframes and a little)
   their body has been removed. One who is heard from in between fades back. A tick of which nothing came counts for
   nobody, because a burst of lost packets isn't a leave.
 - A viewer who has no avatar yet stands nowhere, and is sent nobody. So the client shows nobody.
 - When every avatar stops at once, the clock stops too, and this rule removes nobody. When the heartbeats have stopped
   too, for 1.5 s, or the connection is lost, everybody goes.
-- A session that ends properly is sent to nobody 0.25 s later, and whoever saw the person sees them gone within 1.5 s.
+- When a session ends properly, everybody is told within 0.25 s that its person has left.
   A client that vanishes without a word leaves after ten seconds of silence.
 - A client that removed people by the heartbeat's `tick` would show nobody. A check of two people fails when one is sent
   the other's avatar and doesn't draw them.
@@ -165,7 +188,7 @@ No packet says that a person has left, or is out of sight. A client compares the
   clamped is 0. Then it adds the root, and relays the sum: from the authority, `pos` is the part's place in the
   world, and `vel` is the sum of the root's velocity and the part's, held to the range of an Int16.
 - `rot` is relayed as it came.
-- The authority sends the parts of a tick with the avatar of that tick, all from the one root.
+- A part has the root of its own tick in it. The avatar of that tick needn't come with it.
 
 What isn't on the wire: which avatar a person wears, how tall they are, and any part beyond these four.
 
