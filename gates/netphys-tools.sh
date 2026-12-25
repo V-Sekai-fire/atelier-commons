@@ -165,6 +165,10 @@ step -t 600 "netphysd_steps_differential (a step of netphysd is what it was befo
 result-tools/bin/netphysd_steps_differential result-guest/share/cube.elf fdbserver/netphys/tools/netphysd_steps_f734a880.txt
 STEP
 
+step -t 1800 "role_step_differential (the island authority steps the guest as netphysd does, and what a new holder keeps)" <<'STEP'
+result-tools/bin/role_step_differential result-guest/share/cube.elf "$(sha256sum result-guest/share/cube.elf | cut -d " " -f 1)"
+STEP
+
 step -t 600 "resident_proof broadcast (a tick's frames come from memory and dead-reckon onto the island's path)" <<'STEP'
 result-tools/bin/resident_proof result-guest/share/cube.elf broadcast
 STEP

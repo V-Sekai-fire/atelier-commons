@@ -1,0 +1,10 @@
+# island_physics: the holder is lost when the pile sleeps, and the new one moves nothing.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysicsResting'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'resting'
+    guest_file = 'cube.elf'

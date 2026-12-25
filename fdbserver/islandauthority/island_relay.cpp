@@ -26,6 +26,7 @@
 #include "fdbrpc/fdbrpc.h"
 #include "fdbserver/islandauthority/IslandAuthority.h"
 #include "fdbserver/islandauthority/island_discovery.h"
+#include "fdbserver/islandauthority/island_world.h"
 #include "fdbserver/islandauthority/island_interest.h"
 #include "fdbserver/islandauthority/island_machine.h"
 #include "fdbserver/islandauthority/island_relay.h"
@@ -160,6 +161,12 @@ std::string pose_value(netphys::EntityPacket const& p_pose) {
 		value[31 + axis * 2] = (char)((uint16_t)p_pose.rot[axis] >> 8);
 	}
 	return value;
+}
+
+// A cube's committed row: its pose as every row of a pose has it, then its spin and whether it sleeps, which a new
+// holder's world goes on with. A reader of the pose takes the first POSE_BYTES.
+std::string pose_row(netphys::EntityPacket const& p_pose, bool p_asleep) {
+	return pose_value(p_pose) + std::string((const char*)p_pose.payload.data(), SPIN_BYTES) + (p_asleep ? '\1' : '\0');
 }
 
 // Whether the rules and facts prove predicate(first, second). A search that did not run to its end proves nothing.
@@ -329,6 +336,8 @@ struct IslandFeed {
 	}
 };
 
+constexpr uint64_t WORLD_REPORT_TICKS = 32 * 60;
+
 struct IslandShell {
 	Database database;
 	UID id;
@@ -336,6 +345,7 @@ struct IslandShell {
 	uint32_t place = 0; // the zone's, by its row: which of the edge's ports it is
 	uint64_t owner = 0;
 	Reference<IslandLeaseHeld> lease_held;
+	std::unique_ptr<IslandWorld> world; // the guest, warm before a claim, when the rows name one
 	PromiseStream<Event> mailbox;
 
 	Reference<netphys_flow::UdpEdge> edge;
@@ -350,6 +360,10 @@ struct IslandShell {
 	uint64_t pushes_moved_seen = 0;
 	uint64_t pushes_behind_seen = 0;
 	uint64_t idle_at_bound_seen = 0;
+	uint64_t world_ticks = 0;
+	double world_seconds = 0; // of the ticks since the last report
+	double world_seconds_most = 0;
+	uint64_t world_instructions = 0;
 	double span_first_sent = 0; // when the rows of the span commit in flight were first sent
 	uint64_t party_seed = 0; // the seed the island's party is on, written with its row
 	Action last_tick; // the tick delivered before this one, for the planted stale delivery
@@ -399,6 +413,7 @@ Future<Optional<T>> within(Future<T> p_transaction, int64_t p_milliseconds) {
 Future<Event> restore_island(IslandShell* p_shell) {
 	CommittedSpan span;
 	std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
+	std::set<uint32_t> asleep;
 	bool started = false;
 	std::vector<uint32_t> restored_built;
 	std::vector<IslandMachine::CubeState> restored_shown;
@@ -416,6 +431,7 @@ Future<Event> restore_island(IslandShell* p_shell) {
 				span = parse_span(netphys::gate::toByteString(raw.get())).value_or(CommittedSpan{});
 			}
 			restored.clear();
+			asleep.clear();
 			RangeResult poses = co_await read.getRange(
 			    KeyRangeRef(key_of(pose_key(p_shell->zone, 0)), key_of(pose_key(p_shell->zone, 0xffffffffu))),
 			    RESTORED_CUBES_MOST);
@@ -424,7 +440,13 @@ Future<Event> restore_island(IslandShell* p_shell) {
 					continue;
 				}
 				netphys::EntityPacket pose = pose_of(row.value.begin());
+				if (row.value.size() >= (int)(POSE_BYTES + SPIN_BYTES)) {
+					std::copy_n(row.value.begin() + POSE_BYTES, SPIN_BYTES, pose.payload.begin());
+				}
 				pose.gid = (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(row.key.substr(5, 4)));
+				if (row.value.size() > (int)(POSE_BYTES + SPIN_BYTES) && row.value[POSE_BYTES + SPIN_BYTES] != 0) {
+					asleep.insert(pose.gid);
+				}
 				pose.subIndex = p_shell->zone;
 				restored.emplace_back(0, pose);
 			}
@@ -435,6 +457,7 @@ Future<Event> restore_island(IslandShell* p_shell) {
 				if (!places.empty()) {
 					started = true;
 					restored.clear();
+					asleep.clear();
 				}
 				for (netphys::scene::Place const& place : places) {
 					netphys::EntityPacket pose;
@@ -502,6 +525,7 @@ Future<Event> restore_island(IslandShell* p_shell) {
 	event.committed_tick = span.last_tick;
 	event.started = started;
 	event.restored = std::move(restored);
+	event.restored_asleep = std::move(asleep);
 	event.restored_built = std::move(restored_built);
 	event.restored_shown = std::move(restored_shown);
 	event.shown_epoch = span.shown_epoch;
@@ -562,7 +586,76 @@ Future<std::vector<IslandZone>> read_zones(Database p_database) {
 	co_return zones;
 }
 
+// Loads the guest and starts it. This is done before the claim, because it takes longer than a lease is kept without
+// a commit.
+Future<Void> warm_world(IslandShell* p_shell) {
+	std::unique_ptr<IslandWorld> world = std::make_unique<IslandWorld>();
+	bool ready = co_await world->begin(p_shell->database);
+	TraceEvent("IslandAuthority_WorldReady", p_shell->id)
+	    .detail("Ready", ready)
+	    .detail("Instructions", world->physics.instructions());
+	if (ready) {
+		p_shell->world = std::move(world);
+	}
+}
+
+// Steps the island's world by the tick that p_action names. What the guest is told is what the island decided: a
+// planted defect stands between the two, after the record that a check steps again.
+Future<Void> step_world(IslandShell* p_shell, Action p_action) {
+	double started = now();
+	uint64_t before = p_shell->world->physics.instructions();
+	std::vector<WorldCommand> commands = p_action.world_commands;
+	const PlantedDefects& defects = planted_defects();
+	bool planted_now = p_action.tick % 32 == 0;
+	if (defects.world_input_changed && planted_now) {
+		// planted: the guest is told something that the island did not decide
+		commands.push_back(WorldCommand{ WorldCommand::Kind::move, 2, {} });
+		commands.back().pose.vel[1] = 1;
+		defects.took_effect("world_input_changed");
+	}
+	Optional<WorldTick> stepped;
+	if (defects.world_step_left_out && planted_now && p_shell->world_ticks > 0) {
+		stepped = p_shell->world->physics.result(); // planted: the tick is taken and the world has not moved
+		defects.took_effect("world_step_left_out");
+	} else {
+		Optional<WorldTick> taken = co_await p_shell->world->tick(commands);
+		stepped = taken;
+		if (defects.world_step_seconds > 0) {
+			co_await delay(defects.world_step_seconds);
+		}
+	}
+	Event event;
+	event.kind = EventKind::world_stepped;
+	event.outcome = stepped.present() ? ANSWER_COMMITTED : ANSWER_ERROR;
+	if (stepped.present()) {
+		event.world_tick = stepped.get();
+	} else {
+		TraceEvent(SevWarnAlways, "IslandAuthority_WorldFailed", p_shell->id).detail("Zone", p_shell->zone);
+	}
+	if (observations().recording && stepped.present()) {
+		observations().world_steps.push_back(Observations::WorldStep{
+		    p_shell->zone, p_shell->owner, p_action.epoch, p_action.tick, p_action.world_commands, stepped.get() });
+	}
+	p_shell->world_ticks++;
+	p_shell->world_seconds += now() - started;
+	p_shell->world_seconds_most = std::max(p_shell->world_seconds_most, now() - started);
+	p_shell->world_instructions += p_shell->world->physics.instructions() - before;
+	if (p_shell->world_ticks % WORLD_REPORT_TICKS == 0) {
+		TraceEvent("IslandAuthority_World", p_shell->id)
+		    .detail("Zone", p_shell->zone)
+		    .detail("Ticks", p_shell->world_ticks)
+		    .detail("MeanSeconds", p_shell->world_seconds / WORLD_REPORT_TICKS)
+		    .detail("MostSeconds", p_shell->world_seconds_most)
+		    .detail("Instructions", p_shell->world_instructions / WORLD_REPORT_TICKS);
+		p_shell->world_seconds = 0;
+		p_shell->world_seconds_most = 0;
+		p_shell->world_instructions = 0;
+	}
+	p_shell->mailbox.send(event);
+}
+
 Future<Void> claim_island(IslandShell* p_shell) {
+	co_await warm_world(p_shell);
 	Transaction transaction(p_shell->database);
 	netphys::gate::FlowTxnAdapter adapter{ &transaction };
 	if (g_network->isSimulated()) {
@@ -623,6 +716,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	Event event = read.get();
 	event.epoch = claim.epoch;
 	event.sequence = claim.tick;
+	event.has_world = p_shell->world != nullptr;
 	for (IslandZone const& zone : zones) {
 		event.zones.push_back(zone.zone);
 	}
@@ -755,7 +849,7 @@ Future<Event> answer_action(IslandShell* p_shell,
 	adapter.owner = p_shell->owner;
 	adapter.epoch = p_action.epoch;
 	for (netphys::EntityPacket const& pose : p_action.poses) {
-		adapter.rows.push_back({ pose_key(p_shell->zone, pose.gid), pose_value(pose) });
+		adapter.rows.push_back({ pose_key(p_shell->zone, pose.gid), pose_row(pose, false) });
 	}
 	bool takes = p_action.request.action == netphys::OP_GRAB || p_action.request.action == netphys::OP_TAKE;
 	if (takes) {
@@ -1562,8 +1656,12 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 				co_return netphys::LEASE_FENCED;
 			}
 			for (netphys::EntityPacket const& pose : p_action.poses) {
-				std::string value = pose_value(pose);
+				std::string value = pose_row(pose, p_action.asleep.contains(pose.gid));
 				transaction.set(key_of(pose_key(p_shell->zone, pose.gid)), key_of(value));
+			}
+			if (p_action.world_digest.has_value()) {
+				std::string digest = netphys::keys::valueU64(p_action.world_digest.value());
+				transaction.set(key_of(world_digest_key(p_shell->zone)), key_of(digest));
 			}
 			for (IslandMachine::ShownChange const& change : p_action.shown_changes) {
 				Key row = key_of(shown_key(p_shell->zone, change.gid));
@@ -2195,6 +2293,9 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 			feed->beatIsland(p_action.heartbeat, heartbeat_sent_microseconds, now_microseconds);
 		}
 		break;
+	case ActionKind::step_world:
+		in_flight.add(step_world(this, p_action));
+		break;
 	case ActionKind::fenced:
 		lease_held->held = false;
 		break;
@@ -2470,6 +2571,7 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	    .detail("HeldBack", machine.held_back)
 	    .detail("PushesBehind", machine.pushes_behind)
 	    .detail("AgedOut", machine.aged_out)
+	    .detail("WorldLate", machine.world_late)
 	    .detail("Sequence", machine.sequence)
 	    .detail("Tick", machine.tick)
 	    .detail("CommittedTick", machine.committed_tick);
