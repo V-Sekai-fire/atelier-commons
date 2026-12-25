@@ -1178,6 +1178,10 @@
         '';
       };
 
+      # .#client_motion_matching: what walks the legs of the client's avatars (client/nix/motion_matching.nix), as an
+      # engine extension for Windows and Linux with its clips. gates/client_legs.sh holds it.
+      clientMotionMatching = pkgs.callPackage ./client/nix/motion_matching.nix { inherit llvmMingw; };
+
       # A content-addressed copy of the cross toolchain file, so editing unrelated tracked files does
       # not change its store path and force the cross deps (boost/openssl/…) to rebuild.
       winToolchainFile = ./cmake/llvm-mingw.cmake;
@@ -1910,6 +1914,7 @@ EOF
         client-engine-windows = clientEngineWindows;
         client-engine-custom-windows = customEngineWindows;
         client-engine-custom-build = import ./desk/engine.nix { inherit pkgs; };
+        client_motion_matching = clientMotionMatching;
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         logic_language_diagrams = logicLanguageDiagrams;
@@ -1981,6 +1986,16 @@ EOF
           type = "app";
           program = "${deskProgram}/bin/desk";
           meta.description = "Run a procedure of the desk: set a machine up, run gates, land a branch, publish";
+        };
+        client_motion_matching_write = {
+          type = "app";
+          program = "${pkgs.writeShellScript "client_motion_matching_write" ''
+            to="$(${pkgs.git}/bin/git rev-parse --show-toplevel)/client/motion_matching/built"
+            ${pkgs.coreutils}/bin/mkdir -p "$to"
+            ${pkgs.coreutils}/bin/cp -r --no-preserve=mode,ownership ${clientMotionMatching}/client/. "$to/"
+            echo "wrote $to"
+          ''}";
+          meta.description = "Put the motion matcher's libraries and clips where the client loads them from";
         };
       };
 

@@ -189,7 +189,7 @@ Four causes hold the gap open:
 - The server knows cubes, not people, so presence has nothing to relay.
 - Each tick waits on its own FoundationDB commit, so the commit's latency caps the rate, and a late tick is
   slow without saying so.
-- The client reaches the tick only as held cubes. Its head and hands are three of them, and a person in a
+- The client reaches the tick only as held cubes, because no authority takes what it sends of a person. A person in a
   real headset hasn't tried it, so nothing that person does reaches the tick as a person.
 - The authority is a program of its own, not actors on a recruited role, so new work has no role to join.
 
