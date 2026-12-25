@@ -160,6 +160,9 @@ public:
 	// The datagrams the sessions that are up received since the last call, in the order they arrived. Call
 	// after reapClosed: each names a session that is held.
 	std::vector<SessionDatagram> takeDatagrams();
+	// Take out, of the datagrams that wait for takeDatagrams, those that p_take says it has served. Unlike takeDatagrams
+	// it may be called while the datagrams of an earlier call are being served.
+	void serveDatagrams(std::function<bool(uint64_t p_session, const uint8_t* p_bytes, size_t p_count)> const& p_take);
 
 	// A cube's state, to every session that is up.
 	void publishPacket(EntityPacket const& p_packet, uint64_t p_nowUs);
