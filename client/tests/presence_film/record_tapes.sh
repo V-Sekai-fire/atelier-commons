@@ -8,7 +8,8 @@
 #                              When the walkers stood still too often with a crowd of 32, that tape is kept as
 #                              crowd_of_32 and crowd is recorded once more with 12. real_clients.txt says how many came
 #   record_tapes.sh rehearse   prepare and record old alone
-#   record_tapes.sh trial      prepare and record crowd with 12 on the new server, into OUT_trial
+#   record_tapes.sh trial      prepare and record crowd with 12, and one person near and far, on the new server, into
+#                              OUT_trial; and two whole clients see each other there (presence_client.gd)
 # What rehearse and trial record is marked by a file TRIAL, and make_film.ps1 makes no film of it.
 #   record_tapes.sh stop       whatever of it still runs
 #
@@ -140,6 +141,22 @@ crowd() {
 	awk '$4 == "up" { print $3 }' "$OUT/crowd.events" | sort -u | wc -l > "$OUT/real_clients.txt"
 }
 
+# Two clients as they are played, HELLO and all, against the server that is up.
+whole_clients() {
+	local player other hash pids=() status=0
+	hash="$(curl -s -m 5 "http://127.0.0.1:$((port[new] + 1))/cert-hash" | sed 's/.*"hash":"\([^"]*\)".*/\1/')"
+	for player in 201 203; do
+		other=$((404 - player))
+		"$ENGINE" --headless --path "$(wslpath -m "$NEW_CLIENT")" --script res://tests/cube_sandbox/presence_client.gd -- \
+			--gw="https://127.0.0.1:${port[new]}/zone" --cert="$hash" --zone=7777 --player="$player" --body=1,2,3 \
+			--poses=generator:walk_about --watch-person="$other" --stay=3 > "$OUT/whole_client_$player.log" 2>&1 < /dev/null &
+		pids+=($!)
+	done
+	for player in "${pids[@]}"; do wait "$player" || status=$?; done
+	grep -h PRESENCE_CLIENT "$OUT"/whole_client_*.log || true
+	echo "whole clients: the last failure's exit status is $status, 0 is none"
+}
+
 stop() { # new|old, server|all
 	local which="$1" name
 	for name in netphysd fdb; do
@@ -189,6 +206,8 @@ trial)
 	database new
 	serve new
 	tape crowd new presence_crowd.txt 401 12
+	tape still new presence_still.txt 201,203
+	whole_clients
 	awk '$4 == "up" { print $3 }' "$OUT/crowd.events" | sort -u | wc -l > "$OUT/real_clients.txt"
 	echo "Trial, server commit $NEW_COMMIT" > "$OUT/server.txt"
 	;;

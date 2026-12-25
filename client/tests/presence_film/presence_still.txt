@@ -1,0 +1,18 @@
+# For a look at one person near and at 60 m: 201 looks on, 203 walks away and comes back.
+201 enter
+201 wait 1
+201 go 0 0
+201 meet ready 2
+201 case look
+201 meet done 2
+201 end look
+203 enter
+203 wait 1
+203 go 3 0
+203 meet ready 2
+203 wait 3
+203 go 60 0
+203 wait 3
+203 go 3 0
+203 wait 1
+203 meet done 2

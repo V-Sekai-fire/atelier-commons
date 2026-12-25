@@ -1,4 +1,4 @@
-# The walks of the film. 201 is A, who looks on; 202 is B, who walks; 203 comes late. A crowd is a script of its own:
+# The walks of the film. 201 is A, who looks on; 203 is B, who walks; 202 comes late. The client gives an avatar by the number, and those of 201 and 203 differ. A crowd is a script of its own:
 # people_sight_script.py crowd.
 201 enter
 201 wait 1
@@ -16,31 +16,31 @@
 201 go 3 -1
 201 meet late 3
 201 meet all_done 3
-202 enter
-202 wait 1
-202 go 3 0
-202 wait 1
-202 meet far 2
-202 wait 2
-202 go 211 0
-202 wait 2
-202 go 3 0
-202 wait 1
-202 meet far_done 2
-202 go 27 -0.75
-202 meet pass 2
-202 go -27 -0.75
-202 meet passed 2
-202 go 4 2
-202 meet late 3
-202 meet all_done 3
-203 meet late 3
-203 case nowhere
-203 wait 4
 203 enter
-203 wait 4
-203 end nowhere
+203 wait 1
+203 go 3 0
+203 wait 1
+203 meet far 2
+203 wait 2
+203 go 211 0
+203 wait 2
+203 go 3 0
+203 wait 1
+203 meet far_done 2
+203 go 27 -0.75
+203 meet pass 2
+203 go -27 -0.75
+203 meet passed 2
+203 go 4 2
+203 meet late 3
 203 meet all_done 3
+202 meet late 3
+202 case nowhere
+202 wait 4
+202 enter
+202 wait 4
+202 end nowhere
+202 meet all_done 3
 # 204 to 207 walk about at random beside and behind A all the time, two on each side, so that enough is there to judge.
 204 enter
 204 wait 1

@@ -47,11 +47,11 @@
 			"case": "far",
 			"tape": "walks",
 			"viewer": 201,
-			"second": 202,
-			"walker": 202,
+			"second": 203,
+			"walker": 203,
 			"letters": [
 				201,
-				202
+				203
 			],
 			"look": [
 				1,
@@ -87,11 +87,11 @@
 			"case": "pass",
 			"tape": "walks",
 			"viewer": 201,
-			"second": 202,
-			"walker": 202,
+			"second": 203,
+			"walker": 203,
 			"letters": [
 				201,
-				202
+				203
 			],
 			"look": [
 				1,
@@ -125,11 +125,11 @@
 		{
 			"case": "nowhere",
 			"tape": "walks",
-			"viewer": 203,
+			"viewer": 202,
 			"second": 201,
 			"walker": 201,
 			"letters": [
-				203,
+				202,
 				201
 			],
 			"look": [
