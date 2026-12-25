@@ -30,6 +30,8 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 namespace {
 const uint32_t LOOPBACK = 0x7f000001;
@@ -52,6 +54,8 @@ struct Session {
 	fz_quic* quic = nullptr;
 	uint16_t localPort = 0;
 	const char* name = "?";
+	// Every datagram that came since they were last taken: one packet may carry several, and the engine keeps one.
+	std::vector<std::vector<uint8_t>> arrived;
 };
 
 int openSocket(uint16_t& outPort) {
@@ -72,6 +76,12 @@ int openSocket(uint16_t& outPort) {
 
 // Pump one session: drain its UDP socket into the engine, then flush the engine's packets out.
 void pump(Session& s, uint16_t serverPort, uint64_t t) {
+	fz_quic_set_datagram_receiver(
+	    s.quic,
+	    [](void* p_context, const uint8_t* p_bytes, size_t p_count) {
+		    ((std::vector<std::vector<uint8_t>>*)p_context)->emplace_back(p_bytes, p_bytes + p_count);
+	    },
+	    &s.arrived);
 	uint8_t buf[2048];
 	for (int i = 0; i < 64; i++) {
 		struct sockaddr_in from{};
@@ -122,21 +132,24 @@ int sendAndAwaitReply(Session& s,
                       int reqLen,
                       uint32_t expectGid,
                       uint32_t* outIdentity = nullptr) {
+	s.arrived.clear();
 	fz_quic_send_datagram(s.quic, req, reqLen);
 	for (int round = 0; round < 4000; round++) {
 		uint64_t t = now_us();
 		pump(s, serverPort, t);
 		pump(other, serverPort, t);
-		uint8_t dg[2048];
-		size_t n = fz_quic_take_datagram(s.quic, dg, sizeof dg);
-		uint8_t outcome = 0;
-		uint32_t gid = 0;
-		bool identified = n == (size_t)netphys::WIRE_REPLY_BYTES + 4;
-		if ((n == (size_t)netphys::WIRE_REPLY_BYTES || identified) && netphys::decodeReply(dg, outcome, gid) &&
-		    outcome != netphys::ANSWER_PENDING && gid == expectGid) {
-			if (identified && outIdentity != nullptr)
-				*outIdentity = ((uint32_t)dg[5] << 24) | ((uint32_t)dg[6] << 16) | ((uint32_t)dg[7] << 8) | dg[8];
-			return outcome;
+		std::vector<std::vector<uint8_t>> arrived = std::exchange(s.arrived, {});
+		for (std::vector<uint8_t> const& dg : arrived) {
+			uint8_t outcome = 0;
+			uint32_t gid = 0;
+			bool identified = dg.size() == (size_t)netphys::WIRE_REPLY_BYTES + 4;
+			if ((dg.size() == (size_t)netphys::WIRE_REPLY_BYTES || identified) &&
+			    netphys::decodeReply(dg.data(), outcome, gid) && outcome != netphys::ANSWER_PENDING &&
+			    gid == expectGid) {
+				if (identified && outIdentity != nullptr)
+					*outIdentity = ((uint32_t)dg[5] << 24) | ((uint32_t)dg[6] << 16) | ((uint32_t)dg[7] << 8) | dg[8];
+				return outcome;
+			}
 		}
 		rest();
 	}
@@ -152,21 +165,23 @@ int collectState(Session& s,
                  uint64_t* lastStamp = nullptr,
                  uint32_t onlyGid = 0) {
 	int count = 0;
+	s.arrived.clear();
 	for (int round = 0; round < rounds; round++) {
 		uint64_t t = now_us();
 		pump(s, serverPort, t);
 		pump(other, serverPort, t);
-		uint8_t dg[2048];
-		size_t n = fz_quic_take_datagram(s.quic, dg, sizeof dg);
-		netphys::EntityPacket pkt;
-		if (n >= (size_t)netphys::ENTITY_PACKET_BYTES && netphys::decodeEntityPacket(dg, pkt) &&
-		    (pkt.classOwner >> 24) == netphys::CLASS_PROP &&
-		    (onlyGid == 0 || pkt.gid == onlyGid)) { // a cube frame, not an island heartbeat
-			count++;
-			for (int i = 0; i < 3; i++)
-				lastPosUm[i] = pkt.posUm[i];
-			if (lastStamp != nullptr)
-				*lastStamp = pkt.hlc;
+		std::vector<std::vector<uint8_t>> arrived = std::exchange(s.arrived, {});
+		for (std::vector<uint8_t> const& dg : arrived) {
+			netphys::EntityPacket pkt;
+			if (dg.size() >= (size_t)netphys::ENTITY_PACKET_BYTES && netphys::decodeEntityPacket(dg.data(), pkt) &&
+			    (pkt.classOwner >> 24) == netphys::CLASS_PROP &&
+			    (onlyGid == 0 || pkt.gid == onlyGid)) { // a cube frame, not an island heartbeat
+				count++;
+				for (int i = 0; i < 3; i++)
+					lastPosUm[i] = pkt.posUm[i];
+				if (lastStamp != nullptr)
+					*lastStamp = pkt.hlc;
+			}
 		}
 		rest();
 	}
@@ -184,21 +199,23 @@ int say_hello(Session& r_session,
 		fz_quic_send_datagram(r_session.quic, hello, sizeof hello);
 		for (int round = 0; round < 1500; round++) {
 			pump(r_session, p_server_port, now_us());
-			uint8_t answer[1500];
-			size_t count = fz_quic_take_datagram(r_session.quic, answer, sizeof answer);
-			island_authority::SessionCommand welcomed;
-			if (island_authority::decode_session(answer, count, island_authority::COMMAND_WELCOME, welcomed)) {
-				r_asked = welcomed;
-				return 0;
-			}
-			if (island_authority::decode_redirect(answer, count, r_redirect)) {
-				return 1;
-			}
-			uint8_t outcome = 0;
-			uint32_t gid = 0;
-			if (count == (size_t)netphys::WIRE_REPLY_BYTES && netphys::decodeReply(answer, outcome, gid) &&
-			    outcome == 1) {
-				return 2;
+			std::vector<std::vector<uint8_t>> arrived = std::exchange(r_session.arrived, {});
+			for (std::vector<uint8_t> const& answer : arrived) {
+				island_authority::SessionCommand welcomed;
+				if (island_authority::decode_session(
+				        answer.data(), answer.size(), island_authority::COMMAND_WELCOME, welcomed)) {
+					r_asked = welcomed;
+					return 0;
+				}
+				if (island_authority::decode_redirect(answer.data(), answer.size(), r_redirect)) {
+					return 1;
+				}
+				uint8_t outcome = 0;
+				uint32_t gid = 0;
+				if (answer.size() == (size_t)netphys::WIRE_REPLY_BYTES &&
+				    netphys::decodeReply(answer.data(), outcome, gid) && outcome == 1) {
+					return 2;
+				}
 			}
 			rest();
 		}
@@ -216,30 +233,8 @@ bool look(Session& r_session, uint16_t p_server_port, uint32_t p_zone, uint32_t 
 		uint64_t last_tick = 0;
 		int states = 0;
 	};
-	struct Looked {
-		std::map<uint32_t, Seen> seen;
-		bool ticks = true;
-		bool begun = false;
-	} looked;
-	// The engine keeps one datagram for take_datagram, and a tick sends one for each cube: each is taken as it comes.
-	fz_quic_set_datagram_receiver(
-	    r_session.quic,
-	    [](void* p_context, const uint8_t* p_bytes, size_t p_count) {
-		    Looked& looks = *(Looked*)p_context;
-		    netphys::EntityPacket packet;
-		    if (!looks.begun || p_count != (size_t)netphys::ENTITY_PACKET_BYTES ||
-		        !netphys::decodeEntityPacket(p_bytes, packet) || (packet.classOwner >> 24) != netphys::CLASS_PROP) {
-			    return;
-		    }
-		    Seen& cube = looks.seen[packet.gid];
-		    uint64_t tick = packet.hlc >> 16;
-		    looks.ticks = looks.ticks && tick != 0;
-		    cube.first_tick = cube.states == 0 ? tick : cube.first_tick;
-		    cube.last_tick = tick;
-		    cube.last = packet;
-		    cube.states++;
-	    },
-	    &looked);
+	std::map<uint32_t, Seen> seen;
+	bool ticks = true;
 	uint64_t began = now_us();
 	uint64_t moves = 0;
 	while (now_us() < began + 2100000) {
@@ -253,12 +248,27 @@ bool look(Session& r_session, uint16_t p_server_port, uint32_t p_zone, uint32_t 
 			netphys::player::encode_move(move, packet);
 			fz_quic_send_datagram(r_session.quic, packet, sizeof packet);
 		}
-		looked.begun = now_us() > began + 100000;
+		bool begun = now_us() > began + 100000;
 		pump(r_session, p_server_port, now_us());
+		std::vector<std::vector<uint8_t>> arrived = std::exchange(r_session.arrived, {});
+		for (std::vector<uint8_t> const& bytes : arrived) {
+			netphys::EntityPacket packet;
+			if (!begun || bytes.size() != (size_t)netphys::ENTITY_PACKET_BYTES ||
+			    !netphys::decodeEntityPacket(bytes.data(), packet) ||
+			    (packet.classOwner >> 24) != netphys::CLASS_PROP) {
+				continue;
+			}
+			Seen& cube = seen[packet.gid];
+			uint64_t tick = packet.hlc >> 16;
+			ticks = ticks && tick != 0;
+			cube.first_tick = cube.states == 0 ? tick : cube.first_tick;
+			cube.last_tick = tick;
+			cube.last = packet;
+			cube.states++;
+		}
 		rest();
 	}
-	fz_quic_set_datagram_receiver(r_session.quic, nullptr, nullptr);
-	for (std::pair<const uint32_t, Seen> const& entry : looked.seen) {
+	for (std::pair<const uint32_t, Seen> const& entry : seen) {
 		std::printf("seen %u %lld %lld %lld %d %llu %u\n",
 		            entry.first,
 		            (long long)entry.second.last.posUm[0],
@@ -268,7 +278,7 @@ bool look(Session& r_session, uint16_t p_server_port, uint32_t p_zone, uint32_t 
 		            (unsigned long long)(entry.second.last_tick - entry.second.first_tick + 1),
 		            entry.second.last.classOwner & 0xffffff);
 	}
-	return looked.ticks;
+	return ticks;
 }
 
 } // namespace
