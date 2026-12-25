@@ -1163,7 +1163,7 @@
 
       # .#client_live_muscles: what computes the wearer's muscles (client/nix/live_muscles.nix), for Windows and Linux.
       # gates/live_muscles.sh holds it.
-      clientLiveMuscles = pkgs.callPackage ./client/nix/live_muscles.nix { inherit llvmMingw; };
+      clientLiveMuscles = pkgs.callPackage ./client/nix/live_muscles.nix { inherit llvmMingw clientMotionMatching; };
 
       # A content-addressed copy of the cross toolchain file, so editing unrelated tracked files does
       # not change its store path and force the cross deps (boost/openssl/…) to rebuild.
@@ -1961,7 +1961,7 @@ EOF
       };
 
       apps.${system} = {
-        # Puts the muscles' library where the client loads it from: run it in the repository.
+        # Puts the muscles' files where the client loads it from: run it in the repository.
         client_live_muscles_write = {
           type = "app";
           program = "${pkgs.writeShellApplication {
@@ -1971,9 +1971,6 @@ EOF
               mkdir -p "$to"
               cp -rL --no-preserve=mode ${clientLiveMuscles}/client/. "$to/"
               echo "written: $to"
-              for data in body.mjb muscle_motions.bin; do
-                [ -f "$to/$data" ] || echo "missing, and not built here: $to/$data"
-              done
             '';
           }}/bin/client_live_muscles_write";
         };

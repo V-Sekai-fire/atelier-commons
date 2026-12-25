@@ -60,19 +60,23 @@ public:
 	// The frame's clip and time, at a time of the clock; the clock of the program is the machine's, that of a film or a
 	// test its own, and then the ticks are run here and now.
 	std::vector<double> follow(const Played& played, double clock);
-	// Each muscle's points, x y z in the world's turn from the floor under the pelvis, and its activation; the tick
+	// Each muscle's points, x y z in the world's turn from the floor under the pelvis, of the wearer's
+	// size, and its activation; the tick
 	// before and the last. Empty when they were given already.
 	std::vector<float> points();
 	double share(double clock) const; // from the tick before to the last one, for what is drawn now
 	Status status();
 	std::string muscles() const; // a line for each muscle: its name, and the newtons it has at most
 	std::string stopped(); // why nothing runs any more, or nothing
+	double neck_height() const { return rest_neck; }
 	void stop();
 
 	std::atomic<bool> threaded{ true };
 	// Off, as standing is not calm enough for an avatar (live_body_test.cpp has the limits): the pose is then the clip's.
 	std::atomic<bool> simulate{ false };
 	std::atomic<bool> show_points{ false };
+	std::atomic<double> wearer_hips{ 0.0 }; // metres over the floor, standing: the figure is drawn to these heights
+	std::atomic<double> wearer_neck{ 0.0 };
 	std::atomic<double> budget_seconds{ 0.0025 }; // a tick, on average; over it the body is given up. 0: any
 	std::atomic<double> error_most{ 0.35 }; // metres, any body off the motion, and
 	std::atomic<double> error_mean{ 0.08 }; // all of them on average: then it is given up
@@ -101,6 +105,7 @@ private:
 	void fade_out(Drawn& to, double clock) const;
 	void face_clip(int clip, double seconds);
 	void measure(Drawn& drawn, double fade);
+	void fit(double hips, double* point) const;
 	void draw_points(const Played& played);
 	void give_up(const std::string& why, double clock);
 
@@ -109,6 +114,7 @@ private:
 	std::vector<float> motions;
 	std::vector<double> place, before, after, velocity, acceleration, left, right;
 	int part_body[walk_clips::JOINTS] = {};
+	double rest_hips = 1.0, rest_neck = 1.5;
 
 	mutable std::mutex lock;
 	std::condition_variable wake;

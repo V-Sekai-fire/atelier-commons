@@ -12,6 +12,7 @@
 //   share(clock)                 how far what is drawn now is from the tick before to the last one
 //   status()                     see the end of this file's `status`
 //   stopped(), muscles()        text
+//   neck_height()                of the skeleton, standing
 #include "gdextension_interface.h"
 #include "live_body.h"
 
@@ -30,7 +31,7 @@ struct Method {
 	Kind gives;
 };
 
-enum Which { OPEN, SET, FOLLOW, POINTS, SHARE, STATUS, STOPPED, MUSCLES };
+enum Which { OPEN, SET, FOLLOW, POINTS, SHARE, STATUS, STOPPED, MUSCLES, NECK_HEIGHT };
 
 const Method METHODS[] = {
 	{ "open", { Kind::Bytes, Kind::Bytes, Kind::Bytes }, Kind::Text },
@@ -41,6 +42,7 @@ const Method METHODS[] = {
 	{ "status", {}, Kind::Wides },
 	{ "stopped", {}, Kind::Text },
 	{ "muscles", {}, Kind::Text },
+	{ "neck_height", {}, Kind::Real },
 };
 
 struct Engine {
@@ -149,6 +151,10 @@ std::string set(LiveBody& live, const std::string& name, double value) {
 		live.simulate = value != 0.0;
 	} else if (name == "show_points") {
 		live.show_points = value != 0.0;
+	} else if (name == "wearer_hips") {
+		live.wearer_hips = value;
+	} else if (name == "wearer_neck") {
+		live.wearer_neck = value;
 	} else if (name == "threaded") {
 		live.stop();
 		live.threaded = value != 0.0;
@@ -217,6 +223,9 @@ void call_typed(void* method, GDExtensionClassInstancePtr instance, const GDExte
 		break;
 	case MUSCLES:
 		give(live.body.model == nullptr ? std::string() : live.muscles(), result);
+		break;
+	case NECK_HEIGHT:
+		*static_cast<double*>(result) = live.neck_height();
 		break;
 	}
 }
