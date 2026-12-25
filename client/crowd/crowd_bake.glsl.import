@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://3sf2wcmxmo5i"
+path="res://.godot/imported/crowd_bake.glsl-ed9fda46fa07ecad026587c8c447d4d4.res"
+
+[deps]
+
+source_file="res://crowd/crowd_bake.glsl"
+dest_files=["res://.godot/imported/crowd_bake.glsl-ed9fda46fa07ecad026587c8c447d4d4.res"]
+
+[params]
+
