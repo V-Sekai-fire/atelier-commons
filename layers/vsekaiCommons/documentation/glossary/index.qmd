@@ -1,0 +1,64 @@
+# About this glossary {.unnumbered}
+
+This glossary is an index of the technology of the V-Sekai layers. It is for a person who designs what people
+see and do, and for anyone who is lost in the contract. Each term is one card. The contract is the full
+text; a card only points into it.
+
+::: {.content-visible when-format="html:js"}
+The whole glossary is also one file: [PDF](V-Sekai-glossary.pdf) or [EPUB](V-Sekai-glossary.epub).
+:::
+
+## The deck, from coarse to fine {.unnumbered}
+
+The deck is a small code for a large subject. It is made the way a residual quantiser makes a code: the first
+level says roughly where a thing is, each level after it says what the level before left out, and what the
+last level leaves out is in the contract. One card has one code, and one code has one card.
+
+A code has four levels, written with full stops between them:
+
+| Level | What it holds | How many |
+|----|--------|----|
+| Realm | The largest division: for a person, for the machine, for the proof, or not here | {{< term-count level=realms >}} |
+| Group | One question that a reader asks | {{< term-count level=groups >}} |
+| Cluster | A few cards that are read together | {{< term-count level=clusters >}} |
+| Card | One term | {{< term-count >}} |
+
+Read the levels in order. A realm or a group in one sentence is often enough; a card is for when it is not;
+the page of the contract that a card names is for when the card is not.
+
+{{< groups >}}
+
+## How to read a card {.unnumbered}
+
+A card has two sides. On the website a card shows its picture side, and the button under it turns it over.
+In the EPUB and the PDF both sides are printed, the picture first.
+
+- The picture side has a small drawing, the name, the state, the face, and the term in one sentence.
+- The word side says how it works, why it is so, where its code is, which page of the contract has the full
+  text, and the work it rests on.
+
+The state says what exists.
+
+| State | What it means |
+|----|--------|
+| Built and gated | The code exists, and a check of the repository holds it, with planted faults that the check must catch |
+| Built | The code exists, and no check of the repository holds it |
+| Designed | A page of the contract decides it, and no code is behind it |
+| Tried once | It was tried once, and the result is written down |
+| Parked | It is kept, and it is not in use |
+| Removed | It was taken out |
+| Rejected | It was proposed and ruled out |
+| Missing | A reader would look for it, and it is not here |
+
+The face says how rare a thing of this quality is among games, as far as this project knows. Each card gives
+the ground of its face in one line.
+
+| Face | What it means |
+|----|--------|
+| Foil | Almost no game has this at this quality |
+| Rare | Few games have this at this quality |
+| Common | Many games have this at this quality |
+| Blank | Nothing is built here to rate: a design without code, or a thing that is not here |
+
+There are {{< term-count >}} cards: {{< term-count face=foil >}} foil, {{< term-count face=rare >}} rare,
+{{< term-count face=common >}} common and {{< term-count face=blank >}} blank.

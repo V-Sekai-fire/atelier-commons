@@ -1,0 +1,3 @@
+# What you see and do {#page-see_and_do}
+
+{{< cards group=see-and-do >}}

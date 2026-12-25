@@ -1,0 +1,7 @@
+# References {#page-references}
+
+Every card names at least one reference. A work that has a DOI is given by its DOI, and each DOI was asked for
+its record on the date shown. A work without one is given by an address that answered on the date shown, or by
+its ISBN. The references are kept in the form of a citation file, `CITATION.cff`, beside the terms.
+
+{{< references >}}
