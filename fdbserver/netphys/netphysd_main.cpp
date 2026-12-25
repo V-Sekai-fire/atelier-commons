@@ -36,13 +36,14 @@
 #include "fdbserver/netphys/NetphysRoute.h" // Stage F: node-endpoint + placement directory reads
 #include "fdbserver/netphys/NetphysScene.h"
 #include "fdbserver/netphys/NetphysSilent.h"
+#include "fdbserver/netphys/tick_catch_up.h"
 #include "fdbserver/netphys/NetphysMetricsPost.h"
 #include "fdbserver/netphys/NetphysServerGauges.h"
 #include "fdbserver/netphys/NetphysSnapshot.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/Sha256.h"
 #include "fdbserver/netphys/NetphysUdp.h"
-#include "fdbserver/netphys/people_on_tick.h"
+#include "fdbserver/netphys/people_viewers.h"
 #include "fdbserver/netphys/session_wire.h"
 extern "C" {
 #include "fz_ca.h"
@@ -63,6 +64,7 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include <optional>
 #include <pthread.h>
 #include <signal.h>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -622,8 +624,12 @@ struct Island {
 	std::vector<netphys::WorldOp> pendingOps;
 	std::map<uint32_t, HeldHand> held; // gid -> the holder's latest hand pose
 	std::vector<netphys::CubePose> poses;
-	uint64_t lastSimTickUs = 0;
+	uint64_t lastSimTickUs = 0; // the time the world has been stepped to (tick_catch_up.h)
 	uint64_t simTicks = 0;
+	bool wasSilent = false; // up to now, so that the time since its last tick isn't owed
+	int stepsUnmade = 0; // of a tick that went into sending the one before it again
+	uint64_t stepsLost = 0; // since it was last said
+	uint64_t stepsLostLoggedUs = 0;
 	bool forceBroadcast = false; // a late joiner needs one FULL STATE snapshot (all cubes, asleep included)
 	uint64_t provenUs = 0; // when the lease was last renewed or committed under, by the start of that transaction
 	uint64_t heartbeatSentUs = 0; // when the island's last heartbeat went; 0: none since it came up
@@ -648,9 +654,9 @@ struct Island {
 	// world staged for that tick. NetphysLease.h's IslandTickChain decides when the world steps.
 	netphys::IslandTickChain chain;
 
-	// Stage D: the previous tick's poses, so the merge broad-phase can finite-difference each cube's
-	// velocity for its 12-tick swept AABB (the guest emits pose, not velocity). A frame's velocity codes
-	// come from the same difference.
+	// Stage D: the poses one of the guest's steps before the last, so the merge broad-phase can finite-difference each
+	// cube's velocity for its 12-tick swept AABB (the guest emits pose, not velocity). A frame's velocity codes come
+	// from the same difference.
 	std::vector<netphys::CubePose> prevPoses;
 
 	// Each cube's committed authority rows (gid - 1): its holder's controls (tag 4) and its clock (tag 5).
@@ -1464,25 +1470,28 @@ int main(int argc, char** argv) {
 #ifdef NETPHYSD_PLANTED
 	// The build that the live gate must fail, by NETPHYSD_PLANT.
 	const std::string plant = "," + envOr("NETPHYSD_PLANT", "") + ","; // one, or several with commas
-	std::function<bool(const char*)> planted = [&plant](const char* p_name) {
+	std::set<std::string> plantNames = { "" };
+	std::function<bool(const char*)> planted = [&plant, &plantNames](const char* p_name) {
+		plantNames.insert(p_name);
 		return plant.find(std::string(",") + p_name + ",") != std::string::npos;
 	};
-	people.defects.loses = planted("loss_5") ? 5 : 0;
 	people.defects.cut_at_52 = planted("cut_at_52");
 	people.defects.ring_left_out = planted("ring_left_out");
 	people.defects.parts_beyond_halo = planted("parts_beyond_halo");
 	people.defects.one_never_sent = planted("one_never_sent");
 	people.defects.last_starved = planted("last_starved");
 	people.defects.gone_never_said = planted("gone_never_said");
-	people.defects.intents.no_repeats = planted("no_repeats");
-	people.defects.intents.no_keyframes = planted("no_keyframes");
-	people.defects.intents.change_swallowed = planted("change_swallowed");
-	people.defects.intents.everything = planted("every_tick");
+	people.defects.mail.sent_is_known = planted("sent_is_known");
+	people.defects.mail.left_is_forgotten = planted("left_goes_once");
+	people.defects.mail.doubt_forgotten = planted("doubt_forgotten");
+	people.defects.losses_unheard = planted("losses_unheard");
+	people.defects.change_swallowed = planted("change_swallowed");
+	people.defects.everything = planted("every_tick");
 	people.defects.no_band = planted("no_band");
-	people.defects.seen_by_island = planted("seen_by_island");
 	people.defects.written_player_accepted = planted("written_player");
 	people.defects.stale_move_taken = planted("stale_move");
 	people.defects.replaced_not_told = planted("replaced_not_told");
+	people.defects.away_keeps_told = planted("away_keeps_told");
 	if (planted("fail_open")) {
 		interest = netphys::InterestTable(false);
 	}
@@ -1519,6 +1528,9 @@ int main(int argc, char** argv) {
 		island_authority::encode_session(
 		    island_authority::COMMAND_BYE, island_authority::SessionCommand{ p_move.zone, p_move.player, 0 }, goodbye);
 		peers.sendTo(found->second, goodbye, sizeof goodbye, nowUs);
+	};
+	peers.fate = [&people](uint64_t p_session, const uint8_t* p_bytes, size_t p_count, bool p_arrived) {
+		people.fate(p_session, p_bytes, p_count, p_arrived);
 	};
 	uint64_t peopleLoggedUs = 0;
 	uint64_t peopleMicros = 0;
@@ -1656,26 +1668,26 @@ int main(int argc, char** argv) {
 		             worst.round_trip_us / 1000.0);
 	};
 
-	// The people of the island to each session whose player has them in halo 0, when a step of theirs is due.
-	auto publishPeople = [&](Island const& p_island, uint64_t p_nowUs) {
-		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(p_island.zone, p_nowUs);
+	// What each session is to be told of the people of all the islands here, when a step of theirs is due.
+	auto publishPeople = [&](uint64_t p_nowUs) {
+		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(p_nowUs, [&](uint32_t p_zone) {
+			std::map<uint32_t, Island>::const_iterator island = islands.find(p_zone);
+			// Past its lease the island may be another node's, whose people these then are.
+			return island != islands.end() && island->second.worldUp &&
+			       (!leaseMode || p_nowUs - island->second.provenUs < leaseTtlMs * 1000);
+		});
 		if (!shown.has_value()) {
 			return;
 		}
 		uint64_t startUs = ioDriver.now_us();
 		netphys::PlayerPlaces const places = playerPlaces();
-		std::vector<netphys::people::PersonPackets> const packets = people.packets(p_island.zone, *shown, p_nowUs);
 		bool sent = false;
 		for (std::pair<const uint64_t, netphys::SpaceSession>& entry : peers) {
 			if (fz_quic_session(entry.second.quic) != FZ_WT_UP) {
 				continue;
 			}
 			uint32_t player = people.player_of_session(entry.first).value_or(interest.playerOf(entry.first));
-			netphys::PlayerPlaces::const_iterator stands = places.find(player);
-			if (player == 0 || stands == places.end()) {
-				continue; // stands nowhere, so has no halo, or a later session has its player
-			}
-			if (people.hand(entry.first, player, stands->second, packets, p_nowUs, entry.second.outbox) > 0) {
+			if (people.hand_to(entry.first, player, places, p_nowUs, entry.second.outbox) > 0) {
 				fz_quic_datagram_ready(entry.second.quic);
 				sent = true;
 			}
@@ -1689,12 +1701,11 @@ int main(int argc, char** argv) {
 		peoplePublishes++;
 		if (p_nowUs - peopleLoggedUs >= 10000000) {
 			std::fprintf(stderr,
-			             "netphysd: people zone=%u here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times "
+			             "netphysd: people here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times "
 			             "in %.2f ms "
 			             "each, %.2f ms at most, %.1f ms apart at most\n",
-			             p_island.zone,
 			             shown->size(),
-			             (unsigned long long)(leaseMode ? p_island.chain.tick : p_island.simTicks),
+			             (unsigned long long)people.tick(),
 			             (unsigned long long)people.steps_made,
 			             (unsigned long long)people.steps_lost,
 			             peopleLoggedUs == 0 ? 0.0 : (p_nowUs - peopleLoggedUs) / 1e6,
@@ -1786,19 +1797,32 @@ int main(int argc, char** argv) {
 				people.ended(entry.first); // reapClosed frees it after this turn
 			}
 		}
-		for (std::pair<const uint32_t, Island>& entry : islands) {
-			// Past its lease the island may be another node's, whose people these then are.
-			bool ours = !leaseMode || nowUs - entry.second.provenUs < leaseTtlMs * 1000;
-			if (entry.second.worldUp && ours) {
-				publishPeople(entry.second, nowUs);
-			}
-		}
+		publishPeople(nowUs);
 		peers.flush(nowUs);
 		// A drive waits for its transaction alone, so the socket and the sessions' timers are looked at this often.
 		constexpr uint64_t LOOKED_AT_EVERY_US = 2000;
 		return std::max<uint64_t>(
 		    peers.untilNextWakeUs(nowUs, people.until_due(nowUs, ioDriver.refused.empty() ? LOOKED_AT_EVERY_US : 1000)),
 		    1000);
+	};
+
+	struct PlacedCube {
+		uint64_t session = 0;
+		uint32_t request = 0; // the release
+	};
+	std::map<std::pair<uint32_t, uint32_t>, PlacedCube> placedCubes; // by zone and gid, until they rest
+	auto tellPlaced = [&](uint32_t p_zone, uint32_t p_gid, uint8_t p_answer, uint64_t p_nowUs) {
+		std::map<std::pair<uint32_t, uint32_t>, PlacedCube>::iterator placed = placedCubes.find({ p_zone, p_gid });
+		if (placed == placedCubes.end()) {
+			return;
+		}
+		std::map<uint64_t, netphys::SpaceSession>::iterator session = peers.find(placed->second.session);
+		if (session != peers.end()) {
+			uint8_t reply[netphys::WIRE_REPLY_BYTES];
+			netphys::encodeReply(p_answer, p_gid, reply);
+			peers.answer(session->second, reply, placed->second.request, p_nowUs);
+		}
+		placedCubes.erase(placed);
 	};
 
 	// Stage F direct-or-forward: a request reached this node for an island it does NOT host. If the lease
@@ -1914,10 +1938,9 @@ int main(int argc, char** argv) {
 				std::optional<netphys::ByteString> opraw =
 				    runToCompletion(loop, opTask, std::optional<netphys::ByteString>{});
 				fdb_transaction_destroy(ot);
-				std::vector<netphys::WorldOp> ops =
-				    opraw.has_value() ? netphys::deserializeWorldOps(*opraw) : std::vector<netphys::WorldOp>{};
 				uint64_t digest = 0;
-				int awake = ghost.core.stepWorldTick(ops, ghost.poses, digest);
+				int awake = netphys::catch_up::replay(
+				    ghost.core, ghost.held, opraw.value_or(netphys::ByteString()), ghost.poses, digest);
 				if (awake < 0) {
 					std::fprintf(
 					    stderr, "netphysd: GHOST zone=%u shadow FAULTED during replay -- dropping\n", ghost.zone);
@@ -1927,7 +1950,6 @@ int main(int argc, char** argv) {
 				}
 				ghost.shadowTick++;
 				ghost.lastDigest = digest;
-				netphys::replayHoldOps(ghost.held, ops);
 			}
 			if (faulted) {
 				continue;
@@ -2070,6 +2092,15 @@ int main(int argc, char** argv) {
 	int64_t deadline = runSeconds > 0 ? now + runSeconds : 0;
 #ifdef NETPHYSD_PLANTED
 	const bool peopleWait = planted("people_wait"); // people are stepped and sent only after their island's commit
+	for (size_t at = 1; at < plant.size();) { // a misspelt one would run as if nothing were planted
+		size_t comma = plant.find(',', at);
+		std::string name = plant.substr(at, comma - at);
+		if (!plantNames.contains(name)) {
+			std::fprintf(stderr, "netphysd: NETPHYSD_PLANT names %s, which this build has not\n", name.c_str());
+			std::_Exit(2);
+		}
+		at = comma + 1;
+	}
 #else
 	const bool peopleWait = false;
 #endif
@@ -2359,7 +2390,17 @@ int main(int argc, char** argv) {
 				}
 				uint8_t reply[netphys::WIRE_REPLY_BYTES];
 				netphys::encodeReply((uint8_t)outcome, rgid, reply);
-				peers.sendTo(p, reply, sizeof reply, t);
+				peers.answer(p, reply, datagram.request, t);
+				if (outcome == netphys::OUT_COMMITTED) {
+					// Whoever put a cube down is told what became of it, once: that it rests, or that somebody has it.
+					for (uint32_t gid = rawAction == 4 ? 1 : rgid; gid <= (rawAction == 4 ? island.cubeCount : rgid);
+					     gid++) {
+						tellPlaced(rzone, gid, netphys::ANSWER_TAKEN, t);
+					}
+					if (rawAction == 3 && datagram.request.has_value()) {
+						placedCubes[{ rzone, rgid }] = PlacedCube{ sessionKey(p), *datagram.request };
+					}
+				}
 				if (outcome == netphys::OUT_COMMITTED && rawAction != 4 && rgid >= 1 && rgid <= island.poses.size()) {
 					broadcasts += publishCube(island, rgid - 1, true, playerPlaces(), t);
 				}
@@ -2408,9 +2449,9 @@ int main(int argc, char** argv) {
 			}
 		}
 		// THE RESIDENT SIM TICK (64 Hz): hand the guest this tick's committed ops IN COMMIT ORDER, step the
-		// whole world ONCE with contacts, then persist all cube poses to their transforms and push them on
-		// the STATE feed. This is the authoritative shared sim -- both sessions see the same collision +
-		// scatter. Authority (above) stays the sole gate on what becomes an input.
+		// whole world for the 64ths of a second since the last one (tick_catch_up.h), then persist all cube poses to
+		// their transforms and push them on the STATE feed. This is the authoritative shared sim -- both sessions see the
+		// same collision + scatter. Authority (above) stays the sole gate on what becomes an input.
 		//
 		// PER-ISLAND cost scaling is the GUEST's job: asleep islands have their contacts disabled and are
 		// pinned, so the step cost tracks the awake islands. netphysd just drives one step per tick and lets
@@ -2441,6 +2482,7 @@ int main(int argc, char** argv) {
 			uint64_t period = netphys::silent::tickPeriodUs(state, netphys::TICK_PERIOD_US);
 			if (!(island.worldUp && t - island.lastSimTickUs >= period)) {
 				if (island.worldUp && silent) {
+					island.wasSilent = true;
 					peers.beatIsland(netphys::islandHeartbeat(
 					                     island.zone, nodeId, leaseMode ? &island.chain : nullptr, island.simTicks),
 					                 island.heartbeatSentUs,
@@ -2448,7 +2490,20 @@ int main(int argc, char** argv) {
 				}
 				continue;
 			}
-			island.lastSimTickUs = t;
+			netphys::catch_up::Due due =
+			    netphys::catch_up::due(island.lastSimTickUs, t, island.wasSilent, island.stepsUnmade);
+			island.wasSilent = silent;
+			island.stepsLost += due.lost;
+			if (island.stepsLost > 0 && t - island.stepsLostLoggedUs >= 1000000) {
+				std::fprintf(
+				    stderr,
+				    "netphysd: WARNING island zone=%u is too slow: %llu steps of 1/64 s were owed and not made. Its "
+				    "cubes go slower than time, and one that is carried is left behind\n",
+				    island.zone,
+				    (unsigned long long)island.stepsLost);
+				island.stepsLost = 0;
+				island.stepsLostLoggedUs = t;
+			}
 			// An attempt the chain still holds goes again before the world steps.
 			if (leaseMode && !island.chain.stepsWorld()) {
 				int outcome = commitStagedTick(island);
@@ -2456,6 +2511,7 @@ int main(int argc, char** argv) {
 					fencedOut.push_back(island.zone);
 				}
 				if (outcome != netphys::LEASE_COMMITTED) {
+					island.stepsUnmade = due.steps;
 					continue;
 				}
 			}
@@ -2485,11 +2541,13 @@ int main(int argc, char** argv) {
 					break;
 				}
 			}
-			std::vector<netphys::WorldOp> tickOps = netphys::islandTickOps(island.held, island.pendingOps);
+			std::vector<netphys::WorldOp> tickOps = island.pendingOps;
 			uint64_t digest = 0;
-			island.prevPoses = island.poses; // Stage D: keep last tick's poses for the merge velocity finite-diff
 			uint64_t stepStartUs = ioDriver.now_us();
-			int awake = island.core.stepWorldTick(tickOps, island.poses, digest);
+			netphys::catch_up::Stepped stepped = netphys::catch_up::step(
+			    island.core, island.held, tickOps, due.steps, island.poses, island.prevPoses, digest);
+			int awake = stepped.awake;
+			island.forceBroadcast = island.forceBroadcast || stepped.settled;
 			uint64_t stepEndUs = ioDriver.now_us();
 			gauges.recordStep(stepEndUs - stepStartUs);
 			island.lastAwake = awake > 0 ? awake : 0;
@@ -2550,7 +2608,7 @@ int main(int argc, char** argv) {
 					stateWrites.emplace_back(netphys::detail::authKey(netphys::keys::GHOST_OPS_TAG,
 					                                                  island.zone,
 					                                                  (uint32_t)island.chain.tick),
-					                         netphys::serializeWorldOps(tickOps));
+					                         netphys::catch_up::log_entry(tickOps, due.steps));
 					if (island.chain.tick >= ghostOpWindow) {
 						stateWrites.emplace_back(
 						    netphys::detail::authKey(netphys::keys::GHOST_OPS_TAG,
@@ -2600,13 +2658,16 @@ int main(int argc, char** argv) {
 				if (!peers.empty()) {
 					netphys::PlayerPlaces const places = playerPlaces();
 					for (size_t index = 0; index < island.poses.size(); index++) {
+						if ((island.poses[index].flags & 1u) != 0) {
+							tellPlaced(island.zone, (uint32_t)index + 1, netphys::ANSWER_RESTS, t);
+						}
 						// An asleep cube has nothing new, but a player may have come within its halo.
 						bool changed = (island.poses[index].flags & 1u) == 0 || island.forceBroadcast;
 						broadcasts += publishCube(island, index, changed, places, t);
 					}
 				}
 				if (peopleOn && peopleWait) {
-					publishPeople(island, t);
+					publishPeople(t);
 				}
 				island.publishMicrosSinceLog += ioDriver.now_us() - publishStartUs;
 				island.forceBroadcast = false; // a late joiner's full snapshot has now gone out

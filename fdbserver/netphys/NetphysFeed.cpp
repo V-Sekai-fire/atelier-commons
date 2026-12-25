@@ -87,7 +87,12 @@ bool SpaceFeed::receive(const uint8_t* p_bytes,
 		fz_quic_set_require_client_cert(session.quic, p_credentials.requireClientCertificate ? 1 : 0);
 		fz_quic_set_bundling(session.quic, bundling ? 1 : 0);
 		fz_quic_set_datagram_receiver(session.quic, &SpaceFeed::collectDatagram, this);
+		fz_quic_set_idle_time(session.quic, SESSION_IDLE_MS);
+		session.feed = this;
+		session.key = key;
 		found = sessions.emplace(key, session).first;
+		fz_quic_set_datagram_fate(found->second.quic, &SpaceFeed::hearFate, &found->second);
+		fz_quic_set_stream_receiver(found->second.quic, &SpaceFeed::hearStream, &found->second);
 		fz_quic_set_datagram_source(found->second.quic, &SpaceFeed::pullDatagram, &found->second);
 		created = true;
 	}
@@ -126,13 +131,62 @@ void SpaceFeed::collectDatagram(void* p_feed, const uint8_t* p_bytes, size_t p_c
 	feed->arrivals.push_back(Arrival{ feed->receivingKey, std::vector<uint8_t>(p_bytes, p_bytes + p_count) });
 }
 
+// A client has one stream. A second one, and a message of a length that nobody sends, end the stream they came on.
+void SpaceFeed::hearStream(void* p_session, uint64_t p_stream, const uint8_t* p_bytes, size_t p_count, int p_ended) {
+	SpaceSession& session = *static_cast<SpaceSession*>(p_session);
+	if (session.stream == UINT64_MAX) {
+		session.stream = p_stream;
+	}
+	if (session.stream != p_stream) {
+		if (p_ended == 0) {
+			fz_quic_end_stream(session.quic, p_stream);
+		}
+		return;
+	}
+	session.coming.insert(session.coming.end(), p_bytes, p_bytes + p_count);
+	size_t at = 0;
+	while (session.coming.size() - at >= 2) {
+		size_t length = (size_t)session.coming[at] << 8 | session.coming[at + 1];
+		if (length != (size_t)ENTITY_PACKET_BYTES && length != STREAM_REQUEST_BYTES) {
+			fz_quic_end_stream(session.quic, p_stream);
+			p_ended = 1;
+			break;
+		}
+		if (session.coming.size() - at - 2 < length) {
+			break;
+		}
+		const uint8_t* message = session.coming.data() + at + 2;
+		if (length ==
+		    STREAM_REQUEST_BYTES) { // the other is a HELLO, which asks nothing of a host without zones to give
+			const uint8_t* number = message + WIRE_REQUEST_BYTES;
+			session.feed->arrivals.push_back(Arrival{ session.key,
+			                                          std::vector<uint8_t>(message, message + WIRE_REQUEST_BYTES),
+			                                          (uint32_t)number[0] << 24 | (uint32_t)number[1] << 16 |
+			                                              (uint32_t)number[2] << 8 | number[3] });
+		}
+		at += 2 + length;
+	}
+	session.coming.erase(session.coming.begin(), session.coming.begin() + (std::ptrdiff_t)at);
+	if (p_ended != 0) {
+		session.stream = UINT64_MAX;
+		session.coming.clear();
+	}
+}
+
+void SpaceFeed::hearFate(void* p_session, const uint8_t* p_bytes, size_t p_count, int p_arrived) {
+	SpaceSession const& session = *static_cast<SpaceSession*>(p_session);
+	if (session.feed->fate) {
+		session.feed->fate(session.key, p_bytes, p_count, p_arrived != 0);
+	}
+}
+
 std::vector<SessionDatagram> SpaceFeed::takeDatagrams() {
 	std::vector<SessionDatagram> datagrams;
 	datagrams.reserve(arrivals.size());
 	for (Arrival& arrival : arrivals) {
 		auto found = sessions.find(arrival.sessionKey);
 		if (found != sessions.end() && fz_quic_session(found->second.quic) == FZ_WT_UP) {
-			datagrams.push_back(SessionDatagram{ &found->second, std::move(arrival.bytes) });
+			datagrams.push_back(SessionDatagram{ &found->second, std::move(arrival.bytes), arrival.request });
 		}
 	}
 	arrivals.clear();
@@ -190,7 +244,10 @@ size_t SessionOutbox::nextRank(uint64_t p_nowUs) {
 			continue;
 		}
 		next = std::min(next, rank);
-		if (PATIENCE_US[rank] != 0 && p_nowUs > waiting.front().sinceUs) {
+		bool person = rank == (size_t)SendRank::person_near || rank == (size_t)SendRank::person ||
+		              rank == (size_t)SendRank::person_far;
+		if (PATIENCE_US[rank] != 0 && (person || sincePatience >= PATIENCE_SHARE) &&
+		    p_nowUs > waiting.front().sinceUs) {
 			double waited = (double)(p_nowUs - waiting.front().sinceUs) / (double)PATIENCE_US[rank];
 			if (waited >= longest) {
 				longest = waited;
@@ -198,7 +255,9 @@ size_t SessionOutbox::nextRank(uint64_t p_nowUs) {
 			}
 		}
 	}
-	return next != 0 && impatient != SEND_RANKS ? impatient : next;
+	bool outOfTurn = next != 0 && impatient != SEND_RANKS && impatient != next;
+	sincePatience = outOfTurn ? 1 : sincePatience + 1;
+	return outOfTurn ? impatient : next;
 }
 
 void SessionOutbox::putReply(const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs) {
@@ -272,6 +331,26 @@ bool SpaceFeed::beatIsland(IslandHeartbeat const& p_heartbeat, uint64_t& r_sentU
 void SpaceFeed::sendTo(SpaceSession& p_session, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs) {
 	p_session.outbox.putReply(p_bytes, p_count, p_nowUs);
 	offer(p_session, p_nowUs);
+	flushSession(p_session, p_nowUs);
+}
+
+void SpaceFeed::answer(SpaceSession& p_session,
+                       const uint8_t (&p_reply)[WIRE_REPLY_BYTES],
+                       std::optional<uint32_t> p_request,
+                       uint64_t p_nowUs) {
+	if (!p_request.has_value()) {
+		sendTo(p_session, p_reply, sizeof p_reply, p_nowUs);
+		return;
+	}
+	if (p_session.stream == UINT64_MAX) {
+		return; // the client gave the stream up, and waits for nothing on it
+	}
+	uint8_t message[2 + STREAM_ANSWER_BYTES] = { 0, STREAM_ANSWER_BYTES };
+	std::copy(p_reply, p_reply + sizeof p_reply, message + 2);
+	for (size_t index = 0; index < 4; index++) {
+		message[2 + WIRE_REPLY_BYTES + index] = (uint8_t)(*p_request >> (24 - 8 * index));
+	}
+	fz_quic_send_on_stream(p_session.quic, p_session.stream, message, sizeof message);
 	flushSession(p_session, p_nowUs);
 }
 

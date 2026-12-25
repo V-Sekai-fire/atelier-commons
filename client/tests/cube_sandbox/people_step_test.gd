@@ -4,19 +4,25 @@ extends SceneTree
 ## People who are sent only when their walk changes are where the authority has them. Run, in client/:
 ##   godot --headless --path . --script res://tests/cube_sandbox/people_step_test.gd
 ## A scripted authority steps PEOPLE people who walk, turn and stand at random, and tells the client of one in the tick
-## in which stepping would go wrong, in the REPEATS ticks after it, and once in KEYFRAME_TICKS; the first TRACKED of
+## in which stepping would go wrong, one and three ticks after it, and once in KEYFRAME_TICKS; the first TRACKED of
 ## them have a head and hands that move, told by the same rule. This person's own avatar comes in every tick. For
 ## MINUTES it is asked, with nothing lost and with one packet in twenty lost:
 ##   exact   each packet that comes, a keyframe or a change, puts the person where the authority has them, to the micrometre;
 ##   place   the drawn root is where the authority had them at the tick drawn, within NEAR_METRES but for a share of
 ##           the time of OFF_SHARE_MOST, and never wrong for longer than a keyframe takes to come and be blended in;
 ##           with nothing lost it is within STEPPED_METRES always, so nobody creeps before they set off;
+##   still   a hand held still for ten seconds stays where it is;
+##   lost    when the word of a root's change is lost and the parts' is not, the parts are where the authority has them;
+##           and when a head's is lost, it is no longer drawn by its last packet HEAD_LATE_TICKS after the root turned;
 ##   parts   the same of a head and hands, within PART_METRES;
 ##   there   nobody who did not leave is missing in any frame, and one who left is gone at the word, or after
 ##           Packets.AVATAR_GONE_AFTER_TICKS when every word of it was lost;
 ##   stand   when nothing at all comes for five seconds, all stay, and after the first of them nobody moves.
 ## Controls, each of which must fail: a client that does not step; an authority that repeats nothing; a client that
-## takes eight silent ticks for leaving; one that knows no word of leaving.
+## takes eight silent ticks for leaving; one that knows no word of leaving; and one that moves
+## the parts with the root.
+## --minutes=N holds each case to that. people_step_vectors.json, beside this file, is written by --write-vectors=PATH: packets as [player, tick, root in
+## micrometres, velocity codes, parts], and places as [player, tick, root in micrometres].
 
 const CubeFeed := preload("res://cube_sandbox/cube_feed.gd")
 const EntityPacket := preload("res://cube_sandbox/entity_packet.gd")
@@ -27,7 +33,6 @@ const TICK_USEC := 31250
 const TRAVEL_USEC := 20000
 const PEOPLE := 12
 const TRACKED := 3
-const REPEATS := 2
 const KEYFRAME_TICKS := 32
 const MINUTES := 10.0
 const CONTROL_MINUTES := 2.0
@@ -37,8 +42,14 @@ const PART_METRES := 0.02
 const PART_STEPS_OFF_METRES := 0.003
 const OFF_SHARE_MOST := 0.002
 const OFF_SECONDS_MOST := 1.6
+const HEAD_LATE_TICKS := 6
+const VECTOR_TICKS := 640
+const STILL := 203
 const CASES := {
 	"nothing lost": { minutes = 2.0 }, "one in twenty lost": { loss = 0.05 }, "nothing comes for 5 s": { silence = true, minutes = 0.5 },
+	"a still hand": { minutes = 0.6, still = true }, "a still hand, one in twenty": { minutes = 0.6, still = true, loss = 0.05 },
+	"a root's change lost": { lose_root = true, minutes = 2.0 }, "a head's packets lost": { lose_head = true, minutes = 2.0 },
+	"control: parts by the root": { lose_root = true, by_root = true },
 	"the word lost": { minutes = 0.5, word_lost = true },
 	"control: not stepped": { not_stepped = true }, "control: nothing repeated": { loss = 0.05, once = true },
 	"control: silence is leaving": { hasty = true }, "control: no word of leaving": { deaf = true },
@@ -52,7 +63,7 @@ class Told extends RefCounted:
 	var told_tick := -1000
 	var told_place: Array[int] = [0, 0, 0]
 	var told_step: Array[int] = [0, 0, 0]
-	var again := 0
+	var changed := -1000
 
 
 class Person extends RefCounted:
@@ -63,7 +74,11 @@ class Person extends RefCounted:
 	var parts: Array[Told] = [Told.new(), Told.new(), Told.new()]
 	var truth := {} # tick -> [the root and then the parts, in metres]
 	var off_since := -1
+	var turned := 0
 	var left_tick := -1
+
+
+var _minutes_most := INF
 
 
 func _initialize() -> void:
@@ -71,6 +86,13 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--minutes="):
+			_minutes_most = argument.trim_prefix("--minutes=").to_float()
+		if argument.begins_with("--write-vectors="):
+			_write_vectors(argument.trim_prefix("--write-vectors="))
+			quit()
+			return
 	var problems := PackedStringArray()
 	for name: String in CASES:
 		var wrong := _case(name, CASES[name])
@@ -78,6 +100,29 @@ func _run() -> void:
 			problems.append(name)
 	print("PEOPLE_STEP_PASS" if problems.is_empty() else "PEOPLE_STEP_FAIL " + ", ".join(problems))
 	quit(0 if problems.is_empty() else 1)
+
+
+## For another stepper of the same people, such as a shader: what the authority sends of everybody in VECTOR_TICKS, and
+## where it has them in every seventh tick.
+static func _write_vectors(p_path: String) -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = 7
+	var packets := PackedStringArray()
+	var places := PackedStringArray()
+	for index in PEOPLE:
+		var person := Person.new()
+		person.player = 202 + index
+		person.root.place = [index * 3_000_000, 0, -index * 1_000_000] as Array[int]
+		for tick in range(1000, 1000 + VECTOR_TICKS):
+			_step(person, tick, random)
+			for sent: Array in _told_of(person, tick, true):
+				var avatar := Packets.decode_avatar(sent[0])
+				if not avatar.is_empty():
+					packets.append(JSON.stringify([avatar.player, avatar.tick, avatar.position_micrometres, avatar.velocity_codes, avatar.parts]))
+			if tick >= 1000 + KEYFRAME_TICKS and tick % 7 == 0:
+				places.append(JSON.stringify([person.player, tick, person.root.place]))
+	var file := FileAccess.open(p_path, FileAccess.WRITE)
+	file.store_string("{\n\"packets\": [\n%s\n],\n\"places\": [\n%s\n]\n}\n" % [",\n".join(packets), ",\n".join(places)])
 
 
 func _case(p_name: String, p_case: Dictionary) -> PackedStringArray:
@@ -94,13 +139,16 @@ func _case(p_name: String, p_case: Dictionary) -> PackedStringArray:
 		people.append(person)
 	var viewer := Told.new()
 	var minutes: float = p_case.get("minutes", CONTROL_MINUTES if p_name.begins_with("control") else MINUTES)
+	minutes = minf(minutes, _minutes_most)
 	var ticks := int(minutes * 60.0 * 32.0)
 	var tick := 1000
 	var now := 5_000_000
 	var frames := 0
 	var off_frames := 0
-	var worst := { off = 0.0, part = 0.0, seconds = 0.0, packets = 0 }
+	var worst := { off = 0.0, part = 0.0, seconds = 0.0, packets = 0, without = 0 }
+	var asked := 0
 	var stood := {}
+	var about := {}
 	for step in ticks:
 		tick += 1
 		now += TICK_USEC
@@ -115,13 +163,20 @@ func _case(p_name: String, p_case: Dictionary) -> PackedStringArray:
 				if not p_case.get("word_lost", false) and (since < 3 or since < 100 and since % KEYFRAME_TICKS == 0):
 					packets.append([_avatar(person.player, person.root, tick, Packets.PARTS_LEFT), null])
 				continue
-			_step(person, tick, random)
-			packets.append_array(_told_of(person, tick, REPEATS if not p_case.get("once", false) else 0))
+			_step(person, tick, random, p_case.get("still", false) and person.player == STILL and step > 400)
+			packets.append_array(_told_of(person, tick, not p_case.get("once", false)))
 		for sent: Array in packets:
 			worst.packets += 1
 			if silent or random.randf() < p_case.get("loss", 0.0) or p_case.get("deaf", false) and Packets.decode_avatar(sent[0]).get("parts", 0) == Packets.PARTS_LEFT:
 				continue
+			var of := Packets.decode_part(sent[0])
+			if p_case.get("lose_root", false) and sent[1] != null and sent[1].root.changed == tick:
+				continue
+			if p_case.get("lose_head", false) and of.get("part", 0) == 1 and step > 300:
+				continue
 			feed.receive_datagram(sent[0], now + TRAVEL_USEC)
+			if p_case.get("by_root", false) and not of.is_empty() and feed.players.players.has(of.player):
+				about[[of.player, of.part]] = EntityPacket.position_metres(of.position_micrometres) - feed.players.root_at(of.player, tick)
 			if sent[1] != null:
 				var at: Variant = feed.players.root_at(sent[1].player, tick)
 				if at == null or (at as Vector3).distance_to(sent[1].truth[tick][0]) > 1e-7:
@@ -168,9 +223,20 @@ func _case(p_name: String, p_case: Dictionary) -> PackedStringArray:
 					continue
 				for part in 3:
 					var shown: Variant = feed.players.drawn(feed, person.player, part + 1, moment)
-					if shown == null:
-						wrong.parts = "%d has no part %d at tick %d" % [person.player, part + 1, tick]
+					var turned: int = person.turned
+					if p_case.get("lose_head", false) and part == 0 and step > 300:
+						if shown != null and turned > 1301 and tick > turned + HEAD_LATE_TICKS:
+							wrong.lost = "%d keeps an old head %d ticks after they turned" % [person.player, tick - turned]
 						continue
+					if shown == null:
+						# With packets lost it may be that the root's word came and the part's did not.
+						if p_case.get("loss", 0.0) == 0.0 or p_case.get("still", false) and person.player == STILL and step > 410:
+							wrong.parts = "%d has no part %d at tick %d" % [person.player, part + 1, tick]
+						worst.without += 1
+						continue
+					if p_case.get("by_root", false):
+						shown = Transform3D(Basis.IDENTITY, drawn + about.get([person.player, part + 1], Vector3.ZERO))
+					asked += 1
 					var part_off: float = (shown as Transform3D).origin.distance_to(_truth(person, at, part + 1))
 					worst.part = maxf(worst.part, part_off)
 					if part_off > PART_METRES and p_case.get("loss", 0.0) == 0.0:
@@ -178,9 +244,9 @@ func _case(p_name: String, p_case: Dictionary) -> PackedStringArray:
 	var share := float(off_frames) / maxi(frames, 1)
 	if share > (OFF_SHARE_MOST if p_case.get("loss", 0.0) > 0.0 else 0.0) or worst.seconds > OFF_SECONDS_MOST:
 		wrong.place = "off for %.2f%% of the time, up to %.2f s" % [share * 100.0, worst.seconds]
-	print("PEOPLE_STEP %-28s %s; %.0f minutes, %.1f packets a second for %d people, root at most %.3f m off and for %.3f%% of the time, parts %.0f mm%s" % [
+	print("PEOPLE_STEP %-28s %s; %.0f minutes, %.1f packets a second for %d people, root at most %.3f m off and for %.3f%% of the time, parts %.0f mm and undrawn %.2f%%%s" % [
 			p_name, "ok" if wrong.is_empty() else "caught" if p_name.begins_with("control") else "FAIL", minutes, worst.packets / (minutes * 60.0),
-			PEOPLE, worst.off, share * 100.0, worst.part * 1e3, "" if wrong.is_empty() else ": " + "; ".join(wrong.values())])
+			PEOPLE, worst.off, share * 100.0, worst.part * 1e3, 100.0 * worst.without / maxi(asked, 1), "" if wrong.is_empty() else ": " + "; ".join(wrong.values())])
 	return PackedStringArray(wrong.values())
 
 
@@ -192,19 +258,23 @@ static func _truth(p_person: Person, p_tick: float, p_track: int) -> Vector3:
 	return (p_person.truth[whole][p_track] as Vector3).lerp(p_person.truth[whole + 1][p_track], p_tick - whole)
 
 
-static func _step(p_person: Person, p_tick: int, p_random: RandomNumberGenerator) -> void:
-	if p_tick >= p_person.walk_until:
+static func _step(p_person: Person, p_tick: int, p_random: RandomNumberGenerator, p_still := false) -> void:
+	if p_still:
+		p_person.walk = Vector2i.ZERO
+	elif p_tick >= p_person.walk_until:
 		p_person.walk_until = p_tick + p_random.randi_range(16, 160)
 		var turn := p_random.randf_range(0.0, TAU)
 		var share := 0.0 if p_random.randf() < 0.3 else p_random.randf_range(0.3, 1.0)
 		p_person.walk = Vector2i(int(sin(turn) * share * 32767.0), int(cos(turn) * share * 32767.0))
 	var root := p_person.root
+	if root.codes != Packets.velocity_of(p_person.walk):
+		p_person.turned = p_tick
 	root.codes = Packets.velocity_of(p_person.walk)
 	root.place = Packets.step_root(root.place, root.codes)
 	var at: Array = [EntityPacket.position_metres(root.place)]
 	for part in 3:
 		var told := p_person.parts[part]
-		var seconds := p_tick / 32.0
+		var seconds := p_tick / 32.0 if not p_still else 0.0
 		var offset := Vector3([0.0, -0.3, 0.3][part] + 0.1 * sin(seconds * 1.7 + part), [1.6, 1.0, 1.1][part] + 0.05 * sin(seconds * 2.9), -0.2 * cos(seconds * 1.1))
 		for axis in 3:
 			var next := root.place[axis] + roundi(offset[axis] * 1e6)
@@ -216,7 +286,7 @@ static func _step(p_person: Person, p_tick: int, p_random: RandomNumberGenerator
 
 
 ## What the authority says of p_person at p_tick.
-static func _told_of(p_person: Person, p_tick: int, p_repeats: int) -> Array:
+static func _told_of(p_person: Person, p_tick: int, p_repeats: bool) -> Array:
 	var packets := []
 	var tracked := p_person.player < 202 + TRACKED
 	var keyframe := (p_tick + p_person.player) % KEYFRAME_TICKS == 0
@@ -232,15 +302,14 @@ static func _told_of(p_person: Person, p_tick: int, p_repeats: int) -> Array:
 	return packets
 
 
-static func _is_due(p_told: Told, p_tick: int, p_metres: float, p_repeats: int) -> bool:
+static func _is_due(p_told: Told, p_tick: int, p_metres: float, p_repeats: bool) -> bool:
 	var off := 0.0
 	for axis in 3:
 		off = maxf(off, absf(p_told.told_place[axis] + p_told.told_step[axis] * (p_tick - p_told.told_tick) - p_told.place[axis]) / 1e6)
 	if off > p_metres:
-		p_told.again = p_repeats
+		p_told.changed = p_tick if p_repeats else -1000
 		return true
-	p_told.again -= 1
-	return p_told.again >= 0
+	return p_told.changed + 1 == p_tick or p_told.changed + 3 == p_tick
 
 
 static func _tell(p_told: Told, p_tick: int) -> void:

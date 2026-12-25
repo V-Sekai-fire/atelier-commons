@@ -148,7 +148,7 @@ does the same with what it last sent each viewer, and sends an `avatar` when tha
   away the person is, and again 1, 3, and 7 ticks later (`players.avatar_repeated_after_ticks`), with the state of then.
 - The next change may follow after the interval of [the ring](presence.md#what-every-player-sees) that the person is in.
 - Everybody is sent once in 32 ticks (`players.avatar_keyframe_ticks`), by player number, so that they don't all go in
-  one tick. A person who stands, or walks straight, costs a viewer no more than that.
+  one tick, and again in the tick after it, because of somebody who stands nothing else is heard. A person who stands, or walks straight, costs a viewer no more than that.
 - A viewer's own avatar is sent in every tick. The client judges its own steps by it, and counts the ticks.
 - A tracked part follows the same rule, stepped by its own `vel`, with 3 mm of room and about half a degree. It is sent
   for the nearest 32 people in halo 0 (`players.parts_for_nearest`). Whoever has them keeps them down to the 40th place.

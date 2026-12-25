@@ -5,10 +5,11 @@ extends SceneTree
 ## what it is shown of one other person. Run, in client/, with a window for --save, else with --headless:
 ##   godot --path . --script res://tests/cube_sandbox/presence_client.gd -- --gw=URL --disc=URL --zone=N --player=201
 ##     --body=1,2,3 --poses=generator:walk_about --watch-person=202 [--seconds=12] [--wait=30] [--save=PICTURE.png]
-##     [--record=FILE] [--still]
+##     [--record=FILE] [--still] [--stay=S]
 ## It passes when, for --seconds from the first sight of that person, they are drawn as a body in every second, their
 ## root moves, and their head and both hands move about the root. --still asks no movement of the root. --save looks
-## at that person from in front, and beside it (NAME_eyes.png) through this person's own eyes. --record writes, a line
+## at that person from in front, and beside it (NAME_eyes.png) through this person's own eyes. --stay keeps this person
+## in the world for S seconds after the verdict, so that the other client isn't left alone in its last second. --record writes, a line
 ## a frame, where this person is and where the other is drawn, for gates/scripts/presence_judge.py.
 ## A second with fewer than FRAMES_FEWEST frames has no result, neither way; with too few seconds left to judge it says
 ## PRESENCE_CLIENT_NO_RESULT and exits 3. Every line carries the server's newest tick, the clock two logs share.
@@ -35,6 +36,9 @@ var _save := ""
 var _still := false
 var _plant := ""
 var _stop_after := -1.0
+var _stay := 0.0
+var _leaves := 0 # when a verdict was given, and with --stay
+var _verdict := 0
 var _record: FileAccess
 var _started := 0
 var _seen := 0
@@ -71,6 +75,8 @@ func _initialize() -> void:
 			_plant = value
 		elif argument.begins_with("--stop-after="):
 			_stop_after = float(value)
+		elif argument.begins_with("--stay="):
+			_stay = float(value)
 		elif argument == "--still":
 			_still = true
 	_scene = (load(SCENE) as PackedScene).instantiate()
@@ -89,6 +95,11 @@ func _initialize() -> void:
 
 
 func _process(_delta: float) -> bool:
+	if _leaves != 0:
+		if Time.get_ticks_msec() < _leaves:
+			return false
+		quit(_verdict)
+		return true
 	var peers: Node3D = _scene.peers
 	var body: Node3D = peers.bodies.get(_watched)
 	if _plant == "swap-hands" and body != null and body.avatar != null and not body.has_meta(&"swapped"):
@@ -182,11 +193,18 @@ func _end(p_why: String) -> bool:
 		_record.close()
 	if _seen > 0 and _judged < JUDGED_SHARE * _second:
 		print("PRESENCE_CLIENT_NO_RESULT tick %d: %d of %d seconds had %d frames or more" % [_server_tick(), _judged, _second, FRAMES_FEWEST])
-		quit(3)
-		return true
+		return _close(3)
 	print("PRESENCE_CLIENT_PASS %d saw %d move for %d s, up to tick %d" % [_scene.player, _watched, _judged, _server_tick()] if _problems.is_empty()
 			else "PRESENCE_CLIENT_FAIL tick %d: %s" % [_server_tick(), " | ".join(_problems.slice(0, 5))])
-	quit(0 if _problems.is_empty() else 1)
+	return _close(0 if _problems.is_empty() else 1)
+
+
+func _close(p_verdict: int) -> bool:
+	_verdict = p_verdict
+	if _stay > 0.0:
+		_leaves = Time.get_ticks_msec() + int(_stay * 1e3)
+		return false
+	quit(p_verdict)
 	return true
 
 

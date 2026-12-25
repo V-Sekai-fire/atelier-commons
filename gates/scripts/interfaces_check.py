@@ -189,8 +189,10 @@ for name in ("grab", "take", "state", "release"):
     constant("fdbserver/netphys/NetphysWire.h", "OP_" + name.upper(), wire["operations"][name])
 for name, there in (("committed", "OUT_COMMITTED"), ("denied", "OUT_DENIED"), ("conflict", "OUT_CONFLICT"), ("error", "OUT_ERR")):
     constant("fdbserver/netphys/NetphysCore.h", there, wire["answers"][name])
-for name in ("move_speed_code_max", "move_held_ticks", "part_reach_um", "avatar_gone_after_ticks"):
+for name in ("move_speed_code_max", "move_held_ticks", "part_reach_um"):
     constant(PLAYER, name.upper(), core["players"][name])
+for name in ("rests", "taken"):
+    constant("fdbserver/netphys/NetphysWire.h", "ANSWER_" + name.upper(), wire["answers"][name])
 constant("fdbserver/netphys/NetphysWire.h", "CLASS_PROP", wire["packet_classes"]["prop"])
 constant("fdbserver/netphys/NetphysWire.h", "CLASS_COMMAND", wire["packet_classes"]["command"])
 constant("fdbserver/netphys/NetphysWire.h", "COMMAND_ISLAND_HEARTBEAT", wire["command_types"]["heartbeat"])
