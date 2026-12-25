@@ -98,7 +98,11 @@ database, and here it's for a client and an authority.
 - The person's whole timeline goes along and is renumbered: the sure root, the directions told, and those of ticks to
   come. With the right tick nobody stops at a border.
 - The client may be wrong about the other island's tick by 4 at most. By as many ticks as it's wrong, the person stands
-  or is set back, so a crossing gives nobody time. A crossing that is further off is refused, and changes nothing.
+  or is set back, so a crossing gives nobody time. A timeline that is further off is refused.
+- Decided, not yet built: after a refusal the authority begins a new timeline for the person. It starts at the tick the
+  new island is in, at the newest root they had, not the last sure one. What they said before is gone, and the count of
+  crossings still goes up. The client takes the tick and the root from its own next avatar, as after a new connection,
+  and sets its clock by it. What it had walked meanwhile is corrected. No tick is made up for, so nobody gains time.
 - Of two states of one person, the later is the one with more crossings. Only between equal ones is it the one with the
   higher tick. The holders tell each other the count, and a viewer isn't sent it.
 
