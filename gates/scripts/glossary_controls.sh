@@ -68,5 +68,6 @@ control "a card with no loop file" cards "has no figure file light.json" bash -c
 control "a card with no How" cards "has no How" bash -c 'page=$(grep -l "term-card" ./*.html | head -1) && sed -i "0,/<dt>How<\/dt>/s///" "$page"'
 control "a card with no anchor by DOI" cards "has no DOI" bash -c 'page=$(grep -l "term-card" ./*.html | head -1) && sed -i "s#https://doi.org/#https://example.invalid/#g" "$page"'
 control "a term with no card" cards "has no card" bash -c 'page=$(grep -l "term-card" ./*.html | head -1) && sed -i "0,/<article class=\"card term-card/s//<article class=\"card planted-card/" "$page"'
+control "a loop that is cut off on a dense screen" cards "cut off" bash -c 'player=$(find . -name card_player.js) && sed -i "/element.style.width = /d; /element.style.height = /d" "$player"'
 control "a player that moves for a reader who asked for less motion" cards "with less motion asked for" bash -c 'player=$(find . -name card_player.js) && sed -i "s/if (still.matches) { Array.from(running.keys()).forEach(close); return; }//" "$player"'
 together

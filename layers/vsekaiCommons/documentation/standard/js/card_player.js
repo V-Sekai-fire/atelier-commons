@@ -123,6 +123,10 @@
       picture.size(width, height);
       var canvas = new TVG.Canvas(element, { width: width, height: height, enableDevicePixelRatio: false });
       canvas.add(picture);
+      // ThorVG gives the element the size of its pixels. It is to be as large as the picture under it, on a
+      // dense screen and after the card changes its width too.
+      element.style.width = '100%';
+      element.style.height = '100%';
       state.rate = lot.fr;
       state.ranges = {};
       lot.markers.forEach(function (marker) { state.ranges[marker.cm] = marker; });
@@ -169,9 +173,11 @@
     requestAnimationFrame(tick);
   }
   var inView = new Set();
+  // The card that the gate's test draws stays open, in view or not.
+  var held = null;
   function settle() {
     if (still.matches) { Array.from(running.keys()).forEach(close); return; }
-    Array.from(running.keys()).forEach(function (card) { if (!inView.has(card)) close(card); });
+    Array.from(running.keys()).forEach(function (card) { if (!inView.has(card) && card !== held) close(card); });
     inView.forEach(function (card) { if (running.size < MOST) open(card); });
   }
   if ('IntersectionObserver' in window) {
@@ -200,13 +206,17 @@
         });
       });
     } else {
+      held = first;
       open(first);
       load().then(function () {
         var state = running.get(first);
         var names = Object.keys(state.ranges);
         names.forEach(function (name) { state.draw(state.ranges[name].tm + state.ranges[name].dr / 2); });
+        var drawn = state.element, under = state.element.parentNode;
+        var fits = Math.abs(drawn.offsetWidth - under.clientWidth) <= 1 && Math.abs(drawn.offsetHeight - under.clientHeight) <= 1;
         first.querySelector('.term-turn button').click();
-        root.setAttribute('data-card-test', 'drawn ' + names.join(' and ') + ' of ' + cards.length + ' cards; turned: ' +
+        root.setAttribute('data-card-test', (fits ? 'whole; ' : 'cut off: ' + drawn.offsetWidth + ' by ' + drawn.offsetHeight +
+          ' in ' + under.clientWidth + ' by ' + under.clientHeight + '; ') + 'drawn ' + names.join(' and ') + ' of ' + cards.length + ' cards; turned: ' +
           first.classList.contains('turned') + '; pressed: ' + first.querySelector('.term-turn button').getAttribute('aria-pressed'));
       }).catch(fail);
     }

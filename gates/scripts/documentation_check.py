@@ -1214,7 +1214,11 @@ def check_cards(site, terms):
         )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         address = f"http://127.0.0.1:{server.server_address[1]}/{first}"
-        moving = re.search(r'data-card-test="([^"]*)"', dump(address + "#card-test"))
+        # A dense screen shows a loop that is drawn at the size of its pixels and not at that of its picture.
+        moving = re.search(
+            r'data-card-test="([^"]*)"',
+            dump(address + "#card-test", "--force-device-scale-factor=2"),
+        )
         still = re.search(
             r'data-card-test="([^"]*)"',
             dump(address + "#card-test-still", "--force-prefers-reduced-motion"),
@@ -1225,7 +1229,7 @@ def check_cards(site, terms):
         )
         print(f"cards: the browser on {first}: {moving} | {still}")
         if (
-            not moving.startswith("drawn idle and active")
+            not moving.startswith("whole; drawn idle and active")
             or "turned: true; pressed: true" not in moving
         ):
             findings.append(
