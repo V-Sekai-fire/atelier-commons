@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: MIT
 import {Vector3} from 'three'
 import {make_solver} from '../physics/avbd.js'
-import {neo_hookean,total_volume} from '../physics/neo_hookean.js'
+import {neo_hookean} from '../physics/neo_hookean.js'
 import {contact} from '../physics/contact.js'
 import {stretch} from '../physics/stretch.js'
 import {pull} from '../physics/pull.js'
 
-const density=980,gravity=9.81,bulk_ratio=32,clearance=.002
+const density=980,gravity=9.81,clearance=.002
 const base=9,side=8,layers=3          // vertices of a layer, of its ring, layers
 export const cage_vertices=base*layers
 // Skin, from measurements on the breast. Standing stretches it by 31% of the
@@ -68,7 +68,7 @@ export function tissue(cages){
   const own=c=>indices.map(ids=>ids.map(i=>i+c*cage_vertices))
   const tetrahedra=cages.flatMap((_,c)=>own(c))
   const mu=cages.flatMap(c=>indices.map(()=>c.mu))
-  const elastic=neo_hookean({position,tetrahedra,mu,bulk:mu.map(v=>v*bulk_ratio)})
+  const elastic=neo_hookean({position,tetrahedra,mu,bulk:cages.flatMap(c=>indices.map(()=>c.mu*c.bulk_ratio))})
   const mass=new Float64Array(count)
   tetrahedra.forEach((ids,e)=>{for(const i of ids)mass[i]+=elastic.volume[e]*density/4})
 
@@ -89,7 +89,6 @@ export function tissue(cages){
   const walls=cages.map(()=>[carried_plane(),carried_plane(),carried_plane()])
   const contacts=walls.flatMap((planes,c)=>planes.map(surface=>contact({surface,
     vertices:free.filter(i=>cage_of(i)===cages[c])})))
-  const volumes=cages.map((_,c)=>total_volume({position,count,tetrahedra:own(c)}))
   // Edges of the outer surface pull as the skin beside them does: a strip as
   // wide as the area of its triangles over its length.
   const strips=new Map()
@@ -107,7 +106,7 @@ export function tissue(cages){
   const cover=stretch({ends:edges.flatMap(e=>e.ends),rest:edges.map(e=>e.slack),stiffness:edges.map(e=>e.stiffness),
     stiffening:skin.high/skin.low/5,lower:0})
 
-  const solver=make_solver({iterations:5,gamma:.9,quantum:1e-6,position,mass,pinned,terms:[elastic,support,tether,cover,...contacts,...volumes]})
+  const solver=make_solver({iterations:3,gamma:.9,quantum:1e-7,position,mass,pinned,terms:[elastic,support,tether,cover,...contacts]})
   const {body}=solver
   const goal=Float64Array.from(position),started=new Float64Array(1)
 
@@ -173,7 +172,7 @@ export function tissue(cages){
     place(1,q,t)
     for(let i=0;i<60;i++)step(1/90,q,t,true)
     // Hard limits give way a little more in long steps: end with live ones.
-    for(let i=0;i<30;i++)step(1/300,q,t,true)
+    for(let i=0;i<120;i++)step(1/rate,q,t,true)
   }
   // Displacement of the free vertices of cage c from the rigid pose.
   function offsets(c,out){
@@ -185,8 +184,8 @@ export function tissue(cages){
   }
   // Steps a second: 64 in the period of a cage's own swing, a layer of its
   // depth in shear, so that a small stiff body is as exact as a large soft
-  // one. Not under 420, for the skin and for blows.
-  const rate=Math.max(420,...cages.map(c=>16*Math.sqrt(c.mu/density)/c.depth))
+  // one. Not under 960, for the skin: stretched far, it swings in 30 ms.
+  const rate=Math.max(960,...cages.map(c=>16*Math.sqrt(c.mu/density)/c.depth))
   function stats(){
     return cages.map((_,c)=>{
       let volume=0,current=0,minJ=Infinity
