@@ -519,6 +519,8 @@ this section changes until it's decided.
 - A key this map takes is never sent to the upstream, so a client that's to be logged in at both sends each its key.
 - What the host tells its operator of an action is the action's name, the length of its data, and the start of its
   answer. Of a `login` it's only whether the key was taken. Of a file it's the path without the query.
+- An operator who ran an earlier version must replace the admin key, which that version logged, and now gives it as
+  `adminKeyFile`, the path of a file that holds it, in place of `adminKey`.
 
 | Upstream failure                 | Answer                                |
 | -------------------------------- | ------------------------------------- |

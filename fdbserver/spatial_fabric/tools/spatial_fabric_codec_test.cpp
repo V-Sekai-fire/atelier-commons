@@ -652,13 +652,15 @@ void test_deep_json() {
 
 	SocketIoEvent event;
 	check("an event whose argument is that deep is read",
-	      parse_socket_io_event("[\"login\"," + lists + "]", event) && event.name == "login" && event.argument == lists);
+	      parse_socket_io_event("[\"login\"," + lists + "]", event) && event.name == "login" &&
+	          event.argument == lists);
 	std::string data;
 	control("lists are no action's data, however deep", !normalize_action_data(lists, data));
 	check("an object that deep is an object", normalize_action_data(objects, data) && data == objects);
 	control("the parser that recurses dies of the same lists", dies([&lists] {
 		        rapidjson::Document document;
-		        document.Parse<JAVASCRIPT_PARSE & ~unsigned(rapidjson::kParseIterativeFlag)>(lists.data(), lists.size());
+		        document.Parse<JAVASCRIPT_PARSE & ~unsigned(rapidjson::kParseIterativeFlag)>(lists.data(),
+		                                                                                     lists.size());
 	        }));
 }
 
@@ -691,18 +693,27 @@ void test_many_names() {
 	};
 	const size_t count = 75000;
 	const Names many[] = {
-		{ "names in rising order", object_of(count, [](size_t index) { return std::to_string(1000000 + index); }), count },
-		{ "names in falling order", object_of(count, [](size_t index) { return std::to_string(1999999 - index); }), count },
-		{ "names that are no indexes", object_of(count, [](size_t index) { return "a" + std::to_string(index); }), count },
-		{ "every name twice", object_of(count, [](size_t index) { return "a" + std::to_string(index % 37500); }), count },
+		{ "names in rising order",
+		  object_of(count, [](size_t index) { return std::to_string(1000000 + index); }),
+		  count },
+		{ "names in falling order",
+		  object_of(count, [](size_t index) { return std::to_string(1999999 - index); }),
+		  count },
+		{ "names that are no indexes",
+		  object_of(count, [](size_t index) { return "a" + std::to_string(index); }),
+		  count },
+		{ "every name twice",
+		  object_of(count, [](size_t index) { return "a" + std::to_string(index % 37500); }),
+		  count },
 	};
 	for (const Names& one : many) {
 		rapidjson::Document document;
 		document.Parse<JAVASCRIPT_PARSE>(one.text.data(), one.text.size());
 		uint64_t comparisons = 0;
 		std::string written;
-		check(one.name, one.text.size() <= SessionOptions().maximum_payload && !document.HasParseError() &&
-		                    append_canonical_json(written, document, &comparisons));
+		check(one.name,
+		      one.text.size() <= SessionOptions().maximum_payload && !document.HasParseError() &&
+		          append_canonical_json(written, document, &comparisons));
 		check("take no more comparisons than a tree of them",
 		      comparisons > one.count && comparisons <= allowed_comparisons(one.count));
 	}
@@ -715,9 +726,7 @@ void test_many_names() {
 	check("indexes in falling order are written in rising order",
 	      written.rfind("{\"1925000\":9,\"1925001\":8,", 0) == 0 && written.size() == many[1].text.size());
 	canonical_json("{\"b\":1,\"7\":2,\"a\":3,\"b\":4,\"3\":5,\"7\":6}", written);
-	check_text("a name written twice keeps its first place among many",
-	           written,
-	           "{\"3\":5,\"7\":6,\"b\":4,\"a\":3}");
+	check_text("a name written twice keeps its first place among many", written, "{\"3\":5,\"7\":6,\"b\":4,\"a\":3}");
 	// The planted defect: each name looked for among all before it. A tenth of the names is enough to see it.
 	uint64_t comparisons = 0;
 	std::vector<std::string> met;
