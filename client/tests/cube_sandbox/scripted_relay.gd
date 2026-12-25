@@ -20,6 +20,9 @@ class Person extends RefCounted:
 	var record := {}
 
 
+const LEAVES_SAID := 3
+var _leaving := {} # player -> their last root
+var _said_left := {} # player -> how often
 var zone := 7777
 var tick := 0
 var epoch := 1
@@ -72,13 +75,19 @@ func step(p_viewers: Array) -> Dictionary:
 		sent[viewer] = [_heartbeat()] as Array[PackedByteArray]
 	if not knows_players:
 		return sent
+	for player: int in _leaving.keys():
+		_says_left(sent, player, _leaving[player])
+		if _said_left[player] >= LEAVES_SAID:
+			_leaving.erase(player)
 	for player: int in people:
 		var person: Person = people[player]
 		person.move_age += 1
 		person.velocity = Packets.velocity_of(person.move.direction if person.move_age <= Packets.MOVE_HELD_TICKS else Vector2i.ZERO)
 		person.root = Packets.step_root(person.root, person.velocity)
 		if player == withheld:
+			_says_left(sent, player, person.root)
 			continue
+		_said_left.erase(player)
 		var tracked := 0
 		var packets: Array[PackedByteArray] = []
 		var sampled := {}
@@ -102,7 +111,19 @@ func step(p_viewers: Array) -> Dictionary:
 
 
 func leave(p_player: int) -> void:
+	if people.has(p_player):
+		_leaving[p_player] = people[p_player].root
 	people.erase(p_player)
+
+
+## Three times, that p_player left.
+func _says_left(p_sent: Dictionary, p_player: int, p_root: Array[int]) -> void:
+	_said_left[p_player] = _said_left.get(p_player, 0) + 1
+	if _said_left[p_player] > LEAVES_SAID:
+		return
+	for viewer: int in p_sent:
+		p_sent[viewer].append(Packets.encode_avatar({ player = p_player, zone = zone, position_micrometres = p_root, velocity_codes = [0, 0, 0] as Array[int],
+				hlc = tick << 16, tick = tick, parts = Packets.PARTS_LEFT, input_tick = 0 }))
 
 
 func _heartbeat() -> PackedByteArray:

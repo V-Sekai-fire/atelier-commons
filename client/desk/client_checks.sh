@@ -64,6 +64,8 @@ run peer_markers peer_bodies_test.gd --avatar=none
 run avatar avatar_test.gd ${AVATAR:+--avatar=$AVATAR}
 run peer_bodies peer_bodies_test.gd ${AVATAR:+--avatar=$AVATAR}
 run people_in_sight people_in_sight_test.gd --avatar="${AVATAR:-none}"
+run peer_springs peer_springs_test.gd ${AVATAR:+--avatar=$AVATAR}
+run people_step people_step_test.gd
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 run held_in_hand held_in_hand_test.gd ${AVATAR:+--avatar=$AVATAR}

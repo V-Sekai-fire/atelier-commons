@@ -26,8 +26,8 @@ const SETTLE_USEC := 700000
 const LIMIT_MILLISECONDS := 0.35
 const VIEW_SIZE := Vector2i(4128, 2208)
 const MODIFIERS := {
-	"springs": ["VRM_internal_skeleton_modifier"], "legs": ["Pelvis", "Legs", "Soles"], "arms": ["Arms"],
-	"every modifier": ["VRM_internal_skeleton_modifier", "Pelvis", "Legs", "Soles", "Arms", "PersonPose"],
+	"springs": ["VRM_internal_skeleton_modifier", "PeerSprings"], "legs": ["Pelvis", "Legs", "Soles"], "arms": ["Arms"],
+	"every modifier": ["VRM_internal_skeleton_modifier", "PeerSprings", "Pelvis", "Legs", "Soles", "Arms", "PersonPose"],
 }
 
 var _people := 8
@@ -116,7 +116,9 @@ func _switch(p_off: String, p_on: bool) -> void:
 			continue
 		if MODIFIERS.has(p_off):
 			for modifier in body.avatar.skeleton.get_children(true):
-				if modifier is SkeletonModifier3D and String(modifier.name) in MODIFIERS[p_off]:
+				# The add-on's own stepper stays off where the engine steps the springs.
+				var replaced: bool = body.avatar.springs != null and modifier.name == &"VRM_internal_skeleton_modifier"
+				if modifier is SkeletonModifier3D and String(modifier.name) in MODIFIERS[p_off] and not replaced:
 					modifier.active = p_on
 		if p_off == "blended names":
 			body.nameplate.alpha_cut = Label3D.ALPHA_CUT_DISABLED if p_on else Label3D.ALPHA_CUT_DISCARD

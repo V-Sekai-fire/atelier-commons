@@ -203,6 +203,7 @@ func _people() -> void:
 	_require(walker.peers.bodies.has(202), "people: a peer who came back is not drawn")
 	# The authority no longer knows players.
 	_relay.knows_players = false
+	await _run(0.3) # what is on its way of the old session comes to no new one
 	for player in PLAYERS:
 		_clients[player].counts = _no_counts()
 		# What the scene does when a session is up.
