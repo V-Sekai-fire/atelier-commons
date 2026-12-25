@@ -7,9 +7,7 @@ extends MultiMeshInstance3D
 const SHADER := preload("strands.gdshader")
 const KNOTS := 24
 const PER_ROW := 40
-## The strands come in the order they are to be blended in. The engine's order-independent transparency blends them
-## another way, which makes them grey, so it is off as long as any strand hair is in the tree.
-const TRANSPARENCY_SETTING := "rendering/oit/enabled"
+const BlendingOrder := preload("blending_order.gd")
 
 var guides := 0
 ## Each guide's knots at rest, x y z.
@@ -18,33 +16,6 @@ var guide_rest: PackedFloat32Array
 var moved: PackedByteArray
 var _motion_image: Image
 var _motion: ImageTexture
-static var _worn := 0
-## What the setting goes back to when the last strand hair leaves.
-static var _wanted := false
-
-
-func _enter_tree() -> void:
-	if _worn == 0:
-		_wanted = false
-	_worn += 1
-	_keep_order()
-
-
-func _exit_tree() -> void:
-	_worn -= 1
-	if _worn == 0 and _wanted:
-		ProjectSettings.set_setting(TRANSPARENCY_SETTING, true)
-
-
-## An avatar that is loaded later turns the setting on.
-func _process(_delta: float) -> void:
-	_keep_order()
-
-
-func _keep_order() -> void:
-	if ProjectSettings.get_setting(TRANSPARENCY_SETTING, false):
-		_wanted = true
-		ProjectSettings.set_setting(TRANSPARENCY_SETTING, false)
 
 
 ## p_file: an array_file.gd. Its arrays: `fibers` (x y z a knot), `ids` (the guide of each strand), `shade`, `guides`,
@@ -112,6 +83,7 @@ func setup(p_file: RefCounted) -> void:
 		whole = whole.expand(Vector3(guide_rest[3 * knot], guide_rest[3 * knot + 1], guide_rest[3 * knot + 2]))
 	# Hair can swing as far as it is long.
 	custom_aabb = whole.grow(whole.get_longest_axis_size())
+	add_child(BlendingOrder.new())
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
