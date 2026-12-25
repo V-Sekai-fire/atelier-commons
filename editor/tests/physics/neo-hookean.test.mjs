@@ -146,3 +146,22 @@ test('a one-second step or a 10 m/s blow is recovered from, and runs repeat bit 
   run(c.solver,20)
   assert.deepEqual(c.solver.state,a.solver.state)
 })
+
+test('an element squeezed for a moment comes back once, and without a density rings for ever',t=>{
+  const position=[0,0,0, .02,0,0, 0,.03,0, 0,0,.025],bulk=5e5,density=980
+  // Shape gradients of that corner element, and the period of its breathing.
+  const g=[[-1/.02,-1/.03,-1/.025],[1/.02,0,0],[0,1/.03,0],[0,0,1/.025]],sum=g.flat().reduce((s,v)=>s+v*v,0)
+  const period=2*Math.PI/Math.sqrt(4*bulk*sum/density),steps=400
+  const breathe=density_given=>{
+    const elastic=neo_hookean({position,tetrahedra:[[0,1,2,3]],mu:0,bulk,density:density_given})
+    const solver=make_solver({position:position.map((v,k)=>v+1e-3/sum*g[Math.floor(k/3)][k%3]),mass:new Array(4).fill(elastic.volume[0]*density/4),
+      terms:[elastic],iterations:60,quantum:0})
+    const swell=[]
+    for(let i=0;i<3*steps;i++){solver.step(period/steps);swell.push((elastic.determinant(0,solver.body.position)-1)*1e3)}
+    return swell
+  }
+  const free=breathe(0),damped=breathe(density)
+  t.diagnostic(`half a period on: ${free[steps/2-1].toFixed(3)} ringing, ${damped[steps/2-1].toFixed(3)} damped; furthest past rest ${Math.min(...damped).toExponential(1)}`)
+  assert.ok(free[steps/2-1]<-.97&&free[3*steps-1]>.9,'the formula gives the period, and it rings on')
+  assert.ok(Math.min(...damped)>-.01&&Math.abs(damped[steps-1])<.02,'it comes to rest without swinging')
+})
