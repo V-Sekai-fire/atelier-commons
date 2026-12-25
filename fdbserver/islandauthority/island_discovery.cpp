@@ -87,7 +87,7 @@ Future<std::string> owner_answer(Database p_database, uint32_t p_zone) {
 	    ",\"epoch\":" + std::to_string(epoch) + ",\"endpoint\":\"" + endpoint + "\"}";
 }
 
-Future<Void> converse(Database p_database, Reference<IConnection> p_connection, std::string p_certificate_hash) {
+Future<Void> converse(Database p_database, Reference<IConnection> p_connection, const std::string* p_certificate_hash) {
 	co_await p_connection->acceptHandshake();
 	std::string request;
 	uint8_t received[REQUEST_BYTES_MOST];
@@ -104,8 +104,8 @@ Future<Void> converse(Database p_database, Reference<IConnection> p_connection, 
 	std::string body;
 	size_t zone_at = line.find("zone=");
 	if (line.starts_with("GET /cert-hash")) {
-		body = "{\"serverCertificateHashes\":[{\"algorithm\":\"sha-256\",\"value\":\"" + p_certificate_hash +
-		       "\"}],\"hash\":\"" + p_certificate_hash + "\"}";
+		body = "{\"serverCertificateHashes\":[{\"algorithm\":\"sha-256\",\"value\":\"" + *p_certificate_hash +
+		       "\"}],\"hash\":\"" + *p_certificate_hash + "\"}";
 	} else if (line.starts_with("GET /owner?") && zone_at != std::string::npos) {
 		body = co_await owner_answer(p_database, (uint32_t)std::strtoul(line.c_str() + zone_at + 5, nullptr, 10));
 	} else {
@@ -126,7 +126,7 @@ Future<Void> converse(Database p_database, Reference<IConnection> p_connection, 
 
 Future<Void> answer_connection(Database p_database,
                                Reference<IConnection> p_connection,
-                               std::string p_certificate_hash,
+                               const std::string* p_certificate_hash,
                                int* r_open) {
 	Future<Void> conversation = converse(p_database, p_connection, p_certificate_hash);
 	try {
@@ -165,7 +165,7 @@ std::string certificate_hash(const char* p_pem) {
 	return hash;
 }
 
-Future<Void> serve_discovery(Database p_database, NetworkAddress p_address, std::string p_certificate_hash) {
+Future<Void> serve_discovery(Database p_database, NetworkAddress p_address, const std::string* p_certificate_hash) {
 	int open = 0;
 	ActorCollection conversations(false);
 	Reference<IListener> listener = INetworkConnections::net()->listen(p_address);

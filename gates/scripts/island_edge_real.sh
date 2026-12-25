@@ -7,6 +7,8 @@
 #                 names the player; a state the client pushes comes back stamped with a tick that is not 0
 #   control 1     a player that is granted nothing is refused, and no controller row is written for it
 #   control 2     with the edge's settings left out, the island is held and no UDP port is open
+#   control 3     on an address that isn't loopback the edge is refused: the role fails when it starts and holds no island.
+#                 It runs in a network namespace of its own, so that no address of this machine is opened
 #
 # It needs three programs built from this tree, named in the environment: FDBSERVER (the server), FDBCLI (the
 # database's command line) and WTCLIENT (netphys_wtclient). It makes its own certificate seed, 32 random bytes in
@@ -232,4 +234,33 @@ port_is_free "$((edge_port + 1))" || fail "control: UDP port $((edge_port + 1)) 
 echo "control: with the setting off an island is held and no UDP port is open"
 stop_server
 
+# Control 3. A HELLO names its player and proves nothing, so the edge may be reached from this machine alone.
+other="$scratch/other_address"
+mkdir -p "$other/data" "$other/logs"
+echo "island:edgeother@10.66.0.1:$fdb_port" > "$other/fdb.cluster"
+head -c 32 /dev/urandom > "$other/seed"
+export FDBSERVER FDBCLI other fdb_port edge_port
+unshare --user --map-root-user --net bash -c '
+	ip link set lo up && ip address add 10.66.0.1/32 dev lo
+	ISLAND_AUTHORITY_EDGE_PORT=$edge_port ISLAND_AUTHORITY_EDGE_SEED_FILE=$other/seed \
+		"$FDBSERVER" -p "10.66.0.1:$fdb_port" -C "$other/fdb.cluster" -d "$other/data" -L "$other/logs" \
+		--knob_island_authority_enabled=true > "$other/server.out" 2>&1 &
+	server=$!
+	for attempt in $(seq 30); do
+		"$FDBCLI" -C "$other/fdb.cluster" --timeout 5 --exec "configure new single memory" > /dev/null 2>&1 && break
+		sleep 1
+	done
+	for attempt in $(seq 60); do
+		grep -qs IslandAuthority_EdgeNotLoopback "$other"/logs/*.xml && break
+		sleep 1
+	done
+	sleep 3
+	kill $server
+	wait $server
+' || true
+traced other_address IslandAuthority_EdgeNotLoopback || fail "control: the edge was not refused on an address that is not loopback"
+for open in IslandAuthority_Claimed IslandAuthority_EdgeServing; do
+	traced other_address "$open" && fail "control: $open on an address that is not loopback"
+done
+echo "control: on an address that is not loopback the role does not start, and says so"
 echo "PASS island_edge_real"

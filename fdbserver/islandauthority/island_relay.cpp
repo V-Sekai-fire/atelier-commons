@@ -105,6 +105,31 @@ void fill_entropy() {
 	}
 }
 
+bool is_loopback(IPAddress const& p_address) {
+	if (p_address.isV6()) {
+		IPAddress::IPAddressStore one{};
+		one[15] = 1;
+		return p_address.toV6() == one;
+	}
+	return p_address.toV4() >> 24 == 127;
+}
+
+// A session's token, never 0. Whoever has it has the session, and a client sees what the run's own generator gives.
+// So on a real network it comes from the generator that TLS draws its keys from.
+uint64_t draw_token() {
+	uint64_t drawn = 0;
+	if (g_network->isSimulated()) {
+		drawn = deterministicRandom()->randomUInt64();
+	} else if (RAND_bytes((unsigned char*)&drawn, sizeof drawn) != 1) {
+		throw internal_error();
+	}
+	return drawn | 1;
+}
+
+// Thirteen days: a browser takes a certificate it is given the hash of only when it is valid for fourteen at most.
+constexpr int64_t REAL_SESSION_SECONDS = 1123200;
+constexpr double REAL_RENEW_SECONDS = REAL_SESSION_SECONDS / 2.0;
+
 // The edge on a real network: off unless a port is set. The settings are read from the environment of the server
 // process when an island's edge starts.
 //   ISLAND_AUTHORITY_EDGE_PORT               the first UDP port; a zone's edge listens on this port plus its place
@@ -114,7 +139,11 @@ void fill_entropy() {
 //                                            is a secret, and it is never in the tree
 //   ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY   where the root and a client's certificate and key are written for a
 //                                            client to read, under zone-N; nothing is written when it is not set
+//   ISLAND_AUTHORITY_EDGE_RENEW_SECONDS      how often the certificates are made again, for a test
+// A session's player is the one its HELLO names, and nothing proves it yet. So the edge opens on a loopback address
+// and on no other: an instance whose server has another address fails when it starts, and holds no island.
 struct RealEdge {
+	double renew_seconds = REAL_RENEW_SECONDS;
 	int port = 0;
 	int discovery_port = 0;
 	std::string seed_file;
@@ -130,6 +159,10 @@ RealEdge real_edge() {
 	settings.discovery_port = discovery_port == nullptr ? 0 : std::atoi(discovery_port);
 	settings.seed_file = seed_file == nullptr ? "" : seed_file;
 	settings.client_directory = client_directory == nullptr ? "" : client_directory;
+	const char* renew_seconds = std::getenv("ISLAND_AUTHORITY_EDGE_RENEW_SECONDS");
+	if (renew_seconds != nullptr && std::atof(renew_seconds) > 0) {
+		settings.renew_seconds = std::min(std::atof(renew_seconds), REAL_RENEW_SECONDS);
+	}
 	if (settings.port <= 0 || settings.port > 65000 || settings.seed_file.empty()) {
 		settings.port = 0;
 	}
@@ -138,9 +171,6 @@ RealEdge real_edge() {
 	}
 	return settings;
 }
-// Thirteen days: a browser takes a certificate it is given the hash of only when it is valid for fourteen at most.
-constexpr int64_t REAL_SESSION_SECONDS = 1123200;
-
 // A viewer that sees nothing of a neighbour, or stands nowhere, has nothing here.
 using SeenAcross = std::set<std::pair<uint32_t, uint32_t>>; // by zone and gid
 
@@ -341,6 +371,7 @@ struct IslandShell {
 	Reference<netphys_flow::UdpEdge> edge;
 	std::unique_ptr<netphys::SessionLeaves> leaves;
 	netphys::SessionCredentials credentials;
+	std::string certificate_hash; // of the certificate a new session is shown, on a real network
 	std::unique_ptr<netphys::SpaceFeed> feed;
 	AsyncTrigger feed_changed;
 	uint64_t heartbeat_sent_microseconds = 0;
@@ -980,7 +1011,7 @@ Future<Event> greet_in_transaction(IslandShell* p_shell, Action p_action) {
 	event.session_command = asked;
 	event.session_command.zone = p_shell->zone;
 	event.outcome = ANSWER_UNKNOWN;
-	uint64_t drawn = deterministicRandom()->randomUInt64() | 1;
+	uint64_t drawn = draw_token();
 	for (;;) {
 		Error failure;
 		try {
@@ -2340,6 +2371,73 @@ Future<Void> publish_endpoint(Database p_database, uint64_t p_owner, std::string
 	co_await netphys::nodeEndpointPublish(adapter, p_owner, netphys::ByteView(p_endpoint));
 }
 
+// A file that only its owner may read: a client's private key.
+void write_secret(std::string const& p_path, std::string const& p_text) {
+	mode_t before = umask(077);
+	std::remove(p_path.c_str());
+	writeFile(p_path, p_text);
+	umask(before);
+}
+
+// Makes the certificates of the edge from the seed, and has every session that connects from now on shown the new
+// ones. One seed gives one root, so a client that trusts the root needs nothing new.
+void issue_certificates(IslandShell* p_shell,
+                        RealEdge const& p_settings,
+                        std::string const& p_seed,
+                        int64_t p_time,
+                        int64_t p_seconds) {
+	fz_set_fixed_time(p_time);
+	fill_entropy();
+	if (fz_crypto_init() != 0) {
+		throw internal_error();
+	}
+	std::unique_ptr<netphys::SessionLeaves> leaves = std::make_unique<netphys::SessionLeaves>();
+	const unsigned char* seed =
+	    g_network->isSimulated() ? simulation_session_seed() : (const unsigned char*)p_seed.data();
+	fz_ca* certificate_authority = fz_ca_new_seeded(seed, FZ_SEED_BYTES, p_time - 3600, p_seconds);
+	bool issued = certificate_authority != nullptr &&
+	              netphys::issueSessionLeaves(certificate_authority, p_time, p_seconds, *leaves);
+	if (certificate_authority != nullptr) {
+		fz_ca_free(certificate_authority);
+	}
+	if (!issued) {
+		throw internal_error();
+	}
+	p_shell->leaves = std::move(leaves);
+	// A participant presents no certificate: it is told apart by what it is granted, not by a file it shares
+	// with the server.
+	p_shell->credentials = netphys::SessionCredentials{
+		p_shell->leaves->serverCertificate, p_shell->leaves->serverKey, p_shell->leaves->root, false
+	};
+	if (!g_network->isSimulated()) {
+		p_shell->certificate_hash = certificate_hash(p_shell->leaves->serverCertificate);
+	}
+	if (!p_settings.client_directory.empty()) {
+		// A directory for each zone: two islands of one process issue their certificates apart.
+		std::string directory = p_settings.client_directory + "/zone-" + std::to_string(p_shell->zone);
+		platform::createDirectory(directory);
+		writeFile(directory + "/root.pem", p_shell->leaves->root);
+		writeFile(directory + "/server-cert.pem", p_shell->leaves->serverCertificate);
+		writeFile(directory + "/client-cert.pem", p_shell->leaves->clientCertificate);
+		write_secret(directory + "/client-key.pem", p_shell->leaves->clientKey);
+	}
+}
+
+// Renews the certificates long before they run out. A session that is up keeps the ones it was made with.
+Future<Void> renew_certificates(IslandShell* p_shell,
+                                RealEdge p_settings,
+                                std::string p_seed,
+                                NetworkAddress p_edge,
+                                uint16_t p_discovery_port) {
+	for (;;) {
+		co_await publish_endpoint(
+		    p_shell->database, p_shell->owner, endpoint_value(p_edge, p_discovery_port, p_shell->certificate_hash));
+		co_await delay(p_settings.renew_seconds);
+		issue_certificates(p_shell, p_settings, p_seed, (int64_t)timer(), REAL_SESSION_SECONDS);
+		TraceEvent("IslandAuthority_CertificateRenewed", p_shell->id).detail("Hash", p_shell->certificate_hash);
+	}
+}
+
 Future<Void> serve_edge(IslandShell* p_shell) {
 	// Under the simulator the certificates come from a constant and a fixed time, and the edge opens at once at
 	// a port made from the process's. On a real network they come from the seed file and the wall clock, and the
@@ -2360,40 +2458,8 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 		session_time = (int64_t)timer();
 		session_seconds = REAL_SESSION_SECONDS;
 	}
-	fz_set_fixed_time(session_time);
 	fz_entropy_force_host(1);
-	fill_entropy();
-	if (fz_crypto_init() != 0) {
-		throw internal_error();
-	}
-	p_shell->leaves = std::make_unique<netphys::SessionLeaves>();
-	fz_ca* certificate_authority =
-	    fz_ca_new_seeded(simulated ? simulation_session_seed() : (const unsigned char*)seed.data(),
-	                     FZ_SEED_BYTES,
-	                     session_time - 3600,
-	                     session_seconds);
-	bool issued = certificate_authority != nullptr &&
-	              netphys::issueSessionLeaves(certificate_authority, session_time, session_seconds, *p_shell->leaves);
-	if (certificate_authority != nullptr) {
-		fz_ca_free(certificate_authority);
-	}
-	if (!issued) {
-		throw internal_error();
-	}
-	if (!settings.client_directory.empty()) {
-		// A directory for each zone: two islands of one process issue their certificates apart.
-		std::string directory = settings.client_directory + "/zone-" + std::to_string(p_shell->zone);
-		platform::createDirectory(directory);
-		writeFile(directory + "/root.pem", p_shell->leaves->root);
-		writeFile(directory + "/server-cert.pem", p_shell->leaves->serverCertificate);
-		writeFile(directory + "/client-cert.pem", p_shell->leaves->clientCertificate);
-		writeFile(directory + "/client-key.pem", p_shell->leaves->clientKey);
-	}
-	// A participant presents no certificate: it is told apart by what it is granted, not by a file it shares
-	// with the server.
-	p_shell->credentials = netphys::SessionCredentials{
-		p_shell->leaves->serverCertificate, p_shell->leaves->serverKey, p_shell->leaves->root, false
-	};
+	issue_certificates(p_shell, settings, seed, session_time, session_seconds);
 
 	NetworkAddress local = g_network->getLocalAddress();
 	NetworkAddress address =
@@ -2411,13 +2477,13 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 	loops.add(edge_receive_loop(p_shell));
 	loops.add(edge_timer_loop(p_shell));
 	if (!simulated) {
-		std::string hash = certificate_hash(p_shell->leaves->serverCertificate);
 		uint16_t discovery_port =
 		    settings.discovery_port == 0 ? 0 : (uint16_t)(settings.discovery_port + p_shell->place);
 		if (discovery_port != 0) {
-			loops.add(serve_discovery(p_shell->database, NetworkAddress(local.ip, discovery_port, true, false), hash));
+			loops.add(serve_discovery(
+			    p_shell->database, NetworkAddress(local.ip, discovery_port, true, false), &p_shell->certificate_hash));
 		}
-		loops.add(publish_endpoint(p_shell->database, p_shell->owner, endpoint_value(address, discovery_port, hash)));
+		loops.add(renew_certificates(p_shell, settings, seed, address, discovery_port));
 	}
 	co_await loops.getResult();
 }
@@ -2448,6 +2514,12 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	shell.owner = p_interface.leaseOwnerId();
 	shell.lease_held = p_held;
 	p_held->owner = shell.owner;
+
+	NetworkAddress local = g_network->getLocalAddress();
+	if (!g_network->isSimulated() && real_edge().port != 0 && !is_loopback(local.ip)) {
+		TraceEvent(SevError, "IslandAuthority_EdgeNotLoopback", shell.id).detail("Address", local);
+		throw invalid_option_value();
+	}
 
 	IslandMachine machine;
 	machine.zone = shell.zone;
