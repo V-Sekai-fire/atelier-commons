@@ -4,6 +4,9 @@
 #
 #   the gate      the discovery serves the hash of the certificate that the edge shows, in the bytes the client reads,
 #                 and says who holds zone 7777 and where; a granted player's grab in zone 7777 is committed
+#   the world     a viewer that holds nothing is handed every cube of the scene, at rest where the scene has it, each
+#                 tick; one that holds a cube is handed those within 50 m of it, and not the one at 60 m
+#   control 0     a desk that is given another scene is caught by the same comparison
 #   control 1     with another zone listed, nobody holds zone 7777 and a client that asks for it is not welcomed
 #   control 2     a player that is granted nothing is refused
 #
@@ -38,7 +41,16 @@ for name in sys.argv[2:]:
 print(value)' "$@"
 }
 
-"$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || {
+# Sixteen cubes at rest beside each other, and one 60 m away.
+scene() { # height
+	for gid in $(seq 1 16); do
+		echo "0 $gid $((gid * 400000)) $1 0 1 0 0 0"
+	done
+	echo "0 17 60400000 $1 0 1 0 0 0"
+}
+scene 90000 > "$scratch/scene"
+scene 90001 > "$scratch/other"
+ROLE_DESK_SCENE="$scratch/scene" "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || {
 	cat "$scratch/start.out"
 	fail "the desk did not start"
 }
@@ -54,6 +66,36 @@ echo "owner: $owner"
 [ "$(field "$owner" owner)" != 0 ] || fail "nobody holds zone 7777"
 [ "$(field "$owner" endpoint)" = "127.0.0.1:$port:$((port + 1)):$shown" ] || fail "the holder's endpoint row is not the edge's"
 
+look() { # player, and the cube it holds; what it was handed into the file seen
+	"$WTCLIENT" "$scratch/desk/client/zone-7777" "$port" 7777 server.fdb.fabric.internal look "$@" > "$scratch/look.out" 2>&1 || {
+		cat "$scratch/look.out"
+		fail "a viewer was handed a state with no tick, or was not welcomed"
+	}
+	grep '^seen ' "$scratch/look.out" > "$scratch/seen" || true
+}
+same_places() { # the scene, and how many of its cubes are to be seen
+	head -n "$2" "$1" | cut -d' ' -f2-5 | cmp -s - <(cut -d' ' -f2-5 "$scratch/seen")
+}
+look 201
+head -3 "$scratch/seen"
+same_places "$scratch/scene" 17 || {
+	cat "$scratch/seen"
+	fail "a viewer that holds nothing was not handed the 17 cubes of the scene where they rest"
+}
+# A lost datagram is allowed for, a cube that is sent now and then is not.
+awk '$6 < 0.9 * $7 || $7 < 40 { exit 1 }' "$scratch/seen" || {
+	cat "$scratch/seen"
+	fail "a cube at rest was not handed on every tick"
+}
+same_places "$scratch/other" 17 && fail "control: another scene compared equal"
+echo "a viewer is handed the scene's 17 cubes at rest; control: a scene 1 um higher compares unequal"
+look 202 1
+same_places "$scratch/scene" 16 || {
+	cat "$scratch/seen"
+	fail "a viewer at cube 1 was not handed exactly the 16 cubes within 50 m"
+}
+echo "a viewer that holds cube 1 is handed the 16 cubes near it, and not the one 60 m away"
+
 grab() { # player, cube
 	status=0
 	"$WTCLIENT" "$scratch/desk/client/$1" "$port" 7777 server.fdb.fabric.internal island "$2" "$3" > "$scratch/client.out" 2>&1 ||
@@ -66,6 +108,13 @@ grep -q -- '-> COMMITTED' "$scratch/client.out" || fail "the grab was not commit
 grab zone-7777 999 3
 [ "$status" = 3 ] || fail "control: a player that is granted nothing was not refused"
 echo "control: a player that is granted nothing is refused"
+"$root/client/desk/role_desk_stop.sh" > /dev/null
+
+ROLE_DESK_SCENE="$scratch/other" "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || fail "the desk with another scene did not start"
+look 201
+same_places "$scratch/scene" 17 && fail "control: a desk with another scene passed for this one"
+[ "$(wc -l < "$scratch/seen")" = 17 ] || fail "control: the desk with another scene shows other cubes than 17"
+echo "control: a desk that started in another scene is caught"
 "$root/client/desk/role_desk_stop.sh" > /dev/null
 
 ROLE_DESK_LISTED_ZONE=7778 "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || {

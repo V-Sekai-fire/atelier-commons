@@ -1367,6 +1367,25 @@ run has not been made yet.
 
 Not built: renewing the certificate while the server runs, a discovery over TLS, and an address other than the server's own.
 
+### The third step: a starting world
+
+- **An island starts in its scene.** When a zone has committed no span, the first holder's cubes are the zone's
+  `scene_place` rows (`fdbserver/netphys/NetphysScene.h`, the rows netphysd starts a zone from), at rest, and the first
+  span writes them as pose rows. A later holder goes on from the pose rows and reads no scene.
+- **A cube at rest is shown.** Every cube with a pose is handed to a viewer that has it in halo 0, whether or not
+  anyone holds it, and it is in the shown rows and in what a holder sends its neighbours. Before, only held cubes and
+  builds were. The workload's oracle asks for it, and the planted miss `resting_cube`, which leaves cubes at rest out,
+  takes the place of `unheld_cube`, which handed them out.
+- **A cube's packet says its tick where `entity_packet.md` has it**: the island's tick is at byte 68, and the first
+  eight bytes of the payload are the spin again. They held the last committed tick, which the heartbeat says too.
+
+`gates/scripts/island_desk.sh` starts a scene of 16 cubes near each other and one 60 m away. A viewer that holds nothing
+is handed all 17 where the scene has them, on 61 of 61 ticks; one that holds a cube of the 16 is handed those 16 and not
+the one at 60 m. Its control is a desk that starts in a scene one micrometre higher, which the comparison catches.
+
+What it costs, and isn't solved: every cube in halo 0 is sent on every tick, at rest or not, 100 bytes each and 32 times a
+second. A thousand cubes at rest are 25.6 Mbit/s to each viewer. `netphysd` sends a sleeping cube less often.
+
 ### The socket fault, as it could be reported to FoundationDB
 
 This is written to be sent to the upstream project. It hasn't been sent anywhere.

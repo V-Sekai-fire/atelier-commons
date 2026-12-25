@@ -89,7 +89,7 @@ struct IslandMachine {
 		bool built = false;
 	};
 
-	// A neighbouring island as its committed rows have it: the cubes that are held or built, by gid, as they were
+	// A neighbouring island as its committed rows have it: its cubes, held or at rest, by gid, as they were
 	// delivered at `tick` under `epoch`. Tick 0 is an island that has committed none.
 	struct NeighbourReading {
 		uint32_t zone = 0;
@@ -153,6 +153,8 @@ struct IslandMachine {
 		// claimed: the cubes the rows have a pose for, each with who controls it.
 		std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 		std::vector<uint32_t> restored_built; // claimed: which of them are builds
+		// claimed: they are the start world, of an island that has committed no span, and no row has them yet
+		bool started = false;
 		// claimed: the cubes the rows show, and the epoch they were shown under
 		std::vector<CubeState> restored_shown;
 		uint64_t shown_epoch = 0;
@@ -256,7 +258,7 @@ struct IslandMachine {
 		bool loading = false;
 		uint32_t controller = 0;
 		bool posed = false;
-		bool built = false; // a committed build: it is seen like a held cube, though nobody holds it
+		bool built = false; // a committed build
 		bool dirty = false;
 		bool releasing = false; // its release is in its transaction: the pose that goes with it is the place
 		netphys::EntityPacket pose;
@@ -315,7 +317,7 @@ struct IslandMachine {
 	uint64_t spans_waited = 0;
 	uint64_t idle_at_bound = 0; // tick periods at the bound with nothing in the lane
 	std::map<uint32_t, Cube> cubes;
-	// The held cubes and builds as the last tick delivered them, and those that have changed since the last span was
+	// The cubes as the last tick delivered them, and those that have changed since the last span was
 	// made. A span writes these and not the cubes as they are when it is made: a push that comes after a tick is
 	// the next tick's.
 	std::map<uint32_t, CubeState> shown;
@@ -440,6 +442,7 @@ struct IslandMachine {
 				cube.controller = restored.first;
 				cube.posed = true;
 				cube.pose = restored.second;
+				cube.dirty = p_event.started;
 			}
 			for (uint32_t gid : p_event.restored_built) {
 				cubes[gid].built = true;
@@ -978,7 +981,7 @@ private:
 		std::map<uint32_t, CubeState> now_shown;
 		for (std::pair<const uint32_t, Cube> const& entry : cubes) {
 			CubeState cube = state_of(entry.second);
-			if (entry.second.posed && (cube.controller != 0 || cube.built)) {
+			if (entry.second.posed) {
 				std::map<uint32_t, CubeState>::const_iterator before = shown.find(entry.first);
 				if (before == shown.end() || !shown_alike(before->second, cube)) {
 					shown_changed.insert(entry.first);
