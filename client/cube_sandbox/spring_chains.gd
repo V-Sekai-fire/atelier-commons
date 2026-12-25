@@ -2,25 +2,24 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends SkeletonModifier3D
 ## Steps an avatar's spring bones with the numbers of its file, at one rate whatever the frame rate is, in place of the
-## VRM add-on's stepper (avbd_hair/native/spring_chains.hpp says why and how). It also runs the file's twist constraints,
-## since the order matters: the arms are posed, the twists follow them, and the springs hang on both.
+## VRM add-on's stepper (avbd_hair/native/spring_chains.hpp says why and how). Switched off or faded out, the chains stay
+## as the file has them.
 
 const HangingHair := preload("res://avbd_hair/hanging_hair.gd")
+const TwistConstraints := preload("res://cube_sandbox/twist_constraints.gd")
 const CLASS := &"SpringChains"
 ## The add-on's length for a chain whose last joint has no bone after it.
 const EXTENDS_METRES := 0.07
 
-## Off, the springs stay as the file has them; the twists go on.
-var stepping := true
 var _skeleton: Skeleton3D
 var _secondary: Node
-var _applier: Node
 var _chains: RefCounted
 ## The bones that the chains and the colliders hang on, and the bone of each joint.
 var _carriers := PackedInt32Array()
 var _joints := PackedInt32Array()
 var _poses := PackedFloat64Array()
-var _last_frame := -1
+## The time since the chains were last stepped: somebody may be posed only every few frames.
+var _waited := 0.0
 var _without_colliders := false
 
 
@@ -33,13 +32,16 @@ static func on(p_avatar: Node3D) -> SkeletonModifier3D:
 	made.name = "SpringChains"
 	made._skeleton = p_avatar.skeleton
 	made._secondary = p_avatar.secondary
-	for node: Node in p_avatar.model.find_children("*", "", true, false):
-		if node.get("constraints") != null:
-			made._applier = node
 	if not made.build():
 		print("cube sandbox: the add-on steps the springs: a chain hangs on a node, or skips a bone")
 		made.free()
 		return null
+	for node: Node in p_avatar.model.find_children("*", "", true, false):
+		if node.get("constraints") != null:
+			var twists: SkeletonModifier3D = TwistConstraints.new()
+			twists.name = "TwistConstraints"
+			twists.applier = node
+			p_avatar.skeleton.add_child(twists, false, Node.INTERNAL_MODE_BACK)
 	p_avatar.skeleton.add_child(made, false, Node.INTERNAL_MODE_BACK)
 	return made
 
@@ -51,7 +53,7 @@ static func has_colliders(p_secondary: Node) -> bool:
 
 ## The chains hang still at the next frame, as for somebody who was put somewhere else.
 func reset() -> void:
-	_last_frame = -2
+	_waited = INF
 
 
 ## The add-on's own switch, on the model.
@@ -148,16 +150,13 @@ func _carrier(p_bone: int) -> int:
 	return at
 
 
+func _process(p_delta: float) -> void:
+	TwistConstraints.silence(_secondary)
+	_waited += p_delta
+
+
 func _process_modification_with_delta(p_delta: float) -> void:
-	# The add-on makes its own steppers when the avatar comes into the tree, and again when springs change.
-	for node: Node in [_secondary, _applier]:
-		if node != null and node.get("internal_modifier_node") != null:
-			node.get("internal_modifier_node").set("active", false)
-	if _applier != null:
-		_applier.set_process(false)
-		_applier.call("do_process")
-	if not stepping:
-		return
+	TwistConstraints.silence(_secondary)
 	if _without_colliders != _colliders_are_off():
 		build()
 	var into_world := _skeleton.global_transform
@@ -175,10 +174,9 @@ func _process_modification_with_delta(p_delta: float) -> void:
 		_poses[at + 4] = place.x
 		_poses[at + 5] = place.y
 		_poses[at + 6] = place.z
-	# Somebody who was not posed for a while hangs still at once: whatever moved them meanwhile is no swing.
-	var frame := Engine.get_process_frames()
-	_chains.call("frame", _poses, PackedFloat64Array([p_delta if frame - _last_frame <= 1 else INF]))
-	_last_frame = frame
+	# Whoever was not posed for longer than spring_chains::LONGEST hangs still at once: whatever moved them is no swing.
+	_chains.call("frame", _poses, PackedFloat64Array([maxf(p_delta, _waited)]))
+	_waited = 0.0
 	var turns: PackedFloat32Array = (_chains.call("turns") as PackedByteArray).to_float32_array()
 	for index in turns.size() / 4:
 		_skeleton.set_bone_pose_rotation(_joints[index], Quaternion(turns[4 * index], turns[4 * index + 1], turns[4 * index + 2], turns[4 * index + 3]).normalized())

@@ -273,7 +273,7 @@ func springs_changed() -> void:
 ## Steps the model's spring bones, or leaves them where they are.
 func set_springs_enabled(p_enabled: bool) -> void:
 	if springs != null:
-		springs.set("stepping", p_enabled)
+		springs.active = p_enabled
 		return
 	var stepper: Node = secondary.get("internal_modifier_node") if secondary != null else null
 	if stepper != null:
