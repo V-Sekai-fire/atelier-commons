@@ -79,7 +79,7 @@ Direction any_direction(Dice& r_dice) {
 // The words of a walker come late, out of order and in part never, but each tick is told inside the window. The root
 // must then be the one of somebody whose words were all in time. p_changed: by how much the authority hears one
 // direction wrong.
-void judge_replay(Timeline::Defects const& p_defects, int16_t p_changed) {
+void judge_replay(TimelineDefects const& p_defects, int16_t p_changed) {
 	Dice dice{ 7 };
 	Timeline timeline({ 0, 0, 0 }, 0);
 	std::vector<Direction> told = { {} };
@@ -151,7 +151,7 @@ void late_word(uint64_t p_late, Change p_change, double& r_own, double& r_seen, 
 		shown = timeline.root();
 		if (now > 40 + 2 * TICKS_BACK) {
 			r_own = std::max(r_own, metres(*timeline.root_at(now - TICKS_BACK), client[now - TICKS_BACK]));
-			r_own_before = std::max(r_own_before, metres(as_it_was, client[now]));
+			r_own_before = std::max(r_own_before, metres(as_it_was, client[heard]));
 		}
 	}
 }
@@ -213,6 +213,8 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 	std::vector<Place> client = { { 0, 0, 0 } };
 	std::map<uint64_t, double> first_heard;
 	Direction direction;
+	uint64_t newest_seen = 0; // by the client, in its own avatar
+	bool gap = false;
 	double lost_until = 0;
 	std::function<double(double)> arrives = [&](double p_sent) -> double { // below 0: never
 		if (p_burst_ms > 0 && p_sent > lost_until && dice.part() < TICK_MS / 10000) { // about one in 5 s, either way
@@ -270,7 +272,7 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 				late += timeline.newest_told() < now ? 1 : 0;
 				std::map<uint64_t, double>::iterator heard = first_heard.find(now);
 				if (heard != first_heard.end()) {
-					double could = std::ceil(heard->second / TICK_MS) * TICK_MS;
+					double could = std::min((double)now, std::ceil(heard->second / TICK_MS)) * TICK_MS;
 					result.added_ms += (double)now * TICK_MS - could;
 					used++;
 				}
@@ -310,7 +312,15 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 			constexpr double QUICK = 0.25;
 			// Settles where a late one, times QUICK, weighs what the others do: at the share it aims for.
 			wanted = std::abs(wanted - lead) > 2 ? lead + (wanted > lead ? 2 : -2) : wanted;
-			wanted += early < 0 ? QUICK * std::min(-early, 4.0) : -QUICK * (1 - p_aim) / p_aim;
+			// While no word comes at all, only the first tick counts: running further ahead is no help against a gap.
+			bool came = avatar.newest > newest_seen;
+			if (early >= 0) {
+				wanted -= QUICK * (1 - p_aim) / p_aim;
+			} else if (came || !gap) {
+				wanted += QUICK * std::min(-early, 4.0);
+			}
+			gap = early < 0 && !came;
+			newest_seen = std::max(newest_seen, avatar.newest);
 			wanted = std::clamp(wanted, 0.0, p_round_trip / 2 / TICK_MS + (double)TICKS_AHEAD - 1);
 		}
 	}
@@ -370,7 +380,7 @@ void show_leads() {
 	}
 }
 
-void judge_cheats(Timeline::Defects const& p_defects) {
+void judge_cheats(TimelineDefects const& p_defects, bool p_print) {
 	constexpr double STEP = 0.125004;
 	// The same tick twice, with other words.
 	Timeline honest({ 0, 0, 0 }, 100);
@@ -404,6 +414,21 @@ void judge_cheats(Timeline::Defects const& p_defects) {
 	}
 	require(metres(hasty.root(), {}) <= STEP * 32 + 1e-4, "a long word is faster than full speed");
 
+	// Back and forth over a border in every tick, each time as far behind as is still believed.
+	Timeline border({ 0, 0, 0 }, 100);
+	uint64_t passed = 0;
+	for (int crossing = 0; crossing < 200; crossing++) {
+		uint64_t tick = border.tick();
+		border.tell(tick + 1, { FULL, 0 }, p_defects);
+		for (uint64_t ahead = 2; ahead <= TICKS_AHEAD; ahead++) {
+			border.tell(tick + ahead, { FULL, 0 }, p_defects);
+		}
+		border.step();
+		passed++;
+		border.cross(tick + 1, tick + 2, tick + 1 + CLOCKS_OFF_MOST, p_defects);
+		require(metres(border.root(), {}) <= STEP * (double)passed + 1e-6, "a crossing gives time");
+	}
+
 	// Keeping back: the words of each eight ticks are told at the last moment.
 	double farthest[2] = {};
 	for (int running : { 0, 1 }) {
@@ -423,12 +448,14 @@ void judge_cheats(Timeline::Defects const& p_defects) {
 			}
 		}
 	}
-	std::printf(
-	    "\nkeeping words back for %llu ticks and then choosing: %.2f m from where one was seen standing, %.2f m from "
-	    "where one was seen running\n",
-	    (unsigned long long)TICKS_BACK,
-	    farthest[0],
-	    farthest[1]);
+	if (p_print) {
+		std::printf("\nkeeping words back for %llu ticks and then choosing: %.2f m from where one was seen standing, "
+		            "%.2f m from "
+		            "where one was seen running\n",
+		            (unsigned long long)TICKS_BACK,
+		            farthest[0],
+		            farthest[1]);
+	}
 	require(farthest[0] > 0.8 && farthest[0] <= 1.001 && farthest[1] <= 2.001,
 	        "keeping back is not bounded as written");
 
@@ -448,6 +475,7 @@ void judge_cheats(Timeline::Defects const& p_defects) {
 
 // A walker goes back and forth between two islands that count apart, and turns about the time of each crossing.
 void judge_crossing(double p_loss, double p_burst_ms) {
+	int off = 0;
 	Dice dice{ 23 };
 	uint64_t missing = 0; // no heartbeat of the other island in the last second before the crossing
 	uint64_t never = 0;
@@ -470,61 +498,37 @@ void judge_crossing(double p_loss, double p_burst_ms) {
 
 		uint64_t there = 1000 + dice.below(1000); // the clocks of the two islands
 		uint64_t here = 500000 + dice.below(1000);
-		Timeline old({ 5, 0, 7 }, there);
-		Place truth = old.root();
-		uint64_t last = there + 20;
-		uint64_t first = here + 21;
+		Timeline person({ 5, 0, 7 }, there);
+		Place truth = person.root();
 		std::map<uint64_t, Direction> directions; // by the client's own tick, 1 is the first after `there`
-		std::optional<Timeline> on_here;
-		uint64_t late = dice.below(7); // of the packet that says so; those before it are lost
+		uint64_t late =
+		    dice.below(7); // the first packet that says so comes with tick 21 + late; those between are lost
 		Direction direction{ FULL, 0 };
 		for (uint64_t tick = 1; tick <= 60; tick++) {
 			direction = dice.below(4) == 0 ? any_direction(dice) : direction;
 			directions[tick] = direction;
-		}
-		Handover handover;
-		for (uint64_t tick = 1; tick <= 60; tick++) {
-			truth = stepped(truth, directions[tick]);
-			if (!on_here.has_value()) {
-				if (tick <= 14) {
-					old.tell(there + tick, directions[tick]);
-				}
-				old.step();
-			} else {
-				on_here->step();
+			truth = stepped(truth, direction);
+			if (tick <= 20) {
+				person.tell(there + tick, direction);
 			}
-			if (tick == 20 + 1 + late && !on_here.has_value()) {
-				// What the old island is told of its last ticks comes with it: as many as seven places reach back.
-				for (uint64_t back = 0; back < TICKS_BACK; back++) {
-					uint64_t told = 20 - back;
-					if (tick - told <= EARLIER_MOST) {
-						old.tell(there + told, directions[told]);
-					}
-				}
-				std::optional<Handover> leaves = old.leave_after(last);
-				require(leaves.has_value(), "a person can't leave after a tick that is inside the window");
-				if (!leaves.has_value()) {
-					return;
-				}
-				handover = *leaves;
-				on_here = Timeline::arrive(handover, first, here + tick);
-				require(on_here.has_value(), "a person can't arrive at a tick that is inside the window");
-				if (!on_here.has_value()) {
-					return;
+			bool crosses = tick == 21 + late;
+			if (crosses) {
+				// Before its step: the last one here was that of the tick before.
+				require(person.cross(there + 20, here + 21, here + tick - 1),
+				        "a person can't cross at a tick inside the window");
+			}
+			if (tick >= 21 + late) {
+				for (uint64_t back = 0; back <= EARLIER_MOST; back++) {
+					person.tell(here + tick - back, directions[tick - back]);
 				}
 			}
-			if (on_here.has_value()) {
-				for (uint64_t back = 0; back <= EARLIER_MOST && tick - back >= 21; back++) {
-					on_here->tell(here + tick - back, directions[tick - back]);
-				}
-			}
+			person.step();
 		}
-		// Ticks 15 to 20 are told by the crossing alone; its places reach back to 21 + late - 7.
-		if (late <= 1) {
-			require(on_here->root() == truth, "a person comes out of a crossing somewhere else");
-		}
-		require(on_here->order() > Order({ 0, there + 1000000 }), "an old holder with a higher tick is believed");
+		off += person.root() == truth ? 0 : 1;
+		require(person.order() > Order({ 0, there + 1000000 }), "an old holder with a higher tick is believed");
 	}
+	require(off == 0, "a person comes out of a crossing somewhere else");
+	std::printf("  %d of %d who know the other clock stood or were set back\n", off, CROSSINGS);
 	std::printf("  %.0f in 100 lost, bursts of %3.0f ms: no heartbeat of the island ahead in the last second %.3f in "
 	            "100, none at "
 	            "all in five seconds %.3f in 100\n",
@@ -568,7 +572,7 @@ int main() {
 	judge_replay({}, 0);
 	judge_late();
 	show_leads();
-	judge_cheats({});
+	judge_cheats({}, true);
 	std::printf("\ncrossing\n");
 	for (double loss : { 0.01, 0.05 }) {
 		for (double burst : { 0.0, 100.0 }) {
@@ -583,7 +587,7 @@ int main() {
 
 	struct Control {
 		const char* name;
-		Timeline::Defects defects;
+		TimelineDefects defects;
 		int16_t changed;
 		const char* must_say;
 	};
@@ -592,12 +596,16 @@ int main() {
 		{ "a late word is dropped", { .late_is_dropped = true }, 0, sure },
 		{ "one direction is heard wrong by its smallest step", {}, 8, sure },
 		{ "the last word stands", { .last_word_stands = true }, 0, "a tick is told anew" },
+		{ "a crossing gives the ticks its client is behind by",
+		  { .crossing_gives_time = true },
+		  0,
+		  "a crossing gives time" },
 		{ "old ticks are taken", { .no_bounds = true }, 0, "somebody got farther than time allows" },
 	};
 	for (Control const& control : controls) {
 		problems.clear();
 		judge_replay(control.defects, control.changed);
-		judge_cheats(control.defects);
+		judge_cheats(control.defects, false);
 		bool caught = std::find(problems.begin(), problems.end(), control.must_say) != problems.end();
 		std::printf("people_timeline_proof: %s  %s\n", caught ? "caught" : "NOT CAUGHT", control.name);
 		passed = passed && caught;

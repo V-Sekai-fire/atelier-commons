@@ -34,6 +34,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <span>
 
@@ -42,6 +43,7 @@ namespace netphys::people {
 constexpr uint64_t TICKS_BACK = 8; // [players.move_ticks_back]: now - 7 to now
 constexpr uint64_t TICKS_AHEAD = 8; // [players.move_ticks_ahead]
 constexpr size_t WORDS_KEPT = TICKS_BACK + TICKS_AHEAD;
+constexpr uint64_t CLOCKS_OFF_MOST = 4;
 constexpr size_t EARLIER_MOST = 7; // [players.move_earlier_most]
 
 struct Direction {
@@ -57,22 +59,16 @@ struct Order {
 	std::strong_ordering operator<=>(Order const&) const = default;
 };
 
-// What a holder gives to the next one: the root after the last tick on the old island, which nothing changes any more.
-struct Handover {
-	Order order;
-	player::Place root = {};
-	bool operator==(Handover const&) const = default;
+// Planted in a test only.
+struct TimelineDefects {
+	bool last_word_stands = false; // a tick that was told is told anew
+	bool crossing_gives_time = false; // the ticks a client is behind by when it crosses are walked too
+	bool no_bounds = false; // a tick before the window is stepped on its own, whenever it is told
+	bool late_is_dropped = false; // a word for a tick that is past is not taken
 };
 
 class Timeline {
 public:
-	// Planted in a test only.
-	struct Defects {
-		bool last_word_stands = false; // a tick that was told is told anew
-		bool no_bounds = false; // a tick before the window is stepped on its own, whenever it is told
-		bool late_is_dropped = false; // a word for a tick that is past is not taken
-	};
-
 	// A person who stands at p_root, of whom nothing at or before p_tick can be told. p_tick: of the last step.
 	Timeline(player::Place const& p_root, uint64_t p_tick, uint32_t p_crossings = 0)
 	  : sure_root(p_root), root_now(p_root), sure_tick(p_tick), now(p_tick), crossings(p_crossings) {}
@@ -90,7 +86,7 @@ public:
 	}
 
 	// Whether the word was taken: the first one for its tick, and inside the window.
-	bool tell(uint64_t p_tick, Direction p_direction, Defects const& p_defects = {}) {
+	bool tell(uint64_t p_tick, Direction p_direction, TimelineDefects const& p_defects = {}) {
 		if (p_defects.late_is_dropped && p_tick <= now) {
 			return false;
 		}
@@ -114,7 +110,7 @@ public:
 	void tell(uint64_t p_tick,
 	          Direction p_direction,
 	          std::span<const Direction> p_earlier,
-	          Defects const& p_defects = {}) {
+	          TimelineDefects const& p_defects = {}) {
 		for (size_t index = std::min(p_earlier.size(), EARLIER_MOST); index > 0; index--) {
 			if (p_tick > index) {
 				tell(p_tick - index, p_earlier[index - 1], p_defects);
@@ -141,25 +137,40 @@ public:
 	// Another session has the player: what was told of the ticks to come is forgotten, and they stand.
 	void begin_session() { *this = Timeline(root_now, now, crossings); }
 
-	// The person as they leave for another island after p_last, a tick of this one: inside the window, or to come.
-	std::optional<Handover> leave_after(uint64_t p_last) {
-		while (now < p_last && p_last <= now + TICKS_AHEAD) {
+	// The person goes on on another island, where p_first is the tick after p_last on this one, and p_now that of the
+	// last step. False, and nothing is changed, when the client is wrong about its clock by more than CLOCKS_OFF_MOST.
+	// By how much it is wrong at all, by so many ticks the person stands or is set back: a crossing gives nobody time.
+	bool cross(uint64_t p_last, uint64_t p_first, uint64_t p_now, TimelineDefects const& p_defects = {}) {
+		uint64_t shift = p_first - 1 - p_last; // modulo 2^64
+		int64_t ahead = (int64_t)(now + shift - p_now);
+		if (p_first == 0 || (int64_t)(sure_tick + shift) < 0 || std::abs(ahead) > (int64_t)CLOCKS_OFF_MOST ||
+		    sure_tick + shift > p_now) {
+			return false;
+		}
+		std::array<Direction, WORDS_KEPT> before = words;
+		uint16_t told_before = told;
+		told = 0;
+		for (uint64_t tick = sure_tick + 1; tick <= now + TICKS_AHEAD; tick++) {
+			if ((told_before & bit(tick)) != 0) {
+				words[(tick + shift) % WORDS_KEPT] = before[tick % WORDS_KEPT];
+				told |= bit(tick + shift);
+			}
+		}
+		sure_tick += shift;
+		now += shift;
+		sure_told = sure_told != 0 ? sure_told + shift : 0;
+		newest = newest != 0 ? newest + shift : 0;
+		crossings++;
+		while (now < p_now) {
+			if (!p_defects.crossing_gives_time) {
+				words[(now + 1) % WORDS_KEPT] = {};
+				told |= bit(now + 1);
+			}
 			step();
 		}
-		std::optional<player::Place> root = root_at(p_last);
-		if (!root.has_value()) {
-			return std::nullopt;
-		}
-		return Handover{ { crossings + 1, p_last }, *root };
-	}
-	// p_first: their first tick here. p_now: that of the last step here. None when it is too long ago to be told of.
-	static std::optional<Timeline> arrive(Handover const& p_handover, uint64_t p_first, uint64_t p_now) {
-		if (p_first == 0 || p_first + TICKS_BACK <= p_now || p_first > p_now + TICKS_AHEAD) {
-			return std::nullopt;
-		}
-		Timeline timeline(p_handover.root, std::min(p_first - 1, p_now), p_handover.order.crossings);
-		timeline.now = p_now;
-		return timeline;
+		now = p_now;
+		root_now = stepped_to(now);
+		return true;
 	}
 
 private:
