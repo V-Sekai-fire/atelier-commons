@@ -28,6 +28,7 @@
 
 #include "fdbserver/netphys/people_mailbox.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -38,10 +39,17 @@ namespace netphys::drawing {
 
 constexpr double FASTEST_CORRECTION = 6.0 * 1e6 / 32; // micrometres a tick: 1.5 times running
 constexpr double FASTER_THAN_THE_THING = 2.0 * 1e6 / 32; // when that is faster already
-constexpr double RUNS_OUT_AT_LEAST = 1.0 * 1e6 / 32;
-constexpr int CORRECTED_IN_LEAST = 4; // ticks
-constexpr int CORRECTED_IN_MOST = 64;
+constexpr double CORRECTED_IN_LEAST = 4; // ticks
+constexpr double MIXED_IN_AT_MOST = 3.0 * 1e6 / 32; // micrometres a tick
+constexpr double RATE_CORRECTED_IN = 2; // ticks
+constexpr double FITS_WITHIN = 20000; // micrometres: more than the limits by which a line is told, less than a lost one
+constexpr double FITS_WITHIN_CODES = 728; // 4 degrees
+constexpr double WHOLE_TWIST = 65536;
 constexpr size_t LINES_KEPT = 8;
+constexpr double BEHIND_LEAST = 3; // ticks
+constexpr double BEHIND_MOST = 8;
+constexpr double BEHIND_CHANGES = 0.05; // ticks a tick: what is drawn goes at most so much faster or slower
+constexpr double BEHIND_SHRINKS = 1.0 / 396; // ticks for each state that came in time
 
 using Numbers = std::array<double, 6>; // the place in micrometres and the turn in codes
 
@@ -78,6 +86,11 @@ inline Drawn between(std::array<Numbers, 6> const& p_knots, double p_part) {
 	return drawn;
 }
 
+// The same twist, on the side of p_near: a twist goes round.
+inline double twist_near(double p_twist, double p_near) {
+	return p_twist - WHOLE_TWIST * std::round((p_twist - p_near) / WHOLE_TWIST);
+}
+
 inline Numbers numbers_of(mailbox::Motion const& p_motion) {
 	Numbers numbers;
 	for (size_t axis = 0; axis < 3; axis++) {
@@ -93,20 +106,23 @@ public:
 	bool by_end_slope = false;
 
 	bool any() const { return !lines.empty(); }
-	mailbox::Motion const& newest() const { return lines.back(); }
+	mailbox::Motion const& newest() const { return lines.back().line; }
 
 	// A line that came, in whatever order they come. p_drawn_at: the moment that is drawn now.
 	void take(mailbox::Motion const& p_line, double p_drawn_at) {
 		size_t place = lines.size();
-		while (place > 0 && lines[place - 1].tick > p_line.tick) {
+		while (place > 0 && lines[place - 1].line.tick > p_line.tick) {
 			place--;
 		}
-		if (place > 0 && lines[place - 1].tick == p_line.tick) {
+		if (place > 0 && lines[place - 1].line.tick == p_line.tick) {
 			return;
 		}
 		bool first = lines.empty();
 		Drawn before = first ? Drawn{} : draw(p_drawn_at);
-		lines.insert(lines.begin() + place, p_line);
+		lines.insert(lines.begin() + place, Kept{ p_line, 0 });
+		for (size_t index = std::max<size_t>(place, 1); index < std::min(place + 2, lines.size()); index++) {
+			lines[index].mixes_from = mixes_from(lines[index - 1].line, lines[index].line, p_drawn_at);
+		}
 		if (lines.size() > LINES_KEPT) {
 			lines.erase(lines.begin());
 		}
@@ -129,11 +145,37 @@ public:
 	}
 
 private:
+	struct Kept {
+		mailbox::Motion line;
+		int64_t mixes_from; // from here until its tick, what is drawn goes over to it from the line before it
+	};
+
+	// One change leads from the older line to the newer when they meet a tick before the newer. If they don't, one
+	// between them is late or lost, and nobody knows where it was. Then the way to the newer is shared out over the
+	// ticks that are left; when that would be too fast, the newer holds back to the older one, and what is drawn is
+	// corrected from now on.
+	static int64_t mixes_from(mailbox::Motion const& p_older, mailbox::Motion const& p_newer, double p_drawn_at) {
+		int64_t meet = (int64_t)p_newer.tick - 1;
+		Numbers from = numbers_of(p_older.at((uint64_t)meet));
+		Numbers to = numbers_of(p_newer.at((uint64_t)meet));
+		double turned = 0;
+		for (size_t axis = 3; axis < 6; axis++) {
+			double off = to[axis] - (axis == 5 ? twist_near(from[axis], to[axis]) : from[axis]);
+			turned = std::max(turned, std::abs(off));
+		}
+		double apart = std::hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+		if (apart <= FITS_WITHIN && turned <= FITS_WITHIN_CODES) {
+			return meet;
+		}
+		int64_t start = (int64_t)std::floor(p_drawn_at) + 1;
+		return apart <= MIXED_IN_AT_MOST * (double)(meet + 1 - start) ? start : (int64_t)p_older.tick - (1 << 20);
+	}
+
 	Numbers knot(int64_t p_tick) const {
-		if (by_end_slope && p_tick > (int64_t)lines.back().tick && lines.size() > 1) {
-			int64_t end = (int64_t)lines.back().tick;
-			Numbers here = numbers_of(lines.back());
-			Numbers next = numbers_of(lines.back().at(lines.back().tick + 1));
+		if (by_end_slope && p_tick > (int64_t)newest().tick && lines.size() > 1) {
+			int64_t end = (int64_t)newest().tick;
+			Numbers here = numbers_of(newest());
+			Numbers next = numbers_of(newest().at(newest().tick + 1));
 			Numbers before = said(end - 1);
 			Numbers earlier = said(end - 2);
 			for (size_t axis = 0; axis < 6; axis++) {
@@ -148,31 +190,46 @@ private:
 	// Where the newest line that isn't later says.
 	Numbers said(int64_t p_tick) const {
 		for (size_t back = lines.size(); back > 0; back--) {
-			if ((int64_t)lines[back - 1].tick <= p_tick) {
-				return numbers_of(lines[back - 1].at((uint64_t)p_tick));
+			Kept const& kept = lines[back - 1];
+			if ((int64_t)kept.line.tick <= p_tick) {
+				return numbers_of(kept.line.at((uint64_t)p_tick));
+			}
+			if (back > 1 && p_tick > kept.mixes_from && p_tick > (int64_t)lines[back - 2].line.tick) {
+				Numbers to = numbers_of(kept.line.at((uint64_t)p_tick));
+				Numbers from = numbers_of(lines[back - 2].line.at((uint64_t)p_tick));
+				double length = (double)((int64_t)kept.line.tick - kept.mixes_from);
+				double part = length > (1 << 20) ? 1 : (double)(p_tick - kept.mixes_from) / length;
+				for (size_t axis = 0; axis < 6; axis++) {
+					double start = axis == 5 ? twist_near(from[axis], to[axis]) : from[axis];
+					to[axis] = start + (to[axis] - start) * part;
+				}
+				return to;
 			}
 		}
-		return numbers_of(lines.front());
+		return numbers_of(lines.front().line);
 	}
 	Drawn curve(double p_at) const {
 		int64_t tick = (int64_t)std::floor(p_at);
 		std::array<Numbers, 6> knots;
 		for (size_t index = 0; index < 6; index++) {
 			knots[index] = knot(tick - 2 + (int64_t)index);
+			knots[index][5] = index == 0 ? knots[index][5] : twist_near(knots[index][5], knots[index - 1][5]);
 		}
 		return between(knots, p_at - (double)tick);
 	}
-	// What is left p_passed ticks after the news: of the place over corrects_for, of the rate always within the
-	// shortest time, since in a longer one it would carry the thing away.
+	// What is left p_passed ticks after the news. The rate that is off dies away within the shortest time and never
+	// turns round; how far it carries the thing until then runs out together with the place, over corrects_for.
 	Drawn correction(double p_passed) const {
 		Drawn off;
 		double part = std::min(p_passed / corrects_for, 1.0);
-		double fast = std::min(p_passed / CORRECTED_IN_LEAST, 1.0);
+		double fast = std::min(p_passed / RATE_CORRECTED_IN, 1.0);
 		for (size_t axis = 0; axis < 6; axis++) {
-			off.at[axis] = (2 * part * part * part - 3 * part * part + 1) * correct.at[axis] +
-			               (fast * fast * fast - 2 * fast * fast + fast) * correct.rate[axis] * CORRECTED_IN_LEAST;
-			off.rate[axis] = (6 * part * part - 6 * part) * correct.at[axis] / corrects_for +
-			                 (3 * fast * fast - 4 * fast + 1) * correct.rate[axis];
+			double carries = correct.rate[axis] * RATE_CORRECTED_IN / 3;
+			double whole = correct.at[axis] + carries;
+			off.at[axis] =
+			    (2 * part * part * part - 3 * part * part + 1) * whole - (1 - fast) * (1 - fast) * (1 - fast) * carries;
+			off.rate[axis] =
+			    (6 * part * part - 6 * part) * whole / corrects_for + (1 - fast) * (1 - fast) * correct.rate[axis];
 		}
 		return off;
 	}
@@ -180,7 +237,8 @@ private:
 		Drawn now = curve(p_at);
 		double off = 0;
 		for (size_t axis = 0; axis < 6; axis++) {
-			correct.at[axis] = p_drawn.at[axis] - now.at[axis];
+			correct.at[axis] =
+			    (axis == 5 ? twist_near(p_drawn.at[axis], now.at[axis]) : p_drawn.at[axis]) - now.at[axis];
 			correct.rate[axis] = p_drawn.rate[axis] - now.rate[axis];
 			off = std::max(off, std::abs(correct.at[axis]) + std::abs(correct.rate[axis]));
 		}
@@ -189,33 +247,62 @@ private:
 		if (off < 1) {
 			return;
 		}
+		// The news may be of a tick that is still to be drawn, so the thing is taken to be as fast as it gets.
 		double thing = std::hypot(now.rate[0], now.rate[1], now.rate[2]);
-		double most = std::max(FASTEST_CORRECTION, thing + FASTER_THAN_THE_THING);
-		// A turn on the spot is faster than that by itself, and what is off still has to run out.
-		most = std::max(most, fastest(now, CORRECTED_IN_MOST) + RUNS_OUT_AT_LEAST);
-		int ticks = CORRECTED_IN_LEAST;
-		while (fastest(now, ticks) > most && ticks < CORRECTED_IN_MOST) {
-			ticks++;
+		for (Kept const& kept : lines) {
+			if ((double)kept.line.tick >= p_at || &kept == &lines.back()) {
+				Numbers here = numbers_of(kept.line);
+				Numbers next = numbers_of(kept.line.at(kept.line.tick + 1));
+				thing = std::max(thing, std::hypot(next[0] - here[0], next[1] - here[1], next[2] - here[2]));
+			}
 		}
-	}
-	// How fast the thing is drawn at most when the difference runs out in p_ticks, which it does from now on.
-	double fastest(Drawn const& p_now, int p_ticks) {
-		corrects_for = p_ticks;
-		double most = 0;
-		for (double passed = 0.5; passed < p_ticks; passed += passed < CORRECTED_IN_LEAST ? 0.5 : 2) {
-			Drawn there = correction(passed);
-			most = std::max(most,
-			                std::hypot(p_now.rate[0] + there.rate[0],
-			                           p_now.rate[1] + there.rate[1],
-			                           p_now.rate[2] + there.rate[2]));
+		double most = std::max(FASTEST_CORRECTION, thing + FASTER_THAN_THE_THING) - thing;
+		double way = 0;
+		for (size_t axis = 0; axis < 3; axis++) {
+			double whole = correct.at[axis] + correct.rate[axis] * RATE_CORRECTED_IN / 3;
+			way += whole * whole;
 		}
-		return most;
+		// The cubic is one and a half times as fast in its middle as on average.
+		corrects_for = std::max(CORRECTED_IN_LEAST, std::ceil(1.5 * std::sqrt(way) / most));
 	}
 
-	std::vector<mailbox::Motion> lines; // by tick, the oldest first
+	std::vector<Kept> lines; // by tick, the oldest first
 	Drawn correct;
 	double corrects_from = 0;
 	double corrects_for = 0; // ticks; 0: nothing to correct
+};
+
+// How many ticks behind the newest one a viewer draws. It covers how late the states of people come that were sent
+// again, and shrinks by the states that come in time, so a link that loses nothing has the least. Only roots count: a
+// hand is said anew, with an old state, when its person comes near.
+class Depth {
+public:
+	// A packet of this tick came. Ticks are of one count: whoever goes over to another begins a new Depth from this
+	// one.
+	void heard(uint64_t p_tick) { newest = std::max(newest, p_tick); }
+
+	// The state of a person came, newer than the one that the viewer had of them. The first of a person does not count,
+	// since it is as old as they stand still.
+	void came(uint64_t p_tick) {
+		double late = (double)(newest - std::min(newest, p_tick));
+		if (late < BEHIND_LEAST) {
+			wanted = std::max(BEHIND_LEAST, wanted - BEHIND_SHRINKS);
+		} else {
+			// A change shows a tick before its own, and the curve bends towards it half a tick earlier.
+			wanted = std::max(wanted, std::min(late + 2, BEHIND_MOST));
+		}
+	}
+
+	double advance(double p_ticks) {
+		double most = BEHIND_CHANGES * p_ticks;
+		behind += std::clamp(wanted - behind, -most, most);
+		return behind;
+	}
+
+private:
+	uint64_t newest = 0;
+	double wanted = BEHIND_LEAST;
+	double behind = BEHIND_LEAST;
 };
 
 } // namespace netphys::drawing

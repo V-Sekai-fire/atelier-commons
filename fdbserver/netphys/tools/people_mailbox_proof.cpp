@@ -34,11 +34,14 @@
 namespace {
 
 using namespace netphys::mailbox;
+using netphys::drawing::Depth;
 using netphys::drawing::Drawer;
 using netphys::drawing::Drawn;
 using netphys::drawing::Numbers;
 
 constexpr double STEP_MS = 31.25;
+constexpr double COVERED_MS =
+    46; // so a state comes at the latest a tick after it was sent, and before it shows 3 ticks behind
 constexpr int IN_A_PACKET = 11; // of 100 bytes, in a datagram of 1200
 constexpr int PACKETS_A_STEP = 16; // the budget: 5 Mbit/s
 constexpr int WITH_PARTS = 32; // the nearest people
@@ -94,6 +97,10 @@ struct Setting {
 	bool by_end_slope = false; // past the newest state
 	bool parts_move = true; // a part is said with its velocity and turning rate, not with its body's velocity
 	int behind = 3; // the ticks that a viewer draws behind the newest
+	bool follows = false; // they follow the link instead
+	double held_up_ms = 60; // one packet in a hundred is late by up to this
+	double late_most_ms = 1e9;
+	int ahead = 0; // ticks: the authority tells of a root what it does so much later
 	uint64_t new_holder_at = 0; // a step: everybody crosses to another holder, which begins all as untold
 	uint64_t steps = 1920;
 	int viewers = 4;
@@ -118,6 +125,8 @@ struct Result {
 	std::vector<float> stops; // centimetres: the farthest off after somebody stopped, and after they turned
 	std::vector<float> turns;
 	Errors hands[DOES]; // relative to the drawn body
+	double behind = 0; // ticks, on average
+	double behind_most = 0;
 	double fastest = 0; // drawn, metres a second, of those who stand or walk
 	uint64_t quiet_packets = 0; // sent about others in the last second, when nobody has moved for three
 	uint64_t open = 0; // entries that aren't known at the end
@@ -257,6 +266,7 @@ struct Viewer {
 	uint64_t numbers = 0;
 	uint64_t heard_until = 0; // the client's steps up to it have been answered for
 	double phase = 0;
+	Depth depth;
 };
 
 double apart(Numbers const& p_one, Numbers const& p_other) {
@@ -292,7 +302,8 @@ Result run(Setting const& p_setting) {
 	for (uint64_t step = 1; step <= p_setting.steps; step++) {
 		for (int entry = 0; entry < entries; entry++) {
 			if (!world.truth[entry].empty()) {
-				lines[entry].look(world.truth[entry][step], entry % ENTRIES == 0 ? Limits{} : part_limits);
+				uint64_t of = step + (entry % ENTRIES == 0 ? p_setting.ahead : 0);
+				lines[entry].look(world.truth[entry][of], entry % ENTRIES == 0 ? Limits{} : part_limits);
 			}
 		}
 		if (burst_steps > 0 && step > burst_until && dice.part() < 1.0 / 320) {
@@ -357,8 +368,9 @@ Result run(Setting const& p_setting) {
 				if (state == State::untold) {
 					order[part == 0 ? 0 : 1].push_back(entry);
 				} else if (state == State::told && mail.under_way < p_setting.copies && !forgets &&
-				           mail.may_be_wrong(
-				               lines[entry], world.truth[entry][step], part == 0 ? Limits{} : part_limits)) {
+				           mail.may_be_wrong(lines[entry],
+				                             world.truth[entry][step + (part == 0 ? p_setting.ahead : 0)],
+				                             part == 0 ? Limits{} : part_limits)) {
 					order[part == 0 ? 2 : 3].push_back(entry);
 				}
 			}
@@ -380,11 +392,11 @@ Result run(Setting const& p_setting) {
 			size_t next = 0;
 			// The viewer's own avatar goes in every step and is the first in it.
 			for (bool first = true; first || next < datagrams.size(); first = false) {
-				double held_up = dice.part() < 0.01 ? dice.part() * 60 : 0;
+				double held_up = dice.part() < 0.01 ? dice.part() * p_setting.held_up_ms : 0;
 				Packet packet{ ++viewer.numbers,
 					           step,
 					           burst || dice.part() < p_setting.loss,
-					           now_ms - 4 * std::log(1 - dice.part()) + held_up,
+					           now_ms + std::min(held_up - 4 * std::log(1 - dice.part()), p_setting.late_most_ms),
 					           {} };
 				size_t many = std::min(datagrams.size() - next, (size_t)(IN_A_PACKET - (first ? 1 : 0)));
 				packet.datagrams.assign(datagrams.begin() + next, datagrams.begin() + next + many);
@@ -396,13 +408,19 @@ Result run(Setting const& p_setting) {
 				viewer.under_way.push_back(std::move(packet));
 			}
 
-			double drawn_at = (double)step + 0.5 - p_setting.behind;
+			double behind = p_setting.follows ? viewer.depth.advance(1) : p_setting.behind;
+			double drawn_at = (double)step + 0.5 - behind;
 			std::erase_if(viewer.to_come, [&](Packet const& p_packet) {
 				if (p_packet.comes > now_ms + STEP_MS / 2) {
 					return false;
 				}
+				viewer.depth.heard(p_packet.step);
 				for (Datagram const& datagram : p_packet.datagrams) {
-					viewer.draws[datagram.entry].take(datagram.line, drawn_at);
+					Drawer& drawer = viewer.draws[datagram.entry];
+					if (datagram.entry % ENTRIES == 0 && drawer.any() && drawer.newest().tick < datagram.line.tick) {
+						viewer.depth.came(datagram.line.tick);
+					}
+					drawer.take(datagram.line, drawn_at);
 				}
 				return true;
 			});
@@ -410,12 +428,15 @@ Result run(Setting const& p_setting) {
 				continue;
 			}
 			judged += &viewer == &viewers.front() ? 1 : 0;
+			result.behind += behind;
+			result.behind_most = std::max(result.behind_most, behind);
 			size_t tick = (size_t)std::floor(drawn_at);
 			for (int number = 0; number < p_setting.people; number++) {
 				int entry = number * ENTRIES;
 				std::vector<Motion> const& truth = world.truth[entry];
 				Drawer const& drawer = viewer.draws[entry];
-				bool unknown = !drawer.any() || departs(drawer.newest().at(step), truth[step], {});
+				bool unknown = !drawer.any() ||
+				               departs(drawer.newest().at(step + p_setting.ahead), truth[step + p_setting.ahead], {});
 				viewer.unknown_for[number] = unknown ? viewer.unknown_for[number] + 1 : 0;
 				viewer.unknown[number] += viewer.unknown_for[number] > 3 ? 1 : 0;
 				result.gap = std::max<uint64_t>(result.gap, viewer.unknown_for[number]);
@@ -467,7 +488,9 @@ Result run(Setting const& p_setting) {
 						is.at[axis] -= drawn.at[axis];
 						should.at[axis] -= right.at[axis];
 						length += is.at[axis] * is.at[axis];
-						turned = std::max(turned, std::abs(is.at[3 + axis] - should.at[3 + axis]) / CODES_A_DEGREE);
+						double other =
+						    axis == 2 ? netphys::drawing::twist_near(is.at[5], should.at[5]) : is.at[3 + axis];
+						turned = std::max(turned, std::abs(other - should.at[3 + axis]) / CODES_A_DEGREE);
 					}
 					length = std::sqrt(length);
 					for (size_t axis = 0; axis < 3 && length > ARM_UM; axis++) {
@@ -508,6 +531,7 @@ Result run(Setting const& p_setting) {
 		result.drawn_viewer =
 		    std::min(result.drawn_viewer, 100 - 100.0 * (double)viewer_off / (double)(judged * p_setting.people));
 	}
+	result.behind /= (double)(judged * viewers.size());
 	double checks = (double)(judged * p_setting.people * viewers.size());
 	result.known = 100 - 100.0 * (double)all_unknown / checks;
 	result.drawn = 100 - 100.0 * (double)all_off / checks;
@@ -531,6 +555,7 @@ void judge(Defects const& p_defects, bool p_print) {
 		setting.loss = loss;
 		setting.burst_ms = loss == 0 ? 0 : 100;
 		setting.viewers = loss > 0.2 ? 16 : 4; // those who leave are all in one packet
+		setting.late_most_ms = loss == 0 ? COVERED_MS : setting.late_most_ms;
 		setting.defects = p_defects;
 		Result result = run(setting);
 		if (p_print) {
@@ -547,6 +572,21 @@ void judge(Defects const& p_defects, bool p_print) {
 		require(harsh || result.quiet_packets == 0, "something is sent though everybody knows all");
 		require(result.fastest <= 8, "somebody is drawn faster than twice running");
 		require(loss > 0 || share(result.off, 1) < 13, "somebody is drawn off though nothing was lost");
+	}
+	if (p_print) {
+		for (double late_most : { 0.0, COVERED_MS, 78.0, 1000.0 }) {
+			Setting setting;
+			setting.loss = 0;
+			setting.late_most_ms = late_most;
+			Result result = run(setting);
+			std::printf(
+			    "nothing lost, and at most %.0f ms late: %.1f cm off at most, and %llu of %zu checks beyond 13 cm\n",
+			    late_most,
+			    share(result.off, 1),
+			    (unsigned long long)std::count_if(
+			        result.off.begin(), result.off.end(), [](float p_off) { return p_off >= 13; }),
+			    result.off.size());
+		}
 	}
 	// The viewer may draw a line that is neither the known nor the newest.
 	Lines lines;
@@ -604,11 +644,88 @@ void print_farther_behind() {
 	}
 }
 
+// Other ways to have a tick more for the repair, over the same losses.
+void print_ways(bool p_all) {
+	struct Way {
+		const char* name;
+		int ahead;
+		int behind;
+		bool follows;
+	};
+	const Way ways[] = { { "A", 0, 3, false },
+		                 { "B", 1, 3, false },
+		                 { "C", 0, 4, false },
+		                 { "A follows", 0, 3, true },
+		                 { "D", 1, 3, true } };
+	std::printf(
+	    "\nA: a change is told in the tick in which it takes effect; B: a tick before; C: as A and drawn a tick "
+	    "later; follows: drawn 3 to 8 ticks behind, by what comes late; D: B that follows\n"
+	    "loss burst round trip people way | mean, most ticks behind | drawn all, worst viewer, worst pair | "
+	    "99, worst cm | stopped 99, worst cm | turned back 99, worst cm | a hand waves, reaches, stops, 99 cm "
+	    "| longest gap ms\n");
+	for (int people : { 64, 24, 500 }) {
+		for (Link const& link :
+		     { Link{ 0, 0 }, Link{ 0.01, 0 }, Link{ 0.05, 0 }, Link{ 0.01, 100 }, Link{ 0.05, 100 } }) {
+			for (double round_trip : { 20.0, 80.0, 200.0 }) {
+				if (!p_all && (people != 64 || round_trip == 20)) {
+					continue;
+				}
+				for (Way const& way : ways) {
+					Setting setting;
+					setting.people = people;
+					setting.loss = link.loss;
+					setting.burst_ms = link.burst;
+					setting.round_trip = round_trip;
+					setting.follows = way.follows;
+					setting.behind = way.behind;
+					setting.ahead = way.ahead;
+					Result result = run(setting);
+					std::printf("%2.0f %4.0f %4.0f %4d %-9s | %4.2f %4.2f | %7.3f %7.3f %6.2f | %5.1f %5.1f | %5.1f "
+					            "%5.1f | %5.1f %5.1f | %5.1f %5.1f %5.1f | %4.0f\n",
+					            link.loss * 100,
+					            link.burst,
+					            round_trip,
+					            people,
+					            way.name,
+					            result.behind,
+					            result.behind_most,
+					            result.drawn,
+					            result.drawn_viewer,
+					            result.drawn_pair,
+					            share(result.off, 0.99),
+					            share(result.off, 1),
+					            share(result.stops, 0.99),
+					            share(result.stops, 1),
+					            share(result.turns, 0.99),
+					            share(result.turns, 1),
+					            share(result.hands[WAVES].centimetres, 0.99),
+					            share(result.hands[REACHES].centimetres, 0.99),
+					            share(result.hands[STOPS].centimetres, 0.99),
+					            (double)result.gap * STEP_MS);
+					std::fflush(stdout);
+				}
+			}
+		}
+	}
+}
+
+void print_quick() {
+	judge({}, true);
+	for (std::string const& problem : problems) {
+		std::printf("FAIL  %s\n", problem.c_str());
+	}
+	print_ways(false);
+}
+
 } // namespace
 
-int main(int p_count, char**) {
+int main(int p_count, char** p_arguments) {
+	if (p_count > 1 && std::string(p_arguments[1]) == "ways") {
+		print_ways(true);
+		return 0;
+	}
 	if (p_count > 1) {
-		print_farther_behind();
+		print_quick();
 		return 0;
 	}
 	judge({}, true);
