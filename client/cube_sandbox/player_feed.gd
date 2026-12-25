@@ -4,13 +4,19 @@ extends RefCounted
 ## The people the authority sends: for each player the newest avatar packet, and the history of the root and of each
 ## tracked part. cube_feed.gd holds one, routes the two classes here, and draws the histories as it draws a held
 ## cube's: between two samples a short time back, and by dead reckoning past the newest. What is different is the
-## time a sample is at. These packets carry the island's tick, so a sample is at its tick's place in the island's
-## time and not at the moment it arrived, and an uneven arrival does not bend the motion.
+## time a sample is at. These packets carry the island's tick, so a sample is where its tick falls on the island's
+## clock and not at the moment it arrived, and an uneven arrival does not bend the motion. How long a tick lasts is
+## learned from the packets: an authority may count another number a second than the contract's, or run behind.
 
 const EntityPacket := preload("entity_packet.gd")
 const Packets := preload("player_packets.gd")
 const JitterBuffer := preload("jitter_buffer.gd")
-const TICK_USEC := 1000000 / Packets.TICK_HZ
+const TICK_USEC := 1000000.0 / Packets.TICK_HZ
+const TICK_USEC_FEWEST := 1000000.0 / 128.0
+const TICK_USEC_MOST := 1000000.0 / 8.0
+## The length of a tick is that of the last so many packets, once there are the fewest.
+const TICKS_LEARNED_FROM := 64
+const TICKS_LEARNED_FROM_FEWEST := 8
 const HISTORY_SIZE := 32
 ## The island's clock is where its earliest packets put it. A packet later than that moves it this much of the way,
 ## so that it follows an island that runs slow.
@@ -26,7 +32,7 @@ var players := {}
 var buffer := JitterBuffer.new()
 ## Off, a sample is at the moment it arrived, as a held cube's is: a control.
 var by_tick := true
-## zone -> [the clock: the arrival of the island's tick 0, in microseconds; the same as it is drawn by]
+## zone -> [the newest tick, when it was, how long a tick lasts, the last arrivals as [tick, when]], in microseconds
 var _clocks := {}
 
 
@@ -55,11 +61,11 @@ func _receive_avatar(p_feed: RefCounted, p_avatar: Dictionary, p_arrival_usec: i
 	if not known.is_empty() and known.zone != p_avatar.zone:
 		remove(p_feed, p_avatar.player) # another island speaks for them now, on a clock of its own
 		known = {}
+	if not known.is_empty() and not EntityPacket.unsigned_less(known.tick, p_avatar.tick):
+		return
 	var late := _note_clock(p_avatar.zone, p_avatar.tick, p_arrival_usec)
 	if not known.is_empty():
-		if not EntityPacket.unsigned_less(known.tick, p_avatar.tick):
-			return
-		buffer.note_wait(((p_avatar.tick - known.tick) * TICK_USEC + late) / 1e6)
+		buffer.note_wait(((p_avatar.tick - known.tick) * float(_clocks[p_avatar.zone][2]) + late) / 1e6)
 	for part in range(Packets.PART_HEAD, Packets.PART_HIPS + 1):
 		if not p_avatar.parts & (1 << part):
 			# Lost: when it is tracked again it is somewhere else, and nothing is drawn between the two places.
@@ -68,45 +74,82 @@ func _receive_avatar(p_feed: RefCounted, p_avatar: Dictionary, p_arrival_usec: i
 	_keep(p_feed, p_avatar, ROOT, p_arrival_usec)
 
 
-## Where the packet puts the island's clock; how late it is by the clock, in microseconds.
-func _note_clock(p_zone: int, p_tick: int, p_arrival_usec: int) -> int:
-	var start := p_arrival_usec - p_tick * TICK_USEC
+## Sets the island's clock by a packet; how late the packet is by it, in microseconds.
+func _note_clock(p_zone: int, p_tick: int, p_arrival_usec: int) -> float:
 	var clock: Array = _clocks.get(p_zone, [])
-	if clock.is_empty() or absi(start - int(clock[0])) > CLOCK_RESTART_USEC:
-		_clocks[p_zone] = [float(start), float(start)]
-		return 0
-	var late := start - float(clock[0])
-	clock[0] += late if late < 0.0 else late * CLOCK_CREEP
-	return maxi(int(late), 0)
+	if clock.is_empty() or absf(p_arrival_usec - _usec_of(clock, p_tick)) > CLOCK_RESTART_USEC:
+		_clocks[p_zone] = [p_tick, float(p_arrival_usec), TICK_USEC, [[p_tick, p_arrival_usec]]]
+		return 0.0
+	if p_tick <= clock[0]:
+		return maxf(p_arrival_usec - _usec_of(clock, p_tick), 0.0)
+	var late := p_arrival_usec - _usec_of(clock, p_tick)
+	clock[1] = _usec_of(clock, p_tick) + (late if late < 0.0 else late * CLOCK_CREEP)
+	clock[0] = p_tick
+	var arrivals: Array = clock[3]
+	arrivals.append([p_tick, p_arrival_usec])
+	if arrivals.size() > TICKS_LEARNED_FROM:
+		arrivals.pop_front()
+	if arrivals.size() >= TICKS_LEARNED_FROM_FEWEST:
+		clock[2] = _tick_length(arrivals)
+	return maxf(late, 0.0)
+
+
+static func _usec_of(p_clock: Array, p_tick: int) -> float:
+	return p_clock[1] + (p_tick - p_clock[0]) * p_clock[2]
+
+
+## The slope of the line nearest to the arrivals.
+static func _tick_length(p_arrivals: Array) -> float:
+	var ticks := 0.0
+	var times := 0.0
+	for arrival: Array in p_arrivals:
+		ticks += float(arrival[0] - p_arrivals[0][0]) / p_arrivals.size()
+		times += float(arrival[1] - p_arrivals[0][1]) / p_arrivals.size()
+	var across := 0.0
+	var along := 0.0
+	for arrival: Array in p_arrivals:
+		var tick: float = arrival[0] - p_arrivals[0][0] - ticks
+		across += tick * (arrival[1] - p_arrivals[0][1] - times)
+		along += tick * tick
+	return clampf(across / along, TICK_USEC_FEWEST, TICK_USEC_MOST)
 
 
 func _keep(p_feed: RefCounted, p_packet: Dictionary, p_part: int, p_arrival_usec: int) -> void:
 	var key := history_key(p_packet.zone, p_packet.player, p_part)
-	var at: int = p_packet.tick * TICK_USEC if by_tick else p_arrival_usec
+	var at := int(_usec_of(_clocks[p_packet.zone], p_packet.tick)) if by_tick else p_arrival_usec
 	var poses: Array = p_feed.history.get(key, [])
 	var index := poses.size()
-	while index > 0 and poses[index - 1][0] >= at:
-		if poses[index - 1][0] == at:
+	while index > 0 and poses[index - 1][4] >= p_packet.tick:
+		if poses[index - 1][4] == p_packet.tick:
 			return # the same tick twice
 		index -= 1
+	# The clock is moved between two packets, and the samples stay in the order of their ticks.
+	if index > 0:
+		at = maxi(at, poses[index - 1][0] + 1)
+	if index < poses.size():
+		at = mini(at, poses[index][0] - 1)
 	poses.insert(index, [at, EntityPacket.position_metres(p_packet.position_micrometres),
-			EntityPacket.rotation_basis(p_packet.rotation_codes).get_rotation_quaternion(), p_packet.velocity_codes])
+			EntityPacket.rotation_basis(p_packet.rotation_codes).get_rotation_quaternion(), p_packet.velocity_codes, p_packet.tick])
 	if poses.size() > HISTORY_SIZE:
 		poses.pop_front()
 	p_feed.history[key] = poses
 
 
-## The buffer and the clocks p_delta_seconds later. A clock that was moved is followed as the buffer's delay is, so
-## drawn time runs a little fast or slow and never jumps.
 func advance(p_delta_seconds: float) -> void:
 	buffer.advance(p_delta_seconds)
-	for clock: Array in _clocks.values():
-		clock[1] = move_toward(clock[1], clock[0], JitterBuffer.SLEW * p_delta_seconds * 1e6)
 
 
-## The island's time in microseconds since its tick 0, by its clock as drawn.
-func island_usec(p_zone: int, p_now_usec: int) -> int:
-	return p_now_usec - int(_clocks[p_zone][1]) if by_tick and _clocks.has(p_zone) else p_now_usec
+## The tick of a player's root as drawn at p_now_usec, with its fraction, or -1 when there is none.
+func shown_tick(p_feed: RefCounted, p_player: int, p_now_usec: int) -> float:
+	var known: Dictionary = players.get(p_player, {})
+	var poses: Array = [] if known.is_empty() else p_feed.history.get(history_key(known.zone, p_player, ROOT), [])
+	var at := p_now_usec - buffer.delay_seconds * 1e6
+	if poses.is_empty() or at < poses[0][0]:
+		return -1.0
+	for index in range(1, poses.size()):
+		if at < poses[index][0]:
+			return lerpf(poses[index - 1][4], poses[index][4], (at - poses[index - 1][0]) / float(poses[index][0] - poses[index - 1][0]))
+	return poses[-1][4] + (at - poses[-1][0]) / _clocks[known.zone][2]
 
 
 ## Where a player's root (ROOT) or part is drawn at p_now_usec, or null when it is not tracked.
@@ -114,7 +157,7 @@ func drawn(p_feed: RefCounted, p_player: int, p_part: int, p_now_usec: int) -> V
 	var known: Dictionary = players.get(p_player, {})
 	if known.is_empty():
 		return null
-	return p_feed.smoothed_pose(history_key(known.zone, p_player, p_part), island_usec(known.zone, p_now_usec), buffer.delay_seconds)
+	return p_feed.smoothed_pose(history_key(known.zone, p_player, p_part), p_now_usec, buffer.delay_seconds)
 
 
 func remove(p_feed: RefCounted, p_player: int) -> void:

@@ -69,8 +69,8 @@ var _missing := 0
 var _late := 0.0
 var _lost_seen := 0
 var _out_of_reach := 0
-## The moment of the island that the last frame showed, on its own clock, and when that frame was drawn.
-var _frame_shown := 0
+## player -> the tick of the island that the last frame showed them at; and when that frame was drawn.
+var _frame_ticks := {}
 var _frame_drawn := 0
 var _problems := PackedStringArray()
 
@@ -170,10 +170,11 @@ func _process(_delta: float) -> bool:
 	for player in PEERS:
 		_deliver(_people[player].down, _people[player].feed)
 	_feed.players.advance(FRAME_USEC / 1e6)
-	_bodies.draw(_feed, VIEWER, _now)
-	if _feed.players._clocks.has(_relay.zone):
-		_frame_shown = _now - int(_feed.players._clocks[_relay.zone][1]) - int(_feed.players.buffer.delay_seconds * 1e6)
-		_frame_drawn = _now
+	_bodies.draw(_feed, VIEWER, _now, _camera, FRAME_USEC / 1e6)
+	_frame_ticks.clear()
+	for player in PEERS:
+		_frame_ticks[player] = _feed.players.shown_tick(_feed, player, _now)
+	_frame_drawn = _now
 	_probe_new_bodies()
 	_photograph()
 	if _frame < WARM_FRAMES + JUDGED_FRAMES:
@@ -237,16 +238,12 @@ func _on_read(p_player: int) -> void:
 	_bones[p_player] = poses
 
 
-## Judges what the last frame drew: the viewer's clock says which moment of the island it shows, and the relay's record
+## Judges what the last frame drew: the viewer's feed says which moment of the island it shows, and the relay's record
 ## and the script say where everybody was then.
 func _judge() -> void:
-	var shown_usec: int = _frame_shown
-	var tick := shown_usec / TICK_USEC
-	var along := float(shown_usec % TICK_USEC) / TICK_USEC
-	if not _tick_at.has(tick) or not _tick_at.has(tick + 1):
-		_problems.append("%s: the viewer is shown tick %d, which the island has not had" % [_names[0], tick])
-		return
 	for player in PEERS:
+		var tick := floori(_frame_ticks[player])
+		var along: float = _frame_ticks[player] - tick
 		if _situation.get("leaves", 0) == player and _frame > WARM_FRAMES + 95:
 			if _frame > WARM_FRAMES + 200 and _bodies.bodies.has(player):
 				_problems.append("%s: %d left and is still drawn" % [_names[0], player])

@@ -433,7 +433,7 @@ func _process(p_delta: float) -> void:
 	_retry_releases(p_delta)
 	_confirm_placements()
 	_draw_cubes()
-	peers.draw(feed, player, Time.get_ticks_usec())
+	peers.draw(feed, player, Time.get_ticks_usec(), _view_camera(), p_delta)
 	_show_loose_joints()
 	_show_party()
 	_update_interface(p_delta)
