@@ -30,6 +30,8 @@ const BOARDS := { "short": [0.25, Vector2(250, 250)], "long": [0.5, Vector2(70, 
 ## [to how many metres, how far a client may have somebody from the server's place, at the tick that it shows]. People are
 ## sent as what they mean to do, and the client steps them as the server does, so that near ones are nearly exact.
 const RINGS: Array = [[52.0, 0.05], [208.0, 0.25], [INF, 0.5]]
+## A client may show somebody as they were this many ticks ago, a quarter of a second. Three are normal.
+const AGE_MOST_TICKS := 8.0
 const PICTURES_EVERY := 3 # frames, of the floor
 const MARK_LAYER := 1 << 19
 const MARK_SQUARES := 0.36
@@ -81,6 +83,7 @@ var _holding := {}
 var _facing := {}
 var _mark_planted := 0.0 # metres that the discs are put wrongly: the control of the reading
 var _ticks_planted := 0.0 # that the walker's body is older than the tick it is said to be of: the control of the distances
+var _age_planted := 0.0 # ticks that the walker is shown late, as the client itself says: the control of the age
 var _planted_seen := { due = 0, flagged = 0 }
 var _blank := 0 # pictures of the floor in which nothing was drawn
 var _finished := false
@@ -109,6 +112,8 @@ func _initialize() -> void:
 			_mark_planted = float(argument.trim_prefix("--mark-planted="))
 		elif argument.begins_with("--ticks-planted="):
 			_ticks_planted = float(argument.trim_prefix("--ticks-planted="))
+		elif argument.begins_with("--age-planted="):
+			_age_planted = float(argument.trim_prefix("--age-planted="))
 		elif argument.begins_with("--still="):
 			_still_directory = argument.trim_prefix("--still=")
 		elif argument.begins_with("--client="):
@@ -116,7 +121,10 @@ func _initialize() -> void:
 		elif argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
 	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{real}", FileAccess.get_file_as_string(run.path_join("real_clients.txt")).strip_edges()).replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
-	if _ticks_planted > 0.0:
+	if _ticks_planted > 0.0 and _age_planted > 0.0:
+		push_error("plant one fault at a time")
+		quit(1)
+	if _ticks_planted > 0.0 or _age_planted > 0.0:
 		_film.stamp = "PLANTED FAULT, NOT A RESULT"
 	root.size = Vector2i(1920, 1080)
 	if _feet_directory.is_empty() and FileAccess.file_exists(run.path_join("floor_%s.tsv" % generation)):
@@ -125,7 +133,7 @@ func _initialize() -> void:
 			_seconds_read[fields[0]] = [float(fields[1]), float(fields[2])]
 	RenderingServer.set_default_clear_color(FilmPicture.PAPER)
 	_segments = _film.segments.filter(func(p_segment: Dictionary) -> bool: return p_segment.get("client", "new") == generation and (only.is_empty() or p_segment.get("case", "") == only))
-	_shown = FileAccess.open(run.path_join("shown_%s%s.tsv" % [generation, "_planted" if _ticks_planted > 0.0 else ""]), FileAccess.WRITE)
+	_shown = FileAccess.open(run.path_join("shown_%s%s.tsv" % [generation, "_planted" if _ticks_planted > 0.0 or _age_planted > 0.0 else ""]), FileAccess.WRITE)
 	if FileAccess.file_exists(run.path_join("verdicts.tsv")):
 		for line in FileAccess.get_file_as_string(run.path_join("verdicts.tsv")).split("\n", false):
 			_verdicts[line.get_slice("\t", 0)] = line.get_slice("\t", 1).strip_edges()
@@ -369,7 +377,7 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 	var newest: Array = p_tape.own_places[viewer].keys().filter(func(p_tick: int) -> bool: return p_tick <= _tick_at(p_tape, p_usec))
 	if newest.is_empty():
 		return
-	var total: Dictionary = _totals.get_or_add(p_segment.case, { looks = 0, missing = 0, unmeasured = 0, over = 0, worst = 0.0, red = {} })
+	var total: Dictionary = _totals.get_or_add(p_segment.case, { looks = 0, missing = 0, unmeasured = 0, old = 0, over = 0, worst = 0.0, red = {} })
 	for player: int in p_tape.own_places:
 		var body: Variant = client.peers.bodies.get(player)
 		# People far away are not moved at every frame, so a body's own tick is what is on the screen. Older clients move
@@ -385,22 +393,33 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 		var ring := 0
 		while Vector2(now.x - here.x, now.z - here.z).length() > RINGS[ring][0]:
 			ring += 1
-		var off := { usec = p_usec, limit = RINGS[ring][1], ring = ring, metres = -1.0, drawn_at_all = body != null }
+		var off := { usec = p_usec, limit = RINGS[ring][1], ring = ring, metres = -1.0, too_old = false, drawn_at_all = body != null }
 		var planted := _ticks_planted if player == int(p_segment.walker) else 0.0
+		var place: Vector3 = body.root_place if body != null else Vector3.ZERO
+		var aged := _age_planted > 0.0 and body != null and player == int(p_segment.walker)
+		if aged:
+			tick = _tick_at(p_tape, p_usec) - _age_planted
+			var then: Variant = p_tape.place_at(player, tick) if tick >= 0.0 else null
+			aged = then != null
+			place = then if aged else place
 		var server: Variant = p_tape.place_at(player, tick + planted) if body != null and tick >= 0.0 else null
 		if server != null:
-			off.metres = Vector2(body.root_place.x - server.x, body.root_place.z - server.z).length()
+			off.metres = Vector2(place.x - server.x, place.z - server.z).length()
 			off.server = server
-			off.drawn = body.root_place
+			off.drawn = place
 			off.late = (_tick_at(p_tape, p_usec) - tick) / 32.0
-		off.wrong = body == null or off.metres > off.limit
+		off.too_old = body != null and tick >= 0.0 and _tick_at(p_tape, p_usec) - tick > AGE_MOST_TICKS
+		off.wrong = body == null or off.metres > off.limit or off.too_old
+		if aged:
+			_planted_seen.due += 1
+			_planted_seen.flagged += int(off.too_old and off.metres <= off.limit)
 		if planted > 0.0 and server != null:
 			var true_place: Variant = p_tape.place_at(player, tick)
 			# Whoever stood still, or walked less than the limit in those ticks, looks the same as before.
 			if true_place != null and Vector2(server.x - true_place.x, server.z - true_place.z).length() \
 					- Vector2(body.root_place.x - true_place.x, body.root_place.z - true_place.z).length() > off.limit:
 				_planted_seen.due += 1
-				_planted_seen.flagged += int(off.wrong)
+				_planted_seen.flagged += int(off.metres > off.limit)
 		var log: Array = _worlds[0].offs.get_or_add(player, [])
 		log.append(off)
 		while log[0].usec < p_usec - FilmPicture.STRIP_SECONDS * 1e6:
@@ -408,6 +427,7 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 		total.looks += 1
 		total.missing += int(body == null)
 		total.unmeasured += int(body != null and off.metres < 0.0)
+		total.old += int(off.too_old)
 		total.over += int(off.metres > off.limit)
 		total.worst = maxf(total.worst, off.metres)
 		if off.wrong:
@@ -500,7 +520,7 @@ func _filled(p_text: String) -> String:
 		p_text = p_text.replace("{judge %s}" % tape, _verdicts.get(tape, "NOT JUDGED"))
 	for case: String in _totals:
 		var total: Dictionary = _totals[case]
-		p_text = p_text.replace("{case %s}" % case, "at most %s off, missing in %d of %d looks, not measured in %d" % [_centimetres(total.worst), total.missing, total.looks, total.unmeasured])
+		p_text = p_text.replace("{case %s}" % case, "at most %s off, missing in %d of %d looks, too old in %d, not measured in %d" % [_centimetres(total.worst), total.missing, total.looks, total.old, total.unmeasured])
 	return p_text
 
 
@@ -750,7 +770,7 @@ func _say(p_segment: Dictionary, p_tape: RefCounted, p_tick: int, p_walker: int,
 	var updates := _updates(p_walker, p_usec)
 	var colour := FilmPicture.WRONG if off.wrong else FilmPicture.RIGHT
 	state.large = "A to %s: %.1f m" % [letter, metres]
-	state.lines = [["%s is not drawn" % letter if not off.drawn_at_all else "%s is drawn, place not known" % letter if off.metres < 0.0 else _centimetres(off.metres) + " off", colour, 54],
+	state.lines = [["%s is not drawn" % letter if not off.drawn_at_all else "%s is drawn, place not known" % letter if off.metres < 0.0 else _centimetres(off.metres) + (" off, too old" if off.too_old else " off"), colour, 54],
 			["%ssent %d packets this second" % ["" if updates.x == 0 else "FULL DETAIL, " if updates.y > 0 else "LOWER DETAIL, " if off.ring < 2 else "FAR DETAIL, ", updates.x], ink, 34]]
 	if p_segment.get("crowd", false):
 		var everybody: Array = state.people.values().filter(func(p_person: Dictionary) -> bool: return not p_person.get("off", {}).is_empty())
@@ -758,7 +778,7 @@ func _say(p_segment: Dictionary, p_tape: RefCounted, p_tick: int, p_walker: int,
 		for person: Dictionary in everybody:
 			worst = maxf(worst, person.off.metres)
 		var wrong := everybody.filter(func(p_person: Dictionary) -> bool: return p_person.off.wrong).size()
-		state.lines.append(["Of %d people %d are missing or too far off; the worst %s" % [everybody.size(), wrong, _centimetres(worst)], FilmPicture.WRONG if wrong > 0 else ink, 28])
+		state.lines.append(["Of %d people %d are missing, too far off or too old; the worst %s" % [everybody.size(), wrong, _centimetres(worst)], FilmPicture.WRONG if wrong > 0 else ink, 28])
 	else:
 		var read: Variant = _seconds_read.get("%s:%d" % [p_segment.case, _frame / PICTURES_EVERY])
 		state.lines.append(["Read from the floor: %s" % ("nobody there" if off.metres < 0.0 else "out of view" if read == null else "%.1f cm off, %.2f m away" % [read[0] * 100.0, read[1]]), ink, 28])
@@ -808,10 +828,14 @@ func _finish() -> bool:
 	print("FILM %d frames of clients compared with the live run, %d differ in who is drawn" % [_frames_compared, _drawn_differences])
 	for case: String in _totals:
 		print("FILM the tick on the screen is told by %s" % " and ".join(_ticks_from.keys()))
-		print("FILM case %s: %d looks at a person, %d of them not drawn, %d too far off, the farthest %.1f cm" % [case, _totals[case].looks, _totals[case].missing, _totals[case].over, _totals[case].worst * 100.0])
+		print("FILM case %s: %d looks at a person, %d of them not drawn, %d too old, %d too far off, the farthest %.1f cm" % [case, _totals[case].looks, _totals[case].missing, _totals[case].old, _totals[case].over, _totals[case].worst * 100.0])
 	var blind: bool = _ticks_planted > 0.0 and (_planted_seen.due == 0 or _planted_seen.flagged < _planted_seen.due)
 	if _ticks_planted > 0.0:
 		print("FILM planted: a body %.0f ticks older than it says, to be flagged in %d looks, flagged in %d: %s" % [_ticks_planted, _planted_seen.due, _planted_seen.flagged, "NOT CAUGHT" if blind else "CAUGHT"])
+	if _age_planted > 0.0:
+		# An age that is allowed must not be flagged at all.
+		blind = _planted_seen.due == 0 or _planted_seen.flagged != (_planted_seen.due if _age_planted > AGE_MOST_TICKS else 0)
+		print("FILM planted: shown %.0f ticks late, as the client says, in %d looks, flagged by the age alone in %d: %s" % [_age_planted, _planted_seen.due, _planted_seen.flagged, "WRONG" if blind else "RIGHT"])
 	_shown.close()
 	if _truth != null:
 		_truth.close()

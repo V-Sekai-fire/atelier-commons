@@ -147,7 +147,7 @@ func _draw_verdict() -> void:
 func _draw_strip() -> void:
 	draw_rect(STRIP, Color.WHITE)
 	draw_rect(STRIP, QUIET, false, 2.0)
-	_words(STRIP.position + Vector2(10, 22), "How far A's client has each person from the server's place, last %d s; full height %d cm. Dots: packets. Red: too far, or not drawn" % [STRIP_SECONDS, STRIP_METRES * 100.0], 19, QUIET)
+	_words(STRIP.position + Vector2(10, 22), "How far A's client has each person from the server's place, last %d s; full height %d cm. Dots: packets. Red: too far, too old, or not drawn" % [STRIP_SECONDS, STRIP_METRES * 100.0], 19, QUIET)
 	var rows: Array = state.arrivals
 	if rows.is_empty():
 		return
