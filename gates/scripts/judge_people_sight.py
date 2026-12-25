@@ -61,7 +61,7 @@ PARTS_OF_NEAREST = (
 LEAST, PAIR_LEAST = 0.999, 0.995
 PAIR_FREE = 5  # so many failed checks are no share of a pair that met for a moment
 CHECKS_LEAST = 100_000
-CUBE_LEAST = 0.98
+CUBE_LEAST = 0.98  # of the moments; this mark is the judge's own, for the challenge names none for things
 CHANGES_LEAST = 100  # a viewer who was due fewer has too few for a share
 JITTER_US = {95: 50_000, 99: 100_000}
 MISSED_MOST, CONNECTED_LEAST, WELCOME_US, WELCOMED_LEAST = 0.005, 0.99, 2_000_000, 0.999
@@ -109,13 +109,6 @@ def step_of(code: int) -> int:
     """Micrometres in a step at a velocity code: code * 1,000,000 / 32767, half away from zero."""
     way = (2 * abs(code) * FULL_STEP_UM + CODE_FULL) // (2 * CODE_FULL)
     return -way if code < 0 else way
-
-
-def turned_part(part: int, move_tick: int) -> Place:
-    """The rotation that people_recorder gives a part of whoever has said `turn`, by the tick of their MOVE."""
-    quarter = move_tick // 16
-    twist = (quarter + part) % 8 * 8192
-    return quarter % 4 * 2000, part * 1000, twist - 65536 if twist > 32767 else twist
 
 
 def rotation_is_off(one: Place, other: Place) -> bool:
@@ -367,9 +360,16 @@ class Truth:
                 for hold in self.holds.values():
                     if hold[0] == player:
                         hold[2] = at
-        self.turning = {
-            player for _, _, player, what in recording.events if what == "line turn"
-        }
+        # What the recorder says that it sent: by player and part, the ticks of MOVE from which each pose holds.
+        self.sent: dict[tuple[int, int], tuple[list[int], list[Place]]] = defaultdict(
+            lambda: ([], [])
+        )
+        for _, _, player, what in recording.events:
+            if what.startswith("sent_pose "):
+                part, move, *pose = map(int, what.split()[1:])
+                self.sent[(player, part)][0].append(move)
+                self.sent[(player, part)][1].append(tuple(pose))
+        self.turning = {player for player, _ in self.sent}
         self.sessions: dict[int, tuple[int, int]] = (
             {}
         )  # of those who said MOVE: from, to
@@ -477,6 +477,12 @@ class Truth:
         )
         spans = self.spans.get((zone, self.recording.player[session]), [])
         return [(max(low, since), min(high, until)) for low, high in spans]
+
+    def pose(self, player: int, part: int, move: int) -> Place:
+        """The rotation of a part in the newest MOVE; before the first that was turned, none."""
+        moves, poses = self.sent[(player, part)]
+        index = bisect.bisect_right(moves, move) - 1
+        return poses[index] if index >= 0 else (0, 0, 0)
 
     def judged(self, session: int, start: int, end: int) -> int:
         """How many of these ticks are outside the pauses of a session."""
@@ -742,9 +748,9 @@ def judge_parts(
             if move is None:
                 return True
             verdict.notes["ticks of a turning part judged"] += 1
+            wanted = truth.pose(person, part, move)
             return not rotation_is_off(
-                recording.rotations[(zone, person, part, known)],
-                turned_part(part, move),
+                recording.rotations[(zone, person, part, known)], wanted
             )
 
         for block, tracked, one_line in blocks:
@@ -1206,6 +1212,28 @@ def plant(name: str, truth: Truth) -> str:
     return f"{abs(gone)} avatars {'fewer' if gone >= 0 else 'more'}{struck}"
 
 
+def late_at_first(
+    stream: Stream, truth: Truth, key: tuple[int, int, int, int]
+) -> Stream:
+    """The parts of the first 28 ticks come after them."""
+    if not len(stream.at):
+        return stream
+    until = stream.at[0] + 28 * STEP_US
+    late = Stream()
+    for at, tick in zip(stream.at, stream.tick):
+        late.add(max(at, until), tick)
+    return late
+
+
+def is_left_out(truth: Truth, key: tuple[int, int, int, int], tick: int) -> bool:
+    _, zone, person, part = key
+    pose = truth.recording.rotations[(zone, person, part, tick)]
+    moves, poses = truth.sent[(person, part)]
+    move = truth.recording.input.get((zone, person, tick))
+    index = bisect.bisect_right(moves, move) - 1 if move is not None else -1
+    return index % 2 == 1 and poses[index] == pose
+
+
 def every_third(stream: Stream) -> Stream:
     return stream.kept(lambda at, tick: tick % 3 == 0)
 
@@ -1220,6 +1248,8 @@ PLANTS = {
     "swapped": "PLACE",
     "parts_left_out": "DETAIL",
     "parts_do_not_turn": "DETAIL",
+    "parts_come_late": "DETAIL",
+    "turns_left_out": "DETAIL",
     "two_of_three_ticks": "CONNECTED",
     "stranger_served": "STRANGERS",
     "two_in_a_thousand": "CHECKS",
@@ -1249,6 +1279,22 @@ def controls(truth: Truth, options: argparse.Namespace, clean: Verdict) -> bool:
             elif name == "parts_do_not_turn":
                 recording.rotations = dict.fromkeys(rotations, (0, 0, 0))
                 what = f"of {sorted(truth.turning)}"
+            elif name == "parts_come_late":
+                recording.parts = {
+                    key: late_at_first(stream, truth, key)
+                    for key, stream in parts.items()
+                }
+                what = "28 ticks after the avatar"
+            elif name == "turns_left_out":
+                recording.parts = {
+                    key: (
+                        stream.kept(lambda at, tick: not is_left_out(truth, key, tick))
+                        if key[2] in truth.turning
+                        else stream
+                    )
+                    for key, stream in parts.items()
+                }
+                what = f"each second one of {sorted(truth.turning)}"
             elif name == "two_of_three_ticks":
                 recording.parts = {
                     key: every_third(stream) for key, stream in parts.items()
@@ -1325,6 +1371,17 @@ def why_no_result(options: argparse.Namespace) -> str | None:
     return None
 
 
+def drops_at_the_server(before: Path, after: Path) -> str:
+    """The packets of clients that the kernel dropped at the server's socket: MOVEs, parts and acknowledgements."""
+    first, last = json.loads(before.read_text()), json.loads(after.read_text())
+    if "drops" not in first or "drops" not in last:
+        return "the drops at the server's socket were not recorded"
+    drops = last["drops"] - first["drops"]
+    came = last["udp"]["InDatagrams"] - first["udp"]["InDatagrams"]
+    share = 100 * drops / max(drops + came, 1)
+    return f"the server's socket dropped {drops} packets, {share:.2f} in 100 of all UDP packets of this computer"
+
+
 def share_of_steps_lost(recording: Recording, log: Path) -> float:
     """Print what the host and the recorder say of themselves; the share of the steps of people that were given up."""
     lines = re.findall(
@@ -1381,7 +1438,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--expect",
-        choices=["pass", *VERDICTS],
+        choices=["pass", "measured", *VERDICTS],
         default="pass",
         help="a planted server: what must fail",
     )
@@ -1396,6 +1453,11 @@ def main() -> int:
         "--any-part-offset",
         action="store_true",
         help="the parts are real poses: hold them to their reach alone",
+    )
+    parser.add_argument(
+        "--figures",
+        action="store_true",
+        help="after NO RESULT for stalls or few checks, the figures",
     )
     parser.add_argument(
         "--clock",
@@ -1423,16 +1485,28 @@ def main() -> int:
             f"NO RESULT: the recorder lost packets {len(dropped)} times, and it ended with {ended!r}"
         )
         return 3
-    still = [
-        what
-        for _, _, _, what in recording.events
-        if what.startswith("stall ") and int(what.split()[1]) > STILL_US
+    # Nothing is due while the first clients still connect.
+    enters = min(
+        (at for at, _, _, what in recording.events if what == "line enter"),
+        default=recording.begin,
+    )
+    stalls = [
+        int(what.split()[1])
+        for at, _, _, what in recording.events
+        if what.startswith("stall ") and at > enters
     ]
-    if len(still) > STILL_MOST:
+    still = [stall for stall in stalls if stall > STILL_US]
+    print(
+        f"after the first person entered, the recorder stood still for more than {STILL_US // 1000} ms {len(still)} times"
+    )
+    no_result = len(still) > STILL_MOST
+    if no_result:
         print(
-            f"NO RESULT: the recorder stood still for more than {STILL_US // 1000} ms {len(still)} times"
+            f"NO RESULT: the recorder stood still too often, {STILL_MOST} times are allowed"
         )
-        return 3
+        if not options.figures:
+            return 3
+        print("What follows are figures of this NO RESULT, and no verdict.")
     kept_up = share_of_steps_lost(recording, options.server_log) <= STEPS_LOST_MOST
     truth = Truth(recording)
     if options.clock:
@@ -1519,6 +1593,18 @@ def main() -> int:
         print(
             "PROBLEM: a control was not caught, so this judge can't see that defect in this recording"
         )
+    print(
+        f"held cubes are asked for at {100 * CUBE_LEAST:.0f} in 100 moments, a mark of this judge's own"
+    )
+    print(drops_at_the_server(options.server_before, options.server_after))
+    if no_result:
+        print("NO RESULT, as said above")
+        return 3
+    if options.expect == "measured":
+        print(
+            f"VIS: {'FAIL' if failed else 'PASS'}, measured as a known open point and not counted"
+        )
+        return 0
     if options.expect != "pass":
         caught = bool(verdict.faults[options.expect])
         print(

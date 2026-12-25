@@ -95,7 +95,18 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
     events += [
         (BEGIN_US + leaves * STEP_US - 10_000_000, LEAVES, LEAVES, "line mute 14")
     ]
-    events += [(BEGIN_US + 5, TURNS, TURNS, "line turn")]
+    events += [(BEGIN_US + 32 * STEP_US + 10_000, TURNS, TURNS, "line turn")]
+    for step in range(33, SECONDS * 32):
+        for part in (1, 2, 3) if step == 33 or step % 16 == 0 else ():
+            pose = " ".join(map(str, rotation(part, step)))
+            events += [
+                (
+                    BEGIN_US + step * STEP_US,
+                    TURNS,
+                    TURNS,
+                    f"sent_pose {part} {step} {pose}",
+                )
+            ]
     end = BEGIN_US + SECONDS * 1_000_000
     events += [(end, 0, 0, "schedule 1 1 1"), (end + 1, 0, 0, "finished")]
     roots = {
@@ -141,7 +152,7 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     at + step_um(code) for at, code in zip(state.place, state.velocity)
                 )
                 new = (
-                    (person == TURNS and step % 16 == 0)
+                    (person == TURNS and (step % 16 == 0 or step == 33))
                     or expected != place
                     or state.velocity != ways[person]
                 )
@@ -166,7 +177,11 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     for part in (
                         (1, 2, 3) if state.ring == 0 and person != viewer else ()
                     ):
-                        turned = rotation(part, step) if person == TURNS else (0, 0, 0)
+                        turned = (
+                            rotation(part, step)
+                            if person == TURNS and step > 32
+                            else (0, 0, 0)
+                        )
                         at = (
                             place[0] + part * 100_000,
                             place[1] + part * 400_000,
