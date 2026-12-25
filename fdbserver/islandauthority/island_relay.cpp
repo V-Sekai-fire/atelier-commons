@@ -35,6 +35,7 @@
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/NetphysLease.h"
 #include "fdbserver/netphys/NetphysRoute.h"
+#include "fdbserver/netphys/NetphysScene.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/RelEngine.h"
 #include "fdbserver/spatial_fabric/state_machine.h"
@@ -398,15 +399,18 @@ Future<Optional<T>> within(Future<T> p_transaction, int64_t p_milliseconds) {
 Future<Event> restore_island(IslandShell* p_shell) {
 	CommittedSpan span;
 	std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
+	bool started = false;
 	std::vector<uint32_t> restored_built;
 	std::vector<IslandMachine::CubeState> restored_shown;
 	uint64_t party_seed = 0;
 	uint64_t party_period = 0;
 	party_schedule::Point party_point;
 	Transaction read(p_shell->database);
+	netphys::gate::FlowTxnAdapter reader{ &read };
 	for (;;) {
 		Error failure;
 		try {
+			started = false;
 			Optional<Value> raw = co_await read.get(key_of(span_key(p_shell->zone)));
 			if (raw.present()) {
 				span = parse_span(netphys::gate::toByteString(raw.get())).value_or(CommittedSpan{});
@@ -423,6 +427,23 @@ Future<Event> restore_island(IslandShell* p_shell) {
 				pose.gid = (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(row.key.substr(5, 4)));
 				pose.subIndex = p_shell->zone;
 				restored.emplace_back(0, pose);
+			}
+			// An island that never committed a span starts in its scene (NetphysScene.h), when it has one, whatever
+			// poses a seeding left. A later holder goes on from the poses.
+			if (!raw.present()) {
+				std::vector<netphys::scene::Place> places = co_await netphys::scene::readScene(reader, p_shell->zone);
+				if (!places.empty()) {
+					started = true;
+					restored.clear();
+				}
+				for (netphys::scene::Place const& place : places) {
+					netphys::EntityPacket pose;
+					pose.gid = place.gid;
+					pose.subIndex = p_shell->zone;
+					std::copy(std::begin(place.micrometres), std::end(place.micrometres), std::begin(pose.posUm));
+					netphys::encodeRotSwingTwist(place.quat, pose.rot);
+					restored.emplace_back(0, pose);
+				}
 			}
 			for (std::pair<uint32_t, netphys::EntityPacket>& cube : restored) {
 				Optional<Value> controller = co_await read.get(key_of(controller_key(p_shell->zone, cube.second.gid)));
@@ -479,6 +500,7 @@ Future<Event> restore_island(IslandShell* p_shell) {
 	event.kind = EventKind::claimed;
 	event.zone = p_shell->zone;
 	event.committed_tick = span.last_tick;
+	event.started = started;
 	event.restored = std::move(restored);
 	event.restored_built = std::move(restored_built);
 	event.restored_shown = std::move(restored_shown);
@@ -1673,7 +1695,7 @@ CubeSeen seen_of(IslandMachine::CubeState const& p_cube) {
 	return seen;
 }
 
-// Hands one viewer the cubes of a tick that it is to see, stamped with the tick and the last committed tick.
+// Hands one viewer the cubes of a tick that it is to see, stamped with the tick.
 void deliver_to(IslandShell* p_shell,
                 netphys::SpaceSession& r_session,
                 Action const& p_tick,
@@ -1693,9 +1715,7 @@ void deliver_to(IslandShell* p_shell,
 			}
 			netphys::EntityPacket packet = cube.pose;
 			packet.hlc = stamp_of(p_stamp_tick, 0);
-			for (int index = 0; index < 8; index++) {
-				packet.payload[index] = (uint8_t)(p_tick.committed_tick >> (8 * index));
-			}
+			put_u64(packet.payload.data() + PROP_TICK_IN_PAYLOAD, p_stamp_tick);
 			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 			netphys::encodeEntityPacket(packet, bytes);
 			r_session.outbox.putState(
@@ -1705,7 +1725,7 @@ void deliver_to(IslandShell* p_shell,
 		}
 		delivery.cubes.push_back(handed);
 	}
-	// A neighbour's cube says its own island, and that island's tick and last committed tick.
+	// A neighbour's cube says its own island, and that island's tick.
 	for (CubeAcross const& across : p_across) {
 		for (IslandMachine::NeighbourLive const& neighbour : p_tick.live) {
 			if (neighbour.zone != across.zone) {
@@ -1720,9 +1740,7 @@ void deliver_to(IslandShell* p_shell,
 				for (int axis = 0; axis < 3; axis++) {
 					packet.posUm[axis] = across.cube.position[axis];
 				}
-				for (int index = 0; index < 8; index++) {
-					packet.payload[index] = (uint8_t)(neighbour.committed_tick >> (8 * index));
-				}
+				put_u64(packet.payload.data() + PROP_TICK_IN_PAYLOAD, across.tick);
 				uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 				netphys::encodeEntityPacket(packet, bytes);
 				r_session.outbox.putState(
@@ -1916,13 +1934,9 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 			defects.took_effect(defects.relay_off ? "relay_off" : "miss_viewer_left_out");
 			continue;
 		}
-		if (defects.miss_unheld_cube && planted_now) {
-			for (CubeSeen const& cube : cubes) {
-				if (cube.controller == 0 && !cube.built) {
-					defects.took_effect("miss_unheld_cube");
-					handed.push_back(cube);
-				}
-			}
+		if (defects.miss_resting_cube && planted_now &&
+		    std::erase_if(handed, [](CubeSeen const& p_cube) { return p_cube.controller == 0 && !p_cube.built; }) > 0) {
+			defects.took_effect("miss_resting_cube");
 		}
 		deliver_to(
 		    p_shell, entry->second, p_tick, defects.miss_tick_zero && planted_now ? 0 : p_tick.tick, handed, across);
