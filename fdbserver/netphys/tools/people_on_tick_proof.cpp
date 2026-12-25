@@ -779,7 +779,7 @@ void judge_returns(Defects const& p_defects) {
 				world.move(3, 203, 0, 0); // somebody is always there
 				received = world.step();
 			};
-			for (int step = 0; step < 40; step++) {
+			for (int step = 0; step < 45; step++) { // the last keyframe of 202 is three steps before the end
 				turn(true, true, true);
 			}
 			require(received[1].parts.size() == 3, "returns: the parts are not there at first");
