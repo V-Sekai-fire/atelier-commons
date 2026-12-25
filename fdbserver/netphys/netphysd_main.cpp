@@ -1486,6 +1486,8 @@ int main(int argc, char** argv) {
 	people.defects.written_player_accepted = planted("written_player");
 	people.defects.stale_move_taken = planted("stale_move");
 	people.defects.replaced_not_told = planted("replaced_not_told");
+	people.defects.away_keeps_told = planted("away_keeps_told");
+	people.defects.untracked_keeps_told = planted("untracked_keeps_told");
 	if (planted("fail_open")) {
 		interest = netphys::InterestTable(false);
 	}
@@ -1674,13 +1676,7 @@ int main(int argc, char** argv) {
 				continue;
 			}
 			uint32_t player = people.player_of_session(entry.first).value_or(interest.playerOf(entry.first));
-			netphys::PlayerPlaces::const_iterator stands = places.find(player);
-			if (player == 0 || stands == places.end()) {
-				people.hand(
-				    entry.first, player, {}, packets, p_nowUs, entry.second.outbox); // may come back, and knows nobody
-				continue; // stands nowhere, so has no halo, or a later session has its player
-			}
-			if (people.hand(entry.first, player, stands->second, packets, p_nowUs, entry.second.outbox) > 0) {
+			if (people.hand_to(entry.first, player, places, packets, p_nowUs, entry.second.outbox) > 0) {
 				fz_quic_datagram_ready(entry.second.quic);
 				sent = true;
 			}
