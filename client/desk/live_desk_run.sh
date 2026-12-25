@@ -49,13 +49,15 @@ look() {
 	[ "$(setting NETPHYSD_PLANT)" = "$planted" ] ||
 		no_result "$1: the planted defect is '$(setting NETPHYSD_PLANT)', wanted '$planted'"
 	[ "$(setting NETPHYSD_PORT)" = "$port" ] || no_result "$1: it serves port $(setting NETPHYSD_PORT), wanted $port"
-	identity="process $process, started $(ps -o lstart= -p "$process"), sha256 $running, commit $commit"
+	# In ticks since the start of the machine: the wall clock that ps works out from them drifts under WSL.
+	identity="process $process, start tick $(sed 's/.*) //' "/proc/$process/stat" | cut -d' ' -f20), sha256 $running, commit $commit"
 }
 
 look "before the run"
 first="$identity"
 {
 	echo "authority: $identity"
+	echo "started: $(ps -o lstart= -p "$process")"
 	echo "settings: $(tr '\0' '\n' < "/proc/$process/environ" | grep -E '^NETPHYSD_' | grep -v SEED | sort | tr '\n' ' ')"
 } | tee -a "$record"
 status=0
