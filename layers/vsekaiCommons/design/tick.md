@@ -252,6 +252,9 @@ To a person in the world, a stall looks like this:
    that grows too old is refused too.
 4. Nothing is acknowledged that isn't committed. When commits return, the held actions commit in the order
    they were queued, and time starts again.
+5. The islands around are still watched. The rows of a neighbour are read at the rate of the ring it stands in,
+   counted in tick periods by the island's own timer, as outside a stall. A reading may be three tick periods and
+   100 ms late, and no more, in a stall as outside it. The island authority does this today.
 
 ## The lease under a stall
 

@@ -79,9 +79,9 @@ one seed print the same `Unseed`, and a planted control fails.
 | Move | What goes to the role | State |
 | --- | --- | --- |
 | 0 | The lease, and a fenced commit for one zone | Landed |
-| 1 | The edge, and the relay of held cubes with no guest: sessions come up on the role; GRAB, TAKE, and RELEASE ask the rules, are committed, and are then answered; a holder's motion is delivered at its tick and written behind | Passes its gate with three instances recruited. Not done until `roles_together` passes |
-| `roles_together` | Several instances of the role at once, judged by the visibility check against the world's oracle. See [below](#several-instances-of-the-role-judged-by-the-visibility-check) | The same-role level is built and passes. The world's oracle at a boundary is not exercised yet |
-| 2 | Interest: each session is sent only what is in its player's halo | Ready after `roles_together` |
+| 1 | The edge, and the relay of held cubes with no guest: sessions come up on the role; GRAB, TAKE, and RELEASE ask the rules, are committed, and are then answered; a holder's motion is delivered at its tick and written behind | Passes its gate with three instances recruited. `roles_together` passes with it |
+| `roles_together` | Several instances of the role at once, judged by the visibility check against the world's oracle. See [below](#several-instances-of-the-role-judged-by-the-visibility-check) | Built. No score counts at present: see [the score](#what-is-judged-and-the-score) |
+| 2 | Interest: each session is sent what is near on every tick, and everything else more seldom | Built, within an island and across islands |
 | 3 | The tick with the guest: the resident world, its step, and its digest | Ready after move 2 |
 | 4 | Several zones, scene rows, hold lapse, and silent islands | Ready after move 3 |
 | 5 | Discovery and certificates: the certificate hash and the owner of a zone served by the map listener; rotation as a timer in a machine; the node's endpoint row | Ready after move 1 |
@@ -137,18 +137,15 @@ What the role keeps in rows for a zone:
 | --- | --- |
 | The lease (tag 12) | Owner, epoch, and expiry, as `netphysd` writes them |
 | The committed sequence (tag 13, slot 0) | The number of write-behind commits, advanced by one in each |
-| The committed span (tag 13, slot 1) | The sequence number of the last commit, and the first and last tick it covered |
+| The committed span (tag 13, slot 1) | The sequence number of the last commit, the first and last tick it covered, and the epoch of the holder that delivered the last one |
+| A shown cube, the tuple (`shown`, zone, gid) | The cube as the island showed it at the last tick of the committed span: its controller, whether it is a build, and its pose. Written with a span and with nothing else, so together with the span they are one delivered state |
+| An instance's feed, the tuple (`island_feed`, instance id) | Where the instance takes the states that its neighbours' holders send |
 | A cube's pose (tag 10) | The newest pose committed for the cube, 36 bytes as `netphysd` writes them |
 | A cube's holder, controller, and clock (tags 9, 4, 5) | As the authority's commit writes them |
 | The grants | `member` and `may_grab` facts of the evaluator, as the seeding tool writes them |
 
 What move 1 leaves out, and where it goes:
 
-- Interest is built within an island and not exercised at its lines: no run puts a cube near 50 m or 52 m of
-  a viewer. That, and the halo across islands, are the rest of move 2 and of `roles_together`.
-- A role that takes an island reads its cubes back from the rows, up to 1000 in one read, and delivers each
-  held cube where the rows have it. A world with more cubes needs the read cut into pages, which comes with
-  the guest's world in move 3.
 - A hold doesn't lapse when its session goes away. That is move 4.
 - Time slows only by waiting at the durability bound. The bounded catch-up and the time scale in the heartbeat
   are the task `write_behind`.
@@ -167,8 +164,8 @@ message, field, or route that a person's client lacks.
 **The visibility check.** What a participant sees is judged per viewer and per tick against an oracle, not by
 counting what arrived. For every tick the island delivered and every viewer that was up, the viewer was handed
 that tick exactly once and after every earlier tick, and what it was handed is exactly the oracle's set at the
-island's positions for that tick. In this move the oracle's set is every cube that somebody holds. Every pose
-a participant accepts must be one it was handed. The island's ticks have no gap.
+island's positions for that tick: the cubes within the halo of where the viewer stands, and nothing for a viewer
+that stands nowhere. Every pose a participant accepts must be one it was handed. The island's ticks have no gap.
 
 The check judges what each viewer was handed, which is the role's answer. A datagram can still be lost on the
 way, and a newer state replaces an older one that hasn't left yet, so a participant may accept fewer ticks
@@ -202,6 +199,7 @@ Each planted miss must be found in all eight situations:
 | The tick before is handed after a tick | A stale tick |
 | A cube that nobody holds is handed to each viewer | A wrong set |
 | A tick is handed stamped with tick 0 | A state with tick 0 |
+| A viewer that stands nowhere is handed every held cube | A cube handed to a viewer that stands nowhere |
 
 The other gates, each with a control that is a test file of its own and must fail:
 
@@ -209,8 +207,8 @@ The other gates, each with a control that is a test file of its own and must fai
 | --- | --- |
 | A's poses reach B | No tick is delivered: B is sent nothing |
 | After the restart, B is sent poses by a role recruited anew | Recruitment is switched off: nothing resumes |
-| B pushes a position for the cube A holds. Nobody is ever handed it | A pushes without holding the cube: nobody is sent it. And the holder check is removed: B's position is delivered |
-| B, who is granted nothing, asks to grab a cube that nobody holds. It is refused and no row is written | The rule check is skipped: the grab commits |
+| An intruder pushes a position for the cube A holds. Nobody is ever handed it | A pushes without holding the cube: nobody is sent it. And the holder check is removed: the intruder's position is delivered |
+| The intruder, who is granted nothing, asks to grab a cube that nobody holds. It is refused and no row is written | The rule check is skipped: the grab commits |
 | The role has shown motion it hasn't committed when a second holder takes the lease. Its late commit changes no row, and the role ends | The lease read is removed from the commit: both write |
 | A commit lands and its result is reported as unknown. The sequence advances once | The sequence check is removed: the span is applied twice |
 | A commit lands and is reported as out of time. The same span is sent again and the sequence advances once | The timeout is taken as a failure: a second span is written |
@@ -241,7 +239,7 @@ Two things the first runs taught, both kept as rules of the test:
   [an answer repeats its request's identity](#an-answer-repeats-its-requests-identity).
 
 This score was for one instance. [Several instances](#several-instances-of-the-role-judged-by-the-visibility-check)
-are judged below, and until the world's oracle passes at a boundary, move 1 isn't done.
+are judged below.
 
 ## Two defects of the present program that the role doesn't repeat
 
@@ -268,7 +266,8 @@ The role's edge is the shared session table, and it has this defect unchanged.
 - So a client whose address changes, by a rebinding in a network address translator or a headset moving
   between access points, gets a fresh context that can't decrypt its packets. Its session is lost, even with
   one instance.
-- The role's machine names a session by that same key, and the visibility check names a viewer by its address.
+- The role's machine names a connection by a number of its own that is never used again. The visibility check names a
+  viewer by its address.
 
 What it becomes: one QUIC context for each socket, serving many connections; sessions keyed by connection ID;
 the source address updated when a valid packet arrives from a new one. Its gate is a participant whose address
@@ -279,8 +278,9 @@ instances is a later step.
 
 ## Several instances of the role, judged by the visibility check
 
-This is the task `roles_together`. Its first part is built: several instances of the same role at once, each
-island judged by its own oracle. Its second part isn't: the world's oracle across islands.
+This is the task `roles_together`. It has two levels: several instances of the same role at once, each island
+judged by its own oracle; and two islands whose participants stand near each other, judged by the world's oracle
+across them.
 
 ### What is built
 
@@ -300,8 +300,130 @@ island judged by its own oracle. Its second part isn't: the world's oracle acros
   present wire's redirect yet.
 - **Within an island, a viewer is handed the cubes it sees:** halo 0 from where it stands, in at 50 m and kept
   to 52 m. A viewer stands at the cube with the lowest gid that its player controls, so it doesn't move when
-  another of its cubes does. A viewer whose player controls no cube, and isn't in the world, is handed nothing.
-  This is built and judged in every run, but no run yet puts a cube near the 50 m and 52 m lines.
+  another of its cubes does. A viewer whose player controls no cube, and isn't in the world, stands nowhere and is
+  handed nothing ([what every player sees](presence.md#what-every-player-sees)).
+- **Past halo 0, and for people, a viewer is told of everything that is anywhere,** more seldom the farther it is.
+  See [below](#everybody-however-far).
+- **Across islands, a viewer is handed the cubes it sees too.** The next part says how.
+
+### Across an island's border
+
+The rule is [what every player sees](presence.md#what-every-player-sees), and the schedule is
+[t+1](lockstep.md#deterministic-lockstep-and-t1).
+
+**Halo 0 is live, from its owner.** When a holder has stepped its tick t, it sends what it shows for t straight
+to the holder of each island that is near, in one message. The message goes one way, is sent once, and is never
+waited for. It carries the island, the lease's owner and epoch, the tick, the last committed tick, and the cubes
+that are near: who controls each, whether it is a build, and its pose. It is state only. No session, request or
+answer crosses.
+
+**The outer rings come from the rows, and only say who is near.** An instance reads its neighbour's shown rows, its
+span and its lease, in one transaction. A cube of its own that is within halo 1 (200 m) of a cube of the neighbour's
+is near, and near cubes are sent. So the exchange is open long before a walking peer reaches 50 m. Nothing read from
+the rows is handed to a viewer.
+
+**How often is the ring's own rule.** Ring n reaches 50 m · 4ⁿ and is read every 2 · 4ⁿ⁻¹ ticks. At each tick an
+instance works out the ring that the neighbour's nearest cube stands in, from where its own cubes are now and what it
+last knew of the neighbour's. The next reading is due by the nearest ring since the last one, because a cube that was
+near and is gone at the next tick, on either side, may have left something behind that only the rows have:
+
+| Ring | Reaches | Read every | Readings a second |
+| --- | --- | --- | --- |
+| 1, and halo 0 inside it | 200 m | 2 ticks | 16 |
+| 2 | 800 m | 8 ticks | 4 |
+| 3 | 3.2 km | 32 ticks | 1 |
+| 4 | 12.8 km | 128 ticks | 0.25 |
+| 5, and all beyond, and an island with no cube | 51.2 km | 512 ticks | 0.06 |
+
+The contract names no last ring. Ring 5 is this role's: past it an island is heard of when something of it jumps, and
+the reading only stands behind that.
+
+**Nobody walks through a ring unseen.** At the contract's top speed of 32 m/s two things close at 64 m/s, which is 2 m
+a tick. In one period of ring n they close 4ⁿ m, and the ring is 37.5 · 4ⁿ m wide: 37.5 times as much, at every n. The
+rows that are read can be 8 ticks old as well, which leaves 7.5 times at ring 1 and more at every other. The gate
+asserts it from the values in [`core.json`](core.json) for sixteen rings, past the edge of the frame. It is the idea
+of the kinetic certificate, which the 50 m and 52 m band has as `sees_band` in `lean/VisCheck.lean` and which the tick
+lanes are built on (`guests/microcKernel/FLOW_LANES.md`): what can't have changed yet needn't be looked at.
+
+**What no speed bounds is told at once.** A cube that is newly shown (a grab, a build), that moves further in a tick
+than the top speed allows, or whose island has a new holder has jumped. Its holder sends it to every neighbour, however
+far, for eight ticks. The neighbour then knows of it, and the ring is worked out again in the same tick. An instance
+that hears of a newer lease reads the rows at once. A session that resumes elsewhere, or an entering, moves no cube:
+a viewer stands at its cube, and sight crosses overlays.
+
+If all eight messages are lost, the cube is seen after the next reading of the ring it was in: 1 s in ring 3, and at
+the worst 16 s in ring 5. Until then a viewer beside it is handed nothing of it, and is told nothing. A loss that long
+is a quarter of a second in which nothing passes between two servers.
+
+**When a state is delivered.** What came since the receiver's timer last fired is applied when it fires next, in
+the order of zone, epoch and tick and never of arrival, and is delivered in that tick. That is the t+1. Nothing
+blocks:
+
+- The two islands' ticks are never compared. A neighbour's tick is placed on the receiver's clock by when the
+  message is there: the first tick of the receiver after it. Two islands' timers stand at any phase to each other,
+  so a state that is on time is the neighbour's newest tick or the one before it: at most one tick behind. It is the
+  rule of [the tick](tick.md), that what is accepted during tick t takes effect at t+1, with each island on its own
+  clock.
+- When the next state is late, the last one is held, for the durability window (8 ticks, 250 ms), and then the
+  neighbour's cubes are dropped. They aren't frozen for ever. A held state keeps the stamp of the tick it is of and is
+  never stamped as a newer one, so a client sees that nothing newer has come. The same goes for an island whose last
+  near cube is let go or walks away: it sends nothing more, and its last state stands for up to the window.
+- A holder whose tick waits at the durability bound, or whose database is slow, goes on sending the state it has.
+  So its cubes stand still or move at its own pace, as [the tick](tick.md) says of a slow island, and are not
+  dropped. The receiver extrapolates nothing. A quiet holder sends nothing, and its cubes are dropped.
+- A cube on the wire carries its own island's number, and that island's tick and last committed tick.
+
+**Whose state it is comes from the lease.** The receiver takes no state of an older epoch than the neighbour's
+lease row has, and drops one it has when the row changes hands. A viewer's own island is unchanged by this.
+
+**What it costs.** For each pair of islands, in each direction:
+
+- One message a tick while anybody is within halo 1, of 45 bytes a near cube and a fixed part. None otherwise, but
+  eight for each jump.
+- The readings of the table above, each of two rows and the island's shown rows. The runs count them, below.
+- One more row in a span for each cube that changed.
+
+The proofs that a ghost follows an island and is adopted (`ghost_differential.cpp`, `ghost_replay_proof.cpp`,
+`throw_across_proof.cpp`) replay an island's inputs through its guest. The role has no guest yet, so nothing of
+them is used here. They are for move 7.
+
+### Everybody, however far
+
+Nothing is hidden for being far away. Distance only decides how often a viewer is told.
+
+| Ring | In at, kept to | A moving cube, at most every | A person whose step changed is told of again after |
+| --- | --- | --- | --- |
+| 0 | 50 m, 52 m | tick | 1 tick |
+| 1 | 200 m, 208 m | 2 ticks | 2 ticks |
+| 2 | no outer end | 8 ticks | 8 ticks |
+
+- **A cube at rest is known to everybody.** It is told of again after 8 ticks, then 16, and so on to 512, in case a
+  datagram was lost.
+- **A person is told of when a viewer would be wrong about them.** Each viewer steps everybody on as they last went, at
+  t+1. The role keeps what it last sent to each viewer, takes the same steps, and sends when the truth is another. The
+  first change goes at once in every ring, and again 1 and 3 ticks later. Everybody is told of once a second besides. A
+  viewer's own person comes on every tick.
+- **Leaving is said, and silence is not leaving.**
+- The tracked parts of the 32 nearest people in ring 0 are sent, and whoever has them keeps them to the 40th.
+
+The rule is `sight_rings.h` and `people_intents.h`, which `netphysd` uses too.
+
+**Between islands.** Each holder tells the holder of every other island what it has: on each tick the cubes within 224 m
+of anybody or anything of the other island, every 8th tick all its cubes, and a person by the rule above. The receiver
+steps the other island's people on by itself.
+
+**Who speaks for a person.** Each HELLO of somebody who comes to an island counts up a number in the row (`visit`,
+player), in the transaction that greets them. The holder with the higher number speaks. The holder they come from speaks
+until it hears the other tell of them, and drops them in that tick, so nobody is told of twice or missing for a tick.
+The new holder starts them where the old one's last word, stepped on to now, has them.
+
+**The clocks of two islands.** Each message carries the count of the sender's timer, and gives back the count that it
+last heard and how long ago. So a holder knows the length of a round trip in its own ticks, and takes a message to be
+half the shortest one old. That is right to within one tick and half of what the two ways differ by, which is an eighth
+of a metre for somebody who walks.
+
+**A holder that dies** says nothing, so its people aren't gone. For the others they walk on for 8 ticks, as long as a
+MOVE is held, and then stand until the next holder speaks of them, or for 5 s.
 
 ### What is judged, and the score
 
@@ -330,34 +452,181 @@ What the runs taught:
   system with it stalls every commit, the other island's lease passes, and a standby takes it. The island
   resumes from its rows under a new holder; no tick is skipped by tick stamp, but its participants wait out the
   silence.
-- The simulator's own kills (`Attrition`) are switched off in every run. The runs restart processes
-  themselves, at chosen moments. No run tolerates the simulator's kills yet, and none has been tried with
-  them.
+
+**The level across islands.** Two islands, 10 m apart where the table doesn't say. The viewer is zone 0's mover and
+the peer is zone 1's; each is the other's viewer too. Each situation runs twice to one `Unseed`, and has to show
+that it was at the boundary it is about.
+
+| Situation | What it shows |
+| --- | --- |
+| Inside | The participants are a kilometre apart. Neither sees the other, and the only messages are the eight ticks after a cube is first shown |
+| Near | Each sees the other's cube |
+| A peer approaches | From 230 m to 10 m: in through halo 1, and then across 50 m |
+| A peer leaves | From 10 m to 100 m: kept to 52 m, and then let go |
+| The viewer crosses | The viewer walks from 90 m away to the peer |
+| Contend | The viewer's holder can't commit, and another instance takes the island |
+| The peer's holder killed | Its cubes are held for the window, dropped, and come back from the new holder |
+| The viewer's holder killed | The new holder opens the exchange again |
+| Messages lost | A peer approaches from 100 m while the test drops a tenth of the messages, makes a fifth one to four ticks late, and lets nothing through for half a second in every four |
+| The second ring | The participants are 500 m apart. Neither sees the other, and the rows are read at the second ring's rate |
+| A jump | From a kilometre apart, in the third ring, both movers jump at one moment to places 40 m apart. Each viewer is without the other for 3 ticks at most |
+| A jump, and its messages lost | The same, and nothing passes between the holders for half a second from the jump. Each viewer is without the other for 48 ticks at most: a period of the third ring, the window, and a reading and a message |
+
+What the check asks, for each viewer and tick:
+
+- **The positions.** A viewer stands at its own island's tick that is being delivered. A neighbour's cube is where
+  the neighbour's own record has it at the tick that is stamped on it. In at 50 m and kept to 52 m are both judged
+  on that pair, and "kept" on what the viewer saw in the delivery before. What it was handed is exactly that set.
+- **The state is the newest that had come,** by epoch and tick, from the record of what arrived. If one had come
+  within the window and none was handed, that is a miss, and so is one held for longer than the window. So a state
+  more than one tick behind is always one whose successor hadn't come. Those are counted, and laid to the
+  messages the test held back, to the simulated network, or to none having been sent.
+- **What was sent.** Each tick's state was sent to the neighbour with exactly the cubes that are near by what the
+  holder knew then, and those that jumped lately. Where there are neither, nothing was sent.
+- **The rings.** By the islands' own records, each reading came within its ring's period of the one before, and no
+  ring was read oftener than its period. The ring is worked out by the check, and what the reader took it for isn't
+  asked. A reading may come up to 194 ms late, which is three ticks and 100 ms, for timers that fire late. So one
+  missed reading shows in the second ring and beyond, and not in the first.
+- **A viewer that stands nowhere is handed nothing.** How many viewer-ticks it was kept from something is counted, and
+  a run with too few fails.
+- **An island that stands still gets no exception.** The contract gives a ring's rate as a number of ticks
+  ([what every player sees](presence.md#what-every-player-sees)) and had no sentence about an island whose tick waits
+  at the durability bound. So one was added, and that is a change of the contract: the fifth point of
+  [a database stall](tick.md#a-database-stall). The role goes on by its timer in a stand, so that it knows who is near
+  when it moves again. The check asks that of it: the same ring, period and lateness, in the stand as outside it.
+- **Halo 1's rows** are a state the neighbour delivered, at most the window behind it when the reading began.
+- **No state is of an instance that had lost its island.**
+- What was delivered is folded into the run's `Unseed`, so two runs of a seed that differ in it differ in that.
+
+The first run of this level was made before anything was built for it, on a check that held a neighbour's cube
+against its island's newest tick. **It passed 1 of 8**, the situation where nobody is near:
+
+| Situation, seed | Cubes of the other island not handed | Ended by |
+| --- | --- | --- |
+| Inside, 31 | 0 | Pass |
+| Near, 32 | 694 | The oracle across islands |
+| A peer approaches, 33 | 1252 | The oracle across islands |
+| A peer leaves, 34 | 52 | A fault of the role: an action answered as not done had landed. See [settling](#a-session-and-whose-a-request-is) |
+| The viewer crosses, 35 | 1382 | The oracle across islands |
+| Contend, 36 | Not reached | The simulated database stayed slower than a span commit's timeout for the whole run |
+| The peer's holder killed, 37 | 1142 | The oracle across islands |
+| The viewer's holder killed, 38 | 1182 | The oracle across islands |
+
+**No score counts at present.** The earlier runs of what was built since were made on programs whose compiler server may
+have read another tree's files, so they are withdrawn. The table above is what the first run recorded, and it is history. Showing everybody to everybody, as described above, has only been checked by the compiler. It
+has not been linked or run.
+
+What changed in the check, and where it asks for something else than in that first run:
+
+- A neighbour's cube is held against the oracle at the tick stamped on it, and not at its island's newest tick,
+  which no other process can have. How old a state may be is asked apart, by the rules above.
+- The contend situation is judged on seed 40. Seed 36 stays, and is judged as the other run on a database slower
+  than the timeout is: the island may stall for the whole run, and then must break no rule.
+- A peer approaches from 230 m and not from 100 m, so that the exchange is seen to open.
+- A state that came before an instance had the island isn't its to hand on. The check meant to except that and
+  didn't at the instance's first tick. It now excepts what came before the instance took the island, and nothing
+  that came after.
+- The readings made while an island stands still used to be counted against the time between its ticks, where there
+  are no ticks, and rightly timed readings counted as too many. They are now each held to the ring the neighbour
+  stood in. That can be worked out, because the island's own cubes stay at its last tick, and a reading now
+  records which of the neighbour's ticks it brought back. A stand is counted from a tick that is 8 past the last
+  committed one to the next tick, and neither of the two is of it. Three planted defects are new: the first reading
+  due in a stand left out, one due on the first tick after a stand left out, and the wrong ring's pace in a stand only.
+
+- Ten situations had run twice each and were never judged, and their results weren't in any score. A loop of the gate
+  used the name of the list that holds them. They are judged now, and the names are read-only.
+- A second reading that comes while the first is under way, and a session that is being opened again when the run ends,
+  no longer fail a run by themselves.
+
+### What an independent review found
+
+The role was read by somebody who hadn't written it. Each of these was real. Each has a situation that shows it, and a
+planted control that puts the old behaviour back and fails.
+
+| The defect | What the role does now | Situation |
+| --- | --- | --- |
+| The lease's age was a count of the timer's firings. A process that stops for four seconds counts one firing, so its holder went on on a lease that had passed | The time is in every event, from the one clock that also stamps the lease, and the age counts from when the renewal was built | `late_timer` |
+| A new holder's lease age began when its rows had been read, not when it claimed | The claim's own time comes with the event | `late_restore` |
+| The lease wasn't renewed while the rows were read back, so an island that takes longer than the term to read was taken from each instance in turn | The lease is claimed first, then renewed three times in each term while the rows are read | `long_restore` |
+| A range was read once, up to a limit, so an island came back without the cubes behind it | A range is read page by page to its end, each page in a transaction of its own. The lease is held meanwhile, so nobody else writes them | `many_builds` |
+| An error that no retry mends was kept where nobody looked, and the island stood still for as long as the process ran | The error ends the instance, which gives its lease back and is recruited again | `commit_fails` |
+| A session was its address, so a new connection from an old address was taken for the one before | A connection has a number that is never given again | `comes_back` |
+| A push for a cube that never was made a read and a record | It is dropped | `strays` |
+
+The rows of a neighbour are still read in one transaction, since they have to be of one moment. A neighbour with more
+rows than can be read in two seconds is never known. That is open.
+
+### Two kinds of mail
+
+What comes to an island is of one of two kinds. A newer place makes an older one worthless. An action is never made
+worthless by another.
+
+- **Sequenced mail** has one slot for each key. The newer replaces the older before the island acts on it, and an
+  older one that comes late is dropped. So a slow island never has a backlog of motion: when it can go on, it goes on
+  from the newest.
+- **Ordered mail** is kept, in the order it came, bounded in count and in age. It is answered, and never replaced.
+
+| Mail | Kind | Its key | As it should be today? |
+| --- | --- | --- | --- |
+| A push of a held cube | Sequenced | Connection and cube, by the tick the sender wrote | Yes, since the check of this section |
+| The poses of the next span | Sequenced | Cube | Yes, until the span is sent. Rows that were sent are sent again as they were, because they may have landed |
+| A neighbour's live state | Sequenced | Island, by the lease's epoch and the tick | Yes. What came between two ticks is put in order at the next one, and the newest is taken |
+| A neighbour's rows | Sequenced | Island | Yes. One reading is under way at a time, and the next replaces it |
+| A state to a viewer, the heartbeat, the party's point | Sequenced | Connection and cube, or connection and island | Yes, in the edge's outbox: the newer replaces one that hasn't left |
+| GRAB, TAKE, RELEASE with an identity | Ordered | Connection and identity | Yes. One past a bound isn't answered: nothing is certain of it, and the client asks again |
+| GRAB, TAKE, RELEASE without one | Ordered | Connection, action and cube | Yes. One past a bound is answered as a conflict |
+| A build, a Like, an entering | Ordered | Connection and the thing itself | Yes. One past a bound is answered as a conflict |
+| HELLO | Ordered | Connection | Yes. One past a bound is answered as a conflict, and one for another zone is sent on at once |
+| BYE | Ordered | Connection | Yes. Its count wasn't bounded before this section, and any connection could fill the queue. One past a bound isn't answered, and the client says it again |
+| The first read of a cube the island doesn't know | Ordered | Cube | Only for a cube whose last action has no known outcome. A push for a cube with no rows is dropped, and nothing is read or kept for it |
+
+The bounds are those of [the tick](tick.md): `action_queue.count_max` (64), and `action_queue.age_max_ms` (2000), past
+which an action isn't begun. Every run checks both. In `island_relay_queue_flooded` a viewer sends 200 BYEs in a
+row for sessions that don't exist, and each bound has a planted control that takes it away.
+
+**The order of pushes.** Pushes are datagrams, so one can come after a newer one. The packet already has what tells
+them apart: the `tick` of [the prop's payload](entity_packet.md#heartbeat-and-prop-payload), which on a push is the
+client's own. The island keeps the newest one it has taken for each cube of a connection, and drops a push that is
+older.
+
+- It counts from the start for a new connection, for another session on the same one, and at a new holder. The client's
+  tick needs to grow only while its connection lives. Eight bytes don't wrap around.
+- Two pushes with one tick are taken as they come. The client's last push before it lets go can have the tick of the
+  one before, with the speed set to zero, and has to count.
+- A sender without a tick writes 0 in every push. Once a push with a tick was taken, a later 0 is older.
+- The client's tick isn't the island's, so it isn't sent on to viewers.
+
+In `island_relay_pushes_reordered` a fifth of the pushes leave one to three ticks late, behind newer ones, and a tenth
+leave twice, half of the second copies with no tick. The run fails if none came after a newer one. Its planted
+control takes the check away, and what a viewer is then shown goes back along the cube's way.
 
 ### What isn't built
 
-- **The world's oracle at an island's boundary.** The check already computes what a viewer sees over every
-  island's positions, and counts a cube of another island that the viewer sees and wasn't handed. No scenario
-  puts two islands' participants within 50 m of each other yet. When one does, it will fail: an instance knows
-  its own island's cubes only. That failing level is the frontier. Its eight situations: both viewers deep
-  inside one island; viewer and peer on different islands 10 m apart; a peer walking toward the viewer across
-  the boundary; a peer walking away past 52 m; the viewer moving toward the boundary; two instances contending
-  for the viewer's island; the peer's instance killed; the viewer's instance killed.
+- **A jump told to those it concerns.** It goes to every neighbour. With two islands that is one message a tick for
+  eight ticks; with many it grows with the number of islands. It should go to the islands near the place jumped to,
+  found by position: by the Morton-keyed rows, and
+  [placement by position](innovations_authority.md#placement-by-position).
+- **A top speed on a pushed cube.** An island takes any place a push names. [Moving](moving.md) has the authority
+  clamp each step to 32 m/s, and it isn't built. On seed 34 a cube went up to 8.32 m in one tick, in 17 ticks of the
+  run. The rule for jumps then tells the neighbours, so nobody is shown less; but the speed is one nobody may have.
+- **People in the tests who walk by the island's tick.** They walk by the wall clock. While an island stands still at
+  its bound they walk on, and at its next tick they are metres further. A client is to predict against
+  [the island's clock](tick.md#a-database-stall), so this is the next change to the tests.
+- **A keep-buffer at halo 1.** A cube that stands at 200 m may start and stop the exchange. No viewer sees that.
+- **The messages in more than one part.** A state of very many near cubes is one message.
+- **The feed row of an instance that is gone** stays in the rows. There is one for every instance there ever was.
+- **No cube changes island in these tests.** A person does, in
+  [the border's run](#everybody-however-far). A cube belongs to the zone it was grabbed in and a player stands at its cube,
+  so neither can go from one island to another, and no run asks whether a viewer that does so keeps a cube between 50 m
+  and 52 m that it saw a tick before. What each viewer saw is kept by one instance for one connection, by zone and gid.
+  Whoever lets a person or a cube change island has to take that along, and bring a situation in which one does so in
+  the band, with a control that forgets it. The same holds for a new holder: its viewers start with nothing seen, so
+  a cube in the band is let go when the holder changes.
 - **An island has no place.** A cube belongs to the zone it was grabbed in, wherever it is. So a session can't
   cross from one island to another by moving, and "the boundary" is only where two islands' cubes come near.
-- **The planted misses of the world's oracle:** a peer of another island inside 50 m left out, which is the
-  present behaviour and needs no planting; a peer beyond 52 m kept, which the role can plant and no test file
-  asks for yet; one peer delivered by two instances, which can't happen while no instance delivers another's
-  cubes; interest computed for each island alone, which is again the present behaviour; and the per-layer
-  control, which waits for cubes to have a layer.
-- **The smallest step toward passing at a boundary.** Each instance already commits the newest pose of every
-  cube that moved, in spans. A neighbour reads the poses near it from those rows in its own tick and hands them
-  to its viewers. The cost is freshness: a cube of another island is seen where the rows have it, so it lags by
-  the neighbour's uncommitted span, up to the durability window of 250 ms, plus one read. Sending motion from
-  instance to instance removes the lag and is a second step. The ghost and merge code (`NetphysMerge.h`,
-  `NetphysLease.h`) decides when two islands should become one and replays an island's operations on a standby;
-  it doesn't feed one island's positions into another's feed.
-- **The simulator's own kills and partitions left on** for some seeds.
+- **The per-layer control** of the visibility check, which waits for cubes to have a layer.
+- **Partitions.** The simulator's network delays and loses messages in these runs, and no run cuts a holder off
+  from its neighbour on purpose.
 - **A third kind of role.** When accounts land, a participant signs in on the map host and the island
   authority on another process accepts its session. The harness starts participants from a list and finds each
   instance through the directory's stand-in, so a sign-in step goes before a participant's first request. It is
@@ -372,7 +641,7 @@ What the runs taught:
 
 | Task | What it is | Gate | Planted control, which must fail | State |
 | --- | --- | --- | --- | --- |
-| `roles_together` | Several instances of the island authority at once: two zones each with its own holder on different processes, instances contending for one zone, each holder killed in turn; then the visibility check against the world's oracle across islands | The same-role level of `island_relay` passes on every run with one `Unseed`; for every viewer and tick, what the instances together hand a viewer equals `sees` over every island's positions, in 8 of 8 situations | A holder that goes on delivering without its lease; the lease read removed from the commit; a peer beyond 52 m kept; a peer inside 50 m left out; interest computed for each island alone | Taken. The same-role level is built; the world's oracle is computed and no scenario exercises a boundary yet |
+| `roles_together` | Several instances of the island authority at once: two zones each with its own holder on different processes, instances contending for one zone, each holder killed in turn; then the visibility check against the world's oracle across islands | The same-role level of `island_relay` passes on every run with one `Unseed`; for every viewer and tick, what the instances together hand a viewer equals `sees` over every island's positions, in 12 of 12 situations | A holder that goes on delivering without its lease; the lease read removed from the commit; a state taken from an instance that lost its island; and the ten planted misses across islands above | Built |
 
 ## The game loop's authority half
 
@@ -807,11 +1076,37 @@ no row, the transaction writes a refusal there. The commit that is still on its 
 so it conflicts with the refusal and writes nothing, and the answer "not done" is true. The participant asks
 again as a new request, with a new identity: the old one is refused for good.
 
+**"Not done" is said only when it is written.** The boundary situations found a hole in this. A grab was in its
+transaction when its client sent it again. The holder was quiet, and answered the copy "not done" at once. The
+grab landed, while its client, which takes that answer as settled, asked again under new identities. Four paths
+gave such an answer. In each of them a request that carries an identity is now told nothing until its refusal is
+a row, and this is how its client is answered in the end:
+
+| Path | How the client is answered |
+| --- | --- |
+| The holder is quiet, or doesn't hold the island yet | The client sends the same identity again. When a commit lands the request goes into the queue, and it is carried out or its row says what became of it. If the lease passes, the next holder does the same: the row is the session's, not the holder's |
+| The queue is full | The same, when there is room |
+| The outcome is unknown, and so is the outcome of settling it | The same: the copy finds the row, or is carried out |
+| The request's own transaction ended in a conflict, while a copy of it may wait in the queue | The conflict is settled like an unknown outcome: the refusal is written, and then "not done" is said |
+
+A request without an identity is still answered at once in all of these, as before. Its client can't be told what
+became of which request in any case.
+
+Silence is held to a bound: while a connection is welcomed and a span of its island landed in the last second, a
+request with an identity is answered within 9 s, or its session ends. That is an action ahead of it and its own,
+each with its settling, and the client's longest wait. The longest wait seen over the suite is in the score below.
+
+The test's client was also corrected. It asked again at once after every "not done", which made about 1100
+requests in one run. It now waits as the client does (`client/cube_sandbox/round_trip.gd`): what answers take,
+smoothed, with four deviations, from 100 ms to 1 s, doubled at each asking.
+
 | Gate | Planted control |
 | --- | --- |
 | A participant that asks zone 0's holder for zone 1 is sent on: the redirect names the id in zone 1's lease and that instance's endpoint row, the participant goes there and is welcomed | The connection is welcomed and served where it asked: it is sent another zone's heartbeat as its own, and the run fails |
 | In the middle of its script every mover ends its session, starts another, and starts its identities at 1 again. Its next grab is committed and in the rows when the answer comes. The session that ended has left no row | A request's row is under its player and not its session: the new session's first grab is answered as committed from the old session's row, and the rows don't have it |
 | The intruder asks for a free cube under the mover's player number, which is granted. It is refused | A request is taken as the player it writes: the grab commits under the mover's number |
+| A mover's first grab is held in its transaction for a second while its client sends it again, and the queue is full, or the holder is quiet. The copy is told nothing, and the grab is answered as committed. Two runs | The copy is answered "not done" with no refusal written, in both: the grab lands afterwards |
+| Every request with an identity is answered within the bound above. Asked in every run | None of its own |
 | The commit of a mover's first grab is held back, the action is settled, and the commit is then let go. A refusal is written, the mover is answered "not done", the late commit writes nothing, and the mover's next asking commits | The refusal isn't written: the mover is answered "not done" and the late commit lands |
 
 The score on December 24, 2026, on a development build and not through the gate runner: the whole suite
@@ -836,9 +1131,8 @@ What isn't built, and what is open:
 
 - The token is drawn from the run loop's generator. It isn't a cryptographic one, and a token that can be
   guessed is a session that can be taken.
-- A connection is still its source address in the session table. A new connection at an old address is told
-  apart by the connection itself, and has to say `HELLO`; two clients behind one address and port are still
-  one.
+- A connection is still found by its source address in the session table, and two clients behind one address and port
+  are still one. A new connection at an old address has a number of its own, and has to say `HELLO`.
 - A session's row has no age. A session that never says `BYE` leaves its row; its requests' rows go by age.
 - The sweep reads the first 500 rows. Old rows behind 500 that aren't old yet wait until those are.
 - On a real network no instance publishes an endpoint row yet, so a redirect there would name the holder
@@ -1156,6 +1450,38 @@ not only of the test: see [a cube that is let go](#a-cube-that-is-let-go-has-a-c
    written only on the sequence the one before it left. Letting the next span be prepared and sent while one
    is in flight needs span rows that can land out of order and a rule for the gap one leaves.
 
+### Would a shorter turn for an action help
+
+This was tried and isn't built. The question was a stall on the boundary situation where the peer leaves, seed 34: an
+island stood still for 1.47 s, with an action's timeout at 2 s. Traced, two actions held the lane for 0.07 s of it, 5%.
+The rest was eight attempts of one span against a database that took that long.
+
+Two changes were measured all the same, each alone and both together, on eleven seeds of the slower situations, one
+run each:
+
+- *A short turn.* An action holds the lane for 200 ms at a time. Then the span goes, and the action tries again by
+  its identity until it is 2 s old.
+- *The span first at the bound.* An island at its bound sends its span again before it begins an action. An action
+  has its turn after each span that lands.
+
+| | As it is | A short turn | The span first | Both |
+| --- | --- | --- | --- | --- |
+| Runs that passed | 11 of 11 | 10 of 11 | 11 of 11 | 9 of 11 |
+| Longest stand still, seeds 1, 11, 12, 14, 17, in ticks | 227, 1047, 135, 80, 102 | 195, 1047, 186, 27, 56 | 142, 1128, 115, 28, 60 | 142, failed, failed, 28, 60 |
+| Seconds the lane was an action's, zone 0, seeds 11, 12, 14 | 22.1, 13.6, 7.1 | 4.5, 15.3, 0.7 | 2.9, 5.5, 1.5 | Failed, failed, 0.6 |
+| Longest wait for an answer | 2.0 s | 1.6 s | 1.6 s | 1.4 s |
+| Actions applied twice | 0 | 0 | 0 | 0 |
+
+- **The short turn isn't worth having.** Three of the 22 runs with it failed (the viewer was sent no poses), and none
+  of the others did. On a database slower than 200 ms an action still commits, because a try that was cut off lands
+  and the next one finds it by its identity; but every action then costs several tries.
+- **The span first is the one to try next.** It takes the lane from actions where the database is slow. The longest
+  wait for an answer over all seeds fell from 2.0 s to 1.6 s, though on seeds 1 and 17 it grew by 0.4 s. The longest
+  stand is the database's in most seeds and doesn't move. One run a seed is too little to build it on: it needs more
+  seeds, and a situation in which no span lands for a while.
+- The seconds that the table before gives to actions leave out the transaction that settles an action whose result
+  isn't known. So they are too low where the database is slow.
+
 ### The retry limits, which aren't implemented
 
 `core.json` gives a retry limit beside each timeout: 2 for a span commit, 2 for a lease renewal, 2 for an
@@ -1166,7 +1492,7 @@ action, 5 for a restoring read. The role implements none. What each would change
 | Span commit, 2 | The same rows are sent again until they are known to have landed or the holder is fenced. The holder goes quiet after the lease's term less its margin with no commit | After three attempts, 600 ms at the most, the role has to do something else. See below for what that may be |
 | Lease renewal, 2 | There is no renewal of its own: every span commit renews the lease, and an island with nothing to commit commits an empty span | Nothing, unless the renewal becomes a transaction of its own |
 | Action, 2 | One attempt bounded at 2 s. Inside it a conflict is tried again without a count. Out of time, the participant is answered that nothing is known, the cube is read again, and the participant asks again | A conflict is tried twice more and then answered as a conflict. Fewer transactions when many ask for one cube. The answer to an action that ran out of time doesn't change |
-| Restoring read, 5 | Tried again without a count. The lease the holder claimed isn't renewed meanwhile, so after 3 s another instance may take the island, and this one's first commit is fenced | After 25 s the instance gives the island up and stands by. Today it finds out at its first commit |
+| Restoring read, 5 | Tried again without a count. The lease the holder claimed is renewed meanwhile | After 25 s the instance gives the island up and stands by |
 
 **Can a limit make the role give up a span it mustn't?** Yes, if the limit is read as "drop the span and go
 on". A span that ran out of time may still land. Suppose the holder dropped it and built another from the same
