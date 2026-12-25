@@ -19,6 +19,7 @@ const MARKED_PARTS := 3
 ## Where a hand hangs, from the head, over the head's height from the floor: the left one, turned as the head faces.
 const HAND_AT_SIDE := Vector3(-0.15, -0.52, -0.03)
 const HAND_DOWN_SECONDS := 0.6
+const STANDING_HEAD_METRES := 1.5
 const HAND_BACK_SECONDS := 0.2
 const COMES_SECONDS := 0.3
 const LEAVES_SECONDS := 0.5
@@ -121,6 +122,12 @@ static func name_of(p_player: int) -> String:
 	return "Guest %d" % (100 + ((p_player * 2654435761) & 0xffffffff) / 65536 % 900)
 
 
+## Reads the avatar's file before anybody comes.
+func prepare() -> void:
+	if avatar_path != "none":
+		Avatar.keep_model(avatar_path)
+
+
 ## Draws everybody in p_feed but p_self at p_now_usec, as p_viewer sees them.
 func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D = null, p_delta := 0.0) -> void:
 	var people: RefCounted = p_feed.players
@@ -162,8 +169,8 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 		for index in MARKED_PARTS:
 			body.markers[index].visible = body.parts[index].valid and not worn
 			body.markers[index].transform = body.parts[index].pose
-		if body.shown[0].valid:
-			body.nameplate.place(body.shown[0].pose.origin, eyes, body.share)
+		# Of somebody at a flat screen there is no part to draw, and still a name where they stand.
+		body.nameplate.place(body.shown[0].pose.origin if body.shown[0].valid else body.root_place + Vector3.UP * STANDING_HEAD_METRES, eyes, body.share)
 
 
 func _new_body(p_player: int) -> Body:

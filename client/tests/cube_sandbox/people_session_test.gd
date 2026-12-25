@@ -55,6 +55,7 @@ func _process(_delta: float) -> bool:
 
 func _initialize() -> void:
 	await process_frame
+	_nobody_tracked()
 	await _people()
 	await _cubes()
 	print("PEOPLE_SESSION %d checks, %d problems" % [_checks, _problems.size()])
@@ -146,6 +147,17 @@ func _take(p_player: int, p_bytes: PackedByteArray) -> void:
 		EntityPacket.CLASS_AVATAR:
 			_avatars_sent_by_clients += 1
 	_relay.take(p_player, p_bytes)
+
+
+## A client at a flat screen stands somewhere too: MOVE with no direction and no parts, once a tick.
+func _nobody_tracked() -> void:
+	var standing: RefCounted = load("res://cube_sandbox/player_on_tick.gd").new()
+	for step in 5:
+		var datagrams: Array = standing.due(1_000_000 + step * TICK_USEC, 7777, 203, null, Vector3.ZERO)
+		var move: Dictionary = {} if datagrams.size() != 1 else load("res://cube_sandbox/player_packets.gd").decode_move(datagrams[0])
+		_require(not move.is_empty() and move.direction == Vector2i.ZERO and move.parts == 0 and move.tick == step + 1,
+				"nobody tracked: tick %d sent %d datagrams, %s" % [step + 1, datagrams.size(), move])
+		standing.confirm({ tick = step + 1, input_tick = step + 1, position_micrometres = [0, 0, 1_600_000] as Array[int] }, 1_000_000)
 
 
 func _people() -> void:

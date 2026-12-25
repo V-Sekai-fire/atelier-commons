@@ -177,6 +177,7 @@ func _ready() -> void:
 	for setting: StringName in [&"fixed_seconds", &"floor_ticks", &"ceiling_ticks", &"percentile"]:
 		feed.players.buffer.set(setting, feed.buffer.get(setting))
 	peers.avatar_path = configuration.peer_avatar
+	peers.prepare()
 	feed.dead_reckoning = configuration.dead_reckoning
 	joints.mode = clampi(int(configuration.get("joints", 0)), 0, JointDisplay.Mode.size() - 1)
 	transport = Transport.new()
@@ -322,10 +323,11 @@ func _sample_person(p_delta: float) -> void:
 ## The person's MOVE and parts, once a tick. For an authority that has not sent them their own avatar they are three
 ## held cubes as well: one push a tick for each tracked part.
 func _push_body(p_delta: float) -> void:
+	for datagram in on_tick.due(Time.get_ticks_usec(), int(configuration.get("zone", Config.DEFAULT_ZONE)), player, person,
+			person.global_position if person != null else Vector3.ZERO):
+		transport.send_datagram(datagram)
 	if person == null:
 		return
-	for datagram in on_tick.due(Time.get_ticks_usec(), int(configuration.get("zone", Config.DEFAULT_ZONE)), player, person, person.global_position):
-		transport.send_datagram(datagram)
 	if on_tick.up:
 		body.let_go(p_delta, transport, player)
 	else:

@@ -37,6 +37,7 @@ var _seen := 0
 var _second := 0
 var _path: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _last: Array = [null, null, null, null]
+var _nose := Vector3.ZERO
 var _absent := {} # what was missing -> frames, this second
 var _frames := 0
 var _problems := PackedStringArray()
@@ -133,6 +134,11 @@ func _measure(p_body: Node3D) -> void:
 		if places[index] != null and _last[index] != null:
 			_path[index] += (places[index] as Vector3).distance_to(_last[index])
 		_last[index] = places[index]
+	# A head that turns moves too: as far as the tip of its nose.
+	if p_body.parts[0].valid:
+		var nose: Vector3 = -(p_body.parts[0].pose as Transform3D).basis.z * 0.12
+		_path[1] += nose.distance_to(_nose)
+		_nose = nose
 
 
 func _judge_second() -> void:
@@ -197,6 +203,8 @@ func _write(p_body: Node3D) -> void:
 	if p_body != null:
 		line.seen = _watched
 		line.name = p_body.nameplate.text
+		line.tick_ms = snappedf(_scene.feed.players.tick_seconds(_scene.configuration.zone) * 1e3, 0.01)
+		line.buffer_ms = snappedf(_scene.feed.players.buffer.delay_seconds * 1e3, 0.1)
 		line.drawn = _drawn_places(p_body).map(_numbers)
 		line.valid = p_body.parts.map(func(p_part: Variant) -> bool: return p_part.valid)
 		line.feet = p_body.foot_places().map(_numbers)
