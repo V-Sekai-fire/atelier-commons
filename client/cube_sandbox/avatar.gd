@@ -25,6 +25,7 @@ const ArmCalibration := preload("arm_calibration.gd")
 const BodyFrame := preload("body_frame.gd")
 ## What moves the pelvis and the legs: static on(avatar) -> Node3D or null, and step(BodyFrame).
 const Legs := preload("foot_planting.gd")
+const HANGING_HAIR := "res://avbd_hair/hanging_hair.gd"
 const HEAD_BONE := "Head"
 const HAND_BONES: Array[String] = ["LeftHand", "RightHand"]
 const ARM_BONES: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightUpperArm", "RightLowerArm", "RightHand"]]
@@ -117,6 +118,35 @@ static func load_model(p_path: String, p_head_hiding := HEAD_WHOLE, p_readers :=
 	return scene
 
 
+## path -> the scene of a file, for bodies made more than once. Reading a file takes seconds, in which nothing is
+## drawn, and people come while somebody is in a headset.
+static var _kept := {}
+
+
+## Reads p_path now, so that the next whole-headed body of it is made in a few milliseconds.
+static func keep_model(p_path: String) -> void:
+	if _kept.has(p_path):
+		return
+	var scene := load_model(p_path)
+	if scene == null:
+		return
+	for node in scene.find_children("*", "", true, false):
+		node.owner = scene
+	# The springs and their colliders are changed for each body, so each body has its own.
+	var secondary := scene.find_child("secondary", true, false)
+	var springs: Variant = secondary.get("spring_bones") if secondary != null else null
+	for spring: Resource in (springs if springs != null else []):
+		spring.resource_local_to_scene = true
+		for group: Resource in spring.get("collider_groups"):
+			group.resource_local_to_scene = true
+			for collider: Resource in group.get("colliders"):
+				collider.resource_local_to_scene = true
+	var packed := PackedScene.new()
+	if packed.pack(scene) == OK:
+		_kept[p_path] = packed
+	scene.free()
+
+
 ## What a camera at the wearer's eyes draws: everything but the meshes made for others to look at.
 static func eye_cull_mask(p_mask: int) -> int:
 	return p_mask & ~THIRD_PERSON_LAYERS
@@ -138,7 +168,8 @@ static func use_order_independent_transparency() -> bool:
 ## Loads the avatar and rigs it to follow a person. False, with the reason printed, when the file is no humanoid.
 ## p_head_hiding: HEAD_HIDDEN_FROM_WEARER for the avatar the person at this client wears.
 func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
-	model = load_model(p_path, p_head_hiding)
+	model = (_kept[p_path] as PackedScene).instantiate() if p_head_hiding == HEAD_WHOLE and _kept.has(p_path) \
+			else load_model(p_path, p_head_hiding)
 	if model == null:
 		print("cube sandbox: cannot load the avatar %s" % p_path)
 		return false
@@ -172,6 +203,9 @@ func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
 	_reach_with_arms()
 	frame.skeleton = skeleton
 	legs = Legs.on(self)
+	# Hair of strands, where the client carries it. It goes last, after all that poses the skeleton.
+	if ResourceLoader.exists(HANGING_HAIR):
+		(load(HANGING_HAIR) as GDScript).call("wear", self, p_path, p_head_hiding != HEAD_WHOLE)
 	return true
 
 

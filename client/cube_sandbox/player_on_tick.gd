@@ -84,7 +84,8 @@ func shown_root(p_now_usec: int) -> Vector3:
 	return _previous.lerp(EntityPacket.position_metres(_root), along) + _correction_left(p_now_usec)
 
 
-## The datagrams due at p_now_usec: none between ticks. p_person is the pose source, sampled where p_floor is its floor.
+## The datagrams due at p_now_usec: none between ticks. p_person is the pose source, sampled where p_floor is its floor,
+## or null when nobody is tracked: a client stands somewhere from its first MOVE, and is sent what is near it.
 func due(p_now_usec: int, p_zone: int, p_player: int, p_person: Node3D, p_floor: Vector3) -> Array[PackedByteArray]:
 	var datagrams: Array[PackedByteArray] = []
 	if _next_usec < 0 or p_now_usec - _next_usec > TICKS_BEHIND_MOST * TICK_USEC:
@@ -93,9 +94,9 @@ func due(p_now_usec: int, p_zone: int, p_player: int, p_person: Node3D, p_floor:
 		return datagrams
 	_next_usec += TICK_USEC
 	tick += 1
-	var walk: Vector2 = (p_person.walk as Vector2).limit_length(1.0) * Packets.DIRECTION_FULL
+	var walk: Vector2 = Vector2.ZERO if p_person == null else (p_person.walk as Vector2).limit_length(1.0) * Packets.DIRECTION_FULL
 	var direction := Vector2i(roundi(walk.x), roundi(walk.y))
-	var parts: Array = p_person.parts
+	var parts: Array = [] if p_person == null else p_person.parts
 	var tracked := 0
 	for index in parts.size():
 		if parts[index].valid:

@@ -139,6 +139,11 @@ func advance(p_delta_seconds: float) -> void:
 	buffer.advance(p_delta_seconds)
 
 
+## How long a tick of a zone lasts, by its packets, or 0.
+func tick_seconds(p_zone: int) -> float:
+	return _clocks[p_zone][2] / 1e6 if _clocks.has(p_zone) else 0.0
+
+
 ## The tick of a player's root as drawn at p_now_usec, with its fraction, or -1 when there is none.
 func shown_tick(p_feed: RefCounted, p_player: int, p_now_usec: int) -> float:
 	var known: Dictionary = players.get(p_player, {})
