@@ -616,6 +616,9 @@ Future<Event> restore_island(IslandShell* p_shell) {
 					}
 				}
 				for (netphys::scene::Place const& place : places) {
+					if (std::find(restored_built.begin(), restored_built.end(), place.gid) != restored_built.end()) {
+						continue;
+					}
 					netphys::EntityPacket pose;
 					pose.gid = place.gid;
 					pose.subIndex = p_shell->zone;
