@@ -57,6 +57,10 @@ struct fz_quic {
 	void *source_context;
 	int source_has_more;
 	int bundling;
+	fz_datagram_fate fate;
+	void *fate_context;
+	fz_stream_receiver stream_receiver;
+	void *stream_context;
 	// Set once the connection is gone. A server's connection is deleted by picoquic, so cnx is dropped too.
 	int closed;
 	uint64_t close_error;
@@ -157,6 +161,25 @@ int on_session_event(picoquic_cnx_t *p_cnx, uint8_t *p_bytes, size_t p_length, p
 				self->incoming_count = p_length;
 				self->received += 1;
 			}
+			return 0;
+		case picohttp_callback_datagram_arrived:
+		case picohttp_callback_datagram_lost:
+			if (p_cnx == self->cnx && self->fate != nullptr) {
+				self->fate(self->fate_context, p_bytes, p_length, p_event == picohttp_callback_datagram_arrived);
+			}
+			return 0;
+		case picohttp_callback_post_data:
+		case picohttp_callback_post_fin:
+		case picohttp_callback_reset:
+		case picohttp_callback_stop_sending:
+			if (p_stream == nullptr || p_cnx != self->cnx || p_stream->stream_id == self->control_stream_id) {
+				return 0;
+			}
+			if (self->stream_receiver == nullptr) {
+				return picowt_reset_stream(p_cnx, p_stream, 0);
+			}
+			self->stream_receiver(self->stream_context, p_stream->stream_id, p_bytes, p_bytes == nullptr ? 0 : p_length,
+					p_event != picohttp_callback_post_data);
 			return 0;
 		case picohttp_callback_deregister:
 			if (self->cnx == nullptr || p_cnx == self->cnx) {
@@ -267,6 +290,13 @@ bool set_verifier(picoquic_quic_t *p_quic, const char *p_root_pem) {
 	return true;
 }
 
+h3zero_stream_ctx_t *find_stream(fz_quic *p_quic, uint64_t p_stream) {
+	if (fz_quic_session(p_quic) != FZ_WT_UP || p_stream == p_quic->control_stream_id) {
+		return nullptr;
+	}
+	return h3zero_find_stream(static_cast<h3zero_callback_ctx_t *>(picoquic_get_callback_context(p_quic->cnx)), p_stream);
+}
+
 void to_sockaddr(uint32_t p_ip, uint16_t p_port, struct sockaddr_in *r_addr) {
 	memset(r_addr, 0, sizeof *r_addr);
 	r_addr->sin_family = AF_INET;
@@ -299,6 +329,10 @@ extern "C" fz_quic *fz_quic_new(int p_is_server, const char *p_cert_pem, const c
 	self->source_context = nullptr;
 	self->source_has_more = 0;
 	self->bundling = 1;
+	self->fate = nullptr;
+	self->fate_context = nullptr;
+	self->stream_receiver = nullptr;
+	self->stream_context = nullptr;
 	self->closed = 0;
 	self->close_error = 0;
 	self->path_text = FZ_WT_PATH;
@@ -477,6 +511,47 @@ extern "C" void fz_quic_set_datagram_receiver(fz_quic *p_quic, fz_datagram_recei
 extern "C" void fz_quic_set_datagram_source(fz_quic *p_quic, fz_datagram_source p_source, void *p_context) {
 	p_quic->source = p_source;
 	p_quic->source_context = p_context;
+}
+
+extern "C" void fz_quic_set_datagram_fate(fz_quic *p_quic, fz_datagram_fate p_fate, void *p_context) {
+	p_quic->fate = p_fate;
+	p_quic->fate_context = p_context;
+}
+
+extern "C" void fz_quic_set_stream_receiver(fz_quic *p_quic, fz_stream_receiver p_receiver, void *p_context) {
+	p_quic->stream_receiver = p_receiver;
+	p_quic->stream_context = p_context;
+}
+
+extern "C" uint64_t fz_quic_open_stream(fz_quic *p_quic) {
+	if (fz_quic_session(p_quic) != FZ_WT_UP) {
+		return UINT64_MAX;
+	}
+	h3zero_callback_ctx_t *h3 = static_cast<h3zero_callback_ctx_t *>(picoquic_get_callback_context(p_quic->cnx));
+	h3zero_stream_ctx_t *stream = picowt_create_local_stream(p_quic->cnx, 1, h3, p_quic->control_stream_id);
+	if (stream == nullptr) {
+		return UINT64_MAX;
+	}
+	stream->path_callback = on_session_event;
+	stream->path_callback_ctx = p_quic;
+	return stream->stream_id;
+}
+
+extern "C" int fz_quic_send_on_stream(fz_quic *p_quic, uint64_t p_stream, const uint8_t *p_bytes, size_t p_count) {
+	h3zero_stream_ctx_t *stream = find_stream(p_quic, p_stream);
+	return stream == nullptr ? -1 : picoquic_add_to_stream_with_ctx(p_quic->cnx, p_stream, p_bytes, p_count, 0, stream);
+}
+
+extern "C" void fz_quic_end_stream(fz_quic *p_quic, uint64_t p_stream) {
+	h3zero_stream_ctx_t *stream = find_stream(p_quic, p_stream);
+	if (stream != nullptr) {
+		picoquic_stop_sending(p_quic->cnx, p_stream, 0);
+		picowt_reset_stream(p_quic->cnx, stream, 0);
+	}
+}
+
+extern "C" void fz_quic_set_idle_time(fz_quic *p_quic, uint64_t p_milliseconds) {
+	picoquic_set_default_idle_timeout(p_quic->quic, p_milliseconds);
 }
 
 extern "C" void fz_quic_set_bundling(fz_quic *p_quic, int p_on) {

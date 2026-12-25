@@ -1684,7 +1684,8 @@ int h3zero_callback_prepare_to_send(picoquic_cnx_t* cnx,
 *  automatically include the quarter stream ID corresponding to the context.
 */
 
-int h3zero_callback_datagram(picoquic_cnx_t* cnx, uint8_t* bytes, size_t length, h3zero_callback_ctx_t* h3_ctx)
+static int h3zero_datagram_event(picoquic_cnx_t* cnx, uint8_t* bytes, size_t length, h3zero_callback_ctx_t* h3_ctx,
+	picohttp_call_back_event_t event)
 {
 	int ret = 0;
 	uint64_t quarter_stream_id = UINT64_MAX;
@@ -1703,11 +1704,16 @@ int h3zero_callback_datagram(picoquic_cnx_t* cnx, uint8_t* bytes, size_t length,
 			if (stream_ctx == NULL) {
 				/* Application is not yet ready -- just ignore the datagram */
 			} else {
-				prefix_ctx->function_call(cnx, bytes, bytes_max - bytes, picohttp_callback_post_datagram, stream_ctx, prefix_ctx->function_ctx);
+				prefix_ctx->function_call(cnx, bytes, bytes_max - bytes, event, stream_ctx, prefix_ctx->function_ctx);
 			}
 		}
 	}
 	return ret;
+}
+
+int h3zero_callback_datagram(picoquic_cnx_t* cnx, uint8_t* bytes, size_t length, h3zero_callback_ctx_t* h3_ctx)
+{
+	return h3zero_datagram_event(cnx, bytes, length, h3_ctx, picohttp_callback_post_datagram);
 }
 
 /* Arrival of a datagram capsule */
@@ -1956,9 +1962,11 @@ int h3zero_callback(picoquic_cnx_t* cnx,
 			ret = h3zero_callback_prepare_datagram(cnx, bytes, length, ctx);
 			break;
 		case picoquic_callback_datagram_acked: /* Ack for packet carrying datagram-frame received from peer */
-		case picoquic_callback_datagram_lost: /* Packet carrying datagram-frame probably lost */
 		case picoquic_callback_datagram_spurious: /* Packet carrying datagram-frame was not really lost */
-			/* datagram acknowledgements are not visible for now at the H3 layer, just ignore. */
+			ret = h3zero_datagram_event(cnx, bytes, length, ctx, picohttp_callback_datagram_arrived);
+			break;
+		case picoquic_callback_datagram_lost: /* Packet carrying datagram-frame probably lost */
+			ret = h3zero_datagram_event(cnx, bytes, length, ctx, picohttp_callback_datagram_lost);
 			break;
 		case picoquic_callback_almost_ready:
 		case picoquic_callback_ready:
