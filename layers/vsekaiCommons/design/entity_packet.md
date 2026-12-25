@@ -69,7 +69,8 @@ The wire knows no local frame. Every place, velocity, acceleration, and turn in 
 - Nothing has a parent. No packet says that a thing is attached to another, or that its place is counted from another's.
   A hand, a held cube, and a part of a prop each have their own place in the world.
 - A receiver steps each packet by itself, with what is in that packet. It never moves one entity because another one
-  moved. So a lost packet spoils one thing and nothing that hangs on it.
+  moved. So a lost packet spoils one thing and nothing that hangs on it. Drawing is another matter: a head or hand that
+  isn't tracked has no packet, and a client may keep it in a calm pose on the body it draws.
 - A sender that works in a frame of its own, such as a hand over the floor of a room, converts before it sends.
 
 There's no exception. A `tracked_part` from a client has two places in it, the part's and the client's own root, and both
