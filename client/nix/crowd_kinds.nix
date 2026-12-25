@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 # What the client draws a crowd in, made here so that no player's machine has to: NAME.crowd of each avatar, with the
-# licence it is under. The avatars are fetched from their pinned addresses and are not in the output themselves.
+# licence it is under. `avatars` are VRM files by name, of any kind of input; without it there is Mire, as her author
+# made her, from her pinned address. They are not in the output themselves.
 # nixpkgs' engine makes them, for it runs on Linux without a graphics card; the client's own reads what it writes.
-{ lib, stdenvNoCC, fetchurl, godot }:
+{ lib, stdenvNoCC, fetchurl, godot, avatars ? null }:
 let
   cache = builtins.readFile ../cube_sandbox/avatar_cache.gd;
   constant = name: builtins.head (builtins.match ".*const ${name} := \"([^\"]*)\".*" cache);
-  mire = fetchurl { url = constant "MIRE_URL"; sha256 = constant "MIRE_SHA256"; };
+  kinds = if avatars != null then avatars else {
+    mire = fetchurl { url = constant "MIRE_URL"; sha256 = constant "MIRE_SHA256"; };
+  };
+  names = builtins.attrNames kinds;
 in
 stdenvNoCC.mkDerivation {
   name = "client_crowd_kinds";
@@ -23,16 +27,16 @@ stdenvNoCC.mkDerivation {
   # A script that breaks leaves the engine running and its exit code as it was: hence the time, and what each prints.
   buildPhase = ''
     export HOME=$PWD/home
-    mkdir -p "$HOME" baked
-    cp ${mire} mire.vrm
+    mkdir -p "$HOME" avatars baked
+    ${lib.concatMapStringsSep "\n    " (name: "cp ${kinds.${name}} avatars/${name}.vrm") names}
     engine=$(ls ${godot}/bin/godot* | head -n 1)
     timeout 1200 "$engine" --headless --path client --import > import.log 2>&1 || true
-    timeout 1200 "$engine" --headless --path client --script res://tools/bake_crowd_kinds.gd -- --out=$PWD/baked $PWD/mire.vrm | tee bake.log
+    timeout 1200 "$engine" --headless --path client --script res://tools/bake_crowd_kinds.gd -- --out=$PWD/baked $PWD/avatars/*.vrm | tee bake.log
     grep -x BAKE_CROWD_KINDS_PASS bake.log
   '';
   doCheck = true;
   checkPhase = ''
-    timeout 1200 "$engine" --headless --path client --script res://tests/crowd/crowd_baked_test.gd -- --baked=$PWD/baked/mire.crowd | tee check.log
+    timeout 1200 "$engine" --headless --path client --script res://tests/crowd/crowd_baked_test.gd -- --baked=${lib.concatMapStringsSep "," (name: "$PWD/baked/${name}.crowd") names} | tee check.log
     grep -x CROWD_BAKED_TEST_PASS check.log
   '';
   installPhase = ''
