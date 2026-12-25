@@ -173,12 +173,13 @@ have the most significant byte first. netphysd takes requests of 13 bytes only.
 | 2 | `conflict` | another action came first, and this one isn't done |
 | 3 | `error` | the request is wrong: another island's, or not the session's player's |
 | 4 | `unknown` | never sent; a program may use it inside for an outcome that it doesn't know |
-| 5 | `busy` | it isn't done and won't be, because the island takes no more now; ask again, as a new request |
+| 5 | `busy` | the island takes no more now, and nothing more of the request can land; ask again, as a new request |
 | 6 | `pending` | it's held, and its real answer comes later |
 
 - "Pending" is the only answer that isn't final. A client goes on waiting, and doesn't ask for the same thing as a
   new request. An authority may send it any number of times, or never.
-- "Busy" is sent only when it's certain that the action hasn't committed and can't. See
+- "Busy" is sent only when it's certain that the action can't commit from now on. A request with an identity hasn't
+  committed either. One without may have, when an earlier copy did and its answer was lost: asking again finds it. See
   [unknown commit results](tick.md#unknown-commit-results). A new request has a new identity.
 - A client treats a number that it doesn't know as final and not done.
 - netphysd sends the first four only.
