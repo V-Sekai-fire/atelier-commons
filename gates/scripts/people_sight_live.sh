@@ -7,7 +7,8 @@
 #   pauses     the cases, and each third client stands still for 60 ms every two seconds, as a headset on a radio link
 #   crowd      $SIGHT_PEOPLE people (64) who walk within 50 m of one another
 #   crowd_far  the same between 60 and 150 m from one who stands
-#   planted    the cases on NETPHYSD_PLANTED with NETPHYSD_PLANT=NAME; the judge must catch each by VERDICT
+#   planted    the cases on NETPHYSD_PLANTED with NETPHYSD_PLANT=NAME; the judge must catch each by VERDICT, or let it pass
+#              when VERDICT is pass, as with packets that are lost and repeated
 #   no_result  a stopped server, another build, and a server that starts again meanwhile: no verdict on any of them
 #
 # It starts a database and each server itself, on ports of its own, and stops them. The build under test is the file

@@ -30,7 +30,7 @@
 // the floor. A player says MOVE 32 times a second from `enter` on.
 //   enter               the first MOVE                  | mute S          no MOVE for S seconds, the session stays up
 //   wait S              stand still                     | meet NAME COUNT wait until COUNT players are at this meeting
-//   pass X Z            walk through at full speed      | go X Z          walk there and stop within a centimetre
+//   pass X Z            walk through at full speed      | go X Z          walk there and stop within three centimetres
 //   arc X Z R S         walk for S seconds round (X, Z) at R metres
 //   parts MASK          the tracked parts, as in MOVE   | zone Z          the island that MOVE names
 //   grab GID / release  a cube                          | hand X Y Z      where the cube is held, from the root
@@ -74,8 +74,10 @@ constexpr uint32_t LOOPBACK_ADDRESS = 0x7f000001;
 constexpr uint64_t STEP_US = 31250;
 constexpr uint64_t CONNECT_AGAIN_US = 3000000;
 constexpr uint64_t REQUEST_AGAIN_US = 400000;
-constexpr double SLOW_WITHIN_METRES = 1.25; // the answer to a MOVE is some steps late
-constexpr double STOPPED_WITHIN_METRES = 0.01;
+constexpr double SLOW_WITHIN_METRES = 1.5; // the answer to a MOVE is some steps late
+constexpr double STOPPED_WITHIN_METRES = 0.03;
+constexpr int HELD_STEPS = 8; // a stick is held for a while, and each turn of it is news to everybody
+constexpr double SAME_WAY = 0.03;
 constexpr double PASSED_WITHIN_METRES = 0.4;
 constexpr uint8_t GRAB = 0;
 constexpr uint8_t RELEASE = 3;
@@ -250,6 +252,8 @@ struct Walker {
 	uint64_t move_tick = 0;
 	uint16_t parts = 0;
 	double direction[2] = { 0, 0 };
+	double held_way[2] = { 0, 0 };
+	int held_steps = 0;
 	std::optional<uint32_t> held;
 	double hand[3] = { 0, 1.2, 0 };
 	uint64_t requested_us = 0;
@@ -291,9 +295,23 @@ struct Walker {
 			return true;
 		}
 		double pace = p_slows ? std::min(1.0, way / SLOW_WITHIN_METRES) : 1.0;
-		direction[0] = way_x / way * pace;
-		direction[1] = way_z / way * pace;
+		hold(way_x / way * pace, way_z / way * pace);
 		return false;
+	}
+
+	// A new way at most each HELD_STEPS, and none for a small difference while walking at full speed.
+	void hold(double p_x, double p_z) {
+		if (held_steps == 0) {
+			bool same = std::hypot(p_x, p_z) > 0.99 && std::hypot(p_x - held_way[0], p_z - held_way[1]) < SAME_WAY;
+			if (!same) {
+				held_way[0] = p_x;
+				held_way[1] = p_z;
+			}
+			held_steps = HELD_STEPS;
+		}
+		held_steps--;
+		direction[0] = held_way[0];
+		direction[1] = held_way[1];
 	}
 
 	void say_move() {
@@ -352,6 +370,8 @@ struct World {
 		bool begins = r_walker.line_began_us == 0;
 		if (begins) {
 			r_walker.line_began_us = p_now;
+			r_walker.held_steps = 0;
+			r_walker.held_way[0] = r_walker.held_way[1] = 0;
 		}
 		double seconds = (double)(p_now - r_walker.line_began_us) / 1e6;
 		Session* session = r_walker.session.get();
@@ -381,8 +401,7 @@ struct World {
 				double radius = std::max(std::hypot(out_x, out_z), 0.001);
 				double back = std::clamp(2 * (p_command.number(2) - radius), -0.7, 0.7);
 				double along = std::sqrt(1 - back * back);
-				r_walker.direction[0] = (out_x * back - out_z * along) / radius;
-				r_walker.direction[1] = (out_z * back + out_x * along) / radius;
+				r_walker.hold((out_x * back - out_z * along) / radius, (out_z * back + out_x * along) / radius);
 			}
 			return seconds >= p_command.number(3);
 		} else if (p_command.name == "parts") {
