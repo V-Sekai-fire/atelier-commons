@@ -1043,6 +1043,7 @@
         "visgate_differential"
         "scene_rows_proof"
         "silent_island_proof"
+        "tick_catch_up_proof"
         "ghost_differential"
         "throw_across_proof"
         "ghost_replay_proof"

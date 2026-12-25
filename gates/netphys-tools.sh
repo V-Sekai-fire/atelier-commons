@@ -90,6 +90,10 @@ step "silent_island_proof" <<'STEP'
 result-tools/bin/silent_island_proof
 STEP
 
+step -t 1200 "tick_catch_up_proof (a late tick steps the world for the time that passed, and a ghost takes the same steps)" <<'STEP'
+result-tools/bin/tick_catch_up_proof result-guest/share/cube.elf
+STEP
+
 step "ghost_differential" <<'STEP'
 result-tools/bin/ghost_differential
 STEP
