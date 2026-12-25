@@ -16,6 +16,11 @@
 # across    Each planted miss across islands runs in each situation where it can show, and must be found there.
 # kills     The simulator's own kills are let in: the same-role scenarios and four boundary situations.
 #
+# A planted run says how often its defect changed what the role did, counted where the defect acts. It has three
+# outcomes. Caught: it failed for its reason, and the defect took effect. NOT caught although it took effect: that fails.
+# No effect: by the count and never by the run's verdict alone, the run says nothing, and the next seed of a list that is
+# fixed below is run. When no seed of the list gives the defect an effect, that fails too.
+#
 # $ROOT and $WORK are the gate's. $FDBSERVER names another server binary, for a run outside the gates, and $JOBS
 # how many simulations run at once (2). A run that ended before with the same program, test file, seed and flags is
 # taken from the store and marked as reused: simulation_store.sh has the rules, and what $SIMULATION_STORE says.
@@ -50,6 +55,8 @@ across_misses() {
 	esac
 }
 every_across_miss="across_left_out across_beyond_kept across_band_dropped across_twice across_two_ticks_late across_own_tick across_from_rows across_feed_late across_arrival_order across_held_on"
+# The seeds a planted run is tried on: its own, and then each of these more.
+seeds_more="100 200 300 400"
 fail=0
 
 # One simulation in a directory of its own: <name> <test file> <seed>. Its exit status is kept in the directory.
@@ -112,6 +119,13 @@ case " $parts " in *" across "*)
 				[ "${entry%%:*}" = "${b}_$situation" ] || continue
 				planted="$runs/${entry%%:*}_miss_$miss.toml"
 				{ cat "$tests/${entry%%:*}.toml"; echo "    plant_miss = '$miss'"; } > "$planted"
+				# The peer passes the band once, in 0.4 s. So for this miss it stops in the band, at 51 m, where it stays
+				# seen; and the same run without the defect must pass.
+				if [ "$miss" = across_band_dropped ]; then
+					sed -i "s/walk_to_metres = 100.0/walk_to_metres = 51.0/; s/wants_across = 'leaves'/wants_across = 'sees'/" "$planted"
+					grep -v plant_miss "$planted" > "$runs/band_twin.toml"
+					echo "band_twin '$runs/band_twin.toml' ${entry##*:}" >> "$list"
+				fi
 				echo "${entry%%:*}_miss_$miss '$planted' ${entry##*:}" >> "$list"
 			done
 		done
@@ -131,11 +145,47 @@ case " $parts " in *" misses "*)
 		done
 	done ;;
 esac
-store_plan "$list"
-if [ -s "$runs/to_run" ]; then
-	xargs -P "${JOBS:-2}" -L 1 bash -c 'run_one "$0" "$1" "$2"' < "$runs/to_run"
-fi
-store_close || fail=1
+simulate() {
+	store_plan "$1"
+	if [ -s "$runs/to_run" ]; then
+		xargs -P "${JOBS:-2}" -L 1 bash -c 'run_one "$0" "$1" "$2"' < "$runs/to_run"
+	fi
+	store_close || fail=1
+}
+simulate "$list"
+
+# <run>: whether every defect the run plants changed what the role did, by the run's own count
+took_effect() {
+	grep -q ': effect: the planted ' "$runs/$1/out.log" &&
+		! grep -q ': effect: the planted .* changed what the role did 0 times' "$runs/$1/out.log"
+}
+# <run>: whether it ended well and its count says that a defect it plants never acted
+no_effect() {
+	[ "$(cat "$runs/$1/status")" = 0 ] && grep -qF '1 tests passed; 0 tests failed.' "$runs/$1/out.log" &&
+		grep -q ': effect: the planted .* changed what the role did 0 times' "$runs/$1/out.log"
+}
+# The planted runs whose defect had no effect, on the next seed of the list. $runs/last has the run each name ends on.
+: > "$runs/last"
+cp "$list" "$runs/round"
+for more in $seeds_more; do
+	: > "$runs/next_round"
+	while IFS=$'\t' read -r name file seed; do
+		if no_effect "$name"; then
+			next="$(($(awk -F "'" -v name="${name%%@*} " '$1 == name { print $3 }' "$list") + more))"
+			echo "no effect: ${name%%@*} on seed $seed, so it is run on seed $next"
+			echo "${name%%@*}@$next $file $next" >> "$runs/next_round"
+			echo "${name%%@*} ${name%%@*}@$next" >> "$runs/last"
+		fi
+	done < <(quoted_lines "$runs/round")
+	[ -s "$runs/next_round" ] || break
+	STORE_DRAWS=no simulate "$runs/next_round"
+	cp "$runs/next_round" "$runs/round"
+done
+last_run() {
+	local last
+	last="$(sed -n "s/^$1 //p" "$runs/last" | tail -1)"
+	echo "${last:-$1}"
+}
 
 # <name>: the workload's PASS line, the tester's count of one test passed and none failed, and no Severity 40.
 # The server exits 0 on a failed test too, so its status alone says nothing.
@@ -149,6 +199,28 @@ failed_by() {
 	grep -qE "^island_relay [a-z_]+: FAIL: .*$2" "$runs/$1/out.log" &&
 		grep -qF '0 tests passed; 1 tests failed.' "$runs/$1/out.log" &&
 		[ "$(cat "$runs/$1/severity_40")" = 0 ]
+}
+
+# <name> <reason>: the outcome of a planted run, on the last seed it was tried on. Fails unless it was caught.
+judge_planted() {
+	local run
+	run="$(last_run "$1")"
+	if failed_by "$run" "$2" && took_effect "$run"; then
+		return 0
+	fi
+	if no_effect "$run"; then
+		echo "FAIL: $1: the defect had no effect on any seed of its list, the last $run"
+	elif failed_by "$run" "$2"; then
+		echo "FAIL: $1: it failed, and its defect had no effect ($run): something else made it fail"
+	elif took_effect "$run"; then
+		echo "FAIL: $1: NOT caught although it took effect ($run)"
+	else
+		echo "FAIL: $1: it neither was caught nor says what its defect did ($run, exit $(cat "$runs/$run/status"))"
+	fi
+	grep -E '^island_relay ' "$runs/$run/out.log" | cut -c1-240 || true
+	tail -2 "$runs/$run/out.log" | cut -c1-240
+	fail=1
+	return 1
 }
 
 case " $parts " in *" pass "*)
@@ -214,7 +286,7 @@ esac
 case " $parts " in *" boundary "*)
 	judge_level "a viewer is handed what the world's oracle says it sees, across islands" "$boundary"
 	# The run's Unseed has what was delivered in it: messages applied in the order they arrive end it on another.
-	if ! failed_by arrival_order-39 "is not what the oracle says it sees" ||
+	if ! judge_planted arrival_order-39 "is not what the oracle says it sees" ||
 		cmp -s "$runs/arrival_order-39/unseed" "$runs/${b}_feed_lost-39-a/unseed"; then
 		echo "FAIL: messages applied in arrival order did not change what was delivered"
 		fail=1
@@ -269,13 +341,10 @@ reason_of() {
 case " $parts " in *" controls "*)
 	for control in "$tests"/island_relay*_control_*.toml; do
 		name="$(basename "$control" .toml)"
-		if failed_by "$name" "($(reason_of "$name"))"; then
-			echo "control $name failed as it must: $(grep -E '^island_relay [a-z_]+: FAIL' "$runs/$name/out.log" | head -1 | cut -c1-200)"
-		else
-			echo "FAIL: planted control $name did not fail by the workload's verdict (exit $(cat "$runs/$name/status"))"
-			grep -E '^island_relay ' "$runs/$name/out.log" | cut -c1-240 || true
-			tail -3 "$runs/$name/out.log" | cut -c1-240
-			fail=1
+		if judge_planted "$name" "($(reason_of "$name"))"; then
+			run="$(last_run "$name")"
+			echo "control $name failed as it must: $(grep -E '^island_relay [a-z_]+: FAIL' "$runs/$run/out.log" | head -1 | cut -c1-200)"
+			sed -n 's/^.*: effect: /	/p' "$runs/$run/out.log"
 		fi
 	done ;;
 esac
@@ -285,13 +354,8 @@ case " $parts " in *" misses "*)
 		caught=0
 		for entry in $situations; do
 			name="${entry%%:*}_miss_$miss"
-			if failed_by "$name" "the visibility check found the planted miss"; then
+			if judge_planted "$name" "the visibility check found the planted miss"; then
 				caught=$((caught + 1))
-			else
-				echo "FAIL: the planted miss $miss was not found in ${entry%%:*} (exit $(cat "$runs/$name/status"))"
-				grep -E '^island_relay ' "$runs/$name/out.log" | cut -c1-240 || true
-				tail -2 "$runs/$name/out.log" | cut -c1-240
-				fail=1
 			fi
 		done
 		echo "MISS $miss: found in $caught of 8 situations"
@@ -304,16 +368,18 @@ case " $parts " in *" across "*)
 		for situation in $(across_misses "$miss"); do
 			name="${b}_${situation}_miss_$miss"
 			count=$((count + 1))
-			if failed_by "$name" "the visibility check found the planted miss"; then
+			if judge_planted "$name" "the visibility check found the planted miss"; then
 				caught=$((caught + 1))
-			else
-				echo "FAIL: the planted miss $miss was not found in $situation (exit $(cat "$runs/$name/status"))"
-				grep -E '^island_relay ' "$runs/$name/out.log" | cut -c1-240 || true
-				tail -2 "$runs/$name/out.log" | cut -c1-240
-				fail=1
 			fi
 		done
 		echo "MISS $miss: found in $caught of the $count situations where it can show"
-	done ;;
+	done
+	if passed band_twin && ! grep -q ' 0 in the band' "$runs/band_twin/out.log"; then
+		echo "the peer stops in the band and no defect is planted: it passes, with $(grep -oE '[0-9]+ in the band' "$runs/band_twin/out.log")"
+	else
+		echo "FAIL: the peer stops in the band, no defect is planted, and the run did not pass in the band"
+		grep -E '^island_relay ' "$runs/band_twin/out.log" | cut -c1-240 || true
+		fail=1
+	fi ;;
 esac
 exit "$fail"

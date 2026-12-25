@@ -109,6 +109,7 @@ struct IslandMachine {
 		uint64_t committed_tick = 0;
 		uint64_t arrived_at = 0; // the count of timer ticks when it came
 		std::vector<CubeState> cubes;
+		const char* kept_by = nullptr; // planted: the defect without which it would not be here
 	};
 
 	enum class EventKind {
@@ -315,6 +316,7 @@ struct IslandMachine {
 	uint64_t shown_epoch = 0; // the epoch of the holder that delivered the tick `shown` is of
 	std::vector<NeighbourReading> neighbours;
 	bool reading_neighbours = false;
+	bool stepped = false; // whether the timer's last firing took a tick
 	std::map<uint32_t, uint64_t> read_asked_at; // by zone: the count of timer ticks when it was last asked for
 	std::map<uint32_t, uint64_t> jumped_at; // by gid: the tick a shown cube jumped, or was first shown, at
 	std::vector<NeighbourLive> arrived; // since the timer last fired
@@ -337,6 +339,8 @@ struct IslandMachine {
 	uint64_t party_period = 0;
 	party_schedule::Point party_point;
 	bool party_moved = false;
+	std::set<uint32_t> built_early; // planted: the builds that are shown and not committed
+	std::set<uint32_t> released_unposed; // planted: the releases in flight whose cube has moved since the last commit
 	uint64_t party_counts_from = 0; // planted: the tick the period count restarts from
 	uint64_t refused = 0;
 	uint64_t held_back = 0; // pushes that arrived while the island was not held, or was quiet
@@ -386,7 +390,11 @@ struct IslandMachine {
 			return false;
 		}
 		if (defects != nullptr && defects->span_held_past_bound) {
-			return span_waited_ticks < 3 * DURABILITY_WINDOW_TICKS; // planted: the bound does not end the wait
+			bool waits = span_waited_ticks < 3 * DURABILITY_WINDOW_TICKS; // planted: the bound does not end the wait
+			if (waits && at_bound()) {
+				defects->took_effect("span_held_past_bound");
+			}
+			return waits;
 		}
 		return !at_bound() && span_waited_ticks < DURABILITY_WINDOW_TICKS &&
 		       ticks_since_commit + DURABILITY_WINDOW_TICKS < QUIET_AFTER_TICKS;
@@ -435,6 +443,9 @@ struct IslandMachine {
 			party_point = p_event.party_point;
 			party_moved = false;
 			if (defects != nullptr && defects->party_restarts) {
+				if (tick != 0) {
+					defects->took_effect("party_restarts");
+				}
 				party_period = 0;
 				party_point = party_schedule::point_of_period(party_seed, 0);
 				party_counts_from = tick;
@@ -454,8 +465,19 @@ struct IslandMachine {
 			ticks_since_sweep++;
 			actions.push_back(plain(ActionKind::set_tick_timer));
 			take_arrived();
+			stepped = false;
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
 			if (!at_bound() && !quiet()) {
+				if (lawless() &&
+				    (ticks_since_commit >= QUIET_AFTER_TICKS || tick >= committed_tick + DURABILITY_WINDOW_TICKS)) {
+					defects->took_effect("relay_without_lease");
+				} else if (ticks_since_commit >= QUIET_AFTER_TICKS) {
+					defects->took_effect("quiet_late");
+				}
+				for (size_t early = 0; early < built_early.size(); early++) {
+					defects->took_effect("build_shown_before_commit");
+				}
+				stepped = true;
 				tick++;
 				move_party();
 				show();
@@ -566,6 +588,7 @@ struct IslandMachine {
 			break;
 		case EventKind::built:
 			in_flight = false;
+			built_early.erase(p_event.build_command.gid);
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
 				break;
@@ -589,6 +612,9 @@ struct IslandMachine {
 		case EventKind::applied:
 			in_flight = false;
 			applying = false;
+			if (released_unposed.erase(p_event.gid) != 0 && p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
+				defects->took_effect("release_without_pose");
+			}
 			if (cubes[p_event.gid].releasing) {
 				cubes[p_event.gid].releasing = false;
 				if (p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
@@ -718,6 +744,9 @@ private:
 	// because a copy of it may be in the island's transaction, or in its queue, or may have landed under an earlier
 	// holder. Until then it is told nothing: its client sends it again, and the row then says what became of it.
 	void not_settled(const Event& p_event, std::vector<Action>& r_actions) const {
+		if (p_event.identified && defects != nullptr && defects->conflict_unsettled) {
+			defects->took_effect("conflict_unsettled");
+		}
 		if (!p_event.identified || (defects != nullptr && defects->conflict_unsettled)) {
 			r_actions.push_back(answer(p_event, ANSWER_CONFLICT));
 		}
@@ -755,8 +784,11 @@ private:
 			bool due = true;
 			for (NeighbourReading const& reading : neighbours) {
 				if (reading.zone == neighbour) {
-					ring = defects != nullptr && defects->read_as_ring != 0 ? defects->read_as_ring
-					                                                        : ring_of_neighbour(reading);
+					ring = ring_of_neighbour(reading);
+					if (defects != nullptr && defects->read_as_ring != 0 && defects->read_as_ring != ring) {
+						defects->took_effect("read_as_ring");
+						ring = defects->read_as_ring;
+					}
 					std::map<uint32_t, NeighbourLive>::const_iterator sent = live.find(neighbour);
 					due = timer_ticks >= read_asked_at[neighbour] + ring_every_ticks(ring) ||
 					      (sent != live.end() && sent->second.epoch > reading.lease_epoch);
@@ -772,13 +804,16 @@ private:
 			r_actions.push_back(std::move(action));
 		}
 	}
-	bool deposed(NeighbourLive const& p_state) const {
+	bool lost_its_lease(NeighbourLive const& p_state) const {
 		for (NeighbourReading const& reading : neighbours) {
 			if (reading.zone == p_state.zone && p_state.epoch < reading.lease_epoch) {
-				return defects == nullptr || !defects->deposed_accepted;
+				return true;
 			}
 		}
 		return false;
+	}
+	bool deposed(NeighbourLive const& p_state) const {
+		return lost_its_lease(p_state) && (defects == nullptr || !defects->deposed_accepted);
 	}
 	// What came of the neighbours since the timer last fired, by zone, epoch and tick; then what has been silent for
 	// too long, or has lost its lease, goes.
@@ -802,13 +837,19 @@ private:
 			if (any_lease && known != live.end() && known->second.epoch < state.epoch) {
 				continue; // planted: it stays with the holder it knows
 			}
-			newest = of_state;
+			state.kept_by = of_state < newest ? "miss_across_arrival_order" : nullptr;
+			newest = std::max(newest, of_state);
 			live[state.zone] = std::move(state);
 		}
 		arrived.clear();
 		for (std::map<uint32_t, NeighbourLive>::iterator entry = live.begin(); entry != live.end();) {
-			bool silent = timer_ticks > entry->second.arrived_at + NEIGHBOUR_HELD_TICKS &&
-			              (defects == nullptr || !defects->miss_across_held_on);
+			bool silent = timer_ticks > entry->second.arrived_at + NEIGHBOUR_HELD_TICKS;
+			if (lost_its_lease(entry->second)) {
+				entry->second.kept_by = "deposed_accepted";
+			} else if (silent && defects != nullptr && defects->miss_across_held_on) {
+				entry->second.kept_by = "miss_across_held_on";
+			}
+			silent = silent && (defects == nullptr || !defects->miss_across_held_on);
 			entry = silent || deposed(entry->second) ? live.erase(entry) : std::next(entry);
 		}
 	}
@@ -828,10 +869,17 @@ private:
 			std::vector<CubeState> known = known_of(reading);
 			for (std::pair<const uint32_t, CubeState> const& entry : shown) {
 				std::map<uint32_t, uint64_t>::const_iterator jumped = jumped_at.find(entry.first);
-				bool near = jumped != jumped_at.end() && tick < jumped->second + JUMP_TOLD_TICKS &&
-				            (defects == nullptr || !defects->jump_untold);
+				bool told = jumped != jumped_at.end() && tick < jumped->second + JUMP_TOLD_TICKS;
+				bool near = told && (defects == nullptr || !defects->jump_untold);
+				bool in_halo1 = false;
 				for (CubeState const& theirs : known) {
 					near = near || netphys::vischeck::withinUm(place_of(entry.second), place_of(theirs), radius);
+					in_halo1 = in_halo1 ||
+					           netphys::vischeck::withinUm(place_of(entry.second), place_of(theirs), HALO1_MICROMETRES);
+				}
+				if (!near && stepped && (told || in_halo1)) {
+					defects->took_effect(in_halo1 ? "miss_across_feed_late"
+					                              : "jump_untold"); // left out by a defect alone
 				}
 				if (near) {
 					state.cubes.push_back(entry.second);
@@ -912,6 +960,7 @@ private:
 			uint64_t draw_period = party_period;
 			if (defects != nullptr && defects->party_off_schedule) {
 				draw_period += 1000; // planted: another period's draw
+				defects->took_effect("party_off_schedule");
 			}
 			party_point = party_schedule::step(
 			    party_seed, draw_period, party_point, party_schedule::MAX_JUMP_UM, party_schedule::BOUND_UM);
@@ -996,6 +1045,9 @@ private:
 			return;
 		}
 		if (defects != nullptr && defects->build_shown_before_commit) {
+			if (!cubes[p_event.build_command.gid].built) {
+				built_early.insert(p_event.build_command.gid);
+			}
 			place(p_event.build_command); // planted: seen before it is committed
 		}
 		for (PendingAction const& waiting : pending_actions) {
@@ -1022,6 +1074,9 @@ private:
 			action.session_command = p_event.session_command;
 			r_actions.push_back(action);
 			return;
+		}
+		if (!here) {
+			defects->took_effect("wrong_zone_served");
 		}
 		std::map<uint64_t, Bound>::const_iterator known = bound.find(p_event.session);
 		if (known != bound.end() &&
@@ -1056,7 +1111,11 @@ private:
 		if (known == bound.end()) {
 			return false;
 		}
-		return known->second.player == p_written || (defects != nullptr && defects->written_player_accepted);
+		if (known->second.player != p_written && defects != nullptr && defects->written_player_accepted) {
+			defects->took_effect("written_player_accepted");
+			return true;
+		}
+		return known->second.player == p_written;
 	}
 
 	// The answer to an entering names the overlay where an answer names a cube, and repeats the entering's identity.
@@ -1102,6 +1161,7 @@ private:
 		if (defects != nullptr && defects->like_acknowledged_before_commit) {
 			// planted: the giver is told before anything is committed
 			r_actions.push_back(reply(p_event.session, ANSWER_COMMITTED, p_event.like_command.gid));
+			defects->took_effect("like_acknowledged_before_commit");
 		}
 		for (PendingAction const& waiting : pending_actions) {
 			if (waiting.session == p_event.session && waiting.is_like && waiting.like_command == p_event.like_command) {
@@ -1177,6 +1237,9 @@ private:
 		if ((player == 0 || cube.controller != player) && !unchecked) {
 			refused++;
 			return;
+		}
+		if (player == 0 || cube.controller != player) {
+			defects->took_effect("holder_unchecked");
 		}
 		cube.pose = pushed;
 		cube.pose.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | player;
@@ -1286,6 +1349,8 @@ private:
 				if (cube.known && cube.posed && cube.controller == action.request.player && !planted) {
 					cube.releasing = true;
 					action.poses.push_back(cube.pose);
+				} else if (planted && cube.known && cube.controller == action.request.player && cube.dirty) {
+					released_unposed.insert(action.request.gid);
 				}
 			}
 			applying = action.kind == ActionKind::apply;

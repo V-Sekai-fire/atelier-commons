@@ -207,6 +207,9 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 	// What the action asks of the rules before it commits. An action that is refused commits nothing.
 	std::vector<RulesQuestion> questions;
 	bool ungranted = false;
+	// Planted: what a defect does not ask. It is asked here all the same, so that it is known when the answer was no.
+	std::vector<RulesQuestion> unasked;
+	const char* unasked_by = nullptr;
 	// Rows written with the action, in its transaction.
 	std::vector<std::pair<std::string, std::string>> rows;
 	// A test's injection: the commit says it is about to go, and waits to be let.
@@ -229,6 +232,13 @@ struct FencedTransaction : netphys::gate::FlowTxnAdapter {
 			if (!granted) {
 				ungranted = true;
 				throw not_committed();
+			}
+		}
+		if (!unasked.empty()) {
+			netphys::gate::FlowTxnAdapter& rows = *this;
+			bool granted = co_await rules_allow(rows, unasked);
+			if (!granted) {
+				planted_defects().took_effect(unasked_by);
 			}
 		}
 		for (std::pair<std::string, std::string> const& row : rows) {
@@ -622,10 +632,12 @@ Future<Event> answer_action(IslandShell* p_shell,
 		adapter.rows.push_back({ pose_key(p_shell->zone, pose.gid), pose_value(pose) });
 	}
 	bool takes = p_action.request.action == netphys::OP_GRAB || p_action.request.action == netphys::OP_TAKE;
-	if (takes && !planted_defects().grant_check_skipped) {
+	if (takes) {
 		std::string player = std::to_string(p_action.request.player);
-		adapter.questions.push_back(RulesQuestion{ "may_grab", player, "cube" });
-		adapter.questions.push_back(RulesQuestion{ "member", player, std::to_string(p_shell->zone) });
+		adapter.unasked_by = "grant_check_skipped";
+		std::vector<RulesQuestion>& asked = planted_defects().grant_check_skipped ? adapter.unasked : adapter.questions;
+		asked.push_back(RulesQuestion{ "may_grab", player, "cube" });
+		asked.push_back(RulesQuestion{ "member", player, std::to_string(p_shell->zone) });
 	}
 	netphys::CubeAuthority committed;
 	Event event;
@@ -643,6 +655,14 @@ Future<Event> answer_action(IslandShell* p_shell,
 			try {
 				Optional<Value> row = co_await transaction.get(key_of(request));
 				before = row.present() ? request_state(netphys::gate::toByteString(row.get()), now_milliseconds()) : 0;
+				if (!planted_defects().identity_not_scoped) {
+					break;
+				}
+				if (before == 0) {
+					planted_defects().identity_of[request] = p_action.token;
+				} else if (planted_defects().identity_of[request] != p_action.token) {
+					planted_defects().took_effect("identity_not_scoped"); // the row is another session's request
+				}
 				break;
 			} catch (Error& error) {
 				failure = error;
@@ -677,11 +697,13 @@ Future<Event> answer_action(IslandShell* p_shell,
 	// A release of a cube that nobody holds changes nothing and is answered as done: whoever asks wanted the cube
 	// let go, and it is. A release is refused only when another holds the cube. The hold has no term here yet; when
 	// it has one, a release that comes after the term is this case.
-	if (event.outcome == netphys::OUT_DENIED && p_action.request.action == netphys::OP_RELEASE &&
-	    !planted_defects().free_release_refused) {
+	if (event.outcome == netphys::OUT_DENIED && p_action.request.action == netphys::OP_RELEASE) {
 		try {
 			Optional<Value> holder = co_await transaction.get(key_of(controller_key(p_shell->zone, event.gid)));
-			if (!holder.present() || netphys::keys::parseU64(netphys::gate::toByteString(holder.get())) == 0) {
+			bool free = !holder.present() || netphys::keys::parseU64(netphys::gate::toByteString(holder.get())) == 0;
+			if (free && planted_defects().free_release_refused) {
+				planted_defects().took_effect("free_release_refused");
+			} else if (free) {
 				event.outcome = ANSWER_COMMITTED;
 				event.repeated = true;
 			}
@@ -719,6 +741,7 @@ Future<uint8_t> settle_request(IslandShell* p_shell, Action p_action) {
 				co_return state;
 			}
 			if (planted_defects().refusal_not_written) {
+				planted_defects().took_effect("refusal_not_written");
 				co_return REQUEST_REFUSED; // planted: said, and not written
 			}
 			std::string refused = request_value(REQUEST_REFUSED, now_milliseconds());
@@ -778,8 +801,11 @@ Future<Void> apply_action(IslandShell* p_shell, Action p_action) {
 	}
 	// A conflict is certain of this transaction and not of a copy of the request that waits in the queue, so it is
 	// settled like one that ended unknown.
-	bool unsettled = event.outcome == ANSWER_UNKNOWN || (event.outcome == ANSWER_CONFLICT && !event.repeated &&
-	                                                     !event.fenced && !planted_defects().conflict_unsettled);
+	bool of_this_alone = event.outcome == ANSWER_CONFLICT && !event.repeated && !event.fenced;
+	if (of_this_alone && p_action.identified && planted_defects().conflict_unsettled) {
+		planted_defects().took_effect("conflict_unsettled");
+	}
+	bool unsettled = event.outcome == ANSWER_UNKNOWN || (of_this_alone && !planted_defects().conflict_unsettled);
 	if (unsettled && p_action.identified) {
 		event.outcome = ANSWER_UNKNOWN;
 		Optional<uint8_t> settled = co_await within(settle_request(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
@@ -1051,10 +1077,9 @@ Future<Event> build_in_transaction(IslandShell* p_shell, Action p_action) {
 	adapter.lease = lease_key(p_shell->zone);
 	adapter.owner = p_shell->owner;
 	adapter.epoch = p_action.epoch;
-	if (!defects.circle_owner_unchecked) {
-		adapter.questions.push_back(
-		    RulesQuestion{ "circle_owner", std::to_string(build.player), std::to_string(build.circle) });
-	}
+	adapter.unasked_by = "circle_owner_unchecked";
+	(defects.circle_owner_unchecked ? adapter.unasked : adapter.questions)
+	    .push_back(RulesQuestion{ "circle_owner", std::to_string(build.player), std::to_string(build.circle) });
 	std::string row = build_row(build, p_action.tick, 0);
 	netphys::EntityPacket pose;
 	pose.gid = build.gid;
@@ -1088,6 +1113,9 @@ Future<Event> build_in_transaction(IslandShell* p_shell, Action p_action) {
 			if (held.present() || (other_circle && !defects.work_circle_unchecked)) {
 				event.outcome = netphys::OUT_DENIED;
 				break;
+			}
+			if (other_circle) {
+				defects.took_effect("work_circle_unchecked");
 			}
 			transaction.set(key_of(build_key(p_shell->zone, build.gid)), key_of(row));
 			if (!work.present()) {
@@ -1161,6 +1189,9 @@ Future<Event> like_in_transaction(IslandShell* p_shell, Action p_action) {
 				event.outcome = ANSWER_COMMITTED;
 				break;
 			}
+			if (given.present()) {
+				defects.took_effect("like_duplicates_counted");
+			}
 			Optional<Value> counted = co_await transaction.get(key_of(like_count_key(p_shell->zone, like.gid)));
 			uint64_t count =
 			    counted.present() ? netphys::keys::parseU64(netphys::gate::toByteString(counted.get())) : 0;
@@ -1226,9 +1257,9 @@ Future<Event> enter_in_transaction(IslandShell* p_shell, Action p_action) {
 	adapter.epoch = p_action.epoch;
 	if (enter.overlay != DEFAULT_OVERLAY) {
 		std::string overlay = std::to_string(enter.overlay);
-		if (!planted_defects().overlay_grant_unchecked) {
-			adapter.questions.push_back(RulesQuestion{ "holds", std::to_string(enter.player), overlay });
-		}
+		adapter.unasked_by = "overlay_grant_unchecked";
+		(planted_defects().overlay_grant_unchecked ? adapter.unasked : adapter.questions)
+		    .push_back(RulesQuestion{ "holds", std::to_string(enter.player), overlay });
 		adapter.questions.push_back(RulesQuestion{ "exposed", overlay, std::to_string(p_shell->zone) });
 	}
 	Event event;
@@ -1373,7 +1404,15 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 			if (observations().recording) {
 				observations().measured[p_shell->zone].commits_sent++;
 			}
-			if (!defects.lease_read_removed) {
+			bool unread_loss = false; // planted: the lease is another's, and no conflict is asked for on it
+			if (defects.lease_read_removed) {
+				Optional<Value> raw = co_await transaction.get(key_of(lease_key(p_shell->zone)), Snapshot::True);
+				std::optional<netphys::keys::LeaseRecord> record;
+				if (raw.present()) {
+					record = netphys::keys::parseLease(netphys::gate::toByteString(raw.get()));
+				}
+				unread_loss = !record.has_value() || record->owner != p_shell->owner || record->epoch != p_action.epoch;
+			} else {
 				Optional<Value> raw = co_await transaction.get(key_of(lease_key(p_shell->zone)));
 				std::optional<netphys::keys::LeaseRecord> record;
 				if (raw.present()) {
@@ -1420,6 +1459,12 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 				transaction.set(key_of(lease_key(p_shell->zone)), key_of(renewed));
 			}
 			co_await transaction.commit();
+			if (unread_loss) {
+				defects.took_effect("lease_read_removed");
+			}
+			if (durable != p_action.sequence) {
+				defects.took_effect(blind ? "timeout_is_failure" : "sequence_check_removed");
+			}
 			if (planted_defects().unknown_results_to_inject > 0) {
 				planted_defects().unknown_results_to_inject--;
 				throw commit_unknown_result();
@@ -1596,9 +1641,6 @@ std::vector<CubeAcross> across_for(IslandShell* p_shell,
                                    SeenAcross& r_seen) {
 	const PlantedDefects& defects = planted_defects();
 	std::vector<CubeAcross> across;
-	if (defects.miss_across_left_out) {
-		return across;
-	}
 	SeenAcross now_seen;
 	for (IslandMachine::NeighbourLive const& neighbour : p_tick.live) {
 		std::vector<CubeSeen> cubes;
@@ -1606,15 +1648,33 @@ std::vector<CubeAcross> across_for(IslandShell* p_shell,
 			cubes.push_back(seen_of(cube));
 		}
 		SeenAcross before = defects.miss_across_band_dropped ? SeenAcross{} : r_seen;
+		SeenAcross not_kept;
+		if (defects.miss_across_band_dropped &&
+		    neighbour_sees(p_viewer, neighbour.zone, cubes, r_seen, not_kept).size() !=
+		        neighbour_sees(p_viewer, neighbour.zone, cubes, before, not_kept).size()) {
+			defects.took_effect("miss_across_band_dropped");
+		}
 		std::vector<CubeSeen> handed = neighbour_sees(p_viewer, neighbour.zone, cubes, before, now_seen);
 		if (defects.miss_across_beyond_kept) {
+			if (handed != cubes) {
+				defects.took_effect("miss_across_beyond_kept");
+			}
 			handed = cubes; // planted: distance is not asked
+		}
+		if (defects.miss_across_left_out) {
+			if (!handed.empty()) {
+				defects.took_effect("miss_across_left_out");
+			}
+			continue;
 		}
 		for (CubeSeen& cube : handed) {
 			if (defects.miss_across_two_ticks_late && p_shell->live_before.size() == 3) {
 				for (IslandMachine::NeighbourLive const& older : p_shell->live_before.front()) {
 					for (IslandMachine::CubeState const& was : older.cubes) {
 						if (older.zone == neighbour.zone && was.pose.gid == cube.gid) {
+							if (cube != seen_of(was)) {
+								defects.took_effect("miss_across_two_ticks_late");
+							}
 							cube = seen_of(was); // planted: as it was two ticks before
 						}
 					}
@@ -1622,7 +1682,11 @@ std::vector<CubeAcross> across_for(IslandShell* p_shell,
 			}
 			across.push_back(
 			    CubeAcross{ neighbour.zone, defects.miss_across_own_tick ? p_tick.tick : neighbour.tick, cube });
+			if (defects.miss_across_own_tick && p_tick.tick != neighbour.tick) {
+				defects.took_effect("miss_across_own_tick");
+			}
 			if (defects.miss_across_twice) {
+				defects.took_effect("miss_across_twice");
 				across.push_back(across.back());
 			}
 		}
@@ -1647,6 +1711,19 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 			if (!state.cubes.empty()) {
 				p_tick.live.push_back(state);
 			}
+		}
+		bool alike = p_tick.live.size() == p_delivered.live.size();
+		for (size_t index = 0; alike && index < p_tick.live.size(); index++) {
+			alike = p_tick.live[index].epoch == p_delivered.live[index].epoch &&
+			        p_tick.live[index].tick == p_delivered.live[index].tick;
+		}
+		if (!alike) {
+			defects.took_effect("miss_across_from_rows");
+		}
+	}
+	for (IslandMachine::NeighbourLive const& state : p_tick.live) {
+		if (state.kept_by != nullptr) {
+			defects.took_effect(state.kept_by);
 		}
 	}
 	p_shell->live_before.push_back(p_tick.live);
@@ -1716,7 +1793,9 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		if (defects.miss_beyond_kept && planted_now) {
 			std::set<uint32_t> everything;
 			handed = island_sees(std::nullopt, cubes, everything); // planted: distance is not asked
-			island_sees(viewer_stands(player, cubes), cubes, seen);
+			if (handed != island_sees(viewer_stands(player, cubes), cubes, seen)) {
+				defects.took_effect("miss_beyond_kept");
+			}
 		} else {
 			handed = island_sees(viewer_stands(player, cubes), cubes, seen);
 		}
@@ -1726,21 +1805,28 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		seen_across_now[session] = seen_across;
 		viewer++;
 		if (defects.relay_off || (defects.miss_viewer_left_out && planted_now && viewer == 1)) {
+			defects.took_effect(defects.relay_off ? "relay_off" : "miss_viewer_left_out");
 			continue;
 		}
 		if (defects.miss_unheld_cube && planted_now) {
 			for (CubeSeen const& cube : cubes) {
 				if (cube.controller == 0 && !cube.built) {
+					defects.took_effect("miss_unheld_cube");
 					handed.push_back(cube);
 				}
 			}
 		}
 		deliver_to(
 		    p_shell, entry->second, p_tick, defects.miss_tick_zero && planted_now ? 0 : p_tick.tick, handed, across);
+		if (defects.miss_tick_zero && planted_now) {
+			defects.took_effect("miss_tick_zero");
+		}
 		if (defects.miss_tick_twice && planted_now) {
+			defects.took_effect("miss_tick_twice");
 			deliver_to(p_shell, entry->second, p_tick, p_tick.tick, handed, across);
 		}
 		if (defects.miss_stale_after_newer && planted_now && p_shell->last_tick.tick != 0) {
+			defects.took_effect("miss_stale_after_newer");
 			deliver_to(
 			    p_shell, entry->second, p_shell->last_tick, p_shell->last_tick.tick, p_shell->last_handed[session], {});
 		}
@@ -1915,6 +2001,9 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 				uint64_t session = ((uint64_t)entry->second.ip << 16) | entry->second.port;
 				if (session == p_action.session) {
 					feed->sendTo(entry->second, bytes, size, now_microseconds);
+					if (identified != p_action.identified) {
+						planted_defects().took_effect("replies_unidentified");
+					}
 					if (observations().recording) {
 						observations().answers.push_back(Observations::Answer{
 						    edge->peer_names.address(entry->second.ip, entry->second.port).toString(),

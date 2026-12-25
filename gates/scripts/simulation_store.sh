@@ -98,6 +98,7 @@ store_plan() {
 		fi
 	done < <(quoted_lines "$1")
 	for kind in level planted; do
+		[ "${STORE_DRAWS:-yes}" = yes ] || break
 		{ grep "^$kind " "$runs/stored" || true; } | shuf -n 1 >> "$runs/drawn"
 	done
 	while read -r kind name key seed file; do
