@@ -23,6 +23,7 @@ varying flat vec4 tints;
 varying flat float layer;
 varying vec3 rest;
 varying flat float number;
+varying float height;
 varying vec3 facing_eye;
 
 const int STANDING = 4;
@@ -77,6 +78,7 @@ void vertex() {
 	place.z += sin(looks.y * 1.7) * 0.004 * place.y * place.y * still;
 	VERTEX = root.xyz + turned(place, moves.x) * root.w;
 	NORMAL = turned(normalize(normal * 2.0 - 1.0), moves.x);
+	height = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 	shares = entry.yzw;
 	tints = texelFetch(people, ivec2(person, 6), 0);
 	layer = UV2.y;
@@ -85,6 +87,10 @@ void vertex() {
 // Linear, and gentle: the first is none.
 const vec3 CLOTHES[10] = { vec3(1.0), vec3(0.70, 0.86, 1.25), vec3(1.25, 0.80, 0.78), vec3(0.80, 1.12, 0.84), vec3(1.18, 1.0, 0.76),
 	vec3(0.86, 1.0, 1.16), vec3(1.16, 0.84, 1.0), vec3(0.80, 0.80, 0.82), vec3(1.22, 0.96, 0.66), vec3(0.98, 0.88, 1.18) };
+
+// Of hair that is white to begin with: white, ash, straw, copper, chestnut, brown, dark brown, black.
+const vec3 HAIR[8] = { vec3(1.0), vec3(0.42, 0.40, 0.38), vec3(0.72, 0.52, 0.27), vec3(0.42, 0.16, 0.06), vec3(0.20, 0.085, 0.04),
+	vec3(0.12, 0.062, 0.035), vec3(0.055, 0.032, 0.022), vec3(0.022, 0.019, 0.020) };
 
 float noise(vec2 at) {
 	return fract(52.9829189 * fract(dot(floor(at), vec2(0.06711056, 0.00583715))));
@@ -103,12 +109,18 @@ void fragment() {
 		discard;
 	}
 	vec3 colour = texel.rgb;
-	if (dyes && int(COLOR.a * 4.0 + 0.5) == 2) {
+	int kind = int(COLOR.a * 4.0 + 0.5);
+	if (dyes && kind == 2) {
 		colour *= CLOTHES[int(tints.z)] * tints.w;
+	} else if (dyes && kind == 1) {
+		// Horns and ribbons have a colour of their own.
+		float own = max(colour.r, max(colour.g, colour.b)) - min(colour.r, min(colour.g, colour.b));
+		colour *= mix(HAIR[int(tints.x)], vec3(1.0), smoothstep(0.15, 0.35, own));
 	}
 	ALBEDO = colour;
 	ROUGHNESS = roughness[surface];
-	if (!FRONT_FACING) {
+	// A joined vertex is of both sides of a cloth, so its normal is for the side that is looked at.
+	if (painted ? dot(NORMAL, VIEW) < 0.0 : !FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
 #ifdef TOON
@@ -123,7 +135,8 @@ void fragment() {
 		ALBEDO = vec3(0.0);
 		SPECULAR = 0.0; // or the light on a sole would be read as its place
 		ROUGHNESS = 1.0;
-		EMISSION = vec3(rest.xz + 0.5, 1.0 + number);
+		// A camera that sees the 20th layer is shown how high each point is instead.
+		EMISSION = (CAMERA_VISIBLE_LAYERS & (1u << 19u)) != 0u ? vec3(height + 0.25, 0.0, 1.0 + number) : vec3(rest.xz + 0.5, 1.0 + number);
 	}
 }
 

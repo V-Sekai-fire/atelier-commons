@@ -5,12 +5,10 @@ extends SceneTree
 ## them drawn once from one head by the engine's multiview (two_eyes.gd). The crowd is
 ## there and not there by turns, so that what else the computer does is taken off. In client/, with a window:
 ##   godot --path . --script res://tests/crowd/crowd_view.gd -- --people=2000 --across=60 --along=160 --out=DIR [--rounds=8] [--eyes=1]
-## The people are a TEST SOURCE's (crowd_source.gd). --avatars=FILE,FILE,... are the kinds of avatar they wear, or else all wear
-## the client's own.
+## The people are a TEST SOURCE's (crowd_source.gd). --baked=FILE,FILE,... are what they wear, of
+## tools/bake_crowd_kinds.gd.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
-const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
-const AvatarRecipe := preload("res://cube_sandbox/avatar_recipe.gd")
 const Crowd := preload("res://crowd/crowd.gd")
 const Source := preload("crowd_source.gd")
 const PuzzleFloor := preload("res://tests/presence_film/puzzle_floor.gd")
@@ -19,7 +17,7 @@ const FRAME_SECONDS := 1.0 / 144.0
 const TURN_FRAMES := 90
 const SETTLE_FRAMES := 20
 
-var _options := { people = 2000, across = 60.0, along = 160.0, rounds = 8, seconds = 12.0, out = "", control = 0, height = 1.7, down = 8.0, warm = 3.0, eyes = 2, tapes = "", avatars = "", kept = "user://crowd" }
+var _options := { people = 2000, across = 60.0, along = 160.0, rounds = 8, seconds = 12.0, out = "", control = 0, height = 1.7, down = 8.0, warm = 3.0, eyes = 2, tapes = "", baked = "", avatars = "" }
 var crowd: Node3D
 var source: RefCounted
 var eyes: XROrigin3D
@@ -73,23 +71,12 @@ func build() -> bool:
 	crowd = Crowd.new()
 	crowd.control = _options.control
 	world.add_child(crowd)
-	var files: PackedStringArray = _options.avatars.split(",", false) if not _options.avatars.is_empty() else PackedStringArray([AvatarCache.default_avatar()])
-	var made: bool = crowd.prepare(files, _read_avatar, _options.kept)
-	print("crowd made: %d ms" % (Time.get_ticks_msec() - before))
+	var files: PackedStringArray = _options.baked.split(",", false)
+	var made: bool = crowd.prepare(files)
+	print("crowd ready: %d ms" % (Time.get_ticks_msec() - before))
 	for bake in crowd.bakes:
 		print("  triangles %s, a walk of %.3f m at %.3f m/s, a jog of %.3f m at %.3f m/s" % [bake.triangles, bake.strides[0], bake.strides[2], bake.strides[1], bake.strides[3]])
 	return made and crowd.bakes.size() == files.size()
-
-
-func _read_avatar(p_file: String) -> Node3D:
-	var model := Avatar.load_model(p_file)
-	if model == null:
-		return null
-	world.add_child(model)
-	var skeleton: Skeleton3D = model.find_child("GeneralSkeleton", true, false)
-	if skeleton != null and skeleton.find_bone("Hair.Root") >= 0:
-		AvatarRecipe.apply(model, skeleton, model.find_child("secondary", true, false))
-	return model
 
 
 func _run() -> void:
@@ -104,6 +91,12 @@ func _run() -> void:
 	var pictures: Array[Image] = eyes.pictures()
 	print("people %d, held %d, in sight %d, within 10 m %d; levels hold %s, reach %s m, %d layers of %s" % [_options.people, state.there, state.drawn,
 			_within(state, 10.0), state.counts, state.reach, pictures.size(), pictures[0].get_size()])
+	# A camera elsewhere than the head once made a picture of nothing but the coarsest meshes.
+	var seen: Array = eyes.eyes()
+	if (seen[0][0] as Transform3D).origin.distance_to(eyes.head_transform().origin) > 0.05:
+		print("CROWD_VIEW_FAIL the eye is not in the head")
+		quit(1)
+		return
 	if pictures.size() != _options.eyes:
 		print("CROWD_VIEW_FAIL %d pictures for %d eyes" % [pictures.size(), _options.eyes])
 		quit(1)
@@ -111,7 +104,7 @@ func _run() -> void:
 	if not _options.out.is_empty():
 		for eye in pictures.size():
 			pictures[eye].convert(Image.FORMAT_RGB8)
-			pictures[eye].save_png(_options.out.path_join("crowd_%d_eye_%d.png" % [_options.people, eye]))
+			pictures[eye].save_png(_options.out.path_join("crowd_%d_eye_%d_of_%d.png" % [_options.people, eye + 1, _options.eyes]))
 	await _measure()
 	quit()
 

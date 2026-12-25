@@ -4,7 +4,8 @@ extends "crowd_view.gd"
 ## For each kind of avatar: the one with a skeleton, and beside it the same one in each mesh level of the crowd, untinted and
 ## in the same light, at 3 m and at 12 m; and five who walk, seen from before and from behind, where what a leg pushes
 ## through its clothes would be seen:
-##   godot --path . --script res://tests/crowd/crowd_beside.gd -- --out=DIR [--avatars=FILE,FILE,...]
+##   godot --path . --script res://tests/crowd/crowd_beside.gd -- --out=DIR --baked=FILE,FILE,... --avatars=FILE,FILE,...
+## --avatars are the .vrm files that those were baked of, in the same order.
 
 
 func _run() -> void:
@@ -27,7 +28,7 @@ func _run() -> void:
 	for index in 3:
 		parts.append(preload("res://cube_sandbox/peer_bodies.gd").Part.new())
 		parts[index].valid = true
-	var files: PackedStringArray = _options.avatars.split(",", false) if not _options.avatars.is_empty() else PackedStringArray([AvatarCache.default_avatar()])
+	var files: PackedStringArray = _options.avatars.split(",", false)
 	var spots: Array[float] = [-2.2, -1.1, 0.0, 1.1, 2.2, 3.3]
 	for kind in files.size():
 		var avatar: Node3D = Avatar.new()

@@ -25,7 +25,7 @@ const PERSON_BYTES := 160
 const ROWS := 7
 const RANK_BYTES := 256 + 16 + (SHADES + 1) * 4 + 8 + 4
 const COUNTS_AT := 256 + 16
-const FRAME_BYTES := 96 + 16 * 16 + KINDS_MOST * 16
+const FRAME_BYTES := 96 + 16 * 16 + KINDS_MOST * 16 + 16
 const EYES_MOST := 4
 const MICROMETRES := 1_000_000
 const PRESENT := 1
@@ -37,7 +37,9 @@ const GONE_SECONDS := 0.6
 ## How far each level but the last goes at most, and with how many people: HITMAN 2 has 25, 75 and 300 to 7, 15 and 22 m.
 const FARTHEST_METRES := Vector4(3.5, 9.0, 24.0, 60.0)
 const PEOPLE_MOST := Vector4i(10, 50, 200, 600)
-enum Fault { NONE, WRONG_PACE, UNPLANTED, ONE_LEFT_OUT, AT_ONCE }
+## But so far each goes whoever is there, however many that is: nobody close by is ever without their own mesh.
+const LEAST_METRES := Vector4(2.0, 4.0, 8.0, 18.0)
+enum Fault { NONE, WRONG_PACE, UNPLANTED, ONE_LEFT_OUT, AT_ONCE, OVER_THE_FLOOR }
 
 ## Something wrong on purpose, for a check that has to see it.
 var control := Fault.NONE
@@ -45,6 +47,7 @@ var control := Fault.NONE
 var level_by_number := false
 var farthest := FARTHEST_METRES
 var people_most := PEOPLE_MOST
+var least := LEAST_METRES
 ## Microseconds that the last step() took of the main thread, and all the heard() since the one before.
 var microseconds := 0
 var heard_microseconds := 0
@@ -87,17 +90,17 @@ func _exit_tree() -> void:
 	RenderingServer.call_on_render_thread(_release)
 
 
-## Makes ready to draw people who wear the avatars of p_files, at most KINDS_MOST. p_read: a Callable that gives the model of
-## a path as near people wear it, whole-headed, in the tree and posed by nothing. What is made of a file is kept in
-## p_directory, for reading and making one takes seconds.
-func prepare(p_files: PackedStringArray, p_read: Callable, p_directory := "user://crowd") -> bool:
+## Makes ready to draw people who wear the avatars of p_baked, at most KINDS_MOST: files of tools/bake_crowd_kinds.gd, for
+## making one of an avatar takes many seconds.
+func prepare(p_baked: PackedStringArray) -> bool:
 	if RenderingServer.get_rendering_device() == null:
 		print("crowd: no graphics device; nobody is drawn")
 		return false
-	for file in p_files.slice(0, KINDS_MOST):
+	for file in p_baked.slice(0, KINDS_MOST):
 		var bake := Bake.new()
-		var problem: String = bake.make_kept(file, p_read, p_directory)
+		var problem: String = bake.read(file)
 		if problem.is_empty():
+			bake.images.clear() # the graphics card has them
 			bakes.append(bake)
 		else:
 			print("crowd: %s" % problem)
@@ -370,6 +373,7 @@ func step(p_eyes: Vector3, p_seconds: float, p_delta: float, p_seen := []) -> vo
 	frame.append_array(PackedInt32Array([control, int(level_by_number), p_seen.size() if p_seen.size() <= EYES_MOST else 0, 0]).to_byte_array())
 	frame.append_array(_sides_of(p_seen, anchor))
 	frame.append_array(_strides)
+	frame.append_array(PackedFloat32Array([least.x, least.y, least.z, least.w]).to_byte_array())
 	RenderingServer.call_on_render_thread(_dispatch.bind(frame, _heard.slice(0, _count * HEARD_NUMBERS).to_byte_array() if _changed else PackedByteArray(), _count))
 	_changed = false
 	microseconds = Time.get_ticks_usec() - before
