@@ -65,8 +65,9 @@ printf 'Client          %s\r\nEngine          %s\r\nPhysics guest   %s\r\nAvatar
 (cd "$package" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 
 # Nothing of the desk may leave with it: its paths, its accounts, or a repository that is not public.
-private='/home/[a-z]|Users[\\/][a-z]+\.[a-z]+|x-access-token|ghs_[A-Za-z0-9]{8}'
-if grep -rlaE "$private" "$package"; then echo "private text in the files above" >&2; exit 1; fi
+# The compilers' public build machines (/home/runner) and OpenXR's /input/home are not the desk's.
+private='(?<!input)/home/(?!runner/)[a-z]|Users[\\/][a-z]+\.[a-z]+|x-access-token|ghs_[A-Za-z0-9]{8}'
+if grep -rlaP "$private" "$package"; then echo "private text in the files above" >&2; exit 1; fi
 if grep -vE '^(#|\s*$|the desk|operator)' "$root/gates/scripts/documentation_names.txt" | tr -d '\r' \
 	| grep -rlFf - "$package" --include='*.txt' --include='*.ps1' --include='*.gd' --include='*.godot'; then
 	echo "a private name in the files above" >&2

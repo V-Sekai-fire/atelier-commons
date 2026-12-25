@@ -2,7 +2,7 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
 ## The three Chibifire colour schemes the cube sandbox page drew with (tokens.css, generated from
-## contract-design-chibifire's tokens), the 12 cube colours (--part-mask-01..12) and the 9 holder colours
+## the design contract's tokens), the 12 cube colours (--part-mask-01..12) and the 9 holder colours
 ## (--measure-*), as the page had them before the web client was removed (hidama-cube-sandbox 90ca1f0^).
 
 const DEFAULT := "observatory"
