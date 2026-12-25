@@ -1,0 +1,9 @@
+# Planted control for island_players: a MOVE and a part are taken as of the player they write. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersControlWrittenPlayerAccepted'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    plant_written_player_accepted = true
