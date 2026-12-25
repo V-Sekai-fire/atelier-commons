@@ -57,6 +57,8 @@ var _heights_before: Array = []
 var _rise_most: Array = [0.0, 0.0, 0.0]
 var _touch: Array = [{}, {}]
 var _planted_frames := 0
+var _glides := 0
+var _sole_before: Array = [null, null]
 var _before: Array = []
 var _switch_steps: Array = []
 var _steps: Array = []
@@ -174,6 +176,12 @@ func _measure() -> void:
 		var foot: RefCounted = legs.feet[side]
 		# With planting off nothing is locked, and a foot counts as down where it is low, as a person sees it.
 		var down: bool = foot.planted if _control != "planting" else sole[lower].y < 0.02
+		# A foot that glides along the floor without being planted slides too.
+		if not down and sole[lower].y < 0.004 and _sole_before[side] != null:
+			var before: Vector3 = _sole_before[side]
+			if Vector2(sole[lower].x - before.x, sole[lower].z - before.z).length() / _delta > 0.25:
+				_glides += 1
+		_sole_before[side] = sole[lower]
 		if down:
 			_planted_frames += 1
 			if absf(sole[lower].y) > absf(_off_floor):
@@ -244,6 +252,7 @@ func _report() -> int:
 		var holds: bool = check[1] <= check[2]
 		failed += int(not holds)
 		print("  %s  %s by at most %.5f %s (limit %s) %s" % ["ok  " if holds else "FAIL", check[0], check[1], check[3], check[2], check[4]])
+	print("  a foot is on the floor and not planted in %.1f of 100 frames, planted in %.1f" % [_glides * 50.0 / _frame, _planted_frames * 50.0 / _frame])
 	if _planted_frames < _frame / 2:
 		failed += 1
 		print("  FAIL no foot is planted in most frames")

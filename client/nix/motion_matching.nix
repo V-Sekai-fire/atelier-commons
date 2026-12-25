@@ -20,10 +20,10 @@ let
   # Standing, walking every way, turning, jogging, running and crouching. The test sorts clips by name, and a clip is
   # known by its place, so these are in that order.
   # Left out, because the matcher took them where they do not belong: running clips that go at a walk (run_left,
-  # run_right, run_steady, jog_long, jog_left), clips of many things (crouching_1,
+  # run_right, run_steady, jog_long, jog_left), clips of many things (crouching_1, crouch_down_up,
   # walk_zigzag, turn_around), and those that step sideways with one leg across the other (strafe_, diag_).
   clips = lib.sort lib.lessThan (map (name: "kimodo-locomotion/${name}") [
-    "crouch_down_up" "crouch_idle" "crouch_walk" "crouch_walk_left" "crouch_walk_right" "deep_crouch_walk"
+    "crouch_idle" "crouch_walk" "crouch_walk_left" "crouch_walk_right" "deep_crouch_walk"
     "idle" "jog" "jog_right" "run_to_walk" "start_run" "start_walk" "stop_run" "stop_walk"
     "turn_left" "turn_right" "walk" "walk_back" "walk_circle_left" "walk_circle_right"
     "walk_left" "walk_right" "walk_slow" "walk_to_run"
