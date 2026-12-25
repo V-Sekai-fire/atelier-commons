@@ -335,8 +335,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   comes up, a pacer that keeps what it has not sent, and a heartbeat command for each island carrying owner, epoch,
   tick and durable tick.
 - **Where:** [`fdbserver/netphys/NetphysFeed.h`] (earlier version), [`fdbserver/netphys/NetphysFeed.cpp`] (earlier version),
-  [`fdbserver/netphys/tools/space_feed_proof.cpp`], [`fdbserver/netphys/tools/heartbeat_golden.csv`].
-- **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (step [`space_feed_proof`]) and [`feed-gate`][gates].
+  [`fdbserver/netphys/tools/space_feed_proof.cpp`] (earlier version), [`fdbserver/netphys/tools/heartbeat_golden.csv`].
+- **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (step [`space_feed_proof`] (earlier version)) and [`feed-gate`][gates].
 - **Evidence:** The proof's header records the defect it was written for: a joining client must get all 16 cubes of
   each island.
 - **Used by:** [commands](commands.md#the-heartbeat) and [entity packet](entity_packet.md); the tasks Step 1 and
@@ -348,7 +348,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The one end-to-end check: a fresh cluster, a seeded zone, the live program and a bot. A granted
   bot's grabs must commit and its cubes must come back on the feed.
-- **Where:** `gates/feed-gate.sh`, [`fdbserver/netphys/run_feed_gate.sh`].
+- **Where:** `gates/feed-gate.sh`, [`fdbserver/netphys/run_feed_gate.sh`] (earlier version).
 - **State:** [built and gated][states]. Gate [`feed-gate`][gates]; planted control: an ungranted player commits nothing.
 - **Evidence:** [the plan](CORE.md#the-plan) records that the control does not test what it names, because the program
   never reads the grants.
@@ -360,7 +360,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** Of several state pushes for one cube from one session in one tick, only the newest is applied.
 - **Where:** [`fdbserver/netphys/NetphysIncoming.h`].
-- **State:** [built and ungated][states]. No tool names it; it is exercised through [`resident_proof`] and [`space_feed_proof`].
+- **State:** [built and ungated][states]. No tool names it; it is exercised through [`resident_proof`] and [`space_feed_proof`] (earlier version).
 - **Evidence:** None recorded.
 - **Used by:** [tick](tick.md#write-behind-commits); the task [`write_behind`][plan].
 - **Easy to forget because:** coalescing is a rule of the redesigned tick, and a small form of it is already in the
@@ -485,7 +485,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A table of every key the program and its tools build, one row for each builder and tag, with shape,
   codec, writers and readers, and a check that the table and the code agree.
-- **Where:** [`fdbserver/netphys/key_inventory.tsv`], [`fdbserver/netphys/key_inventory.md`] (earlier version),
+- **Where:** [`fdbserver/netphys/key_inventory.tsv`] (earlier version), [`fdbserver/netphys/key_inventory.md`] (earlier version),
   `gates/scripts/check_netphys_key_inventory.py`.
 - **State:** [built and gated][states]. Gate [`netphys-tools`][gates], first step; the self-test runs a planted fixture and fails unless
   unlisted, stale and unresolved keys are each flagged.

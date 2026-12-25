@@ -524,7 +524,7 @@ int main(int p_count, char**) {
 		{ "on a slow machine", true, KERNELS_OWN, 1 << 16, true, true, 1024, 24, 20000, 40000, 20 },
 		{ "with 64 people", true, WIDE, 1 << 16, true, true, 1024, 64 },
 		{ "with clients that pause", true, WIDE, 1 << 16, true, true, 1024, 24, 6000, 13000, 6, false, 0, 0, 60000 },
-		{ "with an end to a flush", false, WIDE, 256, false, false, 64 },
+		{ "with an end to a flush", false, WIDE, 256, false, false, 8 },
 		{ "slow, one a packet", false, WIDE, 1 << 16, false, true, 1024, 24, 20000, 40000, 20 },
 	};
 	bool passed = true;

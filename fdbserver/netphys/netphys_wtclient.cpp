@@ -221,7 +221,7 @@ bool look(Session& r_session, uint16_t p_server_port, uint32_t p_zone, uint32_t 
 		bool ticks = true;
 		bool begun = false;
 	} looked;
-	// The engine keeps one datagram for take_datagram, and a tick sends one for each cube: each is taken as it comes.
+	// A tick sends a datagram for each cube, more than the engine keeps for take_datagram: each is taken as it comes.
 	fz_quic_set_datagram_receiver(
 	    r_session.quic,
 	    [](void* p_context, const uint8_t* p_bytes, size_t p_count) {
