@@ -281,6 +281,8 @@ struct PlantedDefects {
 	bool miss_unheld_cube = false; // a cube nobody holds is delivered
 	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0
 	bool miss_beyond_kept = false; // a viewer is handed every held cube, however far
+	// On every tick: a viewer that stands nowhere is handed every held cube of its island and of the neighbours.
+	bool miss_nowhere_sees = false;
 	// Planted misses across islands, each on every tick.
 	bool miss_across_left_out = false; // interest is computed for each island alone
 	bool miss_across_beyond_kept = false; // a neighbour's cubes are handed however far

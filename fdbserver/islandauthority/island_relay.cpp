@@ -1822,6 +1822,17 @@ void deliver_to(IslandShell* p_shell,
 	}
 }
 
+// Planted: every held cube and every build, however far.
+std::vector<CubeSeen> shown_of(std::vector<CubeSeen> const& p_cubes) {
+	std::vector<CubeSeen> shown;
+	for (CubeSeen const& cube : p_cubes) {
+		if (cube.controller != 0 || cube.built) {
+			shown.push_back(cube);
+		}
+	}
+	return shown;
+}
+
 // What a viewer is handed of the neighbouring islands in a tick. `r_seen` is what it was handed of them the tick
 // before, and becomes what it is handed now.
 std::vector<CubeAcross> across_for(IslandShell* p_shell,
@@ -1849,6 +1860,12 @@ std::vector<CubeAcross> across_for(IslandShell* p_shell,
 				defects.took_effect("miss_across_beyond_kept");
 			}
 			handed = cubes; // planted: distance is not asked
+		}
+		if (defects.miss_nowhere_sees && !p_viewer.has_value()) {
+			if (!cubes.empty()) {
+				defects.took_effect("miss_nowhere_sees");
+			}
+			handed = cubes;
 		}
 		if (defects.miss_across_left_out) {
 			if (!handed.empty()) {
@@ -1980,13 +1997,18 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		std::set<uint32_t> seen = p_shell->seen_by_session[session];
 		std::vector<CubeSeen> handed;
 		if (defects.miss_beyond_kept && planted_now) {
-			std::set<uint32_t> everything;
-			handed = island_sees(std::nullopt, cubes, everything); // planted: distance is not asked
+			handed = shown_of(cubes); // planted: distance is not asked
 			if (handed != island_sees(viewer_stands(player, cubes), cubes, seen)) {
 				defects.took_effect("miss_beyond_kept");
 			}
 		} else {
 			handed = island_sees(viewer_stands(player, cubes), cubes, seen);
+		}
+		if (defects.miss_nowhere_sees && !viewer_stands(player, cubes).has_value()) {
+			handed = shown_of(cubes);
+			if (!handed.empty()) {
+				defects.took_effect("miss_nowhere_sees");
+			}
 		}
 		seen_now[session] = seen;
 		SeenAcross seen_across = p_shell->seen_across_by_session[session];
