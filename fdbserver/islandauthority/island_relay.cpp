@@ -25,6 +25,7 @@
 #include "fdbclient/NativeAPI.h"
 #include "fdbrpc/fdbrpc.h"
 #include "fdbserver/islandauthority/IslandAuthority.h"
+#include "fdbserver/islandauthority/island_discovery.h"
 #include "fdbserver/islandauthority/island_interest.h"
 #include "fdbserver/islandauthority/island_machine.h"
 #include "fdbserver/islandauthority/island_relay.h"
@@ -105,30 +106,39 @@ void fill_entropy() {
 
 // The edge on a real network: off unless a port is set. The settings are read from the environment of the server
 // process when an island's edge starts.
-//   ISLAND_AUTHORITY_EDGE_PORT               the UDP port of zone 0's edge; zone z listens on this port plus z
+//   ISLAND_AUTHORITY_EDGE_PORT               the first UDP port; a zone's edge listens on this port plus its place
+//   ISLAND_AUTHORITY_DISCOVERY_PORT          the first TCP port of the discovery (island_discovery.h), by the same
+//                                            rule; there is none when it is not set
 //   ISLAND_AUTHORITY_EDGE_SEED_FILE          a file of at least 32 bytes that seeds the session certificates; it
 //                                            is a secret, and it is never in the tree
 //   ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY   where the root and a client's certificate and key are written for a
 //                                            client to read, under zone-N; nothing is written when it is not set
 struct RealEdge {
 	int port = 0;
+	int discovery_port = 0;
 	std::string seed_file;
 	std::string client_directory;
 };
 RealEdge real_edge() {
 	RealEdge settings;
 	const char* port = std::getenv("ISLAND_AUTHORITY_EDGE_PORT");
+	const char* discovery_port = std::getenv("ISLAND_AUTHORITY_DISCOVERY_PORT");
 	const char* seed_file = std::getenv("ISLAND_AUTHORITY_EDGE_SEED_FILE");
 	const char* client_directory = std::getenv("ISLAND_AUTHORITY_EDGE_CLIENT_DIRECTORY");
 	settings.port = port == nullptr ? 0 : std::atoi(port);
+	settings.discovery_port = discovery_port == nullptr ? 0 : std::atoi(discovery_port);
 	settings.seed_file = seed_file == nullptr ? "" : seed_file;
 	settings.client_directory = client_directory == nullptr ? "" : client_directory;
 	if (settings.port <= 0 || settings.port > 65000 || settings.seed_file.empty()) {
 		settings.port = 0;
 	}
+	if (settings.discovery_port < 0 || settings.discovery_port > 65000) {
+		settings.discovery_port = 0;
+	}
 	return settings;
 }
-constexpr int64_t REAL_SESSION_SECONDS = 86400;
+// Thirteen days: a browser takes a certificate it is given the hash of only when it is valid for fourteen at most.
+constexpr int64_t REAL_SESSION_SECONDS = 1123200;
 
 // A viewer that sees nothing of a neighbour, or stands nowhere, has nothing here.
 using SeenAcross = std::set<std::pair<uint32_t, uint32_t>>; // by zone and gid
@@ -322,6 +332,7 @@ struct IslandShell {
 	Database database;
 	UID id;
 	uint32_t zone = ISLAND_ZONE;
+	uint32_t place = 0; // the zone's, by its row: which of the edge's ports it is
 	uint64_t owner = 0;
 	Reference<IslandLeaseHeld> lease_held;
 	PromiseStream<Event> mailbox;
@@ -497,6 +508,38 @@ Future<Void> publish_feed(IslandShell* p_shell) {
 	}
 }
 
+// Every zone there is, in the order of the rows.
+Future<std::vector<IslandZone>> read_zones(Database p_database) {
+	std::vector<IslandZone> zones;
+	std::string prefix = zones_prefix();
+	std::string end = netphys::releng::strinc(prefix);
+	Transaction transaction(p_database);
+	for (;;) {
+		Error failure;
+		try {
+			RangeResult rows =
+			    co_await transaction.getRange(KeyRangeRef(key_of(prefix), key_of(end)), ISLAND_ZONES_MOST);
+			for (KeyValueRef const& row : rows) {
+				std::optional<IslandZone> zone =
+				    parse_zone_row(netphys::gate::toByteString(row.key), netphys::gate::toByteString(row.value));
+				if (zone.has_value()) {
+					zones.push_back(zone.value());
+				}
+			}
+			break;
+		} catch (Error& error) {
+			failure = error;
+		}
+		co_await transaction.onError(failure);
+	}
+	if (zones.empty()) {
+		for (uint32_t zone = 0; zone < ISLAND_ZONE_COUNT; zone++) {
+			zones.push_back(IslandZone{ zone, zone });
+		}
+	}
+	co_return zones;
+}
+
 Future<Void> claim_island(IslandShell* p_shell) {
 	Transaction transaction(p_shell->database);
 	netphys::gate::FlowTxnAdapter adapter{ &transaction };
@@ -508,14 +551,19 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	}
 	co_await publish_feed(p_shell);
 	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
-	uint32_t first = (uint32_t)(p_shell->owner % ISLAND_ZONE_COUNT);
 	netphys::ClaimResult claim;
+	std::vector<IslandZone> zones;
 	for (;;) {
-		for (uint32_t offset = 0; offset < ISLAND_ZONE_COUNT && !claim.claimed; offset++) {
+		// Read again at each pass, so that a standby takes a zone whose row was written after it started.
+		std::vector<IslandZone> there_are = co_await read_zones(p_shell->database);
+		zones = there_are;
+		size_t first = (size_t)(p_shell->owner % zones.size());
+		for (size_t offset = 0; offset < zones.size() && !claim.claimed; offset++) {
 			if (planted_defects().standbys_wait) {
 				break;
 			}
-			uint32_t zone = (first + offset) % ISLAND_ZONE_COUNT;
+			IslandZone const candidate = zones[(first + offset) % zones.size()];
+			uint32_t zone = candidate.zone;
 			try {
 				Optional<netphys::ClaimResult> answered = co_await within(
 				    netphys::leaseClaim(adapter, zone, p_shell->owner, now_milliseconds(), LEASE_TERM_MILLISECONDS),
@@ -525,6 +573,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 				}
 				if (claim.claimed) {
 					p_shell->zone = zone;
+					p_shell->place = candidate.place;
 				}
 			} catch (Error& error) {
 				// A claim that ran out of time may have landed all the same. A later one takes the island again,
@@ -552,6 +601,9 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	Event event = read.get();
 	event.epoch = claim.epoch;
 	event.sequence = claim.tick;
+	for (IslandZone const& zone : zones) {
+		event.zones.push_back(zone.zone);
+	}
 	p_shell->party_seed = event.party_seed;
 	TraceEvent("IslandAuthority_Claimed", p_shell->id)
 	    .detail("Zone", p_shell->zone)
@@ -1091,6 +1143,10 @@ Future<Void> redirect_session(IslandShell* p_shell, uint64_t p_session, uint32_t
 				std::optional<netphys::ByteString> endpoint =
 				    co_await netphys::nodeEndpointRead(adapter, redirect.owner);
 				redirect.endpoint = endpoint.has_value() ? *endpoint : std::string();
+				if (redirect.endpoint.size() > REDIRECT_ENDPOINT_MOST) {
+					// The hash goes, whole: whoever needs it asks the discovery port that is left.
+					redirect.endpoint.resize(redirect.endpoint.rfind(':') + 1);
+				}
 			}
 			break;
 		} catch (Error& error) {
@@ -2264,6 +2320,12 @@ struct EdgeCloser {
 	}
 };
 
+Future<Void> publish_endpoint(Database p_database, uint64_t p_owner, std::string p_endpoint) {
+	Transaction transaction(p_database);
+	netphys::gate::FlowTxnAdapter adapter{ &transaction };
+	co_await netphys::nodeEndpointPublish(adapter, p_owner, netphys::ByteView(p_endpoint));
+}
+
 Future<Void> serve_edge(IslandShell* p_shell) {
 	// Under the simulator the certificates come from a constant and a fixed time, and the edge opens at once at
 	// a port made from the process's. On a real network they come from the seed file and the wall clock, and the
@@ -2309,6 +2371,7 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 		std::string directory = settings.client_directory + "/zone-" + std::to_string(p_shell->zone);
 		platform::createDirectory(directory);
 		writeFile(directory + "/root.pem", p_shell->leaves->root);
+		writeFile(directory + "/server-cert.pem", p_shell->leaves->serverCertificate);
 		writeFile(directory + "/client-cert.pem", p_shell->leaves->clientCertificate);
 		writeFile(directory + "/client-key.pem", p_shell->leaves->clientKey);
 	}
@@ -2320,7 +2383,7 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 
 	NetworkAddress local = g_network->getLocalAddress();
 	NetworkAddress address =
-	    simulated ? edge_address() : NetworkAddress(local.ip, (uint16_t)(settings.port + p_shell->zone), true, false);
+	    simulated ? edge_address() : NetworkAddress(local.ip, (uint16_t)(settings.port + p_shell->place), true, false);
 	EdgeCloser closer(p_shell);
 	p_shell->edge = makeReference<netphys_flow::UdpEdge>();
 	Reference<IUDPSocket> socket = co_await INetworkConnections::net()->createUDPSocket(local.isV6());
@@ -2333,6 +2396,15 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 	loops.add(netphys_flow::sendLoop(p_shell->edge, p_shell->feed.get()));
 	loops.add(edge_receive_loop(p_shell));
 	loops.add(edge_timer_loop(p_shell));
+	if (!simulated) {
+		std::string hash = certificate_hash(p_shell->leaves->serverCertificate);
+		uint16_t discovery_port =
+		    settings.discovery_port == 0 ? 0 : (uint16_t)(settings.discovery_port + p_shell->place);
+		if (discovery_port != 0) {
+			loops.add(serve_discovery(p_shell->database, NetworkAddress(local.ip, discovery_port, true, false), hash));
+		}
+		loops.add(publish_endpoint(p_shell->database, p_shell->owner, endpoint_value(address, discovery_port, hash)));
+	}
 	co_await loops.getResult();
 }
 

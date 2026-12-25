@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# island_edge -- the recruited island authority on a real network: its edge on a cluster of its own, and the desk whose authority it is, each with controls that must fail
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+step "Build the server, the tools, the seeder, the guest and the headless clients" <<'STEP'
+for output in fdbserver fdbcli seed avbd-guest netphys-loadclient netphys-wtclient; do
+	nix build --print-build-logs ".#$output" -o "$WORK/$output"
+done
+cat > "$WORK/programs.sh" <<EOF
+export FDBSERVER="$WORK/fdbserver/bin/fdbserver" FDB_SERVER="$WORK/fdbserver/bin/fdbserver"
+export FDBCLI="$WORK/fdbcli/bin/fdbcli" FDB_CLI="$WORK/fdbcli/bin/fdbcli" SEED="$WORK/seed/bin/seed"
+export GUEST_ELF="$WORK/avbd-guest/share/cube.elf" LOADCLIENT="$WORK/netphys-loadclient/bin/netphys_loadclient"
+export WTCLIENT="$WORK/netphys-wtclient/bin/netphys_wtclient"
+EOF
+STEP
+
+step -a "A cube is grabbed through the role's edge on a real UDP port" <<'STEP'
+. "$WORK/programs.sh"
+bash gates/scripts/island_edge_real.sh
+STEP
+
+step -a "The role's desk serves its certificate's hash and zone 7777" <<'STEP'
+. "$WORK/programs.sh"
+bash gates/scripts/island_desk.sh
+STEP
