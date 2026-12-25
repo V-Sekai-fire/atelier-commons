@@ -32,6 +32,21 @@ test('a free vertex falls and a pulled one hangs at its spring length or its wel
   assert.ok(Math.abs(row.error)<1e-5&&row.multiplier===row.force&&row.vertices[0]===2)
 })
 
+test('a swing is followed to second order, and to first with nothing carried over',t=>{
+  // One period of a spring of 2 Hz, against the cosine.
+  const mass=.01,w=4*Math.PI
+  const off=(steps,memory)=>{
+    const spring=stretch({ends:[0,1],rest:[1],stiffness:[mass*w*w]})
+    const solver=make_solver({position:[0,0,0,1.1,0,0],mass:[1,mass],pinned:[1,0],terms:[spring],iterations:20,...memory})
+    let worst=0
+    for(let i=1;i<=steps;i++){solver.step(.5/steps);worst=Math.max(worst,Math.abs(solver.body.position[3]-1-.1*Math.cos(w*.5*i/steps)))}
+    return worst
+  }
+  const second=off(200,{})/off(400,{}),first=off(200,{memory:0})/off(400,{memory:0})
+  t.diagnostic(`half the step: error ${second.toFixed(2)} times smaller, ${first.toFixed(2)} with nothing carried over; ${(1e3*off(400,{})).toFixed(2)} and ${(1e3*off(400,{memory:0})).toFixed(2)} mm`)
+  assert.ok(second>3.4&&first>1.7&&first<2.3)
+})
+
 test('a spring that stiffens hangs where its own curve carries the weight, and goes slack',()=>{
   // The same spring under 1, 4 and 16 times the weight: ever less gives.
   const reach=[1,4,16].map(kilograms=>{
