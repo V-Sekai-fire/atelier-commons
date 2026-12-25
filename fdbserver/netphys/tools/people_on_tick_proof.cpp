@@ -236,11 +236,11 @@ struct World {
 		tick_of_people = packets.empty() ? tick_of_people : packets.front().state.avatar.tick;
 		for (std::pair<const uint64_t, netphys::SpaceSession>& session : sessions) {
 			uint32_t player = people.player_of_session(session.first).value_or(0);
-			std::vector<netphys::vischeck::Point> places;
+			std::map<uint32_t, std::vector<netphys::vischeck::Point>> places;
 			if (stand.contains(player)) {
-				places.push_back(stand[player]);
+				places[player] = { stand[player] };
 			}
-			people.hand(session.first, player, places, packets, now_us, session.second.outbox);
+			people.hand_to(session.first, player, places, packets, now_us, session.second.outbox);
 			uint64_t before = viewers[session.first].packets;
 			viewers[session.first].take(session.second.outbox, now_us);
 			if (places.empty()) {
@@ -747,6 +747,58 @@ void judge_replaced(Defects const& p_defects) {
 	require(world.step()[2].avatars.contains(201), "replaced: the person left with the earlier session");
 }
 
+// One goes away for some time and comes back: the viewer by session 1, or the person they see, or one of that person's
+// hands. The head and the hands must be there again within 4 steps, though nothing moves them.
+void judge_returns(Defects const& p_defects) {
+	enum class Case { viewer, viewer_while_turning, viewer_while_crossing, seen, hand };
+	for (Case returns :
+	     { Case::viewer, Case::viewer_while_turning, Case::viewer_while_crossing, Case::seen, Case::hand }) {
+		for (int more = 0; more < 32; more += 3) { // so that no keyframe comes in time by chance
+			World world(p_defects);
+			std::map<uint64_t, Received> received;
+			std::function<void(bool, bool, bool)> turn = [&](bool p_viewer, bool p_seen, bool p_hand) {
+				int count = (int)world.move_ticks[2];
+				bool elsewhere = returns == Case::viewer_while_crossing && !p_viewer && count % 100 < 50;
+				if (p_viewer) {
+					world.move(1, 201, 0, 0);
+				}
+				if (p_seen) {
+					int16_t way =
+					    returns == Case::viewer_while_turning && !p_viewer ? (count % 20 < 10 ? 9000 : -9000) : 0;
+					world.move(2,
+					           202,
+					           way,
+					           p_hand ? HEAD_AND_HANDS : HEAD_AND_HANDS & ~(1 << 2),
+					           elsewhere ? OTHER_ZONE : ZONE);
+					for (uint32_t part = 1; part <= 3; part++) {
+						if (part != 2 || p_hand) {
+							world.part(2, 202, part, 1000000 + part * 200000);
+						}
+					}
+				}
+				world.move(3, 203, 0, 0); // somebody is always there
+				received = world.step();
+			};
+			for (int step = 0; step < 45; step++) { // the last keyframe of 202 is three steps before the end
+				turn(true, true, true);
+			}
+			require(received[1].parts.size() == 3, "returns: the parts are not there at first");
+			bool viewer = returns != Case::seen && returns != Case::hand;
+			// A hand is away for less than a second: a longer time makes a keyframe overdue, and it is sent anyway.
+			int away = returns == Case::hand ? 1 + more : 330 + more;
+			for (int step = 0; step < away; step++) {
+				turn(!viewer, returns != Case::seen, returns != Case::hand);
+			}
+			require(!received.contains(1) == viewer, "returns: nobody went away");
+			require(returns != Case::hand || received[1].parts.size() == 2, "returns: the hand did not go");
+			for (int step = 0; step < 4; step++) {
+				turn(true, true, true);
+			}
+			require(received[1].parts.size() == 3, "returns: somebody has no head and hands 4 steps after a return");
+		}
+	}
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
@@ -759,6 +811,7 @@ int main(int p_count, char** p_arguments) {
 	judge_band(Defects{}, false);
 	judge_band(Defects{}, true);
 	judge_replaced(Defects{});
+	judge_returns(Defects{});
 	judge_walk(Defects{});
 	judge_crowds(Defects{});
 	uint64_t machine_us = 0;
@@ -800,6 +853,12 @@ int main(int p_count, char** p_arguments) {
 		{ "a session that lost its player is not told",
 		  &Defects::replaced_not_told,
 		  "replaced: the earlier session is not told with each MOVE" },
+		{ "what a viewer was told is kept while they are away",
+		  &Defects::away_keeps_told,
+		  "returns: somebody has no head and hands 4 steps after a return" },
+		{ "what was told of a part is kept while it is not tracked",
+		  &Defects::untracked_keeps_told,
+		  "returns: somebody has no head and hands 4 steps after a return" },
 		{ "there is no band", &Defects::no_band, "band: somebody near has no head" },
 		{ "whom a viewer saw is forgotten when they change islands",
 		  &Defects::seen_by_island,
@@ -823,6 +882,7 @@ int main(int p_count, char** p_arguments) {
 		judge(planted);
 		judge_band(planted, true);
 		judge_replaced(planted);
+		judge_returns(planted);
 		judge_walk(planted);
 		judge_crowds(planted);
 		bool caught = false;
