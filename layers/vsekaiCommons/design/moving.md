@@ -22,7 +22,9 @@ numbers only. A client does the same to show its own person at once. Its known a
 `player_vectors.json`, under `steps` and `parts`.
 
 1. If the newest `MOVE` was accepted more than `players.move_held_ticks` island ticks ago, the direction is
-   zero. The person stands still and stays in the world.
+   zero, and the person stands still. After ten seconds with no `MOVE` they leave the world, because their client may
+   have vanished without a word. Their next `MOVE` brings them back to the same place. A person also leaves when
+   their session ends.
 2. If the direction is longer than full, it's shortened. With _n_ = x² + z², when _n_ is over 32767², each of the
    two is multiplied by 32767 and divided by the whole square root of _n_, rounded toward zero.
 3. The velocity code of each axis is the direction times `players.move_speed_code_max` (4096, which is 4.0 m/s),

@@ -24,8 +24,8 @@
 // (The step), commands.md (MOVE), presence.md and entity_packet.md (The avatar and its parts).
 //
 // A player has one session: the one that was made theirs last. A person comes into the world with the first MOVE of
-// their session and leaves it when the session ends. One that only goes silent stands still and stays. Someone who
-// comes back stands where they were.
+// their session and leaves it when the session ends, or when no MOVE has come for GONE_AFTER_STEPS: their client may have
+// vanished without a word. Before that, one who goes silent stands still. Someone who comes back stands where they were.
 #ifndef FDBSERVER_NETPHYS_PEOPLE_ON_TICK_H
 #define FDBSERVER_NETPHYS_PEOPLE_ON_TICK_H
 
@@ -44,6 +44,9 @@
 #include <vector>
 
 namespace netphys::people {
+
+// Ten seconds. A client that loads something for some seconds only stands still.
+constexpr uint64_t GONE_AFTER_STEPS = 320;
 
 // Planted in a test only. `took_effect` is told each time one changed an outcome.
 struct Defects {
@@ -157,6 +160,14 @@ struct People {
 	// them; p_tick and p_hlc are what the packets say.
 	std::vector<PersonSeen> step(uint32_t p_zone, uint64_t p_step, uint64_t p_tick, uint64_t p_hlc, Defects const& p_defects) {
 		std::vector<PersonSeen> seen;
+		for (std::map<uint32_t, Person>::iterator person = people.begin(); person != people.end();) {
+			if (p_step <= person->second.taken_at + GONE_AFTER_STEPS) {
+				++person;
+				continue;
+			}
+			places[person->first] = person->second.root; // the session is still theirs, and its next MOVE brings them back
+			person = people.erase(person);
+		}
 		for (std::pair<const uint32_t, Person>& entry : people) {
 			Person& person = entry.second;
 			player::Move const& move = person.newest;
@@ -297,10 +308,16 @@ inline void hand_people(SessionOutbox& r_outbox,
 class SessionPeople {
 public:
 	static constexpr uint64_t STEP_US = 31250;
-	static constexpr uint64_t STEPS_AT_ONCE_MOST = 4;
+	// No MOVE is worth more than these, so a host that stood still longer makes no more of them up.
+	static constexpr uint64_t STEPS_AT_ONCE_MOST = player::MOVE_HELD_TICKS;
 
 	Defects defects;
 	std::vector<player::Place> start_points;
+	// Told when a session becomes a player's, with the session that had them until then.
+	std::function<void(uint32_t p_player, uint64_t p_session, std::optional<uint64_t> p_before)> on_player =
+	    [](uint32_t, uint64_t, std::optional<uint64_t>) {};
+	uint64_t steps_made = 0;
+	uint64_t steps_lost = 0; // not made up, because the host stood still
 
 	// Whether the datagram is of the kinds that belong to people. When it is, it has been taken or dropped, and it is
 	// nothing else to the host. p_hosted: whether this host steps the zone.
@@ -387,17 +404,27 @@ public:
 	// rate is; nothing when none is due.
 	std::optional<std::vector<PersonSeen>> step_due(uint32_t p_zone, uint64_t p_tick, uint64_t p_now_us) {
 		std::map<uint32_t, IslandOfPeople>::iterator found = islands.find(p_zone);
-		if (found == islands.end() || found->second.people.people.empty()) {
+		if (found == islands.end()) {
 			return std::nullopt;
 		}
 		IslandOfPeople& island = found->second;
-		if (island.stepped_us == 0 || p_now_us - island.stepped_us > STEPS_AT_ONCE_MOST * STEP_US) {
-			island.stepped_us = p_now_us - STEP_US; // the first step, or the host stood still: that time is not made up
+		if (island.people.people.empty()) {
+			island.stepped_us = 0; // the time with nobody there is no step of anybody
+			return std::nullopt;
+		}
+		if (island.stepped_us == 0) {
+			island.stepped_us = p_now_us - STEP_US;
+		}
+		uint64_t due = (p_now_us - island.stepped_us) / STEP_US;
+		if (due > STEPS_AT_ONCE_MOST) {
+			steps_lost += due - STEPS_AT_ONCE_MOST;
+			island.stepped_us += (due - STEPS_AT_ONCE_MOST) * STEP_US;
 		}
 		std::optional<std::vector<PersonSeen>> shown;
 		while (p_now_us - island.stepped_us >= STEP_US) {
 			island.stepped_us += STEP_US;
 			island.steps++;
+			steps_made++;
 			shown = island.people.step(p_zone, island.steps, p_tick, (p_tick * 1000 / 64) << 16, defects);
 		}
 		return shown;
@@ -437,12 +464,15 @@ private:
 			if (!p_may_begin) {
 				return false;
 			}
+			std::optional<uint64_t> before;
 			for (std::pair<const uint64_t, uint32_t>& other : player_of) {
 				if (other.second == p_player) {
+					before = other.first;
 					other.second = 0;
 				}
 			}
 			player_of[p_session] = p_player;
+			on_player(p_player, p_session, before);
 			return true;
 		}
 		if (known->second != p_player && defects.written_player_accepted) {

@@ -232,7 +232,8 @@ void judge(Defects const& p_defects) {
 	require(world.root(201) == before, "a step was taken before 1/32 s had passed");
 	world.now_us += 60 * STEP_US;
 	world.step();
-	require(world.root(201)[0] == before[0] + 125004, "the time a host stood still was walked");
+	// The newest MOVE was taken a step before `before`, so seven of its eight are left.
+	require(world.root(201)[0] == before[0] + 7 * 125004, "a host that stood still made up another time than the MOVE's own");
 
 	// Packets that act for somebody else, are of the past, or are a position.
 	before = world.root(202);
@@ -256,8 +257,24 @@ void judge(Defects const& p_defects) {
 	}
 	require(world.root(201)[0] == before[0] + 8 * 125004, "a MOVE older than eight steps still moves its player");
 	require(world.step()[2].avatars.contains(201), "a person who went silent has left the world");
+	for (int step = 0; step < 290; step++) {
+		world.move(2, 202, 0, HEAD_AND_HANDS);
+		world.move(4, 204, 0, 0);
+		world.step();
+	}
+	require(world.step()[2].avatars.contains(201), "a person was taken away before ten seconds of silence");
+	for (int step = 0; step < 20; step++) {
+		world.move(2, 202, 0, HEAD_AND_HANDS);
+		world.step();
+	}
+	require(!world.step()[2].avatars.contains(201), "a person is still shown after ten seconds of silence");
 
 	// A part that is no longer tracked is gone, and does not come back at its old place.
+	world.move(1, 201, 0, HEAD_AND_HANDS);
+	for (uint32_t part = 1; part <= 3; part++) {
+		world.part(1, 201, part, 1000000);
+	}
+	require(world.step()[2].parts.size() == 3, "a person who came back has not their parts");
 	world.move(1, 201, 0, 0b0010);
 	require(world.step()[2].parts.size() == 1, "a part that is not tracked is sent");
 	world.move(1, 201, 0, HEAD_AND_HANDS);
