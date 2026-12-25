@@ -14,7 +14,9 @@ export function setAdult(on){
   // Do not keep gated entries in memory after the setting is turned off.
   if(!on)for(const pack of libraryPacks)if(pack.adult)loaded.delete(pack.sha256)
 }
-export const visiblePacks=(kind,adult=adultOn())=>libraryPacks.filter(pack=>pack.kind===kind&&(adult||!pack.adult))
+// Finished packs only, unless Labs is asked for by name.
+export const visiblePacks=(kind,adult=adultOn(),labs=false)=>
+  libraryPacks.filter(pack=>pack.kind===kind&&(adult||!pack.adult)&&!!pack.labs===labs)
 export const hasAdultPacks=libraryPacks.some(pack=>pack.adult)
 
 const loaded=new Map()
@@ -27,8 +29,8 @@ export async function fetchPack(pack,{adult=adultOn(),get=fetch,base=import.meta
   if(bytes.byteLength!==pack.bytes||await digest(bytes)!==pack.sha256)throw Error('Library pack failed verification.')
   return parsePack(pack.kind,new Uint8Array(bytes))
 }
-export async function libraryEntries(kind){
-  const packs=visiblePacks(kind)
+export async function libraryEntries(kind,{labs=false}={}){
+  const packs=visiblePacks(kind,adultOn(),labs)
   const read=await Promise.all(packs.map(pack=>{
     if(!loaded.has(pack.sha256))loaded.set(pack.sha256,fetchPack(pack).catch(error=>{loaded.delete(pack.sha256);throw error}))
     return loaded.get(pack.sha256)

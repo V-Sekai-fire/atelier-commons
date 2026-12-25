@@ -26,6 +26,7 @@ export function checkSet(inputs){
     if(!kind)throw Error(name+': unknown pack format')
     const pack=parsePack(kind,bytes)
     const adultFile=/(^|[.-])adult\.json$/.test(name)
+    if(/(^|[.-])labs([.-]|$)/.test(name.replace(/\.json$/,''))!==pack.labs)throw Error(name+': the file name and the Labs flag disagree')
     if(adultFile!==pack.adult)throw Error(name+': the file name and the 18+ flag disagree')
     // Rewrite in one form, so the same entries always give the same digest.
     const data=Buffer.from(JSON.stringify(pack))
@@ -82,9 +83,9 @@ async function main([source,out]){
     const size=await archive(chosen,join(out,packAssets[key]))
     console.log(packAssets[key]+' · '+chosen.length+' packs · '+size+' bytes')
   }
-  const pins=packs.map(({kind,pack,data})=>({id:pack.id,kind,version:pack.version,adult:pack.adult,
+  const pins=packs.map(({kind,pack,data})=>({id:pack.id,kind,version:pack.version,adult:pack.adult,labs:pack.labs,
     entries:pack.entries.length,ready:pack.entries.filter(e=>e.state==='ready').length,bytes:data.length,sha256:digest(data)}))
   await writeFile(new URL('../services/library-packs.json',import.meta.url),JSON.stringify({packs:pins},null,2)+'\n')
-  for(const pin of pins)console.log(pin.id+' v'+pin.version+' · '+pin.ready+' of '+pin.entries+' ready'+(pin.adult?' · 18+':''))
+  for(const pin of pins)console.log(pin.id+' v'+pin.version+' · '+pin.ready+' of '+pin.entries+(pin.labs?' ready · Labs':' ready')+(pin.adult?' · 18+':''))
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await main(process.argv.slice(2))

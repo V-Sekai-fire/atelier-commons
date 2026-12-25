@@ -3,7 +3,7 @@
 // Turn the costume lists and character sheets into outfit and character packs.
 //   node scripts/gallery-import/costumes.mjs <work folder>
 // Reads cache/, writes packs/ and report/. Both stay outside the repository.
-import {existsSync,readFileSync,writeFileSync} from 'node:fs'
+import {existsSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {dress,garments,colours} from './clothing-terms.mjs'
 import {buildOutfit} from '../../src/content/library-check.js'
 import {sourceLeak} from '../../src/content/library-packs.js'
@@ -20,6 +20,7 @@ export function unbias(list){
   return values=>Object.fromEntries(keys.map(k=>[k,Math.max(-38,Math.min(38,Math.round(((values[k]??0)-common[k])*.6)))]).filter(([,v])=>v))
 }
 const plain=unbias(faces)
+const approved=f=>new Set(existsSync(work+'/report/'+f)?json('report/'+f):[]),seen=approved('approved-outfits.json'),seenFaces=approved('approved-characters.json')
 const families={春季穿搭:'spring',夏季穿搭:'summer',秋季穿搭:'autumn',冬季穿搭:'winter','内衣・睡衣':'lingerie',性感穿搭:'glamour','泳装・度假':'beach','派对・礼服':'party',
   制服与校园风:'school',偶像与舞台:'stage',军事与科幻:'science-fiction',和服:'kimono',奇幻:'fantasy',居家与睡衣:'home',春夏休闲:'spring',泳装:'beach',洛丽塔与地雷系:'lolita',礼服与派对:'party',秋冬休闲:'autumn',职业与角色扮演:'work',节庆与季节:'festive',运动:'sport',通勤与职场:'office',
   日韩日常:'everyday',都市职场:'office',法式复古:'french-vintage',礼服派对:'party',学院制服:'school',国风雅韵:'chinese-classical',街头潮酷:'street',运动休闲:'sport',甜美哥特:'sweet-gothic',幻想立绘:'fantasy',纯欲辣妹:'glamour',泳装度假:'beach',甜美少女:'sweet'}
@@ -39,10 +40,12 @@ function add(source,name,zh,family,adult,texts){
   const common={id,name:{...(zh?{zh:fit(clean(zh))}:{}),en:capital(fit(clean(name)))},tags:tagsOf(family,read),adult}
   const palette=[...new Set(read.pieces.map(p=>p.colour).filter(Boolean))].slice(0,8)
   let entry={...common,state:'blank'}
-  if(read.covered){
+  // A missing or merely similar piece is a visible error, so only a whole outfit is ready, and
+  // only once it has been looked at on the body.
+  if(read.covered&&!read.partial){
     const ready={...common,state:'ready',style:{rendering:'atelier',family,palette},pieces:garments(read.pieces),partial:read.partial}
     // Dress a wardrobe with it here. One that cannot be built is not ready.
-    try{buildOutfit(ready);entry=ready}catch(error){index.push([id,source,'does not build: '+error.message])}
+    try{buildOutfit(ready);if(seen.has(source))entry=ready;else index.push([id,source,'not passed by eye'])}catch(error){index.push([id,source,'does not build: '+error.message])}
   }
   outfits.push(entry);index.push([id,source,entry.state,read.partial?'partial':'complete',read.pieces.map(p=>p.preset).join('+'),read.missing.join('+')])
   return entry
@@ -76,20 +79,20 @@ roster.forEach((c,n)=>{
   const outfit=p&&add(c.id,p.title,c.标题,family,revealing,p.summary.replace(/\.$/,'').split(/,\s*(?:and\s+)?/))
   const face=faces[c.id]?.values&&plain(faces[c.id].values)
   // The Atelier body is a woman's. The ten men wait for a base of their own.
-  const why=c.性别==='男'?'no body base':!(age>=18)?'age':!face?'no face yet':!(height>=120&&height<=220)?'height':null
+  const why=c.性别==='男'?'no body base':!(age>=18)?'age':!face?'no face yet':!(height>=120&&height<=220)?'height':!seenFaces.has(c.id)?'not passed by eye':null
   if(why){characters.push({...common,state:'blank'});index.push([id,c.id,'blank',why]);return}
   const hair=p?.hair??'',colour=[...hairWords].map(([re,v])=>[hair.search(re),v]).filter(([i])=>i>=0).sort((a,b)=>a[0]-b[0])[0]?.[1]
   characters.push({...common,state:'ready',style:{rendering:'atelier',family:childlike?'everyday':family,palette:childlike?[]:outfit?.style?.palette??[]},height,face,look:colour?{hairColor:colour}:{},...(outfit?.state==='ready'&&!childlike?{outfit:outfit.id}:{})})
   index.push([id,c.id,'ready'])
 })
-for(const [kind,list] of [['outfits',outfits],['characters',characters]])for(const adult of [false,true]){
-  const entries=list.filter(e=>e.adult===adult),name=kind+(adult?'-adult':'')
+for(const [kind,list] of [['outfits',outfits],['characters',characters]])for(const adult of [false,true])for(const labs of [false,true]){
+  const entries=list.filter(e=>e.adult===adult&&(e.state==='blank')===labs),name=kind+(labs?'-labs':'')+(adult?'-adult':''),file=work+'/packs/'+kind+(labs?'.labs':'')+(adult?'.adult':'')+'.json'
+  rmSync(file,{force:true})
   if(!entries.length)continue
-  const pack={format:'atelier-'+kind+'-1',id:name,version:1,adult,entries},leak=sourceLeak(pack)
+  const pack={format:'atelier-'+kind+'-1',id:name,version:1,adult,labs,entries},leak=sourceLeak(pack)
   if(leak)throw Error('A label names a source: '+leak)
-  writeFileSync(work+'/packs/'+kind+(adult?'.adult':'')+'.json',JSON.stringify(pack))
-  const ready=entries.filter(e=>e.state==='ready')
-  console.log(name+': '+ready.length+' of '+entries.length+' ready'+(kind==='outfits'?', '+ready.filter(e=>!e.partial).length+' complete':''))
+  writeFileSync(file,JSON.stringify(pack))
+  console.log(name+': '+entries.length)
 }
 writeFileSync(work+'/report/index.tsv',index.map(r=>r.join('\t')).join('\n'))
 const ranked=[...missing].sort((a,b)=>b[1]-a[1])

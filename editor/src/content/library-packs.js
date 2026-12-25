@@ -45,7 +45,7 @@ const character=either(entryId('character'),{
 })
 const entries={poses:pose,outfits:outfit,characters:character}
 const packSchema=Object.fromEntries(packKinds.map(kind=>[kind,z.strictObject({
-  format:z.literal(packFormats[kind]),id:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),version:z.int().positive(),adult:z.boolean(),
+  format:z.literal(packFormats[kind]),id:z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),version:z.int().positive(),adult:z.boolean(),labs:z.boolean().default(false),
   entries:z.array(entries[kind]).min(1).max(4096)
 }).superRefine((pack,ctx)=>{
   const fail=message=>ctx.addIssue({code:'custom',message})
@@ -55,6 +55,9 @@ const packSchema=Object.fromEntries(packKinds.map(kind=>[kind,z.strictObject({
     seen.add(entry.id)
     // The gated set is a separate file, so one flag out of place would ship it to everyone.
     if(entry.adult!==pack.adult)return fail('Entry '+entry.id+' does not belong in this pack.')
+    // Finished and unfinished work never share a file.
+    if((entry.state==='blank')!==pack.labs)return fail('Entry '+entry.id+(pack.labs?' is finished and does not belong in Labs.':' is not finished. Put it in Labs.'))
+    if(entry.partial)return fail('Entry '+entry.id+' lacks pieces and cannot ship as finished.')
     if(entry.partner&&(entry.partner===entry.id||!entry.placement))return fail('Pair pose '+entry.id+' needs a partner and a placement.')
   }
 })]))

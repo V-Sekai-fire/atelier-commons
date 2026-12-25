@@ -8,7 +8,7 @@ const shown=48
 // A blank entry keeps its card, greyed, so the library shows what is missing.
 function entryCard(entry,apply,error){
   const blank=entry.state==='blank'
-  const label=entry.name.en+(blank?' · Not ready':entry.partial?' · Some pieces missing':'')
+  const label=entry.name.en+(blank?' · Not ready':'')
   const card=button('',async()=>{
     card.disabled=true
     try{await apply(entry)}catch(e){error(e)}finally{card.disabled=false}
@@ -22,7 +22,8 @@ function entryCard(entry,apply,error){
 
 export function librarySection(ctx,kind,title,apply){
   const root=div('stack pack-section')
-  if(!visiblePacks(kind).length){root.hidden=true;return root}
+  const finished=visiblePacks(kind).length>0,waiting=visiblePacks(kind,undefined,true)
+  if(!finished&&!waiting.length){root.hidden=true;return root}
   const status=attr(info('Loading…'),{role:'status'})
   const grid=div('pack-grid')
   const search=attr(h('input'),{type:'search',placeholder:'Search '+title.toLowerCase(),'aria-label':'Search '+title.toLowerCase(),autocomplete:'off'})
@@ -34,12 +35,28 @@ export function librarySection(ctx,kind,title,apply){
       return words.every(word=>text.includes(word))
     })
     grid.replaceChildren(...found.slice(0,shown).map(e=>entryCard(e,apply,error=>ctx.error(error))))
-    const waiting=entries.filter(e=>e.state==='blank').length
-    status.textContent=(found.length>shown?shown+' of '+found.length+' shown. Search to narrow the list.':found.length+' found.')+
-      (waiting?' '+waiting+' not ready yet.':'')
+    status.textContent=(found.length>shown?shown+' of '+found.length+' shown. Search to narrow the list.':found.length+' found.')
   }
   search.oninput=draw
-  root.append(titleRow(title),search,status,grid)
+  root.append(titleRow(title))
+  if(finished)root.append(search,status,grid)
+  else root.append(info('Nothing here is finished yet. See Labs.'))
+  // Labs holds what is not finished: apart, closed, greyed, and read only when somebody opens it.
+  if(waiting.length){
+    const rest=div('pack-grid'),more=attr(info('Experiments that are not good enough yet. They cannot be used.'),{role:'status'})
+    const box=h('details','pack-labs',h('summary','','🧪 Labs · '+waiting.reduce((n,p)=>n+p.entries,0)),more,rest)
+    box.ontoggle=async()=>{
+      if(!box.open||rest.childNodes.length)return
+      more.textContent='Loading…'
+      try{
+        const list=await libraryEntries(kind,{labs:true})
+        rest.replaceChildren(...list.slice(0,shown).map(e=>entryCard(e,apply,error=>ctx.error(error))))
+        more.textContent='Experiments that are not good enough yet. They cannot be used.'+(list.length>shown?' '+shown+' of '+list.length+' shown.':'')
+      }catch(error){more.textContent=error.message}
+    }
+    root.append(box)
+  }
+  if(!finished)return root
   libraryEntries(kind).then(list=>{entries=list;if(root.isConnected)draw()}).catch(error=>{status.textContent=error.message})
   return root
 }

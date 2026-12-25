@@ -60,9 +60,19 @@ test('unknown joints, garments, fabrics and sliders are refused',()=>{
 
 test('a blank entry carries no parameters and a ready entry must carry all of them',()=>{
   const blank={id:'pose-0009',state:'blank',name:name('Kneel'),tags:[],adult:false}
-  assert.equal(readPack('poses',pack('poses',[blank])).entries[0].state,'blank')
-  assert.throws(()=>readPack('poses',pack('poses',[{...blank,turns:{head:[0,0,0,1]}}])))
+  assert.equal(readPack('poses',pack('poses',[blank],{labs:true})).entries[0].state,'blank')
+  assert.throws(()=>readPack('poses',pack('poses',[{...blank,turns:{head:[0,0,0,1]}}],{labs:true})))
   assert.throws(()=>readPack('poses',pack('poses',[{...blank,state:'ready'}])))
+})
+
+test('finished and unfinished entries never share a pack',()=>{
+  const blank={id:'pose-0009',state:'blank',name:name('Kneel'),tags:[],adult:false}
+  assert.throws(()=>readPack('poses',pack('poses',[pose('pose-0001'),blank])),/not finished/)
+  assert.throws(()=>readPack('poses',pack('poses',[pose('pose-0001'),blank],{labs:true})),/finished and does not belong/)
+  assert.throws(()=>readPack('outfits',pack('outfits',[outfit('outfit-0001',{partial:true})])),/lacks pieces/)
+  assert.throws(()=>checkSet([file('poses.json',pack('poses',[blank],{labs:true}))]),/Labs flag disagree/)
+  assert.equal(checkSet([file('poses.labs.json',pack('poses',[blank],{labs:true}))]).length,1)
+  assert.ok(visiblePacks('poses',true).every(p=>!p.labs))
 })
 
 test('pair poses name each other',()=>{

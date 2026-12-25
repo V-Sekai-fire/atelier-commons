@@ -129,3 +129,18 @@ single poses over a bar.
 The editor's own face fit on the front head of each sheet, about 15 a minute on five pages. Many sliders end at the
 solver's limit in the same direction on different cards, which is the drawing style and not the person. The median over
 all cards is taken out, the rest is kept at 0.6 of its strength and within 38 of 100. Likeness has not been judged yet.
+
+## Labs (operator, 2026-12-25): anything with a noticeable error is greyed out and kept apart
+
+The measures let visibly wrong work through, so they now only choose what is worth looking at. An entry is finished
+when somebody has looked at it beside its reference and found nothing wrong. Finished entries and Labs entries are in
+separate packs, and the build refuses a pack that mixes them.
+
+| Looked at | Passed | Why the rest failed |
+| --- | --- | --- |
+| 117 poses that were inside every bar | 5 | hands that do not touch what they should, tiptoes, a lean, raised feet |
+| 10 of the 38 outfits with every piece named | 0 | the words match and the cut does not; a jacket is poked through by the knit under it |
+| 8 characters | 0 | no likeness to the card, and no hair |
+
+The other 28 outfits use the same few garments and were not looked at. They are in Labs. The face job was stopped at 770
+of 986 cards, since more of the same would not add likeness.
