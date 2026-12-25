@@ -1,0 +1,11 @@
+# island_physics: planted: the guest's rows are not the bytes their name says. The run must fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysicsControlWrongGuest'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'moving'
+    guest_file = 'cube.elf'
+    plant_wrong_guest = true

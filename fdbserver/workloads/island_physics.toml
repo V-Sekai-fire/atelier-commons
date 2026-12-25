@@ -1,0 +1,10 @@
+# island_physics: one cube is held, and the holder is lost while the others fall on it. The guest is read from the run's directory.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysics'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'moving'
+    guest_file = 'cube.elf'

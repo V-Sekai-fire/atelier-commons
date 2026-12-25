@@ -1,0 +1,11 @@
+# island_physics: planted: the island's tick stands while its world is late. The run must fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysicsControlTickWaits'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'late'
+    guest_file = 'cube.elf'
+    plant_tick_waits = true
