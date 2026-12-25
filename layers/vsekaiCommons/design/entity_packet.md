@@ -16,7 +16,7 @@ contract, and they're append-only.
 | 4–27  | `pos`         | 3 × Int64 | absolute position, micrometers                                |
 | 28–33 | `vel`         | 3 × Int16 | velocity, scaled against `V_MAX_UM_PER_TICK` = 500000 µm/tick |
 | 34–39 | `accel`       | 3 × Int16 | acceleration, scaled against `A_MAX` = 2 × V_MAX (µm/tick²)   |
-| 40–47 | `hlc`         | u64       | the island clock stamp (48 bits ms + 16 bits counter)         |
+| 40–47 | `hlc`         | u64       | the island clock stamp (48 bits ms + 16 bits counter); not in a client's `tracked_part` |
 | 48–51 | `class_owner` | u32       | top byte = class, low 24 bits = owner                         |
 | 52–55 | `sub_index`   | u32       | per-class sub-index                                           |
 | 56–61 | `rot`         | 3 × Int16 | orientation, swing-twist (below)                              |
@@ -91,7 +91,7 @@ that is tracked. The root is a point on the floor that the authority alone moves
 and the hands are around it.
 
 In both classes, `gid` and the owner in `class_owner` are the player's number, `accel` is zero, and
-`hlc` is the island clock's stamp. A packet whose `gid` isn't its owner, or whose owner is 0, is dropped. A
+`hlc` is the island clock's stamp, but in a part from a client. A packet whose `gid` isn't its owner, or whose owner is 0, is dropped. A
 player's number is the same on every island, so `gid` names the person, and `zone` says which island speaks.
 
 #### The parts of a body
@@ -175,20 +175,52 @@ another:
 
 #### The payload of a tracked part
 
-| Bytes | Field  | Type     | Meaning                                                                         |
-| ----- | ------ | -------- | ------------------------------------------------------------------------------- |
-| 62–67 | zero   | 6 bytes  | senders write zero                                                              |
-| 68–75 | `tick` | u64      | from the authority, as in the `avatar`; from a client, the client's own tick    |
-| 76–79 | `zone` | u32      | the island                                                                      |
-| 80–97 | zero   | 18 bytes | senders write zero                                                              |
+From the authority:
 
-- From a client, `pos` is the part's offset from the avatar's root, along the world's axes, in micrometers. It
-  isn't a place in the world. That's the one exception to [the rule of one frame](#one-frame), and it's to be removed. `vel` is the velocity of that offset, and `hlc` is 0.
-- The authority clamps the offset to `players.part_reach_um` on each axis, and the velocity of an axis that it
-  clamped is 0. Then it adds the root, and relays the sum: from the authority, `pos` is the part's place in the
-  world, and `vel` is the sum of the root's velocity and the part's, held to the range of an Int16.
-- `rot` is relayed as it came.
+| Bytes | Field  | Type     | Meaning                                  |
+| ----- | ------ | -------- | ---------------------------------------- |
+| 62–67 | zero   | 6 bytes  | senders write zero                       |
+| 68–75 | `tick` | u64      | as in the `avatar`                       |
+| 76–79 | `zone` | u32      | the island                               |
+| 80–97 | zero   | 18 bytes | senders write zero                       |
+
+- `pos` is the part's place in the world, and `vel` its velocity in the world.
 - A part has the root of its own tick in it. The avatar of that tick needn't come with it.
+
+From a client:
+
+| Bytes | Field         | Type    | Meaning                                                             |
+| ----- | ------------- | ------- | ------------------------------------------------------------------- |
+| 40–47 | `root_x`      | Int64   | the client's own root, along the world's X. It's in `hlc`'s place   |
+| 62–67 | zero          | 6 bytes | senders write zero                                                  |
+| 68–75 | `tick`        | u64     | the `tick` of [the `MOVE`](commands.md#move) that it belongs to     |
+| 76–79 | `zone`        | u32     | the island                                                          |
+| 80    | `part_layout` | u8      | 1 (`players.part_layout`). A part with another number is dropped    |
+| 81    | zero          | 1 byte  | senders write zero                                                  |
+| 82–89 | `root_y`      | Int64   | the client's own root, along the world's Y                          |
+| 90–97 | `root_z`      | Int64   | the client's own root, along the world's Z                          |
+
+- `pos` is the part's place in the world, and `vel` its velocity in the world. `rot` is the part's turn, and is relayed
+  as it came.
+- The root is where the client has itself after its step with that `MOVE`. It's a place in the world too, of the same
+  tick, so one packet says how the part stands to the person and needs no other packet. It never moves the avatar:
+  the authority alone says where a person is.
+- The authority drops a part in which any other byte isn't zero, and one whose `tick` isn't later than the newest that
+  came of that part.
+
+What the authority does with it:
+
+1. The newest part that came waits until a `MOVE` of its tick, or a later one, is taken. It waits as long as that takes,
+   and the one before it goes on meanwhile.
+2. Then the part's place less the client's root is clamped to `players.part_reach_um` on each axis, and the authority's
+   root of that step is added. The velocity of an axis that it clamped is the root's.
+3. From then on the part is stepped in the world by its own `vel`, as a root is, and clamped again about the
+   authority's root at each step.
+4. When a person stands still for want of a `MOVE`, the root and the parts stop in the same tick.
+5. A part goes on being relayed for as long as the newest `MOVE` names it in `parts` and the person is in the world.
+
+A client's part of the layout before this one had an offset in `pos` and 0 at byte 80, so it's dropped and not misread. An
+authority of before this layout does misread the new one, so the authority is replaced first, or both together.
 
 What isn't on the wire: which avatar a person wears, how tall they are, and any part beyond these four.
 

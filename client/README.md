@@ -475,7 +475,7 @@ loaded whole shows the wearer 11,036 head triangles, and so does a camera whose 
 A person is on the tick when the authority says so. While a session is up the client sends MOVE 32 times a second
 (`cube_sandbox/player_on_tick.gd`): which way the person walks, never where they are. When the authority sends them
 their own `avatar` packet, the client lets go of the three body cubes and sends the head and hands as `tracked_part`
-packets, each an offset from the root that the authority moves. An authority that knows no players drops MOVE, and the
+packets, each with the part's place in the world and that of the client's own root in the same tick. An authority that knows no players drops MOVE, and the
 person stays three held cubes. The recruited role knows players, and netphysd does with
 `NETPHYSD_PEOPLE=1`. The person's own view steps their root at once by
 the authority's rule and corrects it when the authority's answer differs.

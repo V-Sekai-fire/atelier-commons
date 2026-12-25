@@ -25,25 +25,24 @@ info:
 
     The wire knows no local frame. Every place, velocity, acceleration, and turn is in the frame of the world, the same one
     on every island. Nothing has a parent, and a receiver steps each packet by itself and never moves one entity by
-    another. One exception exists and is to be removed: trackedPart from a client.
+    another.
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
   x-status: draft
   x-open:
-    - >-
-      A client's trackedPart has the offset from the person's root, which is a local frame. It is to be the place and the
-      velocity in the world.
     - Every peer is drawn with the same avatar, because no message says which one a person wears.
   # What this document has and a codec has not yet. The gate names each line that is no longer true. The authority
   # writes a prop in several places and has no functions for it alone, so the gate reads that layout from the client.
   x-not-in-codec:
     authority:
       - message prop
+      - message clientPart
       - operation reset
       - message identifiedRequest
       - message identifiedAnswer
     client:
+      - message clientPart
       - operation take
       - answer denied
       - answer conflict
@@ -75,8 +74,8 @@ channels:
         $ref: '#/components/messages/bye'
       move:
         $ref: '#/components/messages/move'
-      trackedPart:
-        $ref: '#/components/messages/trackedPart'
+      clientPart:
+        $ref: '#/components/messages/clientPart'
       prop:
         $ref: '#/components/messages/prop'
       like:
@@ -146,7 +145,7 @@ operations:
       $ref: '#/channels/sessionIn'
     summary: Send the head and hands, once the authority has sent the person their own avatar.
     messages:
-      - $ref: '#/channels/sessionIn/messages/trackedPart'
+      - $ref: '#/channels/sessionIn/messages/clientPart'
   takePeople:
     action: receive
     channel:
@@ -222,7 +221,8 @@ operations:
       messages:
         - $ref: '#/channels/sessionOut/messages/identifiedAnswer'
 components:
-  # In x-wire, fields lie one after another from the first byte. A field named zero is written as zeros. A frame says
+  # In x-wire, fields lie one after another from the first byte. A field named zero is written as zeros. Instead names a
+  # field of the frame and what lies in its bytes in this message. A frame says
   # where a message's fields go: in the payload of an entity packet, or in the run of a command, which is bytes 4-39
   # and then 56-97 of the same 100 bytes.
   x-frames:
@@ -282,10 +282,9 @@ components:
         bits:
           parts: { head: 1, left_hand: 2, right_hand: 3, hips: 4, left: 15 }
     trackedPart:
-      summary: A head, a hand, or the hips of a person.
+      summary: A head, a hand, or the hips of a person, from the authority.
       description: >-
-        From the authority, pos and vel are in the world. From a client they are of the offset from the person's root,
-        which is the one exception to the rule of one frame, and is to be removed. sub_index is the part. Both authorities take and send it.
+        pos and vel are in the world. sub_index is the part. Both authorities send it.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
@@ -298,6 +297,27 @@ components:
           - [tick, u64]
           - [zone, u32]
           - [zero, 18 bytes]
+    clientPart:
+      summary: A head, a hand, or the hips of the person who sends it.
+      description: >-
+        pos and vel are in the world. The root is where the client has itself after its step with the MOVE of the same
+        tick, in the world too. It has no hlc: root_x is there. part_layout is 1, and a part with another is dropped.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: entityPacket
+        class: tracked_part
+        sub_index: part
+        zero: [accel]
+        instead: { hlc: [root_x, Int64] }
+        fields:
+          - [zero, 6 bytes]
+          - [tick, u64]
+          - [zone, u32]
+          - [part_layout, u8]
+          - [zero, 1 bytes]
+          - [root_y, Int64]
+          - [root_z, Int64]
     prop:
       summary: The pose of a cube, from the authority, or from the client that holds it.
       description: sub_index is the zone in the packets of today. Both authorities send and take it.
