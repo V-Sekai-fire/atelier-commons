@@ -1,8 +1,7 @@
 Two sample models of the VRM consortium are used by the client's checks, and neither is in this tree.
 tools/fetch_vrm1_samples.gd fetches them, unchanged, from https://github.com/vrm-c/vrm-specification at commit
-94e82dd346fa6cf0337c4421728640e5252dd38e into a directory outside the tree. Both check that a standard VRM 1.0
-file is read and can be worn, and VRM1_Constraint_Twist_Sample is the avatar the client wears when none is named. The
-client changes nothing in them and writes no copy of them. client/nix/twist_sample.nix packs the second, unchanged.
+94e82dd346fa6cf0337c4421728640e5252dd38e into a directory outside the tree. The client uses them only to check
+that a standard VRM 1.0 file is read and can be worn; it changes nothing in them and writes no copy of them.
 Both are under the "VRM Public License 1.0" (https://vrm.dev/licenses/1.0/).
 
 Seed-san: samples/Seed-san/vrm/Seed-san.vrm
