@@ -29,7 +29,7 @@ constexpr double SAG_MM = 10.0, LEAN_DEGREES = 1.0;
 // Walking: the bodies of the skeleton off the motion, on average, and the time that is simulated.
 // What is shown, walking: the torque that the activations leave over, the help the pelvis gets in a hundredth of the ticks,
 // as shares; and how far a part of the legs, which are what the avatar takes, is from the clip's
-// own on average, as people are not of one size (the skeleton's head and hands are up to 0.28 m off).
+// own on average, as people are not of one size.
 constexpr double TORQUE_OFF = 0.10, PELVIS_HELP = 0.30, PART_APART = 0.15;
 constexpr int FIRST_OF_THE_LEGS = 4;
 constexpr double WALK_MM = 30.0, WALK_SIMULATED = 0.95;
@@ -251,11 +251,13 @@ int main(int count, char** arguments) {
 		}
 	};
 	std::printf("What is shown: activations computed for the clip\n");
-	for (const char* name : { "walk", "idle", "stop_walk", "turn_left", "walk_back" }) {
+	for (const char* name : { "walk", "idle", "stop_walk", "turn_left", "walk_back", "crouch_walk" }) {
 		expect(right(compute(files, name), name), true, name);
 	}
-	if (!right(compute(files, "crouch_walk"), "crouch_walk")) {
-		std::printf("KNOWN FAILURE: crouched, the muscles of the trunk are too weak to twist it as the clip does\n");
+	for (const char* name : { "deep_crouch_walk", "crouch_walk_left" }) {
+		if (!right(compute(files, name), name)) {
+			std::printf("KNOWN FAILURE: %s asks more help for the pelvis than the limit\n", name);
+		}
 	}
 	expect(compute(files, "walk").digest == compute(files, "walk").digest, true, "the same clip gave two sets of activations");
 	expect(right(compute(files, "walk", "silence"), "control: no activation"), false, "no activation passes");

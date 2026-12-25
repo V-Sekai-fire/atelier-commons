@@ -103,6 +103,19 @@ std::string LiveBody::open(const std::vector<unsigned char>& model, const std::v
 			return std::string("the muscle body has no ") + PART_BODIES[part];
 		}
 	}
+	// The skeleton's own heights, standing: hips and neck over its soles.
+	mjData* rest = mj_makeData(body.model);
+	mj_kinematics(body.model, rest);
+	double sole = 1e9;
+	for (int geom = 0; geom < body.model->ngeom; geom++) {
+		if (body.model->geom_type[geom] == mjGEOM_CAPSULE && body.model->geom_contype[geom] != 0) {
+			const double half = body.model->geom_size[3 * geom + 1] * std::fabs(rest->geom_xmat[9 * geom + 8]);
+			sole = std::min(sole, rest->geom_xpos[3 * geom + 2] - half - body.model->geom_size[3 * geom]);
+		}
+	}
+	rest_hips = rest->xpos[3 * part_body[4] + 2] - sole;
+	rest_neck = rest->xpos[3 * part_body[1] + 2] - sole;
+	mj_deleteData(rest);
 	place.resize(places);
 	before.resize(places);
 	after.resize(places);
@@ -182,6 +195,20 @@ void LiveBody::measure(Drawn& to, double fade) {
 	}
 }
 
+// The figure is given the wearer's own heights: what is under the hips is scaled to their legs, what is over them to their
+// trunk, and a hand's breadth between goes from one to the other.
+void LiveBody::fit(double hips, double* point) const {
+	constexpr double BLEND = 0.08;
+	const double legs = wearer_hips > 0.0 ? wearer_hips / rest_hips : 1.0;
+	const double trunk = wearer_neck > wearer_hips ? (wearer_neck - wearer_hips) / (rest_neck - rest_hips) : 1.0;
+	const double over = std::clamp((point[1] - hips) / BLEND * 0.5 + 0.5, 0.0, 1.0);
+	const double part = over * over * (3.0 - 2.0 * over);
+	const double low = point[1] * legs, high = hips * legs + (point[1] - hips) * trunk;
+	point[1] = low + part * (high - low);
+	point[0] *= legs + part * (trunk - legs);
+	point[2] *= legs + part * (trunk - legs);
+}
+
 void LiveBody::draw_points(const Played& played) {
 	const mjModel* model = body.model;
 	const mjData* data = body.data;
@@ -189,6 +216,7 @@ void LiveBody::draw_points(const Played& played) {
 	to.resize(static_cast<size_t>(model->nu) * MUSCLE_POINTS * 4);
 	double pelvis[3];
 	to_engine(data->xpos + 3 * part_body[0], pelvis);
+	const double hips = 0.5 * (data->xpos[3 * part_body[4] + 2] + data->xpos[3 * part_body[8] + 2]);
 	std::vector<double> path, along;
 	for (int muscle = 0; muscle < model->nu; muscle++) {
 		const int tendon = model->actuator_trnid[2 * muscle];
@@ -221,6 +249,7 @@ void LiveBody::draw_points(const Played& played) {
 			to_engine(here, engine);
 			engine[0] -= pelvis[0];
 			engine[2] -= pelvis[2];
+			fit(hips, engine);
 			mju_mulMatVec3(faced, facing, engine);
 			mju_mulMatVec3(world, played.space, faced);
 			float* out = &to[(static_cast<size_t>(muscle) * MUSCLE_POINTS + step) * 4];

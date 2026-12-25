@@ -32,6 +32,7 @@ let
 in
 stdenv.mkDerivation {
   name = "client_motion_matching";
+  passthru = { inherit guest clips; }; # client/nix/live_muscles.nix puts the same clips on the skeleton of the muscles
   src = ../motion_matching/native;
   dontConfigure = true;
   buildPhase = ''
