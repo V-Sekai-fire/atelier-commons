@@ -277,6 +277,9 @@ struct PlantedDefects {
 	bool miss_across_held_on = false; // the state of a neighbour that has gone silent is held for ever
 	bool jump_untold = false; // a jump is not told to the neighbours that were far by the last reading
 	uint32_t read_as_ring = 0; // every neighbour's rows are read at this ring's pace, wherever it stands
+	uint32_t read_as_ring_standing = 0; // the same, only while the island stands at its bound
+	bool reading_missed_standing = false; // the first reading that falls due in each stand at the bound is left out
+	bool reading_missed_after_stand = false; // one that falls due on the first tick after a stand is left out
 	bool deposed_accepted = false; // a state is taken from an instance that the rows say lost the island
 	// Not defects: what a test does to the messages between instances.
 	double feed_dropped = 0; // the share that is lost
@@ -343,6 +346,12 @@ struct RingReading {
 	uint32_t ring = 0;
 	double asked_at = 0;
 	double ended_at = 0;
+	uint32_t of_zone = 0; // the island the reader held, and under which lease
+	uint64_t of_epoch = 0;
+	bool answered = false; // and then what the rows were: which tick, and whose lease
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	uint64_t lease_epoch = 0;
 };
 struct FeedArrival {
 	uint64_t to_owner = 0;
