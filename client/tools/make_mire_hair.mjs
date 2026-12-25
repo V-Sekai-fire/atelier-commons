@@ -12,7 +12,7 @@ const {random}=await import(source+'portrait/surface.js'),{region}=await import(
 const {groupTracks}=await import(source+'hair-studio/locks/cluster.js'),{write_arrays}=await import(source+'physics/strands/file.js')
 const {hang,knots,numbers,packed}=await import(source+'physics/strands/hang.js'),{fit_shapes}=await import(source+'physics/strands/shapes.js')
 
-const lines=6000,guide_count=160,links_each=8
+const lines=6000,guide_count=160,links_each=16
 const {hypot,min,max}=Math
 const dump=JSON.parse(readFileSync(process.argv[2])),{hair,rests}=dump
 const places=Float32Array.from(hair.places),normals=Float32Array.from(hair.normals),uv=hair.uv,indices=hair.indices,triangles=indices.length/3
@@ -112,28 +112,36 @@ const spans=[[0,[0,skull[1]+.02,skull[2]-.02],[0,skull[1]+.02,skull[2]+.02]],[0,
   [3,rests.LeftShoulder,rests.LeftUpperArm],[4,rests.RightShoulder,rests.RightUpperArm],[5,rests.LeftUpperArm,rests.LeftLowerArm],[6,rests.RightUpperArm,rests.RightLowerArm]]
 const near=dump.skin.flatMap(s=>s.places.filter((_,i)=>s.places[i-i%3+1]>neck[1]-.12)),shapes=fit_shapes(near,spans)
 function solver(every,rate){
-  const made=hang({guides,holds,bones:at_rest.flat(),shapes,numbers:numbers({stiffness:70,damping:16}),every,rate})
+  const made=hang({guides,holds,bones:at_rest.flat(),shapes,numbers:numbers({stiffness:88,damping:30}),every,rate})
   for(let f=0;f<60;f++)made.run(at_rest.flat(),1/60)
   // It begins from rest wherever it is put on.
   for(const s of made.solvers)s.integers[s.integers[14]+13]=1
   return made
 }
 
-// A tie goes as one thing: with the knots about its middle.
-const vertices=places.length/3,side=new Int8Array(vertices).fill(-1),ties=[[],[]]
+// A tie goes as one thing, with the knots about its middle, and gathers the
+// lock: the hair in it goes with it, and lets go of it over the next centimetres.
+const vertices=places.length/3,side=new Int8Array(vertices).fill(-1),ties=[[],[]],half=links_each/2
 for(let t=0;t<triangles;t++)if(is_tie(t))for(let k=0;k<3;k++){const v=indices[3*t+k];side[v]=places[3*v]>0?1:0}
 side.forEach((s,v)=>s>=0&&ties[s].push(v))
 const middles=ties.map(list=>[0,1,2].map(d=>list.reduce((a,v)=>a+places[3*v+d],0)/list.length))
-const links=new DataView(new ArrayBuffer(8*links_each*vertices))
-for(let v=0;v<vertices;v++){
-  const p=side[v]<0?places.subarray(3*v,3*v+3):middles[side[v]]
+// Where along the hair a lock is held firmly by its tie, and where no more.
+const firm=.018,free=.06
+function about(p){
   const found=Array.from({length:count},(_,g)=>{
     let best=Infinity,knot=0
     for(let n=g*knots;n<(g+1)*knots;n++){const far=hypot(guides[3*n]-p[0],guides[3*n+1]-p[1],guides[3*n+2]-p[2]);if(far<best){best=far;knot=n}}
     return [best,knot]
-  }).sort((a,b)=>a[0]-b[0]),reach=found[links_each][0]+1e-4
-  const weights=found.slice(0,links_each).map(([far])=>(1-far/reach)**2+1e-6),all=weights.reduce((a,w)=>a+w)
-  weights.forEach((w,k)=>{const at=8*(v*links_each+k);links.setInt32(at,found[k][1],true);links.setFloat32(at+4,w/all,true)})
+  }).sort((a,b)=>a[0]-b[0]),reach=found[half][0]+1e-4
+  const weights=found.slice(0,half).map(([far])=>(1-far/reach)**2+1e-6),all=weights.reduce((a,w)=>a+w)
+  return weights.map((w,k)=>[found[k][1],w/all])
+}
+const tied=middles.map(about),links=new DataView(new ArrayBuffer(8*links_each*vertices))
+for(let v=0;v<vertices;v++){
+  const p=places.subarray(3*v,3*v+3),s=p[0]>0?1:0,[x,y,z]=middles[s],w=min(1,max(0,(free-Math.abs(p[1]-y))/(free-firm)))
+  const held=side[v]>=0?1:hypot(p[0]-x,p[2]-z)<.035?w*w*(3-2*w):0
+  const both=[...about(p).map(([knot,share])=>[knot,share*(1-held)]),...tied[s].map(([knot,share])=>[knot,share*held])]
+  both.forEach(([knot,share],k)=>{const at=8*(v*links_each+k);links.setInt32(at,knot,true);links.setFloat32(at+4,share,true)})
 }
 writeFileSync(process.argv[3],write_arrays({
   source:dump.source,author:dump.author,license:dump.license,changes:'Guides laid along the hair; the hair mesh at rest, with the knots each vertex goes with.',
