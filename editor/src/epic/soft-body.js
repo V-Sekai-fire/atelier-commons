@@ -77,12 +77,14 @@ export function transfer(c,p,delta){
 
 // Each playback owns its particles. Seeking, loop cuts and teleports start
 // at the new pose's equilibrium, never carrying an impulse across the cut.
-export function cageMotion(body,rest,cages,joint){
-  if(!cages)return null
+//
+// A piece is one cage. It depends on the joint's motion and on its own past, on
+// no other cage, so pieces may be solved in any order, or each somewhere else.
+function piece(body,rest,cage,joint){
   const driver=body.jointNames.indexOf(joint)
   const bind=new Quaternion().fromArray(rest.rotations,4*driver).normalize().invert()
   const root=vec().fromArray(rest.joints,3*driver)
-  const system=tissue(cages),delta=Array.from({length:cage_vertices},vec),lastQ=new Quaternion(),lastT=vec()
+  const system=tissue([cage]),delta=Array.from({length:cage_vertices},vec),lastQ=new Quaternion(),lastT=vec()
   const q=new Quaternion(),t=vec(),rotation=new Quaternion(),translation=vec()
   let last,dir
   function apply(frame,time=0,seek=false){
@@ -99,12 +101,16 @@ export function cageMotion(body,rest,cages,joint){
       dir=Math.sign(elapsed)
       const count=Math.max(1,Math.ceil(dt*system.rate-1e-2))
       for(let j=1;j<=count;j++){
-        rotation.slerpQuaternions(lastQ,q,j/count)
-        translation.lerpVectors(lastT,t,j/count)
+        // The last one ends on the pose itself, bit for bit: that is the pose a
+        // saved state goes on from.
+        if(j<count){
+          rotation.slerpQuaternions(lastQ,q,j/count)
+          translation.lerpVectors(lastT,t,j/count)
+        }else{rotation.copy(q);translation.copy(t)}
         system.step(dt/count,rotation,translation)
       }
     }
-    for(let i=0;i<cages.length;i++)transfer(cages[i],frame.positions,system.offsets(i,delta))
+    transfer(cage,frame.positions,system.offsets(0,delta))
     last=time;lastQ.copy(q);lastT.copy(t)
   }
   // A contact track can restore the state immediately before a sample.
@@ -127,13 +133,25 @@ export function cageMotion(body,rest,cages,joint){
   return {apply,snapshot,restore,stats:system.stats}
 }
 
-// Cages on different joints have independent transforms and integration
-// histories. Both act on the freshly skinned positions before normals.
+export function cageMotion(body,rest,cages,joint){
+  if(!cages)return null
+  const pieces=cages.map(cage=>piece(body,rest,cage,joint))
+  return {
+    pieces,
+    apply(frame,time,seek){for(const p of pieces)p.apply(frame,time,seek)},
+    snapshot:()=>pieces.map(p=>p.snapshot()),
+    restore(state){pieces.forEach((p,n)=>p.restore(state?.[n]))},
+    stats:()=>pieces.flatMap(p=>p.stats())
+  }
+}
+
+// Both act on the freshly skinned positions before normals.
 export function softBodyMotion(body,rest){
   const chest=cageMotion(body,rest,rest.breastCages,'spine_04')
   const hips=cageMotion(body,rest,rest.gluteCages,'pelvis')
   if(!chest||!hips)return chest||hips
   return {
+    pieces:[...chest.pieces,...hips.pieces],
     apply(frame,time,seek){chest.apply(frame,time,seek);hips.apply(frame,time,seek)},
     snapshot:()=>[chest.snapshot(),hips.snapshot()],
     restore(state){chest.restore(state?.[0]);hips.restore(state?.[1])},
