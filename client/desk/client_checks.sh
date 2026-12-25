@@ -56,6 +56,7 @@ run pointing pointing_test.gd
 run avatar avatar_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}
 run calm_springs calm_springs_test.gd ${AVATAR:+--avatar=$AVATAR}
+run twist_constraints twist_constraints_test.gd
 run skirt skirt_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 run held_in_hand held_in_hand_test.gd ${AVATAR:+--avatar=$AVATAR}
