@@ -77,6 +77,7 @@
 
 #include "rapidjson/document.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -145,7 +146,8 @@ inline const char* MAP_FAILED_RESULT = "{\"nResult\":-1,\"aResultSet\":[]}";
 inline bool map_request_from_json(std::string_view action,
                                   std::string_view object_json,
                                   int64_t persona,
-                                  MapRequest& request) {
+                                  MapRequest& request,
+                                  uint64_t* comparisons = nullptr) {
 	request = MapRequest();
 	request.action = std::string(action);
 	request.persona = persona;
@@ -154,17 +156,13 @@ inline bool map_request_from_json(std::string_view action,
 	if (document.HasParseError() || !document.IsObject()) {
 		return false;
 	}
-	for (rapidjson::Value::ConstMemberIterator member = document.MemberBegin(); member != document.MemberEnd();
-	     ++member) {
+	// From the last member to the first, so that the one kept of a name written twice is its last, as in JavaScript.
+	// The fields are then put back in the order they were written.
+	NamePlaces places(comparisons);
+	for (rapidjson::Value::ConstMemberIterator member = document.MemberEnd(); member != document.MemberBegin();) {
+		--member;
 		MapField field;
 		field.name = std::string(member->name.GetString(), member->name.GetStringLength());
-		// A name written twice has its last value, as in JavaScript.
-		for (size_t earlier = 0; earlier < request.fields.size(); earlier++) {
-			if (request.fields[earlier].name == field.name) {
-				request.fields.erase(request.fields.begin() + static_cast<std::ptrdiff_t>(earlier));
-				break;
-			}
-		}
 		if (member->value.IsNull()) {
 			field.kind = MAP_FIELD_NULL;
 		} else if (member->value.IsString()) {
@@ -182,8 +180,12 @@ inline bool map_request_from_json(std::string_view action,
 		} else {
 			return false;
 		}
-		request.fields.push_back(std::move(field));
+		std::string_view name(member->name.GetString(), member->name.GetStringLength());
+		if (places.first_place(name, request.fields.size()) == request.fields.size()) {
+			request.fields.push_back(std::move(field));
+		}
 	}
+	std::reverse(request.fields.begin(), request.fields.end());
 	return true;
 }
 

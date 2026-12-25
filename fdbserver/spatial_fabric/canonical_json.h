@@ -44,6 +44,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -121,6 +122,31 @@ inline bool js_array_index(std::string_view name, uint64_t& index) {
 	return index < 4294967295ULL;
 }
 
+// The names met so far, and the place each was first met at. A client chooses the names, a hundred thousand of them
+// in one message and before it has logged in, so a name is found in a number of comparisons that grows with the
+// logarithm of the count whatever the names are. A hash table promises that only for names nobody chose against it.
+//
+// A name is held as a view: its bytes must outlast this. `comparisons`, when given, counts the names compared.
+class NamePlaces {
+public:
+	explicit NamePlaces(uint64_t* comparisons = nullptr) : places(Less{ comparisons }) {}
+
+	// The place `name` was first met at: `place` itself when that is now.
+	size_t first_place(std::string_view name, size_t place) { return places.emplace(name, place).first->second; }
+
+private:
+	struct Less {
+		uint64_t* comparisons;
+		bool operator()(std::string_view left, std::string_view right) const {
+			if (comparisons != nullptr) {
+				++*comparisons;
+			}
+			return left < right;
+		}
+	};
+	std::map<std::string_view, size_t, Less> places;
+};
+
 // One entry a name, in the place JavaScript lists it, holding the value last written under it.
 struct JavascriptMember {
 	std::string_view name;
@@ -129,23 +155,21 @@ struct JavascriptMember {
 	uint64_t index;
 };
 
-inline std::vector<JavascriptMember> javascript_members(const rapidjson::Value& object) {
+inline std::vector<JavascriptMember> javascript_members(const rapidjson::Value& object,
+                                                        uint64_t* comparisons = nullptr) {
 	std::vector<JavascriptMember> members;
+	members.reserve(object.MemberCount());
+	NamePlaces places(comparisons);
 	for (rapidjson::Value::ConstMemberIterator member = object.MemberBegin(); member != object.MemberEnd(); ++member) {
 		std::string_view name(member->name.GetString(), member->name.GetStringLength());
-		bool seen = false;
-		for (JavascriptMember& earlier : members) {
-			if (earlier.name == name) {
-				earlier.value = &member->value;
-				seen = true;
-				break;
-			}
+		size_t place = places.first_place(name, members.size());
+		if (place < members.size()) {
+			members[place].value = &member->value;
+			continue;
 		}
-		if (!seen) {
-			JavascriptMember entry{ name, &member->value, false, 0 };
-			entry.is_index = js_array_index(name, entry.index);
-			members.push_back(entry);
-		}
+		JavascriptMember entry{ name, &member->value, false, 0 };
+		entry.is_index = js_array_index(name, entry.index);
+		members.push_back(entry);
 	}
 	// The indexes in rising order, then the names as they came.
 	std::stable_sort(
@@ -157,7 +181,7 @@ inline std::vector<JavascriptMember> javascript_members(const rapidjson::Value& 
 
 // Appends `value` as JavaScript would write it. False when it holds a number JavaScript has no text for,
 // which a parser that refuses NaN and infinity never yields.
-inline bool append_canonical_json(std::string& out, const rapidjson::Value& value) {
+inline bool append_canonical_json(std::string& out, const rapidjson::Value& value, uint64_t* comparisons = nullptr) {
 	// A list or an object whose end is not yet written, and how many of its values are.
 	struct Unfinished {
 		const rapidjson::Value* value;
@@ -194,7 +218,7 @@ inline bool append_canonical_json(std::string& out, const rapidjson::Value& valu
 			break;
 		case rapidjson::kObjectType:
 			out += '{';
-			unfinished.push_back(Unfinished{ next, javascript_members(*next), 0 });
+			unfinished.push_back(Unfinished{ next, javascript_members(*next, comparisons), 0 });
 			break;
 		}
 		for (next = nullptr; next == nullptr;) {
