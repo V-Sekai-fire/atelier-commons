@@ -51,6 +51,7 @@ const HEAD_COLLIDER_FROM := 0.03
 const HEAD_COLLIDER_TO := 0.07
 const HAND_COLLIDER_LENGTH := 0.06
 const TaperedCollider := preload("tapered_collider.gd")
+const SpringChains := preload("spring_chains.gd")
 const VRM_COLLIDER_GROUP := "res://addons/vrm/vrm_collider_group.gd"
 ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
 ## engine build has it; the client turns it on where it exists.
@@ -60,6 +61,8 @@ var model: Node3D
 var skeleton: Skeleton3D
 ## The addon's spring bone node (vrm_secondary.gd), or null for a model with no springs.
 var secondary: Node3D
+## The stepper of its springs (spring_chains.gd), or null where the addon's own is at work.
+var springs: SkeletonModifier3D
 ## What the recipe added to the model on loading, or empty.
 var recipe := {}
 ## Nodes at the tracked hands, which the arms reach for: left, right.
@@ -162,6 +165,7 @@ func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
 	skeleton.add_child(poser)
 	skeleton.move_child(poser, 0)
 	_reach_with_arms()
+	springs = SpringChains.on(self)
 	return true
 
 
@@ -229,9 +233,10 @@ func _capsule_on(p_bone: String, p_from: Vector3, p_to: Vector3, p_radius_metres
 
 
 ## Gives every spring of the model the wearer's head and arms to collide with: capsules sized from the person's
-## stature (COLLIDER_RADII), in one group. Called once, when the stature is first known.
+## stature (COLLIDER_RADII), in one group. Called once, when the stature is first known. A file that brings colliders of
+## its own says with them what its springs meet, and gets none.
 func _add_colliders() -> void:
-	if secondary == null or secondary.get("spring_bones") == null or skeleton.find_bone(HEAD_BONE) < 0:
+	if secondary == null or secondary.get("spring_bones") == null or skeleton.find_bone(HEAD_BONE) < 0 or SpringChains.has_colliders(secondary):
 		return
 	var stature: float = calibration.stature
 	var head := skeleton.get_bone_global_rest(skeleton.find_bone(HEAD_BONE)).origin
@@ -253,12 +258,23 @@ func _add_colliders() -> void:
 	for spring: Resource in secondary.get("spring_bones"):
 		var groups: Array = spring.get("collider_groups")
 		groups.append(group)
-	# The add-on builds its colliders again, and with them its skeleton modifier.
-	secondary.set("colliders_changed", true)
+	springs_changed()
+
+
+## To be called when a spring or a collider of the model was changed: it is read again.
+func springs_changed() -> void:
+	if springs != null:
+		springs.call("build")
+	elif secondary != null:
+		# The add-on builds its colliders again, and with them its skeleton modifier.
+		secondary.set("colliders_changed", true)
 
 
 ## Steps the model's spring bones, or leaves them where they are.
 func set_springs_enabled(p_enabled: bool) -> void:
+	if springs != null:
+		springs.set("stepping", p_enabled)
+		return
 	var stepper: Node = secondary.get("internal_modifier_node") if secondary != null else null
 	if stepper != null:
 		stepper.set("active", p_enabled)

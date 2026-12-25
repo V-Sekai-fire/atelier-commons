@@ -15,9 +15,16 @@
 //   draped(share)             that mesh, with this share of the last frame's motion
 //   memory(solver)            waits; the reals of one solver, for comparing bits
 //   milliseconds()            how long the last frame took, from begin to its last solver's end
+//
+// SpringChains holds the spring bones of one avatar (spring_chains.hpp), on the calling thread:
+//   set_up(integers, reals)   how many joints, colliders, entries of the joints' lists of colliders, and bones that carry;
+//                             then for each what set_up reads, 32-bit integers and 64-bit reals
+//   frame(poses, seconds)     the bones as they are now, a turn x y z w and a place x y z each; seconds: one real
+//   turns()                   for every joint its turn against the bone before it, x y z w, as 32-bit floats
 // Every solver has its own memory, so the number of threads cannot change a bit.
 #include "entry.cpp"
 #include "gdextension_interface.h"
+#include "spring_chains.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -265,10 +272,98 @@ struct Solvers
     }
 };
 
-enum Method : intptr_t { ADD, BEGIN, MOVED, MEMORY, MILLISECONDS, FINISHED, BIND, DRAPED };
+struct Springs
+{
+    spring_chains::Chains chains;
+    std::vector<spring_chains::Pose> poses;
+
+    void set_up(GDExtensionConstTypePtr integer_bytes, GDExtensionConstTypePtr real_bytes)
+    {
+        chains = {};
+        std::vector<int> integers((size_t)size_of_bytes(integer_bytes) / sizeof(int));
+        std::vector<double> reals((size_t)size_of_bytes(real_bytes) / sizeof(double));
+        if (integers.size() < 4)
+            return;
+        memcpy(integers.data(), engine.byte_of(integer_bytes, 0), integers.size() * sizeof(int));
+        if (!reals.empty())
+            memcpy(reals.data(), engine.byte_of(real_bytes, 0), reals.size() * sizeof(double));
+        const size_t joints = (size_t)integers[0], colliders = (size_t)integers[1], entries = (size_t)integers[2];
+        const int bones = integers[3];
+        if (integers.size() != 4 + 5 * joints + colliders + entries || reals.size() != 16 * joints + 8 * colliders)
+            return;
+        const int* from = integers.data() + 4;
+        const double* real = reals.data();
+        spring_chains::Chains made;
+        made.bones = bones;
+        const auto known = [&](int bone) { return bone >= 0 && bone < bones; };
+        for (size_t k = 0; k < joints; k++, from += 5, real += 16)
+        {
+            const bool good = from[0] < (int)k && (from[0] >= 0 || known(from[1])) && from[2] < bones && from[3] >= 0 && from[4] >= 0
+                && (size_t)from[3] + (size_t)from[4] <= entries;
+            if (!good)
+                return;
+            made.joints.push_back({from[0], from[1], from[2], from[3], from[4], {real[0], real[1], real[2]}, {real[3], real[4], real[5], real[6]},
+                {real[7], real[8], real[9]}, real[10], real[11], real[12], {real[13], real[14], real[15]}});
+        }
+        for (size_t k = 0; k < colliders; k++, from++, real += 8)
+        {
+            if (!known(*from))
+                return;
+            made.colliders.push_back({*from, {real[0], real[1], real[2]}, {real[3], real[4], real[5]}, real[6], real[7]});
+        }
+        for (size_t k = 0; k < entries; k++, from++)
+        {
+            if (*from < 0 || (size_t)*from >= colliders)
+                return;
+            made.lists.push_back(*from);
+        }
+        chains = std::move(made);
+    }
+    void frame(GDExtensionConstTypePtr now, GDExtensionConstTypePtr seconds)
+    {
+        if (chains.joints.empty() || size_of_reals(now) != 7 * (int64_t)chains.bones || size_of_reals(seconds) != 1)
+            return;
+        const double* real = engine.real_of(now, 0);
+        poses.resize((size_t)chains.bones);
+        for (spring_chains::Pose& pose : poses)
+        {
+            pose = {{real[0], real[1], real[2], real[3]}, {real[4], real[5], real[6]}};
+            real += 7;
+        }
+        chains.frame(poses, *engine.real_of(seconds, 0));
+    }
+    void turns(GDExtensionTypePtr out)
+    {
+        if (!chains.stands)
+            return;
+        resize(out, (int64_t)(chains.joints.size() * 4 * sizeof(float)));
+        float* to = reinterpret_cast<float*>(engine.byte_at(out, 0));
+        for (size_t k = 0; k < chains.joints.size(); k++, to += 4)
+        {
+            const spring_chains::Turn turn = chains.shown(k);
+            to[0] = (float)turn.x;
+            to[1] = (float)turn.y;
+            to[2] = (float)turn.z;
+            to[3] = (float)turn.w;
+        }
+    }
+};
+
+enum Method : intptr_t { ADD, BEGIN, MOVED, MEMORY, MILLISECONDS, FINISHED, BIND, DRAPED, SET_UP, FRAME, TURNS };
 
 void call_typed(void* method, GDExtensionClassInstancePtr instance, const GDExtensionConstTypePtr* arguments, GDExtensionTypePtr result)
 {
+    if ((Method)(intptr_t)method >= SET_UP)
+    {
+        Springs& springs = *static_cast<Springs*>(instance);
+        switch ((Method)(intptr_t)method)
+        {
+        case SET_UP: springs.set_up(arguments[0], arguments[1]); break;
+        case FRAME: springs.frame(arguments[0], arguments[1]); break;
+        default: springs.turns(result);
+        }
+        return;
+    }
     Solvers& self = *static_cast<Solvers*>(instance);
     switch ((Method)(intptr_t)method)
     {
@@ -280,23 +375,25 @@ void call_typed(void* method, GDExtensionClassInstancePtr instance, const GDExte
     case BIND: self.bind(arguments[0], arguments[1]); break;
     case DRAPED: self.draped(*static_cast<const double*>(arguments[0]), result); break;
     case FINISHED: *static_cast<GDExtensionBool*>(result) = self.left <= 0; break;
+    default: break;
     }
 }
 void call(void* method, GDExtensionClassInstancePtr instance, const GDExtensionConstVariantPtr* arguments, GDExtensionInt count,
     GDExtensionVariantPtr result, GDExtensionCallError* error)
 {
     const Method which = (Method)(intptr_t)method;
-    const int expected = which == ADD || which == BEGIN || which == BIND ? 2 : which == MEMORY || which == DRAPED ? 1 : 0;
+    const bool takes_reals = which == BEGIN || which == FRAME, takes_two = takes_reals || which == ADD || which == BIND || which == SET_UP;
+    const int expected = takes_two ? 2 : which == MEMORY || which == DRAPED ? 1 : 0;
     if (count != expected)
     {
         error->error = count < expected ? GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS : GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
         error->expected = expected;
         return;
     }
-    if (which == ADD || which == BEGIN || which == BIND)
+    if (takes_two)
     {
-        const GDExtensionTypeFromVariantConstructorFunc convert = which == BEGIN ? engine.to_reals : engine.to_bytes;
-        const GDExtensionPtrDestructor destroy = which == BEGIN ? engine.reals_free : engine.bytes_free;
+        const GDExtensionTypeFromVariantConstructorFunc convert = takes_reals ? engine.to_reals : engine.to_bytes;
+        const GDExtensionPtrDestructor destroy = takes_reals ? engine.reals_free : engine.bytes_free;
         Packed first, second;
         convert(&first, const_cast<GDExtensionVariantPtr>(arguments[0]));
         convert(&second, const_cast<GDExtensionVariantPtr>(arguments[1]));
@@ -350,9 +447,18 @@ void destroy(void*, GDExtensionClassInstancePtr instance)
     delete self;
 }
 
-void add_method(const char* name, Method method, std::vector<GDExtensionVariantType> takes, GDExtensionVariantType gives)
+GDExtensionObjectPtr create_springs(void*, GDExtensionBool)
 {
-    static const Name own("AvbdSolvers"), nothing("");
+    static const Name parent("RefCounted"), own("SpringChains");
+    GDExtensionObjectPtr object = engine.construct(&parent.data);
+    engine.set_instance(object, &own.data, new Springs);
+    return object;
+}
+void destroy_springs(void*, GDExtensionClassInstancePtr instance) { delete static_cast<Springs*>(instance); }
+
+void add_method(const Name& own, const char* name, Method method, std::vector<GDExtensionVariantType> takes, GDExtensionVariantType gives)
+{
+    static const Name nothing("");
     static const Text no_hint("");
     const Name method_name(name);
     std::vector<std::unique_ptr<Name>> names;
@@ -385,7 +491,7 @@ void initialize(void*, GDExtensionInitializationLevel level)
 {
     if (level != GDEXTENSION_INITIALIZATION_SCENE)
         return;
-    static const Name own("AvbdSolvers"), parent("RefCounted"), pool("WorkerThreadPool");
+    static const Name own("AvbdSolvers"), springs("SpringChains"), parent("RefCounted"), pool("WorkerThreadPool");
     // The engine has its singletons only now, after its core is up.
     engine.threads = engine.singleton(&pool.data);
     GDExtensionClassCreationInfo4 info{};
@@ -394,21 +500,28 @@ void initialize(void*, GDExtensionInitializationLevel level)
     info.free_instance_func = destroy;
     engine.register_class(engine.library, &own.data, &parent.data, &info);
     const GDExtensionVariantType bytes = GDEXTENSION_VARIANT_TYPE_PACKED_BYTE_ARRAY, reals = GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT64_ARRAY;
-    add_method("add", ADD, {bytes, bytes}, GDEXTENSION_VARIANT_TYPE_NIL);
-    add_method("begin", BEGIN, {reals, reals}, GDEXTENSION_VARIANT_TYPE_NIL);
-    add_method("moved", MOVED, {}, bytes);
-    add_method("memory", MEMORY, {GDEXTENSION_VARIANT_TYPE_INT}, bytes);
-    add_method("bind", BIND, {bytes, bytes}, GDEXTENSION_VARIANT_TYPE_NIL);
-    add_method("draped", DRAPED, {GDEXTENSION_VARIANT_TYPE_FLOAT}, bytes);
-    add_method("finished", FINISHED, {}, GDEXTENSION_VARIANT_TYPE_BOOL);
-    add_method("milliseconds", MILLISECONDS, {}, GDEXTENSION_VARIANT_TYPE_FLOAT);
+    add_method(own, "add", ADD, {bytes, bytes}, GDEXTENSION_VARIANT_TYPE_NIL);
+    add_method(own, "begin", BEGIN, {reals, reals}, GDEXTENSION_VARIANT_TYPE_NIL);
+    add_method(own, "moved", MOVED, {}, bytes);
+    add_method(own, "memory", MEMORY, {GDEXTENSION_VARIANT_TYPE_INT}, bytes);
+    add_method(own, "bind", BIND, {bytes, bytes}, GDEXTENSION_VARIANT_TYPE_NIL);
+    add_method(own, "draped", DRAPED, {GDEXTENSION_VARIANT_TYPE_FLOAT}, bytes);
+    add_method(own, "finished", FINISHED, {}, GDEXTENSION_VARIANT_TYPE_BOOL);
+    add_method(own, "milliseconds", MILLISECONDS, {}, GDEXTENSION_VARIANT_TYPE_FLOAT);
+    info.create_instance_func = create_springs;
+    info.free_instance_func = destroy_springs;
+    engine.register_class(engine.library, &springs.data, &parent.data, &info);
+    add_method(springs, "set_up", SET_UP, {bytes, bytes}, GDEXTENSION_VARIANT_TYPE_NIL);
+    add_method(springs, "frame", FRAME, {reals, reals}, GDEXTENSION_VARIANT_TYPE_NIL);
+    add_method(springs, "turns", TURNS, {}, bytes);
 }
 void deinitialize(void*, GDExtensionInitializationLevel level)
 {
     if (level != GDEXTENSION_INITIALIZATION_SCENE)
         return;
-    static const Name own("AvbdSolvers");
+    static const Name own("AvbdSolvers"), springs("SpringChains");
     engine.unregister_class(engine.library, &own.data);
+    engine.unregister_class(engine.library, &springs.data);
 }
 } // namespace
 
