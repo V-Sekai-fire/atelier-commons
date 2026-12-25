@@ -6,6 +6,11 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: [the wire has one frame](entity_packet.md#one-frame), the world's: nothing has a parent, and a receiver never
+  moves one entity by another. The one exception, a tracked part from a client, is named and is to be removed.
+- 2026-12-25: the wire of a session is an AsyncAPI document, `asyncapi.yaml`, held in both directions to `core.json` and
+  to the codecs of the authority and the client. [Social](social.md) and [client](client.md) say that everybody is shown
+  at any distance, in less detail, that people are sent as intents, and what of it is still being built.
 - 2026-12-24: a person is sent when the viewer's own steps would be wrong, and once a second, and no longer in every tick.
   See [when an avatar is sent](entity_packet.md#when-an-avatar-is-sent). Bit 15 of an avatar's `parts` says that the
   person has left, and `players.avatar_gone_after_ticks` goes from 32 to 100. Nobody is cut off at 52 m any more:
