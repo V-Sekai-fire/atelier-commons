@@ -1,0 +1,11 @@
+# island_physics: planted: the guest is told something the island did not decide. The run must fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysicsControlInputChanged'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'moving'
+    guest_file = 'cube.elf'
+    plant_input_changed = true

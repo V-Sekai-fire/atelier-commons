@@ -23,6 +23,7 @@
 #ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_RELAY_H
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_RELAY_H
 
+#include "fdbserver/islandauthority/world_command.h"
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "fdbserver/netphys/people_on_tick.h"
 #include "flow/network.h"
@@ -200,6 +201,11 @@ constexpr size_t POSE_BYTES = 36;
 inline std::string pose_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::keys::authKey(POSE_TAG, p_zone, p_gid);
 }
+// The guest's digest of the span's last tick, where netphysd keeps its own (NetphysCore.h WORLD_SNAPSHOT_TAG).
+constexpr uint8_t WORLD_DIGEST_TAG = 11;
+inline std::string world_digest_key(uint32_t p_zone) {
+	return netphys::keys::authKey(WORLD_DIGEST_TAG, p_zone, 0);
+}
 constexpr uint8_t CONTROLLER_TAG = 4;
 inline std::string controller_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::keys::authKey(CONTROLLER_TAG, p_zone, p_gid);
@@ -277,6 +283,7 @@ struct PlantedDefects {
 	bool standbys_wait = false; // no instance takes a zone, so that a test's own second holder can
 	bool relay_without_lease = false; // a holder that is fenced, or cannot commit, goes on delivering
 	double commit_delay_seconds = 0; // every write-behind commit waits this long first: a slow database
+	double world_step_seconds = 0; // every step of an island's world takes this long: a slow computer
 	bool lease_read_removed = false; // a write-behind commit does not read the lease
 	bool sequence_check_removed = false; // a commit sent again is applied again
 	int unknown_results_to_inject = 0; // this many commits land and are reported as of unknown result
@@ -286,6 +293,12 @@ struct PlantedDefects {
 	bool miss_viewer_left_out = false; // one viewer is delivered nothing
 	bool miss_tick_twice = false; // a tick is delivered a second time
 	bool miss_stale_after_newer = false; // the tick before is delivered after a tick
+	bool world_unseen = false; // the world steps, and its cubes are shown where they were
+	// Planted between the island and its world, each on every 32nd tick.
+	bool world_input_changed = false; // the guest is told something that the island did not decide
+	bool world_step_left_out = false; // a tick is taken, and the world has not stepped
+	bool tick_waits_for_world = false; // the island's tick stands while the world's step takes longer than a period
+	bool resting_world_stepped = false; // a new holder steps a world in which everything sleeps
 	bool miss_resting_cube = false; // a cube nobody holds is not delivered
 	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0
 	bool miss_beyond_kept = false; // a viewer is handed every held cube, however far
@@ -490,6 +503,16 @@ struct Observations {
 	};
 	std::vector<Renewal> renewals;
 	std::vector<Renewal> claims; // the same of a claim, and of a renewal before the island's first span
+	// A step of an island's world: the tick it was for, what the island told it, and what came back.
+	struct WorldStep {
+		uint32_t zone = 0;
+		uint64_t owner = 0;
+		uint64_t epoch = 0;
+		uint64_t tick = 0;
+		std::vector<WorldCommand> commands;
+		WorldTick stepped;
+	};
+	std::vector<WorldStep> world_steps;
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
 	std::vector<PeopleTick> people; // the ticks that had anybody
