@@ -66,6 +66,14 @@ step "people_on_tick_proof (everybody there is seen, by steps and changes, near 
 result-tools/bin/people_on_tick_proof layers/vsekaiCommons/design/player_vectors.json
 STEP
 
+step -t 1200 "people_timeline_proof (a late word is taken for the tick it names, and the lead that follows; six planted controls)" <<'STEP'
+result-tools/bin/people_timeline_proof
+STEP
+
+step -t 1200 "people_mailbox_proof (everybody knows everything in the end whatever is lost, and is drawn without a jump; four planted controls)" <<'STEP'
+result-tools/bin/people_mailbox_proof
+STEP
+
 step "sight_rings_proof (everything is sent however far, the farther the more seldom; six planted controls)" <<'STEP'
 result-tools/bin/sight_rings_proof
 STEP
@@ -219,7 +227,7 @@ result-tools/bin/resident_proof result-guest/share/cube.elf holdinsolver
 STEP
 
 # Last, and run even when a step above failed, so one run reports the feed's gate and the resident ones.
-step -a "people_delivery_proof (24 and 64 people all arrive from a busy host; two planted controls)" <<'STEP'
+step -a "people_delivery_proof (24 and 64 people all arrive from a busy host, mailboxes over links that lose, a stream; three planted controls)" <<'STEP'
 result-tools/bin/people_delivery_proof
 STEP
 step -a "space_feed_proof" <<'STEP'
