@@ -335,8 +335,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   comes up, a pacer that keeps what it has not sent, and a heartbeat command for each island carrying owner, epoch,
   tick and durable tick.
 - **Where:** [`fdbserver/netphys/NetphysFeed.h`] (earlier version), [`fdbserver/netphys/NetphysFeed.cpp`] (earlier version),
-  [`fdbserver/netphys/tools/space_feed_proof.cpp`], [`fdbserver/netphys/tools/heartbeat_golden.csv`].
-- **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (step [`space_feed_proof`]) and [`feed-gate`][gates].
+  [`fdbserver/netphys/tools/space_feed_proof.cpp`] (earlier version), [`fdbserver/netphys/tools/heartbeat_golden.csv`].
+- **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (step [`space_feed_proof`] (earlier version)) and [`feed-gate`][gates].
 - **Evidence:** The proof's header records the defect it was written for: a joining client must get all 16 cubes of
   each island.
 - **Used by:** [commands](commands.md#the-heartbeat) and [entity packet](entity_packet.md); the tasks Step 1 and
@@ -360,7 +360,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** Of several state pushes for one cube from one session in one tick, only the newest is applied.
 - **Where:** [`fdbserver/netphys/NetphysIncoming.h`].
-- **State:** [built and ungated][states]. No tool names it; it is exercised through [`resident_proof`] and [`space_feed_proof`].
+- **State:** [built and ungated][states]. No tool names it; it is exercised through [`resident_proof`] and [`space_feed_proof`] (earlier version).
 - **Evidence:** None recorded.
 - **Used by:** [tick](tick.md#write-behind-commits); the task [`write_behind`][plan].
 - **Easy to forget because:** coalescing is a rule of the redesigned tick, and a small form of it is already in the
