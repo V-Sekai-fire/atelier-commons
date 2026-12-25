@@ -13,7 +13,9 @@ export const starters={
   waves:{label:'Long waves',length:.42,cut:-.3,fray:.03,locks:260,width:.012,lift:.009,wave:.012},
   beard:{label:'Beard',facial:true}
 }
-// The scalp stops at the hairline. Only its upper part carries roots.
+// The scalp stops at the hairline. At the nape roots stay above the skin that
+// turns with the neck, because hair follows the head alone and would slide on it.
+const nape=angle=>-.5+.18*smooth(2.1,2.8,abs(angle))
 function roots(count,crowded){
   const close=Math.round(count*crowded),even=count-close,golden=PI*(3-sqrt(5))
   // How many of these points the hair covers, to have as many as asked for.
@@ -21,7 +23,7 @@ function roots(count,crowded){
     const found=[]
     for(let i=0;i<total;i++){
       const y=1-(i+.5)*2/total,r=sqrt(1-y*y),x=r*sin(golden*i),z=r*cos(golden*i)
-      if(asin(y)>hairline(atan2(x,z),false))found.push([x,y,z])
+      if(asin(y)>max(hairline(atan2(x,z),false),nape(atan2(x,z))))found.push([x,y,z])
     }
     return found
   }
@@ -104,10 +106,11 @@ const edges=[
   [.23,-.685,.9,-1.05],[.13,-.68,.5,-1.16],[.06,-.678,.2,-1.19],[0,-.678,0,-1.19]]
 // Where hair grows: the outline of the beard, and over how many millimetres in
 // from it the hair reaches its full number and length. It fades out on the cheek
-// and the neck, and stops short under the nose and at the ear.
+// and the neck, and stops short under the nose and at the ear. The lower edge
+// stays, like the nape, above the skin that turns with the neck.
 const outline=[
   [0,-.395,1],[.12,-.4,1],[.27,-.425,4],[.5,-.455,17],[.8,-.33,17],[1.06,-.07,9],[1.17,.16,12],[1.46,.16,2],
-  [1.5,-.45,3],[1.53,-.7,12],[1.36,-.9,14],[.9,-1.02,12],[.5,-1.09,6],[0,-1.1,6]]
+  [1.5,-.45,3],[1.53,-.7,12],[1.36,-.78,12],[1.15,-.8,9],[.9,-.895,8],[.6,-.995,5.5],[.4,-1.035,5.5],[.2,-1.06,5.5],[0,-1.06,5.5]]
 function grow(angle,up){
   const x=abs(angle)*cos(up),y=up
   let within=false,share=1
