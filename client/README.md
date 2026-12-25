@@ -476,17 +476,26 @@ What it does not do:
 
 **Where Mire and Maro stand** (24 December 2026, work stopped here).
 
-*Mire* is `mire_springs.vrm`, sha256 `1ee0cc23ead6b995d0d68c3bd735f88112283692a1d3baf9778d1f4212ba90fe`.
+**Do not ship Mire's present file or film it:** `mire_springs.vrm`, sha256
+`1ee0cc23ead6b995d0d68c3bd735f88112283692a1d3baf9778d1f4212ba90fe`. Decided by the coordinator, not yet done, and the first step
+when work resumes, before Maro:
+
+1. The share of the thighs in the skirt goes back to .6 (`RIDE` in tools/make_mire_vrm.mjs): being covered when she sits
+   outweighs a hidden crease. That makes a new file with a new sum for `avatar_cache.gd`.
+2. The crease at the hip is then 20.6 mm deep when she crouches. `tools/check_springs.mjs` names it as a known failure that
+   shows in every run; the limit stays at 15.
+3. The check gets a sitting pose that asks whether she is covered at the front, so that numbers catch this next time.
 
 - Proved: `tools/check_springs.mjs` passes with both of its controls, at a stroll, at 4 m/s and on the client's own walk.
 - Not proved: the client's own engine has not loaded this file. It loaded the one before (`a3898007...`), with its springs and
   constraints; nixpkgs' Godot 4.7.2 has loaded this one. `cube_sandbox/twist_constraints.gd` and the stepper that goes by
   time (e5867faa) had not run in any engine when this was written. No film has been drawn; there are pictures drawn by the
   processor, without the client's shaders.
-- Seen in those pictures, and in no number: when she sits, the front of the skirt stands up and leaves her uncovered. With
-  .6 instead of .85 in `RIDE` (tools/make_mire_vrm.mjs) it lies on her thighs; the crease at the hip is then 20.6 mm deep
-  when she crouches, over the limit of 15. In a deep crouch, seen from above, her shorts and thighs show through the skirt
-  at both hips with either number. Giving the cloth there a share of the thigh's weight did not help.
+- Seen in those pictures, and in no number: when she sits, the front of the skirt stands up and leaves her uncovered; with .6
+  it lies on her thighs. In a deep crouch, seen from above, her shorts and thighs show through the skirt at both hips with
+  either share. Giving the cloth there a share of the thigh's weight did not help.
+- `tests/mire_film/mire_before_and_now.sh` is to film her before and now. It has never been run; only its assembling of the
+  project was tried. It refuses the present file.
 - The other weak places are above: back hair, hands and forearms through the hem, an arm held straight up.
 
 *Maro* (Marocchino by Mohka Noir, Apache-2.0) is begun and not finished. `tools/make_maro_vrm.mjs` makes a VRM 1.0 of her from
