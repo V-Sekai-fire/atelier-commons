@@ -80,7 +80,7 @@ constexpr int ANSWER_COMMITTED = 0;
 constexpr int ANSWER_CONFLICT = 2;
 constexpr int ANSWER_ERROR = 3;
 constexpr int ANSWER_UNKNOWN = 4;
-constexpr int ANSWER_BUSY = netphys::ANSWER_BUSY; // nothing of the action was taken, and nothing of it can land
+constexpr int ANSWER_BUSY = netphys::ANSWER_BUSY; // nothing more of it can land, and it may have been done before
 constexpr int ANSWER_PENDING = netphys::ANSWER_PENDING; // it may have landed
 
 struct IslandMachine {
@@ -1317,19 +1317,19 @@ private:
 			r_actions.push_back(action);
 			return;
 		}
-		if (quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, 0)); // not now: it says HELLO again
-			return;
-		}
-		for (PendingAction const& pending : pending_actions) {
-			if (pending.is_greet && pending.session == p_event.session) {
-				return;
-			}
-		}
 		PendingAction pending;
 		pending.session = p_event.session;
 		pending.is_greet = true;
 		pending.session_command = p_event.session_command;
+		if (quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
+			r_actions.push_back(reply(p_event.session, not_taken(pending), 0)); // not now: it says HELLO again
+			return;
+		}
+		for (PendingAction const& waiting : pending_actions) {
+			if (waiting.is_greet && waiting.session == p_event.session) {
+				return;
+			}
+		}
 		wait_in_line(pending);
 	}
 
