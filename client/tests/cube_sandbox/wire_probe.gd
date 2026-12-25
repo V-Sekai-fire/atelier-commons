@@ -49,12 +49,14 @@ func _message(p_name: String, p_bytes: PackedByteArray) -> void:
 			_say("constant %s %d %d" % [p_name, at, p_bytes[at]])
 
 
-## Each field of p_empty set alone: every number of it to -1, or to 24 bits for a player who is also the owner.
-func _by_writing(p_name: String, p_empty: Dictionary, p_encode: Callable, p_owner := false) -> void:
-	var empty: PackedByteArray = p_encode.call(p_empty)
-	_message(p_name, empty)
+## Each field of p_empty set alone: every number of it to -1, or to 24 bits for a player who is also the owner. p_used is
+## what is set beside each, for a field that is only written when another says so.
+func _by_writing(p_name: String, p_empty: Dictionary, p_encode: Callable, p_owner := false, p_used := {}) -> void:
+	_message(p_name, p_encode.call(p_empty))
+	var beside := p_empty.merged(p_used, true)
+	var empty: PackedByteArray = p_encode.call(beside)
 	for field: Variant in p_empty:
-		var written := p_empty.duplicate(true)
+		var written := beside.duplicate(true)
 		if p_empty[field] is Array:
 			written[field] = [-1, -1, -1]
 		elif p_empty[field] is PackedByteArray:
@@ -98,12 +100,21 @@ func _initialize() -> void:
 	_by_writing("packet", { gid = 0, position_micrometres = THREE, velocity_codes = THREE, acceleration_codes = THREE, hlc = 0,
 			class_owner = 0, sub_index = 0, rotation_codes = THREE }, EntityPacket.encode)
 	_by_writing("avatar", { player = 0, position_micrometres = THREE, velocity_codes = THREE, hlc = 0, tick = 0, zone = 0, parts = 0,
-			input_tick = 0 }, Packets.encode_avatar, true)
+			input_tick = 0, crossings = 0 }, Packets.encode_avatar, true)
 	_by_writing("trackedPart", { player = 0, position_micrometres = THREE, velocity_codes = THREE, hlc = 0, part = 0,
-			rotation_codes = THREE, tick = 0, zone = 0 }, Packets.encode_part, true)
-	_by_writing("move", { zone = 0, player = 0, tick = 0, direction_x = 0, direction_z = 0, parts = 0 },
+			rotation_codes = THREE, tick = 0, zone = 0, turning = THREE }, Packets.encode_part, true)
+	_by_writing("clientPart", { player = 0, position_micrometres = THREE, velocity_codes = THREE, part = 0, rotation_codes = THREE,
+			tick = 0, zone = 0, root_x = 0, root_y = 0, root_z = 0 }, func(p_part: Dictionary) -> PackedByteArray:
+				return Packets.encode_client_part(p_part.merged({ root_micrometres = [p_part.root_x, p_part.root_y, p_part.root_z] })), true)
+	_by_writing("move", { zone = 0, player = 0, tick = 0, direction_x = 0, direction_z = 0, parts = 0,
+			earlier_count = 0, crossed = 0, earlier = 0, tick_there = 0, zone_there = 0 },
 			func(p_move: Dictionary) -> PackedByteArray:
-				return Packets.encode_move(p_move.zone, p_move.player, p_move.tick, Vector2i(p_move.direction_x, p_move.direction_z), p_move.parts))
+				var earlier: Array[Vector2i] = []
+				earlier.resize(p_move.earlier_count if p_move.earlier_count >= 0 else Packets.EARLIER_MOST + 1)
+				earlier.fill(Vector2i(p_move.earlier, p_move.earlier))
+				return Packets.encode_move(p_move.zone, p_move.player, p_move.tick, Vector2i(p_move.direction_x, p_move.direction_z), p_move.parts,
+						earlier, p_move.crossed, p_move.tick_there, p_move.zone_there),
+			false, { earlier_count = Packets.EARLIER_MOST, crossed = 1 })
 	for type: int in Commands.RUNS:
 		var fields := {}
 		for field: Array in Commands.RUNS[type]:
