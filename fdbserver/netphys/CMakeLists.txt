@@ -12,6 +12,7 @@
 add_library(netphys STATIC
   NetphysWire.cpp
   NetphysFeed.cpp
+  TranslatedGuest.cpp
   # The carved COMPUTE layer is header-only, by necessity: the interpreter (FlowRV.h), the relational
   # evaluator (RelEngine.h) and the core (NetphysCore.h: rebacApply / doGuardedCommit / query / the ELF
   # asset fold / the 64 Hz tick / the fz edge pump) are all TEMPLATED over the NetphysTxn concept (seam
@@ -28,6 +29,17 @@ target_include_directories(netphys PUBLIC
 target_link_libraries(netphys PUBLIC
   fz_ca
   fz_quic)
+
+# NETPHYS_TRANSLATED_GUEST is what tools/guest_translator.cpp wrote from the physics guest's ELF. No output of
+# the flake makes it yet. Left empty, every guest is interpreted, and the role says so.
+set(NETPHYS_TRANSLATED_GUEST "" CACHE FILEPATH "The physics guest as C++")
+if(NETPHYS_TRANSLATED_GUEST)
+  target_sources(netphys PRIVATE ${NETPHYS_TRANSLATED_GUEST})
+  # FlowRV fuses once and rounds without a flag, and nothing is fused that the guest does not fuse.
+  set_source_files_properties(${NETPHYS_TRANSLATED_GUEST} PROPERTIES
+    COMPILE_OPTIONS "-mfma;-msse4.1;-ffp-contract=off;-fno-math-errno")
+  target_compile_definitions(netphys PRIVATE NETPHYS_HAS_TRANSLATED_GUEST)
+endif()
 
 # What NetphysHost.h calls that is not in the C library: nothing on POSIX, the system DLLs' import libraries on Windows.
 find_package(Threads REQUIRED)

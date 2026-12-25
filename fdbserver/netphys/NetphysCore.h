@@ -514,6 +514,12 @@ public:
 		}
 		return worldLoaded;
 	}
+	// The world's guest as C++, which must be made of the same ELF (TranslatedGuest.h).
+	void useTranslated(FlowRV::NativeProgram const* p_program) {
+		if (world) {
+			world->native = p_program;
+		}
+	}
 	WorldRun runWorldSlice(uint64_t p_instructions) {
 		if (!world || !worldLoaded) {
 			return WorldRun::STOPPED;

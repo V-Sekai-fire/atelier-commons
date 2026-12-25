@@ -21,6 +21,7 @@
 #include "fdbserver/islandauthority/island_world.h"
 
 #include "fdbserver/islandauthority/island_relay.h"
+#include "fdbserver/netphys/TranslatedGuest.h"
 #include "flow/Trace.h"
 
 namespace island_authority {
@@ -91,7 +92,12 @@ Future<bool> IslandWorld::begin(Database p_database) {
 	if (guest.name.empty()) {
 		co_return false;
 	}
-	if (!physics.load(guest.program, guest.name)) {
+	char const* reason = "";
+	netphys::FlowRV::NativeProgram const* translated = netphys::translated_guest(guest.name, reason);
+	if (translated == nullptr) {
+		TraceEvent(SevWarnAlways, "IslandAuthority_GuestInterpreted").detail("Named", guest.name).detail("Why", reason);
+	}
+	if (!physics.load(guest.program, guest.name, translated)) {
 		TraceEvent(SevWarnAlways, "IslandAuthority_GuestRefused")
 		    .detail("Named", guest.name)
 		    .detail("Is", guest.program.name())
