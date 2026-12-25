@@ -57,6 +57,7 @@ func setup(p_floor: ShaderMaterial, p_shift_squares := 0, p_mirrored := false, p
 	beyond.mesh = PlaneMesh.new()
 	(beyond.mesh as PlaneMesh).size = Vector2.ONE * 2000.0
 	beyond.position.y = -0.05
+	beyond.layers = FLOOR_LAYER
 	var plain := StandardMaterial3D.new()
 	plain.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	plain.albedo_color = DARK.srgb_to_linear().lerp(LIGHT.srgb_to_linear(), 0.5).linear_to_srgb()

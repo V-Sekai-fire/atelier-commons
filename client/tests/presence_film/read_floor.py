@@ -3,7 +3,7 @@
 """Read where a camera stands from a picture of the PuzzleBoard floor (puzzle_floor.gd), with calib-targets.
 
   read_floor.py proof DIR            the pictures of floor_proof.gd, their controls, the posts, and calib-targets' own sheet
-  read_floor.py feet DIR SIGHT OUT [long]   TAPE.TICK.PLAYER.png, written by presence_film.gd --feet, held to the judge's metres
+  read_floor.py feet DIR OUT         the pictures of presence_film.gd --feet: where the client has the walker, by the disc
 
 Each board is 500 squares across, one cut of the master from its row 0 and column 0. Master corner (column, row) is the
 corner before square (column, row), +X is along the columns and +Z along the rows; BOARDS says which corner is the
@@ -13,7 +13,6 @@ world's origin. Limit, written before any reading: 2 cm.
 import csv
 import math
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 import calib_targets as ct
@@ -23,6 +22,7 @@ import numpy as np
 LIMIT_METRES = 0.02
 # (metres of a square, master column and row at the world's origin)
 BOARDS = {"short": (0.25, 250, 250), "long": (0.5, 70, 250)}
+MARK_COLOUR, FEWEST_MARK_PIXELS = 60, 30
 MASTER = 501
 BOARD = ct.PuzzleBoardParams.for_board(ct.PuzzleBoardSpec(rows=500, cols=500, cell_size=250.0))
 FEWEST_CORNERS = 20
@@ -36,8 +36,8 @@ def corners_of(picture: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return np.array([divmod(c.id, MASTER)[::-1] for c in found.corners], float), np.array([c.position for c in found.corners], float)
 
 
-def place_of(picture: np.ndarray, board: str = "short") -> tuple[float, float, int]:
-    """The place under the middle of the picture, in metres, and how many corners say so; 0 when it cannot be read."""
+def place_of(picture: np.ndarray, board: str = "short", pixel: tuple[float, float] | None = None) -> tuple[float, float, int]:
+    """The place under a pixel, or under the middle of the picture, in metres, and how many corners say so; 0 when it cannot be read."""
     grid, pixels = corners_of(picture)
     if len(grid) < FEWEST_CORNERS:
         return 0.0, 0.0, 0
@@ -46,7 +46,7 @@ def place_of(picture: np.ndarray, board: str = "short") -> tuple[float, float, i
         return 0.0, 0.0, 0  # few corners, or a floor seen from below
     # A pixel's middle is at a whole number for the detector, so the middle of the picture is at half its size less one half.
     height, width = picture.shape
-    x, y, w = fit @ np.array([(width - 1) / 2, (height - 1) / 2, 1.0])
+    x, y, w = fit @ np.array([*(pixel or ((width - 1) / 2, (height - 1) / 2)), 1.0])
     square, column, row = BOARDS[board]
     return (x / w - column) * square, (y / w - row) * square, int(inside.sum())
 
@@ -101,38 +101,48 @@ def read_post(picture: np.ndarray) -> list[int]:
     return [int(column) for column in grid[:, 0]]
 
 
-def feet(directory: Path, sight: Path, out: Path, board: str = "short") -> bool:
-    metres = {}
-    for row in csv.DictReader(open(sight), delimiter="\t"):
-        metres[(int(row["tick"]), int(row["viewer"]), int(row["person"]))] = float(row["metres"])
-    read: dict[int, dict[int, tuple]] = defaultdict(dict)
+def mark_of(picture: np.ndarray) -> tuple[float, float] | None:
+    """The middle of the coloured disc on the grey floor, in pixels."""
+    colour = picture.max(axis=2).astype(float) - picture.min(axis=2)
+    colour[colour < MARK_COLOUR] = 0.0
+    if (colour > 0).sum() < FEWEST_MARK_PIXELS:
+        return None
+    rows, columns = np.indices(colour.shape)
+    return float((colour * columns).sum() / colour.sum()), float((colour * rows).sum() / colour.sum())
+
+
+def feet(directory: Path, out: Path) -> bool:
+    """Reads where the client has the walker, by the disc, and holds it to the client's own number; how far that is from
+    the server's place is the result, whatever it is."""
+    count = unread = outside = 0
+    wrong = farthest = 0.0
     with open(out, "w") as table:
-        print("tick", "player", "x", "z", "corners", sep="\t", file=table)
-        for path in sorted(directory.glob("*.png")):
-            _, tick, player, _ = path.name.split(".")
-            place = place_of(cv2.imread(str(path), cv2.IMREAD_GRAYSCALE), board)
-            read[int(tick)][int(player)] = place
-            print(tick, player, f"{place[0]:.6f}", f"{place[1]:.6f}", place[2], sep="\t", file=table)
-    pairs = unread = 0
-    worst = 0.0
-    for tick, places in read.items():
-        for (one, here), (other, there) in [tuple(places.items())] if len(places) == 2 else []:
-            truth = metres.get((tick, one, other), metres.get((tick, other, one)))
-            if truth is None:
+        print("picture", "off", "away", sep="\t", file=table)
+        for row in csv.DictReader(open(directory / "truth.tsv"), delimiter="\t"):
+            count += 1
+            name = row["picture"].replace(":", ".")
+            under_viewer, under_walker = (cv2.imread(str(directory / f"{name}.{who}.png")) for who in ("viewer", "walker"))
+            here = place_of(cv2.cvtColor(under_viewer, cv2.COLOR_BGR2GRAY), row["board"])
+            mark = mark_of(under_walker)
+            if mark is None:
+                outside += 1
                 continue
+            there = place_of(cv2.cvtColor(under_walker, cv2.COLOR_BGR2GRAY), row["board"], mark)
             if not here[2] or not there[2]:
                 unread += 1
                 continue
-            pairs += 1
-            off = abs(math.hypot(here[0] - there[0], here[1] - there[1]) - truth)
-            worst = max(worst, off)
-            if off > LIMIT_METRES:
-                print(f"tick {tick}, {one} and {other}: the floor says {off * 1000:.1f} mm otherwise than the server")
-    print(f"{pairs} distances read from the floor, {unread} not read, the farthest {worst * 1000:.2f} mm from the server's (limit {LIMIT_METRES * 1000:.0f} mm)")
-    return pairs > 0 and unread == 0 and worst <= LIMIT_METRES
+            wrong = max(wrong, math.hypot(there[0] - float(row["client_x"]), there[1] - float(row["client_z"])))
+            wrong = max(wrong, math.hypot(here[0] - float(row["viewer_x"]), here[1] - float(row["viewer_z"])))
+            off = math.hypot(there[0] - float(row["server_x"]), there[1] - float(row["server_z"]))
+            farthest = max(farthest, off)
+            print(row["picture"], f"{off:.6f}", f"{math.hypot(there[0] - here[0], there[1] - here[1]):.6f}", sep="\t", file=table)
+    print(f"{count} pairs of pictures, {unread} not read, in {outside} no disc in view")
+    print(f"the reading is at most {wrong * 1000:.2f} mm from the places it reads (limit {LIMIT_METRES * 1000:.0f} mm)")
+    print(f"the client has the walker at most {farthest * 100:.1f} cm from the server's place, read from the floor")
+    return count > 0 and unread == 0 and wrong <= LIMIT_METRES
 
 
 if __name__ == "__main__":
-    passed = proof(Path(sys.argv[2])) if sys.argv[1] == "proof" else feet(*map(Path, sys.argv[2:5]), *sys.argv[5:6])
+    passed = proof(Path(sys.argv[2])) if sys.argv[1] == "proof" else feet(*map(Path, sys.argv[2:4]))
     print("READ_FLOOR_PASS" if passed else "READ_FLOOR_FAIL")
     sys.exit(0 if passed else 1)

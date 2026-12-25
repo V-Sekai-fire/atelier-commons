@@ -12,6 +12,8 @@ const RECORD := 112
 const Packets := preload("res://cube_sandbox/player_packets.gd")
 
 ## session -> player
+const TICKS_BRIDGED := 3.0
+
 var players := {}
 ## session -> [[microseconds, offset of the packet in _data]], in the order they came
 var packets := {}
@@ -23,6 +25,8 @@ var own_places := {}
 var cases := {}
 ## "player line" -> the moments at which that player began that line of the script
 var lines := {}
+## The time of the first event, from which the judge counts its cells.
+var begin := -1
 var finished := false
 var _data := PackedByteArray()
 
@@ -35,7 +39,9 @@ func load_from(p_prefix: String) -> bool:
 		finished = fields[3] == "finished"
 		if fields[3] == "connect":
 			players[int(fields[1])] = int(fields[2])
-		elif fields[3].begins_with("line "):
+		if begin < 0:
+			begin = int(fields[0])
+		if fields[3].begins_with("line "):
 			lines.get_or_add("%s %s" % [fields[2], fields[3].trim_prefix("line ")], []).append(int(fields[0]))
 		elif fields[3].begins_with("case "):
 			cases[fields[3].trim_prefix("case ")] = [int(fields[0]), 0x7fffffffffffffff]
@@ -60,15 +66,16 @@ func load_from(p_prefix: String) -> bool:
 			if not frames.has(session):
 				frames[session] = []
 			frames[session].append([int(fields[0]), _number(int(fields[1])), fields[3], int(fields[4])])
-	else:
-		_make_frames()
+	_make_frames()
 	return not packets.is_empty()
 
 
-## The judge's own recorder draws nothing, so its tape has no frames: then a client of 60 frames a second is played,
+## A session that was not watched drew nothing, so its tape has no frames: then a client of 60 frames a second is played,
 ## and "?" says that there is no live run to hold it to.
 func _make_frames() -> void:
 	for session: int in packets:
+		if frames.has(session):
+			continue
 		frames[session] = []
 		if packets[session].is_empty():
 			continue
@@ -92,6 +99,22 @@ func session_of(p_player: int) -> int:
 		if players[session] == p_player:
 			return session
 	return -1
+
+
+## Where the server had a player at a tick with its fraction, in metres, or null. A late server skips a tick, and between
+## two that it sent a person walked straight.
+func place_at(p_player: int, p_tick: float) -> Variant:
+	var places: Dictionary = own_places.get(p_player, {})
+	var before := floori(p_tick)
+	var after := before + 1
+	while before > p_tick - TICKS_BRIDGED and not places.has(before):
+		before -= 1
+	while after < p_tick + TICKS_BRIDGED and not places.has(after):
+		after += 1
+	if not places.has(before) or not places.has(after):
+		return null
+	var one := Vector3(places[before][0], places[before][1], places[before][2]) / 1e6
+	return one.lerp(Vector3(places[after][0], places[after][1], places[after][2]) / 1e6, (p_tick - before) / (after - before))
 
 
 ## Exact: the squares of 120 m in micrometres are under 2^54.

@@ -1,0 +1,176 @@
+{
+	"tapes": {
+		"walks": {
+			"prefix": "{run}/walks"
+		},
+		"crowd": {
+			"prefix": "{run}/crowd"
+		},
+		"old": {
+			"prefix": "{run}/old"
+		}
+	},
+	"fade": [
+		1000000000,
+		2000000000
+	],
+	"stamp": "",
+	"footer": "{server}",
+	"shown": "{run}/shown.tsv",
+	"segments": [
+		{
+			"card": [
+				[
+					"Everybody is always there",
+					72,
+					"#1b2230"
+				],
+				[
+					"Near people come 32 times a second, with head and hands.",
+					38,
+					"#1b2230"
+				],
+				[
+					"From 50 m on 16 times a second, from 200 m on 4 times.",
+					38,
+					"#1b2230"
+				]
+			],
+			"seconds": 4
+		},
+		{
+			"case": "far",
+			"tape": "walks",
+			"viewer": 201,
+			"second": 202,
+			"walker": 202,
+			"letters": [
+				201,
+				202
+			],
+			"look": [
+				1,
+				0
+			],
+			"feet": true,
+			"posts": "gate",
+			"farthest_post": 208,
+			"board": "long",
+			"map_metres": 252,
+			"map_middle": 90,
+			"rings": [
+				50,
+				200
+			],
+			"main_label": "What A sees",
+			"other_label": "What B sees",
+			"title": "One person walks 211 m away and comes back",
+			"fast": [
+				[
+					8,
+					44,
+					6
+				],
+				[
+					58,
+					194,
+					6
+				]
+			]
+		},
+		{
+			"case": "pass",
+			"tape": "walks",
+			"viewer": 201,
+			"second": 202,
+			"walker": 202,
+			"letters": [
+				201,
+				202
+			],
+			"look": [
+				1,
+				0
+			],
+			"feet": true,
+			"board": "long",
+			"main_label": "What A sees",
+			"other_label": "What B sees",
+			"title": "Two people pass each other"
+		},
+		{
+			"case": "crowd",
+			"tape": "crowd",
+			"viewer": 401,
+			"second": 402,
+			"walker": 402,
+			"letters": [
+				401
+			],
+			"look": [
+				1,
+				0
+			],
+			"crowd": true,
+			"main_label": "What A sees",
+			"other_label": "What another sees",
+			"title": "32 people walk about",
+			"map_metres": 110
+		},
+		{
+			"case": "nowhere",
+			"tape": "walks",
+			"viewer": 203,
+			"second": 201,
+			"walker": 201,
+			"letters": [
+				203,
+				201
+			],
+			"look": [
+				1,
+				0
+			],
+			"main_label": "What A is sent",
+			"other_label": "What B sees",
+			"title": "Somebody who stands nowhere yet is sent nobody"
+		},
+		{
+			"card": [
+				[
+					"A fault, shown on purpose",
+					72,
+					"#c81e1e"
+				],
+				[
+					"The server from before this change stops sending at 52 m.",
+					38,
+					"#1b2230"
+				]
+			],
+			"seconds": 3
+		},
+		{
+			"case": "gone",
+			"tape": "old",
+			"viewer": 201,
+			"second": 202,
+			"walker": 202,
+			"letters": [
+				201,
+				202
+			],
+			"look": [
+				1,
+				0
+			],
+			"feet": true,
+			"posts": "gate",
+			"planted": true,
+			"main_label": "What A sees",
+			"other_label": "What B sees",
+			"title": "The server from before: B vanishes at 52 m",
+			"footer": "The server from before, commit 2201b3c4, sha256 786367a8"
+		}
+	]
+}

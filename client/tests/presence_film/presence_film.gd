@@ -2,11 +2,11 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends SceneTree
 ## Draws tapes of a live run as a film, at the tape's own clock, for Movie Maker. Whom each client sees goes through
-## the client's receiving and avatar code (replayed_client.gd); what the rule wants and what came is the judge's
-## table (PREFIX.sight.tsv); the distance read from the floor is read_floor.py's (PREFIX.floor.tsv). Nothing is shown
+## the client's receiving and avatar code (replayed_client.gd); how far each is drawn from the server's place is told
+## from the tape, and read again from pictures of the floor by read_floor.py (floor.tsv). Nothing is shown
 ## that is in none of them. make_film.ps1 runs it. In client/:
 ##   godot --path . --write-movie DIR/f.png --fixed-fps 60 --script res://tests/presence_film/presence_film.gd
-##     -- --film=film.json [--run=DIR, which is {run} in the film] [--feet=DIR] [--only=CASE] [--still=DIR]
+##     -- --film=film.json [--run=DIR, which is {run} in the film; {server} is what its server.txt says] [--feet=DIR] [--only=CASE] [--still=DIR]
 ## --feet saves the pictures of the floor under the walkers, one for each tick, for read_floor.py.
 
 const PresenceTape := preload("presence_tape.gd")
@@ -20,7 +20,17 @@ const EntityPacket := preload("res://cube_sandbox/entity_packet.gd")
 const STANDING: Array[Vector3] = [Vector3(0.0, 1.5, 0.0), Vector3(-0.22, 0.82, -0.04), Vector3(0.22, 0.82, -0.04)]
 const FRAMES_A_SECOND := 60
 const EYES_METRES := 1.6
-const FOOT_METRES := 2.75 # eleven squares
+const BLANK_FRAMES := 3
+const BLANK_MOST := 600
+const FOOT_SQUARES := 11
+## The boards of read_floor.py: the size of a square and the master corner at the origin of the world.
+const BOARDS := { "short": [0.25, Vector2(250, 250)], "long": [0.5, Vector2(70, 250)] }
+## [to how many metres, how far a client may have somebody from the server's place]. A change is sent at every 1st, 2nd or
+## 8th tick (presence.md), and whoever turns back at 4 m/s is 25 cm wrong for each tick that the client does not know.
+const RINGS: Array = [[52.0, 0.25], [208.0, 0.5], [INF, 2.0]]
+const PICTURES_EVERY := 3 # frames, of the floor
+const MARK_LAYER := 1 << 19
+const MARK_SQUARES := 0.36
 const LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ23456789"
 const COLOURS: Array[Color] = [Color("1d4ed8"), Color("b45309"), Color("7c3aed"), Color("0f766e")]
 const CROWD_COLOUR := Color("475569")
@@ -35,16 +45,19 @@ class World extends RefCounted:
 	var session := 0
 	var next_packet := 0
 	var next_frame := 0
-	var shades := {}
+	## player -> [[microseconds, whether tracked parts came with it]]
+	var offs := {} # player -> of the last seconds { usec, metres off or -1 when not drawn, limit, ring, server, drawn, late, wrong }
+	var arrivals := {}
+	var parts_at := {} # player -> the tick of the newest part
 
 
 var _film := {}
 var _tapes := {}
-var _sight := {} # tape -> { tick: { viewer: { person: [metres, wanted, came] } } }
-var _floor_read := {} # tape -> { "tick:player": Vector2 }
+var _seconds_read := {} # "case:picture" -> [metres off, metres from the viewer], read from the floor
 var _segments: Array = []
 var _segment := -1
 var _frame := 0 # of the segment
+var _speed := 1 # how many times as fast as it was
 var _picture := FilmPicture.new()
 var _worlds: Array[World] = []
 var _zoom := SubViewport.new()
@@ -54,16 +67,20 @@ var _map_camera := Camera3D.new()
 var _feet: Array[SubViewport] = []
 var _feet_cameras: Array[Camera3D] = []
 var _floor_material := PuzzleFloor.pattern_material()
-var _begins := 0
+var _clock := 0 # the tape's, in microseconds
+var _ends := 0
 var _feet_directory := ""
 var _still_directory := ""
-var _feet_saved := {}
 var _feet_pending: Array = []
 var _drawn_differences := 0
 var _frames_compared := 0
 var _shown: FileAccess
 var _holding := {}
 var _facing := {}
+var _mark_planted := 0.0 # metres that the discs are put wrongly: the control of the reading
+var _blank := 0 # pictures of the floor in which nothing was drawn
+var _finished := false
+var _truth: FileAccess # what the server says of the pictures of the floor
 var _posts := {} # number -> where it stands
 var _totals := {}
 
@@ -79,12 +96,20 @@ func _initialize() -> void:
 			run = argument.trim_prefix("--run=")
 		elif argument.begins_with("--feet="):
 			_feet_directory = argument.trim_prefix("--feet=")
+			_truth = FileAccess.open(_feet_directory.path_join("truth.tsv"), FileAccess.WRITE)
+			_truth.store_line("picture\tboard\tviewer_x\tviewer_z\tserver_x\tserver_z\tclient_x\tclient_z")
+		elif argument.begins_with("--mark-planted="):
+			_mark_planted = float(argument.trim_prefix("--mark-planted="))
 		elif argument.begins_with("--still="):
 			_still_directory = argument.trim_prefix("--still=")
 		elif argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
-	_film = JSON.parse_string(film_text.replace("{run}", run))
+	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
 	root.size = Vector2i(1920, 1080)
+	if _feet_directory.is_empty() and FileAccess.file_exists(run.path_join("floor.tsv")):
+		for line in FileAccess.get_file_as_string(run.path_join("floor.tsv")).split("\n", false).slice(1):
+			var fields := line.split("\t")
+			_seconds_read[fields[0]] = [float(fields[1]), float(fields[2])]
 	RenderingServer.set_default_clear_color(FilmPicture.PAPER)
 	_segments = _film.segments.filter(func(p_segment: Dictionary) -> bool: return only.is_empty() or p_segment.get("case", "") == only)
 	_shown = FileAccess.open(_film.shown, FileAccess.WRITE)
@@ -102,17 +127,8 @@ func _load_tape(p_name: String, p_tape: Dictionary) -> void:
 		quit(1)
 		return
 	_tapes[p_name] = tape
-	_sight[p_name] = {}
-	for line in FileAccess.get_file_as_string(p_tape.prefix + ".sight.tsv").split("\n", false).slice(1):
-		var fields := line.split("\t")
-		var by_viewer: Dictionary = _sight[p_name].get_or_add(int(fields[1]), {})
-		by_viewer.get_or_add(int(fields[2]), {})[int(fields[3])] = [float(fields[4]), fields[5], fields[6]]
-	_floor_read[p_name] = {}
-	if FileAccess.file_exists(p_tape.prefix + ".floor.tsv"):
-		for line in FileAccess.get_file_as_string(p_tape.prefix + ".floor.tsv").split("\n", false).slice(1):
-			var fields := line.split("\t")
-			if int(fields[4]) > 0:
-				_floor_read[p_name]["%s:%s" % [fields[0], fields[1]]] = Vector2(float(fields[2]), float(fields[3]))
+	if tape.players.is_empty():
+		push_error("nobody is on the tape %s" % p_name)
 
 
 func _viewport(p_box: Rect2, p_view: SubViewport, p_camera: Camera3D) -> void:
@@ -154,27 +170,27 @@ func _next_segment() -> void:
 	if segment.has("card"):
 		return
 	var tape: RefCounted = _tapes[segment.tape]
-	_begins = _beginning(tape, segment)
-	if not segment.has("seconds"):
-		segment.seconds = (tape.cases[segment.case][1] - _begins) / 1e6
+	_clock = _beginning(tape, segment)
+	_ends = _clock + int(segment.seconds * 1e6) if segment.has("seconds") else tape.cases[segment.case][1]
 	_worlds = [_new_world(tape, segment.viewer, segment, FilmPicture.MAIN), _new_world(tape, segment.second, segment, FilmPicture.OTHER)]
 	_zoom = SubViewport.new()
 	_zoom_camera = Camera3D.new()
 	_zoom.world_3d = _worlds[0].view.find_world_3d()
 	_viewport(FilmPicture.ZOOM, _zoom, _zoom_camera)
+	_zoom_camera.cull_mask &= ~MARK_LAYER
 	_map = SubViewport.new()
 	_map_camera = Camera3D.new()
 	_map.world_3d = _worlds[0].view.find_world_3d()
 	_viewport(FilmPicture.MAP, _map, _map_camera)
-	_look_down(_map_camera, FilmPicture.MAP_METRES)
-	_map_camera.position = Vector3(0.0, 80.0, 0.0)
+	_look_down(_map_camera, segment.get("map_metres", 160.0) * FilmPicture.MAP.size.y / FilmPicture.MAP.size.x)
+	_map_camera.position = Vector3(segment.get("map_middle", 0.0), 80.0, 0.0)
 	if segment.get("feet", false):
 		for index in 2:
 			_feet.append(SubViewport.new())
 			_feet_cameras.append(Camera3D.new())
 			_feet[index].world_3d = _worlds[0].view.find_world_3d()
 			_viewport(FilmPicture.FEET[index], _feet[index], _feet_cameras[index])
-			_look_down(_feet_cameras[index], FOOT_METRES)
+			_look_down(_feet_cameras[index], FOOT_SQUARES * _board(segment)[0])
 
 
 ## Where a case begins: at its mark in the events, or some seconds from the moment a walker began a line of its script.
@@ -189,13 +205,17 @@ func _beginning(p_tape: RefCounted, p_segment: Dictionary) -> int:
 	return times[0] + int(p_segment.get("from_seconds", 0.0) * 1e6)
 
 
+static func _board(p_segment: Dictionary) -> Array:
+	return BOARDS[p_segment.get("board", "short")]
+
+
 func _look_down(p_camera: Camera3D, p_metres: float) -> void:
 	p_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	p_camera.size = p_metres
 	p_camera.rotation = Vector3(-PI / 2.0, 0.0, 0.0)
 	p_camera.near = 0.1
 	p_camera.far = 200.0
-	p_camera.cull_mask = PuzzleFloor.FLOOR_LAYER
+	p_camera.cull_mask = PuzzleFloor.FLOOR_LAYER | MARK_LAYER
 
 
 func _new_world(p_tape: RefCounted, p_player: int, p_segment: Dictionary, p_box: Rect2) -> World:
@@ -204,6 +224,7 @@ func _new_world(p_tape: RefCounted, p_player: int, p_segment: Dictionary, p_box:
 	_viewport(p_box, world.view, world.camera)
 	world.camera.fov = 50.0
 	world.camera.far = 400.0
+	world.camera.cull_mask &= ~MARK_LAYER
 	var air := WorldEnvironment.new()
 	air.environment = Environment.new()
 	air.environment.background_mode = Environment.BG_COLOR
@@ -215,7 +236,8 @@ func _new_world(p_tape: RefCounted, p_player: int, p_segment: Dictionary, p_box:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	world.view.add_child(sun)
-	var ground: Node3D = PuzzleFloor.new().setup(_floor_material, int(_film.get("floor_shift", 0)), _film.get("floor_mirrored", false))
+	var ground: Node3D = PuzzleFloor.new().setup(_floor_material, int(_film.get("floor_shift", 0)), _film.get("floor_mirrored", false),
+			_board(p_segment)[0], _board(p_segment)[1])
 	world.view.add_child(ground)
 	_stand_posts(ground, p_segment)
 	world.session = p_tape.session_of(p_player)
@@ -232,6 +254,8 @@ func _stand_posts(p_ground: Node3D, p_segment: Dictionary) -> void:
 	var which: String = p_segment.get("posts", "")
 	if which == "gate":
 		for post in PuzzleFloor.GATE.size():
+			if PuzzleFloor.GATE[post][0] > p_segment.get("farthest_post", 52.0):
+				continue
 			_stand_post(p_ground, PuzzleFloor.gate_place(post, p_segment.get("gate_middle", 0.0)), post)
 	elif which == "round":
 		for turn in 7:
@@ -258,10 +282,92 @@ func _step(p_tape: RefCounted, r_world: World, p_usec: int, p_stands: bool) -> A
 			var bytes: PackedByteArray = p_tape.bytes_at(packets[r_world.next_packet][1])
 			if p_stands and bytes[51] == 2:
 				bytes = _standing(p_tape, bytes)
+			_note_arrival(r_world, bytes, packets[r_world.next_packet][0])
 			r_world.client.receive(bytes, packets[r_world.next_packet][0])
 			r_world.next_packet += 1
 		r_world.next_frame += 1
 	return shown
+
+
+func _note_arrival(r_world: World, p_bytes: PackedByteArray, p_usec: int) -> void:
+	var player := p_bytes.decode_u32(0)
+	if player == r_world.client.player or p_bytes[51] != 1 and p_bytes[51] != 2:
+		return
+	var tick := p_bytes.decode_u64(68)
+	var arrivals: Array = r_world.arrivals.get_or_add(player, [])
+	if p_bytes[51] == 1:
+		arrivals.append([p_usec, false, tick])
+	else:
+		for index in range(arrivals.size() - 1, maxi(arrivals.size() - 4, -1), -1):
+			if arrivals[index][2] == tick:
+				arrivals[index][1] = true
+
+
+## The updates of the last second of one person: how many, and how many came with tracked parts.
+func _updates(p_player: int, p_usec: int) -> Vector2i:
+	var count := Vector2i.ZERO
+	var arrivals: Array = _worlds[0].arrivals.get(p_player, [])
+	for index in range(arrivals.size() - 1, -1, -1):
+		if arrivals[index][0] <= p_usec - 1000000:
+			break
+		count += Vector2i(1, int(arrivals[index][1]))
+	return count
+
+
+## How far the viewer's client has each person from where the server has them, at the tick that the client shows.
+func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
+	var client: RefCounted = _worlds[0].client
+	var viewer: int = p_segment.viewer
+	var newest: Array = p_tape.own_places[viewer].keys().filter(func(p_tick: int) -> bool: return p_tick <= _tick_at(p_tape, p_usec))
+	if newest.is_empty():
+		return
+	var total: Dictionary = _totals.get_or_add(p_segment.case, { looks = 0, missing = 0, over = 0, worst = 0.0 })
+	for player: int in p_tape.own_places:
+		var body: Variant = client.peers.bodies.get(player)
+		var tick: float = client.feed.players.shown_tick(client.feed, player, p_usec)
+		var now: Variant = p_tape.place_at(player, float(_tick_at(p_tape, p_usec)))
+		if player == viewer or now == null:
+			continue
+		var here: Vector3 = p_tape.place_at(viewer, float(_tick_at(p_tape, p_usec)))
+		var ring := 0
+		while Vector2(now.x - here.x, now.z - here.z).length() > RINGS[ring][0]:
+			ring += 1
+		var off := { usec = p_usec, limit = RINGS[ring][1], ring = ring, metres = -1.0 }
+		var server: Variant = p_tape.place_at(player, tick) if body != null and tick >= 0.0 else null
+		if server != null:
+			off.metres = Vector2(body.root_place.x - server.x, body.root_place.z - server.z).length()
+			off.server = server
+			off.drawn = body.root_place
+			off.late = (_tick_at(p_tape, p_usec) - tick) / 32.0
+		off.wrong = off.metres < 0.0 or off.metres > off.limit
+		var log: Array = _worlds[0].offs.get_or_add(player, [])
+		log.append(off)
+		while log[0].usec < p_usec - FilmPicture.STRIP_SECONDS * 1e6:
+			log.pop_front()
+		total.looks += 1
+		total.missing += int(off.metres < 0.0)
+		total.over += int(off.metres > off.limit)
+		total.worst = maxf(total.worst, off.metres)
+
+
+func _off_now(p_player: int) -> Dictionary:
+	var log: Array = _worlds[0].offs.get(p_player, [])
+	return log[-1] if not log.is_empty() and log[-1].usec == _clock else {}
+
+
+func _strip(p_segment: Dictionary, p_people: Dictionary, p_usec: int) -> Array:
+	var rows: Array = []
+	var players: Array = p_people.keys() if p_segment.get("crowd", false) else p_segment.get("letters", []).map(func(p_player: float) -> int: return int(p_player))
+	players.sort()
+	for player: int in players:
+		if player == int(p_segment.viewer):
+			continue
+		var person: Dictionary = p_people.get(player, {})
+		var points: Array = _worlds[0].offs.get(player, []).map(func(p_off: Dictionary) -> Array: return [(p_usec - p_off.usec) / 1e6, p_off.metres, p_off.wrong])
+		var packets: Array = _worlds[0].arrivals.get(player, []).filter(func(p_arrival: Array) -> bool: return p_usec - p_arrival[0] <= FilmPicture.STRIP_SECONDS * 1e6)
+		rows.append({ letter = person.get("letter", ""), colour = person.get("colour", CROWD_COLOUR), points = points,
+				packets = packets.map(func(p_arrival: Array) -> float: return (p_usec - p_arrival[0]) / 1e6) })
+	return rows
 
 
 ## The walkers of the judge's recorder track no body: they send each part at one fixed offset, a head at the height of a
@@ -293,11 +399,14 @@ func _standing(p_tape: RefCounted, p_bytes: PackedByteArray) -> PackedByteArray:
 func _process(_p_delta: float) -> bool:
 	if _segment < 0:
 		_next_segment()
-	_save_feet()
+	if _finished:
+		return true
+	if not _save_feet():
+		return false
 	if _segment >= _segments.size():
 		return _finish()
 	var segment: Dictionary = _segments[_segment]
-	if _frame >= roundi(segment.seconds * FRAMES_A_SECOND):
+	if _frame >= roundi(segment.seconds * FRAMES_A_SECOND) if segment.has("card") else _clock >= _ends:
 		_next_segment()
 		if _segment >= _segments.size():
 			return false
@@ -306,7 +415,8 @@ func _process(_p_delta: float) -> bool:
 		_picture.state = { card = segment.card.map(func(p_line: Array) -> Array: return [_filled(p_line[0]), int(p_line[1]), Color(p_line[2])]),
 				stamp = _film.stamp, footer = _film.footer }
 	else:
-		_draw_case(segment, _begins + _frame * 1000000 / FRAMES_A_SECOND)
+		_clock += roundi(1e6 / FRAMES_A_SECOND) * _speed
+		_draw_case(segment, _clock)
 	_picture.queue_redraw()
 	_frame += 1
 	return false
@@ -315,8 +425,8 @@ func _process(_p_delta: float) -> bool:
 ## "{case still}" in a card is what was counted while that case was drawn.
 func _filled(p_text: String) -> String:
 	for case: String in _totals:
-		var total: Array = _totals[case]
-		p_text = p_text.replace("{case %s}" % case, "%d answers judged, %d wrong" % [total[0], total[1]])
+		var total: Dictionary = _totals[case]
+		p_text = p_text.replace("{case %s}" % case, "at most %d cm off, missing in %d of %d looks" % [roundi(total.worst * 100.0), total.missing, total.looks])
 	return p_text
 
 
@@ -329,11 +439,14 @@ func _draw_case(p_segment: Dictionary, p_usec: int) -> void:
 	var people := _people(p_segment, tape, tick)
 	for index in _worlds.size():
 		_place_eyes(_worlds[index], p_segment, tape, people, p_usec, index == 0)
-		_worlds[index].client.draw(p_usec, 1.0 / FRAMES_A_SECOND, _worlds[index].camera)
+		_worlds[index].client.draw(p_usec, float(_speed) / FRAMES_A_SECOND, _worlds[index].camera)
 		_mark_bodies(_worlds[index])
 		if not stepped[index].is_empty() and stepped[index][2] != "?":
 			_frames_compared += 1
 			_drawn_differences += int(_worlds[index].client.who() != stepped[index][2])
+	# Only now is everybody where this frame shows them.
+	_note_offs(p_segment, tape, p_usec)
+	people = _people(p_segment, tape, tick)
 	var walker: int = _followed(p_segment, tape, tick)
 	var viewer: Dictionary = people.get(int(p_segment.viewer), {})
 	var other: Dictionary = people.get(walker, {})
@@ -344,27 +457,33 @@ func _draw_case(p_segment: Dictionary, p_usec: int) -> void:
 		_zoom_camera.look_at_from_position(from, at)
 		_zoom_camera.fov = clampf(rad_to_deg(2.0 * atan(ZOOM_METRES / 2.0 / from.distance_to(at))), 1.0, 60.0)
 		_zoom_camera.far = 400.0
-	var row: Array = _sight[p_segment.tape].get(tick, {}).get(int(p_segment.viewer), {}).get(walker, [])
-	_count(p_segment, tick)
+	_speed = 1
+	for stretch: Array in p_segment.get("fast", []): # [metres from, metres to, how many times as fast]
+		if zoomed and viewer.place.distance_to(other.place) >= stretch[0] and viewer.place.distance_to(other.place) < stretch[1]:
+			_speed = int(stretch[2])
 	var feet: Array = []
 	for index in _feet.size():
 		var person: Dictionary = [viewer, other][index]
 		if not person.is_empty():
-			_feet_cameras[index].position = person.place + Vector3.UP * 5.0
+			var off: Dictionary = person.get("off", {})
+			_feet_cameras[index].position = (off.server if off.has("server") else person.place) + Vector3.UP * 5.0
 			feet.append({ letter = person.letter, colour = person.colour })
-	if not _feet_directory.is_empty() and feet.size() == 2:
-		_feet_pending = [tick, int(p_segment.viewer), walker, p_segment.tape]
+	_feet_pending = []
+	var off_walker: Dictionary = other.get("off", {})
+	if not _feet_directory.is_empty() and feet.size() == 2 and _frame % PICTURES_EVERY == 0 and off_walker.has("server"):
+		_feet_pending = ["%s:%d" % [p_segment.case, _frame / PICTURES_EVERY], viewer.place, off_walker.server, off_walker.drawn, p_segment.get("board", "short")]
 	_picture.state = {
 		title = p_segment.title, planted = p_segment.get("planted", false), stamp = _film.stamp, footer = p_segment.get("footer", _film.footer),
 		main_label = p_segment.main_label, other_label = p_segment.other_label, zoom = zoomed,
 		zoom_label = "%s, from A, enlarged" % other.get("letter", ""), viewer = int(p_segment.viewer), people = people, feet = feet,
-		large = "", lines = [], marks = [],
+		large = "", lines = [], marks = [], arrivals = _strip(p_segment, people, p_usec), rings = p_segment.get("rings", [50.0, 52.0]),
+		map_metres = p_segment.get("map_metres", 160.0), map_middle = p_segment.get("map_middle", 0.0),
 	}
 	_mark(_worlds[0], _worlds[0].camera, FilmPicture.MAIN, people)
 	_mark(_worlds[1], _worlds[1].camera, FilmPicture.OTHER, people)
 	if zoomed:
 		_mark(_worlds[0], _zoom_camera, FilmPicture.ZOOM, people)
-	_say(p_segment, tape, tick, row, walker, p_usec)
+	_say(p_segment, tape, tick, walker, p_usec)
 	_shown.store_line("%d\t%s\t%d\t%d\t%s\t%s" % [Engine.get_process_frames(), p_segment.case, _frame, tick, _picture.state.large, "|".join(_picture.state.lines.map(func(p_line: Array) -> String: return p_line[0]))])
 	if not _still_directory.is_empty() and _frame % FRAMES_A_SECOND == FRAMES_A_SECOND / 2:
 		_save_still.call_deferred("%s_%03d" % [p_segment.case, _frame / FRAMES_A_SECOND])
@@ -389,24 +508,22 @@ func _tick_at(p_tape: RefCounted, p_usec: int) -> int:
 ## player -> { letter, colour, place, sent, wrong, large }: everybody of the tape who stands somewhere at the tick.
 func _people(p_segment: Dictionary, p_tape: RefCounted, p_tick: int) -> Dictionary:
 	var people := {}
-	var rows: Dictionary = _sight[p_segment.tape].get(p_tick, {}).get(int(p_segment.viewer), {})
 	var letters: Array = p_segment.get("letters", [])
 	for player: int in p_tape.own_places:
 		var place: Variant = p_tape.own_places[player].get(p_tick)
 		if place == null:
 			continue
 		var index := letters.find(float(player))
-		var row: Array = rows.get(player, [])
 		people[player] = {
 			letter = LETTERS[index] if index >= 0 else "", colour = COLOURS[index % COLOURS.size()] if index >= 0 and index < 4 else CROWD_COLOUR,
 			place = Vector3(place[0], place[1], place[2]) / 1e6, large = index >= 0 and index < 4,
-			sent = not row.is_empty() and row[2] == "avatar", wrong = _is_wrong(row),
+			sent = false, wrong = false,
 		}
+		var own: Variant = p_tape.own_places.get(int(p_segment.viewer), {}).get(p_tick)
+		if own != null and player != int(p_segment.viewer):
+			var off := _off_now(player)
+			people[player].merge({ sent = not off.is_empty() and off.metres >= 0.0, wrong = not off.is_empty() and off.wrong, off = off }, true)
 	return people
-
-
-static func _is_wrong(p_row: Array) -> bool:
-	return not p_row.is_empty() and p_row[1] != "open" and (p_row[1] == "seen") != (p_row[2] == "avatar")
 
 
 ## A person's own place between two ticks, as this viewer's clock has it: for a camera, which must not step.
@@ -451,7 +568,7 @@ func _mark(p_world: World, p_camera: Camera3D, p_box: Rect2, p_people: Dictionar
 	for player: int in p_world.client.peers.bodies:
 		var person: Dictionary = p_people.get(player, {})
 		if not person.get("letter", "").is_empty():
-			_mark_at(p_camera, p_box, p_world.client.peers.bodies[player].root_place + Vector3.UP * 1.72, person.letter, person.colour, true)
+			_mark_at(p_camera, p_box, p_world.client.peers.bodies[player].root_place + Vector3.UP * 1.95, person.letter, person.colour, true)
 	for number: int in _posts:
 		var top: Vector3 = _posts[number] + Vector3.UP * PuzzleFloor.POST_SQUARES_HIGH * PuzzleFloor.POST_SQUARE_METRES
 		var near: bool = _posts[number].length() < 51.0
@@ -462,8 +579,25 @@ func _mark_at(p_camera: Camera3D, p_box: Rect2, p_place: Vector3, p_word: String
 	if p_camera.is_position_behind(p_place):
 		return
 	var at := p_camera.unproject_position(p_place)
-	if Rect2(Vector2(20.0, 50.0), p_box.size - Vector2(40.0, 60.0)).has_point(at) and not (p_box == FilmPicture.MAIN and FilmPicture.ZOOM.grow(24.0).has_point(at + p_box.position)):
+	if Rect2(Vector2(20.0, 76.0), p_box.size - Vector2(40.0, 86.0)).has_point(at) and not (p_box == FilmPicture.MAIN and FilmPicture.ZOOM.grow(24.0).has_point(at + p_box.position)):
 		_picture.state.marks.append([at + p_box.position, p_word, p_colour, p_large])
+
+
+## A disc that only the cameras over the floor see, exactly where the client has the person: read_floor.py finds it.
+func _new_mark() -> MeshInstance3D:
+	var mark := MeshInstance3D.new()
+	mark.name = "Mark"
+	var disc := CylinderMesh.new()
+	disc.top_radius = MARK_SQUARES * _board(_segments[_segment])[0]
+	disc.bottom_radius = disc.top_radius
+	disc.height = 0.01
+	mark.mesh = disc
+	var colour := StandardMaterial3D.new()
+	colour.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	colour.albedo_color = COLOURS[1]
+	mark.material_override = colour
+	mark.layers = MARK_LAYER
+	return mark
 
 
 ## Under each body a soft dark spot, since the floor takes no shadow.
@@ -491,7 +625,9 @@ func _mark_bodies(p_world: World) -> void:
 			soft.albedo_texture = fall
 			spot.material_override = soft
 			body.add_child(spot)
+			body.add_child(_new_mark())
 		(body.get_node("Spot") as Node3D).global_position = body.root_place + Vector3.UP * 0.015
+		(body.get_node("Mark") as Node3D).global_position = body.root_place + Vector3(_mark_planted, 0.03, 0.0)
 
 
 ## Whom the words and the zoom are about: the walker, or in a crowd whoever is nearest to the edge, for a while.
@@ -502,29 +638,20 @@ func _followed(p_segment: Dictionary, p_tape: RefCounted, p_tick: int) -> int:
 		return _holding.player
 	var nearest := int(p_segment.walker)
 	var least := INF
-	var rows: Dictionary = _sight[p_segment.tape].get(p_tick, {}).get(int(p_segment.viewer), {})
-	for player: int in rows:
-		if absf(rows[player][0] - 51.0) < least and _holding.get("player") != player:
-			least = absf(rows[player][0] - 51.0)
+	var here: Variant = p_tape.own_places[int(p_segment.viewer)].get(p_tick)
+	for player: int in p_tape.own_places:
+		if here == null or player == int(p_segment.viewer) or not p_tape.own_places[player].has(p_tick) or _holding.get("player") == player:
+			continue
+		var from_edge := absf(PresenceTape.metres(here, p_tape.own_places[player][p_tick]) - 51.0)
+		if from_edge < least:
+			least = from_edge
 			nearest = player
 	_holding = { case = p_segment.case, player = nearest, until = _frame + 3 * FRAMES_A_SECOND }
 	return nearest
 
 
 ## Each tick of the case once, by the judge's table: every person this viewer could be sent.
-func _count(p_segment: Dictionary, p_tick: int) -> void:
-	var total: Array = _totals.get_or_add(p_segment.case, [0, 0, -1])
-	var rows: Dictionary = _sight[p_segment.tape]
-	if total[2] < 0:
-		total[2] = p_tick - 1
-	for tick in range(total[2] + 1, p_tick + 1):
-		for row: Array in rows.get(tick, {}).get(int(p_segment.viewer), {}).values():
-			total[0] += 1
-			total[1] += int(_is_wrong(row))
-	total[2] = maxi(total[2], p_tick)
-
-
-func _say(p_segment: Dictionary, p_tape: RefCounted, p_tick: int, p_row: Array, p_walker: int, p_usec: int) -> void:
+func _say(p_segment: Dictionary, p_tape: RefCounted, p_tick: int, p_walker: int, p_usec: int) -> void:
 	var state := _picture.state
 	var ink := FilmPicture.INK
 	var letter: String = state.people.get(p_walker, {}).get("letter", "")
@@ -540,64 +667,71 @@ func _say(p_segment: Dictionary, p_tape: RefCounted, p_tick: int, p_row: Array, 
 		state.large = "A stands nowhere yet"
 		state.lines = [["The rule wants: NOBODY sent", ink, 34], ["Sent of people or cubes: %d packets" % sent, FilmPicture.RIGHT if sent == 0 else FilmPicture.WRONG, 34]]
 		return
-	if p_row.is_empty():
-		state.large = "no verdict at this tick"
+	var other: Dictionary = state.people.get(p_walker, {})
+	var off: Dictionary = other.get("off", {})
+	if off.is_empty():
+		state.large = "%s stands nowhere" % letter
 		return
-	var seen: bool = p_row[2] == "avatar"
-	state.large = "A to %s: %.1f m   %s" % [letter, p_row[0], "SEEN" if seen else "NOT SEEN"]
-	var wanted: String = { "seen": "SEEN", "unseen": "NOT SEEN" }.get(p_row[1], "open")
-	var colour := FilmPicture.WRONG if _is_wrong(p_row) else FilmPicture.RIGHT
-	state.lines = [["The rule wants %s: %s" % [wanted, "WRONG" if _is_wrong(p_row) else "as it should be"], colour, 34]]
+	var metres: float = state.people[int(p_segment.viewer)].place.distance_to(off.get("server", other.place))
+	var updates := _updates(p_walker, p_usec)
+	var colour := FilmPicture.WRONG if off.wrong else FilmPicture.RIGHT
+	state.large = "A to %s: %.1f m" % [letter, metres]
+	state.lines = [["%s is not drawn" % letter if off.metres < 0.0 else "%d cm off" % roundi(off.metres * 100.0), colour, 54],
+			["%ssent %d packets this second" % ["" if updates.x == 0 else "FULL DETAIL, " if updates.y > 0 else "LOWER DETAIL, " if off.ring < 2 else "FAR DETAIL, ", updates.x], ink, 34]]
 	if p_segment.get("crowd", false):
-		var rows: Dictionary = _sight[p_segment.tape][p_tick][int(p_segment.viewer)]
-		var sent := 0
-		var wrong := 0
-		for row: Array in rows.values():
-			sent += int(row[2] == "avatar")
-			wrong += int(_is_wrong(row))
-		state.lines.append(["Of %d people A is sent %d, %d wrongly" % [rows.size(), sent, wrong], FilmPicture.WRONG if wrong > 0 else ink, 30])
+		var everybody: Array = state.people.values().filter(func(p_person: Dictionary) -> bool: return not p_person.get("off", {}).is_empty())
+		var worst := 0.0
+		for person: Dictionary in everybody:
+			worst = maxf(worst, person.off.metres)
+		var wrong := everybody.filter(func(p_person: Dictionary) -> bool: return p_person.off.wrong).size()
+		state.lines.append(["Of %d people %d are missing or too far off; the worst %d cm" % [everybody.size(), wrong, roundi(worst * 100.0)], FilmPicture.WRONG if wrong > 0 else ink, 28])
 	else:
-		var here: Variant = _floor_read[p_segment.tape].get("%d:%d" % [p_tick, int(p_segment.viewer)])
-		var there: Variant = _floor_read[p_segment.tape].get("%d:%d" % [p_tick, p_walker])
-		var by_floor := "%.2f m" % (here as Vector2).distance_to(there) if here != null and there != null else "not read"
-		state.lines.append(["Server %.2f m, read from the floor %s" % [p_row[0], by_floor], ink, 28])
-	state.lines.append(["Ticks sent in the last second: %d, the design wants 32" % _ticks_sent(p_tape, int(p_segment.viewer), p_usec), ink, 26])
-	var total: Array = _totals[p_segment.case]
-	state.lines.append(["Judged so far in this case: %d, wrong: %d" % [total[0], total[1]], FilmPicture.WRONG if total[1] > 0 else FilmPicture.QUIET, 26])
-	if not seen and _worlds[0].client.peers.bodies.has(p_walker):
-		state.lines.append(["A's client still draws the last packet, 1 s at most", FilmPicture.QUIET, 24])
-
-
-## Of how many ticks the viewer was sent their own avatar in the second before.
-func _ticks_sent(p_tape: RefCounted, p_viewer: int, p_usec: int) -> int:
-	var packets: Array = p_tape.packets[_worlds[0].session]
-	var index := _worlds[0].next_packet - 1
-	var count := 0
-	while index >= 0 and packets[index][0] > p_usec - 1000000:
-		var bytes: PackedByteArray = p_tape.bytes_at(packets[index][1])
-		count += int(bytes[51] == 1 and bytes.decode_u32(0) == p_viewer)
-		index -= 1
-	return count
+		var read: Variant = _seconds_read.get("%s:%d" % [p_segment.case, _frame / PICTURES_EVERY])
+		state.lines.append(["Read from the floor: %s" % ("nobody there" if off.metres < 0.0 else "out of view" if read == null else "%.1f cm off, %.2f m away" % [read[0] * 100.0, read[1]]), ink, 28])
+	if off.metres >= 0.0:
+		state.lines.append(["Drawn as the server had them %.2f s before" % off.late, FilmPicture.QUIET, 24])
+	if _speed > 1:
+		state.stamp_speed = "Played %d times as fast" % _speed
 
 
 ## The pictures drawn in the frame before, with the tick they were of.
-func _save_feet() -> void:
-	if _feet_pending.is_empty() or _feet.size() < 2:
+## False while the pictures of this moment are still to come.
+func _save_feet() -> bool:
+	# A new viewport is blank until it has drawn; the same tick comes again in the next frame.
+	if _feet_pending.is_empty() or _feet.size() < 2 or _frame < BLANK_FRAMES:
 		_feet_pending = []
-		return
-	var tick: int = _feet_pending[0]
+		if _feet.size() == 2 and _frame > BLANK_FRAMES and _feet_directory.is_empty() and _still_directory.is_empty():
+			_blank += int(_feet.any(func(p_view: SubViewport) -> bool: return _is_blank(p_view.get_texture().get_image())))
+		return true
+	var pictures := _feet.map(func(p_view: SubViewport) -> Image: return p_view.get_texture().get_image())
+	if pictures.any(func(p_picture: Image) -> bool: return _is_blank(p_picture)):
+		_blank += 1
+		return _blank > BLANK_MOST # the same moment once more
 	for index in 2:
-		var name := "%s.%d.%d.png" % [_feet_pending[3], tick, _feet_pending[1 + index]]
-		if not _feet_saved.has(name):
-			_feet_saved[name] = true
-			_feet[index].get_texture().get_image().save_png(_feet_directory.path_join(name))
+		pictures[index].save_png(_feet_directory.path_join("%s.%s.png" % [String(_feet_pending[0]).replace(":", "."), "viewer" if index == 0 else "walker"]))
+	_truth.store_line("%s\t%s\t%.6f\t%.6f\t%.6f\t%.6f\t%.6f\t%.6f" % [_feet_pending[0], _feet_pending[4], _feet_pending[1].x, _feet_pending[1].z,
+			_feet_pending[2].x, _feet_pending[2].z, _feet_pending[3].x, _feet_pending[3].z])
 	_feet_pending = []
+	return true
+
+
+## One colour along a line right across: the floor was not drawn, which happens now and then.
+static func _is_blank(p_picture: Image) -> bool:
+	var first := p_picture.get_pixel(0, p_picture.get_height() / 2)
+	for x in range(1, p_picture.get_width()):
+		if not p_picture.get_pixel(x, p_picture.get_height() / 2).is_equal_approx(first):
+			return false
+	return true
 
 
 func _finish() -> bool:
 	print("FILM %d frames of clients compared with the live run, %d differ in who is drawn" % [_frames_compared, _drawn_differences])
 	for case: String in _totals:
-		print("FILM case %s: %d answers judged, %d wrong" % [case, _totals[case][0], _totals[case][1]])
+		print("FILM case %s: %d looks at a person, %d of them not drawn, %d too far off, the farthest %.1f cm" % [case, _totals[case].looks, _totals[case].missing, _totals[case].over, _totals[case].worst * 100.0])
 	_shown.close()
-	quit(int(_drawn_differences > 0))
+	if _truth != null:
+		_truth.close()
+	print("FILM %d times a picture of the floor was blank" % _blank)
+	_finished = true
+	quit(int(_drawn_differences > 0 or _blank > (BLANK_MOST if _truth != null else 0)))
 	return true
