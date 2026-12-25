@@ -450,6 +450,29 @@ channels:
         $ref: '#/components/messages/nativeLoginRefused'
       badRequest:
         $ref: '#/components/messages/accountBadRequest'
+  directoryJoin:
+    address: '/api/v1/directory/{class}/{index}'
+    title: Where the zone a map object names is joined
+    description: >-
+      An object names a zone by the resource reference zone:<number>. No session is needed, as none is to read the map.
+    servers:
+      - $ref: '#/servers/host'
+    parameters:
+      class:
+        description: The class of the object, one of 71, 72 and 73.
+      index:
+        description: The object's index.
+    messages:
+      ask:
+        $ref: '#/components/messages/directoryAsk'
+      open:
+        $ref: '#/components/messages/directoryOpen'
+      notFound:
+        $ref: '#/components/messages/directoryNoZone'
+      closed:
+        $ref: '#/components/messages/directoryClosed'
+      badRequest:
+        $ref: '#/components/messages/accountBadRequest'
   accountOther:
     address: '/api/v1/{rest}'
     title: Every other path under /api/v1
@@ -1504,6 +1527,25 @@ operations:
         - $ref: '#/channels/nativeLoginToken/messages/signedIn'
         - $ref: '#/channels/nativeLoginToken/messages/refused'
         - $ref: '#/channels/nativeLoginToken/messages/badRequest'
+  joinThroughDirectory:
+    action: send
+    channel:
+      $ref: '#/channels/directoryJoin'
+    summary: >-
+      Ask which zone a map object names and the address to join it at.
+    bindings:
+      http:
+        method: GET
+    messages:
+      - $ref: '#/channels/directoryJoin/messages/ask'
+    reply:
+      channel:
+        $ref: '#/channels/directoryJoin'
+      messages:
+        - $ref: '#/channels/directoryJoin/messages/open'
+        - $ref: '#/channels/directoryJoin/messages/notFound'
+        - $ref: '#/channels/directoryJoin/messages/closed'
+        - $ref: '#/channels/directoryJoin/messages/badRequest'
   askUnknownRoute:
     action: send
     channel:
@@ -2673,6 +2715,54 @@ components:
       bindings:
         http:
           statusCode: 400
+    directoryAsk:
+      summary: No body.
+      payload:
+        type: string
+        maxLength: 0
+    directoryOpen:
+      summary: The zone is open, and this is where. Ask again before joining again, since a zone may move.
+      contentType: application/json
+      payload:
+        type: object
+        required: [zone, address]
+        properties:
+          zone:
+            type: string
+            pattern: '^(0|[1-9][0-9]{0,9})$'
+          address:
+            type: object
+            required: [url, certificate_hash]
+            properties:
+              url:
+                type: string
+                description: What a WebTransport client connects to.
+              certificate_hash:
+                type: string
+                description: SHA-256 of the certificate there, hexadecimal. Empty when the browser's own roots vouch for it.
+      bindings:
+        http:
+          statusCode: 200
+    directoryNoZone:
+      summary: There is no such object, or the object names no zone.
+      contentType: application/json
+      payload:
+        type: string
+        enum:
+          - '{"message":"No such object","code":"not_found"}'
+          - '{"message":"The object names no zone","code":"no_zone"}'
+      bindings:
+        http:
+          statusCode: 404
+    directoryClosed:
+      summary: The object names a zone, and no authority has announced it within the last 20 seconds.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"The zone is not open","code":"zone_closed"}'
+      bindings:
+        http:
+          statusCode: 503
     deviceStart:
       summary: The device's name for itself.
       contentType: application/json

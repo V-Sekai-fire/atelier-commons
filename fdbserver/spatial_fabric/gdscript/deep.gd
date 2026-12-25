@@ -237,6 +237,23 @@ func msf_parent(a0, a1):
 		[type_match(a0, &"73:00000000000000000140"), type_match(a1, &"73:00000000000000000139")],
 	])
 
+func directory_open(a0, a1, a2):
+	return any([
+		given(func(v0, v1, v2, v3): return [type_match(a0, v0), type_match(a1, v1), type_match(a2, v2), directory_until(v0, v3), type_match(math_lt(v1, v3), true), directory_at(v0, v2)]),
+	])
+
+func directory_until(a0, a1):
+	return any([
+		[type_match(a0, 7777), type_match(a1, 2000)],
+		[type_match(a0, 7778), type_match(a1, 1000)],
+	])
+
+func directory_at(a0, a1):
+	return any([
+		[type_match(a0, 7777), type_match(a1, &"gate.test:4433")],
+		[type_match(a0, 7778), type_match(a1, &"late.test:4433")],
+	])
+
 func msf_may_contain(a0, a1):
 	return any([
 		[type_match(a0, 70), type_match(a1, 71)],

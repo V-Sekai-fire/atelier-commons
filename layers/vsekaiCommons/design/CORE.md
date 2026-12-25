@@ -241,7 +241,7 @@ after. A cut task keeps its row.
 | `voice_heard` | A participant hears another, placed at the speaker's head | The frame is heard by the oracle's listeners within the stated delay | With interest off, a far listener hears | Not started; after `speech_actor`, `engine_build`, `players_on_tick` |
 | `build_and_party` | A build committed in its tick; the party follows the building | The build is in every halo-0 feed in its tick; the party's next point is where building happened | With the commit dropped, no feed shows the build | Taken. In the simulator, on `authority-on-role`: a build committed and seen, the seeded party, the Like, and the featured choice as a function that nothing announces yet. On `main`: placing, and local previews of the rest |
 | `second_person_flat` | A second person in the flat client | Each of two clients sees the other move | With the relay stopped, the client says so | Taken. Two flat clients hand a cube over, one of them driven by keys and mouse. No second person has tried it, and each sees the other as three cubes |
-| `directory` | Zones as map objects; the client reads the map and joins the zone it names | The client joins the zone the map names | A map object that names no zone is refused | Not started; after `accounts`, `map_merge` |
+| `directory` | Zones as map objects; the client reads the map and joins the zone it names | The client joins the zone the map names | A map object that names no zone is refused | In part. The map host answers a zone and its address for a map object, gated in the simulator. No authority announces itself, and no client asks. See [directory](directory.md#what-is-built) |
 | `front_door` | Landing page and documentation, user portal, staff portal; the certificate hash, rotated inside 14 days | The listener serves the hash of the certificate in use, which is under 14 days old | A certificate past 14 days fails the check | Not started beyond the documentation bundle; after `accounts`, `map_merge` |
 | `outside_port` | Scripts reach outside through outbox and inbox rows and one granted port | An outbox row leaves through the granted port, once | Without the grant, nothing leaves | Not started; after `four_forms` |
 | `inventory_store` | A person's inventory as rows on their account: things and logic | An entry is there after a restart; nobody takes from another's inventory | With the rule removed, they can | Not started; after `accounts`, `interfaces` |
@@ -277,7 +277,7 @@ When funding ends on December 25, 2026, three tasks are in work, each on a draft
 before the third counts as landed.
 
 These tasks aren't started and aren't expected before then: `players_on_tick`, `body_on_tick`, `speech_actor`, `voice_heard`, `reverb_actor`, `inventory_store`, `inventory_in_hand`,
-`script_in_3d`, `world_import`, `outside_port`, `directory`, `front_door` beyond the documentation bundle,
+`script_in_3d`, `world_import`, `outside_port`, `front_door` beyond the documentation bundle,
 `sign_in_real`, `second_headset`, `vrchat_in`, `vrchat_out`, `presence_gate`,
 `character_publish`, and `character_wear`. Each keeps its row, with its gate and its control.
 
