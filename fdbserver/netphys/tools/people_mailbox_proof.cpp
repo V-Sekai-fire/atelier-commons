@@ -18,9 +18,11 @@
  * limitations under the License.
  */
 
-// Proves people_mailbox.h on a clock that is made up: people walk and turn, their hands wave, reach, stop and rest, and
-// viewers are told of them over a link that loses packets both ways. It prints what each way of telling again costs and
-// how often somebody is drawn wrong, and it plants the errors that it must see.
+// Proves people_mailbox.h and people_drawing.h on a clock that is made up: people walk and turn, their hands wave,
+// reach, stop and rest, and viewers are told of them over a link that loses, delays and reorders packets both ways. One
+// copy of a state is on its way at a time. It prints what a viewer knows, what they draw some ticks behind it, and what
+// that costs; and it plants the errors that it must see.
+#include "fdbserver/netphys/people_drawing.h"
 #include "fdbserver/netphys/people_mailbox.h"
 
 #include <cmath>
@@ -32,15 +34,21 @@
 namespace {
 
 using namespace netphys::mailbox;
+using netphys::drawing::Drawer;
+using netphys::drawing::Drawn;
+using netphys::drawing::Numbers;
 
 constexpr double STEP_MS = 31.25;
 constexpr int IN_A_PACKET = 11; // of 100 bytes, in a datagram of 1200
 constexpr int PACKETS_A_STEP = 16; // the budget: 5 Mbit/s
 constexpr int WITH_PARTS = 32; // the nearest people
+constexpr int IN_THE_MIDDLE = 182; // those before them are within 200 m
 constexpr int PARTS = 3;
+constexpr int ENTRIES = 1 + PARTS;
 constexpr uint16_t LEFT = 1u << 15;
 constexpr double PI = 3.14159265358979;
 constexpr double CODES_A_DEGREE = 32768.0 / 180;
+constexpr double ARM_UM = 1200000;
 
 std::vector<std::string> problems;
 
@@ -62,14 +70,6 @@ struct Dice {
 	double noise() { return part() + part() + part() - 1.5; } // half of it within 0.35
 };
 
-constexpr int UNTIL_KNOWN = 1000;
-
-// How many copies of what a viewer may not know are kept on their way.
-struct Way {
-	int roots = 1;
-	int parts = 1;
-	bool timers = false; // as it is today
-};
 enum Does { RESTS, WAVES, REACHES, STOPS, DOES };
 const char* const DOES_NAMES[DOES] = { "rests", "waves", "reaches", "stops at once" };
 
@@ -86,46 +86,44 @@ struct Hand {
 	Motion before;
 };
 
-struct Person {
-	Place root = {};
-	Codes velocity = {};
-	uint16_t word = 7;
-	Hand hands[PARTS];
-	Motion truth[1 + PARTS];
-	Lines lines[1 + PARTS];
-};
-
 struct Setting {
 	int people = 24;
 	double round_trip = 80;
 	double loss = 0.01;
 	double burst_ms = 0;
-	Way way;
-	bool reckoned = true; // parts turn by a rate, within a centimetre and two degrees
-	bool walks = true;
+	bool by_end_slope = false; // past the newest state
+	bool parts_move = true; // a part is said with its velocity and turning rate, not with its body's velocity
+	int behind = 3; // the ticks that a viewer draws behind the newest
+	uint64_t new_holder_at = 0; // a step: everybody crosses to another holder, which begins all as untold
 	uint64_t steps = 1920;
 	int viewers = 4;
+	int copies = 1;
 	Defects defects = {};
 };
 
 struct Errors {
-	std::vector<float> centimetres; // at the tick, with all that came for it
-	std::vector<float> ahead; // the moment before, drawn on from the last step
+	std::vector<float> centimetres;
 	std::vector<float> degrees;
 };
 
 struct Result {
-	double right = 0;
-	double worst_viewer = 100;
-	double worst_pair = 100;
+	double known = 0; // of all checks, within 4 ticks
+	double known_pair = 100;
+	uint64_t gap = 0; // the longest time for which somebody was not known, in ticks
+	double drawn = 0; // within the mark of their distance
+	double drawn_viewer = 100;
+	double drawn_pair = 100;
+	std::vector<float> off; // centimetres
 	double kilobits = 0;
-	double kilobits_roots = 0;
+	std::vector<float> stops; // centimetres: the farthest off after somebody stopped, and after they turned
+	std::vector<float> turns;
+	Errors hands[DOES]; // relative to the drawn body
+	double fastest = 0; // drawn, metres a second, of those who stand or walk
 	uint64_t quiet_packets = 0; // sent about others in the last second, when nobody has moved for three
 	uint64_t open = 0; // entries that aren't known at the end
 	uint64_t wrong_at_end = 0;
 	uint64_t left_seen = 0; // people who left and are still drawn at the end
-	uint64_t left_most = 0; // steps until the last viewer knew that somebody had left
-	Errors errors[DOES];
+	uint64_t all_told_after = 0; // steps after new_holder_at until the last person was known again
 };
 
 void move_hand(Hand& r_hand, int p_part, uint64_t p_step, bool p_walks, Dice& r_dice) {
@@ -134,11 +132,10 @@ void move_hand(Hand& r_hand, int p_part, uint64_t p_step, bool p_walks, Dice& r_
 		r_hand.since = p_step;
 		r_hand.turned_from = r_hand.turned;
 		r_hand.turns = r_hand.turned > 0 ? -60 : 60;
-		r_hand.until = p_step + (r_hand.does == REACHES ? 16 : r_hand.does == STOPS ? 12 : 48 + r_dice.next() % 64);
+		r_hand.until = p_step + (r_hand.does == REACHES ? 24 : r_hand.does == STOPS ? 20 : 48 + r_dice.next() % 64);
 		for (size_t axis = 0; axis < 3; axis++) {
 			r_hand.from[axis] = r_hand.at[axis];
-			r_hand.way[axis] =
-			    (r_dice.part() - 0.5) * 0.8 - (r_hand.does == RESTS ? r_hand.way[axis] : r_hand.at[axis]);
+			r_hand.way[axis] = (r_dice.part() - 0.5) * 0.8 - r_hand.at[axis];
 		}
 	}
 	double seconds = (double)(p_step - r_hand.since) * STEP_MS / 1000;
@@ -156,130 +153,159 @@ void move_hand(Hand& r_hand, int p_part, uint64_t p_step, bool p_walks, Dice& r_
 		share = std::min(seconds / 0.25, 1.0);
 		break;
 	default:
-		break;
+		return;
 	}
-	for (size_t axis = 0; axis < 3 && r_hand.does != RESTS; axis++) {
+	for (size_t axis = 0; axis < 3; axis++) {
 		r_hand.at[axis] = r_hand.from[axis] + r_hand.way[axis] * share;
 	}
 	r_hand.turned = r_hand.turned_from + r_hand.turns * share;
 }
 
-Motion part_truth(Person const& p_person, Hand const& p_hand, uint64_t p_step, bool p_reckoned, Dice& r_dice) {
-	Motion motion;
-	motion.tick = p_step;
-	for (size_t axis = 0; axis < 3; axis++) {
-		motion.position[axis] =
-		    p_person.root[axis] + (int64_t)std::llround((p_hand.at[axis] + r_dice.noise() * 0.0004) * 1e6);
-		motion.rotation[axis] =
-		    (int16_t)std::lround((p_hand.turned * (axis == 1 ? 0.3 : 1) + r_dice.noise() * 0.1) * CODES_A_DEGREE);
-	}
-	if (p_hand.before.tick + 1 == p_step) {
-		for (size_t axis = 0; axis < 3; axis++) {
-			int64_t root_moved = netphys::player::step_root({}, p_person.velocity)[axis];
-			int64_t moved = motion.position[axis] - p_hand.before.position[axis];
-			// What is slower than 4 cm a second is the trembling of the tracker.
-			moved = std::abs(moved - root_moved) < 1250 ? root_moved : moved;
-			motion.velocity[axis] = (int16_t)std::lround((double)moved * 32767 / 1e6);
-			int32_t turned = (int16_t)(uint16_t)(motion.rotation[axis] - p_hand.before.rotation[axis]);
-			if (p_reckoned && std::abs(turned) >= 40) {
-				motion.turning[axis] = (int16_t)std::clamp<int64_t>(turned * TURNING_PARTS, -32767, 32767);
+struct World {
+	int people;
+	std::vector<std::vector<Motion>> truth; // by entry and step
+	std::vector<std::vector<Does>> does;
+
+	World(Setting const& p_setting) : people(p_setting.people), truth(people * ENTRIES), does(people * ENTRIES) {
+		Dice dice{ 77 };
+		uint64_t still_from = p_setting.steps - 128;
+		for (int number = 0; number < people; number++) {
+			Place root = {};
+			Codes velocity = {};
+			Hand hands[PARTS];
+			bool left = false;
+			for (int part = 0; part < (number < WITH_PARTS ? ENTRIES : 1); part++) {
+				truth[number * ENTRIES + part].resize(p_setting.steps + 8);
+				does[number * ENTRIES + part].resize(p_setting.steps + 8);
+			}
+			for (uint64_t step = 1; step < p_setting.steps + 8; step++) {
+				bool moves = step < still_from;
+				if (!moves) {
+					velocity = {};
+				} else if (dice.part() < 1.0 / 32) {
+					double angle = dice.part() * 2 * PI;
+					velocity = dice.part() < 0.4 ? Codes{}
+					                             : netphys::player::velocity_of((int16_t)(std::cos(angle) * 32000),
+					                                                            (int16_t)(std::sin(angle) * 32000));
+				}
+				left = left || (step == p_setting.steps / 2 && number % 8 == 7);
+				velocity = left ? Codes{} : velocity;
+				root = netphys::player::step_root(root, velocity);
+				truth[number * ENTRIES][step] = { step, root, velocity, {}, {}, left ? LEFT : (uint16_t)7 };
+				for (int part = 0; part < PARTS && number < WITH_PARTS; part++) {
+					move_hand(hands[part], part, step, moves, dice);
+					does[number * ENTRIES + 1 + part][step] = hands[part].does;
+					truth[number * ENTRIES + 1 + part][step] =
+					    part_truth(hands[part], root, velocity, step, p_setting.parts_move, dice);
+				}
 			}
 		}
 	}
-	return motion;
-}
+
+private:
+	static Motion part_truth(Hand& r_hand,
+	                         Place const& p_root,
+	                         Codes const& p_velocity,
+	                         uint64_t p_step,
+	                         bool p_moves,
+	                         Dice& r_dice) {
+		Motion motion;
+		motion.tick = p_step;
+		motion.velocity = p_velocity;
+		for (size_t axis = 0; axis < 3; axis++) {
+			motion.position[axis] =
+			    p_root[axis] + (int64_t)std::llround((r_hand.at[axis] + r_dice.noise() * 0.0004) * 1e6);
+			motion.rotation[axis] =
+			    (int16_t)std::lround((r_hand.turned * (axis == 1 ? 0.3 : 1) + r_dice.noise() * 0.1) * CODES_A_DEGREE);
+		}
+		Place body = netphys::player::step_root({}, p_velocity);
+		for (size_t axis = 0; axis < 3 && p_moves && p_step > 1; axis++) {
+			int64_t moved = motion.position[axis] - r_hand.before.position[axis];
+			int32_t turned = motion.rotation[axis] - r_hand.before.rotation[axis];
+			if (std::abs(moved - body[axis]) >= 1250) { // what is slower than 4 cm a second is the tracker's trembling
+				motion.velocity[axis] = (int16_t)std::lround((double)moved * 32767 / 1e6);
+			}
+			if (std::abs(turned) >= 40) {
+				motion.turning[axis] = (int16_t)std::clamp<int64_t>(turned * TURNING_PARTS, -32767, 32767);
+			}
+		}
+		r_hand.before = motion;
+		return motion;
+	}
+};
 
 struct Datagram {
 	int entry;
-	uint32_t line;
+	Motion line;
 };
 struct Packet {
 	uint64_t number;
 	uint64_t step;
-	bool arrives;
+	bool lost;
+	double comes; // in ms, without half a round trip
 	std::vector<Datagram> datagrams;
-};
-struct Again { // the way it is today: at +1, +3 and +7, and all once a second
-	uint64_t changed = 0;
-	uint64_t sent = 0;
 };
 struct Viewer {
 	std::vector<Mail> mails;
-	std::vector<Again> again;
-	std::vector<Motion> draws;
-	std::vector<uint32_t> wrong_for;
-	std::vector<uint32_t> wrong;
-	std::deque<Packet> under_way;
+	std::vector<Drawer> draws;
+	std::vector<uint32_t> unknown_for;
+	std::vector<uint32_t> unknown;
+	std::vector<uint32_t> off;
+	std::vector<float> worst_after; // the farthest off since the last change of somebody
+	std::deque<Packet> under_way; // for the answers
+	std::vector<Packet> to_come;
 	uint64_t numbers = 0;
-	uint64_t heard_until = 0; // steps before it have been answered for, as the newest answer has it
+	uint64_t heard_until = 0; // the client's steps up to it have been answered for
 	double phase = 0;
 };
 
+double apart(Numbers const& p_one, Numbers const& p_other) {
+	return std::hypot(p_one[0] - p_other[0], p_one[1] - p_other[1], p_one[2] - p_other[2]) / 1e4;
+}
+
 Result run(Setting const& p_setting) {
-	Dice dice{ 77 };
+	World world(p_setting);
+	Dice dice{ 78 };
 	Result result;
-	int entries = p_setting.people * (1 + PARTS);
-	std::vector<Person> people(p_setting.people);
+	int entries = p_setting.people * ENTRIES;
+	std::vector<Lines> lines(entries);
 	std::vector<Viewer> viewers(p_setting.viewers);
 	for (Viewer& viewer : viewers) {
 		viewer.mails.resize(entries);
-		viewer.again.resize(entries);
 		viewer.draws.resize(entries);
-		viewer.wrong_for.resize(p_setting.people);
-		viewer.wrong.resize(p_setting.people);
+		for (Drawer& drawer : viewer.draws) {
+			drawer.by_end_slope = p_setting.by_end_slope;
+		}
+		viewer.unknown_for.resize(p_setting.people);
+		viewer.unknown.resize(p_setting.people);
+		viewer.off.resize(p_setting.people);
+		viewer.worst_after.resize(p_setting.people);
 		viewer.phase = dice.part() * STEP_MS;
 	}
-	Limits part_limits = p_setting.reckoned ? Limits{ 10000, 364 } : Limits{ 3000, 90 };
+	Limits part_limits{ 5000, 182 };
 	uint64_t bytes = 0;
-	uint64_t root_bytes = 0;
 	uint64_t burst_until = 0;
 	uint64_t burst_steps = (uint64_t)std::llround(p_setting.burst_ms / STEP_MS);
-	uint64_t still_from = p_setting.steps - 128;
-	uint64_t leaves_at = p_setting.steps / 2;
-	std::vector<char> answered_lost(p_setting.steps + 1);
+	uint64_t judged = 0;
+	std::vector<uint64_t> changed(p_setting.people);
 
 	for (uint64_t step = 1; step <= p_setting.steps; step++) {
-		bool moves = p_setting.walks && step < still_from;
-		for (int number = 0; number < p_setting.people; number++) {
-			Person& person = people[number];
-			if (!moves) {
-				person.velocity = {};
-			} else if (dice.part() < 1.0 / 32) {
-				bool stands = dice.part() < 0.4;
-				double angle = dice.part() * 2 * PI;
-				person.velocity = stands ? Codes{}
-				                         : netphys::player::velocity_of((int16_t)(std::cos(angle) * 32000),
-				                                                        (int16_t)(std::sin(angle) * 32000));
-			}
-			if (step == leaves_at && number % 8 == 7) {
-				person.word = LEFT;
-			}
-			person.velocity = person.word == LEFT ? Codes{} : person.velocity;
-			person.root = netphys::player::step_root(person.root, person.velocity);
-			person.truth[0] = { step, person.root, person.velocity, {}, {}, person.word };
-			person.lines[0].look(person.truth[0], {});
-			for (int part = 0; part < PARTS && number < WITH_PARTS && person.word != LEFT; part++) {
-				Hand& hand = person.hands[part];
-				move_hand(hand, part, step, moves, dice);
-				Motion truth = part_truth(person, hand, step, p_setting.reckoned, dice);
-				hand.before = truth;
-				person.truth[1 + part] = truth;
-				person.lines[1 + part].look(truth, part_limits);
+		for (int entry = 0; entry < entries; entry++) {
+			if (!world.truth[entry].empty()) {
+				lines[entry].look(world.truth[entry][step], entry % ENTRIES == 0 ? Limits{} : part_limits);
 			}
 		}
-
 		if (burst_steps > 0 && step > burst_until && dice.part() < 1.0 / 320) {
 			burst_until = step + burst_steps;
 		}
 		bool burst = burst_steps > 0 && step <= burst_until;
+		double now_ms = (double)step * STEP_MS;
 
 		for (Viewer& viewer : viewers) {
 			// What the newest answer that came says: all the packets that had arrived when it was sent.
-			double now_ms = (double)step * STEP_MS;
 			uint64_t answers = viewer.heard_until;
 			for (uint64_t at = viewer.heard_until + 1; at < step; at++) { // the client sends once a step
-				double sent_ms = (double)at * STEP_MS + viewer.phase;
-				if (sent_ms + p_setting.round_trip / 2 > now_ms) {
+				if ((double)at * STEP_MS + viewer.phase + p_setting.round_trip > now_ms) {
 					break;
 				}
 				if (!burst && dice.part() >= p_setting.loss) {
@@ -288,57 +314,56 @@ Result run(Setting const& p_setting) {
 			}
 			if (answers > viewer.heard_until) {
 				viewer.heard_until = answers;
-				double had_ms = (double)answers * STEP_MS + viewer.phase - p_setting.round_trip / 2;
+				double had_ms = (double)answers * STEP_MS + viewer.phase; // by the clock that comes counts in
 				uint64_t largest = 0;
 				for (Packet const& packet : viewer.under_way) {
-					if (packet.arrives && (double)packet.step * STEP_MS <= had_ms) {
+					if (!packet.lost && packet.comes <= had_ms) {
 						largest = std::max(largest, packet.number);
 					}
 				}
 				std::erase_if(viewer.under_way, [&](Packet const& p_packet) {
-					bool had = p_packet.arrives && (double)p_packet.step * STEP_MS <= had_ms;
+					bool had = !p_packet.lost && p_packet.comes <= had_ms;
 					bool lost = !had && p_packet.number < largest &&
 					            (p_packet.number + 3 <= largest ||
-					             now_ms - (double)p_packet.step * STEP_MS > p_setting.round_trip * 9 / 8);
+					             now_ms - (double)p_packet.step * STEP_MS > p_setting.round_trip * 9 / 8 + STEP_MS);
 					for (Datagram const& datagram : p_packet.datagrams) {
 						if (had) {
-							viewer.mails[datagram.entry].arrived(datagram.line, p_setting.defects);
+							viewer.mails[datagram.entry].arrived((uint32_t)datagram.line.tick, p_setting.defects);
 						} else if (lost) {
-							viewer.mails[datagram.entry].was_lost(datagram.line);
+							viewer.mails[datagram.entry].was_lost((uint32_t)datagram.line.tick);
 						}
 					}
 					return had || lost;
 				});
 			}
+			if (p_setting.new_holder_at == step) {
+				std::fill(viewer.mails.begin(), viewer.mails.end(), Mail{});
+				viewer.under_way.clear();
+			}
 
-			// Who has not been told goes first, then who may not know: people before parts, the nearest first.
+			// Who has not been told goes first, then what was lost: people before parts, the nearest first.
 			std::vector<int> order[4];
-			for (int number = 0; number < p_setting.people; number++) {
-				Person const& person = people[number];
-				for (int part = 0; part < (number < WITH_PARTS && person.word != LEFT ? 1 + PARTS : 1); part++) {
-					int entry = number * (1 + PARTS) + part;
-					Mail const& mail = viewer.mails[entry];
-					State state = mail.state(person.lines[part]);
-					bool told_again = false;
-					if (state == State::told &&
-					    mail.under_way < (part == 0 ? p_setting.way.roots : p_setting.way.parts)) {
-						bool goes = person.word == LEFT && p_setting.defects.left_is_forgotten;
-						told_again = !goes && mail.may_be_wrong(person.lines[part],
-						                                        person.truth[part],
-						                                        part == 0 ? Limits{} : part_limits);
-					}
-					if (p_setting.way.timers) {
-						Again const& again = viewer.again[entry];
-						uint64_t since = step - again.changed;
-						uint64_t turn = (step + (uint64_t)number) % 32;
-						told_again = since == 1 || since == 3 || since == 7 || turn < 2;
-					}
-					if (state == State::untold) {
-						order[part == 0 ? 0 : 1].push_back(entry);
-					} else if (told_again) {
-						order[part == 0 ? 2 : 3].push_back(entry);
-					}
+			bool all_known = true;
+			for (int entry = 0; entry < entries; entry++) {
+				int part = entry % ENTRIES;
+				Motion const& root = world.truth[entry - part][step];
+				if (world.truth[entry].empty() || (part > 0 && root.word == LEFT)) {
+					continue;
 				}
+				Mail const& mail = viewer.mails[entry];
+				State state = mail.state(lines[entry]);
+				all_known = all_known && (part > 0 || mail.known != 0);
+				bool forgets = part == 0 && root.word == LEFT && p_setting.defects.left_is_forgotten;
+				if (state == State::untold) {
+					order[part == 0 ? 0 : 1].push_back(entry);
+				} else if (state == State::told && mail.under_way < p_setting.copies && !forgets &&
+				           mail.may_be_wrong(
+				               lines[entry], world.truth[entry][step], part == 0 ? Limits{} : part_limits)) {
+					order[part == 0 ? 2 : 3].push_back(entry);
+				}
+			}
+			if (p_setting.new_holder_at != 0 && step > p_setting.new_holder_at && !all_known) {
+				result.all_told_after = std::max(result.all_told_after, step - p_setting.new_holder_at);
 			}
 			int room = PACKETS_A_STEP * IN_A_PACKET - 1;
 			std::vector<Datagram> datagrams;
@@ -347,105 +372,146 @@ Result run(Setting const& p_setting) {
 					if (room-- <= 0) {
 						break;
 					}
-					Lines const& lines = people[entry / (1 + PARTS)].lines[entry % (1 + PARTS)];
-					Mail& mail = viewer.mails[entry];
-					if (mail.state(lines) == State::untold) {
-						viewer.again[entry].changed = step;
-					}
-					mail.send(lines, p_setting.defects);
-					datagrams.push_back({ entry, (uint32_t)lines.newest().tick });
-					root_bytes += entry % (1 + PARTS) == 0 ? 103 : 0;
+					viewer.mails[entry].send(lines[entry], p_setting.defects);
+					datagrams.push_back({ entry, lines[entry].newest() });
 				}
 			}
 			result.quiet_packets += step + 32 > p_setting.steps ? datagrams.size() : 0;
-			// The viewer's own avatar goes in every step and is the first in it.
 			size_t next = 0;
+			// The viewer's own avatar goes in every step and is the first in it.
 			for (bool first = true; first || next < datagrams.size(); first = false) {
-				Packet packet{ ++viewer.numbers, step, !burst && dice.part() >= p_setting.loss, {} };
+				double held_up = dice.part() < 0.01 ? dice.part() * 60 : 0;
+				Packet packet{ ++viewer.numbers,
+					           step,
+					           burst || dice.part() < p_setting.loss,
+					           now_ms - 4 * std::log(1 - dice.part()) + held_up,
+					           {} };
 				size_t many = std::min(datagrams.size() - next, (size_t)(IN_A_PACKET - (first ? 1 : 0)));
 				packet.datagrams.assign(datagrams.begin() + next, datagrams.begin() + next + many);
 				next += many;
 				bytes += 55 + 103 * (many + (first ? 1 : 0));
-				if (first) { // the moment before anything of this step comes
-					for (int number = 0; number < std::min(p_setting.people, WITH_PARTS); number++) {
-						for (int part = 1; part < PARTS && step > 64 && moves && people[number].word != LEFT; part++) {
-							Motion const& drawn = viewer.draws[number * (1 + PARTS) + 1 + part];
-							Motion const& truth = people[number].truth[1 + part];
-							double off = 0;
-							Motion there = drawn.at(step);
-							for (size_t axis = 0; axis < 3; axis++) {
-								off += std::pow((double)(there.position[axis] - truth.position[axis]) / 1e4, 2);
-							}
-							result.errors[people[number].hands[part].does].ahead.push_back((float)std::sqrt(off));
-						}
-					}
-				}
-				if (packet.arrives) {
-					for (Datagram const& datagram : packet.datagrams) {
-						Motion const* line =
-						    people[datagram.entry / (1 + PARTS)].lines[datagram.entry % (1 + PARTS)].of_tick(
-						        datagram.line);
-						Motion& drawn = viewer.draws[datagram.entry];
-						if (line != nullptr && line->tick >= drawn.tick) {
-							drawn = *line;
-						}
-					}
+				if (!packet.lost && many > 0) {
+					viewer.to_come.push_back(packet);
 				}
 				viewer.under_way.push_back(std::move(packet));
 			}
 
-			for (int number = 0; number < p_setting.people; number++) {
-				Person const& person = people[number];
-				Motion const& drawn = viewer.draws[number * (1 + PARTS)];
-				bool wrong = drawn.tick == 0 || departs(drawn.at(step), person.truth[0], {});
-				viewer.wrong_for[number] = wrong ? viewer.wrong_for[number] + 1 : 0;
-				viewer.wrong[number] += viewer.wrong_for[number] > 3 ? 1 : 0;
-				if (person.word == LEFT && drawn.word != LEFT) {
-					result.left_most = std::max(result.left_most, step - leaves_at);
+			double drawn_at = (double)step + 0.5 - p_setting.behind;
+			std::erase_if(viewer.to_come, [&](Packet const& p_packet) {
+				if (p_packet.comes > now_ms + STEP_MS / 2) {
+					return false;
 				}
-				for (int part = 1; part < PARTS && number < WITH_PARTS && step > 64 && moves && person.word != LEFT;
-				     part++) {
-					Motion there = viewer.draws[number * (1 + PARTS) + 1 + part].at(step);
-					Motion const& truth = person.truth[1 + part];
-					double off = 0;
+				for (Datagram const& datagram : p_packet.datagrams) {
+					viewer.draws[datagram.entry].take(datagram.line, drawn_at);
+				}
+				return true;
+			});
+			if (step <= 64) {
+				continue;
+			}
+			judged += &viewer == &viewers.front() ? 1 : 0;
+			size_t tick = (size_t)std::floor(drawn_at);
+			for (int number = 0; number < p_setting.people; number++) {
+				int entry = number * ENTRIES;
+				std::vector<Motion> const& truth = world.truth[entry];
+				Drawer const& drawer = viewer.draws[entry];
+				bool unknown = !drawer.any() || departs(drawer.newest().at(step), truth[step], {});
+				viewer.unknown_for[number] = unknown ? viewer.unknown_for[number] + 1 : 0;
+				viewer.unknown[number] += viewer.unknown_for[number] > 3 ? 1 : 0;
+				result.gap = std::max<uint64_t>(result.gap, viewer.unknown_for[number]);
+				if (!drawer.any()) {
+					viewer.off[number]++;
+					continue;
+				}
+				std::array<Numbers, 6> knots;
+				for (size_t index = 0; index < 6; index++) {
+					knots[index] = netphys::drawing::numbers_of(truth[tick - 2 + index]);
+				}
+				Drawn drawn = drawer.draw(drawn_at);
+				Drawn right = netphys::drawing::between(knots, drawn_at - (double)tick);
+				double off = apart(drawn.at, right.at);
+				result.off.push_back((float)off);
+				result.fastest = std::max(result.fastest, std::hypot(drawn.rate[0], drawn.rate[2]) * 32 / 1e6);
+				viewer.off[number] += off > (number < WITH_PARTS ? 5 : number < IN_THE_MIDDLE ? 25 : 50) ? 1 : 0;
+
+				// The farthest off in the 12 ticks after a change, when no other follows in them.
+				if (truth[tick].velocity != truth[tick - 1].velocity) {
+					changed[number] = tick;
+					viewer.worst_after[number] = 0;
+				}
+				viewer.worst_after[number] = std::max(viewer.worst_after[number], (float)off);
+				if (changed[number] != 0 && tick == changed[number] + 12) {
+					Codes before = truth[changed[number] - 1].velocity;
+					Codes after = truth[tick].velocity;
+					if (after == Codes{}) {
+						result.stops.push_back(viewer.worst_after[number]);
+					} else if (before != Codes{} && (int)before[0] * after[0] + (int)before[2] * after[2] < 0) {
+						result.turns.push_back(viewer.worst_after[number]);
+					}
+				}
+
+				for (int part = 2; part < ENTRIES && number < WITH_PARTS && truth[step].word != LEFT; part++) {
+					Drawer const& hand = viewer.draws[entry + part];
+					if (!hand.any()) {
+						continue;
+					}
+					std::vector<Motion> const& hand_truth = world.truth[entry + part];
+					for (size_t index = 0; index < 6; index++) {
+						knots[index] = netphys::drawing::numbers_of(hand_truth[tick - 2 + index]);
+					}
+					Drawn is = hand.draw(drawn_at);
+					Drawn should = netphys::drawing::between(knots, drawn_at - (double)tick);
+					double length = 0;
 					double turned = 0;
 					for (size_t axis = 0; axis < 3; axis++) {
-						off += std::pow((double)(there.position[axis] - truth.position[axis]) / 1e4, 2);
-						turned = std::max(turned,
-						                  std::abs((int16_t)(uint16_t)(there.rotation[axis] - truth.rotation[axis])) /
-						                      CODES_A_DEGREE);
+						is.at[axis] -= drawn.at[axis];
+						should.at[axis] -= right.at[axis];
+						length += is.at[axis] * is.at[axis];
+						turned = std::max(turned, std::abs(is.at[3 + axis] - should.at[3 + axis]) / CODES_A_DEGREE);
 					}
-					result.errors[person.hands[part].does].centimetres.push_back((float)std::sqrt(off));
-					result.errors[person.hands[part].does].degrees.push_back((float)turned);
+					length = std::sqrt(length);
+					for (size_t axis = 0; axis < 3 && length > ARM_UM; axis++) {
+						is.at[axis] *= ARM_UM / length;
+					}
+					Errors& errors = result.hands[world.does[entry + part][tick]];
+					errors.centimetres.push_back((float)apart(is.at, should.at));
+					errors.degrees.push_back((float)turned);
 				}
 			}
 		}
 	}
 
-	uint64_t all_wrong = 0;
+	uint64_t all_unknown = 0;
+	uint64_t all_off = 0;
 	for (Viewer const& viewer : viewers) {
-		uint64_t wrong = 0;
+		uint64_t viewer_off = 0;
 		for (int number = 0; number < p_setting.people; number++) {
-			wrong += viewer.wrong[number];
-			result.worst_pair =
-			    std::min(result.worst_pair, 100 - 100.0 * viewer.wrong[number] / (double)p_setting.steps);
-			result.wrong_at_end += viewer.wrong_for[number] > 0 ? 1 : 0;
-			result.left_seen += people[number].word == LEFT && viewer.draws[number * (1 + PARTS)].word != LEFT ? 1 : 0;
-			for (int part = 0; part < (number < WITH_PARTS && people[number].word != LEFT ? 1 + PARTS : 1); part++) {
-				Mail const& mail = viewer.mails[number * (1 + PARTS) + part];
-				Motion there = viewer.draws[number * (1 + PARTS) + part].at(p_setting.steps);
-				result.wrong_at_end += part > 0 && departs(there, people[number].truth[part], part_limits) ? 1 : 0;
-				result.open += mail.state(people[number].lines[part]) != State::known ? 1 : 0;
+			all_unknown += viewer.unknown[number];
+			viewer_off += viewer.off[number];
+			result.known_pair = std::min(result.known_pair, 100 - 100.0 * viewer.unknown[number] / (double)judged);
+			result.drawn_pair = std::min(result.drawn_pair, 100 - 100.0 * viewer.off[number] / (double)judged);
+			Drawer const& drawer = viewer.draws[number * ENTRIES];
+			bool left = world.truth[number * ENTRIES][p_setting.steps].word == LEFT;
+			result.left_seen += left && (!drawer.any() || drawer.newest().word != LEFT) ? 1 : 0;
+			for (int part = 0; part < (number < WITH_PARTS && !left ? ENTRIES : 1); part++) {
+				int entry = number * ENTRIES + part;
+				result.open += viewer.mails[entry].state(lines[entry]) != State::known ? 1 : 0;
+				result.wrong_at_end +=
+				    !viewer.draws[entry].any() || departs(viewer.draws[entry].newest().at(p_setting.steps),
+				                                          world.truth[entry][p_setting.steps],
+				                                          part == 0 ? Limits{} : part_limits)
+				        ? 1
+				        : 0;
 			}
 		}
-		all_wrong += wrong;
-		result.worst_viewer =
-		    std::min(result.worst_viewer, 100 - 100.0 * (double)wrong / (double)(p_setting.steps * p_setting.people));
+		all_off += viewer_off;
+		result.drawn_viewer =
+		    std::min(result.drawn_viewer, 100 - 100.0 * (double)viewer_off / (double)(judged * p_setting.people));
 	}
-	result.right = 100 - 100.0 * (double)all_wrong / (double)(p_setting.steps * p_setting.people * viewers.size());
-	double seconds = (double)p_setting.steps * STEP_MS / 1000 * (double)viewers.size();
-	result.kilobits = (double)bytes * 8 / 1000 / seconds;
-	result.kilobits_roots = (double)root_bytes * 8 / 1000 / seconds;
+	double checks = (double)(judged * p_setting.people * viewers.size());
+	result.known = 100 - 100.0 * (double)all_unknown / checks;
+	result.drawn = 100 - 100.0 * (double)all_off / checks;
+	result.kilobits = (double)bytes * 8 / ((double)p_setting.steps * STEP_MS * (double)viewers.size());
 	return result;
 }
 
@@ -460,39 +526,35 @@ float share(std::vector<float>& r_values, double p_share) {
 
 // All that must hold whatever is lost: in the end everybody knows everything, and then nothing more is sent.
 void judge(Defects const& p_defects) {
-	for (double loss : { 0.01, 0.05, 0.3 }) {
-		for (Way way : { Way{ 1, 1 }, Way{ 3, 1 }, Way{ UNTIL_KNOWN, UNTIL_KNOWN } }) {
-			Setting setting;
-			setting.loss = loss;
-			setting.burst_ms = 100;
-			setting.way = way;
-			setting.defects = p_defects;
-			Result result = run(setting);
-			bool harsh = loss > 0.2;
-			require(result.left_seen == 0, "somebody who left is still drawn at the end");
-			require(harsh || result.wrong_at_end == 0,
-			        "somebody is drawn wrong when all have stood still for four seconds");
-			require(harsh || result.open == 0, "somebody does not know all when all have stood still for four seconds");
-			require(harsh || result.quiet_packets == 0, "something is sent though everybody knows all");
-		}
+	for (double loss : { 0.0, 0.01, 0.05, 0.3 }) {
+		Setting setting;
+		setting.loss = loss;
+		setting.burst_ms = loss == 0 ? 0 : 100;
+		setting.defects = p_defects;
+		Result result = run(setting);
+		bool harsh = loss > 0.2;
+		require(result.left_seen == 0, "somebody who left is still drawn at the end");
+		require(harsh || result.wrong_at_end == 0,
+		        "somebody is drawn wrong when all have stood still for four seconds");
+		require(harsh || result.open == 0, "somebody does not know all when all have stood still for four seconds");
+		require(harsh || result.quiet_packets == 0, "something is sent though everybody knows all");
+		require(result.fastest <= 8, "somebody is drawn faster than twice running");
+		require(loss > 0 || share(result.off, 1) < 13, "somebody is drawn off though nothing was lost");
 	}
 	// The viewer may draw a line that is neither the known nor the newest.
 	Lines lines;
 	Mail mail;
 	Limits limits{ 1000, 0 };
 	Motion truth;
-	truth.tick = 10;
-	lines.look(truth, limits);
-	mail.send(lines, p_defects);
-	mail.arrived(10, p_defects);
-	truth.tick = 11;
-	truth.position[0] = 50000;
-	lines.look(truth, limits);
-	mail.send(lines, p_defects);
-	truth.tick = 12;
-	truth.position[0] = 0;
-	lines.look(truth, limits);
-	mail.send(lines, p_defects);
+	for (int64_t place : { 0, 50000, 0 }) {
+		truth.tick = truth.tick == 0 ? 10 : truth.tick + 1;
+		truth.position[0] = place;
+		lines.look(truth, limits);
+		mail.send(lines, p_defects);
+		if (truth.tick == 10) {
+			mail.arrived(10, p_defects);
+		}
+	}
 	require(mail.may_be_wrong(lines, truth, limits), "a viewer who may draw a line in between is taken to be right");
 	mail.arrived(11, p_defects);
 	require(mail.state(lines) == State::told, "an older line that arrived counts for the newest");
@@ -504,74 +566,122 @@ void judge(Defects const& p_defects) {
 
 int main() {
 	judge({});
-	std::printf(
-	    "copies kept on their way: today +1 +3 +7 and each second | A 1 | B until known | roots until known, parts 1 | "
-	    "roots 3, parts 1 | roots 3, parts 2\n"
-	    "of each: roots right within 4 ticks in 100 of all checks, and of the worst pair\x27s; kbit/s a viewer\n"
-	    "loss  burst   round trip  people\n");
+	std::printf("one copy at a time, drawn 3 ticks behind; past the newest state (b) goes on as the state says, (a) "
+	            "along the curve's end slope\n"
+	            "loss  burst   round trip  people  kbit/s | known within 4 ticks, worst pair, longest gap | (b) drawn "
+	            "within 5/25/50 cm: all, worst viewer, worst pair; cm off: middle, 99, worst | (a) the same\n");
 	struct Link {
 		double loss;
 		double burst;
 	};
-	const Link links[] = { { 0.01, 0 }, { 0.05, 0 }, { 0.05, 100 } };
-	const Way WAYS[] = {
-		{ 1, 1, true }, { 1, 1 }, { UNTIL_KNOWN, UNTIL_KNOWN }, { UNTIL_KNOWN, 1 }, { 3, 1 }, { 3, 2 }
-	};
+	const Link links[] = { { 0.01, 0 }, { 0.05, 0 }, { 0.01, 100 }, { 0.05, 100 } };
 	for (Link const& link : links) {
 		for (double round_trip : { 20.0, 80.0, 200.0 }) {
 			for (int people : { 24, 64, 500 }) {
 				std::printf("%4.0f  %3.0f ms  %6.0f ms  %7d ", link.loss * 100, link.burst, round_trip, people);
-				for (Way way : WAYS) {
-					Setting setting{ people, round_trip, link.loss, link.burst, way };
+				for (bool by_end_slope : { false, true }) {
+					Setting setting;
+					setting.people = people;
+					setting.round_trip = round_trip;
+					setting.loss = link.loss;
+					setting.burst_ms = link.burst;
+					setting.by_end_slope = by_end_slope;
 					Result result = run(setting);
-					std::printf(" | %7.3f %6.2f %5.0f", result.right, result.worst_pair, result.kilobits);
+					if (!by_end_slope) {
+						std::printf(" %6.0f | %7.3f %6.2f %5.0f ms",
+						            result.kilobits,
+						            result.known,
+						            result.known_pair,
+						            (double)result.gap * STEP_MS);
+					}
+					std::printf(" | %7.3f %7.3f %6.2f  %4.1f %5.1f %6.1f",
+					            result.drawn,
+					            result.drawn_viewer,
+					            result.drawn_pair,
+					            share(result.off, 0.5),
+					            share(result.off, 0.99),
+					            share(result.off, 1));
 				}
 				std::printf("\n");
 				std::fflush(stdout);
 			}
 		}
 	}
-	std::printf("\nhands of 24 people: B with 3 mm and half a degree, and C, which turns them on as well, with 1 cm "
-	            "and 2 degrees\n"
-	            "loss  round trip     kbit/s   does            centimetres off: middle, 99, worst    just before a "
-	            "step comes     degrees: 99, worst\n");
+	std::printf(
+	    "\nthe farthest off after somebody stopped, and after they turned back, in cm: middle, 99 in 100, worst\n"
+	    "loss  burst   round trip   drawn behind |  stopped              | turned back\n");
+	for (Link const& link : { Link{ 0, 0 }, Link{ 0.01, 0 }, Link{ 0.05, 0 }, Link{ 0.05, 100 } }) {
+		for (double round_trip : { 80.0, 200.0 }) {
+			for (int behind : { 3, 0 }) {
+				Setting setting;
+				setting.people = 64;
+				setting.loss = link.loss;
+				setting.burst_ms = link.burst;
+				setting.round_trip = round_trip;
+				setting.behind = behind;
+				Result result = run(setting);
+				std::printf("%4.0f  %3.0f ms  %6.0f ms   %6d ticks | %6.1f %6.1f %6.1f | %6.1f %6.1f %6.1f\n",
+				            link.loss * 100,
+				            link.burst,
+				            round_trip,
+				            behind,
+				            share(result.stops, 0.5),
+				            share(result.stops, 0.99),
+				            share(result.stops, 1),
+				            share(result.turns, 0.5),
+				            share(result.turns, 0.99),
+				            share(result.turns, 1));
+			}
+		}
+	}
+	std::printf(
+	    "\nhands of 24 people, off relative to the body: said with velocity and turning rate, or only with the body's "
+	    "velocity; both within 5 mm and 1 degree\n"
+	    "loss  round trip   said          kbit/s   does             cm off: middle, 99, worst   degrees: 99, worst\n");
 	for (double loss : { 0.01, 0.05 }) {
 		for (double round_trip : { 20.0, 80.0, 200.0 }) {
-			for (int kind = 0; kind < 4; kind++) {
-				bool reckoned = kind % 2 == 1;
-				Setting setting{ 24,      round_trip, loss, 0, kind < 2 ? Way{ UNTIL_KNOWN, UNTIL_KNOWN } : Way{ 3, 1 },
-					             reckoned };
+			for (bool parts_move : { true, false }) {
+				Setting setting;
+				setting.loss = loss;
+				setting.round_trip = round_trip;
+				setting.parts_move = parts_move;
 				Result result = run(setting);
 				for (int does = 0; does < DOES; does++) {
-					Errors& errors = result.errors[does];
-					std::printf(
-					    "%4.0f  %6.0f ms  %-5s %7.0f   %-14s  %6.2f %6.2f %6.2f   %6.2f %6.2f %6.2f   %6.2f %6.2f\n",
-					    loss * 100,
-					    round_trip,
-					    kind == 0   ? "B"
-					    : kind == 1 ? "C"
-					    : kind == 2 ? "3+1"
-					                : "3+1 C",
-					    result.kilobits,
-					    DOES_NAMES[does],
-					    share(errors.centimetres, 0.5),
-					    share(errors.centimetres, 0.99),
-					    share(errors.centimetres, 1),
-					    share(errors.ahead, 0.5),
-					    share(errors.ahead, 0.99),
-					    share(errors.ahead, 1),
-					    share(errors.degrees, 0.99),
-					    share(errors.degrees, 1));
+					Errors& errors = result.hands[does];
+					std::printf("%4.0f  %6.0f ms   %-12s  %6.0f   %-14s  %6.2f %6.2f %6.1f   %6.2f %6.1f\n",
+					            loss * 100,
+					            round_trip,
+					            parts_move ? "moving" : "as the body",
+					            result.kilobits,
+					            DOES_NAMES[does],
+					            share(errors.centimetres, 0.5),
+					            share(errors.centimetres, 0.99),
+					            share(errors.centimetres, 1),
+					            share(errors.degrees, 0.99),
+					            share(errors.degrees, 1));
 				}
 			}
 		}
 	}
-	std::printf("\n%zu bytes a mailbox, %zu for the lines of a thing. For 2,000 people with parts of the nearest 40: "
-	            "%.1f MB for 24 viewers, %.1f MB for 500\n",
-	            sizeof(Mail),
-	            sizeof(Lines),
-	            (2000 + 120) * 24.0 * sizeof(Mail) / 1e6 + 8000.0 * sizeof(Lines) / 1e6,
-	            (2000 + 120) * 500.0 * sizeof(Mail) / 1e6 + 8000.0 * sizeof(Lines) / 1e6);
+	std::printf("\n500 people cross to another holder at once\n");
+	for (double loss : { 0.0, 0.05 }) {
+		for (double round_trip : { 20.0, 200.0 }) {
+			Setting setting;
+			setting.people = 500;
+			setting.loss = loss;
+			setting.round_trip = round_trip;
+			setting.new_holder_at = 600;
+			setting.steps = 1000;
+			Result result = run(setting);
+			std::printf("  %.0f in 100 lost, %3.0f ms: everybody has arrived again after %.0f ms, answer included; the "
+			            "longest gap was %.0f ms\n",
+			            loss * 100,
+			            round_trip,
+			            (double)result.all_told_after * STEP_MS,
+			            (double)result.gap * STEP_MS);
+		}
+	}
+	std::printf("\n%zu bytes a mailbox, %zu for the lines of a thing\n", sizeof(Mail), sizeof(Lines));
 	for (std::string const& problem : problems) {
 		std::printf("people_mailbox_proof: FAIL  %s\n", problem.c_str());
 	}
