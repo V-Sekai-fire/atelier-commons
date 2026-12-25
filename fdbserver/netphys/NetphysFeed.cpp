@@ -3,6 +3,8 @@
  */
 #include "fdbserver/netphys/NetphysFeed.h"
 
+#include "fdbserver/netphys/player_packets.h"
+
 #include <cstring>
 #include <utility>
 
@@ -83,6 +85,7 @@ bool SpaceFeed::receive(const uint8_t* p_bytes,
 			return false;
 		}
 		fz_quic_set_require_client_cert(session.quic, p_credentials.requireClientCertificate ? 1 : 0);
+		fz_quic_set_bundling(session.quic, bundling ? 1 : 0);
 		fz_quic_set_datagram_receiver(session.quic, &SpaceFeed::collectDatagram, this);
 		found = sessions.emplace(key, session).first;
 		fz_quic_set_datagram_source(found->second.quic, &SpaceFeed::pullDatagram, &found->second);
@@ -145,8 +148,11 @@ void SpaceFeed::serveDatagrams(std::function<bool(uint64_t, const uint8_t*, size
 }
 
 void SessionOutbox::putState(Entity const& p_entity, const uint8_t* p_bytes, size_t p_count) {
+	bool avatar = p_entity.kind == player::CLASS_AVATAR;
+	avatars.put += avatar ? 1 : 0;
 	for (PendingState& pending : states) {
 		if (pending.entity == p_entity) {
+			avatars.replaced += avatar ? 1 : 0;
 			pending.bytes.assign(p_bytes, p_bytes + p_count);
 			return;
 		}
@@ -175,6 +181,7 @@ size_t SessionOutbox::take(uint8_t* r_out, size_t p_capacity, uint64_t p_nowUs) 
 	if (reply) {
 		replies.pop_front();
 	} else {
+		avatars.taken += states.front().entity.kind == player::CLASS_AVATAR ? 1 : 0;
 		states.pop_front();
 	}
 	return count;
@@ -250,7 +257,7 @@ void SpaceFeed::flushSession(SpaceSession& p_session, uint64_t p_nowUs) {
 		return;
 	}
 	uint8_t buffer[2048];
-	for (int round = 0; round < 64; round++) {
+	for (int round = 0; round < packetsAFlush; round++) {
 		size_t count = 0;
 		uint32_t toIp = 0;
 		uint16_t toPort = 0;

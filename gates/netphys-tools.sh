@@ -211,6 +211,9 @@ result-tools/bin/resident_proof result-guest/share/cube.elf holdinsolver
 STEP
 
 # Last, and run even when a step above failed, so one run reports the feed's gate and the resident ones.
+step -a "people_delivery_proof (24 and 64 people all arrive from a busy host; two planted controls)" <<'STEP'
+result-tools/bin/people_delivery_proof
+STEP
 step -a "space_feed_proof" <<'STEP'
 result-tools/bin/space_feed_proof fdbserver/netphys/tools/heartbeat_golden.csv
 STEP

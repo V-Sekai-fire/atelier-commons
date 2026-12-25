@@ -340,6 +340,13 @@ target_include_directories(people_on_tick_proof PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(people_on_tick_proof PRIVATE Threads::Threads netphys netphys_host)
 set_target_properties(people_on_tick_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- people_delivery_proof: everybody arrives, from a host that is busy (a test driver) ------------------
+# Real fz engines, a virtual clock and a counted socket buffer; two planted controls must lose people.
+add_executable(people_delivery_proof tools/people_delivery_proof.cpp)
+target_include_directories(people_delivery_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(people_delivery_proof PRIVATE netphys)
+set_target_properties(people_delivery_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- vischeck_differential: the halo-0 vis-check (NetphysVisCheck.h) ---------------------------------
 # Named cases plus seeded vectors whose seen-sets hash to one constant, and the no-hysteresis / per-layer
 # controls that must diverge (PRD.md section 6). Header-only.

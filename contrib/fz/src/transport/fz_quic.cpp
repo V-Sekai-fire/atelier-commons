@@ -56,6 +56,7 @@ struct fz_quic {
 	fz_datagram_source source;
 	void *source_context;
 	int source_has_more;
+	int bundling;
 	// Set once the connection is gone. A server's connection is deleted by picoquic, so cnx is dropped too.
 	int closed;
 	uint64_t close_error;
@@ -98,9 +99,9 @@ void drop_deleted_connection(fz_quic *p_quic) {
 	mark_closed(p_quic, nullptr);
 }
 
-// One datagram from the host's source into the packet picoquic is filling. The session is not left ready,
-// so the packet carries one; fz_quic_prepare marks it ready again for the next packet while the source has
-// more.
+// One datagram from the host's source into the packet picoquic is filling. While the source has more the session is
+// left ready, and picoquic asks again for the same packet. When the next does not fit, it is not, and fz_quic_prepare
+// marks it ready again for the next packet.
 int provide_pulled(fz_quic *p_quic, uint8_t *p_context, size_t p_room) {
 	uint8_t pulled[FZ_WT_DATAGRAM_MAX];
 	int more = 0;
@@ -110,7 +111,7 @@ int provide_pulled(fz_quic *p_quic, uint8_t *p_context, size_t p_room) {
 	if (count == 0) {
 		return 0;
 	}
-	uint8_t *buffer = h3zero_provide_datagram_buffer(p_context, count, 0);
+	uint8_t *buffer = h3zero_provide_datagram_buffer(p_context, count, more && p_quic->bundling);
 	if (buffer == nullptr) {
 		return -1;
 	}
@@ -297,6 +298,7 @@ extern "C" fz_quic *fz_quic_new(int p_is_server, const char *p_cert_pem, const c
 	self->source = nullptr;
 	self->source_context = nullptr;
 	self->source_has_more = 0;
+	self->bundling = 1;
 	self->closed = 0;
 	self->close_error = 0;
 	self->path_text = FZ_WT_PATH;
@@ -475,6 +477,26 @@ extern "C" void fz_quic_set_datagram_receiver(fz_quic *p_quic, fz_datagram_recei
 extern "C" void fz_quic_set_datagram_source(fz_quic *p_quic, fz_datagram_source p_source, void *p_context) {
 	p_quic->source = p_source;
 	p_quic->source_context = p_context;
+}
+
+extern "C" void fz_quic_set_bundling(fz_quic *p_quic, int p_on) {
+	p_quic->bundling = p_on;
+}
+
+extern "C" fz_quic_limits fz_quic_read_limits(const fz_quic *p_quic) {
+	fz_quic_limits limits = {};
+	if (p_quic->cnx != nullptr && !p_quic->closed) {
+		picoquic_path_quality_t quality;
+		memset(&quality, 0, sizeof quality);
+		picoquic_get_default_path_quality(p_quic->cnx, &quality);
+		limits.window = quality.cwin;
+		limits.under_way = quality.bytes_in_transit;
+		limits.round_trip_us = quality.rtt;
+		limits.sent = quality.sent;
+		limits.lost = quality.lost;
+		limits.wrongly_lost = quality.spurious_losses;
+	}
+	return limits;
 }
 
 extern "C" int fz_quic_datagram_ready(fz_quic *p_quic) {
