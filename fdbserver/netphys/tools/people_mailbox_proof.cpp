@@ -525,13 +525,20 @@ float share(std::vector<float>& r_values, double p_share) {
 }
 
 // All that must hold whatever is lost: in the end everybody knows everything, and then nothing more is sent.
-void judge(Defects const& p_defects) {
+void judge(Defects const& p_defects, bool p_print) {
 	for (double loss : { 0.0, 0.01, 0.05, 0.3 }) {
 		Setting setting;
 		setting.loss = loss;
 		setting.burst_ms = loss == 0 ? 0 : 100;
+		setting.viewers = loss > 0.2 ? 16 : 4; // those who leave are all in one packet
 		setting.defects = p_defects;
 		Result result = run(setting);
+		if (p_print) {
+			std::printf("%.0f in 100 lost: drawn at most %.1f m a second, and %.1f cm off\n",
+			            loss * 100,
+			            result.fastest,
+			            share(result.off, 1));
+		}
 		bool harsh = loss > 0.2;
 		require(result.left_seen == 0, "somebody who left is still drawn at the end");
 		require(harsh || result.wrong_at_end == 0,
@@ -562,18 +569,53 @@ void judge(Defects const& p_defects) {
 	require(mail.state(lines) == State::known, "the newest line arrived and is not known");
 }
 
+struct Link {
+	double loss;
+	double burst;
+};
+
+void print_farther_behind() {
+	std::printf("\n64 people drawn farther behind the newest: within 5/25/50 cm: all, worst viewer, worst pair; cm "
+	            "off: 99 in 100, worst\n"
+	            "loss  burst   round trip   drawn behind |\n");
+	for (Link const& link : { Link{ 0.01, 0 }, Link{ 0.05, 0 }, Link{ 0.05, 100 } }) {
+		for (double round_trip : { 80.0, 200.0 }) {
+			for (int behind : { 3, 4, 5, 6, 8 }) {
+				Setting setting;
+				setting.people = 64;
+				setting.loss = link.loss;
+				setting.burst_ms = link.burst;
+				setting.round_trip = round_trip;
+				setting.behind = behind;
+				Result result = run(setting);
+				std::printf("%4.0f  %3.0f ms  %6.0f ms   %6d ticks | %7.3f %7.3f %6.2f  %5.1f %6.1f\n",
+				            link.loss * 100,
+				            link.burst,
+				            round_trip,
+				            behind,
+				            result.drawn,
+				            result.drawn_viewer,
+				            result.drawn_pair,
+				            share(result.off, 0.99),
+				            share(result.off, 1));
+				std::fflush(stdout);
+			}
+		}
+	}
+}
+
 } // namespace
 
-int main() {
-	judge({});
+int main(int p_count, char**) {
+	if (p_count > 1) {
+		print_farther_behind();
+		return 0;
+	}
+	judge({}, true);
 	std::printf("one copy at a time, drawn 3 ticks behind; past the newest state (b) goes on as the state says, (a) "
 	            "along the curve's end slope\n"
 	            "loss  burst   round trip  people  kbit/s | known within 4 ticks, worst pair, longest gap | (b) drawn "
 	            "within 5/25/50 cm: all, worst viewer, worst pair; cm off: middle, 99, worst | (a) the same\n");
-	struct Link {
-		double loss;
-		double burst;
-	};
 	const Link links[] = { { 0.01, 0 }, { 0.05, 0 }, { 0.01, 100 }, { 0.05, 100 } };
 	for (Link const& link : links) {
 		for (double round_trip : { 20.0, 80.0, 200.0 }) {
@@ -634,6 +676,7 @@ int main() {
 			}
 		}
 	}
+	print_farther_behind();
 	std::printf(
 	    "\nhands of 24 people, off relative to the body: said with velocity and turning rate, or only with the body's "
 	    "velocity; both within 5 mm and 1 degree\n"
@@ -705,7 +748,7 @@ int main() {
 	};
 	for (Control const& control : controls) {
 		problems.clear();
-		judge(control.defects);
+		judge(control.defects, false);
 		bool caught = std::find(problems.begin(), problems.end(), control.must_say) != problems.end();
 		std::printf("people_mailbox_proof: %s  %s\n", caught ? "caught" : "NOT CAUGHT", control.name);
 		passed = passed && caught;

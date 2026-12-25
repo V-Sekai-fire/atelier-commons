@@ -22,6 +22,7 @@
 // it and encodes back to its bytes, each refused packet is refused, and each step and relayed part comes out as
 // written. The file has one vector to a line, and a line is read by the names in it.
 
+#include "fdbserver/netphys/people_drawing.h"
 #include "fdbserver/netphys/player_packets.h"
 
 #include <cstdio>
@@ -109,6 +110,15 @@ void check_packet(std::string const& p_line) {
 			         (int16_t)std::atoi(direction.at(0).c_str()),
 			         (int16_t)std::atoi(direction.at(1).c_str()),
 			         (uint16_t)whole(p_line, "parts") };
+		std::vector<std::string> earlier = numbers(p_line, "earlier");
+		wanted.earlier_count = (uint8_t)(earlier.size() / 2);
+		for (size_t index = 0; index + 1 < earlier.size(); index += 2) {
+			wanted.earlier.at(index / 2) = { (int16_t)std::atoi(earlier[index].c_str()),
+				                             (int16_t)std::atoi(earlier[index + 1].c_str()) };
+		}
+		wanted.crossed = (uint8_t)whole(p_line, "crossed");
+		wanted.tick_there = whole(p_line, "tick_there");
+		wanted.zone_there = (uint32_t)whole(p_line, "zone_there");
 		Move read;
 		decoded = decode_move(raw.data(), raw.size(), read);
 		same = read == wanted;
@@ -121,7 +131,8 @@ void check_packet(std::string const& p_line) {
 			           whole(p_line, "hlc"),
 			           tick,
 			           (uint16_t)whole(p_line, "parts"),
-			           whole(p_line, "input_tick") };
+			           whole(p_line, "input_tick"),
+			           (uint32_t)whole(p_line, "crossings") };
 		Avatar read;
 		decoded = decode_avatar(raw.data(), raw.size(), read);
 		same = read == wanted;
@@ -147,7 +158,8 @@ void check_packet(std::string const& p_line) {
 			                codes(p_line, "velocity"),
 			                codes(p_line, "rotation"),
 			                whole(p_line, "hlc"),
-			                tick };
+			                tick,
+			                codes(p_line, "turning") };
 		TrackedPart read;
 		decoded = decode_tracked_part(raw.data(), raw.size(), read);
 		same = read == wanted;
@@ -192,13 +204,70 @@ void check_part(std::string const& p_line) {
 	require(velocity == codes(p_line, "velocity"), "another velocity: " + p_line);
 }
 
+void check_motion(std::string const& p_line) {
+	netphys::mailbox::Motion motion;
+	motion.tick = whole(p_line, "tick");
+	motion.position = place(p_line, "position_um");
+	motion.velocity = codes(p_line, "velocity");
+	motion.rotation = codes(p_line, "rotation");
+	motion.turning = codes(p_line, "turning");
+	motion = motion.at(whole(p_line, "at"));
+	require(motion.position == place(p_line, "after_um"), "another place: " + p_line);
+	require(motion.rotation == codes(p_line, "after_rotation"), "another turn: " + p_line);
+}
+
+// A list of lists, by rows.
+std::vector<std::vector<double>> rows(std::string const& p_line, std::string const& p_name) {
+	std::string rest = after(p_line, p_name);
+	std::vector<std::vector<double>> read;
+	for (size_t at = rest.find("[", 1); at != std::string::npos && at < rest.find("]]"); at = rest.find("[", at + 1)) {
+		const char* next = rest.c_str() + at;
+		read.emplace_back();
+		while (*next != ']') {
+			char* end = nullptr;
+			read.back().push_back(std::strtod(next + 1, &end));
+			next = end;
+		}
+	}
+	return read;
+}
+
+void check_draw(std::string const& p_line) {
+	std::vector<std::vector<double>> lines = rows(p_line, "lines");
+	netphys::drawing::Drawer drawer;
+	size_t next = 0;
+	int checked = 0;
+	for (std::vector<double> const& drawn : rows(p_line, "drawn")) {
+		for (; next < lines.size() && lines[next].at(1) <= drawn.at(0); next++) {
+			std::vector<double> const& line = lines[next];
+			netphys::mailbox::Motion motion;
+			motion.tick = (uint64_t)line.at(0);
+			for (size_t axis = 0; axis < 3; axis++) {
+				motion.position[axis] = (int64_t)line.at(2 + axis);
+				motion.velocity[axis] = (int16_t)line.at(5 + axis);
+				motion.rotation[axis] = (int16_t)line.at(8 + axis);
+				motion.turning[axis] = (int16_t)line.at(11 + axis);
+			}
+			drawer.take(motion, line.at(1));
+		}
+		netphys::drawing::Drawn now = drawer.draw(drawn.at(0));
+		for (size_t axis = 0; axis < 6; axis++) {
+			double wanted = drawn.at(1 + axis);
+			require(std::abs(now.at[axis] - wanted) <= 1 + std::abs(wanted) * 1e-5,
+			        text(p_line, "name") + ": drawn somewhere else at " + std::to_string(drawn.at(0)));
+			checked++;
+		}
+	}
+	require(checked > 100, "nothing is drawn: " + text(p_line, "name"));
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
 	std::ifstream file(p_count > 1 ? p_arguments[1] : "");
 	std::string line;
 	std::string section;
-	int packets = 0, refused = 0, steps = 0, parts = 0;
+	int packets = 0, refused = 0, steps = 0, parts = 0, motions = 0, draws = 0;
 	while (std::getline(file, line)) {
 		if (line.rfind("  \"", 0) == 0) {
 			section = line.substr(3, line.find('"', 3) - 3);
@@ -215,11 +284,24 @@ int main(int p_count, char** p_arguments) {
 			} else if (section == "parts") {
 				check_part(line);
 				parts++;
+			} else if (section == "motions") {
+				check_motion(line);
+				motions++;
+			} else if (section == "draws") {
+				check_draw(line);
+				draws++;
 			}
 		}
 	}
-	std::printf("%d packets, %d refused, %d steps, %d parts, %d problems\n", packets, refused, steps, parts, problems);
-	bool read_all = packets > 0 && refused > 0 && steps > 0 && parts > 0;
+	std::printf("%d packets, %d refused, %d steps, %d parts, %d motions, %d draws, %d problems\n",
+	            packets,
+	            refused,
+	            steps,
+	            parts,
+	            motions,
+	            draws,
+	            problems);
+	bool read_all = packets > 0 && refused > 0 && steps > 0 && parts > 0 && motions > 0 && draws > 0;
 	std::printf("%s\n", problems == 0 && read_all ? "PASS" : "FAIL");
 	return problems == 0 && read_all ? 0 : 1;
 }

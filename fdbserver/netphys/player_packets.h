@@ -49,7 +49,9 @@ constexpr uint8_t PART_LAYOUT = 1; // [players.part_layout]
 // In an avatar's `parts`, alone: this person has left.
 constexpr uint16_t PARTS_LEFT = 1u << 15; // [players.avatar_left_bit]
 
-constexpr uint32_t MOVE_RUN_BYTES = 22;
+constexpr uint32_t MOVE_RUN_BYTES = 64;
+constexpr size_t MOVE_EARLIER_MOST = 7; // [players.move_earlier_most]
+constexpr uint8_t MOVE_CROSSED_MOST = 8; // as many ticks as a MOVE speaks of
 constexpr int64_t DIRECTION_FULL = 32767;
 // Two physics substeps of 500000 micrometres at full scale: one island tick.
 constexpr int64_t TICK_FULL_SCALE_UM = 1000000;
@@ -57,13 +59,24 @@ constexpr int64_t TICK_FULL_SCALE_UM = 1000000;
 using Place = std::array<int64_t, 3>;
 using Codes = std::array<int16_t, 3>;
 
+struct Direction {
+	int16_t x = 0;
+	int16_t z = 0;
+	bool operator==(Direction const&) const = default;
+};
+
 struct Move {
 	uint32_t zone = 0;
 	uint32_t player = 0;
-	uint64_t tick = 0;
+	uint64_t tick = 0; // of the people of the zone: when the direction takes effect
 	int16_t direction_x = 0;
 	int16_t direction_z = 0;
 	uint16_t parts = 0; // bit n: part n is tracked
+	uint8_t earlier_count = 0;
+	std::array<Direction, MOVE_EARLIER_MOST> earlier = {}; // of the ticks before it, the newest first
+	uint8_t crossed = 0; // how many of the ticks spoken of, up to `tick`, are this zone's; 0: it says of no crossing
+	uint64_t tick_there = 0; // the last tick in the zone before
+	uint32_t zone_there = 0;
 	bool operator==(Move const&) const = default;
 };
 
@@ -75,7 +88,8 @@ struct Avatar {
 	uint64_t hlc = 0;
 	uint64_t tick = 0;
 	uint16_t parts = 0; // those that this receiver is sent, or PARTS_LEFT
-	uint64_t input_tick = 0; // the tick of the newest MOVE this pose includes
+	uint64_t input_tick = 0; // the newest tick of which a MOVE has told
+	uint32_t crossings = 0; // into another island. Of two avatars, the later has more of them, then the later tick, then hlc
 	bool operator==(Avatar const&) const = default;
 };
 
@@ -89,6 +103,7 @@ struct TrackedPart {
 	Codes rotation = {};
 	uint64_t hlc = 0;
 	uint64_t tick = 0;
+	Codes turning = {}; // the rotation's change in a tick, in eighths of a code
 	bool operator==(TrackedPart const&) const = default;
 };
 
@@ -149,7 +164,9 @@ constexpr size_t PAYLOAD_TICK = 68 - 62;
 constexpr size_t PAYLOAD_ZONE = 76 - 62;
 constexpr size_t PAYLOAD_PARTS = 80 - 62;
 constexpr size_t PAYLOAD_INPUT_TICK = 84 - 62;
+constexpr size_t PAYLOAD_CROSSINGS = 92 - 62;
 constexpr size_t PAYLOAD_PART_LAYOUT = 80 - 62;
+constexpr size_t PAYLOAD_TURNING = 82 - 62;
 constexpr size_t PAYLOAD_ROOT_Y = 82 - 62;
 constexpr size_t PAYLOAD_ROOT_Z = 90 - 62;
 // Both classes: the gid is the owner, and names a player.
@@ -160,14 +177,32 @@ inline bool is_player_packet(const uint8_t* p_in, size_t p_count, uint8_t p_clas
 }
 } // namespace detail
 
+// A run lies in two pieces of the packet: before the class and the command, and after them.
+constexpr size_t RUN_FIRST = 4;
+constexpr size_t RUN_BEFORE = 36;
+constexpr size_t RUN_SECOND = 56;
+
 inline void encode_move(Move const& p_move, uint8_t r_out[ENTITY_PACKET_BYTES]) {
+	uint8_t run[MOVE_RUN_BYTES] = {};
+	detail::put(run, p_move.zone, 4);
+	detail::put(run + 4, p_move.player, 4);
+	detail::put(run + 8, p_move.tick, 8);
+	detail::put(run + 16, (uint16_t)p_move.direction_x, 2);
+	detail::put(run + 18, (uint16_t)p_move.direction_z, 2);
+	detail::put(run + 20, p_move.parts, 2);
+	run[22] = p_move.earlier_count;
+	run[23] = p_move.crossed;
+	for (size_t index = 0; index < std::min<size_t>(p_move.earlier_count, MOVE_EARLIER_MOST); index++) {
+		detail::put(run + 24 + 4 * index, (uint16_t)p_move.earlier[index].x, 2);
+		detail::put(run + 26 + 4 * index, (uint16_t)p_move.earlier[index].z, 2);
+	}
+	if (p_move.crossed != 0) {
+		detail::put(run + 52, p_move.tick_there, 8);
+		detail::put(run + 60, p_move.zone_there, 4);
+	}
 	std::fill(r_out, r_out + ENTITY_PACKET_BYTES, (uint8_t)0);
-	detail::put(r_out + 4, p_move.zone, 4);
-	detail::put(r_out + 8, p_move.player, 4);
-	detail::put(r_out + 12, p_move.tick, 8);
-	detail::put(r_out + 20, (uint16_t)p_move.direction_x, 2);
-	detail::put(r_out + 22, (uint16_t)p_move.direction_z, 2);
-	detail::put(r_out + 24, p_move.parts, 2);
+	std::copy(run, run + RUN_BEFORE, r_out + RUN_FIRST);
+	std::copy(run + RUN_BEFORE, run + MOVE_RUN_BYTES, r_out + RUN_SECOND);
 	detail::put(r_out + 48, (uint32_t)CLASS_COMMAND << 24, 4);
 	detail::put(r_out + 52, (MOVE_RUN_BYTES << 16) | COMMAND_MOVE, 4);
 }
@@ -177,12 +212,29 @@ inline bool decode_move(const uint8_t* p_in, size_t p_count, Move& r_move) {
 	if (p_count != (size_t)ENTITY_PACKET_BYTES) {
 		return false;
 	}
-	r_move.zone = (uint32_t)detail::get(p_in + 4, 4);
-	r_move.player = (uint32_t)detail::get(p_in + 8, 4);
-	r_move.tick = detail::get(p_in + 12, 8);
-	r_move.direction_x = (int16_t)detail::get(p_in + 20, 2);
-	r_move.direction_z = (int16_t)detail::get(p_in + 22, 2);
-	r_move.parts = (uint16_t)detail::get(p_in + 24, 2);
+	uint8_t run[MOVE_RUN_BYTES];
+	std::copy(p_in + RUN_FIRST, p_in + RUN_FIRST + RUN_BEFORE, run);
+	std::copy(p_in + RUN_SECOND, p_in + RUN_SECOND + MOVE_RUN_BYTES - RUN_BEFORE, run + RUN_BEFORE);
+	r_move = {};
+	r_move.zone = (uint32_t)detail::get(run, 4);
+	r_move.player = (uint32_t)detail::get(run + 4, 4);
+	r_move.tick = detail::get(run + 8, 8);
+	r_move.direction_x = (int16_t)detail::get(run + 16, 2);
+	r_move.direction_z = (int16_t)detail::get(run + 18, 2);
+	r_move.parts = (uint16_t)detail::get(run + 20, 2);
+	r_move.earlier_count = run[22];
+	r_move.crossed = run[23];
+	if (r_move.earlier_count > MOVE_EARLIER_MOST || r_move.crossed > MOVE_CROSSED_MOST || r_move.tick < r_move.crossed) {
+		return false;
+	}
+	for (size_t index = 0; index < r_move.earlier_count; index++) {
+		r_move.earlier[index] = { (int16_t)detail::get(run + 24 + 4 * index, 2),
+			                      (int16_t)detail::get(run + 26 + 4 * index, 2) };
+	}
+	if (r_move.crossed != 0) {
+		r_move.tick_there = detail::get(run + 52, 8);
+		r_move.zone_there = (uint32_t)detail::get(run + 60, 4);
+	}
 	// What encodes to other bytes has a byte set that a MOVE has not: its class, its length, its gid or its rest.
 	uint8_t canonical[ENTITY_PACKET_BYTES];
 	encode_move(r_move, canonical);
@@ -201,6 +253,7 @@ inline void encode_avatar(Avatar const& p_avatar, uint8_t r_out[ENTITY_PACKET_BY
 	detail::put(packet.payload.data() + detail::PAYLOAD_ZONE, p_avatar.zone, 4);
 	detail::put(packet.payload.data() + detail::PAYLOAD_PARTS, p_avatar.parts, 2);
 	detail::put(packet.payload.data() + detail::PAYLOAD_INPUT_TICK, p_avatar.input_tick, 8);
+	detail::put(packet.payload.data() + detail::PAYLOAD_CROSSINGS, p_avatar.crossings, 4);
 	encodeEntityPacket(packet, r_out);
 }
 
@@ -218,6 +271,7 @@ inline bool decode_avatar(const uint8_t* p_in, size_t p_count, Avatar& r_avatar)
 	r_avatar.zone = (uint32_t)detail::get(packet.payload.data() + detail::PAYLOAD_ZONE, 4);
 	r_avatar.parts = (uint16_t)detail::get(packet.payload.data() + detail::PAYLOAD_PARTS, 2);
 	r_avatar.input_tick = detail::get(packet.payload.data() + detail::PAYLOAD_INPUT_TICK, 8);
+	r_avatar.crossings = (uint32_t)detail::get(packet.payload.data() + detail::PAYLOAD_CROSSINGS, 4);
 	return r_avatar.parts == PARTS_LEFT || detail::parts_listed(r_avatar.parts);
 }
 
@@ -232,6 +286,10 @@ inline void encode_tracked_part(TrackedPart const& p_part, uint8_t r_out[ENTITY_
 	packet.subIndex = p_part.part;
 	detail::put(packet.payload.data() + detail::PAYLOAD_TICK, p_part.tick, 8);
 	detail::put(packet.payload.data() + detail::PAYLOAD_ZONE, p_part.zone, 4);
+	for (size_t axis = 0; axis < 3; axis++) {
+		detail::put(
+		    packet.payload.data() + detail::PAYLOAD_TURNING + 2 * axis, (uint16_t)p_part.turning[axis], 2);
+	}
 	encodeEntityPacket(packet, r_out);
 }
 
@@ -249,6 +307,10 @@ inline bool decode_tracked_part(const uint8_t* p_in, size_t p_count, TrackedPart
 	r_part.hlc = packet.hlc;
 	r_part.tick = detail::get(packet.payload.data() + detail::PAYLOAD_TICK, 8);
 	r_part.zone = (uint32_t)detail::get(packet.payload.data() + detail::PAYLOAD_ZONE, 4);
+	for (size_t axis = 0; axis < 3; axis++) {
+		r_part.turning[axis] =
+		    (int16_t)detail::get(packet.payload.data() + detail::PAYLOAD_TURNING + 2 * axis, 2);
+	}
 	return true;
 }
 

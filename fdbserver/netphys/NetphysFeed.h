@@ -131,8 +131,12 @@ private:
 	std::deque<PendingReply> replies; // in the order they were put
 };
 
+class SpaceFeed;
+
 struct SpaceSession {
 	fz_quic* quic = nullptr;
+	SpaceFeed* feed = nullptr;
+	uint64_t key = 0;
 	uint32_t ip = 0;
 	uint16_t port = 0;
 	SessionOutbox outbox;
@@ -170,6 +174,9 @@ inline IslandHeartbeat islandHeartbeat(uint32_t p_zone,
 	heartbeat.durableTick = heartbeat.tick;
 	return heartbeat;
 }
+
+// How long a connection of which nothing comes lasts. Its end is the end of the session, and of the person in it.
+inline constexpr uint64_t SESSION_IDLE_MS = 10000;
 
 class SpaceFeed {
 public:
@@ -218,6 +225,10 @@ public:
 	// Pull mode: the next packet of the sessions, taken in turn, into r_out: its length, or 0 when none has one.
 	size_t prepare(uint64_t p_nowUs, uint8_t* r_out, size_t p_capacity, uint32_t* r_toIp, uint16_t* r_toPort);
 
+	// What became of a datagram that the session sent, by its bytes. Called inside receive, flush and prepare, so it may
+	// not free a session.
+	std::function<void(uint64_t p_session, const uint8_t* p_bytes, size_t p_count, bool p_arrived)> fate;
+
 	// How many packets one flush takes from a session. What is left waits for the next, so this must be more than a
 	// turn makes: a control sets it lower.
 	int packetsAFlush = 1024;
@@ -240,6 +251,7 @@ private:
 
 	// fz's receiver: every datagram the session in receive() takes, appended in arrival order.
 	static void collectDatagram(void* p_feed, const uint8_t* p_bytes, size_t p_count);
+	static void hearFate(void* p_session, const uint8_t* p_bytes, size_t p_count, int p_arrived);
 	// An entity's state, into the outbox of every session that is up.
 	void publishState(SessionOutbox::Entity const& p_entity, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
 	// The session's outbox has a datagram for its connection.

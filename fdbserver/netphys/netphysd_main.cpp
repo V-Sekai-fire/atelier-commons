@@ -42,7 +42,7 @@
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/Sha256.h"
 #include "fdbserver/netphys/NetphysUdp.h"
-#include "fdbserver/netphys/people_on_tick.h"
+#include "fdbserver/netphys/people_viewers.h"
 #include "fdbserver/netphys/session_wire.h"
 extern "C" {
 #include "fz_ca.h"
@@ -1470,24 +1470,23 @@ int main(int argc, char** argv) {
 		plantNames.insert(p_name);
 		return plant.find(std::string(",") + p_name + ",") != std::string::npos;
 	};
-	people.defects.loses = planted("loss_5") ? 5 : 0;
 	people.defects.cut_at_52 = planted("cut_at_52");
 	people.defects.ring_left_out = planted("ring_left_out");
 	people.defects.parts_beyond_halo = planted("parts_beyond_halo");
 	people.defects.one_never_sent = planted("one_never_sent");
 	people.defects.last_starved = planted("last_starved");
 	people.defects.gone_never_said = planted("gone_never_said");
-	people.defects.intents.no_repeats = planted("no_repeats");
-	people.defects.intents.no_keyframes = planted("no_keyframes");
-	people.defects.intents.change_swallowed = planted("change_swallowed");
-	people.defects.intents.everything = planted("every_tick");
+	people.defects.mail.sent_is_known = planted("sent_is_known");
+	people.defects.mail.left_is_forgotten = planted("left_goes_once");
+	people.defects.mail.doubt_forgotten = planted("doubt_forgotten");
+	people.defects.losses_unheard = planted("losses_unheard");
+	people.defects.change_swallowed = planted("change_swallowed");
+	people.defects.everything = planted("every_tick");
 	people.defects.no_band = planted("no_band");
-	people.defects.seen_by_island = planted("seen_by_island");
 	people.defects.written_player_accepted = planted("written_player");
 	people.defects.stale_move_taken = planted("stale_move");
 	people.defects.replaced_not_told = planted("replaced_not_told");
 	people.defects.away_keeps_told = planted("away_keeps_told");
-	people.defects.untracked_keeps_told = planted("untracked_keeps_told");
 	if (planted("fail_open")) {
 		interest = netphys::InterestTable(false);
 	}
@@ -1524,6 +1523,9 @@ int main(int argc, char** argv) {
 		island_authority::encode_session(
 		    island_authority::COMMAND_BYE, island_authority::SessionCommand{ p_move.zone, p_move.player, 0 }, goodbye);
 		peers.sendTo(found->second, goodbye, sizeof goodbye, nowUs);
+	};
+	peers.fate = [&people](uint64_t p_session, const uint8_t* p_bytes, size_t p_count, bool p_arrived) {
+		people.fate(p_session, p_bytes, p_count, p_arrived);
 	};
 	uint64_t peopleLoggedUs = 0;
 	uint64_t peopleMicros = 0;
@@ -1661,22 +1663,27 @@ int main(int argc, char** argv) {
 		             worst.round_trip_us / 1000.0);
 	};
 
-	// The people of the island to each session whose player has them in halo 0, when a step of theirs is due.
-	auto publishPeople = [&](Island const& p_island, uint64_t p_nowUs) {
-		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(p_island.zone, p_nowUs);
+	// What each session is to be told of the people of all the islands here, when a step of theirs is due.
+	auto publishPeople = [&](uint64_t p_nowUs) {
+		std::optional<std::vector<netphys::people::PersonSeen>> shown =
+		    people.step_due(p_nowUs, [&](uint32_t p_zone) {
+			    std::map<uint32_t, Island>::const_iterator island = islands.find(p_zone);
+			    // Past its lease the island may be another node's, whose people these then are.
+			    return island != islands.end() && island->second.worldUp &&
+			           (!leaseMode || p_nowUs - island->second.provenUs < leaseTtlMs * 1000);
+		    });
 		if (!shown.has_value()) {
 			return;
 		}
 		uint64_t startUs = ioDriver.now_us();
 		netphys::PlayerPlaces const places = playerPlaces();
-		std::vector<netphys::people::PersonPackets> const packets = people.packets(p_island.zone, *shown, p_nowUs);
 		bool sent = false;
 		for (std::pair<const uint64_t, netphys::SpaceSession>& entry : peers) {
 			if (fz_quic_session(entry.second.quic) != FZ_WT_UP) {
 				continue;
 			}
 			uint32_t player = people.player_of_session(entry.first).value_or(interest.playerOf(entry.first));
-			if (people.hand_to(entry.first, player, places, packets, p_nowUs, entry.second.outbox) > 0) {
+			if (people.hand_to(entry.first, player, places, p_nowUs, entry.second.outbox) > 0) {
 				fz_quic_datagram_ready(entry.second.quic);
 				sent = true;
 			}
@@ -1690,12 +1697,11 @@ int main(int argc, char** argv) {
 		peoplePublishes++;
 		if (p_nowUs - peopleLoggedUs >= 10000000) {
 			std::fprintf(stderr,
-			             "netphysd: people zone=%u here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times "
+			             "netphysd: people here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times "
 			             "in %.2f ms "
 			             "each, %.2f ms at most, %.1f ms apart at most\n",
-			             p_island.zone,
 			             shown->size(),
-			             (unsigned long long)(leaseMode ? p_island.chain.tick : p_island.simTicks),
+			             (unsigned long long)people.tick(),
 			             (unsigned long long)people.steps_made,
 			             (unsigned long long)people.steps_lost,
 			             peopleLoggedUs == 0 ? 0.0 : (p_nowUs - peopleLoggedUs) / 1e6,
@@ -1787,13 +1793,7 @@ int main(int argc, char** argv) {
 				people.ended(entry.first); // reapClosed frees it after this turn
 			}
 		}
-		for (std::pair<const uint32_t, Island>& entry : islands) {
-			// Past its lease the island may be another node's, whose people these then are.
-			bool ours = !leaseMode || nowUs - entry.second.provenUs < leaseTtlMs * 1000;
-			if (entry.second.worldUp && ours) {
-				publishPeople(entry.second, nowUs);
-			}
-		}
+		publishPeople(nowUs);
 		peers.flush(nowUs);
 		// A drive waits for its transaction alone, so the socket and the sessions' timers are looked at this often.
 		constexpr uint64_t LOOKED_AT_EVERY_US = 2000;
@@ -2616,7 +2616,7 @@ int main(int argc, char** argv) {
 					}
 				}
 				if (peopleOn && peopleWait) {
-					publishPeople(island, t);
+					publishPeople(t);
 				}
 				island.publishMicrosSinceLog += ioDriver.now_us() - publishStartUs;
 				island.forceBroadcast = false; // a late joiner's full snapshot has now gone out

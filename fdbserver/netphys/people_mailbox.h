@@ -101,9 +101,12 @@ public:
 		if (count > 0 && !departs(newest().at(p_truth.tick), p_truth, p_limits)) {
 			return false;
 		}
-		kept[count++ % kept.size()] = p_truth;
+		begin(p_truth);
 		return true;
 	}
+	// A new line though the truth goes on as the newest one says.
+	void begin(Motion const& p_truth) { kept[count++ % kept.size()] = p_truth; }
+	bool any() const { return count > 0; }
 	Motion const& newest() const { return kept[(count - 1) % kept.size()]; }
 	Motion const* of_tick(uint32_t p_tick) const {
 		for (size_t back = 1; back <= std::min<size_t>(count, kept.size()); back++) {
