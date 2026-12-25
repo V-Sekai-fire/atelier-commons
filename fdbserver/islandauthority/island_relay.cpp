@@ -54,6 +54,7 @@
 
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -924,6 +925,19 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	event.has_world = p_shell->world != nullptr;
 	for (IslandZone const& zone : zones) {
 		event.zones.push_back(zone.zone);
+	}
+	uint32_t outside_world = 0;
+	for (std::pair<uint32_t, netphys::EntityPacket> const& restored : event.restored) {
+		uint32_t gid = restored.second.gid;
+		bool is_built =
+		    std::find(event.restored_built.begin(), event.restored_built.end(), gid) != event.restored_built.end();
+		outside_world += event.has_world && gid > WORLD_CUBES_MOST && !is_built ? 1 : 0;
+	}
+	if (outside_world > 0) {
+		TraceEvent(SevWarnAlways, "IslandAuthority_CubesOutsideWorld", p_shell->id)
+		    .detail("Zone", p_shell->zone)
+		    .detail("Cubes", outside_world)
+		    .detail("HighestNumberTaken", WORLD_CUBES_MOST);
 	}
 	event.lease_renewed_at = renewed_at;
 	p_shell->party_seed = event.party_seed;

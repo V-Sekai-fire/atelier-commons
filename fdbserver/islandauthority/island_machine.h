@@ -379,6 +379,7 @@ struct IslandMachine {
 	// The island's world, when it has one. A tick is taken when its step has ended. A step that is still going when
 	// the timer fires costs the island that tick period, so time is slower and no tick is left out.
 	bool has_world = false;
+	std::vector<uint32_t> outside_world; // cubes the world has no room for: they stand still, and nobody can take one
 	bool world_stepping = false;
 	std::vector<WorldCommand> world_commands; // for the next step
 	bool world_touched = false; // one of them is more than the start of the world
@@ -1128,6 +1129,7 @@ private:
 		world_commands.clear();
 		world_touched = false;
 		world_tick.reset();
+		outside_world.clear();
 		if (!has_world) {
 			return;
 		}
@@ -1136,6 +1138,9 @@ private:
 			Cube& cube = entry.second;
 			cube.in_world = cube.posed && !cube.built && entry.first >= 1 && entry.first <= WORLD_CUBES_MOST;
 			if (!cube.in_world) {
+				if (cube.posed && !cube.built) {
+					outside_world.push_back(entry.first);
+				}
 				continue;
 			}
 			start.push_back(WorldStart{ entry.first, cube.controller, cube.pose });
@@ -1547,6 +1552,12 @@ private:
 
 	void take_request(const Event& p_event, std::vector<Action>& r_actions) {
 		if (p_event.request.zone != zone || !of_its_session(p_event.session, p_event.request.player)) {
+			r_actions.push_back(answer(p_event, ANSWER_ERROR));
+			return;
+		}
+		bool takes = p_event.request.action == netphys::OP_GRAB || p_event.request.action == netphys::OP_TAKE;
+		if (takes && std::find(outside_world.begin(), outside_world.end(), p_event.request.gid) != outside_world.end()) {
+			refused++;
 			r_actions.push_back(answer(p_event, ANSWER_ERROR));
 			return;
 		}
