@@ -506,6 +506,22 @@ time, of the body's weight (the limit is 30 percent). A real body gets no such h
   and `crouch_walk_left` each time, and it does not run the running clips.
 - `muscles-simulate=1` lets the muscles move the avatar. It is an experiment and is not calm: she trembles. It stays off.
 
+Parked on 24 December 2026, on the branch `live-muscles`:
+
+- Passed: the gate `live_muscles`, 4 steps, on commit `39a9e1e1` over the legs' commit `e4253cdd`, with the step back and the
+  failures of the table. On a busy computer (load 24) a tick took 1.4 to 2.2 ms on average, of the 10 ms between two.
+- Only a hint: the muscles of someone who runs or walks crouched to the left; deeply crouched they are just over the limit.
+- Never run in the engine: the figure turned the way she walks, fitted to the avatar, loaded beside the frames and drawn
+  between two steps of the legs; the sentence on the key M; the tests `tests/live_muscles/muscles_test.gd` (its ankles
+  against hers) and `muscles_cost.gd`. The earlier films had the figure walking backwards.
+  No package has been made with the muscles; they add 21.4 MB to the Windows one before packing.
+- Not measured: the cost of a frame, a tick on a quiet computer, how many bodies fit.
+- Next: (1) Move onto the legs' commit after `ca76341d`, the one that has `matched.step_share`. Its steps are 1/64 s, so
+  in `live_muscles.gd` draw the place as before + (latest - before) * `step_share`, and take out `STEP_SECONDS`,
+  `_since_step` and `_stepped`. Take the scripts, `clips.hpp` and `walk.clips` from that one commit. (2) Run the gate again.
+  (3) `nix run .#client_live_muscles_write`, then the two tests, the key M with and without `built/`, and a film of ten
+  seconds. (4) Only then new settings of the solver, for `deep_crouch_walk` first.
+
 ## Other people
 
 A person is on the tick when the authority says so. While a session is up the client sends MOVE 32 times a second
