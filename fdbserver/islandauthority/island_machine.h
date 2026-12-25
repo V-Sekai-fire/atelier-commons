@@ -376,7 +376,7 @@ struct IslandMachine {
 		std::map<uint32_t, uint64_t> newest_push; // each cube it moved: the newest of its ticks taken for that cube
 	};
 	std::map<uint64_t, Bound> bound;
-	IslandPlayers players;
+	netphys::people::People players;
 	std::vector<PersonSeen> people_now; // as the last tick stepped them
 	// The connection whose HELLO is in its transaction. A connection that closes meanwhile is not welcomed: another may
 	// have its address by then.
@@ -515,7 +515,7 @@ struct IslandMachine {
 				tick++;
 				move_party();
 				show();
-				people_now = players.step(zone, tick, defects);
+				people_now = players.step(zone, tick, tick, stamp_of(tick, 0), people_defects(*defects));
 				actions.push_back(deliver());
 			}
 			if (!quiet()) {
@@ -585,7 +585,7 @@ struct IslandMachine {
 			greeting.reset();
 			if (p_event.outcome == ANSWER_COMMITTED) {
 				std::optional<uint64_t> before =
-				    players.welcomed(p_event.session, p_event.session_command.player);
+				    players.session_is(p_event.session, p_event.session_command.player);
 				if (before.has_value()) {
 					bound.erase(*before);
 				}
@@ -1116,7 +1116,7 @@ private:
 		pending_actions.clear();
 		pending_loads.clear();
 		bound.clear();
-		players = IslandPlayers{};
+		players = netphys::people::People{};
 		loads_after_commit.clear();
 		loads_after_next_commit.clear();
 		r_actions.push_back(plain(ActionKind::fenced));

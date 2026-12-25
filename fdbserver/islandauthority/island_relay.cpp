@@ -1926,12 +1926,17 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		// tick was handed nothing.
 		std::set<uint32_t> seen = p_shell->seen_by_session[session];
 		// A person stands at their root. Who is no person stands at a cube they hold.
-		std::optional<netphys::vischeck::Point> stands = person_stands(player, p_tick.people);
+		std::optional<netphys::vischeck::Point> stands = netphys::people::person_stands(player, p_tick.people);
 		if (!stands.has_value()) {
 			stands = viewer_stands(player, cubes);
 		}
 		std::set<uint32_t> seen_people = p_shell->seen_people_by_session[session];
-		std::vector<PersonSeen> handed_people = people_seen(stands, p_tick.people, seen_people, defects);
+		std::vector<netphys::vischeck::Point> places;
+		if (stands.has_value()) {
+			places.push_back(*stands);
+		}
+		std::vector<PersonSeen> handed_people =
+		    netphys::people::people_seen(places, p_tick.people, seen_people, people_defects(defects));
 		seen_people_now[session] = seen_people;
 		std::vector<CubeSeen> handed;
 		if (defects.miss_beyond_kept && planted_now) {
@@ -1963,7 +1968,7 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		deliver_to(
 		    p_shell, entry->second, p_tick, defects.miss_tick_zero && planted_now ? 0 : p_tick.tick, handed, across);
 		if (!handed_people.empty()) {
-			hand_people(entry->second.outbox, player, handed_people, defects);
+			netphys::people::hand_people(entry->second.outbox, player, handed_people, people_defects(defects));
 			fz_quic_datagram_ready(entry->second.quic);
 		}
 		PeopleTick::Viewer viewer_handed{ positions.viewers.back(), player, {} };

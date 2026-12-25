@@ -33,6 +33,11 @@ public:
 
 	// The player a session acts for, as its last committed request or push named it.
 	void setPlayer(uint64_t p_session, uint32_t p_player) { sessions[p_session].player = p_player; }
+	// 0 when it has named none.
+	uint32_t playerOf(uint64_t p_session) const {
+		std::map<uint64_t, Session>::const_iterator session = sessions.find(p_session);
+		return session == sessions.end() ? 0 : session->second.player;
+	}
 
 	// Whether to send p_session the cube at p_point now. p_changed: it has a state that no session was sent yet.
 	bool sends(uint64_t p_session,
