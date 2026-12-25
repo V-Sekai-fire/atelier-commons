@@ -2521,7 +2521,7 @@ void service_edge(IslandShell* p_shell) {
 		event.session = p_shell->number_of(*datagram.session);
 		if (netphys::player::decode_move(datagram.bytes.data(), datagram.bytes.size(), event.move)) {
 			event.kind = EventKind::move;
-		} else if (netphys::player::decode_tracked_part(datagram.bytes.data(), datagram.bytes.size(), event.part)) {
+		} else if (netphys::player::decode_client_part(datagram.bytes.data(), datagram.bytes.size(), event.part)) {
 			event.kind = EventKind::tracked_part;
 		} else if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_BUILD) {
 			if (!decode_build(datagram.bytes.data(), datagram.bytes.size(), event.build_command)) {

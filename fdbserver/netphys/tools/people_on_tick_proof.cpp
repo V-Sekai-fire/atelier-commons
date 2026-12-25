@@ -34,6 +34,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <thread>
@@ -41,6 +42,7 @@
 
 using namespace netphys::people;
 using netphys::player::Avatar;
+using netphys::player::ClientPart;
 using netphys::player::Codes;
 using netphys::player::Move;
 using netphys::player::Place;
@@ -105,9 +107,9 @@ void known_answers(const char* p_path) {
 				continue;
 			}
 			// The root of a relayed part is the root after the step, so only a standing person has the vector's own.
-			TrackedPart part{
-				ZONE, 201, 1, place_of(numbers(line, "offset_um")), codes_of(numbers(line, "offset_velocity")), {}, 0, 1
-			};
+			ClientPart part =
+			    part_of(ZONE, 201, 1, place_of(numbers(line, "client_um")), codes_of(numbers(line, "client_velocity")), 1);
+			part.root = place_of(numbers(line, "client_root_um"));
 			Codes velocity = codes_of(numbers(line, "root_velocity"));
 			if (velocity != Codes{}) {
 				continue;
@@ -124,6 +126,11 @@ void known_answers(const char* p_path) {
 	}
 	std::printf("people_on_tick_proof: %d steps and %d parts of a standing person as written\n", steps, parts);
 	require(steps > 0 && parts > 0, "the file has no steps or no parts");
+}
+
+// A client whose own root is at the origin: only the difference counts.
+ClientPart part_of(uint32_t p_zone, uint32_t p_player, uint32_t p_part, Place p_offset, Codes p_velocity, uint64_t p_tick) {
+	return { p_zone, p_player, p_part, p_offset, p_velocity, {}, {}, p_tick };
 }
 
 struct Received {
@@ -218,8 +225,7 @@ struct World {
 	}
 	bool part(uint64_t p_session, uint32_t p_player, uint32_t p_part, int64_t p_height) {
 		std::vector<uint8_t> bytes(netphys::ENTITY_PACKET_BYTES);
-		encode_tracked_part(TrackedPart{ ZONE, p_player, p_part, { 0, p_height, 0 }, {}, {}, 0, move_ticks[p_session] },
-		                    bytes.data());
+		encode_client_part(part_of(ZONE, p_player, p_part, { 0, p_height, 0 }, {}, move_ticks[p_session]), bytes.data());
 		return take(p_session, bytes);
 	}
 	// One step of 1/32 s, then what is in each session's outbox.
@@ -421,7 +427,8 @@ void judge_band(Defects const& p_defects, bool p_change_islands) {
 			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 			encode_move(Move{ zone, 202u + person, step, (int16_t)direction, 0, 1u << 1 }, bytes);
 			people.take(1 + person, bytes, sizeof bytes, [](uint32_t) { return true; });
-			encode_tracked_part(TrackedPart{ zone, 202u + person, 1, { 0, 1600000, 0 }, {}, {}, 0, step }, bytes);
+			Codes velocity = netphys::player::velocity_of((int16_t)direction, 0);
+			encode_client_part(part_of(zone, 202u + person, 1, { 0, 1600000, 0 }, velocity, step), bytes);
 			people.take(1 + person, bytes, sizeof bytes, [](uint32_t) { return true; });
 			places[person] += person == walker ? way * 125004 : 0;
 		}
@@ -480,7 +487,8 @@ void judge_walk(Defects const& p_defects) {
 		for (uint32_t person = 0; person < 2; person++) {
 			encode_move(Move{ ZONE, 201 + person, step, (int16_t)(person * direction), 0, 1u << 1 }, bytes);
 			people.take(1 + person, bytes, sizeof bytes, [](uint32_t) { return true; });
-			encode_tracked_part(TrackedPart{ ZONE, 201 + person, 1, { 0, 1600000, 0 }, {}, {}, 0, step }, bytes);
+			Codes velocity = netphys::player::velocity_of((int16_t)(person * direction), 0);
+			encode_client_part(part_of(ZONE, 201 + person, 1, { 0, 1600000, 0 }, velocity, step), bytes);
 			people.take(1 + person, bytes, sizeof bytes, [](uint32_t) { return true; });
 		}
 		place += direction > 0 ? 125004 : -125004;
@@ -545,9 +553,9 @@ void judge_crowd(Defects const& p_defects,
 			encode_move(Move{ ZONE, player, step, 0, directions[player], HEAD_AND_HANDS }, bytes);
 			people.take(player, bytes, sizeof bytes, [](uint32_t) { return true; });
 			for (uint32_t part = 1; part <= 3; part++) {
-				encode_tracked_part(
-				    TrackedPart{ ZONE, player, part, { 0, 1000000 + (int64_t)below(20000), 0 }, {}, {}, 0, step },
-				    bytes);
+				Codes velocity = netphys::player::velocity_of(0, directions[player]);
+				encode_client_part(
+				    part_of(ZONE, player, part, { 0, 1000000 + (int64_t)below(20000), 0 }, velocity, step), bytes);
 				people.take(player, bytes, sizeof bytes, [](uint32_t) { return true; });
 			}
 		}
@@ -777,6 +785,144 @@ bool shown_through_commits(bool p_wait, uint64_t& r_machine_us) {
 	       people.widest_gap_us <= 50000;
 }
 
+int64_t farthest_axis(Place const& p_one, Place const& p_other) {
+	int64_t most = 0;
+	for (size_t axis = 0; axis < 3; axis++) {
+		most = std::max(most, std::abs(p_one[axis] - p_other[axis]));
+	}
+	return most;
+}
+
+// How far a part jumps on its body, against how both were going, when the packets of a walker begin to come p_late
+// ticks later than before. The client doesn't correct its root. p_offsets: as it was when a client sent offsets.
+int64_t jump_when_late(uint64_t p_late, bool p_turns, bool p_swings, bool p_offsets, Defects const& p_defects) {
+	People people;
+	std::vector<std::pair<Move, ClientPart>> sent;
+	Place client_root = {};
+	Place offset = {};
+	uint64_t taken = 0;
+	std::optional<PersonSeen> before;
+	int64_t most = 0;
+	for (uint64_t tick = 1; tick <= 120; tick++) {
+		uint64_t quarter = p_turns ? tick / 5 % 4 : 0;
+		int16_t x = quarter == 0 ? 32767 : quarter == 2 ? -32767 : 0;
+		int16_t z = quarter == 1 ? 32767 : quarter == 3 ? -32767 : 0;
+		Codes velocity = netphys::player::velocity_of(x, z);
+		client_root = netphys::player::step_root(client_root, velocity);
+		Place hand = { 0, 1200000, p_swings ? (int64_t)(300000 * std::sin((double)tick * 2 * 3.14159265 / 32)) : 0 };
+		velocity[2] = (int16_t)(velocity[2] + (hand[2] - offset[2]) * 32767 / 1000000);
+		offset = tick == 1 ? hand : offset;
+		ClientPart part = part_of(ZONE, 201, 1, hand, velocity, tick);
+		for (size_t axis = 0; axis < 3; axis++) {
+			part.position[axis] += client_root[axis];
+		}
+		part.root = client_root;
+		offset = hand;
+		sent.push_back({ Move{ ZONE, 201, tick, x, z, 1u << 1 }, part });
+		uint64_t delay = tick < 40 ? 1 : 1 + p_late;
+		while (taken + delay < tick) {
+			people.take_move(sent[taken].first, tick);
+			people.take_part(sent[taken].second);
+			taken++;
+		}
+		std::vector<PersonSeen> seen = people.step(ZONE, tick, tick, 0, p_defects);
+		if (seen.empty() || seen[0].parts.empty()) {
+			continue;
+		}
+		PersonSeen now = seen[0];
+		if (p_offsets) {
+			ClientPart const& newest = sent[taken - 1].second;
+			Codes walk = netphys::player::velocity_of(sent[taken - 1].first.direction_x, sent[taken - 1].first.direction_z);
+			for (size_t axis = 0; axis < 3; axis++) {
+				now.parts[0].position[axis] = now.avatar.root[axis] + newest.position[axis] - newest.root[axis];
+				now.parts[0].velocity[axis] =
+				    (int16_t)(now.avatar.velocity[axis] + newest.velocity[axis] - walk[axis]);
+			}
+		}
+		if (before.has_value() && tick >= 40) {
+			Place part_went = netphys::player::step_root(before->parts[0].position, before->parts[0].velocity);
+			Place root_went = netphys::player::step_root(before->avatar.root, before->avatar.velocity);
+			Place on_body = {};
+			Place went = {};
+			for (size_t axis = 0; axis < 3; axis++) {
+				on_body[axis] = now.parts[0].position[axis] - now.avatar.root[axis];
+				went[axis] = part_went[axis] - root_went[axis];
+			}
+			most = std::max(most, farthest_axis(on_body, went));
+		}
+		before = now;
+	}
+	return most;
+}
+
+void judge_parts(Defects const& p_defects, bool p_print) {
+	for (bool turns : { false, true }) {
+		for (uint64_t late : { 1, 3, 5, 7 }) {
+			int64_t still = jump_when_late(late, turns, false, false, p_defects);
+			require(still <= 10, "parts: a head that is held still jumps on its body when a MOVE is late");
+			if (p_print) {
+				std::printf("people_on_tick_proof: late by %llu ticks, %s: a still part jumps %.3f mm on its body, "
+				            "with offsets %.3f, without the client's root %.3f; a hand that swings 0.3 m a second "
+				            "each way %.0f mm, with offsets %.0f\n",
+				            (unsigned long long)late,
+				            turns ? "turning" : "straight",
+				            (double)still / 1000,
+				            (double)jump_when_late(late, turns, false, true, p_defects) / 1000,
+				            (double)jump_when_late(late, turns, false, false, Defects{ .client_root_ignored = true }) / 1000,
+				            (double)jump_when_late(late, turns, true, false, p_defects) / 1000,
+				            (double)jump_when_late(late, turns, true, true, p_defects) / 1000);
+			}
+		}
+	}
+
+	// Whatever a client says of its own root, the person stays where MOVE has put them, and the part by them.
+	constexpr int64_t MOST = std::numeric_limits<int64_t>::max();
+	constexpr int64_t LEAST = std::numeric_limits<int64_t>::min();
+	for (int64_t root : { (int64_t)0, (int64_t)1000000000, (int64_t)-1000000000, MOST, LEAST }) {
+		for (int64_t place : { (int64_t)0, MOST, LEAST }) {
+			People honest;
+			People lying;
+			for (uint64_t tick = 1; tick <= 20; tick++) {
+				Move move{ ZONE, 201, std::min<uint64_t>(tick, 8), 32767, -32767, 1u << 1 };
+				honest.take_move(move, tick);
+				lying.take_move(move, tick);
+				ClientPart part = part_of(ZONE, 201, 1, { place, place, place }, { 32767, -32768, 0 }, move.tick);
+				part.root = { root, root, root };
+				lying.take_part(part);
+				Avatar stands = honest.step(ZONE, tick, tick, 0, p_defects).at(0).avatar;
+				PersonSeen seen = lying.step(ZONE, tick, tick, 0, p_defects).at(0);
+				require(seen.avatar == stands, "parts: a client's own root has moved its person");
+				require(seen.parts.size() == 1 && farthest_axis(seen.parts[0].position, stands.root) <= 3000000,
+				        "parts: a part is farther off than it may be");
+			}
+		}
+	}
+
+	// A person who goes silent stops, and the hand with them. A part waits for its MOVE, and an older one is nothing.
+	People people;
+	Place last = {};
+	for (uint64_t tick = 1; tick <= 30; tick++) {
+		if (tick <= 10) {
+			people.take_move(Move{ ZONE, 201, tick, 32767, 0, 1u << 1 }, tick);
+			people.take_part(part_of(ZONE, 201, 1, { 0, 1200000, 0 }, netphys::player::velocity_of(32767, 0), tick));
+			people.take_part(part_of(ZONE, 201, 1, { 0, 0, 0 }, {}, tick - 1));
+		}
+		if (tick == 10) {
+			people.take_part(part_of(ZONE, 201, 1, { 0, 500000, 0 }, {}, 12));
+		}
+		PersonSeen seen = people.step(ZONE, tick, tick, 0, p_defects).at(0);
+		bool walks = tick <= 18;
+		require((seen.avatar.velocity == Codes{}) == !walks && (seen.parts.at(0).velocity == Codes{}) == !walks,
+		        "parts: a person and their hand don't stop in the same step");
+		last = seen.avatar.root;
+		last[1] += 1200000;
+		require(farthest_axis(seen.parts[0].position, last) <= 10, "parts: the hand of who goes silent leaves them");
+	}
+	people.take_move(Move{ ZONE, 201, 12, 0, 0, 1u << 1 }, 31);
+	require(people.step(ZONE, 31, 31, 0, p_defects).at(0).parts.at(0).position[1] == 500000,
+	        "parts: a part that waited for its MOVE is not taken up");
+}
+
 // The player of session 1 connects again as session 4, and the first goes on sending.
 void judge_replaced(Defects const& p_defects) {
 	World world(p_defects);
@@ -821,6 +967,7 @@ int main(int p_count, char** p_arguments) {
 	judge_band(Defects{}, false);
 	judge_band(Defects{}, true);
 	judge_replaced(Defects{});
+	judge_parts(Defects{}, true);
 	judge_walk(Defects{});
 	judge_crowds(Defects{});
 	int cube_waits = 0;
@@ -833,7 +980,11 @@ int main(int p_count, char** p_arguments) {
 	for (int again = 0; !through && machine_us > 8000 && again < 5; again++) { // this clock is the machine's
 		through = shown_through_commits(false, machine_us);
 	}
-	require(through, "people do not arrive 32 times a second while commits wait");
+	bool too_loaded = !through && machine_us > 8000;
+	if (too_loaded) {
+		std::printf("people_on_tick_proof: NO RESULT  commits of 200 ms: the machine is too loaded to tell\n");
+	}
+	require(through || too_loaded, "people do not arrive 32 times a second while commits wait");
 	for (std::string const& problem : problems) {
 		std::printf("people_on_tick_proof: FAIL  %s\n", problem.c_str());
 	}
@@ -867,6 +1018,9 @@ int main(int p_count, char** p_arguments) {
 		{ "a session that lost its player is not told",
 		  &Defects::replaced_not_told,
 		  "replaced: the earlier session is not told with each MOVE" },
+		{ "a client's part stands where the client saw it",
+		  &Defects::client_root_ignored,
+		  "parts: a head that is held still jumps on its body when a MOVE is late" },
 		{ "there is no band", &Defects::no_band, "band: somebody near has no head" },
 		{ "whom a viewer saw is forgotten when they change islands",
 		  &Defects::seen_by_island,
@@ -890,6 +1044,7 @@ int main(int p_count, char** p_arguments) {
 		judge(planted);
 		judge_band(planted, true);
 		judge_replaced(planted);
+		judge_parts(planted, false);
 		judge_walk(planted);
 		judge_crowds(planted);
 		bool caught = false;
@@ -941,6 +1096,6 @@ int main(int p_count, char** p_arguments) {
 	bool all_alike = people_before_cubes(false, without_ranks);
 	std::printf("people_on_tick_proof: %s  cubes have the rank of people\n", all_alike ? "NOT CAUGHT" : "caught");
 	passed = passed && !all_alike;
-	std::printf("people_on_tick_proof: %s\n", passed ? "PASS" : "FAIL");
-	return passed ? 0 : 1;
+	std::printf("people_on_tick_proof: %s\n", !passed ? "FAIL" : too_loaded ? "NO RESULT" : "PASS");
+	return passed && !too_loaded ? 0 : 1;
 }

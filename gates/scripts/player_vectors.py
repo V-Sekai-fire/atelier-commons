@@ -92,16 +92,28 @@ def step(root, direction):
     return moved, velocity
 
 
-def relay_part(root, root_velocity, offset, offset_velocity):
-    """A client's part as the authority sends it: its place in the world and its velocity there."""
+def held(value):
+    return clamp(value, -INT64_MOST - 1, INT64_MOST)
+
+
+def take_up_part(root, root_velocity, client_root, client_place, client_velocity):
+    """A client's part as the authority sends it in the step that takes it up: its place and velocity in the world."""
     reach = PLAYERS["part_reach_um"]
     place, velocity = [], []
     for axis in range(3):
-        near = clamp(offset[axis], -reach, reach)
-        own = offset_velocity[axis] if near == offset[axis] else 0
-        place.append(clamp(root[axis] + near, -INT64_MOST - 1, INT64_MOST))
-        velocity.append(clamp(root_velocity[axis] + own, -FULL - 1, FULL))
+        by_root = held(root[axis] + held(client_place[axis] - client_root[axis]))
+        near = clamp(by_root, held(root[axis] - reach), held(root[axis] + reach))
+        place.append(near)
+        velocity.append(client_velocity[axis] if near == by_root else root_velocity[axis])
     return place, velocity
+
+
+def client_part(player, zone, part, position, velocity, rotation, root, tick):
+    layout = PLAYERS["part_layout"]
+    payload = bytes(6) + struct.pack("<QIBBqq", tick, zone, layout, 0, root[1], root[2])
+    raw = bytearray(packet(player, position, velocity, 0, CLASS["tracked_part"], player, part, rotation, payload))
+    raw[40:48] = struct.pack("<q", root[0])
+    return bytes(raw)
 
 
 def text(values):
@@ -122,6 +134,12 @@ def build():
                         "parts": mask, "input_tick": str(input_tick),
                         "hex": avatar(player, zone, position, velocity, hlc, tick, mask, input_tick).hex()})
 
+    def add_client_part(name, zone, player, part, position, velocity, rotation, root, tick):
+        packets.append({"name": name, "kind": "tracked_part", "from": "client", "zone": zone, "player": player, "part": part,
+                        "position_um": text(position), "velocity": list(velocity), "rotation": list(rotation),
+                        "root_um": text(root), "tick": str(tick),
+                        "hex": client_part(player, zone, part, position, velocity, rotation, root, tick).hex()})
+
     def add_part(name, sender, zone, player, part, position, velocity, rotation, hlc, tick):
         packets.append({"name": name, "kind": "tracked_part", "from": sender, "zone": zone, "player": player, "part": part,
                         "position_um": text(position), "velocity": list(velocity), "rotation": list(rotation),
@@ -139,14 +157,17 @@ def build():
     add_avatar("before any MOVE", 1, 1, (5, 0, -5), (0, 0, 0), stamp, 1, 0, 0)
     add_avatar("every field at its end", 2**32 - 1, 2**24 - 1, (INT64_MOST, -INT64_MOST - 1, INT64_MOST), (4096, 0, -4096),
                2**64 - 1, 2**64 - 1, 0b11110, 2**64 - 1)
-    add_part("the head, from its client", "client", 7777, 201, PART["head"], (12_000, 1_600_000, -30_000), (10, -20, 30),
-             (100, -200, 16384), 0, 2)
+    add_client_part("the head, from its client", 7777, 201, PART["head"], (12_000, 1_600_000, 1_444_996), (10, -20, -4066),
+                    (100, -200, 16384), (0, 0, 1_474_996), 2)
     add_part("the head, relayed", "authority", 7777, 201, PART["head"], (12_000, 1_600_000, 1_570_000), (10, -20, 30),
              (100, -200, 16384), stamp, 640)
     add_part("the left hand, relayed", "authority", 7777, 203, PART["left_hand"], (-1_534_567, 1_100_000, 88_612_345),
              (1510, 4, -2900), (-5000, 6000, -32768), stamp | 7, 641)
-    add_part("the right hand, from its client", "client", 7777, 203, PART["right_hand"], (300_000, 1_100_000, -400_000),
-             (0, 0, 0), (32767, -32767, 32767), 0, 90_000)
+    add_client_part("the right hand, from its client", 7777, 203, PART["right_hand"], (-934_567, 1_100_000, 88_612_345),
+                    (1500, 0, -2896), (32767, -32767, 32767), (-1_234_567, 0, 89_012_345), 90_000)
+    add_client_part("the hips from a client, every field at its end", 2**32 - 1, 2**24 - 1, PART["hips"],
+                    (-INT64_MOST - 1, INT64_MOST, -INT64_MOST - 1), (-FULL - 1, FULL, -FULL - 1), (-FULL, FULL, -FULL - 1),
+                    (INT64_MOST, -INT64_MOST - 1, INT64_MOST), 2**64 - 1)
     add_part("the hips, every field at its end", "authority", 2**32 - 1, 2**24 - 1, PART["hips"],
              (-INT64_MOST - 1, INT64_MOST, -INT64_MOST - 1), (-FULL - 1, FULL, -FULL - 1), (-FULL, FULL, -FULL - 1),
              2**64 - 1, 2**64 - 1)
@@ -174,6 +195,12 @@ def build():
     refuse("part 0", "authority", good_part, (52, 0))
     refuse("part 5", "authority", good_part, (52, 5))
     refuse("a part whose gid is not its owner", "authority", good_part, (0, 202))
+    own_part = client_part(201, 7777, PART["head"], (0, 1_600_000, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), 2)
+    refuse("a part from a client in layout 0", "client", own_part, (80, 0))
+    refuse("a part from a client in layout 2", "client", own_part, (80, 2))
+    refuse("a part as the authority sends it, from a client", "client", good_part)
+    for at in (34, 62, 81, 98):
+        refuse(f"a part from a client with byte {at} set", "client", own_part, (at, 1))
     refuse("a MOVE from the authority", "authority", good_move)
     refuse("a MOVE of 21 bytes", "client", good_move, (54, 21))
     refuse("a MOVE with a byte after its run", "client", good_move, (30, 1))
@@ -193,19 +220,24 @@ def build():
         steps.append({"direction": list(direction), "root_um": text(start), "after_um": text(after), "velocity": velocity})
 
     reach = PLAYERS["part_reach_um"]
-    for root, root_velocity, offset, offset_velocity in (
-            ([0, 0, 1_600_000], [0, 0, -4096], [12_000, 1_600_000, -30_000], [10, -20, 30]),
-            ([-5_000_000, 0, 0], [0, 0, 0], [reach, -reach, reach + 1], [100, 100, 100]),
-            ([0, 0, 0], [4096, 0, 0], [900_000_000, 1_100_000, -900_000_000], [500, 6, -500]),
-            ([0, 0, 0], [4096, 0, -4096], [0, 0, 0], [32000, 0, -32000]),
-            ([INT64_MOST, 0, -INT64_MOST - 1], [0, 0, 0], [1, 2, -3], [1, 2, 3])):
-        place, velocity = relay_part(root, root_velocity, offset, offset_velocity)
-        parts.append({"root_um": text(root), "root_velocity": root_velocity, "offset_um": text(offset),
-                      "offset_velocity": offset_velocity, "position_um": text(place), "velocity": velocity})
+    most, least = INT64_MOST, -INT64_MOST - 1
+    for root, root_velocity, own_root, own_place, own_velocity in (
+            ([0, 0, 1_600_000], [0, 0, -4096], [0, 0, 1_600_000], [12_000, 1_600_000, 1_570_000], [10, -20, -4066]),
+            ([875_028, 0, 0], [4096, 0, 0], [0, 0, 0], [300_000, 1_100_000, 0], [4096, 0, 0]),
+            ([0, 0, 0], [0, 0, 0], [40_000, -7, 0], [340_000, 1_099_993, 5], [100, 6, -7]),
+            ([-5_000_000, 0, 0], [0, 0, 0], [0, 0, 0], [reach, -reach, reach + 1], [100, 100, 100]),
+            ([0, 0, 0], [4096, 0, 0], [0, 0, 0], [900_000_000, 1_100_000, -900_000_000], [500, 6, -500]),
+            ([5, 6, 7], [0, 0, 0], [1_000_000_000, 0, 0], [0, 1_600_000, 0], [1, 2, 3]),
+            ([5, 6, 7], [0, 0, 0], [least, most, least], [most, least, least], [1, 2, 3]),
+            ([most, 0, least], [0, 0, 0], [0, 0, 0], [1, 2, -3], [1, 2, 3])):
+        place, velocity = take_up_part(root, root_velocity, own_root, own_place, own_velocity)
+        parts.append({"root_um": text(root), "root_velocity": root_velocity, "client_root_um": text(own_root),
+                      "client_um": text(own_place), "client_velocity": own_velocity,
+                      "position_um": text(place), "velocity": velocity})
 
     return {"_comment": "Written by gates/scripts/player_vectors.py; don't edit. packets: each decodes to its fields and "
                         "encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. The tick of an avatar and of a part from the authority counts those steps, not the heartbeat's tick. "
-                        "parts: a client's part as the authority relays it.",
+                        "parts: a client's part in the step in which the authority takes it up.",
             "packets": packets, "refused": refused, "steps": steps, "parts": parts}
 
 
