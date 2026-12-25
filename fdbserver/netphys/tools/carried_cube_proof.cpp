@@ -27,6 +27,7 @@
 
 #include "fdbserver/islandauthority/island_physics.h"
 #include "fdbserver/netphys/NetphysHold.h"
+#include "fdbserver/netphys/TranslatedGuest.h"
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +61,7 @@ void check(bool p_holds, std::string const& p_what) {
 struct Guest {
 	GuestProgram program;
 	std::string name;
+	netphys::FlowRV::NativeProgram const* translated = nullptr;
 };
 
 netphys::EntityPacket pose_at(uint32_t p_gid, double p_x, double p_y, double p_z, double p_speed = 0) {
@@ -120,7 +122,7 @@ double walked(double p_speed, int p_tick) {
 Apart carried_by_the_role(Guest const& p_guest, uint32_t p_cubes, double p_speed, int p_late_every = 0) {
 	Apart apart;
 	std::unique_ptr<IslandPhysics> world = std::make_unique<IslandPhysics>();
-	if (!world->load(p_guest.program, p_guest.name) || !finish(*world)) {
+	if (!world->load(p_guest.program, p_guest.name, p_guest.translated) || !finish(*world)) {
 		return apart;
 	}
 	std::vector<WorldCommand> commands = scene(p_cubes, 1);
@@ -185,6 +187,7 @@ std::vector<netphys::CubePose> carried_by_netphysd(Guest const& p_guest,
 	if (!core->startResidentWorld(p_guest.program.program())) {
 		return poses;
 	}
+	core->useTranslated(p_guest.translated);
 	if (core->runWorldSlice(8000000000ull) != Core::WorldRun::AT_TICK) {
 		return poses;
 	}
@@ -225,6 +228,11 @@ int main(int p_count, char** p_arguments) {
 	Guest guest;
 	guest.program.append(bytes.data(), bytes.size());
 	guest.name = guest.program.name();
+	char const* reason = "";
+	guest.translated = netphys::translated_guest(guest.name, reason);
+	if (guest.translated == nullptr) {
+		std::printf("the guest is interpreted: %s\n", reason);
+	}
 
 	struct Rate {
 		double commits;

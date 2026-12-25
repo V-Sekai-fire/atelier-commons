@@ -126,9 +126,12 @@ inline netphys::WorldOp operation_of(WorldCommand const& p_command) {
 class IslandPhysics {
 public:
 	// A slice is counted in the guest's instructions and not in time, so a run in the simulator is the same run each
-	// time. It is what everything else on the process's one thread may have to wait for: about a millisecond, where the
-	// interpreter does some 60 million a second (role_step_differential measures it), out of a tick of 31 ms.
+	// time. It is what everything else on the process's one thread may have to wait for: about a millisecond out of a
+	// tick of 31 ms, where a guest that is interpreted does some 60 million a second and a translated one ten times
+	// that (flowrv_native_differential speed). The last few hundred of a slice are always interpreted, so a translated
+	// guest is not to be cut as often as an interpreted one.
 	static constexpr uint64_t SLICE_INSTRUCTIONS = 50000;
+	static constexpr uint64_t SLICE_INSTRUCTIONS_TRANSLATED = 600000;
 	static constexpr uint64_t RUN_INSTRUCTIONS_MOST = 8000000000;
 
 	enum class Progress { running, done, failed };
@@ -139,12 +142,18 @@ public:
 
 	// Loads a guest, which is done when advance() says so. False when the bytes are not the ones p_name names by their
 	// SHA-256, or are no guest: nothing of them has run then.
-	bool load(GuestProgram const& p_program, std::string_view p_name) {
+	// p_translated is the same guest as C++, or null for one that is interpreted.
+	bool load(GuestProgram const& p_program,
+	          std::string_view p_name,
+	          netphys::FlowRV::NativeProgram const* p_translated = nullptr) {
 		loaded = false;
 		run_began = 0;
-		if (p_program.name() != p_name || !core.startResidentWorld(p_program.program())) {
+		if (p_program.name() != p_name || (p_translated != nullptr && p_translated->sha256() != p_name) ||
+		    !core.startResidentWorld(p_program.program())) {
 			return false;
 		}
+		core.useTranslated(p_translated);
+		is_translated = p_translated != nullptr;
 		loading = true;
 		running = true;
 		return true;
@@ -179,7 +188,8 @@ public:
 	}
 
 	// Runs at most p_instructions of the guest.
-	Progress advance(uint64_t p_instructions = SLICE_INSTRUCTIONS) {
+	Progress advance() { return advance(is_translated ? SLICE_INSTRUCTIONS_TRANSLATED : SLICE_INSTRUCTIONS); }
+	Progress advance(uint64_t p_instructions) {
 		using WorldRun = netphys::NetphysCore<NoTransaction>::WorldRun;
 		if (!running) {
 			return Progress::failed;
@@ -263,6 +273,7 @@ private:
 	uint64_t digest = 0;
 	std::deque<std::vector<netphys::WorldOp>> inputs; // of the tick being taken: the steps not begun
 	uint64_t run_began = 0; // the count of instructions when the running step began
+	bool is_translated = false;
 	bool loading = false;
 	bool loaded = false;
 	bool running = false;
