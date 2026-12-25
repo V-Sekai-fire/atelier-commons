@@ -56,8 +56,13 @@ const hairWords=[...colours,[/\bblonde?\b|golden/i,'#d9b878'],[/\bplatinum\b/i,'
 const respell={'Ai Hoshino':'Aii Hoshino'}
 roster.forEach((c,n)=>{
   const p=people[c.id],adult=gatedCards.has(c.分类),family=families[c.分类],id='character-'+String(n+1).padStart(4,'0'),name=respell[p?.name]??p?.name??c.id
-  // Every card is of an adult. One described as childlike still has no place in the 18+ set.
-  if(adult&&(/幼态|幼齿|童颜|萝莉|稚嫩|少女感|学生|学院|校园/.test(c.外貌描述+c.标题+c.标签.join())||/child|loli|school|student|teen/i.test(p?.title+p?.summary))){dropped.push(c.id);return}
+  // Every card is of an adult. A person described as childlike still has no place in the 18+
+  // set. The clothes alone say nothing of a person, so the outfit is kept.
+  if(adult&&(/幼态|幼齿|童颜|萝莉|稚嫩|少女感|学生|学院|校园/.test(c.外貌描述+c.标题+c.标签.join())||/child|loli|school|student|teen/i.test(p?.title+p?.summary))){
+    dropped.push(c.id)
+    add(c.id,p.title,c.标题,family,adult,p.summary.replace(/\.$/,'').split(/,\s*(?:and\s+)?/))
+    return
+  }
   const common={id,name:{zh:c.姓名,en:fit(clean(name))},tags:[family,c.画风==='二次元'?'anime-reference':'everyday-reference',c.性别==='男'?'man':'woman'],adult}
   const age=Number(c.年龄),height=parseFloat(c.身高)
   const outfit=p&&add(c.id,p.title,c.标题,family,adult,p.summary.replace(/\.$/,'').split(/,\s*(?:and\s+)?/))
@@ -82,4 +87,4 @@ writeFileSync(work+'/report/index.tsv',index.map(r=>r.join('\t')).join('\n'))
 const ranked=[...missing].sort((a,b)=>b[1]-a[1])
 writeFileSync(work+'/report/unmapped.tsv',ranked.map(r=>r.join('\t')).join('\n'))
 console.log('not made yet: '+ranked.slice(0,24).map(([k,n])=>k+' '+n).join(', '))
-if(dropped.length)console.log(dropped.length+' left out of the 18+ set: school wear, or described as youthful')
+if(dropped.length)console.log('left out of the 18+ set: '+dropped.filter(d=>d.startsWith('char_')).length+' characters described as childlike, '+dropped.filter(d=>!d.startsWith('char_')).length+' school outfits')

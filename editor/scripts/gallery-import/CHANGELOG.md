@@ -110,7 +110,8 @@ the preset's own green. Both rules are corrected. What is missing, by how many o
 231, long coat 215, flat shoes 202, one-piece swimwear and bodysuits 197, hats 195, scarves 187, trousers 184. This is the
 order in which parts are to be built.
 
-23 entries are left out of the 18+ set because the costume is school wear or the card describes its adult as youthful.
+Left out of the 18+ set: 19 characters whose card describes them as childlike, and 4 school swimsuits. The 19 outfits
+are kept, without the person. Nothing else is left out, and no name is shortened.
 
 ## Poses that ship, iteration 11
 
