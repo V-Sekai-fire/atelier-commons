@@ -1437,6 +1437,32 @@ comes into the world with the first `MOVE`. The real client sends one each tick 
 too, so it sees the start world before it holds anything. New players enter at one of eight points about the first cube
 of the island's scene, on the floor.
 
+### Where the integration stopped: linked, and its smoke run fails
+
+State of 25 December 2026, branch `role-meets-client-integration`. It joins the four steps above with the repairs of the
+review, people on the tick, several instances of the role, sessions, and a redirect in bytes.
+
+| What | Result |
+|---|---|
+| Compiled and linked, at the normal flags, from `8a9e8412` | yes; `fdbserver` has SHA-256 `cea916f55bb7d6a7d8a09f384b6e5a1387e4ba983943c8accf44daa76daee5eb` |
+| `island_relay.toml`, seed 1, `-b on`, once, on that program | **FAIL: B was not sent A's poses**; no event of severity 40, Unseed 11643 |
+| The desk, the edge and the client gates, on that program | not run |
+| `island_players.toml` and its controls | never run |
+| The rest of the simulator's suite, its planted misses, the flake build, `clang-tidy` | not run |
+| Physics on the role (`role-steps-physics`) | not merged, not run |
+
+The cause of the failure isn't known. The run's trace has the island claimed, three sessions up, and A's `GRAB` of cube 1
+committed at 52.6 s. Nothing lands from this branch before the smoke run passes twice with one Unseed, then the suite.
+654 of the 1041 objects of that program were copied from other trees' builds, after a check that command and sources were
+the same; what lands needs a clean build of the flake.
+
+Step 4's results above are of an older program, for which no SHA-256 was recorded, and which was built while builds in
+the dev shell could compile each other's trees. They were seen once and prove nothing about this branch.
+
+Two commits to `flake.nix` repair that fault and can land by themselves: `Give each mount namespace a compiler server of
+its own` and `Keep a compiler server while its compilers run`. An sccache server compiles in the mount namespace it was
+started in. Trees that are bound to one path shared one server, so it compiled the tree of whoever started it.
+
 ### The socket fault, as it could be reported to FoundationDB
 
 This is written to be sent to the upstream project. It hasn't been sent anywhere.
