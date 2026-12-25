@@ -103,8 +103,12 @@ void check_packet(std::string const& p_line) {
 	bool same = false;
 	if (kind == "move") {
 		std::vector<std::string> direction = numbers(p_line, "direction");
-		Move wanted{ zone, player, tick, (int16_t)std::atoi(direction.at(0).c_str()),
-			         (int16_t)std::atoi(direction.at(1).c_str()), (uint16_t)whole(p_line, "parts") };
+		Move wanted{ zone,
+			         player,
+			         tick,
+			         (int16_t)std::atoi(direction.at(0).c_str()),
+			         (int16_t)std::atoi(direction.at(1).c_str()),
+			         (uint16_t)whole(p_line, "parts") };
 		Move read;
 		decoded = decode_move(raw.data(), raw.size(), read);
 		same = read == wanted;
@@ -147,15 +151,16 @@ void check_refused(std::string const& p_line) {
 	Avatar avatar;
 	Move move;
 	bool from_client = text(p_line, "from") == "client";
-	bool taken = decode_tracked_part(raw.data(), raw.size(), part) ||
-	             (from_client ? decode_move(raw.data(), raw.size(), move)
-	                          : decode_avatar(raw.data(), raw.size(), avatar));
+	bool taken =
+	    decode_tracked_part(raw.data(), raw.size(), part) ||
+	    (from_client ? decode_move(raw.data(), raw.size(), move) : decode_avatar(raw.data(), raw.size(), avatar));
 	require(!taken, "taken, and it must be refused: " + text(p_line, "name"));
 }
 
 void check_step(std::string const& p_line) {
 	std::vector<std::string> direction = numbers(p_line, "direction");
-	Codes velocity = velocity_of((int16_t)std::atoi(direction.at(0).c_str()), (int16_t)std::atoi(direction.at(1).c_str()));
+	Codes velocity =
+	    velocity_of((int16_t)std::atoi(direction.at(0).c_str()), (int16_t)std::atoi(direction.at(1).c_str()));
 	require(velocity == codes(p_line, "velocity"), "another velocity: " + p_line);
 	require(step_root(place(p_line, "root_um"), velocity) == place(p_line, "after_um"), "another root: " + p_line);
 }

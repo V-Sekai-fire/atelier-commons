@@ -126,7 +126,8 @@ constexpr size_t PAYLOAD_INPUT_TICK = 84 - 62;
 // Both classes: the gid is the owner, and names a player.
 inline bool is_player_packet(const uint8_t* p_in, size_t p_count, uint8_t p_class, EntityPacket& r_packet) {
 	return p_count == (size_t)ENTITY_PACKET_BYTES && decodeEntityPacket(p_in, r_packet) &&
-	       r_packet.classOwner >> 24 == p_class && r_packet.gid != 0 && r_packet.gid == (r_packet.classOwner & 0xffffff);
+	       r_packet.classOwner >> 24 == p_class && r_packet.gid != 0 &&
+	       r_packet.gid == (r_packet.classOwner & 0xffffff);
 }
 } // namespace detail
 
