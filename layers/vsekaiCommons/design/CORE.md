@@ -123,7 +123,7 @@ three parts:
   audio isn't in it, and the client uses none of its speech.
 - The documents have their tooling, a style guide, and a gate, and the contract pages build as a book as they
   are. The combined bundle is published, and the web editor's launcher links to it.
-- There's no voice, no account on `main`, no inventory, and no script made in the world. One script is gated
+- There's no voice, no inventory that a client shows, and no script made in the world. One script is gated
   in three of the four forms, and nothing lowers a glTF interactivity graph to a guest.
 
 Known defects:
