@@ -6,6 +6,9 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: the wire of a session is an AsyncAPI document, `asyncapi.yaml`, held in both directions to `core.json` and
+  to the codecs of the authority and the client. [Social](social.md) and [client](client.md) say that everybody is shown
+  at any distance, in less detail, that people are sent as intents, and what of it is still being built.
 - 2026-12-24: the party, the Like, `LAYER`, and the session's commands have numbers and [layouts](commands.md), and so do
   the operations of a request and [the answers](commands.md#requests-and-answers) "busy" and "pending".
   `command_vectors.json` has known answers. `REDIRECT` holds the endpoint in bytes, because the authority's proposal cut

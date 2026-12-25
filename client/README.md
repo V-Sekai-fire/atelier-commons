@@ -475,29 +475,64 @@ loaded whole shows the wearer 11,036 head triangles, and so does a camera whose 
 A person is on the tick when the authority says so. While a session is up the client sends MOVE 32 times a second
 (`cube_sandbox/player_on_tick.gd`): which way the person walks, never where they are. When the authority sends them
 their own `avatar` packet, the client lets go of the three body cubes and sends the head and hands as `tracked_part`
-packets, each an offset from the root that the authority moves. An authority that knows no players, as netphysd does
-not, drops MOVE, and the person stays three held cubes. The person's own view steps their root at once by the
-authority's rule and corrects it when the authority's answer differs.
+packets, each an offset from the root that the authority moves. An authority that knows no players drops MOVE, and the
+person stays three held cubes. No authority on `main` knows players. The person's own view steps their root at once by
+the authority's rule and corrects it when the authority's answer differs.
 
-`cube_sandbox/player_feed.gd` takes the packets of others. They are drawn by the interpolation and dead reckoning of
-`cube_feed.gd`, with a delay of their own from `jitter_buffer.gd`; a sample is placed at its island tick and not at
-its arrival. `cube_sandbox/peer_bodies.gd` draws each as a VRM (`avatar.gd`): the head and hands from the packets, the
-arms solved and the springs stepped here. With no avatar file a peer is a box at each tracked part.
+**Who is drawn.** Everybody the authority sends, each once. Nobody disappears with distance: the farther a person is,
+the less detail they are drawn with and the more seldom they are sent. Full detail starts within 50 m and is kept to
+52 m; the next step is at 200 m, kept to 208 m. The rule is in
+[presence](../layers/vsekaiCommons/design/presence.md#what-every-player-sees). Being built: the authority that sends
+people beyond 52 m, and the coarser bodies for them. On this client as it is, everybody who is sent is a whole avatar.
 
-**Not built.** No message says which avatar a person wears, so every peer wears the default one (`--peer-avatar=`
-names another). The hips are never sent. No authority on `main` relays people: all of this is checked against
-`tests/cube_sandbox/scripted_relay.gd`, which speaks the contract's bytes, and against no server.
+**How they move.** People are sent as intents. An `avatar` packet says where a root is after tick t, and
+the velocity with which step t+1 and those after it are taken. The authority and every client take those steps with the
+same whole-number arithmetic (`cube_sandbox/player_packets.gd` `step_root`), so both have the root in the same
+micrometre. A new packet is needed only when the intent changes, and once a second there is a
+keyframe that makes good what was lost. The arithmetic is here and held to the contract's known answers. Being built, on
+both sides: sending only changes and keyframes. Until then a person is sent on every tick, and is drawn by the
+interpolation and dead reckoning of `cube_feed.gd`, with a delay of their own from `jitter_buffer.gd`; a sample is
+placed at its tick and not at its arrival.
+
+**When somebody goes.** The authority says that a person has left with bit 15 of `parts` in their last `avatar` packet,
+and they fade out where they stood. Silence alone isn't leaving, because a person who stands still needs few packets:
+only after about 3 s of silence from one person, while others are heard, are they taken away, for the case that the word
+was lost. When nothing comes from anybody, nobody is taken to have left one by one. Being built. The client as it is
+fades a person at 16 ticks not heard of, half a second, and lets go of them at 32.
+
+**The body.** `cube_sandbox/peer_bodies.gd` draws each as a VRM (`avatar.gd`): the head and hands from the packets, the
+arms solved, the springs stepped here by the engine's own simulator, and the feet kept on the floor
+(`foot_planting.gd`). A person fades in. A hand that loses tracking goes down to their side, and the head stays as high
+as it was. A few avatars are made before anybody comes and are used again, because making one takes many frames. With no
+avatar file a peer is a box at each tracked part. Over each is a name, "Guest" and a number, which isn't their player
+number and isn't sent by anybody.
+
+**The goal for crowds** is about 2,000 people in a place and 500 on the screen, at 144 frames a second, which is
+6.9 ms a frame. It's a goal: nothing here has drawn or been sent that many.
+`tests/cube_sandbox/people_cost.gd` measures what each whole avatar adds to a frame.
+
+**Not built.** No message says which avatar a person wears or what they are called, so every peer wears the default one
+(`--peer-avatar=` names another). The hips are never sent. Nothing tracks legs: the walk is made up from how far the
+body has gone. The checks below run against `tests/cube_sandbox/scripted_relay.gd`, which speaks the contract's bytes,
+and against no server.
 
 - `tests/cube_sandbox/player_packets_test.gd`: the packets and the step give the contract's known answers.
+- `gates/wire_contract.sh`: the client's codecs, the authority's, and the document `asyncapi.yaml` of the contract have
+  the same fields at the same bytes.
 - `tests/cube_sandbox/peer_bodies_test.gd`: three scripted people, seen through a scripted network and clock. Every
-  peer's drawn head and hand bones are within 20 mm of the script at the moment shown, which is at most 0.3 s old; a
-  hand beyond the avatar's reach is judged by where the arm points, to 5 degrees. On Mire on 24 December 2026: 0.6 mm
-  on an even network, 0.5 mm with arrivals up to 20 ms late, 17.9 mm with one datagram in twenty lost, 167 to 217 ms
-  behind the script. About a quarter of the hands were beyond reach. Controls, all caught: a peer the relay withholds,
-  a peer not drawn, hands swapped (750 mm), and samples placed by arrival (28 mm).
+  peer's drawn head and hand bones must be within 20 mm of the script at the moment shown, which is at most 0.3 s old; a
+  hand beyond the avatar's reach is judged by where the arm points, to 5 degrees. The network is even, late, or loses
+  one datagram in twenty; a hand loses tracking; a peer leaves. Controls: a peer the relay withholds, a peer not drawn,
+  hands swapped, and samples placed by arrival.
+- `tests/cube_sandbox/people_in_sight_test.gd`: one person walks away until they aren't sent, and comes back. They are
+  drawn exactly while they are sent, once, in their place, and no blink comes of a few lost ticks. This is the check of
+  the 52 m at which an authority of today lets go of somebody, and it changes with the rule above.
+- `tests/cube_sandbox/peer_springs_test.gd`: a peer's springs move as the add-on steps them.
 - `tests/cube_sandbox/people_session_test.gd`: two whole clients and the relay in one process. They become people,
   see each other, walk, and become cubes again when the authority stops knowing players; with an authority that never
   did, they are cubes from the start. The holders' labels are over the cubes in the person's own view.
+- `tests/cube_sandbox/presence_client.gd` is one whole client against a server that knows players, and says what it is
+  shown of one other person. No gate on `main` runs it.
 
 ## At a distance: dead reckoning
 
