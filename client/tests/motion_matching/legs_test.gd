@@ -4,7 +4,7 @@ extends SceneTree
 ## The hips and legs of an avatar against limits, measured on its skeleton while the scripted person walks about, with
 ## frames of uneven length. Run in client/:
 ##   godot --headless --path . --script res://tests/motion_matching/legs_test.gd -- [--avatar=PATH] [--rate=144]
-##         [--control=planting|floor|swapped] [--trace=FILE]
+##         [--control=planting|floor|swapped|stretch] [--trace=FILE]
 ## Prints the numbers and PASS or FAIL. With --control the defect is planted, and the run is to end in FAIL.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
@@ -17,8 +17,8 @@ const PLANTED_SLIDE_MOST := 0.005
 const SOLE_OFF_FLOOR_MOST := 0.010
 const KNEE_BACK_MOST_DEGREES := 0.5
 const HEAD_OFF_MOST := 0.0005
-## Of its length at rest: a trunk that gives way to the legs looks like a neck that stretches.
-const TRUNK_STRETCH_MOST := 0.005
+## Of its length at rest, for every bone and for the trunk from the hips to the neck.
+const BONE_STRETCH_MOST := 0.005
 ## Frames are so much shorter or longer than the mean, over and over.
 const UNEVEN: Array[float] = [1.0, 0.6, 1.4, 1.0, 0.8, 1.9, 0.3, 1.0]
 const RAISED := 0.05
@@ -52,6 +52,9 @@ var _knee_back_at := ""
 var _head_off := 0.0
 var _stretch := 0.0
 var _stretch_at := ""
+var _heights: Array = []
+var _heights_before: Array = []
+var _rise_most: Array = [0.0, 0.0, 0.0]
 var _touch: Array = [{}, {}]
 var _planted_frames := 0
 var _before: Array = []
@@ -89,9 +92,20 @@ func _begin() -> bool:
 			elif row.part.begins_with("Right"):
 				row.part = "Left" + row.part.trim_prefix("Right")
 		legs._rig(_avatar, rows)
+	if _control == "stretch":
+		var stretcher: SkeletonModifier3D = preload("res://cube_sandbox/avatar_pose_modifier.gd").new()
+		stretcher.set("pose", _stretch_chest)
+		_avatar.skeleton.add_child(stretcher)
 	_probe = SkeletonProbe.on(_avatar.skeleton)
 	_probe.read.connect(_measure)
 	return true
+
+
+## What the spine did while it gave way to the legs.
+func _stretch_chest() -> void:
+	var skeleton: Skeleton3D = _avatar.skeleton
+	var chest := skeleton.find_bone("Chest")
+	skeleton.set_bone_pose_position(chest, skeleton.get_bone_pose_position(chest) * 1.16)
 
 
 func _process(_p_delta: float) -> bool:
@@ -134,7 +148,16 @@ func _measure() -> void:
 			/ skeleton.get_bone_global_rest(hips).origin.distance_to(skeleton.get_bone_global_rest(neck).origin) - 1.0)
 	if stretch > _stretch:
 		_stretch = stretch
-		_stretch_at = "%s %.2f s" % [part, _now]
+		_stretch_at = "trunk, %s %.2f s" % [part, _now]
+	for bone in skeleton.get_bone_count():
+		var parent := skeleton.get_bone_parent(bone)
+		var length := skeleton.get_bone_rest(bone).origin.length()
+		if bone == hips or parent < 0 or length < 0.005:
+			continue
+		stretch = absf(_probe.poses[bone].origin.distance_to(_probe.poses[parent].origin) / length - 1.0)
+		if stretch > _stretch:
+			_stretch = stretch
+			_stretch_at = "%s, %s %.2f s" % [skeleton.get_bone_name(bone), part, _now]
 	var now: Array = [(place * _probe.poses[hips]).basis.orthonormalized()]
 	for side in 2:
 		var bones: Array = LEGS[side].map(func(p_name: String) -> int: return skeleton.find_bone(p_name))
@@ -178,12 +201,20 @@ func _measure() -> void:
 		line.append_array([int(foot.planted), at[2].x, at[2].y, at[2].z, bend, at[0].x, at[0].z])
 	var origin: Vector3 = legs.matched.origin
 	line.append_array([origin.x, origin.z, legs.matched.yaw, _delta])
+	var heights: Array = [(place * _probe.poses[hips].origin).y, (place * _probe.poses[skeleton.find_bone("Chest")].origin).y,
+			(place * _probe.poses[head].origin).y]
+	if part == "walk" and _now > 2.5:
+		_heights.append(heights)
+	if _heights_before.size() == 3:
+		for index in 3:
+			_rise_most[index] = maxf(_rise_most[index], absf(heights[index] - _heights_before[index]) * 1e3)
+	_heights_before = heights
 	if not _before.is_empty():
 		var turned: float = rad_to_deg((_before[0] as Basis).get_rotation_quaternion().angle_to((now[0] as Basis).get_rotation_quaternion()))
 		var moved := maxf((now[1] as Vector3).distance_to(_before[1]), (now[3] as Vector3).distance_to(_before[3])) * 1e3
 		(_switch_steps if switched else _steps).append(moved)
 		(_switch_turns if switched else _turns).append(turned)
-		line.append_array([moved, turned])
+		line.append_array([moved, turned, heights[0], heights[1], heights[2]])
 	_before = now
 	if _trace != null:
 		_trace.store_line(",".join(line.map(func(p_value: Variant) -> String: return "%.5f" % p_value if p_value is float else str(p_value))))
@@ -208,7 +239,7 @@ func _report() -> int:
 		["any sole is under the floor", -_under_floor, SOLE_OFF_FLOOR_MOST, "m", _under_floor_at],
 		["a knee bends backwards", _knee_back, KNEE_BACK_MOST_DEGREES, "degrees", _knee_back_at],
 		["the head is off its place", _head_off, HEAD_OFF_MOST, "m", ""],
-		["the trunk is longer or shorter than at rest", _stretch, TRUNK_STRETCH_MOST, "of it", _stretch_at],
+		["a bone is longer or shorter than at rest", _stretch, BONE_STRETCH_MOST, "of it", _stretch_at],
 	]:
 		var holds: bool = check[1] <= check[2]
 		failed += int(not holds)
@@ -218,9 +249,13 @@ func _report() -> int:
 		print("  FAIL no foot is planted in most frames")
 	print("  an ankle goes, mm in a frame: at a switch of clips %s (%d); else %s" % [_spread(_switch_steps), _switch_steps.size(), _spread(_steps)])
 	print("  the pelvis turns, degrees in a frame: at a switch %s; else %s" % [_spread(_switch_turns), _spread(_turns)])
+	for index in 3:
+		var all: Array = _heights.map(func(p_heights: Array) -> float: return p_heights[index])
+		print("  in the steady walk the %s goes up and down by %.1f mm; at most %.1f mm in a frame of the whole script" % [
+				["pelvis", "chest", "head"][index], (all.max() - all.min()) * 1e3, _rise_most[index]])
 	if counts.size() > 4:
 		print("  stood still %.1f s; moved with the matched pose %.1f s and with plain steps %.1f s, which began %d times:" % [counts[0], counts[1], counts[2], counts[3]])
 		for index in AvatarLegs.FAULTS.size():
-			print("    %s: %d (found in %d frames)" % [AvatarLegs.FAULTS[index], counts[4 + index], counts[9 + index]])
+			print("    %s: %d (found in %d frames)" % [AvatarLegs.FAULTS[index], counts[4 + index], counts[4 + AvatarLegs.FAULTS.size() + index]])
 	print("FAIL" if failed > 0 else "PASS")
 	return 1 if failed > 0 else 0
