@@ -9,10 +9,14 @@ extends "crowd_view.gd"
 ##              PLACE_METRES. Control: a step rounded once at the end must differ.
 ##   everybody  a picture from above of 2,000 people in every frame has something at the place of each, with all mesh
 ##              levels in use. Control: one person left out must be missed in every frame.
+##   near       with 60 people packed within 3 m of somebody, everybody within the least reach of a level has that mesh or a
+##              finer one. Control: the same with no least reach.
 ##   feet       pictures from under the floor of nothing but what is within TOUCH_METRES of it, in which each point says whose
 ##              it is and where on them: while a foot is down, its sole moves no more than SLIDE_METRES along the floor, for
-##              people of every kind of avatar who walk at three paces, turn, stop and go on. Controls: feet at another
-##              pace than the body, and feet that are not planted.
+##              people of every kind of avatar who walk at three paces, turn, stop and go on; and the lower of a
+##              person's two soles, which is the one that carries them, is never more than HEIGHT_METRES over the floor or
+##              in it, and it is said for how much of the time it is more than half of that. Controls: feet at another
+##              pace than the body, feet that are not planted, and people 15 mm over the floor.
 ##   levels     while one who walks changes from each mesh to the next, seen as large as a headset has them there, a picture
 ##              of them never changes more from a frame to the next than CHANGE_MOST times as much as before the change.
 ##              Control: meshes changed at once.
@@ -24,6 +28,8 @@ const Packets := preload("res://cube_sandbox/player_packets.gd")
 const PLACE_METRES := 0.0002
 const TOUCH_METRES := 0.005
 const SLIDE_METRES := 0.020
+const HEIGHT_METRES := 0.010
+const HEIGHT_LAYER := 1 << 19
 const CHANGE_MOST := 2.5
 const APART_METRES := 0.004
 const EYES_PEOPLE := 15
@@ -49,7 +55,7 @@ func _run() -> void:
 	if not build():
 		quit(1)
 		return
-	for case: Array in [["steps", _steps], ["everybody", _everybody], ["feet", _feet], ["levels", _levels], ["eyes", _eyes]]:
+	for case: Array in [["steps", _steps], ["everybody", _everybody], ["feet", _feet], ["near", _near], ["levels", _levels], ["eyes", _eyes]]:
 		if _only.is_empty() or case[0] in _only.split(","):
 			await case[1].call()
 	print("CROWD_PASS" if _problems.is_empty() else "CROWD_FAIL " + ", ".join(_problems))
@@ -120,7 +126,48 @@ func _steps() -> void:
 			drawn += 1
 	print("steps: %d of a vector's root after 1, 32 and 997 ticks, %d at the end of the numbers and left out" % [same, at_the_end])
 	_require(same > 20 and worst <= PLACE_METRES and drawn > 10, "at once is the same as tick by tick, and %d drawn are %.4f mm off (limit %.1f)" % [drawn, worst * 1e3, PLACE_METRES * 1e3])
+	await _steps_of_the_near()
 	_require(control_same < same, "control: rounded once at the end, %d of %d differ" % [same - control_same, same])
+
+
+## The places that near bodies have in a recorded run of 12 people, whole micrometres of a tick, against where the crowd
+## draws the same people from the same packets.
+func _steps_of_the_near() -> void:
+	var file := "res://tests/cube_sandbox/people_step_vectors.json"
+	if not FileAccess.file_exists(file):
+		_problems.append("no people_step_vectors.json")
+		return
+	var vectors: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(file))
+	for late: int in [0, 1]:
+		await _clear()
+		var next := 0
+		var packets: Array = vectors.packets
+		packets.sort_custom(func(p_one: Array, p_other: Array) -> bool: return p_one[1] < p_other[1])
+		var places := {}
+		for place: Array in vectors.places:
+			places.get_or_add(int(place[1]), []).append(place)
+		var ticks: Array = places.keys()
+		ticks.sort()
+		var worst := 0.0
+		var looked := 0
+		for tick: int in ticks:
+			while next < packets.size() and packets[next][1] <= tick:
+				var packet: Array = packets[next]
+				crowd.heard(int(packet[0]), _whole(packet[2]), _whole(packet[3]), (packet[1] + late) / 32.0)
+				next += 1
+			var eyes := Vector3(places[tick][0][2][0], 0.0, places[tick][0][2][2]) / 1e6
+			# Far longer than an error takes to run out, so that what is left is the place itself.
+			crowd.step(eyes, tick / 32.0, 3.0)
+			var state := read()
+			for place: Array in places[tick]:
+				var slot: int = crowd._slots.get(int(place[0]), -1)
+				if slot < 0:
+					continue
+				var drawn := Vector3(state.anchor) + Vector3(state.people[slot * 4], state.people[slot * 4 + 1], state.people[slot * 4 + 2])
+				worst = maxf(worst, drawn.distance_to(Vector3(place[2][0], place[2][1], place[2][2]) / 1e6))
+				looked += 1
+		var what := "%d places of near bodies, at most %.3f mm from where the crowd has them (limit %.1f)" % [looked, worst * 1e3, PLACE_METRES * 1e3]
+		_require(looked > 200 and (worst <= PLACE_METRES) == (late == 0), ("control, heard as of a tick later: " if late else "steps: ") + what)
 
 
 func _flat_view(p_pixels: Vector2i, p_metres_high: float) -> Array:
@@ -194,6 +241,32 @@ func _everybody() -> void:
 	view.queue_free()
 
 
+func _near() -> void:
+	for least: Vector4 in [Crowd.LEAST_METRES, Vector4.ZERO]:
+		await _clear()
+		crowd.least = least
+		for index in 60:
+			var place := Vector2.from_angle(index * 2.399963) * 3.0 * sqrt((index + 0.5) / 60.0)
+			crowd.heard(index + 1, [roundi(place.x * 1e6), 0, roundi(place.y * 1e6)], [0, 0, 0], 0.0)
+		for frame in 400: # until how far the levels go has settled
+			crowd.step(Vector3(0.0, 1.0, 0.0), frame * FRAME_SECONDS, FRAME_SECONDS)
+			await process_frame
+		var state := read()
+		var too_coarse := 0
+		for player: int in crowd._slots:
+			var metres: float = crowd.place_of(player, 0.0).distance_to(Vector3(0.0, 1.0, 0.0))
+			var level: int = state.state.decode_s32(crowd._slots[player] * Crowd.PERSON_BYTES + 128)
+			for finer in Crowd.LEVELS - 1:
+				# A level is kept a little beyond its edge, so that nobody goes back and forth.
+				too_coarse += int(level > finer and metres < Crowd.LEAST_METRES[finer] * 0.95)
+		var what := "%d of 60 packed people have a coarser mesh than they are close enough for; levels %s" % [too_coarse, state.counts]
+		if least == Vector4.ZERO:
+			_require(too_coarse > 0, "control, no least reach: " + what)
+		else:
+			_require(too_coarse == 0, "near: " + what)
+	crowd.least = Crowd.LEAST_METRES
+
+
 ## People each in a lane of their own along z: [player, x, [[from this second, direction, metres a second], ...]].
 const WALKERS := [
 	[1, -1.8, [[0.0, 0.0, 1.2]]],
@@ -213,6 +286,13 @@ func _feet() -> void:
 	camera.rotation = Vector3(PI / 2.0, 0.0, 0.0)
 	camera.near = 0.9
 	camera.far = 1.0 + TOUCH_METRES
+	var high := _flat_view(Vector2i(FEET_PIXELS, FEET_PIXELS), FEET_METRES)
+	high[0].use_hdr_2d = true
+	high[1].transform = camera.transform
+	high[1].near = 0.75
+	high[1].far = 1.25
+	high[1].cull_mask |= HEIGHT_LAYER
+	camera.cull_mask &= ~HEIGHT_LAYER
 	if not _options.out.is_empty():
 		for wait in 3:
 			await process_frame
@@ -225,7 +305,9 @@ func _feet() -> void:
 	for material: ShaderMaterial in crowd._materials:
 		material.set_shader_parameter(&"marks", true)
 	for kind in crowd.bakes.size():
-		for fault: int in [Crowd.Fault.NONE, Crowd.Fault.WRONG_PACE, Crowd.Fault.UNPLANTED]:
+		for fault: int in [Crowd.Fault.NONE, Crowd.Fault.WRONG_PACE, Crowd.Fault.UNPLANTED, Crowd.Fault.OVER_THE_FLOOR]:
+			if kind > 0 and fault != Crowd.Fault.NONE:
+				continue # what the controls prove is of the check, not of an avatar
 			await _clear(fault)
 			for walker: Array in WALKERS:
 				crowd.dress(walker[0], kind)
@@ -236,6 +318,7 @@ func _feet() -> void:
 				places[walker[0]] = [roundi(walker[1] * 1e6), 0, -2_600_000]
 			var held := {} # player, side -> { last: cell -> place, off, worst, frames }
 			var steps: Array[float] = []
+			var heights := PackedFloat64Array()
 			var now := 0.0
 			var tick := 0
 			for frame in int(5.4 * 144.0):
@@ -256,7 +339,11 @@ func _feet() -> void:
 				crowd.step(Vector3(0.0, 1.6, 0.0), now, FRAME_SECONDS)
 				await RenderingServer.frame_post_draw
 				if frame % FEET_EVERY == 0 and frame > 45:
-					_follow_soles(view.get_texture().get_image(), camera, held, steps)
+					var about := PackedVector3Array()
+					for walker: Array in WALKERS:
+						about.append(crowd.place_of(walker[0], now))
+					_follow_soles(view.get_texture().get_image(), camera, about, held, steps)
+					_lower_soles(high[0].get_texture().get_image(), about, heights)
 			for foot: Dictionary in held.values():
 				if foot.frames > 3:
 					steps.append(foot.worst)
@@ -264,6 +351,21 @@ func _feet() -> void:
 			var worst: float = steps[-1] if not steps.is_empty() else INF
 			var median: float = steps[steps.size() / 2] if not steps.is_empty() else INF
 			var what := "%s: %d steps, the farthest a sole slid in one %.1f mm, half of them under %.1f mm (limit %.0f)" % ["kind %d" % kind, steps.size(), worst * 1e3, median * 1e3, SLIDE_METRES * 1e3]
+			var highest := -INF
+			var deepest := INF
+			var off := 0
+			for height in heights:
+				highest = maxf(highest, height)
+				deepest = minf(deepest, height)
+				off += int(absf(height) > HEIGHT_METRES / 2.0)
+			var on_floor := heights.size() > 800 and highest <= HEIGHT_METRES and deepest >= -HEIGHT_METRES
+			var how_high := "kind %d: the carrying foot from %.1f mm to %.1f mm over the floor (limit %.0f either way), more than %.0f mm off for %.1f%% of the time, of %d looks" % [
+					kind, deepest * 1e3, highest * 1e3, HEIGHT_METRES * 1e3, HEIGHT_METRES * 5e2, 100.0 * off / maxi(heights.size(), 1), heights.size()]
+			if fault == Crowd.Fault.NONE:
+				_require(on_floor, "heights: " + how_high)
+			elif fault == Crowd.Fault.OVER_THE_FLOOR:
+				_require(heights.size() > 800 and not on_floor, "control, over the floor: " + how_high)
+				continue
 			if fault == Crowd.Fault.NONE:
 				_require(steps.size() >= 20 and worst <= SLIDE_METRES, "feet: " + what)
 			elif fault == Crowd.Fault.WRONG_PACE:
@@ -274,31 +376,63 @@ func _feet() -> void:
 		material.set_shader_parameter(&"marks", false)
 	_floor_shown(true)
 	view.queue_free()
+	high[0].queue_free()
+
+
+## The part of a picture from under the floor that has the feet of somebody at p_place.
+static func _about(p_place: Vector3) -> Rect2i:
+	var pixels := FEET_PIXELS / FEET_METRES
+	# Seen from below with +X to the right, +Z is up in the picture.
+	var middle := Vector2(p_place.x + FEET_METRES / 2.0, FEET_METRES / 2.0 - p_place.z) * pixels
+	var half := Vector2(0.45, 0.75) * pixels
+	return Rect2i(Vector2i(middle - half), Vector2i(half * 2.0)).intersection(Rect2i(0, 0, FEET_PIXELS, FEET_PIXELS))
+
+
+## For everybody who is wholly in the picture, how high the lower of their soles is.
+func _lower_soles(p_picture: Image, p_about: PackedVector3Array, p_heights: PackedFloat64Array) -> void:
+	p_picture.convert(Image.FORMAT_RGBAF)
+	for index in p_about.size():
+		var part := _about(p_about[index])
+		if part.size.y < int(1.4 * FEET_PIXELS / FEET_METRES):
+			continue
+		var number: float = crowd._slots[WALKERS[index][0]] + 1.0
+		var numbers := p_picture.get_region(part).get_data().to_float32_array()
+		var least := INF
+		for at in range(2, numbers.size(), 4):
+			if absf(numbers[at] - number) < 0.1:
+				least = minf(least, numbers[at - 2] - 0.25)
+		# Nothing of them down there at all is somebody in the air.
+		p_heights.append(least if least < INF else 0.25)
 
 
 ## Every pixel says which point of a sole it is. What a sole moved between two pictures is the middle of what the points
 ## that touch the floor in both have moved, so that a foot which rolls from heel to toe is not taken for one that slides.
-func _follow_soles(p_picture: Image, p_camera: Camera3D, p_held: Dictionary, p_steps: Array[float]) -> void:
+func _follow_soles(p_picture: Image, p_camera: Camera3D, p_about: PackedVector3Array, p_held: Dictionary, p_steps: Array[float]) -> void:
 	p_picture.convert(Image.FORMAT_RGBAF)
-	var numbers := p_picture.get_data().to_float32_array()
 	var right := p_camera.global_basis.x
 	var up := p_camera.global_basis.y
 	var metre := FEET_METRES / FEET_PIXELS
 	var now := {}
-	for at in range(2, numbers.size(), 4):
-		if numbers[at] < 0.9:
+	for index in p_about.size():
+		var part := _about(p_about[index])
+		if not part.has_area():
 			continue
-		var x := (at / 4) % FEET_PIXELS
-		var y := (at / 4) / FEET_PIXELS
-		var place := right * ((x + 0.5) * metre - FEET_METRES / 2.0) - up * ((y + 0.5) * metre - FEET_METRES / 2.0)
-		var rest := Vector2(numbers[at - 2] - 0.5, numbers[at - 1] - 0.5)
+		var numbers := p_picture.get_region(part).get_data().to_float32_array()
 		# The third number says whose it is, one more than their slot.
-		var foot := Vector2i(roundi(numbers[at]) - 1, 1 if rest.x > 0.0 else -1)
-		if not now.has(foot):
-			now[foot] = {}
-		var cell := Vector2i((rest / 0.004).floor())
-		var sum: Array = now[foot].get(cell, [0.0, 0.0, 0])
-		now[foot][cell] = [sum[0] + place.x, sum[1] + place.z, sum[2] + 1]
+		var number: float = crowd._slots[WALKERS[index][0]] + 1.0
+		for at in range(2, numbers.size(), 4):
+			if absf(numbers[at] - number) > 0.1:
+				continue
+			var x := (at / 4) % part.size.x + part.position.x
+			var y := (at / 4) / part.size.x + part.position.y
+			var place := right * ((x + 0.5) * metre - FEET_METRES / 2.0) - up * ((y + 0.5) * metre - FEET_METRES / 2.0)
+			var rest := Vector2(numbers[at - 2] - 0.5, numbers[at - 1] - 0.5)
+			var foot := Vector2i(index, 1 if rest.x > 0.0 else -1)
+			if not now.has(foot):
+				now[foot] = {}
+			var cell := Vector2i((rest / 0.004).floor())
+			var sum: Array = now[foot].get(cell, [0.0, 0.0, 0])
+			now[foot][cell] = [sum[0] + place.x, sum[1] + place.z, sum[2] + 1]
 	# A few points are a foot that is leaving the floor.
 	for foot: Vector2i in now.keys():
 		if now[foot].size() < 8:
@@ -356,6 +490,7 @@ func _levels() -> void:
 					var far := metres * (1.4 if frame < 200 else 0.6)
 					for other in 4:
 						crowd.farthest[other] = far if other == level else metres * (0.1 if other < level else 4.0)
+					crowd.least = crowd.farthest
 					crowd.step(made[1].position, now, FRAME_SECONDS)
 					await RenderingServer.frame_post_draw
 					var picture := view.get_texture().get_image()
@@ -383,6 +518,7 @@ func _levels() -> void:
 				worst = maxf(worst, share)
 				each.append("%.2f" % share)
 		crowd.farthest = Crowd.FARTHEST_METRES
+		crowd.least = Crowd.LEAST_METRES
 		var what := "%d changes of mesh, a frame changes at most %.2f times as much as a frame before (limit %.1f): %s" % [changes_seen, worst, CHANGE_MOST, " ".join(each)]
 		var all: bool = changes_seen == crowd.bakes.size() * (Crowd.LEVELS - 1)
 		if fault == Crowd.Fault.NONE:
