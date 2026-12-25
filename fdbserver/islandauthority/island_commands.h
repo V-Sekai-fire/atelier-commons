@@ -254,8 +254,8 @@ inline std::string build_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::releng::encodeTuple({ "build", std::to_string(p_zone), ten_digits(p_gid) });
 }
 // A cube as its island showed it at the last tick of the committed span: the tuple ("shown", zone, gid) ->
-// controller u32 | 1 for a build | the cube's 36 bytes as in its pose row. A cube has the row while it is held or is
-// a build. The rows are written only with a span, in its transaction, so together with the span's row they are
+// controller u32 | 1 for a build | the cube's 36 bytes as in its pose row. A cube has the row while it has a
+// pose, held or at rest. The rows are written only with a span, in its transaction, so together with the span's row they are
 // exactly what the island delivered at that tick. The pose and controller rows are not: an action commits between
 // two spans and changes them.
 // Neighbouring islands read them for halo 1.
