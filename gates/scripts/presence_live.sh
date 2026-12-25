@@ -5,7 +5,8 @@
 #   both         both clients and the judge must be content
 #   swap-hands   202 draws the hands of 201 swapped. The judge must say so
 #   swap-names   202 gives 201 its own name. The judge must say so
-#   leaves       201 closes 4 s after it was first seen. 202 must fail for the seconds without them
+#   leaves       201 closes 4 s after it first saw 202. It is let go within about 3.5 s, or 0.3 s when the server says
+#                that it left, and 202 must fail for the seconds without them
 #   no-result    live_desk_run.sh must give no result for a server of another build, and for one that stops in between
 #
 # A control passes only by its own reason. NO RESULT exits 3 in every case, and is neither a pass nor a fault that was
@@ -13,6 +14,7 @@
 set -uo pipefail
 . "$WORK/programs.sh"
 SECONDS_WATCHED=14
+SECONDS_STAYED=5 # after its verdict: a person who leaves is gone within a second, and the other still watches
 STEPS_LOST_MOST=1 # in 100, of the authority's own count
 case="$1"
 run="$WORK/runs/$case"
@@ -32,6 +34,7 @@ client() { # its name, then its own arguments
 	timeout 150 "$ENGINE" --headless --path "$(wslpath -w "$PROJECT")" \
 		--script res://tests/cube_sandbox/presence_client.gd -- --gw="https://127.0.0.1:$PRESENCE_PORT/zone" \
 		--disc="http://127.0.0.1:$((PRESENCE_PORT + 1))/cert-hash" --zone=7777 --seconds="$SECONDS_WATCHED" \
+		--stay="$SECONDS_STAYED" \
 		--record="$(wslpath -w "$run")\\$name.jsonl" "$@" > "$run/$name.out" 2>&1 < /dev/null
 	grep -ao 'PRESENCE_CLIENT_.*' "$run/$name.out" | tr -d '\r' | tail -1 > "$run/$name"
 	echo "$name: $(cat "$run/$name")"
