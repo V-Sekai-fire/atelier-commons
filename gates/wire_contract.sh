@@ -76,7 +76,6 @@ plant "a misspelt name of a command" 's/\{ heartbeat: 1/{ heartbeet: 1/' "comman
 plant "a dropped operation" 's/take: 1, state: 2/state: 2/' "the codec takes operation 1, and the document has no such number"
 plant "another byte order of a run" 's/run: \[\[4, 36\], \[56, 42\]\]/run: [[4, 30], [50, 48]]/' "authority: heartbeat: durable_tick is bytes 32-39"
 plant "a part that a set can't name" 's/hips: 4, left: 15 \}/left: 15 }/' "the codec takes bit avatar 4, and the document has no such number"
-plant "something a codec lacks and nobody says so" '/^      - message hello$/d' "authority: the document has message hello, and the codec has not"
 STEP
 
 GATE_SHELL="${WIRE_CONTRACT_SHELL-.#default}"
@@ -117,5 +116,8 @@ seen() { # name, the side, the file of what was seen, what the check must say
 }
 seen "a moved field in the authority" authority "$WORK/moved.txt" "authority: avatar: zone is bytes 74-77"
 seen "a retired class taken by the authority" authority "$WORK/retired.txt" "authority: the codec takes class 3"
+# A message that the codec does have is taken out of what was seen, so this holds when x-not-in-codec is empty.
+sed -E '/^(message|field) avatar /d' "$WORK/authority.txt" >"$WORK/lacking.txt"
+seen "something a codec lacks and nobody says so" authority "$WORK/lacking.txt" "authority: the document has message avatar, and the codec has not"
 seen "a moved field in the client" client "$WORK/client_planted.txt" "client: avatar: zone is bytes 74-77"
 STEP
