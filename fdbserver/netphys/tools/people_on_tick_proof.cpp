@@ -42,6 +42,7 @@ using netphys::player::TrackedPart;
 namespace {
 
 constexpr uint32_t ZONE = 7777;
+constexpr uint32_t OTHER_ZONE = 7779;
 constexpr uint64_t STEP_US = SessionPeople::STEP_US;
 
 std::vector<std::string> problems;
@@ -137,7 +138,7 @@ struct World {
 	}
 
 	bool take(uint64_t p_session, std::vector<uint8_t> const& p_bytes) {
-		return people.take(p_session, p_bytes.data(), p_bytes.size(), [](uint32_t p_zone) { return p_zone == ZONE; });
+		return people.take(p_session, p_bytes.data(), p_bytes.size(), [](uint32_t p_zone) { return p_zone == ZONE || p_zone == OTHER_ZONE; });
 	}
 	bool move(uint64_t p_session, uint32_t p_player, int16_t p_x, uint16_t p_parts, uint32_t p_zone = ZONE) {
 		std::vector<uint8_t> bytes(netphys::ENTITY_PACKET_BYTES);
@@ -166,7 +167,7 @@ struct World {
 			if (stand.contains(player)) {
 				places.push_back(stand[player]);
 			}
-			people.hand(ZONE, session.first, player, places, *shown, session.second.outbox);
+			people.hand(session.first, player, places, *shown, session.second.outbox);
 			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 			size_t count = 0;
 			while ((count = session.second.outbox.take(bytes, sizeof bytes, now_us)) != 0) {
@@ -286,6 +287,78 @@ void judge(Defects const& p_defects) {
 	require(world.step()[2].avatars.contains(201), "a MOVE for an island that is not here took its player away");
 }
 
+
+// Two people on one line, walking to and from the band of 50 to 52 m. Each viewer's own avatar says where it is, and
+// the other's place is worked out here from the MOVEs sent, so the judge does not ask the server who is where.
+void judge_band(Defects const& p_defects, bool p_change_islands) {
+	SessionPeople people;
+	people.defects = p_defects;
+	people.start_points = { { 0, 0, 0 }, { 0, 0, 0 } };
+	std::map<uint64_t, netphys::SpaceSession> sessions;
+	int64_t places[2] = { 0, 0 };
+	bool saw[2] = { true, true };
+	uint64_t now_us = 1000000;
+	int in_band_seen = 0;
+	int in_band_unseen = 0;
+	for (uint64_t step = 1; step <= 2400; step++) {
+		// 203 walks out to 55 m and back; then 202 does, while 203 stands.
+		int walker = step <= 1200 ? 1 : 0;
+		int64_t way = (step - 1) % 1200 < 440 ? 1 : (step - 1) % 1200 < 880 ? -1 : 0;
+		// The walker is in the other island for a while, and changes every seven steps when it is asked to.
+		uint32_t zone = p_change_islands && (step / 7) % 2 == 1 ? OTHER_ZONE : ZONE;
+		for (int person = 0; person < 2; person++) {
+			int64_t direction = person == walker ? way * 32767 : 0;
+			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+			encode_move(Move{ zone, 202u + person, step, (int16_t)direction, 0, 1u << 1 }, bytes);
+			people.take(1 + person, bytes, sizeof bytes, [](uint32_t) { return true; });
+			encode_tracked_part(TrackedPart{ zone, 202u + person, 1, { 0, 1600000, 0 }, {}, {}, 0, step }, bytes);
+			people.take(1 + person, bytes, sizeof bytes, [](uint32_t) { return true; });
+			places[person] += person == walker ? way * 125004 : 0;
+		}
+		now_us += STEP_US;
+		std::map<uint32_t, netphys::vischeck::Point> stand;
+		std::set<uint32_t> avatars[2];
+		std::set<uint32_t> parts[2];
+		for (uint32_t island : { ZONE, OTHER_ZONE }) {
+			std::optional<std::vector<PersonSeen>> shown = people.step_due(island, step, now_us);
+			if (!shown.has_value()) {
+				continue;
+			}
+			stand = people.stand();
+			for (int viewer = 0; viewer < 2; viewer++) {
+				netphys::SpaceSession& session = sessions[1 + viewer];
+				people.hand(1 + viewer, 202 + viewer, { stand[202 + viewer] }, *shown, session.outbox);
+				uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+				size_t count = 0;
+				while ((count = session.outbox.take(bytes, sizeof bytes, now_us)) != 0) {
+					Avatar avatar;
+					TrackedPart part;
+					if (decode_avatar(bytes, count, avatar)) {
+						avatars[viewer].insert(avatar.player);
+						require(avatar.root[0] == places[avatar.player - 202], "band: a person is not where their MOVEs take them");
+					} else if (decode_tracked_part(bytes, count, part)) {
+						parts[viewer].insert(part.player);
+					}
+				}
+			}
+		}
+		int64_t apart = std::abs(places[0] - places[1]);
+		for (int viewer = 0; viewer < 2; viewer++) {
+			uint32_t other = 203 - viewer;
+			bool wanted = apart <= 50000000 || (saw[viewer] && apart <= 52000000);
+			bool band = apart > 50000000 && apart <= 52000000;
+			in_band_seen += band && wanted ? 1 : 0;
+			in_band_unseen += band && !wanted ? 1 : 0;
+			bool sees = avatars[viewer].contains(other);
+			require(sees == parts[viewer].contains(other), "band: an avatar and its part did not come together");
+			require(sees || !wanted, "band: somebody who must be seen is not");
+			require(!sees || wanted, "band: somebody who must not be seen is");
+			saw[viewer] = wanted;
+		}
+	}
+	require(in_band_seen > 20 && in_band_unseen > 20, "band: the walk did not pass the band both ways");
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
@@ -295,6 +368,8 @@ int main(int p_count, char** p_arguments) {
 	}
 	known_answers(p_arguments[1]);
 	judge(Defects{});
+	judge_band(Defects{}, false);
+	judge_band(Defects{}, true);
 	for (std::string const& problem : problems) {
 		std::printf("people_on_tick_proof: FAIL  %s\n", problem.c_str());
 	}
@@ -309,6 +384,8 @@ int main(int p_count, char** p_arguments) {
 		{ "a MOVE is held for ever", &Defects::stale_move_taken, "a MOVE older than eight steps still moves its player" },
 		{ "the outbox key has no sub_index", &Defects::part_without_sub_index, "a part of the other person is missing" },
 		{ "distance is not asked", &Defects::avatar_beyond_halo, "a viewer sixty metres off is sent somebody" },
+		{ "there is no band", &Defects::no_band, "band: somebody who must be seen is not" },
+		{ "whom a viewer saw is forgotten when they change islands", &Defects::seen_by_island, "band: somebody who must be seen is not" },
 		{ "a packet acts for the player it names", &Defects::written_player_accepted, "a packet that names another player moved them" },
 	};
 	for (Control const& control : controls) {
@@ -318,6 +395,7 @@ int main(int p_count, char** p_arguments) {
 		planted.*control.planted = true;
 		planted.took_effect = [&effects](const char*) { effects++; };
 		judge(planted);
+		judge_band(planted, true);
 		bool caught = false;
 		for (std::string const& problem : problems) {
 			caught = caught || problem == control.must_say;

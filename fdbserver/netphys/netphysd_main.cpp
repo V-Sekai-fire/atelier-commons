@@ -1503,7 +1503,7 @@ int main(int argc, char** argv) {
 			if (player == 0 || stands == places.end()) {
 				continue; // stands nowhere, so has no halo, or a later session has its player
 			}
-			if (people.hand(p_island.zone, entry.first, player, stands->second, *shown, entry.second.outbox) > 0) {
+			if (people.hand(entry.first, player, stands->second, *shown, entry.second.outbox) > 0) {
 				fz_quic_datagram_ready(entry.second.quic);
 				sent = true;
 			}

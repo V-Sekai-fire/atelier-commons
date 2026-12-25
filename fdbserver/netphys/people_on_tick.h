@@ -51,6 +51,8 @@ struct Defects {
 	bool part_without_sub_index = false; // a person's parts replace each other in the outbox
 	bool avatar_beyond_halo = false; // a viewer is handed everybody, however far
 	bool written_player_accepted = false; // a packet acts for the player it writes, not for its session's
+	bool no_band = false; // whom a viewer saw the step before is not remembered
+	bool seen_by_island = false; // it is remembered only while they stay in their island
 	std::function<void(const char*)> took_effect = [](const char*) {};
 };
 
@@ -236,7 +238,12 @@ inline std::vector<PersonSeen> people_seen(std::vector<vischeck::Point> const& p
 	std::set<uint32_t> now_seen;
 	for (PersonSeen const& person : p_people) {
 		uint32_t player = person.avatar.player;
-		vischeck::Peer peer{ player, point_of_root(person.avatar.root), 0, r_seen.contains(player) };
+		bool before = r_seen.contains(player);
+		if (before && p_defects.no_band) {
+			p_defects.took_effect("no_band");
+			before = false;
+		}
+		vischeck::Peer peer{ player, point_of_root(person.avatar.root), 0, before };
 		bool sees = false;
 		for (vischeck::Point const& place : p_stands) {
 			sees = sees || vischeck::sees(place, peer, 0);
@@ -342,8 +349,8 @@ public:
 			}
 			entry = player_of.erase(entry);
 		}
-		std::erase_if(seen, [&](std::pair<const std::pair<uint32_t, uint64_t>, std::set<uint32_t>> const& p_seen) {
-			return !live.contains(p_seen.first.second);
+		std::erase_if(seen, [&](std::pair<const uint64_t, std::set<uint32_t>> const& p_seen) {
+			return !live.contains(p_seen.first);
 		});
 	}
 
@@ -397,13 +404,21 @@ public:
 	}
 
 	// The people a session sees, into its outbox: how many.
-	size_t hand(uint32_t p_zone,
-	            uint64_t p_session,
+	size_t hand(uint64_t p_session,
 	            uint32_t p_viewer_player,
 	            std::vector<vischeck::Point> const& p_stands,
 	            std::vector<PersonSeen> const& p_people,
 	            SessionOutbox& r_outbox) {
-		std::vector<PersonSeen> handed = people_seen(p_stands, p_people, seen[{ p_zone, p_session }], defects);
+		// What the viewer sees is kept by person and not by island: someone at 51 m who changes islands is still seen.
+		std::set<uint32_t>& known = seen[p_session];
+		std::set<uint32_t> here = known;
+		std::vector<PersonSeen> handed = people_seen(p_stands, p_people, here, defects);
+		std::map<uint32_t, vischeck::Point> anywhere = stand();
+		std::erase_if(known, [&](uint32_t p_player) { return !anywhere.contains(p_player); });
+		for (PersonSeen const& person : p_people) {
+			known.erase(person.avatar.player);
+		}
+		known.insert(here.begin(), here.end());
 		hand_people(r_outbox, p_viewer_player, handed, defects);
 		return handed.size();
 	}
@@ -439,14 +454,29 @@ private:
 
 	// The person is in one island at a time, and in this one now.
 	People& enter(uint64_t p_session, uint32_t p_player, uint32_t p_zone) {
+		std::optional<player::Place> crossed;
 		for (std::pair<const uint32_t, IslandOfPeople>& island : islands) {
 			std::map<uint32_t, uint64_t>::iterator there = island.second.people.session_of.find(p_player);
 			if (island.first != p_zone && there != island.second.people.session_of.end()) {
 				uint64_t session = there->second; // closed() erases the entry
 				island.second.people.closed(session);
+				std::map<uint32_t, player::Place>::iterator left = island.second.people.places.find(p_player);
+				if (left != island.second.people.places.end()) {
+					crossed = left->second;
+					island.second.people.places.erase(left);
+				}
 			}
 		}
 		People& people = islands[p_zone].people;
+		if (crossed.has_value()) {
+			people.places[p_player] = *crossed; // they stand where they were, in another island
+			if (defects.seen_by_island) {
+				defects.took_effect("seen_by_island");
+				for (std::pair<const uint64_t, std::set<uint32_t>>& viewer : seen) {
+					viewer.second.erase(p_player);
+				}
+			}
+		}
 		people.start_points = start_points;
 		if (player_of_session(p_session) == p_player) {
 			people.session_is(p_session, p_player);
@@ -456,7 +486,7 @@ private:
 
 	std::map<uint32_t, IslandOfPeople> islands; // by zone
 	std::map<uint64_t, uint32_t> player_of; // by session; 0: a later session has its player
-	std::map<std::pair<uint32_t, uint64_t>, std::set<uint32_t>> seen; // by zone and session: whom it was handed last
+	std::map<uint64_t, std::set<uint32_t>> seen; // by session: whom it was handed last
 };
 
 } // namespace netphys::people
