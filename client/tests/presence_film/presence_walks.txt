@@ -1,0 +1,50 @@
+# Two people and one who comes late, for the cases of the film. 201 is A, 202 is B, 203 is the late one.
+201 enter
+201 wait 1
+201 go 0 0
+201 meet still 2
+201 case still
+201 wait 6
+201 end still
+201 meet walk_out 2
+201 meet out_there 2
+201 meet back 2
+201 go -27 0.75
+201 meet pass 2
+201 case pass
+201 go 27 0.75
+201 meet passed 2
+201 end pass
+201 go 3 -1
+201 meet late 3
+201 meet all_done 3
+202 enter
+202 wait 1
+202 go 49.9 0
+202 wait 1
+202 meet still 2
+202 meet walk_out 2
+202 case walk_out
+202 go 54 0 0.7
+202 wait 1
+202 end walk_out
+202 meet out_there 2
+202 case walk_back
+202 go 48.5 0 0.7
+202 wait 1
+202 end walk_back
+202 meet back 2
+202 go 27 -0.75
+202 meet pass 2
+202 go -27 -0.75
+202 meet passed 2
+202 go 4 2
+202 meet late 3
+202 meet all_done 3
+203 meet late 3
+203 case nowhere
+203 wait 4
+203 enter
+203 wait 4
+203 end nowhere
+203 meet all_done 3
