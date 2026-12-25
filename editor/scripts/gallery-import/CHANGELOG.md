@@ -144,3 +144,5 @@ separate packs, and the build refuses a pack that mixes them.
 
 The other 28 outfits use the same few garments and were not looked at. They are in Labs. The face job was stopped at 770
 of 986 cards, since more of the same would not add likeness.
+
+The attempts themselves, with the reason each one is in Labs, are in the private release `library-labs-2026-12-25`.
