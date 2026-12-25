@@ -248,11 +248,11 @@
     }
   },
   "players": {
-    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many island ticks, a person stands still. part_reach_um: a part's offset from the avatar's root is clamped to this on each axis. avatar_gone_after_ticks: a peer is no longer drawn when anybody's avatar has come for this many of the island's people ticks and theirs hasn't.",
+    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many island ticks, a person stands still. part_reach_um: a part's offset from the avatar's root is clamped to this on each axis. avatar_gone_after_ticks: a peer of whom nothing came for this many people ticks, three keyframes and a little, while others were heard, is no longer drawn, though nobody said that they left.",
     "move_speed_code_max": 4096,
     "move_held_ticks": 8,
     "part_reach_um": 3000000,
-    "avatar_gone_after_ticks": 32
+    "avatar_gone_after_ticks": 100
   },
   "geometry": {
     "_comment": "Pointer to the geometric IR (geometry_codes.md -> Geometry codes). One op algebra plus one factored primitive over a closed, append-only basis set; point clouds, Gaussian splats and behaviour (the logic basis) are bases, not new primitives. Bakes to glTF 2.0.",

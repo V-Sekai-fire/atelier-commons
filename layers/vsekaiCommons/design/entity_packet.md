@@ -111,15 +111,20 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | 92–97 | zero         | 6 bytes | senders write zero                                                   |
 
 - `pos` is the root, and `vel` is the velocity code of [the step](moving.md#the-step) that reached it.
-- An `avatar` whose `sub_index` isn't 0, or whose `parts` has a bit of no part, is dropped.
+- An `avatar` whose `sub_index` isn't 0, or whose `parts` has a bit of no part, is dropped. `0x8000` alone is not a part, and is read
+  as below.
 - `rot` is zero. The root doesn't turn: which way a person faces is read from their head.
 - A part that isn't in `parts` has lost tracking, or was never tracked. The receiver doesn't draw it at its last
   place, and needs no timeout to know.
-- People are stepped and sent 32 times a second, and don't wait for a commit. So this `tick` counts those steps, and
-  isn't to be compared with the heartbeat's.
-- A person is gone from a receiver when avatars of the island, its own among them, have come for 32 of these ticks and
-  theirs hasn't. The client fades them from the 16th on. A tick of which nothing came counts for nobody. When nobody's
-  avatar comes, nobody has left: only the end of the heartbeats or of the session lets go of everybody.
+- People are stepped 32 times a second, and don't wait for a commit. So this `tick` counts those steps, and isn't to be
+  compared with the heartbeat's.
+- An `avatar` is not sent with every step. The root after the ticks that follow is the root in the packet stepped by its
+  velocity code, once for each, in whole micrometres, and another `avatar` comes when that is no longer so. It comes
+  three times, in three ticks, and once in 32 ticks besides. The same holds of a tracked part, to a few millimetres. Only
+  a session's own avatar comes with every step.
+- So silence isn't leaving. An `avatar` whose `parts` is `0x8000` says that the person has left. It comes in three ticks
+  and with the next keyframes. When nothing came of a person for `players.avatar_gone_after_ticks` (100) while others
+  were heard, that word was lost, and the client lets go of them too. It fades them from the 68th tick on.
 - A session is sent its own avatar too, and not its own parts. From `input_tick`, a client knows which of its own
   steps the authority hasn't taken yet.
 
