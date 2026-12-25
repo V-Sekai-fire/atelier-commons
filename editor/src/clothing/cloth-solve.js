@@ -67,7 +67,12 @@ export function moving_surface({positions,triangles,thickness=.002,reach=.04}){
   }
 }
 
-export function make_cloth({position,triangles,material,fabric,pinned,surface,rest=0,friction=.4,drag=1,iterations=12,memory=0,quantum=1e-12}){
+// Step it 960 times a second. Fewer steps or sweeps leave stiff cloth unsolved:
+// a skirt at rest creeps by centimetres at 300 steps of 5 sweeps. `memory` at
+// 1/3 follows a motion more closely, but only a fabric with loss stays at rest
+// with it. quantum is small because sweeps that stop early leave an error in
+// every step, and it adds up.
+export function make_cloth({position,triangles,material,fabric,pinned,surface,rest=0,friction=.4,drag=1,iterations=8,memory=0,quantum=1e-12}){
   const count=position.length/3,{mass,hinges,stiffness}=measure_cloth({count,triangles,material,fabric})
   const terms=[membrane({triangles,material,...fabric}),bend({hinges,rest,stiffness,loss:fabric.loss})]
   const loose=Array.from({length:count},(_,i)=>i).filter(i=>!pinned[i])
