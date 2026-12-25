@@ -1,0 +1,11 @@
+# Planted control for island_relay: the role delivers no tick to anybody. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlRelayOff'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_relay_off = true
+    phase_seconds = 40.0

@@ -1,0 +1,12 @@
+# island_relay, another situation: a fifth of A's pushes leave one to three ticks late, behind newer ones, and a tenth
+# leave a second time. The island takes no pose older than the one it has, so nobody is shown A's cube go back.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayPushesReordered'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    pushes_late = 0.2
+    pushes_twice = 0.1

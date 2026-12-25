@@ -1,0 +1,9 @@
+# Planted control for island_players: a person's parts share one place in a session's outbox. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersControlPartWithoutSubIndex'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    plant_part_without_sub_index = true

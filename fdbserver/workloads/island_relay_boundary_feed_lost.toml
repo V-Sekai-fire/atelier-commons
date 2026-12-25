@@ -1,0 +1,21 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 9: situation 3 while the test loses a tenth of the messages between the holders, makes a fifth of them one
+# to four ticks late, so that they come out of order, and lets nothing through for half a second in every four.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryFeedLost'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'
+    wants_across = 'enters'
+    zone_apart_metres = 100.0
+    walker = 'peer'
+    walk_from_metres = 100.0
+    walk_to_metres = 10.0
+    linger_seconds = 30.0
+    feed_dropped = 0.1
+    feed_delayed = 0.2
+    feed_outages = true

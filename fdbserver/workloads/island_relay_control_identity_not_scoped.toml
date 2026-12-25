@@ -1,0 +1,11 @@
+# Planted control for island_relay: a request's row is under its player and not under its session, so the first
+# request of a new session is answered as committed from the row of the session before. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlIdentityNotScoped'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_identity_not_scoped = true

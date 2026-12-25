@@ -45,6 +45,9 @@ constexpr int64_t MOVE_SPEED_CODE_MAX = 4096; // [players.move_speed_code_max]
 constexpr uint64_t MOVE_HELD_TICKS = 8; // [players.move_held_ticks]
 constexpr int64_t PART_REACH_UM = 3000000; // [players.part_reach_um]
 
+// In an avatar's `parts`, alone: this person has left.
+constexpr uint16_t PARTS_LEFT = 1u << 15; // [players.avatar_left_bit]
+
 constexpr uint32_t MOVE_RUN_BYTES = 22;
 constexpr int64_t DIRECTION_FULL = 32767;
 // Two physics substeps of 500000 micrometres at full scale: one island tick.
@@ -70,7 +73,7 @@ struct Avatar {
 	Codes velocity = {};
 	uint64_t hlc = 0;
 	uint64_t tick = 0;
-	uint16_t parts = 0;
+	uint16_t parts = 0; // those that this receiver is sent, or PARTS_LEFT
 	uint64_t input_tick = 0; // the tick of the newest MOVE this pose includes
 	bool operator==(Avatar const&) const = default;
 };
@@ -189,7 +192,7 @@ inline bool decode_avatar(const uint8_t* p_in, size_t p_count, Avatar& r_avatar)
 	r_avatar.zone = (uint32_t)detail::get(packet.payload.data() + detail::PAYLOAD_ZONE, 4);
 	r_avatar.parts = (uint16_t)detail::get(packet.payload.data() + detail::PAYLOAD_PARTS, 2);
 	r_avatar.input_tick = detail::get(packet.payload.data() + detail::PAYLOAD_INPUT_TICK, 8);
-	return detail::parts_listed(r_avatar.parts);
+	return r_avatar.parts == PARTS_LEFT || detail::parts_listed(r_avatar.parts);
 }
 
 inline void encode_tracked_part(TrackedPart const& p_part, uint8_t r_out[ENTITY_PACKET_BYTES]) {

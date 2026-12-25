@@ -1,0 +1,15 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 10: the participants are 500 m apart, in the second ring: neither sees the other, and each island reads the
+# other's rows four times a second.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryRingTwo'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'
+    wants_across = 'never'
+    zone_apart_metres = 500.0
+    linger_seconds = 10.0

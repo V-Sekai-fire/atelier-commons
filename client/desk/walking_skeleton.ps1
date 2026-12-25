@@ -5,6 +5,8 @@
 # cube and the first one's carried cube move.
 #
 #   client\desk\walking_skeleton.ps1              start what is not running, run the two participants, say the verdict
+#   client\desk\walking_skeleton.ps1 -Authority role   the same against the desk whose authority is the role that
+#                                                 FoundationDB's server recruits (role_desk_start.sh), on its own ports
 #   client\desk\walking_skeleton.ps1 -Check       only say what is there and what is missing; start nothing
 #
 # It says what is missing and how to get it, and starts nothing that is missing a part. Prints one line a part,
@@ -19,12 +21,16 @@ param(
 			if ($null -eq $found -and (Test-Path "$candidate\godot.windows.editor.double.x86_64.console.exe")) { $found = "$candidate\godot.windows.editor.double.x86_64.console.exe" }
 		}
 		$found),
-	[int]$Port = 7483,
+	[ValidateSet('netphysd', 'role')][string]$Authority = 'netphysd',
+	[int]$Port = $(if ($Authority -eq 'role') { 7583 } else { 7483 }),
 	[int]$Zone = 7777,
 	[switch]$Check
 )
 $ErrorActionPreference = 'Stop'
 $client = Split-Path -Parent $PSScriptRoot
+$deskScript = if ($Authority -eq 'role') { 'role_desk' } else { 'live_desk' }
+$deskUnits = if ($Authority -eq 'role') { @('atelier-role-desk-fdb', 'atelier-role-desk-bot') } else { @('atelier-live-desk-fdb', 'atelier-live-desk-netphysd', 'atelier-live-desk-bot') }
+$deskNames = if ($Authority -eq 'role') { '~/.config/atelier-role-desk.env' } else { '~/.config/atelier-live-desk.env' }
 $missing = New-Object System.Collections.Generic.List[string]
 function Say([string]$State, [string]$What) { Write-Output ('{0,-8}{1}' -f $State, $What) }
 
@@ -42,23 +48,23 @@ if ($null -eq $wsl) {
 	Say 'MISSING' 'WSL: no wsl command'
 	$missing.Add('WSL with a Linux that has systemd user units and nix: the cluster, the authority and the bot run there')
 } else {
-	$active = (& wsl -e bash -lc 'systemctl --user is-active atelier-live-desk-fdb atelier-live-desk-netphysd atelier-live-desk-bot 2>/dev/null | grep -c "^active$"' | Out-String).Trim()
-	$deskUp = $active -eq '3'
+	$active = (& wsl -e bash -lc "systemctl --user is-active $($deskUnits -join ' ') 2>/dev/null | grep -cx active" | Out-String).Trim()
+	$deskUp = $active -eq [string]$deskUnits.Count
 	if ($deskUp) { Say 'ok' 'desk: the cluster, the authority and the bot are running' }
 	else {
-		$start = Join-Path $PSScriptRoot 'live_desk_start.sh'
+		$start = Join-Path $PSScriptRoot "${deskScript}_start.sh"
 		$bytes = [System.IO.File]::ReadAllBytes($start)
 		$crlf = [Array]::IndexOf($bytes, [byte]13) -ge 0
 		$hasNix = ((& wsl -e bash -lc 'command -v nix >/dev/null && echo yes' | Out-String).Trim() -eq 'yes')
-		$hasNames = ((& wsl -e bash -lc 'test -f ~/.config/atelier-live-desk.env && echo yes' | Out-String).Trim() -eq 'yes')
+		$hasNames = ((& wsl -e bash -lc "test -f $deskNames && echo yes" | Out-String).Trim() -eq 'yes')
 		if ($crlf) {
-			Say 'MISSING' 'desk: live_desk_start.sh has CR LF line ends here, and bash refuses it'
+			Say 'MISSING' "desk: ${deskScript}_start.sh has CR LF line ends here, and bash refuses it"
 			$missing.Add('desk scripts with LF line ends: check the tree out again (client/.gitattributes keeps them so), or run from a clone inside WSL')
 		} elseif (-not $hasNix -and -not $hasNames) {
-			Say 'MISSING' 'desk: WSL has no nix, and no ~/.config/atelier-live-desk.env names built binaries'
-			$missing.Add('nix in WSL (it builds fdbserver, fdbcli, seed, netphysd, netphys-loadclient and the guest from the flake: a long build), or their paths in ~/.config/atelier-live-desk.env')
+			Say 'MISSING' "desk: WSL has no nix, and no $deskNames names built binaries"
+			$missing.Add('nix in WSL (it builds fdbserver, fdbcli, seed, netphysd, netphys-loadclient and the guest from the flake: a long build), or their paths in ' + $deskNames)
 		} else {
-			Say 'stopped' ("desk: not running; " + $(if ($hasNames) { 'binaries are named in ~/.config/atelier-live-desk.env' } else { 'nix will build the binaries from the flake, which is long when its store has none' }))
+			Say 'stopped' ("desk: not running; " + $(if ($hasNames) { "binaries are named in $deskNames" } else { 'nix will build the binaries from the flake, which is long when its store has none' }))
 		}
 	}
 }
@@ -73,7 +79,7 @@ if ($Check) { Write-Output 'WALKING_SKELETON_CHECKED nothing is missing; nothing
 
 if (-not $deskUp) {
 	$desk = (& wsl -e wslpath -a ($PSScriptRoot -replace '\\', '/') | Out-String).Trim()
-	& wsl -e bash -lc "bash '$desk/live_desk_stop.sh' >/dev/null 2>&1; bash '$desk/live_desk_start.sh'"
+	& wsl -e bash -lc "bash '$desk/${deskScript}_stop.sh' >/dev/null 2>&1; bash '$desk/${deskScript}_start.sh'"
 	if ($LASTEXITCODE -ne 0) { Write-Output 'WALKING_SKELETON_FAIL the desk did not start'; exit 1 }
 	Say 'started' 'desk: the cluster, the authority and the bot'
 }

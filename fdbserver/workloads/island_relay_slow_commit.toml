@@ -1,0 +1,11 @@
+# island_relay, another situation: every write-behind commit is 100 ms late, inside the durability window. No tick
+# is skipped, and the verdict is the same.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelaySlowCommit'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 0.1

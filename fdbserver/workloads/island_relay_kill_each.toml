@@ -1,0 +1,11 @@
+# island_relay_kill_each -- two zones. The process of zone 0's holder is restarted while zone 1 delivers, then zone
+# 1's while zone 0 delivers, then both. Each time another instance takes the island and goes on from the last tick
+# the rows have.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayKillEach'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'kill_each'

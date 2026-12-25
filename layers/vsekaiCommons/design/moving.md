@@ -17,12 +17,24 @@ friend, and where a new player starts. Read [verbs](verbs.md) first, then [world
 
 ### The step
 
-This is what the authority does with a person's newest [`MOVE`](commands.md#move) in each island tick, in whole
-numbers only. A client does the same to show its own person at once. Its known answers are in
+This is what the authority does with a person's newest [`MOVE`](commands.md#move) 32 times a second, in whole numbers
+only. A client does the same to show its own person at once. Its known answers are in
 `player_vectors.json`, under `steps` and `parts`.
 
-1. If the newest `MOVE` was accepted more than `players.move_held_ticks` island ticks ago, the direction is
-   zero. The person stands still and stays in the world.
+The people of an island are stepped together, and `tick` in their packets counts those steps. Walking needs neither the
+physics guest nor the database, so neither may hold it up:
+
+- netphysd steps and sends people while a cube's commit is on its way. The physics step still holds them up for as long
+  as it runs, 4 to 13 ms.
+- On the role, a step of the people is an island tick. Known limit: the island stops at
+  [the durability window](tick.md#the-durability-window), 8 ticks past the last committed one, and people stop with it.
+  So a commit that takes longer than 250 ms holds everybody still.
+- An authority that is late makes up 8 steps at most, at no more than twice the walking speed, and loses the rest.
+
+1. If the newest `MOVE` was accepted more than `players.move_held_ticks` steps ago, the direction is
+   zero, and the person stands still. After ten seconds with no `MOVE` they leave the world, because their client may
+   have vanished without a word. Their next `MOVE` brings them back to the same place. A person also leaves when
+   their session ends.
 2. If the direction is longer than full, it's shortened. With _n_ = x² + z², when _n_ is over 32767², each of the
    two is multiplied by 32767 and divided by the whole square root of _n_, rounded toward zero.
 3. The velocity code of each axis is the direction times `players.move_speed_code_max` (4096, which is 4.0 m/s),
