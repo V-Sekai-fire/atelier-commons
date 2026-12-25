@@ -182,10 +182,10 @@ export function tissue(cages){
     }
     return out
   }
-  // Steps a second: 64 in the period of a cage's own swing, a layer of its
+  // Steps a second: 320 in the period of a cage's own swing, a layer of its
   // depth in shear, so that a small stiff body is as exact as a large soft
   // one. Not under 960, for the skin: stretched far, it swings in 30 ms.
-  const rate=Math.max(960,...cages.map(c=>16*Math.sqrt(c.mu/density)/c.depth))
+  const rate=Math.max(960,...cages.map(c=>80*Math.sqrt(c.mu/density)/c.depth))
   function stats(){
     return cages.map((_,c)=>{
       let volume=0,current=0,minJ=Infinity
