@@ -1,0 +1,344 @@
+/*
+ * role_step_differential.cpp
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// role_step_differential -- the recruited island authority steps the physics guest as netphysd does.
+//
+// The run of netphysd_steps.h is taken twice: by netphysd's bookkeeping and NetphysCore::stepWorldTick, and by the
+// role's world commands through IslandPhysics (island_physics.h), in slices. After every island tick each cube's motion
+// sample and spin, and the guest's digest, must be the same, bit for bit, whatever the size of a slice.
+//
+// Then the island's holder is lost, at moments that differ in what moves. A new world made from what the rows have must
+// be the same world, bit for bit, each time it is made. It is not the lost one bit for bit, because the rows have no
+// contacts of the solver: what is promised is that no cube jumps. The limits were written before the first run.
+//
+// Planted, and each must be seen: one push that is a millimetre elsewhere, a tick that is left out, a guest that is not
+// the one its name says, and a new holder that forgets the committed velocities.
+//
+//   role_step_differential <guest.elf> <sha256>
+#include "fdbserver/islandauthority/island_physics.h"
+#include "fdbserver/netphys/tools/netphysd_steps.h"
+
+#include <cmath>
+#include <ctime>
+#include <fstream>
+#include <optional>
+
+using island_authority::GuestProgram;
+using island_authority::IslandPhysics;
+using island_authority::WorldCommand;
+using island_authority::WorldCube;
+using island_authority::WorldStart;
+using island_authority::WorldTick;
+using netphysd_steps::CHANGED_TICK;
+using netphysd_steps::GRAB_TICK;
+using netphysd_steps::HELD;
+using netphysd_steps::RELEASE_TICK;
+using netphysd_steps::TICKS;
+using Kind = WorldCommand::Kind;
+
+namespace {
+
+// The most that a cube may be from where the lost holder would have had it, in the first tick of the new holder and at
+// the end of a durability window, which is about when a client has stopped joining the two.
+constexpr double JUMP_MOST_MILLIMETRES = 5;
+constexpr double WINDOW_MOST_MILLIMETRES = 25;
+constexpr uint64_t WINDOW_TICKS = 8;
+struct Loss {
+	uint64_t tick; // the last committed one
+	const char* when;
+};
+constexpr Loss LOSSES[] = { { 6, "falling" },
+	                        { 12, "landing" },
+	                        { 30, "settling" },
+	                        { 60, "one carried" },
+	                        { 91, "one thrown" },
+	                        { 150, "at rest" } };
+
+int failures = 0;
+void check(bool p_holds, std::string const& p_what) {
+	std::printf("%s  %s\n", p_holds ? "PASS" : "FAIL", p_what.c_str());
+	failures += p_holds ? 0 : 1;
+}
+
+struct Faults {
+	bool push_changed = false;
+	bool tick_left_out = false;
+};
+
+std::vector<WorldTick> run_reference(std::vector<uint8_t> const& p_guest) {
+	std::vector<WorldTick> ticks;
+	for (netphysd_steps::Tick const& tick : netphysd_steps::run(p_guest)) {
+		WorldTick state;
+		state.digest = tick.digest;
+		for (size_t index = 0; index < tick.frames.size(); index++) {
+			netphys::EntityPacket const& frame = tick.frames[index];
+			WorldCube cube;
+			cube.gid = frame.gid;
+			cube.asleep = tick.asleep[index];
+			std::copy(std::begin(frame.posUm), std::end(frame.posUm), std::begin(cube.position));
+			std::copy(std::begin(frame.vel), std::end(frame.vel), std::begin(cube.velocity));
+			std::copy(std::begin(frame.rot), std::end(frame.rot), std::begin(cube.rotation));
+			for (int axis = 0; axis < 3; axis++) {
+				cube.angular_velocity[axis] = island_authority::spin_of(frame, axis);
+			}
+			state.cubes.push_back(cube);
+		}
+		ticks.push_back(state);
+	}
+	return ticks;
+}
+bool held_at(uint64_t p_tick) {
+	return p_tick >= GRAB_TICK && p_tick < RELEASE_TICK;
+}
+// As the island frames it: a held cube carries its hand's velocity.
+void carry_hand(uint64_t p_tick, WorldTick& r_state) {
+	if (held_at(p_tick)) {
+		netphys::EntityPacket hand = netphysd_steps::push_at(p_tick);
+		std::copy(std::begin(hand.vel), std::end(hand.vel), std::begin(r_state.cubes[HELD - 1].velocity));
+	}
+}
+
+struct Timing {
+	uint64_t slices = 0;
+	double longest_slice = 0;
+	double longest_tick = 0;
+	double total = 0;
+	uint64_t instructions = 0;
+};
+double processor_seconds() {
+	timespec spent = {};
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &spent);
+	return (double)spent.tv_sec + (double)spent.tv_nsec / 1e9;
+}
+bool finish(IslandPhysics& r_world, uint64_t p_slice, Timing* r_timing = nullptr) {
+	double began = processor_seconds();
+	for (;;) {
+		double slice_began = processor_seconds();
+		IslandPhysics::Progress progress = r_world.advance(p_slice);
+		if (r_timing != nullptr) {
+			r_timing->slices++;
+			r_timing->longest_slice = std::max(r_timing->longest_slice, processor_seconds() - slice_began);
+		}
+		if (progress != IslandPhysics::Progress::running) {
+			if (r_timing != nullptr) {
+				double took = processor_seconds() - began;
+				r_timing->longest_tick = std::max(r_timing->longest_tick, took);
+				r_timing->total += took;
+			}
+			return progress == IslandPhysics::Progress::done;
+		}
+	}
+}
+
+std::vector<WorldCommand> commands_at(uint64_t p_tick, std::vector<WorldCube> const& p_cubes, Faults p_faults) {
+	std::vector<WorldCommand> commands;
+	if (p_tick == 1) {
+		std::vector<WorldStart> start;
+		for (netphys::EntityPacket const& pose : netphysd_steps::scene()) {
+			start.push_back(WorldStart{ pose.gid, 0, pose });
+		}
+		commands = island_authority::commands_of_new_world(start);
+	}
+	if (p_tick == GRAB_TICK) {
+		WorldCommand take{ Kind::take, HELD, {} };
+		std::copy(std::begin(p_cubes[HELD - 1].position), std::end(p_cubes[HELD - 1].position), take.pose.posUm);
+		std::copy(std::begin(p_cubes[HELD - 1].rotation), std::end(p_cubes[HELD - 1].rotation), take.pose.rot);
+		commands.push_back(take);
+	}
+	if (netphysd_steps::pushes_at(p_tick)) {
+		commands.push_back(WorldCommand{ Kind::hand, HELD, netphysd_steps::push_at(p_tick, p_faults.push_changed) });
+	}
+	if (p_tick == RELEASE_TICK) {
+		commands.push_back(WorldCommand{ Kind::let_go, HELD, netphysd_steps::push_at(p_tick) });
+	}
+	return commands;
+}
+
+std::vector<WorldTick> run_role(GuestProgram const& p_guest,
+                                std::string const& p_name,
+                                uint64_t p_slice,
+                                Faults p_faults = {},
+                                Timing* r_timing = nullptr) {
+	std::vector<WorldTick> ticks;
+	std::unique_ptr<IslandPhysics> world = std::make_unique<IslandPhysics>();
+	if (!world->load(p_guest, p_name) || !finish(*world, p_slice == 1 ? 1000 : p_slice)) {
+		return ticks;
+	}
+	uint64_t before = world->instructions();
+	for (uint64_t tick = 1; tick <= TICKS; tick++) {
+		if (p_faults.tick_left_out && tick == GRAB_TICK + 1) {
+			ticks.push_back(ticks.back());
+			continue;
+		}
+		std::vector<WorldCommand> commands =
+		    commands_at(tick, ticks.empty() ? std::vector<WorldCube>() : ticks.back().cubes, p_faults);
+		if (!world->begin_tick(commands) || !finish(*world, p_slice, r_timing)) {
+			return ticks;
+		}
+		ticks.push_back(world->result());
+		carry_hand(tick, ticks.back());
+	}
+	if (r_timing != nullptr) {
+		r_timing->instructions = world->instructions() - before;
+	}
+	return ticks;
+}
+
+// The first tick at which two runs differ, or nothing.
+std::optional<uint64_t> first_difference(std::vector<WorldTick> const& p_one, std::vector<WorldTick> const& p_other) {
+	for (size_t index = 0; index < std::max(p_one.size(), p_other.size()); index++) {
+		if (index >= p_one.size() || index >= p_other.size() || p_one[index].digest != p_other[index].digest ||
+		    p_one[index].cubes != p_other[index].cubes) {
+			return index + 1;
+		}
+	}
+	return std::nullopt;
+}
+
+// A new holder's world from the rows of a tick, up to p_until. The holder of a cube goes on pushing to the new one.
+std::vector<WorldTick> run_restored(GuestProgram const& p_guest,
+                                    std::string const& p_name,
+                                    WorldTick const& p_committed,
+                                    uint64_t p_lost,
+                                    uint64_t p_until,
+                                    uint64_t p_slice,
+                                    bool p_velocities_forgotten = false) {
+	std::vector<WorldTick> ticks;
+	std::unique_ptr<IslandPhysics> world = std::make_unique<IslandPhysics>();
+	if (!world->load(p_guest, p_name) || !finish(*world, p_slice)) {
+		return ticks;
+	}
+	std::vector<WorldStart> start;
+	for (WorldCube const& cube : p_committed.cubes) {
+		WorldStart row{ cube.gid, cube.gid == HELD && held_at(p_lost) ? netphysd_steps::PLAYER : 0, {} };
+		std::copy(std::begin(cube.position), std::end(cube.position), row.pose.posUm);
+		std::copy(std::begin(cube.rotation), std::end(cube.rotation), row.pose.rot);
+		for (int axis = 0; axis < 3 && !p_velocities_forgotten; axis++) {
+			row.pose.vel[axis] = cube.velocity[axis];
+			island_authority::set_spin(row.pose, axis, cube.angular_velocity[axis]);
+		}
+		start.push_back(row);
+	}
+	std::vector<WorldCommand> commands = island_authority::commands_of_new_world(start);
+	for (uint64_t tick = p_lost + 1; tick <= p_until; tick++) {
+		std::vector<WorldCommand> sent = commands_at(tick, ticks.empty() ? p_committed.cubes : ticks.back().cubes, {});
+		commands.insert(commands.end(), sent.begin(), sent.end());
+		if (!world->begin_tick(commands) || !finish(*world, p_slice)) {
+			return ticks;
+		}
+		commands.clear();
+		ticks.push_back(world->result());
+	}
+	return ticks;
+}
+
+double furthest_apart_millimetres(WorldTick const& p_one, WorldTick const& p_other) {
+	double furthest = 0;
+	for (size_t index = 0; index < std::min(p_one.cubes.size(), p_other.cubes.size()); index++) {
+		for (int axis = 0; axis < 3; axis++) {
+			double apart = (double)(p_one.cubes[index].position[axis] - p_other.cubes[index].position[axis]);
+			furthest = std::max(furthest, std::abs(apart) / 1000.0);
+		}
+	}
+	return furthest;
+}
+
+} // namespace
+
+int main(int p_count, char** p_arguments) {
+	if (p_count != 3) {
+		std::printf("usage: role_step_differential <guest.elf> <sha256>\n");
+		return 2;
+	}
+	std::ifstream file(p_arguments[1], std::ios::binary);
+	std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	GuestProgram guest;
+	guest.append(bytes.data(), bytes.size() / 3);
+	guest.append(bytes.data() + bytes.size() / 3, bytes.size() - bytes.size() / 3);
+	std::string name = p_arguments[2];
+
+	std::vector<WorldTick> reference = run_reference(bytes);
+	check(reference.size() == TICKS, "netphysd's path takes every tick");
+	if (reference.size() != TICKS) {
+		return 1;
+	}
+	check(furthest_apart_millimetres(reference.front(), reference.back()) > 100, "the scene moves");
+
+	Timing timing;
+	std::vector<WorldTick> role = run_role(guest, name, IslandPhysics::SLICE_INSTRUCTIONS, {}, &timing);
+	check(!first_difference(reference, role).has_value(), "the role's ticks are netphysd's, at the role's slice");
+	check(!first_difference(reference, run_role(guest, name, 7919)).has_value(), "and at a slice of 7919");
+	check(!first_difference(reference, run_role(guest, name, 100000000)).has_value(), "and with a step in one slice");
+	std::printf("measure: %.0f instructions a tick, %.1f million a second of processor time, a tick %.2f ms (longest "
+	            "%.2f), a slice of %" PRIu64 " %.2f ms (longest %.2f)\n",
+	            (double)timing.instructions / (double)TICKS,
+	            (double)timing.instructions / timing.total / 1e6,
+	            timing.total / (double)TICKS * 1000,
+	            timing.longest_tick * 1000,
+	            IslandPhysics::SLICE_INSTRUCTIONS,
+	            timing.total / (double)timing.slices * 1000,
+	            timing.longest_slice * 1000);
+
+	for (Loss const& loss : LOSSES) {
+		WorldTick const& committed = reference[loss.tick - 1];
+		uint64_t until = loss.tick + WINDOW_TICKS;
+		std::vector<WorldTick> one = run_restored(guest, name, committed, loss.tick, until, 200000);
+		std::vector<WorldTick> other = run_restored(guest, name, committed, loss.tick, until, 31337);
+		std::string when = std::string("a holder lost at tick ") + std::to_string(loss.tick) + " (" + loss.when + "): ";
+		check(one.size() == WINDOW_TICKS && !first_difference(one, other).has_value(),
+		      when + "two new holders make one world of its rows");
+		if (one.size() != WINDOW_TICKS) {
+			continue;
+		}
+		double jump = furthest_apart_millimetres(one.front(), reference[loss.tick]);
+		double window = furthest_apart_millimetres(one.back(), reference[until - 1]);
+		std::printf("measure: from the lost world %.3f mm after one tick, %.3f mm after %" PRIu64 "\n",
+		            jump,
+		            window,
+		            WINDOW_TICKS);
+		check(jump <= JUMP_MOST_MILLIMETRES && window <= WINDOW_MOST_MILLIMETRES, when + "no cube jumps");
+	}
+
+	Loss const& falling = LOSSES[0];
+	std::vector<WorldTick> forgetful =
+	    run_restored(guest, name, reference[falling.tick - 1], falling.tick, falling.tick + WINDOW_TICKS, 200000, true);
+	double forgotten = furthest_apart_millimetres(forgetful.front(), reference[falling.tick]);
+	check(forgotten > JUMP_MOST_MILLIMETRES, "planted: a new holder that forgets the velocities is seen");
+	Faults changed_push;
+	changed_push.push_changed = true;
+	std::optional<uint64_t> seen = first_difference(reference, run_role(guest, name, 1000000, changed_push));
+	check(seen == CHANGED_TICK, "planted: a push one millimetre elsewhere is seen at its own tick");
+	Faults left_out;
+	left_out.tick_left_out = true;
+	seen = first_difference(reference, run_role(guest, name, 1000000, left_out));
+	check(seen == GRAB_TICK + 1, "planted: a tick left out is seen at that tick");
+	IslandPhysics refused;
+	bytes[bytes.size() / 2] ^= 1;
+	GuestProgram altered;
+	altered.append(bytes.data(), bytes.size());
+	check(!refused.load(altered, name) && refused.instructions() == 0,
+	      "planted: a guest with one bit changed never runs");
+	std::string other_name = name;
+	other_name[0] = other_name[0] == '0' ? '1' : '0';
+	check(!refused.load(guest, other_name) && !refused.begin_tick({}), "planted: a guest under another's name never runs");
+
+	std::printf("role_step_differential: %s\n", failures == 0 ? "PASS" : "FAIL");
+	return failures == 0 ? 0 : 1;
+}
