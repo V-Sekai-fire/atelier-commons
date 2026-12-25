@@ -382,3 +382,9 @@ add_executable(netphysd_steps_differential tools/netphysd_steps_differential.cpp
 target_include_directories(netphysd_steps_differential PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(netphysd_steps_differential PRIVATE netphys)
 set_target_properties(netphysd_steps_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- role_step_differential: the recruited island authority steps the guest as netphysd does --------------
+add_executable(role_step_differential tools/role_step_differential.cpp)
+target_include_directories(role_step_differential PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(role_step_differential PRIVATE netphys)
+set_target_properties(role_step_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)

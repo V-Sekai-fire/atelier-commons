@@ -1,0 +1,10 @@
+# island_physics: a step takes four times a tick's period, and the island's ticks go on at their rate.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysicsLate'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'late'
+    guest_file = 'cube.elf'

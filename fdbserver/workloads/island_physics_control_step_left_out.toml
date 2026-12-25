@@ -1,0 +1,11 @@
+# island_physics: planted: a tick is taken and the world has not stepped. The run must fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysicsControlStepLeftOut'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'moving'
+    guest_file = 'cube.elf'
+    plant_step_left_out = true

@@ -486,6 +486,8 @@
         ./fdbserver/workloads/IslandAuthorityGate.cpp
         ./fdbserver/workloads/IslandAuthorityGate.toml
         ./fdbserver/workloads/IslandAuthorityGate-control.toml
+        ./fdbserver/workloads/island_physics.cpp
+        (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "island_physics" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/workloads/island_relay.cpp
         (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "island_relay" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/core/include/fdbserver/core/ServerDBInfo.h
@@ -1053,6 +1055,7 @@
         "flowrv_kanren_differential"
         "drive_spin_proof"
         "netphysd_steps_differential"
+        "role_step_differential"
         "server_gauges_proof"
       ];
       netphysToolsDrv = fdbTree.overrideAttrs (old: {
