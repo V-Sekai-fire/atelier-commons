@@ -30,7 +30,7 @@
 // There everybody is sent in every step, which is the most that there can be. Then the mailboxes run over links that
 // lose packets, told by the connection what arrived: everybody is known soon after a change, and when all stand still
 // and know it, nothing is sent. And a stream brings all its bytes in order over such a link, and a client that is gone
-// ends its connection after the idle time, though the host goes on sending.
+// ends its connection within the idle time, though the host goes on sending.
 #include "fdbserver/netphys/NetphysFeed.h"
 #include "fdbserver/netphys/NetphysInterest.h"
 #include "fdbserver/netphys/people_viewers.h"
@@ -746,7 +746,8 @@ bool judge_stream(netphys::SessionLeaves const& p_leaves, netphys::SessionCreden
 		pass(31000);
 	}
 	double seconds = (double)(now_us - gone_us) / 1e6;
-	bool in_time = up_before && seconds > 8 && seconds < 11;
+	// The idle time is the most. With a host that goes on sending, picoquic gives up after ten probes without an answer.
+	bool in_time = up_before && seconds > 5 && seconds < 11;
 	std::printf(
 	    "people_delivery_proof: %s  a client that is gone, to a host that goes on sending: closed after %.1f s\n",
 	    in_time ? "PASS" : "FAIL",
@@ -789,7 +790,8 @@ int main(int p_count, char**) {
 		{ "with an end to a flush", false, WIDE, 256, false, false, 64 },
 		{ "slow, one a packet", false, WIDE, 1 << 16, false, true, 1024, 24, 20000, 40000, 20 },
 	};
-	bool passed = p_count > 1 || (judge_stream(*leaves, credentials) && judge_mailboxes(*leaves, credentials));
+	bool passed = p_count > 1 || judge_stream(*leaves, credentials);
+	passed = p_count > 1 || (judge_mailboxes(*leaves, credentials) && passed);
 	std::vector<Host> runs(std::begin(hosts), std::end(hosts));
 	if (p_count > 1) { // a survey, judged by the reader
 		runs.clear();

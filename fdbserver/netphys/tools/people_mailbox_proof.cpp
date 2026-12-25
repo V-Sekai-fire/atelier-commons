@@ -105,6 +105,7 @@ struct Setting {
 	uint64_t steps = 1920;
 	int viewers = 4;
 	int copies = 1;
+	uint64_t link_seed = 78;
 	Defects defects = {};
 };
 
@@ -275,7 +276,7 @@ double apart(Numbers const& p_one, Numbers const& p_other) {
 
 Result run(Setting const& p_setting) {
 	World world(p_setting);
-	Dice dice{ 78 };
+	Dice dice{ p_setting.link_seed };
 	Result result;
 	int entries = p_setting.people * ENTRIES;
 	std::vector<Lines> lines(entries);
@@ -709,7 +710,44 @@ void print_ways(bool p_all) {
 	}
 }
 
+// Whether telling a tick before and drawing a tick later are the same to a viewer: over many links, since the two draw
+// other lots.
+void print_same() {
+	std::printf("\nB against C, 64 people, on average over 8 links, and the least and most of them\n");
+	for (Link const& link : { Link{ 0.01, 0 }, Link{ 0.05, 0 } }) {
+		for (double round_trip : { 80.0, 200.0 }) {
+			for (int ahead : { 1, 0 }) {
+				double sum = 0;
+				double least = 100;
+				double most = 0;
+				for (uint64_t seed = 1; seed <= 8; seed++) {
+					Setting setting;
+					setting.people = 64;
+					setting.loss = link.loss;
+					setting.round_trip = round_trip;
+					setting.ahead = ahead;
+					setting.behind = 4 - ahead;
+					setting.link_seed = seed;
+					double drawn = run(setting).drawn;
+					sum += drawn;
+					least = std::min(least, drawn);
+					most = std::max(most, drawn);
+				}
+				std::printf("%2.0f %4.0f %s | %7.3f (%7.3f to %7.3f)\n",
+				            link.loss * 100,
+				            round_trip,
+				            ahead == 1 ? "B" : "C",
+				            sum / 8,
+				            least,
+				            most);
+				std::fflush(stdout);
+			}
+		}
+	}
+}
+
 void print_quick() {
+
 	judge({}, true);
 	for (std::string const& problem : problems) {
 		std::printf("FAIL  %s\n", problem.c_str());
@@ -722,6 +760,10 @@ void print_quick() {
 int main(int p_count, char** p_arguments) {
 	if (p_count > 1 && std::string(p_arguments[1]) == "ways") {
 		print_ways(true);
+		return 0;
+	}
+	if (p_count > 1 && std::string(p_arguments[1]) == "same") {
+		print_same();
 		return 0;
 	}
 	if (p_count > 1) {
