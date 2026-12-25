@@ -1624,7 +1624,8 @@ struct IslandRelayWorkload : TestWorkload {
 					p_participant->redirects.push_back(Participant::Redirected{ now(), redirect });
 				}
 				// It goes where it was sent, and from then on asks the directory for the zone it names.
-				p_participant->redirected_to = island_authority::parse_endpoint(island_authority::endpoint_of(redirect));
+				p_participant->redirected_to =
+				    island_authority::parse_endpoint(island_authority::endpoint_of(redirect));
 				p_participant->asks_directory_for = redirect.zone;
 				p_participant->misdirected = true;
 				continue;
@@ -1633,7 +1634,7 @@ struct IslandRelayWorkload : TestWorkload {
 			if (bytes.size() == (size_t)netphys::WIRE_REPLY_BYTES || identified) {
 				uint8_t outcome = 0;
 				uint32_t gid = 0;
-				if (!netphys::decodeReply(bytes.data(), outcome, gid)) {
+				if (!netphys::decodeReply(bytes.data(), outcome, gid) || outcome == netphys::ANSWER_PENDING) {
 					continue;
 				}
 				uint32_t identity =
@@ -1670,7 +1671,8 @@ struct IslandRelayWorkload : TestWorkload {
 				}
 				uint32_t asked_cube =
 				    p_participant->step <= 2 ? p_participant->released_cube : p_participant->held_cube;
-				if (p_participant->identifies && p_participant->asked && outcome == 2 && gid == asked_cube &&
+				if (p_participant->identifies && p_participant->asked &&
+				    (outcome == 2 || outcome == netphys::ANSWER_BUSY) && gid == asked_cube &&
 				    (!identified || identity == p_participant->request_identity)) {
 					// Not done, and it may be settled so for good: the same thing is asked as a new request.
 					p_participant->conflicts.push_back({ now() + 1.0, gid });
@@ -3412,10 +3414,10 @@ struct IslandRelayWorkload : TestWorkload {
 			while (true) {
 				for (Participant::Redirected const& redirected : sent_on->redirects) {
 					for (Holder const& holder : p_self->holders[1]) {
-						named =
-						    named || (redirected.redirect.zone == 1 && redirected.redirect.owner == holder.owner &&
-						              holder.edge.present() &&
-						              island_authority::parse_endpoint(island_authority::endpoint_of(redirected.redirect)) == holder.edge);
+						named = named || (redirected.redirect.zone == 1 && redirected.redirect.owner == holder.owner &&
+						                  holder.edge.present() &&
+						                  island_authority::parse_endpoint(
+						                      island_authority::endpoint_of(redirected.redirect)) == holder.edge);
 					}
 				}
 				if ((named && sent_on->welcomed) || p_self->plant_wrong_zone_served || now() > sent_on_by) {

@@ -96,6 +96,10 @@ bool decodeIslandHeartbeat(const uint8_t* in, size_t count, IslandHeartbeat& out
 bool decodeRequest(const uint8_t in[WIRE_REQUEST_BYTES], WireRequest& out);
 void encodeRequest(WireRequest const& request, uint8_t out[WIRE_REQUEST_BYTES]);
 void encodeReply(uint8_t outcome, uint32_t gid, uint8_t out[WIRE_REPLY_BYTES]);
+// Two answers beside NetphysCore.h's outcomes (commands.md, The answers). Pending is the only one that is not final.
+constexpr uint8_t ANSWER_BUSY = 5;
+constexpr uint8_t ANSWER_PENDING = 6;
+
 bool decodeReply(const uint8_t in[WIRE_REPLY_BYTES], uint8_t& outOutcome, uint32_t& outGid);
 
 // Rot swing-twist codec (domain/rot/HidamaRot.lean codesToBasis / basisToCodes): three Int16 wire
