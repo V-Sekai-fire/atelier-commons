@@ -1157,6 +1157,10 @@
         '';
       };
 
+      # .#client_motion_matching: what walks the legs of the client's avatars (client/nix/motion_matching.nix), as an
+      # engine extension for Windows and Linux with its clips. gates/client_legs.sh holds it.
+      clientMotionMatching = pkgs.callPackage ./client/nix/motion_matching.nix { inherit llvmMingw; };
+
       # A content-addressed copy of the cross toolchain file, so editing unrelated tracked files does
       # not change its store path and force the cross deps (boost/openssl/…) to rebuild.
       winToolchainFile = ./cmake/llvm-mingw.cmake;
@@ -1889,6 +1893,7 @@ EOF
         client-engine-windows = clientEngineWindows;
         client-engine-custom-windows = customEngineWindows;
         client-engine-custom-build = import ./desk/engine.nix { inherit pkgs; };
+        client_motion_matching = clientMotionMatching;
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         logic_language_diagrams = logicLanguageDiagrams;
