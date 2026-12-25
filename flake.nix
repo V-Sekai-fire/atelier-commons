@@ -1125,6 +1125,8 @@
             -o "$out/share/spatial_fabric/guest/map_guest_coerced_string.elf"
           ${mapGuestCompile} -DMAP_GUEST_PLANT_ANY_LAYOUT "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
             -o "$out/share/spatial_fabric/guest/map_guest_any_layout.elf"
+          ${mapGuestCompile} -DMAP_GUEST_PLANT_ONE_PAGE "$src/fdbserver/spatial_fabric/guest/map_guest.c" \
+            -o "$out/share/spatial_fabric/guest/map_guest_one_page.elf"
           runHook postInstall
         '';
       });

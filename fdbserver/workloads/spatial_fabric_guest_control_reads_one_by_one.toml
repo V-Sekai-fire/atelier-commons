@@ -1,0 +1,8 @@
+# A planted control of spatial_fabric_guest: the host sends no read ahead of the call that waits for it.
+[[test]]
+testTitle = 'spatial_fabric_guest_control_reads_one_by_one'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'guest'
+    plant = 'reads_one_by_one'
+    guestElf = 'map_guest.elf'
