@@ -215,7 +215,8 @@ From a client:
 What the authority does with it:
 
 1. The part waits until the island reaches its tick. The one before it goes on meanwhile.
-2. There it stands at its place, plus the authority's root less the client's root, all three of that tick.
+2. There it stands at its place, plus the authority's root less the client's root, all three of that tick. Once that tick
+   has left [the window](moving.md#a-timeline-for-each-person), the part goes with the root.
 3. From then on it's stepped in the world by its own `vel`, as a root is.
 4. On each axis it's held within `players.part_reach_um` of the authority's root. An axis that had to be held moves as the
    root does.
