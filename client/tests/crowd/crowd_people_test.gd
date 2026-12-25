@@ -54,18 +54,22 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var problems := PackedStringArray()
-	for case: Array in [["everybody", ""], ["control: covered by nobody", "covered"], ["control: held at the root", "root"], ["control: calm for ever", "calm"]]:
+	# A control has to be caught by the one thing it breaks, and by nothing else.
+	for case: Array in [["everybody", "", null], ["control: covered by nobody", "covered", "there"], ["control: held at the root", "root", Kind.HEAD_TRACKED],
+			["control: calm for ever", "calm", "near"]]:
 		var found := _case(case[1], 120)
 		print("CROWD_PEOPLE %-28s %s" % [case[0], "ok" if found.is_empty() else ("caught: " if not case[1].is_empty() else "WRONG: ") + "; ".join(found.values())])
-		if found.is_empty() != case[1].is_empty():
+		if ",".join(found.keys()) != ("" if case[2] == null else str(case[2])):
 			problems.append(case[0])
 	if _many > 0:
-		_case("", _many, true)
+		_case("", _many, 6.0)
+		_case("", _many, 45.0)
 	print("CROWD_PEOPLE_PASS" if problems.is_empty() else "CROWD_PEOPLE_FAIL " + ", ".join(problems))
 	quit(0 if problems.is_empty() else 1)
 
 
-func _case(p_fault: String, p_people: int, p_timed := false) -> Dictionary:
+func _case(p_fault: String, p_people: int, p_nearest := 0.0) -> Dictionary:
+	var timed := p_nearest > 0.0
 	var bodies: Node3D = PeerBodies.new()
 	bodies.avatar_path = _path
 	bodies.crowd_files = "books"
@@ -83,23 +87,26 @@ func _case(p_fault: String, p_people: int, p_timed := false) -> Dictionary:
 	var roots: Array = []
 	var codes: Array = []
 	for who in p_people:
-		var place := Vector2.from_angle(who * 2.399963) * (6.0 + 110.0 * sqrt((who + 0.5) / p_people))
+		var place := Vector2.from_angle(who * 2.399963) * (maxf(p_nearest, 6.0) + 110.0 * sqrt((who + 0.5) / p_people))
 		var way := Vector2.from_angle(who * 1.7) * SPEED
 		match who % Kind.size():
 			Kind.STANDS, Kind.LEAVES:
 				way = Vector2.ZERO
 			Kind.WALKS_UP:
 				way = -place.normalized() * SPEED
-		if p_timed and who % Kind.size() == Kind.HEAD_TRACKED:
+		if timed and who % Kind.size() == Kind.HEAD_TRACKED:
 			way = Vector2.ZERO
 		roots.append([roundi(place.x * 1e6), 0, roundi(place.y * 1e6)])
 		codes.append(Packets.velocity_of(Vector2i((way / 4.0 * Packets.DIRECTION_FULL).round())))
 	var now := 1_000_000
 	var tick := 100
 	var next_tick := now
-	var frames := int((4.0 if p_timed else 24.0) * 1e6 / FRAME_USEC)
+	var frames := int((4.0 if timed else 24.0) * 1e6 / FRAME_USEC)
 	var times := PackedInt32Array()
+	var steps := PackedInt32Array()
+	var hears := PackedInt32Array()
 	var became_near := 0
+	var far_at_first := roots.map(func(p_root: Array) -> bool: return Vector2(p_root[0], p_root[2]).length() > 38e6)
 	for frame in frames:
 		now += FRAME_USEC
 		while next_tick <= now:
@@ -115,7 +122,7 @@ func _case(p_fault: String, p_people: int, p_timed := false) -> Dictionary:
 				if left and tick != 301:
 					continue
 				var zone := ZONE + (other_island if kind == Kind.CHANGES_ISLAND else 0)
-				var tracked := kind == Kind.HEAD_TRACKED and not p_timed
+				var tracked := kind == Kind.HEAD_TRACKED and not timed
 				var said := { player = 300 + who, zone = zone, position_micrometres = roots[who], velocity_codes = codes[who], hlc = tick << 16,
 						tick = tick + 50000 * (zone - ZONE), parts = Packets.PARTS_LEFT if left else 0b10 if tracked else 0, input_tick = 0 }
 				feed.receive_datagram(Packets.encode_avatar(said), next_tick)
@@ -131,13 +138,16 @@ func _case(p_fault: String, p_people: int, p_timed := false) -> Dictionary:
 		if p_fault == "calm":
 			for body: Node3D in bodies.bodies.values():
 				body.metres = 80.0
+		crowd.heard_microseconds = 0
 		bodies.draw(feed, 1, now, camera, FRAME_USEC / 1e6)
-		if p_timed:
+		if timed:
 			if frame > 144:
 				times.append(Time.get_ticks_usec() - advanced)
+				steps.append(crowd.microseconds)
+				hears.append(crowd.heard_microseconds)
 			continue
 		if p_fault == "covered" and frame > 1000:
-			crowd.cover(300, true)
+			crowd.cover(300 + 114, true) # who stands far off
 		for who in p_people:
 			var player := 300 + who
 			var kind := who % Kind.size()
@@ -151,7 +161,7 @@ func _case(p_fault: String, p_people: int, p_timed := false) -> Dictionary:
 			if not whole and not crowd.is_drawn(player):
 				wrong.there = "%d is drawn by nobody, %.1f s in" % [player, frame * FRAME_USEC / 1e6]
 				continue
-			became_near += int(whole and kind == Kind.WALKS_UP and frame == frames - 1)
+			became_near += int(whole and kind == Kind.WALKS_UP and frame == frames - 1 and far_at_first[who])
 			if whole or frame < 200:
 				continue
 			var shown: float = feed.players.tick_shown_of(state.zone, now)
@@ -165,10 +175,12 @@ func _case(p_fault: String, p_people: int, p_timed := false) -> Dictionary:
 			var off := place.distance_to(crowd.place_of(player, shown))
 			if off > PLACE_METRES:
 				wrong[kind] = "a %s is %.3f m off, %.1f s in" % [Kind.find_key(kind), off, frame * FRAME_USEC / 1e6]
-	if p_timed:
+	if timed:
 		times.sort()
-		print("CROWD_PEOPLE %d people, %d calm: peer_bodies.draw() takes %.2f ms at the median, %.2f at 95%%, %.2f at most, of a headless run" % [p_people,
-				bodies.crowd.calm.size(), times[times.size() / 2] / 1e3, times[times.size() * 95 / 100] / 1e3, times[-1] / 1e3])
+		steps.sort()
+		hears.sort()
+		print("CROWD_PEOPLE %d people from %.0f m on, %d calm: peer_bodies.draw() takes %.2f ms at the median, %.2f at 95%%, %.2f at most, of a headless run; the crowd's step is %.2f of it and what it hears %.2f" % [p_people, p_nearest,
+				bodies.crowd.calm.size(), times[times.size() / 2] / 1e3, times[times.size() * 95 / 100] / 1e3, times[-1] / 1e3, steps[steps.size() / 2] / 1e3, hears[hears.size() / 2] / 1e3])
 	elif became_near == 0:
 		wrong.near = "nobody who walked up became a whole avatar"
 	camera.free()

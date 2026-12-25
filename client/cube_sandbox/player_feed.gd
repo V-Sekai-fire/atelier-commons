@@ -170,6 +170,8 @@ var buffer := JitterBuffer.new()
 var stepping := true
 ## player -> true: of whom an avatar was taken since whoever draws them cleared this.
 var came := {}
+## The same of who is no longer there.
+var went := {}
 var _tracks := {} # player -> {part -> Track}
 var _turned := {} # player -> the first tick in which the root went the way it goes now
 ## How long the feed has been heard, in seconds, and player -> what that was when their own last avatar was taken. The
@@ -226,6 +228,7 @@ func _receive_avatar(p_feed: RefCounted, p_avatar: Dictionary, p_arrival_usec: i
 	players[player] = p_avatar
 	_last_heard[player] = _heard_seconds
 	came[player] = true
+	went.erase(player)
 	var tracks: Dictionary = _tracks.get_or_add(player, {})
 	for part: int in tracks.keys():
 		if part != ROOT and not p_avatar.parts & (1 << part):
@@ -454,6 +457,7 @@ func _stand_or_go_on(p_now_usec: int) -> void:
 func remove(_feed: RefCounted, p_player: int) -> void:
 	players.erase(p_player)
 	came.erase(p_player)
+	went[p_player] = true
 	_tracks.erase(p_player)
 	_turned.erase(p_player)
 	_last_heard.erase(p_player)
