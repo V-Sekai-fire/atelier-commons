@@ -58,7 +58,7 @@ step "Build the simulation server (.#fdbserver)" <<'STEP'
 nix build --print-build-logs '.#fdbserver' -o result-fdbserver
 STEP
 
-step -a "Sixteen situations: two runs a seed with one Unseed, and the level out of 8" <<'STEP'
+step -a "Eighteen situations: two runs a seed with one Unseed, and the level out of 8" <<'STEP'
 bash gates/scripts/island_relay_sim.sh pass
 STEP
 
