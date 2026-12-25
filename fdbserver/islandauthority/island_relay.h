@@ -223,6 +223,7 @@ struct PlantedDefects {
 	bool holder_unchecked = false; // a push moves a cube whoever sent it
 	bool push_order_unchecked = false; // a push that comes after a newer one puts its older pose over it
 	bool grant_check_skipped = false; // a grab commits without asking the rules whether the player may
+	bool connection_by_address = false; // a new connection is taken for the one before it at its address
 	bool wrong_zone_served = false; // a connection that asks for another zone is welcomed and served here
 	bool identity_not_scoped = false; // a request's row is under its player and not under its session
 	bool written_player_accepted = false; // a request is taken as the player it writes, not as its session's

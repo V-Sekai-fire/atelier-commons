@@ -266,6 +266,13 @@ struct Participant {
 	std::vector<std::pair<double, std::vector<uint8_t>>> pushes_kept; // when each is to leave
 	double loss = 0; // the share of datagrams that never reach it
 	double joins_at = 0;
+	// It leaves its connection without a word, once after it was welcomed and once with its HELLO unanswered, and
+	// opens another from the same address that says no HELLO: whatever that one is handed was the first one's.
+	bool comes_back = false;
+	bool stands_in = false; // the connection it has now is the second
+	int came_back = 0;
+	double stands_in_until = 0;
+	uint64_t taken_for_another = 0;
 
 	// The session.
 	Reference<IUDPSocket> socket;
@@ -1412,6 +1419,8 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_arrival_order;
 	int states_wanted;
 	double phase_seconds;
+	bool comes_back;
+	bool plant_connection_by_address;
 	bool late_joiner;
 	double loss;
 	int burst;
@@ -1510,6 +1519,8 @@ struct IslandRelayWorkload : TestWorkload {
 		wants_across = getOption(options, "wants_across"_sr, ""_sr).toString();
 		states_wanted = getOption(options, "states_wanted"_sr, 64);
 		phase_seconds = getOption(options, "phase_seconds"_sr, 120.0);
+		comes_back = getOption(options, "comes_back"_sr, false);
+		plant_connection_by_address = getOption(options, "plant_connection_by_address"_sr, false);
 		late_joiner = getOption(options, "late_joiner"_sr, false);
 		loss = getOption(options, "loss"_sr, 0.0);
 		burst = getOption(options, "burst"_sr, 1);
@@ -1589,6 +1600,7 @@ struct IslandRelayWorkload : TestWorkload {
 		p_participant->pushes_kept.clear();
 		p_participant->answered = false;
 		p_participant->asked = false;
+		p_participant->stands_in = false;
 		if (p_participant->step == 4) {
 			p_participant->step = 3; // a new session asks for its cube again; the hold itself is a row
 		}
@@ -1613,12 +1625,7 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 	}
 
-	static Future<Void> open_session(IslandRelayWorkload* p_self, Participant* p_participant, NetworkAddress p_edge) {
-		Reference<IUDPSocket> socket =
-		    co_await INetworkConnections::net()->createUDPSocket(g_network->getLocalAddress().isV6());
-		p_participant->socket = socket;
-		p_participant->viewer = socket->localAddress().toString();
-		p_participant->server = p_edge;
+	static void open_connection(IslandRelayWorkload* p_self, Participant* p_participant) {
 		uint64_t at = now_microseconds();
 		// fz builds no engine without a certificate. The role asks a participant for none, so this one is never
 		// sent; the root is what a participant needs, to know the server.
@@ -1627,7 +1634,6 @@ struct IslandRelayWorkload : TestWorkload {
 		ASSERT(p_participant->quic != nullptr);
 		fz_quic_set_datagram_receiver(p_participant->quic, collect_datagram, p_participant);
 		fz_quic_connect(p_participant->quic, SERVER_NAME, p_participant->server.port, netphys::SESSION_SERVER_NAME, at);
-		p_participant->receiver = receive_loop(p_participant, socket);
 		p_participant->connected_at = now();
 		p_participant->last_heard = now();
 		p_participant->sessions++;
@@ -1637,8 +1643,42 @@ struct IslandRelayWorkload : TestWorkload {
 		p_participant->next_hello = 0;
 	}
 
+	// The connection it has is dropped with nothing said, and another opened on the same socket.
+	static void come_back(IslandRelayWorkload* p_self, Participant* p_participant) {
+		fz_quic_free(p_participant->quic);
+		p_participant->arrived.clear();
+		p_participant->token = 0;
+		open_connection(p_self, p_participant);
+		p_participant->came_back++;
+		p_participant->stands_in = true;
+		p_participant->stands_in_until = now() + 2.0;
+	}
+
+	static Future<Void> open_session(IslandRelayWorkload* p_self, Participant* p_participant, NetworkAddress p_edge) {
+		Reference<IUDPSocket> socket =
+		    co_await INetworkConnections::net()->createUDPSocket(g_network->getLocalAddress().isV6());
+		p_participant->socket = socket;
+		p_participant->viewer = socket->localAddress().toString();
+		p_participant->server = p_edge;
+		open_connection(p_self, p_participant);
+		p_participant->receiver = receive_loop(p_participant, socket);
+	}
+
 	static void take_arrived(Participant* p_participant) {
 		for (std::vector<uint8_t> const& bytes : p_participant->arrived) {
+			if (p_participant->stands_in) {
+				// It has said no HELLO, so what is the island's is not for it: only the edge's word to everybody.
+				island_authority::SessionCommand welcomed;
+				netphys::EntityPacket packet;
+				bool handed = netphys::decodeEntityPacket(bytes.data(), packet) &&
+				              (packet.classOwner >> 24) == netphys::CLASS_PROP &&
+				              bytes.size() >= (size_t)netphys::ENTITY_PACKET_BYTES;
+				bool welcome_came = island_authority::decode_session(
+				    bytes.data(), bytes.size(), island_authority::COMMAND_WELCOME, welcomed);
+				p_participant->taken_for_another += handed || welcome_came ? 1 : 0;
+				p_participant->last_heard = now();
+				continue;
+			}
 			island_authority::SessionCommand welcome;
 			if (island_authority::decode_session(
 			        bytes.data(), bytes.size(), island_authority::COMMAND_WELCOME, welcome)) {
@@ -2093,6 +2133,9 @@ struct IslandRelayWorkload : TestWorkload {
 
 	static void follow_script(Participant* p_participant) {
 		double at = now();
+		if (p_participant->stands_in) {
+			return;
+		}
 		if (p_participant->parting) {
 			if (at >= p_participant->next_hello) {
 				send_session(p_participant, island_authority::COMMAND_BYE);
@@ -2265,9 +2308,12 @@ struct IslandRelayWorkload : TestWorkload {
 					p_participant->retry_at = at + 0.25;
 				} else {
 					take_arrived(p_participant);
+					bool greeted = p_participant->welcomed;
 					if (up) {
 						follow_script(p_participant);
 					}
+					bool leaves = p_participant->comes_back && up && !p_participant->stands_in &&
+					              (p_participant->came_back % 2 == 0 ? greeted : p_participant->next_hello > at);
 					for (int sent = 0; sent < 32; sent++) {
 						size_t count = 0;
 						uint32_t to_ip = 0;
@@ -2283,6 +2329,12 @@ struct IslandRelayWorkload : TestWorkload {
 							break;
 						}
 						co_await p_participant->socket->sendTo(datagram, datagram + count, p_participant->server);
+					}
+					if (leaves) {
+						come_back(p_self, p_participant);
+					} else if (p_participant->stands_in && now() > p_participant->stands_in_until) {
+						disconnect(p_participant);
+						p_participant->retry_at = now() + 0.25;
 					}
 				}
 			}
@@ -3731,6 +3783,20 @@ struct IslandRelayWorkload : TestWorkload {
 			if (participant->intrusions_seen > 0) {
 				co_return p_self->fail("a position pushed by a participant that does not hold the cube was relayed");
 			}
+			if (participant->comes_back) {
+				std::printf(
+				    "island_relay %s: sessions: a participant came back %d times from the address it had, and was "
+				    "taken for the one before %llu times\n",
+				    p_self->scenario.c_str(),
+				    participant->came_back,
+				    (unsigned long long)participant->taken_for_another);
+				if (participant->taken_for_another > 0) {
+					co_return p_self->fail("a new connection was taken for the one before it at its address");
+				}
+				if (participant->came_back < 4) {
+					co_return p_self->fail("no participant came back from the address it had, so nothing was tried");
+				}
+			}
 			if (participant->tick_zero > 0) {
 				co_return p_self->fail("a participant was sent a state with tick 0");
 			}
@@ -4016,6 +4082,7 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.build_shown_before_commit = p_self->plant_build_before_commit;
 		defects.like_duplicates_counted = p_self->plant_like_counted_twice;
 		defects.wrong_zone_served = p_self->plant_wrong_zone_served;
+		defects.connection_by_address = p_self->plant_connection_by_address;
 		defects.identity_not_scoped = p_self->plant_identity_not_scoped;
 		defects.written_player_accepted = p_self->plant_written_player_accepted;
 		defects.refusal_not_written = p_self->plant_refusal_not_written;
@@ -4081,6 +4148,7 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_build_before_commit, "build_shown_before_commit" },
 		       std::pair<bool, const char*>{ p_self->plant_like_counted_twice, "like_duplicates_counted" },
 		       std::pair<bool, const char*>{ p_self->plant_wrong_zone_served, "wrong_zone_served" },
+		       std::pair<bool, const char*>{ p_self->plant_connection_by_address, "connection_by_address" },
 		       std::pair<bool, const char*>{ p_self->plant_identity_not_scoped, "identity_not_scoped" },
 		       std::pair<bool, const char*>{ p_self->plant_written_player_accepted, "written_player_accepted" },
 		       std::pair<bool, const char*>{ p_self->plant_refusal_not_written, "refusal_not_written" },
@@ -4242,6 +4310,12 @@ struct IslandRelayWorkload : TestWorkload {
 			other->build_position = 5000000;
 			other->build_after = &p_self->first_build_committed;
 			co_await grant_fact(p_database, "circle_owner", "404", "8");
+		}
+		if (p_self->comes_back) {
+			owned.push_back(std::make_unique<Participant>());
+			participants.push_back(owned.back().get());
+			owned.back()->player = 505;
+			owned.back()->comes_back = true;
 		}
 		if (p_self->late_joiner) {
 			owned.push_back(std::make_unique<Participant>());

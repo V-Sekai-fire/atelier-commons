@@ -1,0 +1,12 @@
+# A participant leaves its connection without a word and opens another from the same address, again and again: with its
+# HELLO unanswered, and after it was welcomed. The new connection says no HELLO, and is handed nothing that is the
+# first one's.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayComesBack'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    comes_back = true

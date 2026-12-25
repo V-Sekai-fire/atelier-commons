@@ -60,6 +60,9 @@ uint64_t fz_quic_next_wake(fz_quic *p_quic, uint64_t p_now_us);
 
 // The WebTransport session on FZ_WT_PATH over the connection, and datagrams on it (one queued each way).
 int fz_quic_session(const fz_quic *p_quic);
+// How many sessions have come up on this engine. A server's engine is one address's, so a peer that connects again
+// from its address, before its old connection has ended, is a new session on the same engine.
+uint64_t fz_quic_sessions_opened(const fz_quic *p_quic);
 int fz_quic_send_datagram(fz_quic *p_quic, const uint8_t *p_bytes, size_t p_count);
 size_t fz_quic_take_datagram(fz_quic *p_quic, uint8_t *r_out, size_t p_capacity);
 
