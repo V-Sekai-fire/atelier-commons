@@ -55,17 +55,18 @@ inline constexpr uint64_t REPLY_LIFETIME_US = 1500000;
 
 // What a session still owes its peer, taken one datagram at a time as its connection sends.
 //
-// A state is latest-wins. The outbox holds at most one datagram per entity (a cube by its zone and gid, an
-// island's heartbeat by its zone), a newer one replaces it in place, and the entity that has waited longest
-// goes first. So it never holds more datagrams than there are entities, and never sends a state that a
-// newer one replaced. A reply goes ahead of every state, in the order of the replies, and is dropped once
-// it is REPLY_LIFETIME_US old.
+// A state is latest-wins. The outbox holds at most one datagram per entity (a cube by its zone and gid, a
+// person's part by its number too, an island's heartbeat by its zone), a newer one replaces it in place, and the entity
+// that has waited longest goes first. So it never holds more datagrams than there are entities, and never sends a state
+// that a newer one replaced. A reply goes ahead of every state, in the order of the replies, and is dropped once it is
+// REPLY_LIFETIME_US old.
 class SessionOutbox {
 public:
 	struct Entity {
 		uint32_t kind = 0; // the class byte
 		uint32_t zone = 0;
 		uint32_t gid = 0;
+		uint32_t sub_index = 0; // which part of a person: their parts share one gid
 		bool operator==(Entity const&) const = default;
 	};
 

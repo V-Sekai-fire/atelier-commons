@@ -41,6 +41,7 @@
 #include "fdbserver/netphys/NetphysSnapshot.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/Sha256.h"
+#include "fdbserver/netphys/people_on_tick.h"
 extern "C" {
 #include "fz_ca.h"
 }
@@ -1418,7 +1419,37 @@ int main(int argc, char** argv) {
 	// Each session is fed the cubes in its player's halo 0 (NetphysInterest.h). NETPHYSD_INTEREST=0 feeds every
 	// session every cube, which is the control that the live visibility gate must catch.
 	const bool interestOn = atoi(envOr("NETPHYSD_INTEREST", "1").c_str()) != 0;
-	netphys::InterestTable interest;
+	// People on the tick (people_on_tick.h): NETPHYSD_PEOPLE=1 takes MOVE and tracked parts and sends avatars. Off,
+	// those packets are what they were before it.
+	const bool peopleOn = atoi(envOr("NETPHYSD_PEOPLE", "0").c_str()) != 0;
+	netphys::InterestTable interest(peopleOn);
+	netphys::people::SessionPeople people;
+#ifdef NETPHYSD_PLANTED
+	// The build that the live gate must fail, by NETPHYSD_PLANT.
+	const std::string plant = envOr("NETPHYSD_PLANT", "");
+	people.defects.avatar_beyond_halo = plant == "distance_off";
+	people.defects.no_band = plant == "no_band";
+	people.defects.written_player_accepted = plant == "written_player";
+	people.defects.stale_move_taken = plant == "stale_move";
+	if (plant == "fail_open") {
+		interest = netphys::InterestTable(false);
+	}
+#endif
+	for (int64_t place = 0; place < 8; place++) {
+		// Eight places 1.2 m apart in a row behind the cubes, on the floor.
+		people.start_points.push_back({ (place * 2 - 7) * 600000, 0, 1600000 });
+	}
+	people.on_player = [](uint32_t p_player, uint64_t p_session, std::optional<uint64_t> p_before) {
+		std::fprintf(stderr,
+		             "netphysd: player %u is the session at port %u%s\n",
+		             p_player,
+		             (unsigned)(p_session & 0xffff),
+		             p_before.has_value() ? ", and an earlier session has lost them" : "");
+	};
+	uint64_t peopleLoggedUs = 0;
+	uint64_t peopleMicros = 0;
+	uint64_t peopleMicrosMost = 0;
+	uint64_t peoplePublishes = 0;
 	auto sessionKey = [](netphys::SpaceSession const& p_session) {
 		return ((uint64_t)p_session.ip << 16) | p_session.port; // as SpaceFeed keys them
 	};
@@ -1437,6 +1468,10 @@ int main(int argc, char** argv) {
 				                              netphys::positionMicrometres(metres[1]),
 				                              netphys::positionMicrometres(metres[2]) });
 			}
+		}
+		// A person stands at their root, wherever the cubes in their hands are.
+		for (std::pair<const uint32_t, netphys::vischeck::Point> const& person : people.stand()) {
+			places[person.first] = { person.second };
 		}
 		return places;
 	};
@@ -1469,6 +1504,57 @@ int main(int argc, char** argv) {
 			peers.flush(p_nowUs);
 		}
 		return sent ? 1 : 0;
+	};
+
+	// The people of the island to each session whose player has them in halo 0, when a step of theirs is due. The tick
+	// they carry is the heartbeat's.
+	auto publishPeople = [&](Island const& p_island, uint64_t p_nowUs) {
+		uint64_t tick = leaseMode ? p_island.chain.tick : p_island.simTicks;
+		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(p_island.zone, tick, p_nowUs);
+		if (!shown.has_value()) {
+			return;
+		}
+		uint64_t startUs = ioDriver.now_us();
+		netphys::PlayerPlaces const places = playerPlaces();
+		bool sent = false;
+		for (std::pair<const uint64_t, netphys::SpaceSession>& entry : peers) {
+			if (fz_quic_session(entry.second.quic) != FZ_WT_UP) {
+				continue;
+			}
+			uint32_t player = people.player_of_session(entry.first).value_or(interest.playerOf(entry.first));
+			netphys::PlayerPlaces::const_iterator stands = places.find(player);
+			if (player == 0 || stands == places.end()) {
+				continue; // stands nowhere, so has no halo, or a later session has its player
+			}
+			if (people.hand(entry.first, player, stands->second, *shown, entry.second.outbox) > 0) {
+				fz_quic_datagram_ready(entry.second.quic);
+				sent = true;
+			}
+		}
+		if (sent) {
+			peers.flush(p_nowUs);
+		}
+		uint64_t tookUs = ioDriver.now_us() - startUs;
+		peopleMicros += tookUs;
+		peopleMicrosMost = std::max(peopleMicrosMost, tookUs);
+		peoplePublishes++;
+		if (p_nowUs - peopleLoggedUs >= 10000000) {
+			std::fprintf(stderr,
+			             "netphysd: people zone=%u here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times "
+			             "in %.2f ms "
+			             "each, %.2f ms at most\n",
+			             p_island.zone,
+			             shown->size(),
+			             (unsigned long long)tick,
+			             (unsigned long long)people.steps_made,
+			             (unsigned long long)people.steps_lost,
+			             peopleLoggedUs == 0 ? 0.0 : (p_nowUs - peopleLoggedUs) / 1e6,
+			             (unsigned long long)peoplePublishes,
+			             peopleMicros / 1000.0 / peoplePublishes,
+			             peopleMicrosMost / 1000.0);
+			people.steps_made = people.steps_lost = peopleMicros = peopleMicrosMost = peoplePublishes = 0;
+			peopleLoggedUs = p_nowUs;
+		}
 	};
 
 	// Stage F direct-or-forward: a request reached this node for an island it does NOT host. If the lease
@@ -1926,12 +2012,29 @@ int main(int argc, char** argv) {
 			std::fprintf(stderr, "netphysd: freed %zu closed sessions (%zu live)\n", freedSessions, peers.size());
 		if (freedSessions > 0) {
 			interest.keepOnly(peers); // before a new session can have the same address
+			people.keep_only(peers);
 		}
 		if (peers.takeSessionsUp() > 0) {
 			for (std::pair<const uint32_t, Island>& island : islands)
 				island.second.forceBroadcast = true; // a session that came up gets every cube, at rest or not
 		}
-		for (netphys::SessionDatagram& datagram : netphys::coalescePushes(peers.takeDatagrams())) {
+		std::vector<netphys::SessionDatagram> arrived = peers.takeDatagrams();
+		if (peopleOn) {
+			// Taken before the pushes are put together: a part names its player where a push names its cube.
+			std::erase_if(arrived, [&](netphys::SessionDatagram const& p_datagram) {
+				uint64_t session = sessionKey(*p_datagram.session);
+				bool taken =
+				    people.take(session, p_datagram.bytes.data(), p_datagram.bytes.size(), [&](uint32_t p_zone) {
+					    return islands.contains(p_zone);
+				    });
+				uint32_t player = people.player_of_session(session).value_or(0);
+				if (taken && player != 0) {
+					interest.setPlayer(session, player);
+				}
+				return taken;
+			});
+		}
+		for (netphys::SessionDatagram& datagram : netphys::coalescePushes(std::move(arrived))) {
 			netphys::SpaceSession& p = *datagram.session;
 			const uint8_t* got = datagram.bytes.data();
 			size_t n = datagram.bytes.size();
@@ -2093,7 +2196,7 @@ int main(int argc, char** argv) {
 			netphys::silent::IslandState state;
 			state.simTicks = island.simTicks;
 			state.lastAwake = island.lastAwake;
-			state.holds = !island.held.empty();
+			state.holds = !island.held.empty() || people.any(island.zone);
 			state.pendingOps = !island.pendingOps.empty();
 			state.forceBroadcast = island.forceBroadcast;
 			state.retryStaged = leaseMode && !island.chain.stepsWorld();
@@ -2262,6 +2365,7 @@ int main(int argc, char** argv) {
 						broadcasts += publishCube(island, index, changed, places, t);
 					}
 				}
+				publishPeople(island, t);
 				island.publishMicrosSinceLog += ioDriver.now_us() - publishStartUs;
 				island.forceBroadcast = false; // a late joiner's full snapshot has now gone out
 				peers.beatIsland(
@@ -2305,6 +2409,7 @@ int main(int argc, char** argv) {
 		// `islands` while iterating it). Their worlds were already stopped at the fence rejection.
 		for (uint32_t fencedZone : fencedOut)
 			islands.erase(fencedZone);
+		people.keep_islands(islands);
 	}
 	for (std::pair<const uint32_t, Island>& islandEntry : islands)
 		if (islandEntry.second.worldUp)
