@@ -473,6 +473,37 @@ head triangles; the shadow-only mesh holds the same 11,036; and every skinned me
 included, follows the avatar's one skeleton, so the springs move them all. Its controls, both caught: the avatar
 loaded whole shows the wearer 11,036 head triangles, and so does a camera whose cull mask is not set.
 
+## Hair that moves
+
+An avatar's hair is moved by the editor's own solver (`editor/src/physics/core`, one Slang source), compiled as an
+engine extension in `avbd_hair/native`. `avbd_hair/hanging_hair.gd` puts it on when a file with the avatar's name and
+the ending `.strands` lies beside the avatar. When that file is missing, of another version or only half there, or the
+library is not built, the avatar keeps its springs and the log says why in one line.
+
+`nix build .#avbd_hair` makes the library for Linux and Windows. `nix build .#mire_hair` makes a folder with Mire's
+own file, unchanged, the hair file made from it by `tools/make_mire_hair.mjs`, and their licence. Nothing of either is
+in this tree.
+
+The file holds the hairstyle and the solver's memory, and either strands to draw or the avatar's own hair mesh with the
+guides each vertex goes with. Mire has the second: she keeps her own hair, its colour and its shading.
+
+No frame waits for the solver: what is drawn is the last result, on the head where it is now. Other people's hair moves
+nearest first, for as many as fit in `hidama/hair_solver_milliseconds` (3 by default) a frame; the rest have it at
+rest. The solver runs on the engine's worker threads, as many as the file has groups of guides: 8 for each avatar.
+
+`gates/avbd_core.sh` compares the solver's C++ with the page's WebAssembly bit for bit. `gates/avbd_hair.sh` builds both
+outputs above and, on a desk that runs Windows programs, plays the page's recording through a skeleton in the engine;
+elsewhere it says that this part was not run.
+
+Known limits:
+
+- No real headset has shown it, and no recorded person has moved it: only scripted walks and turns.
+- The hair mesh is shaded with the normals it has at rest.
+- Hair casts no shadow of its own strands on the face.
+- After jogging and in quick turns, an inner lock passes the one over it by up to 6 mm.
+- The hair of the deployed editor still runs on that page's older solver. The recording compares this solver in the
+  page with this solver here, and not with what the deployed page shows.
+
 ## At a distance: dead reckoning
 
 Between samples a body is drawn inside the interpolation buffer; when no later sample has come it is
