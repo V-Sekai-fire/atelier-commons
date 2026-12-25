@@ -372,7 +372,7 @@ comes back in `a0`. A buffer is an address and a length.
 | 1    | get    | Key, output buffer                          | The value's full length, or −1 when there's none          |
 | 2    | set    | Key, value                                  | 0                                                         |
 | 3    | clear  | Key                                         | 0                                                         |
-| 4    | range  | Begin key, end key, limit                   | The rows found, or −1 when the limit was filled           |
+| 4    | range  | Begin key, end key, limit                   | The rows found, or −1 when the limit was filled: at least one row is then given, and the guest goes on after the last |
 | 5    | query  | Pattern                                     | The answers found, or −1 when the search was incomplete   |
 | 6    | next   | Output buffer                               | The next row's full length, or −1 when none is left       |
 | 8    | format | A double's bits, output buffer              | The length of the number's text, as JavaScript writes it  |
@@ -389,6 +389,7 @@ comes back in `a0`. A buffer is an address and a length.
 | 19   | sine   | A double's bits, an eight-byte output       | 0 with the nearest double to the sine, or −1 for an angle past four either way |
 | 20   | cosine | The same                                    | The same, of the cosine                                   |
 | 21   | arcsine | The same                                   | 0 with the nearest double to the arcsine, or −1 for a number past one either way |
+| 22   | expect | A key and an end, and a limit                | 0. The guest is about to get the key, or, with an end, to ask for that range with that limit; the host reads it at once, so many reads are under way together |
 | 93   | exit   | The answer's length, and whether to keep the writes | Doesn't return                                    |
 
 - A write is held by the host and laid over every later read of the same run. It reaches the transaction only

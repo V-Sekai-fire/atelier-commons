@@ -212,6 +212,20 @@ inline Future<MapOutcome> act_on_map(Database database,
 	}
 }
 
+// `parent` names the object to open in: "twRMRootIx" or "twRMCObjectIx".
+inline std::string celestial_open_data(const std::string& parent, const std::string& name, int type) {
+	return "{\"" + parent + "\":1,\"Name_wsRMCObjectId\":\"" + name + "\",\"Type_bType\":" + std::to_string(type) +
+	       ",\"Type_bSubtype\":0,\"Type_bFiction\":0,"
+	       "\"Owner_twRPersonaIx\":1,\"Resource_qwResource\":0,\"Resource_sName\":\"\",\"Resource_sReference\":\"\","
+	       "\"Transform_Position_dX\":0,\"Transform_Position_dY\":0,\"Transform_Position_dZ\":0,"
+	       "\"Transform_Rotation_dX\":0,\"Transform_Rotation_dY\":0,\"Transform_Rotation_dZ\":0,"
+	       "\"Transform_Rotation_dW\":1,\"Transform_Scale_dX\":1,\"Transform_Scale_dY\":1,\"Transform_Scale_dZ\":1,"
+	       "\"Orbit_Spin_dttxPeriod\":0,\"Orbit_Spin_dttxOrigin\":0,\"Orbit_Spin_dA\":0,\"Orbit_Spin_dB\":0,"
+	       "\"Bound_dX\":7500000000000,\"Bound_dY\":7500000000000,\"Bound_dZ\":7500000000000,"
+	       "\"Properties_fMass\":0,\"Properties_fGravity\":0,\"Properties_fColor\":0,\"Properties_fBrightness\":-1,"
+	       "\"Properties_fReflectivity\":-1}";
+}
+
 // `count` more children of an object, numbered from `first`, each a copy of `source`'s row. For reads only: a copy
 // has no facts.
 inline Future<Void> copy_children(Database database,
