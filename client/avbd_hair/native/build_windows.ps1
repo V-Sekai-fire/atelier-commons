@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $work = Join-Path $PSScriptRoot 'build'
 New-Item -ItemType Directory -Force $work | Out-Null
 Copy-Item "$PSScriptRoot\..\..\..\editor\src\physics\core\*" $work -Force
-Copy-Item "$PSScriptRoot\avbd_extension.cpp" $work -Force
+Copy-Item "$PSScriptRoot\avbd_extension.cpp", "$PSScriptRoot\spring_chains.hpp" $work -Force
 Push-Location $work
 try {
     & $Slangc avbd.slang -target cpp -entry run -stage compute -line-directive-mode none -o avbd.cpp

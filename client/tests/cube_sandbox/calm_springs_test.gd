@@ -48,7 +48,7 @@ var _runs: Array[Dictionary] = []
 
 
 func _initialize() -> void:
-	_path = AvatarCache.default_avatar()
+	_path = AvatarCache.mire_path()
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--avatar="):
 			_path = argument.get_slice("=", 1)
@@ -86,6 +86,7 @@ func _begin(p_former: bool) -> bool:
 			spring.set("stiffness_scale", Recipe.HAIR.stiffness)
 			spring.set("drag_force_scale", Recipe.HAIR.drag)
 			spring.set("gravity_scale", Recipe.HAIR.gravity)
+		avatar.springs_changed()
 	_runs.append({ avatar = avatar, probe = null, now = 0.0, place = 0.0, speed = 0.0, seen = {}, parts = [Part.new(), Part.new(), Part.new()] })
 	return true
 

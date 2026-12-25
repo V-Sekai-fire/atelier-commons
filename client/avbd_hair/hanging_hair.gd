@@ -137,6 +137,8 @@ func _put_on(p_path: String) -> void:
 			if kept[index].joint_nodes.size() > 0 and kept[index].joint_nodes[0] in replaces.get("chains", []):
 				kept.remove_at(index)
 		secondary.spring_bones = kept
+		if avatar.has_method("springs_changed"):
+			avatar.springs_changed()
 	if own_body and strands is Strands:
 		# Not in front of the wearer's own eyes, as the rest of the head.
 		strands.layers = avatar.THIRD_PERSON_LAYERS
@@ -274,12 +276,19 @@ func _dress(p_file: RefCounted, p_solvers: RefCounted) -> bool:
 
 
 static func load_library() -> bool:
-	if ClassDB.class_exists(&"AvbdSolvers"):
+	return has_library(&"AvbdSolvers")
+
+
+## Whether the built library is here and has p_class: one built earlier may lack the newer.
+static func has_library(p_class: StringName) -> bool:
+	if ClassDB.class_exists(p_class):
 		return true
+	if GDExtensionManager.is_extension_loaded(LIBRARY):
+		return false
 	var name_of := "avbd.windows.x86_64.dll" if OS.has_feature("windows") else "avbd.linux.x86_64.so"
 	if not FileAccess.file_exists(LIBRARY.get_base_dir().path_join(name_of)):
 		return false
-	return GDExtensionManager.load_extension(LIBRARY) == GDExtensionManager.LOAD_STATUS_OK
+	return GDExtensionManager.load_extension(LIBRARY) == GDExtensionManager.LOAD_STATUS_OK and ClassDB.class_exists(p_class)
 
 
 func _process_modification_with_delta(p_delta: float) -> void:
