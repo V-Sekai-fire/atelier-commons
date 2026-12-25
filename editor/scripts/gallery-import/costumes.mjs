@@ -51,12 +51,12 @@ for(const c of real){const en=english[c.id]??c.关键词;add(c.id,en,c.服装名
 for(const c of anime){const words=c.关键词.split(/,\s*/);add(c.id,english[c.id]&&!/[\u3040-\u30ff\u4e00-\u9fff]/.test(english[c.id])?english[c.id]:words.slice(0,5).join(', '),c.服装名称,families[c.分类],!!c.敏感,words)}
 
 // Designs of our own, in the places of four school swimsuits that are not imported: what
-// adult college athletes race and train in (operator, 2026-12-25).
+// adults wear on college teams and in college clubs (operator, 2026-12-25).
 for(const [name,zh,texts] of [
-  ['College athlete racing swimsuit, navy, racerback','大学运动员竞速泳衣・藏青・工字背',['navy racerback one-piece swimsuit']],
-  ['College athlete knee-length racing suit, black','大学运动员及膝竞速泳衣・黑色',['black knee-length racing swimsuit']],
-  ['College athlete training swimsuit, burgundy, open back','大学运动员训练泳衣・酒红・露背',['burgundy open-back one-piece swimsuit']],
-  ['College athlete water polo suit, royal blue, zip back','大学运动员水球泳衣・宝蓝・背拉链',['blue high-neck water polo swimsuit']]
+  ['College swim team racing swimsuit, navy, racerback','大学游泳队竞速泳衣・藏青・工字背',['navy racerback one-piece swimsuit']],
+  ['College swim club training swimsuit, burgundy, open back','大学游泳社训练泳衣・酒红・露背',['burgundy open-back one-piece swimsuit']],
+  ['College water polo club suit, royal blue, zip back','大学水球社泳衣・宝蓝・背拉链',['blue high-neck water polo swimsuit']],
+  ['College diving club swimsuit, black, high neck','大学跳水社泳衣・黑色・高领',['black high-neck one-piece swimsuit']]
 ])add('own design',name,zh,'sport',true,texts)
 
 const characters=[]
@@ -96,4 +96,4 @@ writeFileSync(work+'/report/index.tsv',index.map(r=>r.join('\t')).join('\n'))
 const ranked=[...missing].sort((a,b)=>b[1]-a[1])
 writeFileSync(work+'/report/unmapped.tsv',ranked.map(r=>r.join('\t')).join('\n'))
 console.log('not made yet: '+ranked.slice(0,24).map(([k,n])=>k+' '+n).join(', '))
-if(dropped.length)console.log('left out of the 18+ set: '+dropped.filter(d=>d.startsWith('char_')).length+' characters described as childlike, '+dropped.filter(d=>!d.startsWith('char_')).length+' school swimsuits, replaced by 4 college athlete swimsuits')
+if(dropped.length)console.log('left out of the 18+ set: '+dropped.filter(d=>d.startsWith('char_')).length+' characters described as childlike, '+dropped.filter(d=>!d.startsWith('char_')).length+' school swimsuits, replaced by 4 college team and club swimsuits')
