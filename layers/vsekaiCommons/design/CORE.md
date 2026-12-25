@@ -176,9 +176,11 @@ What separates that from the goal, in order:
    a piece is a cube.
 6. Nobody hears anybody. There's no speech actor and no spatial audio.
 
-The order to land in: `map_merge` together with its repairs, then `accounts`, and people on netphysd beside them.
-`authority_on_role` waits: the branch that joins the role with the client links, and its basic run fails. See
-[what to take up first](where_the_work_stands.md#what-to-take-up-first).
+What is taken up, at a few hours a week and one branch at a time: a second person in the flat client as it is,
+and then people on netphysd (`players_on_tick`), judged live and landed. Everything else is frozen on its
+branch, `map_merge` and `accounts` too: a map and a sign-in give a person nothing while there's nobody to see.
+`authority_on_role` waits as before: the branch that joins the role with the client links, and its basic run
+fails. See [what to take up first](where_the_work_stands.md#what-to-take-up-first).
 
 ### Analysis
 
@@ -265,7 +267,7 @@ The table is the queue. A state is one of landed, being built, ready, not starte
 | `overlay_and_friend` | Changing overlay with `LAYER`, and going to a friend. See [moving](moving.md) | A refused change moves nobody, and a jump ends beside the friend | With the rule removed, a locked overlay lets a person in | Entering an overlay is being built on the authority, tested in the simulator only. No client asks for it. Going to a friend isn't started; after `players_on_tick` |
 | `social_layer` | Nameplates, local chat, emotes, the live feed, and the density map. See [social](social.md) | Each reaches exactly the people it's for | With interest off, a far person gets a nameplate | Not started; after `players_on_tick`, `accounts` |
 | `train` | The verb `TRAIN`: a role or a skill that advances | An advance is committed once, and content gates it | With the gate removed, anybody advances | Not started; after `accounts` |
-| `second_person_flat` | A second person in the flat client | Each of two clients sees the other move | With the relay stopped, the client says so | Two flat clients hand a cube over, one of them driven by keys and mouse, checked by hand. No second person has tried it, and each sees the other as three cubes |
+| `second_person_flat` | A second person in the flat client | Each of two clients sees the other move | With the relay stopped, the client says so | Two flat clients hand a cube over, one of them driven by keys and mouse, checked by hand. No second person has tried it, and each sees the other as three cubes. A second person trying it is the next step of the work, and it needs no code |
 | `directory` | Zones as map objects; the client reads the map and joins the zone it names | The client joins the zone the map names | A map object that names no zone is refused | Being built; after `accounts`, `map_merge` |
 | `front_door` | Landing page and documentation, user portal, staff portal; the certificate hash, rotated inside 14 days | The listener serves the hash of the certificate in use, which is under 14 days old | A certificate past 14 days fails the check | The documentation is landed. The user portal, the staff portal, and the check of the certificate's age aren't started; after `accounts`, `map_merge` |
 | `outside_port` | Scripts reach outside through outbox and inbox rows and one granted port | An outbox row leaves through the granted port, once | Without the grant, nothing leaves | Not started; after `four_forms` |

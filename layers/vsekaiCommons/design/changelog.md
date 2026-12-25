@@ -6,6 +6,10 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: [what to take up first](where_the_work_stands.md#what-to-take-up-first) is decided again, for a few
+  hours a week: a second person in the flat client, then people in the right place. Every other piece is frozen
+  on its branch, the map host and accounts too. The owner's answers to the
+  [four open questions](where_the_work_stands.md#open-questions-for-the-projects-owner) are recorded there.
 - 2026-12-25: [the map host and accounts](where_the_work_stands.md#the-map-host-and-accounts) say which suites have
   run and which haven't. The map host lands only together with its repairs.
 - 2026-12-25: [where the work stands](where_the_work_stands.md) is added: each piece that isn't on `main`, with what

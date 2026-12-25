@@ -35,13 +35,34 @@ from the handovers on the branches.
 
 ## What to take up first
 
-1. Join the map host and its repairs, rebase them on `main`, and run every gate on that head. The map host must not
-   land without its repairs. Accounts come after both. See
-   [the steps](#next-for-the-map-host-and-accounts).
-2. Bring people in the right place to green, judge it on a live server, and land it.
-3. Build netphysd with the timelines and mailboxes, and play the client against it.
-4. Repair the translated guest. The catch-up of cubes waits for it.
-5. Find out why the basic run of the recruited role fails. Everything about the role waits for that.
+Decided on December 25, 2026: the work goes on at a few hours a week, on one branch at a time. The aim is a place
+that people use. So what comes first is two people who see each other as people. A map and a sign-in give a
+person nothing while there's nobody to see.
+
+1. Bring a second person into the flat client as it is on `main`, against the live desk. This needs no code.
+   Write down what that person did, asked for, and couldn't do. That list decides what follows step 2.
+2. Bring people in the right place to green, judge it on a live server, and land it. See
+   [its steps](#people-in-the-right-place). Then run the session through the stand-in headset, and bring the
+   second person in again, to see bodies and not cubes.
+
+Every other piece on this page is frozen. It keeps its branch and its handover, and it's taken up only when
+step 2 needs it:
+
+- The map host, its repairs, and accounts. The map host still must not land without its repairs.
+- The timelines and mailboxes, the carried cubes, and the translated guest.
+- The recruited role. Its basic run fails, the cause isn't known, and the answer on
+  [taking an island over](#taking-an-island-over-early) makes it larger.
+- The crowd, the legs, the live muscles, Mire and Maro, the hair shapes, and the film.
+
+Work on the documents' tooling, the desk's commands, and the gates stops too, but for what a landing needs.
+
+Once a week [the plan](CORE.md#the-plan) is rewritten, and two questions are asked of it: is this still what
+matters most to a person in the world, and is there still a way to do it?
+
+With more time, the frozen pieces come back in this order: the map host with its repairs, and accounts after
+both ([the steps](#next-for-the-map-host-and-accounts)); netphysd built with the timelines and mailboxes, and
+the client played against it; the repair of the translated guest, which the catch-up of cubes waits for; and
+the cause of the failing basic run of the recruited role, which everything about the role waits for.
 
 The client's pieces join in this order: people in the right place, Mire and her hair, legs, the crowd, live
 muscles. They change the same three files, `avatar.gd`, `peer_bodies.gd`, and the client's `README.md`. An
@@ -571,6 +592,17 @@ content, and the bytes are stored nowhere yet.
 ## Open questions for the project's owner
 
 Nobody else can answer these. The work around them can go on, except where it says so.
+
+**The owner answered all four on December 25, 2026.** The questions below, and the pages that link to them, are
+as they were asked and aren't rewritten yet. None of the answers starts work: the pieces they belong to are
+[frozen](#what-to-take-up-first).
+
+- Bad links: the delay before a direction takes effect is raised by some ticks. By how many isn't decided.
+- Taking an island over: no gap in time at a takeover, after a crash too, by a standby that is already running.
+  A server that the client is connected to tells it where to go. The page `taking_over_early.md` on
+  `roles-rings` is to be rewritten for this.
+- The easing of foot and pelvis: the rule against blending between clips is withdrawn.
+- Maro gets her horns and ears with the tail.
 
 ### Bad links
 
