@@ -398,12 +398,23 @@ wobble toward its neighbour; a locked target stays when the hand aims at another
 
 A tracked person can wear one VRM, loaded from a file when the client runs (`cube_sandbox/avatar.gd`):
 `--avatar=<path to a .vrm>`, or `--avatar=none`. **No avatar file is in the tree.** Without the argument the
-avatar is Mire, from a cache outside the tree, when it has been fetched, and none (the three cubes) when it has
-not:
+avatar is the VRM consortium's twist sample (`VRM1_Constraint_Twist_Sample.vrm`), from a cache outside the tree, when
+it has been fetched; Mire where only she has been; and none (the three cubes) otherwise:
 
+    godot --headless --path . --script res://tools/fetch_vrm1_samples.gd
     godot --headless --path . --script res://tools/fetch_mire_avatar.gd
 
-That fetches `VRM_mire.vrm` (52 MB) from `chibifire-stages/character-mire` at
+The twist sample brings springs, colliders and twist constraints of its own, and the client uses them with the
+file's numbers and adds none. `tools/VRM1_SAMPLES_NOTICE.txt` says whose it is and under what terms;
+`nix build .#twist_sample` packs it, unchanged, with that notice.
+
+**The springs' steps.** The format has a spring's drag act once a step and not by the second, so a stepper that steps
+once a frame, as the addon's does, hangs the same file looser at 144 frames a second than at 72. The hair library
+(`avbd_hair/native/spring_chains.hpp`, `cube_sandbox/spring_chains.gd`) steps them 60 times a second at every frame
+rate and shows the turn between the last two steps. The arms are posed first, then the constraints are evaluated,
+then the springs are stepped. Without the library the addon's stepper stays at work.
+
+The second line fetches `VRM_mire.vrm` (52 MB) from `chibifire-stages/character-mire` at
 `cc9e4fb76fc523aaa5d26a09facb485f4833c24f`, checks its sha256, and puts it, unchanged, in the user's data
 directory (`%APPDATA%\atelier-client\avatars\` on Windows). `tools/MIRE_NOTICE.txt` gives the model's own credit
 and licence, as its metadata carries them. Nothing published or deployed from this tree includes it.
@@ -419,8 +430,7 @@ transparency setting.
   as `addons/vrm` and `addons/Godot-MToon-Shader` with their `LICENSE` files (MIT). The shader addon's path is
   kept, because the materials the importer makes name it. None of that repository's sample models is here.
 - The avatar is sized once to the person (its head at rest as high as theirs when first seen), stands under
-  their head, turned the way they face, and its head bone takes the head's whole turn. The addon steps the
-  model's spring bones. The joint display draws its skeleton, springs included.
+  their head, turned the way they face, and its head bone takes the head's whole turn. The joint display draws its skeleton, springs included.
 - Each arm reaches for its tracked hand through the engine's `TwoBoneIK3D`, from the upper arm to the hand, with
   the elbow drawn down and back. The hands keep the model's rest turn; the tracked hand's turn is not applied yet.
 - Two things the solver needs, found the hard way. `TwoBoneIK3D` does nothing for a chain with no pole node, so
@@ -501,8 +511,8 @@ Known limits:
 - The hair mesh is shaded with the normals it has at rest.
 - Hair casts no shadow of its own strands on the face.
 - After jogging and in quick turns, an inner lock passes the one over it by up to 6 mm.
-- The hair of the deployed editor still runs on that page's older solver. The recording compares this solver in the
-  page with this solver here, and not with what the deployed page shows.
+- The hair of the deployed editor still runs on that page's older solver. `editor/tests/physics/site_motion.test.mjs`
+  compares the two on six movements of a head: the tips swing 1.0 to 1.3 times as far as that page's do.
 
 ## At a distance: dead reckoning
 
@@ -879,13 +889,9 @@ Two of the checks were wrong about a VRM 1.0 rig, and it was the checks that cha
 
 The avatar check also changed in two ways that a VRM 1.0 model showed up and Mire did not: it watches a spring
 with no centre (one with a centre rightly stays still when the whole person is shaken), and it lets a long spring
-settle for six seconds before calling it still. Its collider part asks, as it first did, that the hand's collider put a tail lying inside it out of it, and reads
-the tail and the collider where the springs are stepped, from the add-on's own record of both. Read from the
-finished skeleton, as it was, the tail on the second sample was 13 mm inside a collider that by the spring's own
-numbers held it at its surface. That was not the file's colliders holding it from the other side, nor the
-wearer's other colliders (taken off, it was still 12 mm inside), nor the bone's length: on that model, whose
-constraints turn bones, the finished skeleton is not the skeleton of the moment the springs were stepped, by
-about 30 mm at that tail. Which step moves it has not been found. All three models now pass the strict rule.
+settle for six seconds before calling it still. Its collider part asks that the hand's
+collider put a tail lying inside it out of it, on the finished skeleton, and is left out for a file with colliders of
+its own.
 
 `tests/cube_sandbox/visibility_walk.gd` failed one run in some, and it was the check: it paired a silence of the
 feed with its end only inside one step and only when the peer had not moved, so a stall that began as a park
@@ -896,7 +902,7 @@ with the peer well inside the halo is a stall wherever it ends. `--stall-step=2`
 hears nothing for 1.5 s from 0.4 s before the park ends): the check as it was (`--stall-wait=0`) fails on it
 exactly as the suite did, and the mended check passes and counts one stall across the end of a step.
 
-**The wearer's own colliders.** The avatar gives its springs a capsule on the head and on each upper arm, forearm
+**The wearer's own colliders.** To a file without colliders of its own the avatar gives a capsule on the head and on each upper arm, forearm
 and hand, of 0.0515, 0.033, 0.026 and 0.019 of the person's stature. They are the mean radii of those parts in
 the sample output of a generator of capsules for a parametric body (its commit is in `avatar.gd`); that output
 shows no direction of taper that can be trusted, so each has one radius. Shaken, Mire's ear now swings 79 mm
@@ -946,7 +952,7 @@ To try it, with the desk up (`desk/live_desk_start.sh`, from WSL) and `godot` th
 | `L` | Gives a Like to the build the `+` is on |
 | `B`, `J`, `K` | Steps the joint display; `J` steps it too; `K` draws it in front |
 
-`--avatar=<a .vrm>` chooses the avatar (Mire when she has been fetched), `--circle=` and `--creator-name=` say who
+`--avatar=<a .vrm>` chooses the avatar (without it, the default one that has been fetched), `--circle=` and `--creator-name=` say who
 makes what is placed. A second person is the same line with `--player=202 --body=11,12,13`.
 
 `tests/cube_sandbox/flat_person.gd` is that person as a check, in the live suite. The first client is driven by key
