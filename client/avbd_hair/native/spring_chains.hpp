@@ -207,4 +207,45 @@ struct Chains
 
     Turn shown(size_t joint) const { return turns_before[joint].towards(turns[joint], std::min(left_over * STEPS, 1.0)); }
 };
+
+// How many joints, colliders, entries of the joints' lists of colliders, and bones that carry. Then for each joint its
+// before, carrier, center, first_collider and colliders; for each collider its bone; the entries. Reals: for each joint
+// at, rest, tail, stiffness, drag, radius and gravity; for each collider from, to, radius and radius_to. Chains without a
+// joint when anything in it does not fit.
+inline Chains read(const std::vector<int>& integers, const std::vector<double>& reals)
+{
+    if (integers.size() < 4 || integers[0] < 0 || integers[1] < 0 || integers[2] < 0)
+        return {};
+    const size_t joints = (size_t)integers[0], colliders = (size_t)integers[1], entries = (size_t)integers[2];
+    const int bones = integers[3];
+    if (integers.size() != 4 + 5 * joints + colliders + entries || reals.size() != 16 * joints + 8 * colliders)
+        return {};
+    const int* from = integers.data() + 4;
+    const double* real = reals.data();
+    Chains made;
+    made.bones = bones;
+    const auto known = [&](int bone) { return bone >= 0 && bone < bones; };
+    for (size_t k = 0; k < joints; k++, from += 5, real += 16)
+    {
+        const bool good = from[0] < (int)k && (from[0] >= 0 || known(from[1])) && from[2] < bones && from[3] >= 0 && from[4] >= 0
+            && (size_t)from[3] + (size_t)from[4] <= entries;
+        if (!good)
+            return {};
+        made.joints.push_back({from[0], from[1], from[2], from[3], from[4], {real[0], real[1], real[2]}, {real[3], real[4], real[5], real[6]},
+            {real[7], real[8], real[9]}, real[10], real[11], real[12], {real[13], real[14], real[15]}});
+    }
+    for (size_t k = 0; k < colliders; k++, from++, real += 8)
+    {
+        if (!known(*from))
+            return {};
+        made.colliders.push_back({*from, {real[0], real[1], real[2]}, {real[3], real[4], real[5]}, real[6], real[7]});
+    }
+    for (size_t k = 0; k < entries; k++, from++)
+    {
+        if (*from < 0 || (size_t)*from >= colliders)
+            return {};
+        made.lists.push_back(*from);
+    }
+    return made;
+}
 } // namespace spring_chains
