@@ -32,7 +32,7 @@
  * short is not a "no".
  *
  * Actions: the nine RMRoot actions, the twenty RMCObject actions, the fourteen RMTObject actions and the eleven
- * RMPObject actions, and three of the host's own that no socket can ask: msf:seed, which writes the root a new
+ * RMPObject actions, and four of the host's own that no socket can ask: msf:seed, which writes the root a new
  * stock database holds, and msf:celestial_update and msf:terrestrial_update, the reads `subscribe` runs for
  * those two classes.
  *
@@ -4755,6 +4755,124 @@ static void seed(void) {
 	write_fact(1, "msf_admin", "00000000000000000001", 20, "yes", 3);
 }
 
+/* ---- the directory --------------------------------------------------------------------------------------- */
+
+/* Errors of the host's own directory read. The stock service has none of these numbers. */
+enum { ERROR_NO_ZONE = 101, ERROR_ZONE_CLOSED = 102 };
+
+/* A zone is named by an object's resource reference, `zone:` and the zone's number: decimal, below 2^32, with no
+ * zero before it. Returns the number's length and points `digits` at it, or 0 when the reference names no zone. */
+static u64 zone_named(const char* reference, u64 length, const char** digits) {
+	static const char scheme[] = "zone:";
+	u64 scheme_length = sizeof(scheme) - 1;
+	if (length <= scheme_length || !same_text(reference, scheme_length, scheme)) {
+		return 0;
+	}
+	*digits = reference + scheme_length;
+	u64 count = length - scheme_length;
+	u64 number = 0;
+	if (count > 10 || (count > 1 && (*digits)[0] == '0')) {
+		return 0;
+	}
+	for (u64 index = 0; index < count; index++) {
+		char digit = (*digits)[index];
+		if (digit < '0' || digit > '9') {
+			return 0;
+		}
+		number = number * 10 + (u64)(digit - '0');
+	}
+	return number <= 0xFFFFFFFF ? count : 0;
+}
+
+/* Where the zone an object names is joined. The object says which zone, and the rule directory_open says where
+ * it is open at the time given. */
+static void directory_join(void) {
+	static const struct parameter parameters[3] = { { "wClass", KIND_TINY_INTEGER, 0 },
+		                                            { "twObjectIx", KIND_BIG_INTEGER, 0 },
+		                                            { "tmNow", KIND_BIG_INTEGER, 0 } };
+	struct value values[3];
+	convert_all(parameters, 3, values);
+	if (request_unusable) {
+		return;
+	}
+	u64 index = (u64)values[1].integer;
+	const char* reference = 0;
+	u64 reference_length = 0;
+	static struct celestial_row celestial;
+	static struct terrestrial_row terrestrial;
+	static struct physical_row physical;
+	if (values[0].integer == CLASS_CELESTIAL && read_celestial(index, &celestial)) {
+		reference = celestial.reference;
+		reference_length = celestial.reference_length;
+	} else if (values[0].integer == CLASS_TERRESTRIAL && read_terrestrial(index, &terrestrial)) {
+		reference = terrestrial.reference;
+		reference_length = terrestrial.reference_length;
+	} else if (values[0].integer == CLASS_PHYSICAL && read_physical(index, &physical)) {
+		reference = physical.reference;
+		reference_length = physical.reference_length;
+	}
+	if (reference == 0) {
+		add_error(3, "Object", " does not exist");
+		return;
+	}
+	const char* zone = 0;
+	u64 zone_length = zone_named(reference, reference_length, &zone);
+	if (zone_length == 0) {
+#ifdef MAP_GUEST_PLANT_ANY_ZONE
+		/* The planted build: an object that names no zone is taken to name the first. */
+		zone = "0";
+		zone_length = 1;
+#else
+		add_error(ERROR_NO_ZONE, "Object", " names no zone");
+		return;
+#endif
+	}
+	char digits[24];
+	struct text number = make_text(digits, sizeof(digits));
+	put_padded(&number, (u64)values[2].integer, 20);
+	char pattern_bytes[128];
+	struct text pattern = make_text(pattern_bytes, sizeof(pattern_bytes));
+	put_predicate(&pattern, "directory_open", 3);
+	put_bound(&pattern, zone, zone_length);
+	put_bound(&pattern, digits, number.length);
+	put_bytes(&pattern, "\x00", 1);
+	i64 answers = host_call(CALL_QUERY, (i64)pattern_bytes, (i64)pattern.length, 0, 0, 0);
+	if (answers < 0) {
+		action_failed = 1;
+		return;
+	}
+	if (answers == 0) {
+		add_error(ERROR_ZONE_CLOSED, "Zone", " is not open");
+		return;
+	}
+	/* Three columns, each a u32 length and bytes; the address is the third. */
+	i64 length = host_call(CALL_NEXT, (i64)cursor_row, sizeof(cursor_row), 0, 0, 0);
+	if (length < 12 || length > (i64)sizeof(cursor_row)) {
+		action_failed = 1;
+		return;
+	}
+	struct reader in = { (const u8*)cursor_row, (u64)length, 0, 0 };
+	const char* address = 0;
+	u64 address_length = 0;
+	for (int place = 0; place < 3 && !in.failed; place++) {
+		address_length = take_raw(&in, 4);
+		address = cursor_row + in.offset;
+		in.failed = in.failed || in.length - in.offset < address_length;
+		in.offset += address_length;
+	}
+	if (in.failed) {
+		action_failed = 1;
+		return;
+	}
+	open_record_set();
+	put(&body, "{\"sZone\":");
+	put_string(&body, zone, zone_length);
+	put(&body, ",\"sAddress\":");
+	put_string(&body, address, address_length);
+	put(&body, "}");
+	close_record_set();
+}
+
 /* ---- the entry ---------------------------------------------------------------------------------------------- */
 
 static void finish(struct text* out) {
@@ -4906,6 +5024,8 @@ void _start(const u8* input, u64 input_length, char* output, u64 output_capacity
 		celestial_update();
 	} else if (same_text(request_action, request_action_length, "msf:terrestrial_update")) {
 		terrestrial_update();
+	} else if (same_text(request_action, request_action_length, "msf:directory_join")) {
+		directory_join();
 	} else if (same_text(request_action, request_action_length, "msf:seed")) {
 		seed();
 	} else {

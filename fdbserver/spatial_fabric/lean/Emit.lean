@@ -104,6 +104,9 @@ def violation (parentClass parent childClass : String) (type subtype : Nat) (fue
     pattern := [some parentClass, some parent, some childClass, some (padded type 3), some (padded subtype 3), none],
     fuel }
 
+def opened (zone : String) (now : Nat) : Question :=
+  { world := "world", predicate := "directory_open", pattern := [some zone, some (padded now 20), none] }
+
 def one (world predicate first : String) : Question := { world, predicate, pattern := [some first, none] }
 
 /-- The last column of each answer, sorted: what a question with one unbound argument is asked for. -/
@@ -143,6 +146,11 @@ def worked : List (String × Question × Option (List String)) :=
     ("nothing under a leaf", one "world" "msf_descendant" part, some []),
     ("a subtree within the depth bound is whole", one "deep" "msf_descendant" (objectName 73 130),
       some ((List.range 10).map fun step => objectName 73 (131 + step))),
+    -- The directory: a zone is joined while its announcement holds.
+    ("a zone that is announced", opened "7777" 1999, some ["gate.test:4433"]),
+    ("a zone at the time its announcement ends", opened "7777" 2000, some []),
+    ("a zone whose announcement ran out", opened "7778" 1500, some []),
+    ("a zone nobody announced", opened "7779" 1, some []),
     -- Searches that are cut short must say so.
     ("too little fuel reports itself", violation "071" planet "071" 13 0 1, none),
     ("a subtree deeper than the depth bound reports itself", one "deep" "msf_descendant" (objectName 73 100), none),
@@ -172,7 +180,13 @@ def planted : List (String × Program × Question × Option (List String)) :=
   let garbled : Program :=
     { world with facts := world.facts.map fun fact =>
         if fact.relation == "msf_type" && fact.first == planet then { fact with second := "1x" } else fact }
-  [ ("the first type rule dropped", without "msf_type_violation" 0, violation "071" planet "071" 11 0,
+  let undying : Program :=
+    { world with rules := world.rules.map fun rule =>
+        if rule.head.predicate == "directory_open" then
+          { rule with body := rule.body.filter fun literal => literal.predicate != "lt" }
+        else rule }
+  [ ("an announcement that never runs out", undying, opened "7778" 1500, some []),
+    ("the first type rule dropped", without "msf_type_violation" 0, violation "071" planet "071" 11 0,
       some [messageTypeBelowParent]),
     ("the comparison's arguments swapped", swapped, violation "071" planet "071" 11 0, some [messageTypeBelowParent]),
     ("the rule that grants writing dropped", without "msf_may_write" 0, one "world" "msf_may_write" (padded 1 20),

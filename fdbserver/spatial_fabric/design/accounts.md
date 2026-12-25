@@ -431,7 +431,7 @@ Different by design:
 | Passkeys                                                 | Planned | After sign-in by a provider works                                  |
 | Identity proofs                                          | Planned | After sign-in by a provider works                                  |
 | Friends                                                  | Planned | Facts between personas, read by the rules                          |
-| `/shards` (the zone registry)                            | Planned | A map object that names an authority zone, and a row for its heartbeat |
+| `/shards` (the zone registry)                            | Replaced | A map object that names an authority zone, and a row for its heartbeat: `GET /directory/<class>/<index>` |
 | `/avatars`, `/maps`, `/props` and their dashboard routes | Planned | Map objects whose resource is a content address                    |
 | `/storage`, `/chunks/*`                                  | Planned | The content store                                                  |
 | `/admin`                                                 | Planned | Actions of the staff portal                                        |

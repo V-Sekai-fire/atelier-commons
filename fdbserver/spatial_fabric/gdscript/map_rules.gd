@@ -76,6 +76,19 @@ func msf_parent(a0, a1):
 	return any([
 	])
 
+func directory_open(a0, a1, a2):
+	return any([
+		given(func(v0, v1, v2, v3): return [type_match(a0, v0), type_match(a1, v1), type_match(a2, v2), directory_until(v0, v3), type_match(math_lt(v1, v3), true), directory_at(v0, v2)]),
+	])
+
+func directory_until(a0, a1):
+	return any([
+	])
+
+func directory_at(a0, a1):
+	return any([
+	])
+
 func msf_may_contain(a0, a1):
 	return any([
 		[type_match(a0, 70), type_match(a1, 71)],

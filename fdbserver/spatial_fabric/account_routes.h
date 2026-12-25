@@ -24,6 +24,7 @@
 #define FDBSERVER_SPATIAL_FABRIC_ACCOUNT_ROUTES_H
 
 #include "fdbserver/spatial_fabric/account_service.h"
+#include "fdbserver/spatial_fabric/directory_service.h"
 #include "fdbserver/spatial_fabric/http_route.h"
 #include "fdbserver/spatial_fabric/login_service.h"
 #include "fdbserver/spatial_fabric/map_dispatch.h"
@@ -55,6 +56,7 @@ enum AccountHandler : int {
 	ACCOUNT_NATIVE_LOGIN_START,
 	ACCOUNT_NATIVE_LOGIN_CALLBACK,
 	ACCOUNT_NATIVE_LOGIN_REDEEM,
+	DIRECTORY_JOIN,
 };
 
 inline const Route ACCOUNT_ROUTES[] = {
@@ -73,6 +75,7 @@ inline const Route ACCOUNT_ROUTES[] = {
 	{ "GET", "/api/v1/login/native/:provider", ACCOUNT_NATIVE_LOGIN_START },
 	{ "GET", "/api/v1/login/native/:provider/callback", ACCOUNT_NATIVE_LOGIN_CALLBACK },
 	{ "POST", "/api/v1/login/native/token", ACCOUNT_NATIVE_LOGIN_REDEEM },
+	{ "GET", "/api/v1/directory/:class/:index", DIRECTORY_JOIN },
 };
 
 // Whether a path is the router's. Every other path is a file of the map.
@@ -159,6 +162,11 @@ inline Future<RouteResponse> serve_account_request(MapHub* hub, HttpRequest requ
 	}
 	case ACCOUNT_NATIVE_LOGIN_REDEEM: {
 		RouteResponse served = co_await serve_login_redeem(context, request);
+		response = std::move(served);
+		break;
+	}
+	case DIRECTORY_JOIN: {
+		RouteResponse served = co_await serve_directory_join(hub, taken[0], taken[1]);
 		response = std::move(served);
 		break;
 	}

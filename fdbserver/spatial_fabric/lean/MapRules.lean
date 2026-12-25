@@ -90,11 +90,17 @@ def descendant : List Rule :=
   [{ head := lit "msf_descendant" [v 0, v 1], body := [lit "msf_parent" [v 1, v 0]] },
    { head := lit "msf_descendant" [v 0, v 1], body := [lit "msf_parent" [v 2, v 0], lit "msf_descendant" [v 2, v 1]] }]
 
+/-- `directory_open(Zone, Now, Address)`: where a zone is joined, while whoever holds it says so. Asked with the
+zone and the time bound. Variables: 0 zone, 1 now, 2 address, 3 the time the announcement holds until. -/
+def directoryOpen : Rule :=
+  { head := lit "directory_open" [v 0, v 1, v 2],
+    body := [lit "directory_until" [v 0, v 3], lit "lt" [v 1, v 3], lit "directory_at" [v 0, v 2]] }
+
 /-- Every rule of the map, in the order their ids are given. -/
 def rules : List Rule :=
   [mayWrite] ++ typeOrder "071" ++ typeOrder "072" ++
   [bridge "071" "072" typeSurface messageParentNotSurface, bridge "072" "073" typeParcel messageParentNotParcel] ++
-  lists ++ descendant
+  lists ++ descendant ++ [directoryOpen]
 
 /-- Which class may sit under which. Root takes all three; a thing takes only things. -/
 def mayContain : List Fact :=
@@ -124,11 +130,18 @@ def objectFacts (objectClass index : Nat) (parent : Option (Nat × Nat)) (type s
                    +- physical P2
 -/
 
+/-- Zone 7777 is announced until time 2000, and zone 7778 was until time 1000. -/
+def directoryFacts : List Fact :=
+  [("7777", "gate.test:4433", 2000), ("7778", "late.test:4433", 1000)].flatMap fun (zone, address, holdsUntil) =>
+    [{ relation := "directory_at", first := zone, second := address },
+     { relation := "directory_until", first := zone, second := padded holdsUntil 20 }]
+
 def worldFacts : List Fact :=
   mayContain ++ objectFacts 70 1 none 0 0 ++ objectFacts 71 1 (some (70, 1)) 12 0 ++
   objectFacts 71 2 (some (71, 1)) typeSurface 0 ++ objectFacts 72 1 (some (71, 2)) 3 0 ++
   objectFacts 72 2 (some (72, 1)) typeParcel 0 ++ objectFacts 73 1 (some (72, 2)) 1 0 ++
-  objectFacts 73 2 (some (73, 1)) 2 0 ++ [{ relation := "msf_admin", first := padded 1 20, second := "yes" }]
+  objectFacts 73 2 (some (73, 1)) 2 0 ++ [{ relation := "msf_admin", first := padded 1 20, second := "yes" }] ++
+  directoryFacts
 
 def world : Program := { rules := rules, facts := worldFacts }
 

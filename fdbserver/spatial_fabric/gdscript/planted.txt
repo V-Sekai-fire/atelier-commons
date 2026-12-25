@@ -1,3 +1,4 @@
-planted_0	Type_bType must be greater than or equal to its parent's Type_bType
+planted_0	
 planted_1	Type_bType must be greater than or equal to its parent's Type_bType
-planted_2	yes
+planted_2	Type_bType must be greater than or equal to its parent's Type_bType
+planted_3	yes
