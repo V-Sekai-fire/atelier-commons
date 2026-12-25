@@ -524,6 +524,52 @@ def check_epub(path, epubcheck=None):
 # ---- figures -----------------------------------------------------------------------------------------
 
 
+# A card figure is a loop of two ranges, "idle" and "active". What a loop may do:
+LOOP_RANGES = {"idle", "active"}
+LOOP_DRIFT = 0.04  # the share of the figure's width that a part which is seen at rest may move
+LOOP_GROWTH = 8  # the percent that a part may grow about its point
+LOOP_DIMMEST = 20  # the lowest opacity, in percent, of a part that is seen at rest
+
+
+def loop_findings(name, data):
+    """What is wrong with a card figure's loop, or nothing. Every part is at rest where a range starts and
+    ends, so either range repeats with no jump; a part that is seen at rest moves only a little; and the loop
+    uses shape layers alone, with no expression, image, text or precomposition."""
+    findings = []
+    ends = sorted({0} | {marker["tm"] + marker["dr"] for marker in data["markers"]} | {marker["tm"] for marker in data["markers"]})
+    if data.get("assets"):
+        findings.append(f"{name}: a loop carries no image and no precomposition")
+    if '"x":"' in json.dumps(data, separators=(",", ":")):
+        findings.append(f"{name}: a loop uses no expression")
+    for layer in data["layers"]:
+        who = f"{name}: the part '{layer.get('nm')}'"
+        if layer.get("ty") != 4:
+            findings.append(f"{who} is not a shape layer")
+            continue
+        animated = {key: value["k"] for key, value in layer["ks"].items() if value.get("a") == 1}
+        rest_seen = True
+        for key, keys in animated.items():
+            at = {frame["t"]: frame["s"] for frame in keys}
+            values = [at.get(end) for end in ends]
+            if None in values:
+                findings.append(f"{who} has no key where a range starts or ends")
+                continue
+            if any(value != values[0] for value in values):
+                findings.append(f"{who} is not at rest where a range starts and ends: the loop jumps")
+            if key == "o" and values[0] == [0]:
+                rest_seen = False
+        for key, keys in animated.items():
+            rest = keys[0]["s"]
+            far = max(max(abs(a - b) for a, b in zip(frame["s"], rest)) for frame in keys)
+            if key == "p" and rest_seen and far > LOOP_DRIFT * data["w"]:
+                findings.append(f"{who} moves {far:g} units; a part that is seen at rest moves at most {LOOP_DRIFT * data['w']:g}")
+            if key == "s" and far > LOOP_GROWTH:
+                findings.append(f"{who} grows {far:g} percent; a part grows at most {LOOP_GROWTH}")
+            if key == "o" and rest_seen and min(frame["s"][0] for frame in keys) < LOOP_DIMMEST:
+                findings.append(f"{who} goes under {LOOP_DIMMEST} percent opacity: a part that is seen does not flash")
+    return findings
+
+
 def check_figures(directory, svg2png, lottie2gif):
     directory = Path(directory)
     findings = []
@@ -551,17 +597,24 @@ def check_figures(directory, svg2png, lottie2gif):
             run([svg2png, str(copy)])
             if not copy.with_suffix(".png").exists():
                 findings.append(f"{svg.name}: ThorVG did not draw it")
+        loops = 0
         for lottie in lotties:
+            size = []
             try:
                 data = json.loads(lottie.read_text())
                 if not data.get("markers"):
                     findings.append(f"{lottie.name}: no marker for each step")
+                elif {marker.get("cm") for marker in data["markers"]} == LOOP_RANGES:
+                    loops += 1
+                    findings += loop_findings(lottie.name, data)
+                    # A loop is small and there are many: ThorVG plays each at half its size and at its own rate.
+                    size = ["-r", f"{data['w'] // 2}x{data['h'] // 2}", "-f", str(data["fr"])]
             except json.JSONDecodeError as error:
                 findings.append(f"{lottie.name}: not JSON: {error}")
             copy = Path(scratch, lottie.name)
             copy.write_bytes(lottie.read_bytes())
             answer = subprocess.run(
-                [lottie2gif, copy.name],
+                [lottie2gif, copy.name] + size,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -572,7 +625,7 @@ def check_figures(directory, svg2png, lottie2gif):
                 or "Failed" in answer.stdout + answer.stderr
             ):
                 findings.append(f"{lottie.name}: ThorVG did not play it")
-    print(f"figures: {len(svgs)} SVG, {len(lotties)} Lottie")
+    print(f"figures: {len(svgs)} SVG, {len(lotties)} Lottie, of which {loops} loops")
     if not svgs:
         findings.append("no figure to check")
     fail(findings)
@@ -632,7 +685,7 @@ def pdf_source(document):
         sources = sorted((place / "typst-source.checks").glob("*.typ"))
         if sources and twin.is_file() and twin.read_bytes() == document.read_bytes():
             text = "\n".join(source.read_text(errors="replace") for source in sources)
-            return re.sub(r"\\([^\w\s])", r"\1", text.replace("\u200b", ""))
+            return re.sub(r"\\([^\w\s]|_)", r"\1", text.replace("\u200b", ""))
     return None
 
 
@@ -902,7 +955,7 @@ def check_links(site, mode="local"):
     """mode "served": the site is answered by a server that gives a file for a path and nothing for a
     directory, so a link to a directory is a link to nothing."""
     site = Path(site).resolve()
-    findings, count, outside = [], 0, 0
+    findings, count, outside, siblings = [], 0, 0, 0
     public, allowed = set(Links().public), allowed_addresses()
     # The links of an EPUB, and those of a PDF, which are read in the source Typst made it from.
     bound = []
@@ -976,7 +1029,17 @@ def check_links(site, mode="local"):
                 continue
             resolved = (page.parent / path).resolve() if path else page
             if site not in resolved.parents and resolved != site:
-                findings.append(f"{page.name}: a link leaves the site: {target}")
+                # A set may link to a page of a set that is published beside it. Alone, the set cannot say
+                # whether that page is there: the check of the bundle, which holds the sets together, does.
+                beside = (
+                    resolved.relative_to(site.parent).parts[0]
+                    if site.parent in resolved.parents
+                    else None
+                )
+                if beside in SIBLING_SETS and not (site.parent / beside).exists():
+                    siblings += 1
+                else:
+                    findings.append(f"{page.name}: a link leaves the site: {target}")
             elif not resolved.exists():
                 findings.append(f"{page.name}: a link to nothing: {target}")
             elif mode == "served" and resolved.is_dir():
@@ -1012,10 +1075,13 @@ def check_links(site, mode="local"):
                     f"{script.name}: a script names an address outside the site: {address[:70]}"
                 )
     print(
-        f"links: {count} local links, {outside} links out, {scripts} scripts, {len(SCRIPT_ADDRESSES)} allowed addresses in scripts"
+        f"links: {count} local links, {siblings} links to a set beside this one, {outside} links out, {scripts} scripts, {len(SCRIPT_ADDRESSES)} allowed addresses in scripts"
     )
     fail(findings)
 
+
+# The directories of the sets that are published together, each beside the others.
+SIBLING_SETS = {"commons", "style-guide", "glossary", "documents"}
 
 # The addresses that the scripts of a built site carry. None is asked for by a page of the standard.
 SCRIPT_ADDRESSES = {
