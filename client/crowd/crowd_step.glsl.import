@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://u8rau365h6yr"
+path="res://.godot/imported/crowd_step.glsl-883041d45f9e847905295e6c563a6d32.res"
+
+[deps]
+
+source_file="res://crowd/crowd_step.glsl"
+dest_files=["res://.godot/imported/crowd_step.glsl-883041d45f9e847905295e6c563a6d32.res"]
+
+[params]
+
