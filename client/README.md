@@ -475,6 +475,37 @@ head triangles; the shadow-only mesh holds the same 11,036; and every skinned me
 included, follows the avatar's one skeleton, so the springs move them all. Its controls, both caught: the avatar
 loaded whole shows the wearer 11,036 head triangles, and so does a camera whose cull mask is not set.
 
+## The wearer's muscles, shown
+
+The key M (or `muscles=1`) shows a diagram beside the wearer's avatar: the 700 muscles of MS-Human-700, each as a spindle
+on one ramp of colour from calm to active. How much each muscle works is computed a hundred times a second, on a thread
+of its own, for the clip that the motion matcher plays. **The muscles do not move the avatar.** She has the pose of the
+clip, and a line over the diagram says so. While she stands or steps plainly nothing is known of the muscles, and they
+fade to calm. Nothing runs while the diagram is off.
+
+`nix run .#client_live_muscles_write` builds the library, the skeleton and its motions from public sources and puts them in
+`live_muscles/built/`, with their licences. Without them the key M shows a sentence that says so.
+
+How good it is. Two numbers for each clip, on all 26 clips of the walk: the torque that the muscles leave over, of what
+the motion needs (the limit is 10 percent), and the help that the pelvis gets from nowhere in the worst hundredth of the
+time, of the body's weight (the limit is 30 percent). A real body gets no such help.
+
+| Clips | Torque left over | Help for the pelvis | |
+| --- | --- | --- | --- |
+| Standing, walking, turning (13 clips) | 0.2 to 8.3 % | 0 to 15 % | within the limits |
+| `crouch_idle`, `crouch_walk`, `crouch_walk_right` | 0.0 to 2.7 % | 0 to 22 % | within the limits |
+| `walk_1`, `walk_stop_turn_1` | 10.3 and 10.5 % | 9 and 7 % | just over; 12.7 and 10.4 % before |
+| `deep_crouch_walk` | 2.1 % | 31 % | **a step back**: 19 % before, within the limit |
+| `crouch_walk_left` | 3.6 % | 64 % | not good enough; 53 % before |
+| `jog`, `jog_right`, `start_run`, `stop_run`, `walk_to_run`, `run_to_walk` | 3.8 to 7.6 % | 52 to 165 % | **not good enough** |
+
+- "Before" is the set of motions that this one took the place of, with the same settings and limits. Most clips got better
+  in torque, and most need more help for the pelvis.
+- Of someone who runs, the muscles shown are only a hint. Do not read them as what a runner's muscles do.
+- The gate `live_muscles` holds six of the clips to the limits, with controls that must fail. It prints `deep_crouch_walk`
+  and `crouch_walk_left` each time, and it does not run the running clips.
+- `muscles-simulate=1` lets the muscles move the avatar. It is an experiment and is not calm: she trembles. It stays off.
+
 ## Other people
 
 A person is on the tick when the authority says so. While a session is up the client sends MOVE 32 times a second
