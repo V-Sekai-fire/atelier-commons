@@ -72,6 +72,8 @@ public:
 	void restart(const double* place, const double* velocity);
 	// The motion at the end of the tick: qpos, qvel and qacc.
 	TickReport tick(Mode mode, const double* place, const double* velocity, const double* acceleration);
+	// After a computed tick: what the shown activations leave of the joints' torques, as a share of all of them.
+	double torque_off();
 
 	mjModel* model = nullptr;
 	mjData* data = nullptr; // the body

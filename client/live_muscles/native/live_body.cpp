@@ -145,12 +145,27 @@ void LiveBody::motion_at(int clip, double seconds) {
 	}
 }
 
+// The clips are kept in place with their turning taken out, and the motions are not: this turns the skeleton's space, in the
+// engine's axes, so that its pelvis faces as the clip's hips do.
+void LiveBody::face_clip(int clip, double seconds) {
+	float own[JOINTS * 12];
+	walk_clips::pose_at(walk[clip], static_cast<float>(seconds), own);
+	const double* turn = body.motion->xmat + 9 * part_body[0];
+	const double angle = std::atan2(own[2], own[8]) - std::atan2(turn[3], turn[0]);
+	const double up[3] = { 0.0, 1.0, 0.0 };
+	double about[4];
+	mju_axisAngle2Quat(about, up, angle);
+	mju_quat2Mat(facing, about);
+}
+
 void LiveBody::measure(Drawn& to, double fade) {
 	for (int part = 0; part < JOINTS; part++) {
-		const int which = part_body[part];
+		const int which = row(part);
 		double apart[3], turn[4], back[4], turned[4];
 		mju_sub3(apart, body.data->xpos + 3 * which, body.motion->xpos + 3 * which);
-		to_engine(apart, to.places[part]);
+		double engine[3];
+		to_engine(apart, engine);
+		mju_mulMatVec3(to.places[part], facing, engine);
 		mju_scl3(to.places[part], to.places[part], fade);
 		mju_negQuat(back, body.motion->xquat + 4 * which);
 		mju_mulQuat(turn, body.data->xquat + 4 * which, back);
@@ -159,7 +174,8 @@ void LiveBody::measure(Drawn& to, double fade) {
 		}
 		turned[0] = 1.0 - fade + turn[0] * fade;
 		double axis[3];
-		to_engine(turn + 1, axis);
+		to_engine(turn + 1, engine);
+		mju_mulMatVec3(axis, facing, engine);
 		mju_scl3(turned + 1, axis, fade);
 		mju_normalize4(turned);
 		mju_copy4(to.turns[part], turned);
@@ -190,7 +206,7 @@ void LiveBody::draw_points(const Played& played) {
 		}
 		size_t segment = 0;
 		for (int step = 0; step < MUSCLE_POINTS; step++) {
-			double here[3] = {}, engine[3], world[3];
+			double here[3] = {}, engine[3], faced[3], world[3];
 			if (along.size() > 1) {
 				const double wanted = along.back() * step / (MUSCLE_POINTS - 1.0);
 				while (segment + 2 < along.size() && along[segment + 1] < wanted) {
@@ -205,7 +221,8 @@ void LiveBody::draw_points(const Played& played) {
 			to_engine(here, engine);
 			engine[0] -= pelvis[0];
 			engine[2] -= pelvis[2];
-			mju_mulMatVec3(world, played.space, engine);
+			mju_mulMatVec3(faced, facing, engine);
+			mju_mulMatVec3(world, played.space, faced);
 			float* out = &to[(static_cast<size_t>(muscle) * MUSCLE_POINTS + step) * 4];
 			for (int axis = 0; axis < 3; axis++) {
 				out[axis] = static_cast<float>(world[axis]);
@@ -269,6 +286,7 @@ void LiveBody::tick(const Played& played, double clock) {
 				give_up("the simulated body left the motion; the clip is shown", clock);
 			} else {
 				shown = Shown::Simulated;
+				face_clip(played.clip, played.seconds);
 				measure(next, 1.0);
 				fade_out(next, clock);
 			}
@@ -278,6 +296,7 @@ void LiveBody::tick(const Played& played, double clock) {
 		if (shown != Shown::Simulated) {
 			report = body.tick(Mode::Computed, place.data(), velocity.data(), acceleration.data());
 			shown = Shown::ComputedOnly;
+			face_clip(played.clip, played.seconds);
 			measure(next, 0.0);
 			fade_out(next, clock);
 		}
@@ -346,6 +365,7 @@ void LiveBody::run() {
 		held.lock();
 		over = budget_seconds > 0.0 && times.size() >= 100 && now.tick_mean > budget_seconds ? over + 1 : 0;
 		if (over > 200) {
+			too_slow = true;
 			now.message = "the muscle body is slower than its limit and was turned off";
 			now.shown = Shown::Nothing;
 			drawn[0].clock = drawn[1].clock = -1.0;
@@ -355,7 +375,16 @@ void LiveBody::run() {
 }
 
 std::vector<double> LiveBody::follow(const Played& played, double clock) {
-	if (body.model == nullptr || played.clip < 0 || played.clip >= static_cast<int>(walk.size())) {
+	if (played.clip < 0) { // nothing is asked for: the thread waits, and the next motion begins anew
+		const std::lock_guard<std::mutex> held(lock);
+		target_clock = -1.0;
+		if (!threaded) {
+			next_clock = -1.0;
+		}
+		drawn[0].clock = drawn[1].clock = -1.0;
+		return {};
+	}
+	if (body.model == nullptr || played.clip >= static_cast<int>(walk.size())) {
 		return {};
 	}
 	if (threaded) {
@@ -459,29 +488,37 @@ Status LiveBody::status() {
 	return now;
 }
 
-std::string LiveBody::names() const {
+std::string LiveBody::muscles() const {
 	std::string out;
-	const mjModel* model = body.model;
-	for (int muscle = 0; muscle < model->nu; muscle++) {
-		// The part of the last bone a muscle holds: a leg's bones come from the pelvis, an arm's from a clavicle.
-		int region = 1;
-		const int tendon = model->actuator_trnid[2 * muscle];
-		for (int wrap = model->tendon_adr[tendon]; wrap < model->tendon_adr[tendon] + model->tendon_num[tendon]; wrap++) {
-			if (model->wrap_type[wrap] != mjWRAP_SITE) {
-				continue;
-			}
-			for (int bone = model->site_bodyid[model->wrap_objid[wrap]]; bone > 0; bone = model->body_parentid[bone]) {
-				const std::string name = mj_id2name(model, mjOBJ_BODY, bone);
-				if (name.compare(0, 5, "femur") == 0) {
-					region = 0;
-				} else if (name.compare(0, 8, "humerus_") == 0) {
-					region = 2;
-				}
-			}
-		}
-		out += std::string(mj_id2name(model, mjOBJ_ACTUATOR, muscle)) + " " + std::to_string(region) + "\n";
+	for (int muscle = 0; muscle < body.model->nu; muscle++) {
+		out += std::string(mj_id2name(body.model, mjOBJ_ACTUATOR, muscle)) + " " + std::to_string(body.model->actuator_gainprm[muscle * mjNGAIN + 2]) + "\n";
 	}
 	return out;
+}
+
+std::string LiveBody::stopped() {
+	const std::lock_guard<std::mutex> held(lock);
+	return too_slow ? now.message : std::string();
+}
+
+std::vector<double> LiveBody::parts_apart(int clip, double seconds) {
+	float own[JOINTS * 12];
+	walk_clips::pose_at(walk[clip], static_cast<float>(seconds), own);
+	std::vector<double> out(JOINTS);
+	for (int part = 0; part < JOINTS; part++) {
+		double from_hips[3], engine[3], here[3];
+		mju_sub3(from_hips, body.motion->xpos + 3 * row(part), body.motion->xpos + 3 * row(0));
+		to_engine(from_hips, engine);
+		mju_mulMatVec3(here, facing, engine);
+		const double there[3] = { own[part * 12 + 9] - own[9], own[part * 12 + 10] - own[10], own[part * 12 + 11] - own[11] };
+		out[part] = mju_dist3(here, there);
+	}
+	return out;
+}
+
+int LiveBody::row(int part) const {
+	constexpr int LEFT_FOOT = 6, RIGHT_FOOT = 10;
+	return part_body[!swap_rows ? part : part == LEFT_FOOT ? RIGHT_FOOT : part == RIGHT_FOOT ? LEFT_FOOT : part];
 }
 
 } // namespace live_muscles

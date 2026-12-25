@@ -452,7 +452,9 @@ TickReport MuscleBody::tick(Mode mode, const double* place, const double* veloci
 		mj_fwdPosition(model, data);
 		mj_fwdVelocity(model, data);
 		find_activations(tick_seconds, place, velocity, acceleration, false, report);
-		mju_copy(data->act, activation.data(), model->na);
+		for (int muscle = 0; muscle < model->nu; muscle++) {
+			data->act[muscle] = silence ? 0.0 : activation[swap_sides ? twin[muscle] : muscle];
+		}
 		report.control_seconds = seconds_now() - began;
 	} else {
 		if (floor_as_planned) {
@@ -500,6 +502,23 @@ TickReport MuscleBody::tick(Mode mode, const double* place, const double* veloci
 		report.joint_error_most = std::max(report.joint_error_most, apart);
 	}
 	return report;
+}
+
+// By the engine's own muscles, and not by the solver's word.
+double MuscleBody::torque_off() {
+	mj_fwdActuation(model, data);
+	std::vector<double> off(reduced, 0.0), needed(reduced, 0.0);
+	for (int dof = 0; dof < model->nv; dof++) {
+		const int row = column_of[leader_of[dof]];
+		needed[row] += ratio[dof] * load_force[dof];
+		off[row] += ratio[dof] * (load_force[dof] - data->qfrc_actuator[dof] - data->qfrc_applied[dof]);
+	}
+	double all_off = 0.0, all = 0.0;
+	for (int row = 6; row < reduced; row++) {
+		all_off += std::fabs(off[row]);
+		all += std::fabs(needed[row]);
+	}
+	return all_off / all;
 }
 
 } // namespace live_muscles

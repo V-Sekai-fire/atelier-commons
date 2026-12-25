@@ -65,7 +65,8 @@ public:
 	std::vector<float> points();
 	double share(double clock) const; // from the tick before to the last one, for what is drawn now
 	Status status();
-	std::string names() const; // a line for each muscle: its name, and 0 a leg, 1 the trunk, 2 an arm
+	std::string muscles() const; // a line for each muscle: its name, and the newtons it has at most
+	std::string stopped(); // why nothing runs any more, or nothing
 	void stop();
 
 	std::atomic<bool> threaded{ true };
@@ -75,7 +76,11 @@ public:
 	std::atomic<double> budget_seconds{ 0.0025 }; // a tick, on average; over it the body is given up. 0: any
 	std::atomic<double> error_most{ 0.35 }; // metres, any body off the motion, and
 	std::atomic<double> error_mean{ 0.08 }; // all of them on average: then it is given up
+	std::atomic<bool> swap_rows{ false }; // a control: the left foot is taken for the right one
 	MuscleBody body;
+	// How far each part of the skeleton is from the clip's own in the last tick, both from their hips, in
+	// metres. Two people are not of one size, but a part is nearer to its own than to another.
+	std::vector<double> parts_apart(int clip, double seconds);
 
 private:
 	struct Drawn {
@@ -88,11 +93,13 @@ private:
 		size_t first = 0;
 	};
 
+	int row(int part) const;
 	void run();
 	void tick(const Played& played, double clock);
 	void sample(int clip, double seconds, double* place) const;
 	void motion_at(int clip, double seconds);
 	void fade_out(Drawn& to, double clock) const;
+	void face_clip(int clip, double seconds);
 	void measure(Drawn& drawn, double fade);
 	void draw_points(const Played& played);
 	void give_up(const std::string& why, double clock);
@@ -107,6 +114,7 @@ private:
 	std::condition_variable wake;
 	std::thread thread;
 	bool stopping = false;
+	bool too_slow = false;
 	Played target;
 	double target_clock = -1.0;
 	bool target_switched = false;
@@ -123,6 +131,7 @@ private:
 	double fade_from = -1.0;
 	Drawn faded;
 	std::vector<double> times;
+	double facing[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
 };
 
 } // namespace live_muscles
