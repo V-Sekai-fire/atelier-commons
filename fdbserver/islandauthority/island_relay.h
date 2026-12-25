@@ -24,7 +24,7 @@
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_RELAY_H
 
 #include "fdbserver/netphys/NetphysKeys.h"
-#include "fdbserver/netphys/player_packets.h"
+#include "fdbserver/netphys/people_on_tick.h"
 #include "flow/network.h"
 
 #include <cmath>
@@ -397,12 +397,7 @@ struct TickDelivery {
 	std::vector<CubeSeen> cubes;
 	std::vector<CubeAcross> across; // by zone and gid
 };
-// A person as a tick shows them: their avatar, and those of their parts that are tracked and have come.
-struct PersonSeen {
-	netphys::player::Avatar avatar;
-	std::vector<netphys::player::TrackedPart> parts;
-	bool operator==(PersonSeen const&) const = default;
-};
+using PersonSeen = netphys::people::PersonSeen;
 // The people of a tick, and which of them each viewer was handed.
 struct PeopleTick {
 	struct Viewer {
