@@ -62,11 +62,15 @@ function csr(count,term){
 // vertex: write its next place to body.target before a step.
 // alpha  share of a hard row's step-start error that is kept.
 // gamma  decay of penalties and multipliers from one step to the next.
+// memory  how much of the step before a step uses. 1/3 makes the step second
+//   order (BDF2), which keeps a swing that backward Euler would damp away; it
+//   needs sweeps enough to solve the step, or it gains energy. 0 is backward
+//   Euler, for a sheet too stiff to be solved in a few sweeps.
 // quantum  a sweep that moves no vertex this far, in metres, is the last.
-export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alpha=.9,gamma=.999,quantum=1e-7}){
+export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alpha=.9,gamma=.999,memory=1/3,quantum=1e-7}){
   const count=mass.length,flat=()=>new Float64Array(3*count)
   const body={
-    count,alpha,gamma,iterations,quantum,
+    count,alpha,gamma,memory,iterations,quantum,
     dt:0,                      // the step
     implicit_dt:0,             // the part of it that the end forces act over
     position:Float64Array.from(position),start:Float64Array.from(position),target:Float64Array.from(position),
@@ -94,15 +98,14 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
   const system=new Float64Array(9),mass_over_dt2=new Float64Array(count),reach=new Float64Array(count)
   // Position and velocity the step departs from, and those one step back.
   const from=flat(),older=flat(),older_velocity=flat(),last_dt=new Float64Array(1)
-  // How much of the step before a vertex uses: 1/3 makes the step second
-  // order (BDF2), which keeps a swing that backward Euler would damp away.
-  // 0 is backward Euler, for a vertex whose speed jumped: at the start, after
-  // a change of step, and after a blow. A blow takes two steps, one to reach
-  // the surface and one to lose the speed; `steady` counts the steps since.
+  // How much of the step before a vertex uses: `memory`, or 0 for a vertex
+  // whose speed jumped: at the start, after a change of step, and after a blow.
+  // A blow takes two steps, one to reach the surface and one to lose the
+  // speed; `steady` counts the steps since.
   const past=new Float64Array(count),steady=new Float64Array(count)
 
   function begin_step(dt){
-    body.dt=dt;body.implicit_dt=dt*2/3
+    body.dt=dt;body.implicit_dt=dt*(1-memory)
     // Clock times leave noise in the last digits of a step; that is no change.
     if(abs(last_dt[0]-dt)>.01*dt)steady.fill(0)
     last_dt[0]=dt
@@ -123,7 +126,7 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
       }
       const weight=max(0,min(1,along/load))
       // Drag acts at the step's end, so it adds to the inertia.
-      past[i]=steady[i]>=2?1/3:0
+      past[i]=steady[i]>=2?memory:0
       steady[i]++
       const h=dt*(1-past[i]),resistance=1+body.drag*h
       reach[i]=h
@@ -181,7 +184,7 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
     forget_blows()
     body.slowed=0
     for(let n=0;n<order.length;n++){
-      const i=order[n],share=past[i]*3
+      const i=order[n],share=past[i]?1:0
       for(let k=3*i;k<3*i+3;k++)velocity[k]=share*(place[k]-from[k])/reach[i]+(1-share)*(place[k]-start[k])/dt
       const o=3*i,x=velocity[o]-frame_velocity[o],y=velocity[o+1]-frame_velocity[o+1],z=velocity[o+2]-frame_velocity[o+2]
       const speed=sqrt(x*x+y*y+z*z)
