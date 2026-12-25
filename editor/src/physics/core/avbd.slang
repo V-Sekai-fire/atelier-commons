@@ -27,11 +27,11 @@ void begin_term(Term t){
     default:break;
   }
 }
-void dual_term(Term t){
+void dual_term(Term t,bool hard){
   switch(t.kind){
-    case PULL:{Pull p={t};p.dual();break;}
-    case STRETCH:{Stretch p={t};p.dual();break;}
-    case CONTACT:{Contact p={t};p.dual();break;}
+    case PULL:{Pull p={t};p.dual(hard);break;}
+    case STRETCH:{Stretch p={t};p.dual(hard);break;}
+    case CONTACT:{Contact p={t};p.dual(hard);break;}
     default:break;
   }
 }
@@ -49,7 +49,7 @@ void begin_step(){
   real dt=D[DT],memory=D[MEMORY];
   D[IMPLICIT_DT]=dt*(real(1)-memory);
   // Clock times leave noise in the last digits of a step; that is no change.
-  if(size_of(D[LAST_DT]-dt)>real(.01)*dt)for(int i=0;i<count;i++)D[scalar(STEADY,i)]=0;
+  if(size_of(D[LAST_DT]-dt)>real(.01lf)*dt)for(int i=0;i<count;i++)D[scalar(STEADY,i)]=0;
   D[LAST_DT]=dt;
   for(int k=0;k<3*count;k++)D[flat(START,k)]=D[flat(POSITION,k)];
   for(int i=0;i<count;i++){
@@ -69,7 +69,7 @@ void begin_step(){
     int i=N[N[ORDER]+n],o=3*i;
     // Adaptive warm start: begin with the share of the load that the last
     // step let act, so a supported vertex doesn't start by falling.
-    real along=0,load=1e-30;
+    real along=0,load=real(1e-30lf);
     for(int k=o;k<o+3;k++){
       real a=D[flat(ACCELERATION,k)];
       along+=(D[flat(VELOCITY,k)]-D[flat(PREVIOUS_VELOCITY,k)])/dt*a;
@@ -146,8 +146,9 @@ void step(){
   for(;sweep<N[SWEEPS]&&moved>=quantum;sweep++){
     moved=0;
     for(int n=0;n<N[FREE];n++)moved=most(moved,primal(N[N[ORDER]+n]));
-    for(int t=0;t<term_count;t++)dual_term(terms[t]);
+    for(int t=0;t<term_count;t++)dual_term(terms[t],true);
   }
+  for(int t=0;t<term_count;t++)dual_term(terms[t],false);
   N[DONE]=sweep;
   forget_blows();
   N[SLOWED]=0;
