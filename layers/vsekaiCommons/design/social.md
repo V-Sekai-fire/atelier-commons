@@ -4,9 +4,8 @@ This page covers what makes the world live for the people in it: seeing everyone
 local, roles, the live feed, and the density map. Read [presence](presence.md) first, for halo 0, then
 [build and party](build_and_party.md). This is the product on top of the core, not a rule that the core imposes.
 
-> Decided, not yet built. On `main` a participant is the cubes it holds, and nothing on this page exists. Being
-> built: other people as walking bodies, and their places sent however far they are. No number is reserved for
-> a name, for chat, for an emote, or for the feed.
+> Partly built: other people are walking bodies, and netphysd sends their places however far they are. The rest of this
+> page is decided, and not yet built. No number is reserved for a name, for chat, for an emote, or for the feed.
 
 ## Seeing everyone nearby
 

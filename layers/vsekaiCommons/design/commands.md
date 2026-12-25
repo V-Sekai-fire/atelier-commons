@@ -18,14 +18,14 @@ table to it.
 | ---- | ----------- | ------------- | ----------------------------------------------------------------------- |
 | 1    | `heartbeat` | the authority | sent today                                                              |
 | 2    | `build`     | a client      | the number is kept; the layout is [a proposal](#the-build-command-as-proposed) |
-| 3    | `move`      | a client      | [the layout](#move) is fixed; no authority on `main` takes it           |
-| 4    | `party`     | the authority | [the layout](#the-party) is fixed; no authority on `main` sends it      |
-| 5    | `like`      | a client      | [the layout](#the-like) is fixed; no authority on `main` takes it       |
-| 6    | `layer`     | a client      | [the layout](#layer) is fixed; no authority on `main` takes it          |
-| 7    | `hello`     | a client      | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes it |
-| 8    | `welcome`   | the authority | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` sends it |
-| 9    | `redirect`  | the authority | [the layout](#redirect) is fixed; no authority on `main` sends it       |
-| 10   | `bye`       | either        | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes or sends it |
+| 3    | `move`      | a client      | [the layout](#move) is fixed; both authorities take it                      |
+| 4    | `party`     | the authority | [the layout](#the-party) is fixed; the recruited role sends it          |
+| 5    | `like`      | a client      | [the layout](#the-like) is fixed; the recruited role takes it           |
+| 6    | `layer`     | a client      | [the layout](#layer) is fixed; the recruited role takes it              |
+| 7    | `hello`     | a client      | [the layout](#hello-welcome-and-bye) is fixed; the recruited role takes it |
+| 8    | `welcome`   | the authority | [the layout](#hello-welcome-and-bye) is fixed; the recruited role sends it |
+| 9    | `redirect`  | the authority | [the layout](#redirect) is fixed; both authorities send it              |
+| 10   | `bye`       | either        | [the layout](#hello-welcome-and-bye) is fixed; the recruited role takes it, and netphysd sends it |
 
 The run of each is also in `wire.command_runs` of `core.json`, for a program to read. The whole wire of a session,
 with every message and who sends it, is `asyncapi.yaml` beside this page. `gates/wire_contract.sh` holds it to

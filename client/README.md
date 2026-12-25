@@ -476,7 +476,8 @@ A person is on the tick when the authority says so. While a session is up the cl
 (`cube_sandbox/player_on_tick.gd`): which way the person walks, never where they are. When the authority sends them
 their own `avatar` packet, the client lets go of the three body cubes and sends the head and hands as `tracked_part`
 packets, each an offset from the root that the authority moves. An authority that knows no players drops MOVE, and the
-person stays three held cubes. No authority on `main` knows players. The person's own view steps their root at once by
+person stays three held cubes. The recruited role knows players, and netphysd does with
+`NETPHYSD_PEOPLE=1`. The person's own view steps their root at once by
 the authority's rule and corrects it when the authority's answer differs.
 
 **Who is drawn.** Everybody the authority sends, each once. Nobody disappears with distance: the farther a person is,

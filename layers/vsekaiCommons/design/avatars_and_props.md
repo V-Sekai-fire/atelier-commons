@@ -5,7 +5,8 @@ first, for the classes `avatar`, `tracked_part`, and `prop`, and then [content f
 the `avatar` kind.
 
 > Partly built. The client sends its tracked parts and draws other people as bodies from `avatar` and
-> `tracked_part`. No authority on `main` relays the two classes yet, so there a person is still three held cubes.
+> `tracked_part`. Both authorities relay the two classes, netphysd only with `NETPHYSD_PEOPLE=1`. Without it a person is
+> still three held cubes.
 
 ## What is decided
 
