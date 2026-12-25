@@ -3418,12 +3418,22 @@ struct IslandRelayWorkload : TestWorkload {
 			co_await delay(p_self->linger_seconds);
 			Participant* sent_on = p_participants.back();
 			bool named = false;
-			for (Participant::Redirected const& redirected : sent_on->redirects) {
-				for (Holder const& holder : p_self->holders[1]) {
-					named = named || (redirected.redirect.zone == 1 && redirected.redirect.owner == holder.owner &&
-					                  holder.edge.present() &&
-					                  island_authority::parse_endpoint(redirected.redirect.endpoint) == holder.edge);
+			// Where no commit lands for longer than the lease allows, the holders go quiet and every participant opens
+			// its session again. One that is doing so at this moment is given the time a first session has.
+			double sent_on_by = now() + p_self->phase_seconds;
+			while (true) {
+				for (Participant::Redirected const& redirected : sent_on->redirects) {
+					for (Holder const& holder : p_self->holders[1]) {
+						named =
+						    named || (redirected.redirect.zone == 1 && redirected.redirect.owner == holder.owner &&
+						              holder.edge.present() &&
+						              island_authority::parse_endpoint(redirected.redirect.endpoint) == holder.edge);
+					}
 				}
+				if ((named && sent_on->welcomed) || p_self->plant_wrong_zone_served || now() > sent_on_by) {
+					break;
+				}
+				co_await delay(0.1);
 			}
 			if (!p_self->plant_wrong_zone_served && (!named || !sent_on->welcomed)) {
 				co_return p_self->fail(
