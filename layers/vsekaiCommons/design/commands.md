@@ -233,7 +233,7 @@ The build command is command type 2. Its run is 76 bytes, little-endian:
 | `circle`        | u32       | The circle it's published under                      |
 | `creator`       | u32       | The creator name it credits                          |
 | content address | 32 bytes  | The work: the SHA-512/256 of its casync index. See [The content address](content_format.md#the-content-address) |
-| position        | 3 × Int64 | Where it lands, in micrometers                       |
+| position        | 3 × Int64 | Where it lands in the world, in micrometers                       |
 
 - It writes two rows: `("build", zone, gid)`, and `("work", content address)`, whose value is the circle.
 - It's answered after its commit, as every action is. See [Motion and actions](tick.md#motion-and-actions).
