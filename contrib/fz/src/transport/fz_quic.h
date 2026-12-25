@@ -56,6 +56,18 @@ int fz_quic_set_path(fz_quic *p_quic, const char *p_path);
 // and FZ_WT_CLOSED from then on; it refuses datagrams and takes no new connection, so free it.
 int fz_quic_state(const fz_quic *p_quic);
 uint64_t fz_quic_error(const fz_quic *p_quic);
+// What limits the connection now: the congestion window and what is under way in it, in bytes, the smoothed round trip
+// in microseconds, and the packets sent and lost so far. Zeros without a connection.
+typedef struct {
+	uint64_t window;
+	uint64_t under_way;
+	uint64_t round_trip_us;
+	uint64_t sent;
+	uint64_t lost;
+	uint64_t wrongly_lost; // of those, the ones that were acknowledged after all
+	uint64_t timeouts; // losses that a timer said
+} fz_quic_limits;
+fz_quic_limits fz_quic_read_limits(const fz_quic *p_quic);
 uint64_t fz_quic_next_wake(fz_quic *p_quic, uint64_t p_now_us);
 
 // The WebTransport session on FZ_WT_PATH over the connection, and datagrams on it (one queued each way).
@@ -75,10 +87,12 @@ void fz_quic_set_datagram_receiver(fz_quic *p_quic, fz_datagram_receiver p_recei
 // Outgoing datagrams pulled when the connection can send them, so none waits in fz to be overwritten: once
 // set, each packet that may carry a datagram, and has none from fz_quic_send_datagram, asks p_source for
 // one of at most p_capacity bytes. The source writes it to r_out and returns its length (0: none that
-// fits), and sets *r_more while it holds another. One datagram goes in each packet, as on the slot path.
+// fits), and sets *r_more while it holds another. A packet carries as many of them as fit.
 typedef size_t (*fz_datagram_source)(void *p_context, uint64_t p_now_us, uint8_t *r_out, size_t p_capacity,
 		int *r_more);
 void fz_quic_set_datagram_source(fz_quic *p_quic, fz_datagram_source p_source, void *p_context);
+// Off, each packet carries one of the source's datagrams, and not as many as fit. On unless set.
+void fz_quic_set_bundling(fz_quic *p_quic, int p_on);
 // The source holds a datagram: the connection asks for it, and for the next, as fast as it may send.
 int fz_quic_datagram_ready(fz_quic *p_quic);
 
