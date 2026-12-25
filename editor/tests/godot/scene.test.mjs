@@ -27,7 +27,7 @@ async function read(blob){
 }
 // Two bones, the child listed first; one triangle that a shape moves and one
 // that it does not; nine influences; a see-through material with colours.
-function character({alphaMode='MASK',material={}}={}){
+function character({alphaMode='MASK',material={},root='Skeleton'}={}){
   const parts=[],views=[],accessors=[]
   let size=0
   const put=(array,type,componentType,count)=>{
@@ -41,7 +41,7 @@ function character({alphaMode='MASK',material={}}={}){
   const attributes={POSITION:f('VEC3',6,[0,0,0,1,0,0,0,1,0,0,0,1,1,0,1,0,1,1]),NORMAL:f('VEC3',6,rep(6,[0,0,1])),TEXCOORD_0:f('VEC2',6,[0,0,1,0,0,1,0,0,1,0,0,1]),
     COLOR_0:f('VEC3',6,rep(6,[.0144,.2,1])),JOINTS_0:put(new Uint16Array(24),'VEC4',5123,6),WEIGHTS_0:f('VEC4',6,rep(6,[1,0,0,0]))}
   const json={asset:{version:'2.0',copyright:'Terms travel with the file.'},scene:0,scenes:[{nodes:[0,3]}],
-    nodes:[{name:'Skeleton',children:[2]},{name:'child:bone',translation:[0,1,0]},{name:'parent',children:[1]},{name:'Body',mesh:0,skin:0}],
+    nodes:[{name:root,children:[2]},{name:'child:bone',translation:[0,1,0]},{name:'parent',children:[1]},{name:'Body',mesh:0,skin:0}],
     skins:[{joints:[1,2],inverseBindMatrices:f('MAT4',2,rep(2,identity))}],
     meshes:[{extras:{targetNames:['JawOpen']},primitives:[{attributes,indices:put(Uint16Array.of(0,1,2,3,4,5),'SCALAR',5123,6),material:0,
       targets:[{POSITION:f('VEC3',6,[0,0,0,0,0,0,0,.1,0,...rep(3,[0,0,0])])}]}]}],
@@ -124,6 +124,40 @@ test('a material that glows keeps its emission colour, texture and strength',asy
   assert.deepEqual([...values.get(sets.get('emission_operator')).bytes],[2,0,0,0,1,0,0,0],'glTF multiplies the colour by the texture')
   const dark=materialSets(await read(await godotCalls(character({alphaMode:'OPAQUE'}),{pixels}))).sets
   assert.ok(![...dark.keys()].some(key=>key.startsWith('emission')),'a material that does not glow stays dark')
+})
+// The root takes the recording's name, and "Voice" is the name of a file that has none.
+test('a recording named like one of the scene\'s own nodes keeps its tracks, its face and its script',async()=>{
+  const audio={type:'AudioStreamMP3',properties:{data:Uint8Array.of(1,2,3)},duration:1}
+  for(const root of ['Voice','Skeleton','Tree','Player','LiveFace','Body']){
+    const calls=await read(await godotCalls(character({root}),{pixels,audio}))
+    const values=new Map(calls.filter(c=>c.op==='value').map(c=>[c.reg,c]))
+    const words=(bytes,at,count)=>{
+      const view=new DataView(bytes.buffer),out=[]
+      for(;count--;at+=4+Math.ceil(view.getUint32(at,true)/4)*4)out.push(new TextDecoder().decode(bytes.subarray(at+4,at+4+view.getUint32(at,true))))
+      return out
+    }
+    const string=reg=>words(values.get(reg).bytes,4,1)[0]
+    // A NodePath is its count of names, its count of subnames, a flag, then each name.
+    const steps=reg=>{const {bytes}=values.get(reg),view=new DataView(bytes.buffer);return words(bytes,16,view.getUint32(4,true)&0x7fffffff)}
+    const nodes=new Map(calls.filter(c=>c.op==='node').map(c=>[c.reg,{type:c.type,children:new Map()}]))
+    for(const c of calls)if(c.op==='set'&&c.key==='name'&&nodes.has(c.object))nodes.get(c.object).name=string(c.reg)
+    for(const c of calls)if(c.method==='add_child'){const child=nodes.get(c.args[0]);nodes.get(c.object).children.set(child.name,child)}
+    const top=[...nodes.values()].find(node=>node.type==='Node3D')
+    assert.equal(top.name,root)
+    const found=names=>names.reduce((node,step)=>step==='..'?top:node?.children.get(step),top)?.type
+    const sets=key=>calls.filter(c=>c.op==='set'&&key.test(c.key))
+    const kinds={audio:'AudioStreamPlayer',rotation_3d:'Skeleton3D',blend_shape:'MeshInstance3D'}
+    const tracks=sets(/^tracks\/\d+\/type$/)
+    assert.equal(tracks.length,5,'two clips move the jaw and the bone, and one plays the voice')
+    for(const track of tracks){
+      const target=calls.find(c=>c.op==='set'&&c.object===track.object&&c.key===track.key.replace('type','path'))
+      assert.equal(found(steps(target.reg)),kinds[string(track.reg)],root+': the '+string(track.reg)+' track finds its node')
+    }
+    assert.equal(found(steps(sets(/^target$/)[0].reg)),'MeshInstance3D',root+': live face data finds the face')
+    assert.equal(found(steps(sets(/^anim_player$/)[0].reg)),'AnimationPlayer')
+    const tree=string(sets(/^script\/source$/)[0].reg).match(/get_node\((".*")\)\.animation_finished/)
+    assert.equal(found(JSON.parse(tree[1]).split('/')),'AnimationTree',root+': the script finds its tree')
+  }
 })
 test('influences keep the strongest eight and still add up to one',()=>{
   const set=(first,...w)=>({joints:Uint16Array.of(first,first+1,first+2,first+3),weights:Float32Array.from(w)})
