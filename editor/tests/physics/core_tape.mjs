@@ -28,7 +28,7 @@ export function thrown_block(){
   const pairs=ends.length/2,rest=Array.from({length:pairs},(_,e)=>far(ends[2*e],ends[2*e+1])*(e%3?.9:1))
   const ids=[...mass.keys()],floor=plane([0,1,0],-.03),ball=ellipsoid([.03,.12,.03],[.03,.02,.04])
   const springs=pull({vertices:ids.filter(i=>i%3===0),target:ids.filter(i=>i%3===0).flatMap(i=>position.slice(3*i,3*i+3)),stiffness:ids.filter(i=>i%3===0).map(i=>i%2?Infinity:4)})
-  const terms=[neo_hookean({position,tetrahedra,mu:900,bulk:9e5}),springs,
+  const terms=[neo_hookean({position,tetrahedra,mu:900,bulk:9e5,density:900}),springs,
     stretch({ends,rest,stiffness:Array.from({length:pairs},(_,e)=>e%5?30:Infinity),stiffening:20,lower:0}),
     contact({vertices:ids,surface:floor,friction:.6}),contact({vertices:ids,surface:ball,friction:.2})]
   const solver=make_solver({position,mass,pinned:ids.map(i=>i<2),terms,iterations:4,gamma:.95}),{body}=solver

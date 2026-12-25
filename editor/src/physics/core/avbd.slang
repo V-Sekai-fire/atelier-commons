@@ -21,6 +21,7 @@ static const int NEO_HOOKEAN=0,PULL=1,STRETCH=2,CONTACT=3;
 
 void begin_term(Term t){
   switch(t.kind){
+    case NEO_HOOKEAN:{NeoHookean p={t};p.begin();break;}
     case PULL:{Pull p={t};p.begin();break;}
     case STRETCH:{Stretch p={t};p.begin();break;}
     case CONTACT:{Contact p={t};p.begin();break;}

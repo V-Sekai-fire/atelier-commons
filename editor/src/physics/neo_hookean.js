@@ -13,7 +13,14 @@
 //   mu part  V mu sum_j (g . g_j) (x_j - x)
 //   bulk part  s = w (b - a) x (c - a) over the opposite face a b c,
 //              J = s . (x - a)
-export function neo_hookean({position,tetrahedra,mu,bulk}){
+//
+// density  kg/m^3, for the damping of volume; 0 for none. Tissue that hardly
+// compresses would ring in and out for ever, faster than any step follows. A
+// force against the speed of J, V damping dJ/dt, stops that: just as strong as
+// an element alone needs to come to rest without swinging, for its volume
+// swings with w^2 = 4 bulk sum |g|^2 / density. Slow motion keeps its volume
+// anyway and does not feel it.
+export function neo_hookean({position,tetrahedra,mu,bulk,density=0}){
   const vertices=Int32Array.from(tetrahedra.flat()),count=vertices.length/4
   const volume=new Float64Array(count)
   const moduli=v=>typeof v==='number'?new Float64Array(count).fill(v):Float64Array.from(v)
@@ -22,7 +29,7 @@ export function neo_hookean({position,tetrahedra,mu,bulk}){
   const dot=(m,n)=>m[0]*n[0]+m[1]*n[1]+m[2]*n[2]
   const cross=(m,n)=>[m[1]*n[2]-m[2]*n[1],m[2]*n[0]-m[0]*n[2],m[0]*n[1]-m[1]*n[0]]
   // Per corner: the face opposite, and w, V g . g_a, V g . g_b, V g . g_c.
-  const faces=new Int32Array(12*count),constants=new Float64Array(16*count)
+  const faces=new Int32Array(12*count),constants=new Float64Array(16*count),damping=new Float64Array(count)
   for(let e=0;e<count;e++){
     const ids=[...vertices.subarray(4*e,4*e+4)]
     const corners=ids.map((i,n)=>{
@@ -32,6 +39,7 @@ export function neo_hookean({position,tetrahedra,mu,bulk}){
       volume[e]=Math.abs(determinant)/6
       return {face,w:1/determinant,g:normal.map(v=>v/determinant)}
     })
+    damping[e]=Math.sqrt(bulks[e]*density/corners.reduce((sum,{g})=>sum+dot(g,g),0))
     corners.forEach(({face,w,g},n)=>{
       const k=4*e+n
       face.forEach((i,m)=>{faces[3*k+m]=3*i})
@@ -55,6 +63,6 @@ export function neo_hookean({position,tetrahedra,mu,bulk}){
     }
     return sum
   }
-  return {kind:'neo_hookean',arity:4,vertices,rows_each:0,reals:{mu:mus,bulk:bulks,volume,constants},integers:faces,
+  return {kind:'neo_hookean',arity:4,vertices,rows_each:0,reals:{mu:mus,bulk:bulks,volume,constants,damping,before:new Float64Array(count),grip:new Float64Array(count)},integers:faces,
     volume,determinant,energy}
 }

@@ -28,9 +28,23 @@ Term read_term(int t){
 
 // Stable Neo-Hookean tetrahedra; ../neo_hookean.js says which, and works out
 // the numbers: per element the moduli and the volume, then per corner w and
-// V g . g_a, V g . g_b, V g . g_c; per corner the opposite face, as integers.
+// V g . g_a, V g . g_b, V g . g_c; then per element the damping of its volume,
+// and two that the core fills in at the step start: J there, and that damping
+// times the volume over dt. Per corner the opposite face, as integers.
 struct NeoHookean{
   Term term;
+  int damping(int e){return term.reals+19*term.elements+e;}
+  int before(int e){return term.reals+20*term.elements+e;}
+  int grip(int e){return term.reals+21*term.elements+e;}
+  void begin(){
+    int place=flat(POSITION,0),n=term.elements;
+    for(int e=0;e<n;e++){
+      int k=4*e,o=place+3*term.vertex(k),A=place+N[term.integers+3*k],B=place+N[term.integers+3*k+1],C=place+N[term.integers+3*k+2];
+      real ux=D[B]-D[A],uy=D[B+1]-D[A+1],uz=D[B+2]-D[A+2],vx=D[C]-D[A],vy=D[C+1]-D[A+1],vz=D[C+2]-D[A+2];
+      D[before(e)]=D[term.reals+3*n+4*k]*((uy*vz-uz*vy)*(D[o]-D[A])+(uz*vx-ux*vz)*(D[o+1]-D[A+1])+(ux*vy-uy*vx)*(D[o+2]-D[A+2]));
+      D[grip(e)]=D[damping(e)]*D[term.reals+2*n+e]/D[DT];
+    }
+  }
   void primal(int vertex,int from,int to,inout Block b){
     int o=flat(POSITION,3*vertex),place=flat(POSITION,0),n=term.elements,constants=term.reals+3*n;
     real x=D[o],y=D[o+1],z=D[o+2];
@@ -47,7 +61,8 @@ struct NeoHookean{
       real w=D[constants+4*k],ux=bx-ax,uy=by-ay,uz=bz-az,vx=cx-ax,vy=cy-ay,vz=cz-az;
       real sx=w*(uy*vz-uz*vy),sy=w*(uz*vx-ux*vz),sz=w*(ux*vy-uy*vx);
       real J=-(sx*ax+sy*ay+sz*az),bulk=D[term.reals+n+e]*volume;
-      stamp(b,sx,sy,sz,bulk,bulk*(J-real(1))-mu*volume);
+      real hold=D[grip(e)];
+      stamp(b,sx,sy,sz,bulk+hold,bulk*(J-real(1))-mu*volume+hold*(J-D[before(e)]));
     }
     b.xx+=diagonal;b.yy+=diagonal;b.zz+=diagonal;
     b.x+=force_x;b.y+=force_y;b.z+=force_z;
