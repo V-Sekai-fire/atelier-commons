@@ -93,7 +93,8 @@ func _pose(p_head: Vector3, p_left_hand := Vector3.INF) -> void:
 	_person.poses[1] = Transform3D(Basis.IDENTITY, p_head + Vector3(-0.2, -0.5, -0.2) if p_left_hand == Vector3.INF else p_left_hand)
 	_person.poses[2] = Transform3D(Basis.IDENTITY, p_head + Vector3(0.2, -0.5, -0.2))
 	_person.sample(1.0 / 60.0, _frames)
-	_avatar.follow(_person.parts)
+	# A frame of the test is a sixtieth of a second to the body, however long this desk took for it.
+	_avatar.follow(_person.parts, 0.0, 1.0 / 60.0)
 
 
 ## The left hand's collider: WRIST_RADIUS_METRES at the wrist, and p_far_metres at its far end, or one radius when
@@ -184,7 +185,9 @@ func _process(_delta: float) -> bool:
 					_next("taper, colliders off")
 		"taper, colliders off", "taper", "taper, one radius":
 			if _phase == "taper, colliders off":
-				# The hand is steered until its collider's far end is where it is wanted, and then stays.
+				# The hand is steered until its collider's far end is where it is wanted, and then stays. The trunk turns
+				# with the hand, and may take the tail along: the hand goes after the tail, and not where it once was.
+				_tail_rest_place = _bone_place(_reach_bone)
 				var bone: Transform3D = _updated[_avatar.skeleton.find_bone("LeftHand")]
 				var far_end: Vector3 = bone * (_avatar.colliders[3].get("tail") as Vector3)
 				if _phase_frame == 1:
