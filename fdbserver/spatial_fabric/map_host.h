@@ -125,6 +125,10 @@ struct MapLimits {
 	bool plant_single_as_stored = false;
 	// Another: the sine is given where the cosine is asked for, and the cosine for the sine.
 	bool plant_exchanged_sine_cosine = false;
+	// Another: the guest's answer comes back cut short, so that it is no JSON; and with the second, the run's writes
+	// are applied before that is seen.
+	bool plant_cut_answer = false;
+	bool plant_apply_unread = false;
 	// Seconds each read of a key or a range waits first, as over a slow link to the storage.
 	double plant_read_delay = 0;
 };
@@ -873,6 +877,17 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		outcome.failure = MapFailure::bad_result;
 		co_return outcome;
 	}
+	if (limits.plant_cut_answer) {
+		result.pop_back();
+	}
+	// What the guest answered goes out as JavaScript would write it, and so does each object inside it. Seen to
+	// first: once a write is applied the caller commits it, and an answer that cannot be sent must leave none.
+	std::string answer;
+	bool readable = canonical_answer(result, answer);
+	if (!readable && !limits.plant_apply_unread) {
+		outcome.failure = MapFailure::bad_result;
+		co_return outcome;
+	}
 	// An action that answered with errors wrote nothing that may stand: its writes go no further than here. The
 	// guest asks to keep the writes of one refusal, the one that used an index and wrote nothing else.
 	if (!keep_writes) {
@@ -900,12 +915,11 @@ inline Future<MapOutcome> run_map_action(MapTransaction& transaction,
 		transaction.mark_event_head();
 	}
 	outcome.events = std::move(run.events);
-	// What the guest answered goes out as JavaScript would write it, and so does each object inside it.
-	if (!canonical_answer(result, outcome.result)) {
+	if (!readable) {
 		outcome.failure = MapFailure::bad_result;
-		outcome.result = MAP_FAILED_RESULT;
 		co_return outcome;
 	}
+	outcome.result = std::move(answer);
 	co_return outcome;
 }
 

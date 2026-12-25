@@ -339,6 +339,15 @@ inline Future<Void> run_guest_suite(Database database,
 	report->control("a guest out of calls fails and writes nothing",
 	                throttled.failure == MapFailure::out_of_fuel && before == after);
 
+	MapLimits cut_short = limits;
+	cut_short.plant_cut_answer = true;
+	cut_short.plant_apply_unread = plant == "apply_unread";
+	MapOutcome unread = co_await act_on_map(database, prefix, guest, "RMPObject:name", other, 1, cut_short);
+	after = co_await map_contents(database, prefix);
+	report->control("an answer that is no JSON fails the action, and nothing it wrote is kept",
+	                unread.failure == MapFailure::bad_result && unread.result == MAP_FAILED_RESULT &&
+	                    unread.writes.empty() && unread.events.empty() && before == after);
+
 	std::vector<uint8_t> truncated_guest(guest->begin(), guest->begin() + 40);
 	MapOutcome truncated = co_await act_on_map(database, prefix, &truncated_guest, "RMPObject:name", other, 1, limits);
 	after = co_await map_contents(database, prefix);
