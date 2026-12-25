@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {make_solver} from '../../src/physics/avbd.js'
-import {neo_hookean,total_volume} from '../../src/physics/neo_hookean.js'
+import {neo_hookean} from '../../src/physics/neo_hookean.js'
 
 // A bar of n cubes of side a, five tetrahedra each.
 function bar(n,a){
@@ -17,12 +17,14 @@ function bar(n,a){
   return {position,tetrahedra}
 }
 function body(n=4,mu=600,edit=terms=>terms){
-  const {position,tetrahedra}=bar(n,.03),elastic=neo_hookean({position,tetrahedra,mu,bulk:32*mu})
+  const {position,tetrahedra}=bar(n,.03),elastic=neo_hookean({position,tetrahedra,mu,bulk:100*mu})
   const mass=new Float64Array(position.length/3)
   tetrahedra.forEach((ids,e)=>{for(const i of ids)mass[i]+=elastic.volume[e]*245})
-  const volume=total_volume({position,tetrahedra})
-  const solver=make_solver({position,mass,pinned:[1,1,1,1],terms:edit([elastic,volume]),iterations:10,gamma:.9})
-  return {solver,elastic,volume,position,mass,energy(){
+  const whole=elastic.volume.reduce((a,v)=>a+v)
+  const solver=make_solver({position,mass,pinned:[1,1,1,1],terms:edit([elastic]),iterations:10,gamma:.9})
+  // What share of its volume the bar has lost.
+  const lost=()=>1-elastic.volume.reduce((a,v,e)=>a+v*elastic.determinant(e,solver.body.position),0)/whole
+  return {solver,elastic,lost,position,mass,energy(){
     const {velocity}=solver.body,p=solver.body.position
     let sum=elastic.energy(p)
     for(let i=0;i<mass.length;i++)for(let k=3*i;k<3*i+3;k++)sum+=.5*mass[i]*velocity[k]*velocity[k]
@@ -74,7 +76,6 @@ test('rest stays at rest, and a released stretch only loses energy',()=>{
     const now=b.energy()
     rise=Math.max(rise,now-last);last=now
   }
-  // The hard volume row takes part of the energy at once and gives none back.
   assert.ok(rise<.01*first&&last<first,'rise '+rise/first)
 })
 
@@ -82,7 +83,7 @@ test('volume holds under load, and an element turned inside out rights itself',t
   const load=body(6,300)
   for(let i=0;i<load.mass.length;i++)load.solver.body.acceleration[3*i+1]=-9.81
   run(load.solver,240)
-  const error=Math.abs(load.volume.measure(load.solver.body.position)/load.volume.rest-1)
+  const error=Math.abs(load.lost())
   const tip=load.solver.body.position[3*24+1]
   const turned=body()
   // Push the free end through the attached one.
@@ -91,7 +92,7 @@ test('volume holds under load, and an element turned inside out rights itself',t
   turned.solver.body.drag=6
   run(turned.solver,900)
   t.diagnostic(JSON.stringify({error,tip,worst,after:smallest(turned)}))
-  assert.ok(tip<-.005&&error<1e-3)
+  assert.ok(tip<-.005&&error<.01)
   assert.ok(worst<0&&smallest(turned)>.9)
   // Loads that squeeze the bar from both sides. Planted: with hardly any
   // resistance to volume change it gives way.
@@ -100,11 +101,11 @@ test('volume holds under load, and an element turned inside out rights itself',t
     b.position.forEach((v,k)=>{if(k%3)b.solver.body.acceleration[k]=(.015-v)*4000})
     b.solver.body.drag=20
     run(b.solver,240)
-    return 1-b.volume.measure(b.solver.body.position)/b.volume.rest
+    return b.lost()
   }
   const held=squeeze(),planted=squeeze(()=>[neo_hookean({...bar(4,.03),mu:300,bulk:300})])
   t.diagnostic(JSON.stringify({held,planted}))
-  assert.ok(Math.abs(held)<1e-3&&Math.abs(planted)>.05)
+  assert.ok(Math.abs(held)<.01&&Math.abs(planted)>.05)
 })
 
 // The hard pulls an editor can give: a stall steps once over a whole second
@@ -149,8 +150,4 @@ test('a one-second step or a 10 m/s blow is recovered from, and runs repeat bit 
   c.solver.state.forEach((v,i)=>v.set(saved[i]))
   run(c.solver,20)
   assert.deepEqual(c.solver.state,a.solver.state)
-  // The reading of every row, for looking into a solve.
-  const [row]=a.solver.readings()
-  assert.deepEqual(Object.keys(row),['term','row','vertices','idle','error','multiplier','penalty','force'])
-  assert.ok(Math.abs(row.error)<1e-6&&row.multiplier===row.force)
 })

@@ -26,6 +26,10 @@ test('a free vertex falls and a pulled one hangs at its spring length or its wel
   assert.ok(Math.abs(p[4]+.01*gravity/5)<1e-5)
   assert.ok(Math.hypot(p[6]-2,p[7],p[8])<1e-5)
   assert.ok(Math.abs(weld.rows.lambda[1]+.01*gravity)<1e-3*.01*gravity,'the weld carries the weight')
+  // The reading of every row, for looking into a solve.
+  const row=solver.readings().find(r=>r.term===1&&r.row===1)
+  assert.deepEqual(Object.keys(row),['term','row','vertices','idle','error','multiplier','penalty','force'])
+  assert.ok(Math.abs(row.error)<1e-5&&row.multiplier===row.force&&row.vertices[0]===2)
 })
 
 test('a spring that stiffens hangs where its own curve carries the weight, and goes slack',()=>{

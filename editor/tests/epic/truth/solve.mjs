@@ -26,10 +26,10 @@ export function world(cages){
     const det=dot(a,cross(b,d)),inverse=[cross(b,d),cross(d,a),cross(a,b)].map(r=>r.map(v=>v/det))
     const volume=Math.abs(det)/6
     for(const i of ids)mass[i]+=volume*density/4
-    return {ids,inverse,volume,mu:c.mu,bulk:32*c.mu,cage:n}
+    return {ids,inverse,volume,mu:c.mu,bulk:c.bulk_ratio*c.mu}
   }))
   const x=Float64Array.from(rest.flat()),v=new Float64Array(3*count),force=new Float64Array(3*count)
-  const goal=Float64Array.from(x),swell=new Float64Array(3*count)
+  const goal=Float64Array.from(x)
   const free=[]
   for(let i=0;i<count;i++)if(!attached(i))free.push(i)
   const hold=free.map(i=>{const c=cage(i);return 2700*c.support**2+(c.lowerSupport||0)*Math.max(0,(c.root.y-rest[i][1])/c.height)})
@@ -126,18 +126,6 @@ export function world(cages){
     for(const w of walls)w.impulse=0
     for(let pass=0;pass<400;pass++){
       let worst=0
-      for(let n=0;n<cages.length;n++){
-        let error=0,total=0
-        swell.fill(0)
-        for(const e of elements)if(e.cage===n){
-          total+=e.volume;error+=(deformation(e)-1)*e.volume
-          spread(e,C,1,swell)
-        }
-        let w=0
-        for(const i of free)if(Math.floor(i/nodes)===n)for(let k=3*i;k<3*i+3;k++)w+=swell[k]*swell[k]/mass[i]
-        for(const i of free)if(Math.floor(i/nodes)===n)for(let k=3*i;k<3*i+3;k++)x[k]-=error*swell[k]/mass[i]/w
-        worst=Math.max(worst,Math.abs(error)/total*.03)
-      }
       for(const w of walls){
         const [nx,ny,nz,d]=planes[Math.floor(w.i/nodes)][w.kind],o=3*w.i
         const gap=nx*x[o]+ny*x[o+1]+nz*x[o+2]-d,move=Math.max(-w.impulse,-gap)
