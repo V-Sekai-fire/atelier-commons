@@ -19,6 +19,12 @@ const NAMED_METRES := Nameplate.FAR_GONE_METRES + 2.0
 ## Farther than this a name is placed in every fourth frame.
 const EACH_FRAME_METRES := 9.0
 const FRAMES := 4
+## The packets of a tick come in one frame and are taken in as many as this, for none counts before its own tick, which
+## is the buffer's delay away. Only those of newcomers and of people
+## with a tracked head are taken at once, and that somebody left.
+const NEWS_FRAMES := 4
+## Of many who come at once, so many of the far ones get a Body in a frame; the crowd draws them from their first packet.
+const BODIES_A_FRAME := 4
 const WALKS_CODES := 1500 # about 0.2 m/s
 
 var crowd: Node3D
@@ -32,6 +38,10 @@ var kind_of := Callable()
 ## Whoever is to be held anew in this very frame, for a packet has just let go of them.
 var due := {}
 var _named := {} # of the calm, whoever is near enough for a name
+## How many packets the last take_news() took.
+var taken := 0
+var _share := 0
+var _bodiless := {} # player -> true
 var _turn: Array = []
 var _next := 0
 var _frame := 0
@@ -67,25 +77,40 @@ func start(p_parent: Node, p_files: String, p_crowd: Node3D = null) -> bool:
 
 
 ## What the authority said since the last frame. p_bodies: player -> Body.
-func take_news(p_people: RefCounted, p_bodies: Dictionary, p_self: int, p_left_out: int) -> void:
+func take_news(p_people: RefCounted, p_bodies: Dictionary, p_self: int, p_left_out: int, p_eyes: Vector3, p_about_metres: float) -> void:
 	_frame += 1
 	due.clear()
-	for player: int in p_people.came:
+	taken = 0
+	_share = maxi(_share, ceili(p_people.came.size() / float(NEWS_FRAMES))) if not p_people.came.is_empty() else 0
+	for player: int in p_people.came.keys():
 		var said: Dictionary = p_people.players.get(player, {})
 		if said.is_empty() or player == p_self or player == p_left_out:
+			p_people.came.erase(player)
 			continue
+		if taken >= _share and crowd.is_there(player) and not said.parts & 1 << HEAD:
+			continue
+		taken += 1
+		p_people.came.erase(player)
 		if crowd.bakes.size() > 1 and not crowd.is_there(player):
 			crowd.dress(player, kind_of.call(player))
 		crowd.heard(player, said.position_micrometres, said.velocity_codes, said.tick, said.zone)
-		if not calm.has(player):
-			busy[player] = true
+		if not calm.has(player) and not busy.has(player):
+			var place := Vector3(said.position_micrometres[0], said.position_micrometres[1], said.position_micrometres[2]) / 1e6
+			if p_bodies.has(player) or place.distance_to(p_eyes) < p_about_metres or not crowd.is_there(player):
+				busy[player] = true
+				_bodiless.erase(player)
+			else:
+				_bodiless[player] = true
 		var body: Node3D = p_bodies.get(player)
-		if said.parts & 1 << HEAD:
+		if said.parts & 1 << HEAD and not _bodiless.has(player):
 			wake(body, player)
 			due[player] = true
 		elif body != null and calm.has(player) and maxi(absi(said.velocity_codes[0]), absi(said.velocity_codes[2])) > WALKS_CODES:
 			body.heading = atan2(-said.velocity_codes[0], -said.velocity_codes[2])
-	p_people.came.clear()
+	if not _bodiless.is_empty():
+		for player: int in _bodiless.keys().slice(0, BODIES_A_FRAME):
+			_bodiless.erase(player)
+			busy[player] = true
 
 
 func leave(p_player: int) -> void:
@@ -94,6 +119,7 @@ func leave(p_player: int) -> void:
 	busy.erase(p_player)
 	about.erase(p_player)
 	_named.erase(p_player)
+	_bodiless.erase(p_player)
 
 
 ## p_body is asked after in each frame again.
@@ -142,7 +168,7 @@ func step(p_people: RefCounted, p_bodies: Dictionary, p_viewer: Camera3D, p_now_
 		var body: Node3D = p_bodies.get(player)
 		if body == null or not calm.has(player):
 			continue
-		body.metres = eyes.distance_to(_place_of(p_people, player, ticks))
+		body.metres = eyes.distance_to(crowd.place_shown(player))
 		if body.metres < p_about_metres:
 			about[player] = true
 		else:
@@ -154,16 +180,12 @@ func step(p_people: RefCounted, p_bodies: Dictionary, p_viewer: Camera3D, p_now_
 	for player: int in _named:
 		var body: Node3D = p_bodies.get(player)
 		if body != null and (body.metres < EACH_FRAME_METRES or (_frame + player) % FRAMES == 0):
-			body.root_place = _place_of(p_people, player, ticks)
+			body.root_place = crowd.place_shown(player)
 			body.metres = eyes.distance_to(body.root_place)
 			body.nameplate.place(body.root_place + Vector3.UP * body.standing, eyes, body.share)
 	if p_viewer != null:
 		crowd.pixels_high = int(p_viewer.get_viewport().get_visible_rect().size.y)
 	crowd.step(eyes, ticks, p_delta, _seen_by(p_viewer))
-
-
-func _place_of(p_people: RefCounted, p_player: int, p_ticks: Dictionary) -> Vector3:
-	return crowd.place_of(p_player, p_ticks[p_people.players[p_player].zone])
 
 
 ## [transform, projection] of each eye that p_viewer is, or none, and then everybody is drawn wherever they are.

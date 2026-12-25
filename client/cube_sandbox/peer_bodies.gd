@@ -349,7 +349,9 @@ func _leave_far(p_body: Body) -> void:
 ## Whether p_player is drawn as a person, in either way.
 func is_drawn(p_player: int) -> bool:
 	var body: Body = bodies.get(p_player)
-	return body != null and (body.slot >= 0 or crowd != null and crowd.crowd.is_drawn(p_player) or body.avatar != null and body.avatar.visible) and body.share > 0.0
+	if body == null:
+		return crowd != null and crowd.crowd.is_drawn(p_player)
+	return (body.slot >= 0 or crowd != null and crowd.crowd.is_drawn(p_player) or body.avatar != null and body.avatar.visible) and body.share > 0.0
 
 
 ## Posed by hand, the skeleton keeps its pose until it is told how long has passed.
@@ -365,11 +367,13 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 	var eyes := p_viewer.global_position if seen_from else Vector3.ZERO
 	_frame += 1
 	if crowd != null:
-		crowd.take_news(people, bodies, p_self, left_out)
+		crowd.take_news(people, bodies, p_self, left_out, eyes, FAR_METRES)
 	for player: int in bodies.keys() if crowd == null else people.went.keys() + [p_self]:
-		if bodies.has(player) and (not people.players.has(player) or player == p_self):
-			if crowd != null:
-				crowd.leave(player)
+		if people.players.has(player) and player != p_self:
+			continue
+		if crowd != null:
+			crowd.leave(player)
+		if bodies.has(player):
 			leaving.append(bodies[player])
 			bodies.erase(player)
 	people.went.clear()
@@ -505,10 +509,10 @@ func _rank() -> void:
 	for player: int in bodies if crowd == null else crowd.busy.keys() + crowd.about.keys():
 		var body: Body = bodies.get(player)
 		if body != null and (body.ranked_near or body.metres < FAR_METRES):
-			by_distance.append([body.metres * (NEAR_METRES / FAR_METRES if body.ranked_near else 1.0), body])
-	by_distance.sort_custom(func(p_one: Array, p_other: Array) -> bool: return p_one[0] < p_other[0])
+			by_distance.append([body.metres * (NEAR_METRES / FAR_METRES if body.ranked_near else 1.0), player])
+	by_distance.sort()
 	for index in by_distance.size():
-		var body: Body = by_distance[index][1]
+		var body: Body = bodies[by_distance[index][1]]
 		body.ranked_near = index < AVATARS_MOST and by_distance[index][0] < NEAR_METRES
 		if crowd != null and body.ranked_near:
 			crowd.wake(body, body.player)

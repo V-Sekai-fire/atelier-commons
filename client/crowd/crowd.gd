@@ -446,6 +446,12 @@ func place_of(p_player: int, p_tick: float) -> Vector3:
 			_heard[at + 2] + (_heard[at + 6] + _heard[at + 10] * moves) * 1e-6)
 
 
+## Where p_player is by the clock of the island they were last heard from, as of the last step().
+func place_shown(p_player: int) -> Vector3:
+	var clock: Variant = _clocks[_heard[_slots[p_player] * HEARD_NUMBERS + 3] >> ZONE_SHIFT & ZONES - 1]
+	return place_of(p_player, clock[0] if clock != null else float(_heard[_slots[p_player] * HEARD_NUMBERS + 7]))
+
+
 ## Draws everybody as of p_ticks, the tick of each island by its number, for somebody whose head is at p_eyes. Once a frame, for both eyes together: a person
 ## has one pose and one mesh in the two. p_seen: [Transform3D, Projection] of each eye, and of every other camera there
 ## is, at most EYES_MOST; who is in the sight of none of them is not drawn. Without it everybody is drawn, wherever a
