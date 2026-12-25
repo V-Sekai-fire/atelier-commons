@@ -98,7 +98,7 @@ this page.
 ### The avatar and its arms
 
 - **What it is:** A VRM avatar loaded at run time, sized to the person, with the head bone turned by tracking and the
-  arms solved by a two-bone solver. It is local: other participants still see three cubes.
+  arms solved by a two-bone solver. Other people are drawn with it too when an authority sends them as people, which none on `main` does yet.
 - **Where:** `client/cube_sandbox/avatar.gd`, `client/cube_sandbox/avatar_pose_modifier.gd`,
   `client/cube_sandbox/skeleton_probe.gd`, the add-ons `client/addons/vrm/` and [`client/addons/Godot-MToon-Shader/`].
 - **State:** [built and ungated][states].

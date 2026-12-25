@@ -70,14 +70,19 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
   once, in the engine. Its port to script was removed and isn't to come back.
 - A VRM avatar loads on `main`. It's sized to the person, its head turns with tracking, its arms are solved by
   a two-bone solver, and springs are added to its hair, ears, tail, and skirt at load. The wearer's own head is
-  hidden from the wearer's eyes. It's local: other participants still see three cubes. Capsule colliders aren't
-  built, and no gate runs these checks. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms),
+  hidden from the wearer's eyes. Capsule colliders aren't built. See [the avatar and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms),
   [spring bones](innovations_client_and_editor.md#spring-bones-added-at-load), and [head hiding](innovations_client_and_editor.md#hiding-the-wearers-own-head).
-- Other participants are drawn through an interpolation buffer. The client doesn't dead-reckon: the predictor
-  that is ported and gated on the authority's side isn't in the client, and a port isn't on `main`. See
+- Other participants are drawn through an interpolation buffer. Past the newest sample they're
+  dead-reckoned by a port of the authority's predictor. See
   [Motion and actions](tick.md#motion-and-actions).
-- There's no shader of the look, no meshing pen, no `MOVE`, and no sign-in.
-- No gate of this repository runs a client check. See [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
+- The client sends [`MOVE`](commands.md#move) and its tracked parts, and draws every person whom an authority
+  sends as an `avatar` as a VRM body, with the head and hands from the packets, the arms solved, and the springs
+  stepped locally. That's checked against a scripted relay only, because no authority on `main` knows players yet.
+  With an authority that doesn't, a person is three held cubes, as before. Every peer wears the same avatar,
+  because no message says which one a person wears.
+- There's no shader of the look, no meshing pen, and no sign-in.
+- `gates/client.sh` runs the client's checks that need no server, on the pinned engine. It needs a WSL desk, because
+  that engine is built for Windows only. For what else no gate runs, see [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
 
 The tasks are in [the plan](CORE.md#the-plan): `client_flat`, `headset_bot`, `pointing`, `vrm_local`, and
 `engine_build`.
