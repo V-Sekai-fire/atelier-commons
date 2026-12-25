@@ -28,6 +28,9 @@ TICK_FULL_SCALE_UM = 2 * 500000
 AVATAR_PAYLOAD = [(68, 8, "tick", "u64"), (76, 4, "zone", "u32"), (80, 2, "parts", "u16"), (84, 8, "input_tick", "u64"),
                   (92, 4, "crossings", "u32")]
 PART_PAYLOAD = [(68, 8, "tick", "u64"), (76, 4, "zone", "u32"), (82, 6, "turning", "3 × Int16")]
+# root_x is where the authority's packets have their hlc.
+CLIENT_PART = [(40, 8, "root_x", "Int64"), (68, 8, "tick", "u64"), (76, 4, "zone", "u32"), (80, 1, "part_layout", "u8"),
+               (82, 8, "root_y", "Int64"), (90, 8, "root_z", "Int64")]
 MOVE_RUN_BYTES = 64
 TURNING_PARTS = 8
 

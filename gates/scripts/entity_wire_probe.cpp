@@ -127,7 +127,7 @@ public:
 	template <class Member>
 	Message& field(const char* p_field, Member Struct::* p_member) {
 		Struct set = empty;
-		std::memset(&(set.*p_member), 0xff, sizeof(Member));
+		std::memset(static_cast<void*>(&(set.*p_member)), 0xff, sizeof(Member));
 		return line(p_field, Of<Member>::name(), set);
 	}
 	// A player has 24 bits where it is also the owner in class_owner.

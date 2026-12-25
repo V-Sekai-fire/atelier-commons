@@ -35,6 +35,7 @@ plant "an answer numbered as another" "$design/core.json" 's/"pending": 6/"pendi
 plant "a widened field of a command" "$design/core.json" 's/\[16, 4, "player", "u32"\]/[16, 8, "player", "u64"]/' "commands.md, The Like"
 plant "a command of the unreserved numbers" client/cube_sandbox/command_packets.gd 's/TYPE_HELLO := 7/TYPE_HELLO := 0x7f04/' "TYPE_HELLO is 0x7f04"
 plant "a moved field" "$design/entity_packet.md" 's/^\| 80–81 \| `parts`/| 82–83 | `parts`/' "the reference has parts at 80"
+plant "a moved root of a client's part" "$design/entity_packet.md" 's/^\| 90–97 \| `root_z`/| 88–95 | `root_z`/' "the reference has root_z at 90"
 plant "a second table of numbers" "$design/presence.md" 's/^## Why rings.*/## Classes/' "a second table of numbers"
 plant "another constant in the client" client/cube_sandbox/player_packets.gd 's/PART_REACH_UM := 3000000/PART_REACH_UM := 4000000/' "PART_REACH_UM is 4000000"
 STEP

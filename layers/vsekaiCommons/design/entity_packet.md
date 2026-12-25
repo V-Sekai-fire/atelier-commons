@@ -180,8 +180,6 @@ It's the only sign of it. The authority sends it until the viewer has it. A clie
 
 #### The payload of a tracked part
 
-From the authority:
-
 | Bytes | Field  | Type     | Meaning                                  |
 | ----- | ------ | -------- | ---------------------------------------- |
 | 62–67 | zero   | 6 bytes  | senders write zero                       |
@@ -196,7 +194,7 @@ From the authority:
   turn. The authority reads the rate from the client's last two packets of the part. A client sends none.
 - A part has the root of its own tick in it. The avatar of that tick needn't come with it.
 
-From a client:
+#### A tracked part from a client
 
 | Bytes | Field         | Type    | Meaning                                                             |
 | ----- | ------------- | ------- | ------------------------------------------------------------------- |
