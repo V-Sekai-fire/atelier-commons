@@ -11,7 +11,7 @@ import {contact} from '../contact.js'
 // Of the memory that packed() writes. Raise it whenever a program built from
 // core/ could no longer read what an older one wrote: then the client refuses
 // the older file and the avatar keeps the hair it has.
-export const version=1
+export const version=2
 export const knots=24
 const line_density=2.6e-3   // kg a metre: some forty hairs a guide
 
@@ -34,10 +34,12 @@ export function numbers({stiffness,damping},played=true){
  * bone, 24 a guide. holds  the share of each guide that does not move.
  * shapes  what the hair stays outside: [bone, x y z radius, x y z radius], cones
  * with round ends, where they are at rest.
+ * gravity, and air  what the air takes of the head's speed a second, at most
+ * air_most: the page's own numbers (../../hair-studio/preview.js).
  * every  solve every so many knots; the ones between follow. group  guides a solver.
  */
 export function hang({guides,holds,bones,bone=0,shapes=[],numbers:{hold,bend,drag},every=1,group=20,
-  rate=480,sweeps=4,friction=.2,longest=.1,jump=.5}){
+  rate=480,sweeps=4,friction=0,longest=.1,jump=.5,gravity=5,air=12,air_most=15}){
   const count=holds.length,solvers=[],own=[],m=bones.slice(12*bone,12*bone+12)
   const out=([x,y,z])=>[0,4,8].map(r=>m[r]*x+m[r+1]*y+m[r+2]*z+m[r+3])
   const into=(b,[x,y,z])=>{const q=bones.slice(12*b,12*b+12),d=[x-q[3],y-q[7],z-q[11]];return [0,1,2].map(c=>q[c]*d[0]+q[4+c]*d[1]+q[8+c]*d[2])}
@@ -74,7 +76,7 @@ export function hang({guides,holds,bones,bone=0,shapes=[],numbers:{hold,bend,dra
     delete terms[2].prepare
     if(!shapes.length)terms.pop()
     const solver=make_solver({position,mass,pinned,terms,iterations:sweeps,gamma:.95,memory:0,quantum:0,
-      frame:{bones,bone_of:mass.map(()=>bone),share,shapes,outputs,pull:0,contact:shapes.length?2:-1,rate,longest,jump}})
+      frame:{bones,bone_of:mass.map(()=>bone),share,shapes,outputs,pull:0,contact:shapes.length?2:-1,rate,longest,jump,gravity,air,air_most}})
     solver.body.drag=drag
     solvers.push(solver)
   }

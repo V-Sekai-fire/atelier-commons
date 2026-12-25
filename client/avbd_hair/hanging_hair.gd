@@ -27,10 +27,9 @@ const FADE_SECONDS := 0.3
 ## Somebody whose hair moves counts as this much nearer, so that two people at one distance do not take turns.
 const KEEP_METRES := 0.5
 ## The memory of a solver that this library reads (editor/src/physics/strands/hang.js).
-const VERSION := 1
+const VERSION := 2
 ## A head that turns more than this from one frame to the next was turned by the program, and its hair begins from rest.
 const TURNED_AT_ONCE := 0.5
-const GRAVITY := Vector3(0.0, -9.81, 0.0)
 
 ## An acceleration in the world that swings the hair: wind, or the editor's shake.
 var push := Vector3.ZERO
@@ -69,6 +68,10 @@ var _faced := Basis.IDENTITY
 var _asked := false
 ## Steps a second, the longest frame that is solved and how far a bone may go in one, before all is put at rest.
 var _timing: Array = []
+## Gravity, what the still air takes of the head's speed a second, and the most that may be: the file's numbers.
+var _gravity := 0.0
+var _air := 0.0
+var _air_most := 0.0
 
 
 ## Gives an avatar that has just been set up the moving hair made for it, if there is any: the file beside the avatar's
@@ -227,6 +230,9 @@ func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
 	_hair_bone = int(motion.bone)
 	_places.resize(12 * _bones.size())
 	_metre = motion.metre
+	_gravity = motion.gravity
+	_air = motion.air
+	_air_most = motion.air_most
 	var which := "solver" if own_body or not file.has("far_sizes") else "far"
 	_timing = motion.timing if which == "solver" else motion.far_timing
 	var solvers: RefCounted = ClassDB.instantiate(&"AvbdSolvers")
@@ -327,10 +333,9 @@ func _process_modification_with_delta(p_delta: float) -> void:
 			_places[at + 9] = y.z
 			_places[at + 10] = z.z
 			_places[at + 11] = place.origin.z
-		var down := GRAVITY / size
 		var sideways := push / size
 		_solvers.begin(_places, PackedFloat64Array([_time, _timing[0], _timing[1], _timing[2],
-				down.x, down.y, down.z, sideways.x, sideways.y, sideways.z]))
+				0.0, -_gravity / size, 0.0, sideways.x, sideways.y, sideways.z, _air, _air_most / size]))
 		_asked = true
 		_time = 0.0
 	else:

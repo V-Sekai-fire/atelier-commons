@@ -131,7 +131,7 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
     const told_at=put_reals(new Float64Array(count))
     put_reals(outputs.map(o=>o[2]))
     put_reals(new Float64Array(3*outputs.length),a=>{body.moved=a})
-    const settings_at=put_reals([0,frame.rate,frame.longest,frame.jump,0,-9.81,0,0,0,0],a=>{body.frame=a})
+    const settings_at=put_reals([0,frame.rate,frame.longest,frame.jump,0,-(frame.gravity??9.81),0,0,0,0,frame.air??0,frame.air_most??0],a=>{body.frame=a})
     frame_at=put_integers([n,bones_at,bone_of_at,rest_at,shapes.length,shape_bones_at,shapes_at,outputs.length,outputs_at,told_at,
       settings_at,frame.pull??-1,frame.contact??-1,1,0])
   }

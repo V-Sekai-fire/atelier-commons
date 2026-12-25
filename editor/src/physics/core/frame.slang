@@ -16,8 +16,10 @@ static const int FRAME=14;
 static const int BONES=0,BONE_REALS=1,BINDINGS=2,BINDING_REALS=3,SHAPES=4,SHAPE_BONES=5,SHAPE_REALS=6,
   OUTPUTS=7,OUTPUT_INTEGERS=8,OUTPUT_REALS=9,SETTINGS=10,PULL_TERM=11,CONTACT_TERM=12,AFRESH=13,STEPS_DONE=14;
 // Settings: length of the frame, steps per second, the longest frame that is
-// solved, how far a bone may go in one, gravity x y z, a push x y z.
-static const int TIME=0,RATE=1,LONGEST=2,JUMP=3,GRAVITY=4,PUSH=7;
+// solved, how far a bone may go in one, gravity x y z, a push x y z; how much
+// of its bone's speed the still air takes from a vertex a second, and the most
+// that this may be, as an acceleration.
+static const int TIME=0,RATE=1,LONGEST=2,JUMP=3,GRAVITY=4,PUSH=7,AIR=10,AIR_MOST=11;
 static int frame,frame_settings;
 int part(int k){return N[frame+k];}
 
@@ -61,9 +63,14 @@ void hang(real dt){
     int up=part(BONE_REALS)+48*part(BONES)+3*N[part(BINDINGS)+i];
     Place held=turned(m,D[up]*weight,D[up+1]*weight,D[up+2]*weight);
     real share=D[r+3];
-    D[flat(ACCELERATION,o)]=gx+held.x+share*D[frame_settings+PUSH];
-    D[flat(ACCELERATION,o+1)]=gy+held.y+share*D[frame_settings+PUSH+1];
-    D[flat(ACCELERATION,o+2)]=gz+held.z+share*D[frame_settings+PUSH+2];
+    // The solver's own drag slows a vertex against its bone. This is the wind of
+    // going: what hangs on a bone that goes on at one speed trails behind it.
+    real vx=D[flat(FRAME_VELOCITY,o)],vy=D[flat(FRAME_VELOCITY,o+1)],vz=D[flat(FRAME_VELOCITY,o+2)];
+    real air=D[frame_settings+AIR],most_air=D[frame_settings+AIR_MOST],speed=sqrt(vx*vx+vy*vy+vz*vz);
+    if(air*speed>most_air)air=most_air/speed;
+    D[flat(ACCELERATION,o)]=gx+held.x+share*D[frame_settings+PUSH]-air*vx;
+    D[flat(ACCELERATION,o+1)]=gy+held.y+share*D[frame_settings+PUSH+1]-air*vy;
+    D[flat(ACCELERATION,o+2)]=gz+held.z+share*D[frame_settings+PUSH+2]-air*vz;
   }
   if(part(PULL_TERM)>=0){
     Term t=terms[part(PULL_TERM)];
