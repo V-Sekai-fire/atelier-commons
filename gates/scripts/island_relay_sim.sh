@@ -34,7 +34,7 @@ mkdir -p "$runs"
 store_open "$ROOT/gates/scripts/island_relay_sim.sh" "$ROOT/gates/scripts/simulation_store.sh"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
-more="island_relay_pushes_reordered:3 island_relay_queue_flooded:3 island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19 island_relay_comes_back:20 island_relay_late_timer:27 island_relay_late_restore:28 island_relay_long_restore:29 island_relay_many_builds:30 island_relay_boundary_contend_slow_database:36"
+more="island_relay_pushes_reordered:3 island_relay_queue_flooded:3 island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19 island_relay_comes_back:20 island_relay_late_timer:27 island_relay_late_restore:28 island_relay_long_restore:29 island_relay_many_builds:30 island_relay_strays:57 island_relay_boundary_contend_slow_database:36"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24 island_relay_overlay:25 island_relay_overlay:26"
@@ -318,6 +318,7 @@ reason_of() {
 	*control_lease_in_ticks) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
 	*long_restore_control_unrenewed) echo "taken from an instance that was reading it back|sent nothing by an instance that took the island|B was not sent A's poses" ;;
 	*many_builds_control_first_page) echo "fewer cubes than its rows have" ;;
+	*strays_control_read) echo "has no rows had them read|B was not sent A's poses|sent nothing by an instance" ;;
 	*quiet_late) echo "less than its margin left" ;;
 	*release_without_pose) echo "no committed pose where it was shown" ;;
 	*replies_unidentified) echo "acknowledged before it was committed" ;;

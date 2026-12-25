@@ -139,6 +139,8 @@ constexpr int PUSH_TICK_OFFSET = 62 + (int)island_authority::PROP_TICK_IN_PAYLOA
 constexpr double ANSWERED_WITHIN_SECONDS = 9.0;
 // The builds that a test puts in the rows have gids from this one on, and stand 100 km away.
 constexpr uint32_t BUILT_BEFORE = 100000;
+// A participant that pushes for cubes that never were counts up from this gid.
+constexpr uint32_t STRAY_CUBE = 1000000;
 constexpr int64_t BUILT_BEFORE_POSITION = 100000000000;
 // How long the run watches an island whose database is slower than a span commit's timeout.
 constexpr double STALL_SECONDS = 30.0;
@@ -236,6 +238,8 @@ struct Participant {
 	uint32_t asks_directory_for = 0; // the zone whose holder it connects to; the same, but for the one that errs
 	bool moves_cubes = false; // A: move a cube and let it go, then hold the other and move it for good
 	bool intrudes = false; // B: push a position for the cube A holds, and ask for a cube it is not granted
+	bool pushes_strays = false; // and pushes for cubes that never were, one after another
+	uint64_t strays_pushed = 0;
 	bool only_asks = false; // the one that names another zone: it asks to grab, and pushes
 	bool without_grab = false; // planted: A never grabs the cube it moves
 	uint32_t held_cube = HELD_CUBE; // the cube it holds and moves for good
@@ -1430,6 +1434,8 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_first_page_only;
 	bool wants_same_holder; // the island is restored by the instance that claimed it, however long that takes
 	int builds_before; // so many builds are in zone 0's rows before the role first takes it
+	bool strays; // B pushes for cubes that never were
+	bool plant_unknown_cubes_read;
 	bool comes_back;
 	bool plant_connection_by_address;
 	bool late_joiner;
@@ -1538,6 +1544,8 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_first_page_only = getOption(options, "plant_first_page_only"_sr, false);
 		wants_same_holder = getOption(options, "wants_same_holder"_sr, false);
 		builds_before = getOption(options, "builds_before"_sr, 0);
+		strays = getOption(options, "strays"_sr, false);
+		plant_unknown_cubes_read = getOption(options, "plant_unknown_cubes_read"_sr, false);
 		comes_back = getOption(options, "comes_back"_sr, false);
 		plant_connection_by_address = getOption(options, "plant_connection_by_address"_sr, false);
 		late_joiner = getOption(options, "late_joiner"_sr, false);
@@ -2209,6 +2217,11 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			if (send_request(p_participant, netphys::OP_GRAB, p_participant->intrudes ? FREE_CUBE : HELD_CUBE)) {
 				p_participant->impersonated_last = false;
+				return;
+			}
+			if (p_participant->pushes_strays) {
+				// Each for a cube that never was, as fast as it can.
+				send_pose(p_participant, STRAY_CUBE + (uint32_t)p_participant->strays_pushed++, INTRUDER_POSITION);
 				return;
 			}
 			if (at >= p_participant->next_intrusion && send_pose(p_participant, HELD_CUBE, INTRUDER_POSITION)) {
@@ -3912,10 +3925,12 @@ struct IslandRelayWorkload : TestWorkload {
 		uint64_t pushes_behind = 0;
 		uint64_t most_waiting = 0;
 		uint64_t oldest_begun = 0;
+		uint64_t cubes_read = 0;
 		for (std::pair<const uint32_t, island_authority::Observations::Measured> const& zone :
 		     observations().measured) {
 			spans_waited += zone.second.spans_waited;
 			idle_at_bound += zone.second.idle_at_bound;
+			cubes_read += zone.second.cubes_read;
 			pushes_moved += zone.second.pushes_moved;
 			pushes_behind += zone.second.pushes_behind;
 			most_waiting = std::max(most_waiting, zone.second.most_waiting);
@@ -3937,6 +3952,20 @@ struct IslandRelayWorkload : TestWorkload {
 		    p_self->scenario.c_str(),
 		    (unsigned long long)most_waiting,
 		    1000.0 * oldest_begun * island_authority::TICK_SECONDS);
+		if (p_self->strays) {
+			// Only an action whose outcome is not known has a cube read back, and few of a run's end so.
+			uint64_t pushed = p_participants[1]->strays_pushed;
+			std::printf("island_relay %s: strays: %llu pushes for cubes that never were, %llu cubes read back\n",
+			            p_self->scenario.c_str(),
+			            (unsigned long long)pushed,
+			            (unsigned long long)cubes_read);
+			if (pushed < 1000) {
+				co_return p_self->fail("too few pushes for cubes that never were, so nothing was tried");
+			}
+			if (cubes_read > 50) {
+				co_return p_self->fail("a push for a cube that has no rows had them read");
+			}
+		}
 		if (most_waiting > island_authority::PENDING_ACTIONS_MOST) {
 			co_return p_self->fail("more actions waited at once than the queue may hold");
 		}
@@ -4181,6 +4210,7 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.restoring_unrenewed = p_self->plant_restoring_unrenewed;
 		defects.first_page_only = p_self->plant_first_page_only;
 		defects.rows_page_bytes = p_self->builds_before > 0 ? 10000 : 0;
+		defects.unknown_cubes_read = p_self->plant_unknown_cubes_read;
 		defects.connection_by_address = p_self->plant_connection_by_address;
 		defects.identity_not_scoped = p_self->plant_identity_not_scoped;
 		defects.written_player_accepted = p_self->plant_written_player_accepted;
@@ -4250,6 +4280,7 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_lease_in_ticks, "lease_counted_in_ticks" },
 		       std::pair<bool, const char*>{ p_self->plant_restoring_unrenewed, "restoring_unrenewed" },
 		       std::pair<bool, const char*>{ p_self->plant_first_page_only, "first_page_only" },
+		       std::pair<bool, const char*>{ p_self->plant_unknown_cubes_read, "unknown_cubes_read" },
 		       std::pair<bool, const char*>{ p_self->plant_connection_by_address, "connection_by_address" },
 		       std::pair<bool, const char*>{ p_self->plant_identity_not_scoped, "identity_not_scoped" },
 		       std::pair<bool, const char*>{ p_self->plant_written_player_accepted, "written_player_accepted" },
@@ -4352,6 +4383,7 @@ struct IslandRelayWorkload : TestWorkload {
 				participant->impersonates = which == 1 ? (uint32_t)(1000 * zone + 101) : 0;
 			}
 			participants[2 * zone]->without_grab = p_self->plant_unheld_position;
+			participants[2 * zone + 1]->pushes_strays = p_self->strays;
 			participants[2 * zone]->pushes_a_tick = p_self->burst;
 			participants[2 * zone]->pushes_late = p_self->pushes_late;
 			participants[2 * zone + 1]->byes_to_send = zone == 0 ? p_self->stray_byes : 0;

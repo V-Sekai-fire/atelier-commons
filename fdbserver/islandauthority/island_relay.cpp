@@ -1556,6 +1556,7 @@ Future<Void> load_cube(IslandShell* p_shell, uint32_t p_gid) {
 		Optional<Event> read = co_await within(read_cube(p_shell, p_gid), RESTORE_TIMEOUT_MILLISECONDS);
 		if (observations().recording) {
 			observations().measured[p_shell->zone].read_seconds += now() - started;
+			observations().measured[p_shell->zone].cubes_read++;
 			started = now();
 		}
 		if (read.present()) {
