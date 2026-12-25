@@ -103,7 +103,7 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | Bytes | Field        | Type    | Meaning                                                              |
 | ----- | ------------ | ------- | -------------------------------------------------------------------- |
 | 62–67 | zero         | 6 bytes | senders write zero                                                   |
-| 68–75 | `tick`       | u64     | the island tick that this pose is of, a count, as in the heartbeat   |
+| 68–75 | `tick`       | u64     | the step of the island's people that this pose is of, a count         |
 | 76–79 | `zone`       | u32     | the island                                                           |
 | 80–81 | `parts`      | u16     | the parts that are tracked now                                       |
 | 82–83 | zero         | 2 bytes | senders write zero                                                   |
@@ -115,6 +115,11 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 - `rot` is zero. The root doesn't turn: which way a person faces is read from their head.
 - A part that isn't in `parts` has lost tracking, or was never tracked. The receiver doesn't draw it at its last
   place, and needs no timeout to know.
+- People are stepped and sent 32 times a second, and don't wait for a commit. So this `tick` counts those steps, and
+  isn't to be compared with the heartbeat's.
+- A person is gone from a receiver when avatars of the island, its own among them, have come for 32 of these ticks and
+  theirs hasn't. The client fades them from the 16th on. A tick of which nothing came counts for nobody. When nobody's
+  avatar comes, nobody has left: only the end of the heartbeats or of the session lets go of everybody.
 - A session is sent its own avatar too, and not its own parts. From `input_tick`, a client knows which of its own
   steps the authority hasn't taken yet.
 
@@ -123,7 +128,7 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | Bytes | Field  | Type     | Meaning                                                                         |
 | ----- | ------ | -------- | ------------------------------------------------------------------------------- |
 | 62–67 | zero   | 6 bytes  | senders write zero                                                              |
-| 68–75 | `tick` | u64      | from the authority, the island tick; from a client, the client's own tick       |
+| 68–75 | `tick` | u64      | from the authority, the avatar's `tick`; from a client, the client's own tick       |
 | 76–79 | `zone` | u32      | the island                                                                      |
 | 80–97 | zero   | 18 bytes | senders write zero                                                              |
 

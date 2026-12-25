@@ -24,7 +24,7 @@ const HAND_BACK_SECONDS := 0.2
 const COMES_SECONDS := 0.3
 ## Avatars made before anybody comes, and kept when somebody leaves: making one takes many frames.
 const SPARE_AVATARS := 4
-const LEAVES_SECONDS := 0.5
+const LEAVES_SECONDS := 0.3
 
 
 class Part extends RefCounted:
@@ -213,8 +213,9 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 		if worn:
 			body.avatar.viewer_metres = eyes.distance_to(body.shown[0].pose.origin)
 			body.avatar.follow(body.shown, body.root_place.y, p_delta)
-		if body.share < 1.0:
-			body.fade(1.0 if p_delta <= 0.0 else body.share + p_delta / COMES_SECONDS)
+		var share := minf(1.0 if p_delta <= 0.0 else body.share + p_delta / COMES_SECONDS, people.presence(player))
+		if body.share != share:
+			body.fade(share)
 		for index in MARKED_PARTS:
 			body.markers[index].visible = body.parts[index].valid and not worn
 			body.markers[index].transform = body.parts[index].pose

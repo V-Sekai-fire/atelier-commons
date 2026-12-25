@@ -16,12 +16,14 @@ const NEAR_WHOLE_METRES := 1.1
 const FAR_WHOLE_METRES := 14.0
 const FAR_GONE_METRES := 20.0
 const ABOVE_HEAD_METRES := 0.36
+const FADE_STEPS := 16
 
 
 func _init() -> void:
 	name = "Nameplate"
 	top_level = true
 	font_size = LETTER_PIXELS
+	pixel_size = 1.0 / LETTER_PIXELS
 	outline_size = 18
 	modulate = Color.WHITE
 	outline_modulate = Color(0.04, 0.05, 0.12)
@@ -46,10 +48,14 @@ func place(p_head: Vector3, p_eyes: Vector3, p_share := 1.0) -> void:
 	visible = shown > 0.01
 	if not visible:
 		return
-	pixel_size = letter_metres(distance) / LETTER_PIXELS
 	var at := p_head + Vector3.UP * (ABOVE_HEAD_METRES + letter_metres(distance) * 0.5)
 	var toward := p_eyes - at
 	toward.y = 0.0
-	global_transform = Transform3D(Basis.IDENTITY if toward.length() < 0.01 else Basis(Vector3.UP, atan2(toward.x, toward.z)), at)
-	modulate.a = shown
-	outline_modulate.a = shown
+	# The size is the node's scale, and the fade goes in steps: a Label3D whose own size or colour is set makes its mesh
+	# again, which took a millisecond a frame for each person.
+	var turned := Basis.IDENTITY if toward.length() < 0.01 else Basis(Vector3.UP, atan2(toward.x, toward.z))
+	global_transform = Transform3D(turned.scaled(Vector3.ONE * letter_metres(distance)), at)
+	var step := snappedf(shown, 1.0 / FADE_STEPS)
+	if step != modulate.a:
+		modulate.a = step
+		outline_modulate.a = step
