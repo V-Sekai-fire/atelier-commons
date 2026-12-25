@@ -105,6 +105,10 @@ func _case(p_fault: String, p_people: int, p_nearest := 0.0) -> Dictionary:
 	var times := PackedInt32Array()
 	var steps := PackedInt32Array()
 	var hears := PackedInt32Array()
+	var most_taken := 0
+	var advances := PackedInt32Array()
+	var received := 0
+	var packets := 0
 	var became_near := 0
 	var far_at_first := roots.map(func(p_root: Array) -> bool: return Vector2(p_root[0], p_root[2]).length() > 38e6)
 	for frame in frames:
@@ -125,7 +129,11 @@ func _case(p_fault: String, p_people: int, p_nearest := 0.0) -> Dictionary:
 				var tracked := kind == Kind.HEAD_TRACKED and not timed
 				var said := { player = 300 + who, zone = zone, position_micrometres = roots[who], velocity_codes = codes[who], hlc = tick << 16,
 						tick = tick + 50000 * (zone - ZONE), parts = Packets.PARTS_LEFT if left else 0b10 if tracked else 0, input_tick = 0 }
-				feed.receive_datagram(Packets.encode_avatar(said), next_tick)
+				var bytes := Packets.encode_avatar(said)
+				var asked := Time.get_ticks_usec()
+				feed.receive_datagram(bytes, next_tick)
+				received += Time.get_ticks_usec() - asked
+				packets += 1
 				if tracked:
 					var head: Array[int] = []
 					for axis in 3:
@@ -144,6 +152,8 @@ func _case(p_fault: String, p_people: int, p_nearest := 0.0) -> Dictionary:
 			if frame > 144:
 				times.append(Time.get_ticks_usec() - advanced)
 				steps.append(crowd.microseconds)
+				advances.append(advanced - before)
+				most_taken = maxi(most_taken, bodies.crowd.taken)
 				hears.append(crowd.heard_microseconds)
 			continue
 		if p_fault == "covered" and frame > 1000:
@@ -172,15 +182,16 @@ func _case(p_fault: String, p_people: int, p_nearest := 0.0) -> Dictionary:
 				place += Vector3(HEAD_OFF.x, 0.0, HEAD_OFF.z)
 				if p_fault == "root":
 					crowd.hold(player, body.root_place, 0.0, shown)
-			var off := place.distance_to(crowd.place_of(player, shown))
+			var off := place.distance_to(crowd.place_shown(player))
 			if off > PLACE_METRES:
 				wrong[kind] = "a %s is %.3f m off, %.1f s in" % [Kind.find_key(kind), off, frame * FRAME_USEC / 1e6]
 	if timed:
 		times.sort()
 		steps.sort()
+		advances.sort()
 		hears.sort()
-		print("CROWD_PEOPLE %d people from %.0f m on, %d calm: peer_bodies.draw() takes %.2f ms at the median, %.2f at 95%%, %.2f at most, of a headless run; the crowd's step is %.2f of it and what it hears %.2f" % [p_people, p_nearest,
-				bodies.crowd.calm.size(), times[times.size() / 2] / 1e3, times[times.size() * 95 / 100] / 1e3, times[-1] / 1e3, steps[steps.size() / 2] / 1e3, hears[hears.size() / 2] / 1e3])
+		print("CROWD_PEOPLE %d people from %.0f m on, %d calm: peer_bodies.draw() takes %.2f ms at the median, %.2f at 95%%, %.2f at most, of a headless run; the crowd's step is %.2f of it and what it hears %.2f, at most %d packets a frame. Besides it, player_feed.gd: advance() %.2f at the median, a packet received %.1f us" % [p_people, p_nearest,
+				bodies.crowd.calm.size(), times[times.size() / 2] / 1e3, times[times.size() * 95 / 100] / 1e3, times[-1] / 1e3, steps[steps.size() / 2] / 1e3, hears[hears.size() / 2] / 1e3, most_taken, advances[advances.size() / 2] / 1e3, received / float(packets)])
 	elif became_near == 0:
 		wrong.near = "nobody who walked up became a whole avatar"
 	camera.free()
