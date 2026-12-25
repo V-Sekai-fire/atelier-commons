@@ -157,6 +157,37 @@ inline Future<Void> check_heavy_messages(Database database,
 	co_return;
 }
 
+// An action whose reads outlast the age the cluster serves reads at, whenever it is run: it has an answer, and the
+// session goes on. The planted defect starts it over for ever.
+inline Future<Void> check_long_read(Database database,
+                                    std::string prefix,
+                                    const std::vector<uint8_t>* guest,
+                                    std::string plant,
+                                    GateReport* report) {
+	MapHub hub;
+	hub.database = database;
+	hub.prefix = prefix;
+	hub.guest = *guest;
+	hub.plant = plant;
+	// Four reads, half a minute in all.
+	hub.limits.plant_read_delay = 8.0;
+	PipeConnection connection(&hub, "long", SessionOptions());
+	PipeClient client(&connection);
+	bool up = co_await connect_pipe_client(&client);
+	report->check("a client connects to read for long", up);
+	if (!up) {
+		co_return;
+	}
+	std::string answer = co_await ask_client(&client.client, "RMRoot:update", "{\"twRMRootIx\":1}", 1000.0);
+	report->check_text(
+	    "a read that is always too old is answered as one that could not be run", answer, MAP_FAILED_RESULT);
+	report->check("after as many runs as it may have", hub.actions_run == MAXIMUM_RUNS_TOO_OLD);
+	hub.limits.plant_read_delay = 0;
+	answer = co_await ask_over_pipe(&client, "RMRoot:update", "{\"twRMRootIx\":1}");
+	report->check("the next read of the session is answered", answer.rfind("{\"nResult\":0,", 0) == 0);
+	co_return;
+}
+
 inline Future<Void> run_hub_suite(Database database,
                                   const std::vector<uint8_t>* guest,
                                   std::string plant,
@@ -166,6 +197,7 @@ inline Future<Void> run_hub_suite(Database database,
 	co_await seed_map(database, prefix + "lower/", guest, "{}");
 	co_await check_credentials(database, prefix, guest, plant, report);
 	co_await check_heavy_messages(database, prefix, guest, report);
+	co_await check_long_read(database, prefix, guest, plant, report);
 	co_return;
 }
 

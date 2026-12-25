@@ -125,6 +125,8 @@ struct MapLimits {
 	bool plant_single_as_stored = false;
 	// Another: the sine is given where the cosine is asked for, and the cosine for the sine.
 	bool plant_exchanged_sine_cosine = false;
+	// Seconds each read of a key or a range waits first, as over a slow link to the storage.
+	double plant_read_delay = 0;
 };
 
 enum class MapFailure { none, bad_guest, fault, out_of_fuel, bad_call, bad_result };
@@ -527,6 +529,9 @@ inline Future<bool> serve_map_call(MapTransaction& transaction,
 	int64_t answer = 0;
 	std::string key;
 	std::string value;
+	if (limits.plant_read_delay > 0 && (call == 1 || call == 4)) {
+		co_await delay(limits.plant_read_delay);
+	}
 	switch (call) {
 	case 1: {
 		if (!run.copy_in(a0, a1, limits.key, key)) {

@@ -585,6 +585,11 @@ inline Future<std::string> forward_map_action(MapSession* session, std::string a
 	co_return written;
 }
 
+// How many runs of one action may outlast the age FoundationDB serves reads at. Such a run is started over, for a
+// slow moment of the cluster passes; but an action that needs that long needs it every time, so in the end it is
+// answered as one that could not be run. An action's answer is all of one version, so it is not read on from a later.
+constexpr int MAXIMUM_RUNS_TOO_OLD = 5;
+
 // Runs one action for one session and returns its answer and the answer's place. `has_identifier` says the
 // client wants the answer and will repeat the request under `identifier` until it has it.
 inline Future<RequestOutcome> run_map_request(MapSession* session,
@@ -614,6 +619,7 @@ inline Future<RequestOutcome> run_map_request(MapSession* session,
 
 	Transaction transaction(hub->database);
 	MapTransaction writer{ &transaction, hub->prefix };
+	int runs_too_old = 0;
 	for (;;) {
 		int failure = 0;
 		try {
@@ -676,6 +682,12 @@ inline Future<RequestOutcome> run_map_request(MapSession* session,
 				throw;
 			}
 			failure = error.code();
+		}
+		if (failure == error_code_transaction_too_old && ++runs_too_old == MAXIMUM_RUNS_TOO_OLD &&
+		    hub->plant != "endless_runs") {
+			outcome = RequestOutcome();
+			outcome.answer = MAP_FAILED_RESULT;
+			co_return outcome;
 		}
 		co_await writer.onError(failure);
 	}
