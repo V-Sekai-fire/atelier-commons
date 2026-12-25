@@ -1,0 +1,16 @@
+{
+	"repository": "chibifire-stages/character-marocchino",
+	"commit": "dcd38ff7f6f2ea10a584dca383a6b7c3fab27d36",
+	"files": {
+		"Marocchino.fbx": "52a645cd20990e354eb06b1a6560465bf13b05d6505423c2bce01e2809d5d288",
+		"Textures/Maro.Tx.Acc.Cow.Cherry.png": "8ff58265decc2af64b071d1c54954cc11e700159df30d9ebc64fa62064f3598e",
+		"Textures/Maro.Tx.Bikini.2.Black.png": "bc660593847a0a378c8cb402b4409b029d35725aa96c2f92f467614ac99ae35a",
+		"Textures/Maro.Tx.Body.1.png": "5dbbdac50fc6c4e4bcc06766c698402e5194900ebccca0640325d11194fb51fd",
+		"Textures/Maro.Tx.Eyes.Cherry.png": "2a1aaf1d94f15bedadff3b90c62836cb097ad74e431a9d45325be31d7f1f0bbc",
+		"Textures/Maro.Tx.Face.1.Freckles.png": "0163ef697ac8b958d089c03913fe22d200317903eacbbc292f69d963459e3112",
+		"Textures/Maro.Tx.Hair.Cherry.png": "a5caeccc2296ec15ca00179c2eaa61a6fb63431db445ce4de5b2e164a092579f",
+		"Textures/Maro.Tx.Shoes.png": "1382cece09ddc2d9354d7b3f61e0b311480c02c3bde1f4b2b79e5eec132ba1fe",
+		"Textures/Maro.Tx.Stockings.png": "a0cd93cb9b68bbe1b7283168cac7815789f0d22ec3e57848090f9635167a2496",
+		"Textures/Maro.Tx.Sweater.Cherry.png": "605a59ad341187bd91623d8dedb8af224cb5a9a018bbb797b5172dcf23d3d2b0"
+	}
+}

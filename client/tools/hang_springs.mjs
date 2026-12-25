@@ -45,6 +45,50 @@ export function between(file, chains) {
 	})
 }
 
+/* Hangs what goes with one chain on several: copies of it, turned round the upright line through `middle` by `angles`
+ * (degrees, rising, 0 among them for the chain itself) and as far out as what they carry. Wide hair on one chain cannot
+ * lie on two shoulders. Each vertex goes with the two chains it is between, as much as it went with the one. */
+export function spread(file, chain, middle, angles) {
+	const line = from_root(file, chain), places = file.places(), parents = file.parents(), about = a => [0, Math.sin(a / 2), 0, Math.cos(a / 2)], RAD = Math.PI / 180
+	const [x, , z] = minus(places[chain].place, middle), ahead = Math.atan2(x, z), angle = p => ((Math.atan2(p[0] - middle[0], p[2] - middle[2]) - ahead + 3 * Math.PI) % (2 * Math.PI) - Math.PI) / RAD
+	const held = file.surfaces().map(surface => ({surface, at: new Map([...new Set(surface.indices)].flatMap(v => {
+		const w = [0, 1, 2, 3].reduce((sum, k) => sum + (line.includes(surface.bones[4 * v + k]) ? surface.weights[4 * v + k] : 0), 0)
+		return w ? [[v, angle([...surface.places.subarray(3 * v, 3 * v + 3)])]] : []
+	}))})).filter(({at}) => at.size)
+	const outward = p => Math.hypot(p[0] - middle[0], p[2] - middle[2]), carried = held.flatMap(({surface, at}) => [...at].map(([v, a]) => ({a, y: surface.places[3 * v + 1], out: outward(surface.places.subarray(3 * v, 3 * v + 3))})))
+	const out_at = (a, y) => {
+		const near = carried.map(one => [((one.a - a) / 10) ** 2 + ((one.y - y) / .03) ** 2, one.out]).sort((p, q) => p[0] - q[0]).slice(0, 12)
+		return near.reduce((sum, [, out]) => sum + out, 0) / near.length
+	}
+	const lines = angles.map(a => {
+		if (!a) return line
+		let parent = parents[chain], holds = places[parent]
+		return line.map((index, j) => {
+			const from = places[index], turned = about(a * RAD), own = turn(turned, minus(from.place, middle)), size = Math.hypot(own[0], own[2]), grown = size && out_at(a, from.place[1]) / out_at(0, from.place[1])
+			const place = add(middle, [own[0] * grown, own[1], own[2] * grown]), faced = after(turned, from.turn)
+			const made = node(file, `${file.json.nodes[index].name}_${a < 0 ? 'R' : 'L'}${Math.abs(a)}`, parent, turn(back(holds.turn), minus(place, holds.place)))
+			file.json.nodes[made].rotation = after(back(holds.turn), faced)
+			parent = made, holds = {turn: faced, place}
+			for (const {joints} of file.json.skins) joints.push(made)
+			return made
+		})
+	})
+	for (const {surface, at} of held) {
+		const {JOINTS_0, WEIGHTS_0} = surface.primitive.attributes, {joints} = file.json.skins[surface.skin], slots = Uint16Array.from(file.numbers(JOINTS_0)), weights = file.numbers(WEIGHTS_0)
+		for (const [v, a] of at) {
+			const next = angles.findIndex(other => other > a), k = next < 0 ? angles.length - 1 : Math.max(1, next), share = Math.min(1, Math.max(0, (a - angles[k - 1]) / (angles[k] - angles[k - 1]))), found = new Map
+			for (let i = 4 * v; i < 4 * v + 4; i++) {
+				const j = line.indexOf(joints[slots[i]])
+				for (const [index, w] of j < 0 ? [[joints[slots[i]], 1]] : [[lines[k - 1][j], 1 - share], [lines[k][j], share]]) if (w * weights[i]) found.set(index, (found.get(index) ?? 0) + w * weights[i])
+			}
+			const four = [...found].sort((p, q) => q[1] - p[1]).slice(0, 4), all = four.reduce((sum, [, w]) => sum + w, 0)
+			for (let i = 0; i < 4; i++) slots[4 * v + i] = four[i] ? joints.indexOf(four[i][0]) : 0, weights[4 * v + i] = (four[i]?.[1] ?? 0) / all
+		}
+		file.replace(JOINTS_0, slots), file.replace(WEIGHTS_0, weights)
+	}
+	return lines.map(([start]) => start)
+}
+
 /* Has the skirt ride on the thighs: what carries each chain turns by a share of either thigh's own turn, by the standard
  * (VRMC_node_constraint 1.0). Colliders alone push the chains off to both sides of a raised thigh, and the cloth between
  * them goes through it. `share(round)` is that of the left thigh by the place round the waist: 0 ahead, a quarter turn at
@@ -151,7 +195,10 @@ export function hang_skirt(file, chains, surface, is_skirt, {waist, over, keeps}
 
 // The bind matrices of joints that were added, and of `moved`, which carried no skin: the inverse of where they are at rest.
 export function bind(file, moved) {
-	const places = file.places(), of = index => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...times(places[index].place, -1), 1]
+	const places = file.places(), of = index => {
+		const inverse = back(places[index].turn)
+		return [...[[1, 0, 0], [0, 1, 0], [0, 0, 1]].flatMap(axis => [...turn(inverse, axis), 0]), ...turn(inverse, times(places[index].place, -1)), 1]
+	}
 	for (const skin of file.json.skins) {
 		const old = file.numbers(skin.inverseBindMatrices)
 		const all = skin.joints.flatMap((index, k) => 16 * k < old.length && !moved.includes(index) ? [...old.subarray(16 * k, 16 * k + 16)] : of(index))
