@@ -21,9 +21,22 @@ STEP_US = 31_250
 SECONDS = 40
 ZONE = 7777
 # Metres along the floor from the first of them; the last walks from near to beyond 210 m and back.
-PLACES = {1: 0, 2: 10, 3: 49, 4: 51, 5: 199, 6: 201, 7: 207, 8: 209, 9: 700, 10: 900}
+PLACES = {
+    1: 0,
+    2: 10,
+    3: 49,
+    4: 51,
+    5: 199,
+    6: 201,
+    7: 207,
+    8: 209,
+    9: 700,
+    10: 900,
+    13: 30,
+}
 WALKER, STRANGER = 11, 12
-TURNS, LEAVES = 2, 8
+TURNS, BLINKS = 2, 13
+LEAVING = {8: (20, 24), 3: (18, 23), 13: (19, 22)}  # seconds: from, and to
 BEGIN_US = 1_000_000
 
 
@@ -35,6 +48,17 @@ def codes(player: int, step: int) -> tuple[int, int, int]:
         turn = step // 8 % 8 * math.pi / 4
         return round(4096 * math.cos(turn)), 0, round(4096 * math.sin(turn))
     return 0, 0, 0
+
+
+def is_away(player: int, step: int) -> bool:
+    since, until = LEAVING.get(player, (0, 0))
+    return since * 32 <= step < until * 32
+
+
+def tracked(player: int, step: int) -> int:
+    """The third part of one of them is untracked for half a second, three times."""
+    untracked = player == BLINKS and any(at <= step < at + 16 for at in (200, 258, 316))
+    return 6 if untracked else 14
 
 
 def step_um(code: int) -> int:
@@ -84,7 +108,6 @@ class Told:
 def make(prefix: Path, loss: float, repeats: int) -> None:
     chosen = random.Random(1)
     players = [*PLACES, WALKER]
-    leaves, back = 20 * 32, 24 * 32
     events = [(BEGIN_US, player, player, "connect") for player in [*players, STRANGER]]
     events += [(BEGIN_US + 1, player, player, "up") for player in [*players, STRANGER]]
     events += [(BEGIN_US + 2, player, player, "line enter") for player in players]
@@ -93,7 +116,13 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
         (BEGIN_US + 4, 1, 1, "grab_answer 0"),
     ]
     events += [
-        (BEGIN_US + leaves * STEP_US - 10_000_000, LEAVES, LEAVES, "line mute 14")
+        (
+            BEGIN_US + (since - 10) * 1_000_000,
+            player,
+            player,
+            f"line mute {until - since + 10}",
+        )
+        for player, (since, until) in LEAVING.items()
     ]
     events += [(BEGIN_US + 32 * STEP_US + 10_000, TURNS, TURNS, "line turn")]
     for step in range(33, SECONDS * 32):
@@ -137,8 +166,8 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     if near
                     else 1 if far <= 200 or (state.ring < 2 and far <= 208) else 2
                 )
-                if LEAVES in (person, viewer) and leaves <= step < back:
-                    if viewer != person == LEAVES and state.goodbyes < 3:
+                if is_away(person, step) or is_away(viewer, step):
+                    if not is_away(viewer, step) and state.goodbyes < 3:
                         sent.append(
                             packet(person, place, (0, 0, 0), step, 1, 0, step, 1 << 15)
                         )
@@ -155,6 +184,7 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     (person == TURNS and (step % 16 == 0 or step == 33))
                     or expected != place
                     or state.velocity != ways[person]
+                    or tracked(person, step) != tracked(person, step - 1)
                 )
                 state.place = expected
                 turn = step % (1, 2, 8)[state.ring] == 0
@@ -172,11 +202,22 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     state.place, state.velocity = place, ways[person]
                     if person == viewer or chosen.random() >= loss:
                         sent.append(
-                            packet(person, place, ways[person], step, 1, 0, step, 14)
+                            packet(
+                                person,
+                                place,
+                                ways[person],
+                                step,
+                                1,
+                                0,
+                                step,
+                                tracked(person, step),
+                            )
                         )
                     for part in (
                         (1, 2, 3) if state.ring == 0 and person != viewer else ()
                     ):
+                        if not tracked(person, step) & 1 << part:
+                            continue
                         turned = (
                             rotation(part, step)
                             if person == TURNS and step > 32
@@ -205,7 +246,16 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     person == 1 and step % (1, 2, 8)[state.ring] == 0
                 ):  # the cube in their hand
                     sent.append(
-                        packet(1, (0, 1_200_000, 0), (0, 0, 0), step, 4, ZONE, step, 0)
+                        packet(
+                            1,
+                            (step * 50_000, 1_200_000, 0),
+                            (0, 0, 0),
+                            step,
+                            4,
+                            ZONE,
+                            step,
+                            0,
+                        )
                     )
             if step == 3:
                 sent.append(
@@ -350,7 +400,10 @@ def main() -> int:
             command += [option, f"{prefix}.{ending}"]
         if name == "half_in_a_thousand":
             command += ["--fail-share", "0.5"]
+        if name.startswith("loss"):
+            command += ["--loss"]
         if name == "right":
+            command += ["--returns"]
             command += ["--controls", "--ring", "0", "--ring", "1", "--ring", "2"]
         answer = subprocess.run(command, capture_output=True, text=True)
         verdict = "VIS:" in answer.stdout

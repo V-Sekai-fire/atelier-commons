@@ -38,7 +38,16 @@ ROSTER = {
     322: "silent for fourteen seconds, and back",
     323: "gone without a word, and back",
     324: "near, with a cube 40 m over their head, and no tracked part",
+    325: "silent as 322 is, and back before them",
+    326: "silent as 322 is, and back after them",
+    327: "still beside 322",
+    328: "still beside 322, with head and hands that turn",
+    347: "still beside 322, after a hand of theirs was not tracked four times",
 }
+
+
+# A hand that isn't tracked for half a second. Four times, 1.8 s apart, so that the keyframe hides it once at most.
+HAND_LOST = ["parts 6", "wait 0.5", "parts 14", "wait 1.3"] * 4
 
 
 def cases() -> list[str]:
@@ -48,7 +57,7 @@ def cases() -> list[str]:
     def walk(player: int, *commands: str, parts: int = 14) -> None:
         begin = [f"parts {parts}", "enter", "wait 1"]
         lines.extend(
-            f"{player} {command}" for command in [*begin, *commands, "meet end 23"]
+            f"{player} {command}" for command in [*begin, *commands, "meet end 28"]
         )
 
     def go(x: float, z: float) -> str:
@@ -106,17 +115,25 @@ def cases() -> list[str]:
         go(-10, -14),
     )
     walk(324, "hand 0 40 0", "grab 4", go(4, -20), parts=0)
+    # Everybody's keyframe has a tick of its own, by their number. These and 305 are some ten ticks apart, so that whenever 322
+    # is back, somebody's is not at hand to hide that they were not sent again.
+    walk(325, go(14, -8), "mute 12.5", "wait 3")
+    walk(326, go(18, -10), "mute 19", "wait 3")
+    walk(327, go(6, -16))
+    walk(347, go(16, -16), *HAND_LOST)
+    lines.append("328 wait 0.25")  # their head turns at other ticks than 301's
+    walk(328, "turn", go(4, -8))
     return lines
 
 
 def short() -> list[str]:
-    """Ten people and a minute, in which each planted defect of the server shows."""
+    """Fifteen people and a minute, in which each planted defect of the server shows."""
     lines: list[str] = []
 
     def walk(player: int, *commands: str) -> None:
         lines.extend(
             f"{player} {command}"
-            for command in ["parts 14", "enter", "wait 1", *commands, "meet end 10"]
+            for command in ["parts 14", "enter", "wait 1", *commands, "meet end 15"]
         )
 
     walk(301, "turn", "hand 0 1.2 0", "grab 1", "wait 62")
@@ -134,6 +151,14 @@ def short() -> list[str]:
     )  # leaves the world after ten seconds, and returns
     walk(309, "go -5 -10", "vanish", "wait 16", "connect", "enter", "wait 4")
     walk(310, "go 20 20", "pass -20 20", "pass 20 20", "go -20 20")
+    # 308, 313 and 314 come back at three times. Who stands still has keyframes some ten ticks apart, by their numbers 302,
+    # 312 and 322, so that somebody's is never at hand to hide that they were not sent again.
+    walk(312, "go 3 4", *HAND_LOST)
+    walk(322, "go -3 4")
+    walk(313, "go 8 -6", "mute 13", "wait 4")
+    walk(314, "go -8 -6", "mute 19.3", "wait 4")
+    lines.append("321 wait 0.25")  # their head turns at other ticks than 301's
+    walk(321, "turn", "go 2 8")
     return lines
 
 

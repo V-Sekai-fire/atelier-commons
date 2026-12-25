@@ -5,7 +5,7 @@
 #                        no_result | again NAME
 #
 #   cases      one centre and people about it at every distance to 900 m, and the judge's controls on that recording
-#   short      ten people for a minute, in which each planted defect shows
+#   short      fifteen people for a minute, in which each planted defect shows
 #   pauses     the short walks, and each third client stands still for 60 ms every two seconds, as a headset on a radio link
 #   crowd      $SIGHT_PEOPLE people (64) who walk within 50 m of one another
 #   crowd_far  the same between 60 and 150 m from one who stands
@@ -20,7 +20,8 @@
 # NETPHYSD; which program answers on the port is asked of the kernel before the walks and after them.
 # NETPHYSD, NETPHYSD_PLANTED, OLD_NETPHYSD (for no_result), PEOPLE_RECORDER, FDBSERVER, FDBCLI, SEED and GUEST_ELF name
 # the programs, and WORK a directory. $SIGHT_PORT and $SIGHT_FDB_PORT are its ports. $SIGHT_SERVER_CPUS and
-# $SIGHT_RECORDER_CPUS, and $SIGHT_JUDGE_CPUS for quiet, are lists of processors for taskset, apart from each other, so that neither slows the other down.
+# $SIGHT_RECORDER_CPUS, and $SIGHT_JUDGE_CPUS for quiet, are lists of processors for taskset, apart
+# from each other, so that neither slows the other down.
 set -euo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 port="${SIGHT_PORT:-7883}"
@@ -58,7 +59,7 @@ start_database() {
 	taskset -c "$server_cpus" "$FDBSERVER" -p "127.0.0.1:$fdb_port" -C "$cluster" -d "$data" -L "$state/logs" > "$state/fdbserver.out" 2>&1 &
 	database_pid=$!
 	timeout 120 "$FDBCLI" -C "$cluster" --timeout 100 --exec 'configure new single memory'
-	SEED_ZONES="${SIGHT_ZONES:-7777}" SEED_PLAYERS="$(seq -s , 301 324),$(seq -s , 401 464)" "$SEED" "$cluster" "$GUEST_ELF"
+	SEED_ZONES="${SIGHT_ZONES:-7777}" SEED_PLAYERS="$(seq -s , 301 350),$(seq -s , 401 464)" "$SEED" "$cluster" "$GUEST_ELF"
 	(umask 077 && head -c 32 /dev/urandom | base64 -w0 > "$state/certs/ca-seed.b64")
 }
 
@@ -125,7 +126,9 @@ live() {
 	judge "$name" "$program" "$@" || status=$?
 	return "$status"
 }
-# verdicts: wait for those that are being made, print them, and fail if one of them did
+# verdicts: wait for those that are being made, print them, and fail if one of them did. Exit status 4 says that people
+# passed and only held cubes did not: that is told at the end, and stops nothing.
+cubes_failed=""
 verdicts() {
 	local each status one=0
 	for each in "${judges[@]}"; do
@@ -133,23 +136,24 @@ verdicts() {
 		wait "${each#*:}" || status=$?
 		echo "== the verdict on ${each%%:*}, exit status $status"
 		cat "$state/${each%%:*}.verdict"
-		if [ "$status" != 0 ]; then one=1; fi
+		if [ "$status" = 4 ]; then cubes_failed=yes; elif [ "$status" != 0 ]; then one=1; fi
 	done
 	judges=()
 	return "$one"
 }
-cases() { live cases "$NETPHYSD" cases -- --clock --ring 0 --ring 1 --ring 2 "$@"; }
-short() { live short "$NETPHYSD" short -- --clock --ring 0 --ring 1; }
+cases() { live cases "$NETPHYSD" cases -- --returns --clock --ring 0 --ring 1 --ring 2 "$@"; }
+short() { live short "$NETPHYSD" short -- --returns --clock --ring 0 --ring 1; }
 pauses() { live pauses "$NETPHYSD" short --pauses -- --clock --ring 0 --ring 1; }
 crowd() { live crowd "$NETPHYSD" crowd --people "${SIGHT_PEOPLE:-64}" --seconds 30 -- --clock --ring 0; }
 crowd_far() {
 	live crowd_far "$NETPHYSD" crowd --people "${SIGHT_PEOPLE:-64}" --seconds 30 --least 60 --most 150 -- --clock --ring 1
 }
 planted() {
-	local each plant status=0
+	local each plant loss status=0
 	for each in "${@:?name the defects, each as NAME:VERDICT}"; do
-		plant="${each%%:*}"
-		live "planted_${plant//,/_and_}" "$NETPHYSD_PLANTED" short -- --setting "NETPHYSD_PLANT=$plant" --expect "${each#*:}" || status=1
+		plant="${each%%:*}" loss=""
+		if [[ "$plant" == *loss_* ]]; then loss=--loss; fi
+		live "planted_${plant//,/_and_}" "$NETPHYSD_PLANTED" short -- --setting "NETPHYSD_PLANT=$plant" --expect "${each#*:}" ${loss:+"$loss"} || status=1
 	done
 	return "$status"
 }
@@ -180,6 +184,10 @@ quiet)
 	else
 		failed=1
 		echo "the plain run did not pass, so nothing else was run"
+	fi
+	if [ -n "$cubes_failed" ]; then
+		echo "held cubes failed"
+		if [ "$failed" = 0 ]; then failed=4; fi
 	fi
 	echo "== the end, $(date +%T)"
 	;;
