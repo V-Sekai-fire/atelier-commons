@@ -102,6 +102,11 @@ target_include_directories(netphys_loadclient PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(netphys_loadclient PRIVATE netphys)
 set_target_properties(netphys_loadclient PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- people_recorder: people who walk by a script and a recording of what each is sent (gates/people_sight.sh) ----
+add_executable(people_recorder EXCLUDE_FROM_ALL tools/people_recorder.cpp)
+target_include_directories(people_recorder PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(people_recorder PRIVATE netphys)
+
 # ---- resident_proof: the standalone determinism/physics proof harness (a test driver, NOT deployed) ----
 # It drives the real content-addressed guest ELF through the real carved FlowRV interpreter over the per-
 # tick NETPHYS_TICK protocol -- no FDB, no network -- so a double-run with a different entropy/clock seed
