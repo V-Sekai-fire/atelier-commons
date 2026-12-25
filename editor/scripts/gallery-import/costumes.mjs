@@ -64,23 +64,22 @@ const hairWords=[...colours,[/\bblonde?\b|golden/i,'#d9b878'],[/\bplatinum\b/i,'
 // An English spelling that belongs to somebody else's character gets the name's own reading.
 const respell={'Ai Hoshino':'Aii Hoshino'}
 roster.forEach((c,n)=>{
-  const p=people[c.id],adult=gatedCards.has(c.分类),family=families[c.分类],id='character-'+String(n+1).padStart(4,'0'),name=respell[p?.name]??p?.name??c.id
+  const p=people[c.id],family=families[c.分类],id='character-'+String(n+1).padStart(4,'0'),name=respell[p?.name]??p?.name??c.id
   // Every card is of an adult. A person described as childlike still has no place in the 18+
-  // set. The clothes alone say nothing of a person, so the outfit is kept.
-  if(adult&&(/幼态|幼齿|童颜|萝莉|稚嫩|少女感|学生|学院|校园/.test(c.外貌描述+c.标题+c.标签.join())||/child|loli|school|student|teen/i.test(p?.title+p?.summary))){
-    dropped.push(c.id)
-    add(c.id,p.title,c.标题,family,adult,p.summary.replace(/\.$/,'').split(/,\s*(?:and\s+)?/))
-    return
-  }
-  const common={id,name:{zh:c.姓名,en:fit(clean(name))},tags:[family,c.画风==='二次元'?'anime-reference':'everyday-reference',c.性别==='男'?'man':'woman'],adult}
+  // set, whatever the body. Such a character is in the general set and comes without the card's
+  // revealing outfit. The clothes alone say nothing of a person, so the outfit stays gated.
+  const revealing=gatedCards.has(c.分类),childlike=revealing&&(/幼态|幼齿|童颜|萝莉|稚嫩|少女感|学生|学院|校园/.test(c.外貌描述+c.标题+c.标签.join())||/child|loli|school|student|teen/i.test(p?.title+p?.summary))
+  const adult=revealing&&!childlike
+  if(childlike)dropped.push(c.id)
+  const common={id,name:{zh:c.姓名,en:fit(clean(name))},tags:[childlike?'everyday':family,c.画风==='二次元'?'anime-reference':'everyday-reference',c.性别==='男'?'man':'woman'],adult}
   const age=Number(c.年龄),height=parseFloat(c.身高)
-  const outfit=p&&add(c.id,p.title,c.标题,family,adult,p.summary.replace(/\.$/,'').split(/,\s*(?:and\s+)?/))
+  const outfit=p&&add(c.id,p.title,c.标题,family,revealing,p.summary.replace(/\.$/,'').split(/,\s*(?:and\s+)?/))
   const face=faces[c.id]?.values&&plain(faces[c.id].values)
   // The Atelier body is a woman's. The ten men wait for a base of their own.
   const why=c.性别==='男'?'no body base':!(age>=18)?'age':!face?'no face yet':!(height>=120&&height<=220)?'height':null
   if(why){characters.push({...common,state:'blank'});index.push([id,c.id,'blank',why]);return}
   const hair=p?.hair??'',colour=[...hairWords].map(([re,v])=>[hair.search(re),v]).filter(([i])=>i>=0).sort((a,b)=>a[0]-b[0])[0]?.[1]
-  characters.push({...common,state:'ready',style:{rendering:'atelier',family,palette:outfit?.style?.palette??[]},height,face,look:colour?{hairColor:colour}:{},...(outfit?.state==='ready'?{outfit:outfit.id}:{})})
+  characters.push({...common,state:'ready',style:{rendering:'atelier',family:childlike?'everyday':family,palette:childlike?[]:outfit?.style?.palette??[]},height,face,look:colour?{hairColor:colour}:{},...(outfit?.state==='ready'&&!childlike?{outfit:outfit.id}:{})})
   index.push([id,c.id,'ready'])
 })
 for(const [kind,list] of [['outfits',outfits],['characters',characters]])for(const adult of [false,true]){
@@ -96,4 +95,4 @@ writeFileSync(work+'/report/index.tsv',index.map(r=>r.join('\t')).join('\n'))
 const ranked=[...missing].sort((a,b)=>b[1]-a[1])
 writeFileSync(work+'/report/unmapped.tsv',ranked.map(r=>r.join('\t')).join('\n'))
 console.log('not made yet: '+ranked.slice(0,24).map(([k,n])=>k+' '+n).join(', '))
-if(dropped.length)console.log('left out of the 18+ set: '+dropped.filter(d=>d.startsWith('char_')).length+' characters described as childlike, '+dropped.filter(d=>!d.startsWith('char_')).length+' school swimsuits, replaced by 4 college team and club swimsuits')
+if(dropped.length)console.log('left out of the 18+ set: '+dropped.filter(d=>d.startsWith('char_')).length+' characters described as childlike (in the general set, without the outfit), '+dropped.filter(d=>!d.startsWith('char_')).length+' school swimsuits, replaced by 4 college team and club swimsuits')

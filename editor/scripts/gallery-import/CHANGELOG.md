@@ -111,7 +111,7 @@ the preset's own green. Both rules are corrected. What is missing, by how many o
 order in which parts are to be built.
 
 Left out of the 18+ set: 19 characters whose card describes them as childlike, and 4 school swimsuits. The 19 outfits
-are kept, without the person. Four college team and club swimsuits of our own design take the places of the school ones. Nothing else is left out, and no name is shortened.
+are kept, without the person, and the 19 characters are in the general set, without the outfit. Four college team and club swimsuits of our own design take the places of the school ones. Nothing else is left out, and no name is shortened.
 
 ## Poses that ship, iteration 11
 
