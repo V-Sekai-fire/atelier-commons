@@ -296,7 +296,7 @@ export function hairPanel(ctx,colors){
         const {positions,indices,flowMap}=studio.asset
         const curves=await solve(studio.source.geometry,s.fit,progress,signal,flowMap,flowMap?.coverage?studio.scalpRadius:null)
         if(!alive())return
-        if(draft.method==='mesh')studio.seat(s.fit.facial).settle(curves,draft.data.dress)
+        if(draft.method==='mesh')studio.seat(s.fit.facial).settle(curves,{...draft.data.dress,fitted:studio.source.geometry.attributes.position.array})
         stop.hidden=true
         bar.value=100
         msg.textContent='Preparing the preview…'
