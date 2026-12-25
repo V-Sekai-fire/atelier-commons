@@ -10,4 +10,5 @@ testTitle = 'IslandRelayLateRestoreControlLeaseInTicks'
     scenario = 'relay'
     restore_delay_seconds = 4.0
     restores_to_delay = 1
+    plant_restoring_unrenewed = true
     plant_lease_in_ticks = true

@@ -199,6 +199,10 @@ constexpr uint8_t CONTROLLER_TAG = 4;
 inline std::string controller_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::keys::authKey(CONTROLLER_TAG, p_zone, p_gid);
 }
+// What the keys of one tag in one zone begin with: the tag's byte and the zone's four.
+inline std::string zone_prefix(uint8_t p_tag, uint32_t p_zone) {
+	return netphys::keys::authKey(p_tag, p_zone, 0).substr(0, 5);
+}
 
 inline std::string span_value(CommittedSpan const& p_span) {
 	return netphys::keys::valueU64(p_span.sequence) + netphys::keys::valueU64(p_span.first_tick) +
@@ -252,6 +256,9 @@ struct PlantedDefects {
 	bool lease_counted_in_ticks = false; // the lease's age is the timer's firings since it was heard to be renewed
 	double timer_late_seconds = 0; // not a defect: the next firing of a tick timer comes this much late, once
 	double restore_delay_seconds = 0; // not a defect: an island's rows take this much longer to read back
+	bool restoring_unrenewed = false; // the lease is not renewed while an island's rows are read back
+	bool first_page_only = false; // of an island's rows only the first page is read
+	int rows_page_bytes = 0; // not a defect: a test's smaller page, so that a run reads several
 	int restores_to_delay = 0; // for this many restores; -1 is every one
 	bool commit_delay_within_timeout = false; // not a defect: the delay is the database's, and counts as its time
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped

@@ -137,6 +137,9 @@ constexpr uint8_t ANSWER_DENIED = 1;
 // Where a push has its sender's tick in the packet.
 constexpr int PUSH_TICK_OFFSET = 62 + (int)island_authority::PROP_TICK_IN_PAYLOAD;
 constexpr double ANSWERED_WITHIN_SECONDS = 9.0;
+// The builds that a test puts in the rows have gids from this one on, and stand 100 km away.
+constexpr uint32_t BUILT_BEFORE = 100000;
+constexpr int64_t BUILT_BEFORE_POSITION = 100000000000;
 // How long the run watches an island whose database is slower than a span commit's timeout.
 constexpr double STALL_SECONDS = 30.0;
 // A tick timer that fires late delivers its tick late: what a delivered tick may add to the age of its renewal.
@@ -1423,6 +1426,10 @@ struct IslandRelayWorkload : TestWorkload {
 	double timer_late_seconds;
 	double restore_delay_seconds;
 	int restores_to_delay;
+	bool plant_restoring_unrenewed;
+	bool plant_first_page_only;
+	bool wants_same_holder; // the island is restored by the instance that claimed it, however long that takes
+	int builds_before; // so many builds are in zone 0's rows before the role first takes it
 	bool comes_back;
 	bool plant_connection_by_address;
 	bool late_joiner;
@@ -1527,6 +1534,10 @@ struct IslandRelayWorkload : TestWorkload {
 		timer_late_seconds = getOption(options, "timer_late_seconds"_sr, 0.0);
 		restore_delay_seconds = getOption(options, "restore_delay_seconds"_sr, 0.0);
 		restores_to_delay = getOption(options, "restores_to_delay"_sr, 0);
+		plant_restoring_unrenewed = getOption(options, "plant_restoring_unrenewed"_sr, false);
+		plant_first_page_only = getOption(options, "plant_first_page_only"_sr, false);
+		wants_same_holder = getOption(options, "wants_same_holder"_sr, false);
+		builds_before = getOption(options, "builds_before"_sr, 0);
 		comes_back = getOption(options, "comes_back"_sr, false);
 		plant_connection_by_address = getOption(options, "plant_connection_by_address"_sr, false);
 		late_joiner = getOption(options, "late_joiner"_sr, false);
@@ -2562,6 +2573,35 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 	}
 
+	// Builds in zone 0's rows, as if they had been made long ago.
+	static Future<Void> place_builds(Database p_database, int p_count) {
+		Transaction transaction(p_database);
+		for (;;) {
+			Error failure;
+			try {
+				for (int index = 0; index < p_count; index++) {
+					island_authority::BuildCommand build;
+					build.gid = BUILT_BEFORE + (uint32_t)index;
+					build.player = 101;
+					build.circle = 7;
+					build.creator = 71;
+					build.position[0] = BUILT_BEFORE_POSITION + index * 1000000;
+					std::string row = island_authority::build_row(build, 0, 0);
+					// The pose's row begins with its three coordinates.
+					std::string pose(island_authority::POSE_BYTES, '\0');
+					std::memcpy(pose.data(), build.position, sizeof build.position);
+					transaction.set(key_of(island_authority::build_key(0, build.gid)), key_of(row));
+					transaction.set(key_of(island_authority::pose_key(0, build.gid)), key_of(pose));
+				}
+				co_await transaction.commit();
+				co_return;
+			} catch (Error& error) {
+				failure = error;
+			}
+			co_await transaction.onError(failure);
+		}
+	}
+
 	// One fact of the rules, with its reverse index, as an operator's seeding writes it.
 	static Future<Void> grant_fact(Database p_database,
 	                               std::string p_predicate,
@@ -3410,9 +3450,37 @@ struct IslandRelayWorkload : TestWorkload {
 				}
 			}
 			planted_defects().restores_to_delay = p_self->restores_to_delay;
+			size_t claims_before = observations().claims.size();
 			bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
 			if (!resumed) {
 				co_return false;
+			}
+			uint64_t claimed_epochs = 0;
+			std::set<uint64_t> epochs;
+			for (size_t index = claims_before; index < observations().claims.size(); index++) {
+				claimed_epochs += epochs.insert(observations().claims[index].epoch).second ? 1 : 0;
+			}
+			std::printf("island_relay %s: restore: after the restart the island was claimed %llu times, and its lease "
+			            "renewed %zu times while its rows were read back\n",
+			            p_self->scenario.c_str(),
+			            (unsigned long long)claimed_epochs,
+			            observations().claims.size() - claims_before - epochs.size());
+			if (p_self->wants_same_holder && claimed_epochs != 1) {
+				co_return p_self->fail("an island was taken from an instance that was reading it back");
+			}
+			if (p_self->builds_before > 0) {
+				// The tick the new holder delivered last has every build that was in the rows.
+				int built = 0;
+				for (CubeSeen const& cube : observations().positions.back().cubes) {
+					built += cube.built && cube.gid >= BUILT_BEFORE ? 1 : 0;
+				}
+				std::printf("island_relay %s: restore: %d of %d builds are in the island after the restart\n",
+				            p_self->scenario.c_str(),
+				            built,
+				            p_self->builds_before);
+				if (built != p_self->builds_before) {
+					co_return p_self->fail("an island was taken with fewer cubes than its rows have");
+				}
 			}
 		} else if (p_self->scenario == "two_holders") {
 			// The harness is the second holder here, so the instances that stand by are told to wait.
@@ -4110,6 +4178,9 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.wrong_zone_served = p_self->plant_wrong_zone_served;
 		defects.lease_counted_in_ticks = p_self->plant_lease_in_ticks;
 		defects.restore_delay_seconds = p_self->restore_delay_seconds;
+		defects.restoring_unrenewed = p_self->plant_restoring_unrenewed;
+		defects.first_page_only = p_self->plant_first_page_only;
+		defects.rows_page_bytes = p_self->builds_before > 0 ? 10000 : 0;
 		defects.connection_by_address = p_self->plant_connection_by_address;
 		defects.identity_not_scoped = p_self->plant_identity_not_scoped;
 		defects.written_player_accepted = p_self->plant_written_player_accepted;
@@ -4177,6 +4248,8 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_like_counted_twice, "like_duplicates_counted" },
 		       std::pair<bool, const char*>{ p_self->plant_wrong_zone_served, "wrong_zone_served" },
 		       std::pair<bool, const char*>{ p_self->plant_lease_in_ticks, "lease_counted_in_ticks" },
+		       std::pair<bool, const char*>{ p_self->plant_restoring_unrenewed, "restoring_unrenewed" },
+		       std::pair<bool, const char*>{ p_self->plant_first_page_only, "first_page_only" },
 		       std::pair<bool, const char*>{ p_self->plant_connection_by_address, "connection_by_address" },
 		       std::pair<bool, const char*>{ p_self->plant_identity_not_scoped, "identity_not_scoped" },
 		       std::pair<bool, const char*>{ p_self->plant_written_player_accepted, "written_player_accepted" },
@@ -4296,6 +4369,9 @@ struct IslandRelayWorkload : TestWorkload {
 			participant->asks_directory_for = 0;
 			participant->only_asks = true;
 			co_await grant(p_database, participant->player, 1);
+		}
+		if (p_self->builds_before > 0) {
+			co_await place_builds(p_database, p_self->builds_before);
 		}
 		if (p_self->scenario == "party") {
 			// What an operator does at the start of a session: the seed of the party's schedule.

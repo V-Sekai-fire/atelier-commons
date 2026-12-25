@@ -1,5 +1,5 @@
-# The instance that takes the island reads its rows back for longer than its lease lasts. Another has the island by
-# then, and the first one says nothing.
+# The instance that takes the island reads its rows back for longer than its lease lasts, and none of its renewals
+# lands meanwhile. Another has the island by then, and the first one says nothing.
 [[knobs]]
 island_authority_enabled = true
 
@@ -10,3 +10,4 @@ testTitle = 'IslandRelayLateRestore'
     scenario = 'relay'
     restore_delay_seconds = 4.0
     restores_to_delay = 1
+    plant_restoring_unrenewed = true
