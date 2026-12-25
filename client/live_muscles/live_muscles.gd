@@ -46,6 +46,10 @@ var _legs: Node3D
 var _parts := Parts.new()
 var _played := PackedFloat64Array()
 var _plain := true
+var _runs := false
+var _matched: RefCounted
+var _frame: RefCounted
+var _asked := 0
 ## The skeleton and its motions are read beside the frames; until then nothing runs.
 var _opening := -1
 var _open_problem := ""
@@ -86,9 +90,15 @@ func _read() -> void:
 	_open_problem = native.open(FileAccess.get_file_as_bytes(MODEL), FileAccess.get_file_as_bytes(MOTIONS), FileAccess.get_file_as_bytes(CLIPS))
 
 
-func _process(_p_delta: float) -> void:
+func _process(p_delta: float) -> void:
 	if _opening >= 0 and WorkerThreadPool.is_task_completed(_opening):
 		finish_opening()
+	var started := Time.get_ticks_usec()
+	if view != null and _matched != null:
+		view.text = says()
+		view.draw_new(_matched.origin, _frame.facing + PI, clock, p_delta, _runs)
+	microseconds = _asked + Time.get_ticks_usec() - started
+	_asked = 0
 
 
 ## Waits for the reading, for a film or a test, which cannot begin without it.
@@ -122,15 +132,17 @@ func _measure() -> float:
 	return neck / native.neck_height()
 
 
-## avatar_legs.gd calls it each drawn frame. While the legs stand or step plainly the avatar does not have the matched
-## pose, and nothing is known of the muscles.
+## avatar_legs.gd calls it when a step of the legs is due, 60 times a second; the figure is drawn in every frame. While the
+## legs stand or step plainly the avatar does not have the matched pose, and nothing is known of the muscles.
 func _body(p_matched: RefCounted, p_frame: RefCounted) -> RefCounted:
 	var started := Time.get_ticks_usec()
 	var was_plain := _plain
 	_plain = _legs.plain
-	var runs: bool = (view != null or simulate) and not _plain
-	_played[0] = p_matched.clip if runs else -1
-	if runs:
+	_runs = (view != null or simulate) and not _plain
+	_matched = p_matched
+	_frame = p_frame
+	_played[0] = p_matched.clip if _runs else -1
+	if _runs:
 		var space: Basis = p_matched.clip_place.basis * (1.0 / p_matched.size)
 		var origin: Vector3 = p_matched.clip_place.origin
 		_played[1] = p_matched.clip_seconds
@@ -142,10 +154,7 @@ func _body(p_matched: RefCounted, p_frame: RefCounted) -> RefCounted:
 		_played[12] = p_matched.size
 		_played[16] = clock
 	_parts.given = native.follow(_played)
-	if view != null:
-		view.text = says()
-		view.draw_new(p_matched.origin, p_frame.facing + PI, clock, p_frame.delta, runs)
-	microseconds = Time.get_ticks_usec() - started
+	_asked += Time.get_ticks_usec() - started
 	return _parts if simulate and not _parts.given.is_empty() else null
 
 
