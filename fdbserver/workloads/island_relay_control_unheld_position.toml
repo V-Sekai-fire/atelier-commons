@@ -1,0 +1,12 @@
+# Planted control for island_relay: A pushes a position for a cube it never grabbed. The role refuses it, nobody is
+# sent it, and this run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlUnheldPosition'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_unheld_position = true
+    phase_seconds = 40.0

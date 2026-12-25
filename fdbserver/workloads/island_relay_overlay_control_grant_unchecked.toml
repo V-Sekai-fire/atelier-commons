@@ -1,0 +1,11 @@
+# Planted control for island_relay_overlay: an entering is committed without asking whether the participant holds
+# the overlay. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayOverlayControlGrantUnchecked'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'overlay'
+    plant_overlay_grant_unchecked = true

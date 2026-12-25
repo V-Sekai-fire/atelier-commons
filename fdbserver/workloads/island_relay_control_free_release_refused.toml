@@ -1,0 +1,11 @@
+# Planted control for island_relay: a release of a cube that nobody holds is refused, as the rules alone answer it.
+# This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlFreeReleaseRefused'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_free_release_refused = true

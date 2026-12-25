@@ -1,0 +1,13 @@
+# island_relay, another situation: the commit of A's first grab is held back as if it were lost on its way. The
+# action is settled as one that ran out of time: a refusal is written under the request's identity, A is answered
+# that it is not done, and the commit, let go afterwards, conflicts with the refusal and writes nothing. A asks
+# again as a new request and is answered.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelaySettle'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    actions_to_land_late = 1

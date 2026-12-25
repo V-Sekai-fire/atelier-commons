@@ -716,8 +716,9 @@ on a pending placement and a Like on an unplaced cube are refused.
 and the seed: four slots a period, Likes counted over 60 periods, a sit-out of 4, one slot a circle, the first
 slot kept for work never featured, the rest drawn with weight 1 plus recent Likes, the three tiers taking turns.
 The tiers are bands of a circle's Likes (under 10, under 100, more) and are never shown. The file's head states
-the draws exactly, and `layers/vsekaiCommons/design/featured_vectors.json`, shared likewise, holds three scenarios, 34 periods, written by another
-program from that statement. The beacon lists the period's featured builds. `tests/cube_sandbox/featuring_test.gd`:
+the draws exactly, and `layers/vsekaiCommons/design/featured_vectors.json`, shared likewise, holds four scenarios, 44 periods:
+three written by another program from that statement, and one, two creator names in one circle, written by the
+authority's side. The beacon lists the period's featured builds. `tests/cube_sandbox/featuring_test.gd`:
 the vectors agree; over 240 periods of a world with one great circle, six middle ones and new work every period,
 something new is featured every period, no circle holds two slots, no build returns inside its sit-out and every
 tier is featured every period; a build with nine Likes is featured 7 times in 60 periods against 1.17 for one

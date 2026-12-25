@@ -1,0 +1,11 @@
+# Planted control for island_relay_build: a build is in the island from the event that asks for it, before its
+# transaction commits. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBuildControlBuildBeforeCommit'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'build'
+    plant_build_before_commit = true

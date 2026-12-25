@@ -1,0 +1,17 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Planted control: the holder that lost its island goes on sending what it shows to its neighbour, and the neighbour
+# does not ask the rows whose the island is. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryContendControlDeposedAccepted'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'contend'
+    zones = 2
+    wants_across = 'sees'
+    zone_apart_metres = 10.0
+    plant_relay_without_lease = true
+    plant_deposed_accepted = true

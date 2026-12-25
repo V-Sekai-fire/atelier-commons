@@ -25,7 +25,7 @@ table to it.
 | 7    | `hello`     | a client      | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes it |
 | 8    | `welcome`   | the authority | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` sends it |
 | 9    | `redirect`  | the authority | [the layout](#redirect) is fixed; no authority on `main` sends it       |
-| 10   | `bye`       | a client      | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes it |
+| 10   | `bye`       | either        | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes or sends it |
 
 The run of each is also in `wire.command_runs` of `core.json`, for a program to read.
 
@@ -35,6 +35,8 @@ The run of each is also in `wire.command_runs` of `core.json`, for a program to 
   Its run carries `zone` (u32), `owner` (u64, the node that holds the lease), `epoch` (u64, the fence token of
   the lease), `tick` (u64), and `durable_tick` (u64, the last committed tick). Its `class_owner` is
   `0x80000000`, and its `sub_index` is `0x00240001`. Every other byte is zero.
+- Its `tick` is that of the island's world, and says nothing of people. Their packets have
+  [a count of their own](entity_packet.md#when-a-person-is-gone).
 
 ## MOVE
 
@@ -126,6 +128,18 @@ session. All three have one run of 16 bytes, and their `sub_index` is `0x0010000
   [sign-in](identity.md) to close.
 - A holder that can't take a `HELLO` now answers "busy" with `gid` 0, and the client says it again. A token that
   names no session of the zone is answered "denied" with `gid` 0, and the client says `HELLO` with token 0.
+
+### When a later connection takes the player
+
+A player is in the world once. When a second connection acts for a player, the first has lost them:
+
+- The authority answers each further `MOVE` of the first with a `BYE` that has the zone, the player, and token 0. It
+  hands that connection nobody and no cube, and takes nothing else from it.
+- The client closes the connection, says that the player is now in use elsewhere, and doesn't connect again until the
+  person asks for it. Two clients that each came back by themselves would take the player from one another for ever.
+- The authority closes a connection that goes on after 32 of them.
+- Until [sign-in](identity.md), nothing proves whose a player is. So whoever writes a player's number can end their
+  session.
 
 ## REDIRECT
 
@@ -222,6 +236,3 @@ The build command is command type 2. Its run is 76 bytes, little-endian:
 - It's answered after its commit, as every action is. See [Motion and actions](tick.md#motion-and-actions).
 - The second row is what refuses the same work under a second circle. See
   [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
-
-The authority's branch still sends types from `0x7f01` for the party, the Like, `LAYER`, and the session. Those
-numbers were never reserved, and that branch is to take the ones above.

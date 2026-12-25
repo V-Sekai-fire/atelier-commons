@@ -181,6 +181,12 @@ func _case(p_case: Dictionary) -> Dictionary:
 		if drawn.size() > 1:
 			wrong.append("%d bodies for one person at %.2f s" % [drawn.size(), walked])
 		var body: Node3D = bodies.bodies.get(WALKER)
+		if body != null and body.avatar == null and body.markers[0].visible:
+			if p_case.get("elsewhere", false):
+				body.markers[0].global_position += Vector3.RIGHT
+			var off: Vector3 = body.markers[0].global_position - body.root_place
+			if Vector2(off.x, off.z).length() > 0.5:
+				wrong.append("the marker of the head is %.1f m from its person at %.2f s" % [Vector2(off.x, off.z).length(), walked])
 		if body != null and body.avatar != null:
 			if p_case.get("elsewhere", false):
 				body.avatar.model.global_position += Vector3.RIGHT

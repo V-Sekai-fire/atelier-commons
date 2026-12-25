@@ -8,6 +8,8 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <optional>
 #include <functional>
 #include <map>
 #include <set>
@@ -42,11 +44,19 @@ struct Stream {
 };
 
 struct Faults {
-	uint64_t wrongSets = 0; // a session's halo is not the oracle's
-	uint64_t staleCubes = 0; // a cube in the halo whose newest state the session was not sent
+	uint64_t staleNear = 0; // a cube in halo 0 whose newest state the session was not sent
+	uint64_t staleFar = 0; // one farther off whose state of the last eight steps it was not sent
+	uint64_t missing = 0; // one it was never sent
 };
 
-using Decide = std::function<bool(InterestTable&, uint64_t, InterestTable::Cube, Point, bool, PlayerPlaces const&)>;
+using Decide =
+    std::function<bool(InterestTable&, uint64_t, InterestTable::Cube, Point, bool, PlayerPlaces const&, uint64_t)>;
+
+InterestTable::State stateOf(Point const& p_point) {
+	InterestTable::State state{};
+	std::memcpy(state.data(), &p_point, sizeof p_point);
+	return state;
+}
 
 // Player p holds cube p, for p in 1..PLAYERS, on session 1000 + p; the cubes after those rest.
 Faults walk(Decide const& p_decide, uint64_t& r_sent) {
@@ -58,6 +68,7 @@ Faults walk(Decide const& p_decide, uint64_t& r_sent) {
 	InterestTable table;
 	std::vector<std::set<uint32_t>> seenLast(PLAYERS + 1);
 	std::vector<std::map<uint32_t, Point>> fed(PLAYERS + 1); // what each session was last sent of each cube
+	std::vector<std::vector<Point>> were; // where the cubes were, by tick
 	for (uint32_t player = 1; player <= PLAYERS; player++) {
 		table.setPlayer(1000 + player, player);
 	}
@@ -71,16 +82,15 @@ Faults walk(Decide const& p_decide, uint64_t& r_sent) {
 			cube.z += stream.inRange(2 * STEP_UM + 1) - STEP_UM;
 			places[player] = { cube };
 		}
+		were.push_back(cubes);
 		for (uint32_t player = 1; player <= PLAYERS; player++) {
 			std::vector<Peer> peers;
-			std::set<uint32_t> reached;
 			for (uint32_t gid = 1; gid <= cubes.size(); gid++) {
 				Point const& cube = cubes[gid - 1];
 				bool held = gid <= PLAYERS;
 				peers.push_back(Peer{ gid, cube, 0, seenLast[player].contains(gid) });
-				if (p_decide(table, 1000 + player, { ZONE, gid }, cube, held, places)) {
+				if (p_decide(table, 1000 + player, { ZONE, gid }, cube, held, places, tick)) {
 					fed[player][gid] = cube;
-					reached.insert(gid);
 					r_sent++;
 				}
 			}
@@ -90,11 +100,21 @@ Faults walk(Decide const& p_decide, uint64_t& r_sent) {
 				auto last = fed[player].find(gid);
 				if (last == fed[player].end() || last->second.x != cubes[gid - 1].x ||
 				    last->second.z != cubes[gid - 1].z) {
-					faults.staleCubes++;
+					faults.staleNear++;
 				}
 			}
-			for (uint32_t gid : reached) {
-				faults.wrongSets += wanted.contains(gid) ? 0 : 1;
+			for (uint32_t gid = 1; gid <= cubes.size(); gid++) {
+				auto last = fed[player].find(gid);
+				if (last == fed[player].end()) {
+					faults.missing++;
+					continue;
+				}
+				bool recent = false;
+				for (size_t ago = 0; ago < 8 && ago < were.size(); ago++) {
+					Point const& was = were[were.size() - 1 - ago][gid - 1];
+					recent = recent || (was.x == last->second.x && was.z == last->second.z);
+				}
+				faults.staleFar += recent ? 0 : 1;
 			}
 			seenLast[player] = wanted;
 		}
@@ -107,8 +127,9 @@ bool decide(InterestTable& r_table,
             InterestTable::Cube p_cube,
             Point p_point,
             bool p_changed,
-            PlayerPlaces const& p_places) {
-	return r_table.sends(p_session, p_cube, p_point, p_changed, p_places);
+            PlayerPlaces const& p_places,
+            uint64_t p_step) {
+	return r_table.sends(p_session, p_cube, p_point, p_changed, p_places, stateOf(p_point), p_step).has_value();
 }
 
 Point metres(int64_t p_x) {
@@ -121,18 +142,17 @@ int main() {
 	std::printf("interest_differential: %u players, %u resting cubes, %d ticks\n", PLAYERS, RESTING, TICKS);
 	uint64_t sent = 0;
 	Faults real = walk(decide, sent);
-	expect("no session is sent a cube outside its halo", real.wrongSets == 0);
-	expect("every session holds the newest state of every cube in its halo", real.staleCubes == 0);
+	expect("every session holds the newest state of every cube in halo 0", real.staleNear == 0);
+	expect("and of every other cube one of the last eight steps", real.staleFar == 0 && real.missing == 0);
 
 	uint64_t sentToAll = 0;
 	Faults everything = walk(
-	    [](InterestTable&, uint64_t, InterestTable::Cube, Point, bool p_changed, PlayerPlaces const&) {
-		    return p_changed;
-	    },
+	    [](InterestTable&, uint64_t, InterestTable::Cube, Point, bool, PlayerPlaces const&, uint64_t) { return true; },
 	    sentToAll);
-	expect("planted: a node that feeds everyone everything is caught", everything.wrongSets > 0);
-	expect("the halo saves sends", sent > 0 && sent < sentToAll);
-	std::printf("  sends: %llu with the halo, %llu without\n", (unsigned long long)sent, (unsigned long long)sentToAll);
+	expect("a node that feeds everyone everything misses nothing", everything.staleNear + everything.staleFar == 0);
+	expect("the rings save half of the sends", sent > 0 && 2 * sent < sentToAll);
+	std::printf(
+	    "  sends: %llu with the rings, %llu without\n", (unsigned long long)sent, (unsigned long long)sentToAll);
 
 	uint64_t sentForgetful = 0;
 	Faults forgetful = walk(
@@ -141,31 +161,84 @@ int main() {
 	       InterestTable::Cube p_cube,
 	       Point p_point,
 	       bool p_changed,
-	       PlayerPlaces const& p_places) {
-		    return r_table.sends(p_session, p_cube, p_point, p_changed, p_places) && p_changed;
+	       PlayerPlaces const& p_places,
+	       uint64_t p_step) {
+		    return decide(r_table, p_session, p_cube, p_point, p_changed, p_places, p_step) && p_changed;
 	    },
 	    sentForgetful);
-	expect("planted: a resting cube that is not sent on entry is caught", forgetful.staleCubes > 0);
+	expect("planted: a resting cube that is never sent is caught", forgetful.missing > 0);
+
+	uint64_t sentNear = 0;
+	Faults cutOff = walk(
+	    [](InterestTable& r_table,
+	       uint64_t p_session,
+	       InterestTable::Cube p_cube,
+	       Point p_point,
+	       bool p_changed,
+	       PlayerPlaces const& p_places,
+	       uint64_t p_step) {
+		    return r_table.sends(p_session, p_cube, p_point, p_changed, p_places, stateOf(p_point), p_step) == 0u;
+	    },
+	    sentNear);
+	expect("planted: a table that ends at halo 0 is caught", cutOff.missing > 0 && cutOff.staleFar > 0);
 
 	// The cases that a walk does not name.
 	InterestTable table;
 	InterestTable::Cube far{ ZONE, 9 };
-	expect("a session with no player is sent every change", table.sends(1, far, metres(500), true, {}));
+	uint64_t step = 0;
+	std::function<std::optional<uint32_t>(uint64_t, int64_t, bool, PlayerPlaces const&)> sends =
+	    [&](uint64_t p_session, int64_t p_away, bool p_changed, PlayerPlaces const& p_places) {
+		    return table.sends(p_session, far, metres(p_away), p_changed, p_places, stateOf(metres(p_away)), step);
+	    };
+	expect("a session with no player is sent every change", sends(1, 500, true, {}).has_value());
 	expect("and a resting cube only once",
-	       table.sends(2, far, metres(500), false, {}) && !table.sends(2, far, metres(500), false, {}));
+	       sends(2, 500, false, {}).has_value() && !sends(2, 500, false, {}).has_value());
 	PlayerPlaces standing{ { 7, { metres(0) } } };
 	table.setPlayer(3, 7);
-	expect("a player who holds a cube is not sent one at 500 m", !table.sends(3, far, metres(500), true, standing));
-	expect("in at 50 m", table.sends(3, far, metres(50), true, standing));
-	expect("kept at 52 m", table.sends(3, far, metres(52), true, standing));
-	expect("out at 53 m", !table.sends(3, far, metres(53), true, standing));
-	expect("not back at 51 m", !table.sends(3, far, metres(51), true, standing));
-	expect("once it lets go it is sent the resting cubes it did not have", table.sends(3, far, metres(500), false, {}));
+	expect("a player who stands somewhere is sent a cube at 500 m", sends(3, 500, true, standing) == 2u);
+	expect("near at 50 m", sends(3, 50, true, standing) == 0u);
+	step = 1;
+	expect("kept so to 52 m", sends(3, 52, true, standing) == 0u);
+	step = 100;
+	expect("at 53 m it is not", sends(3, 53, true, standing) == 1u);
+	step = 200;
+	expect("and not again at 51 m", sends(3, 51, true, standing) == 1u);
+	int repeats = 0;
+	for (int tick = 0; tick < 1024; tick++) {
+		step++;
+		repeats += sends(3, 51, false, standing).has_value() ? 1 : 0;
+	}
+	expect("a cube at rest is repeated a few times", repeats >= 6 && repeats <= 9);
 	standing[7].push_back(metres(480));
-	expect("a player with two cubes sees around both", table.sends(3, far, metres(500), true, standing));
+	expect("a player who holds two cubes sees from both", sends(3, 500, true, standing) == 0u);
 	std::map<uint64_t, int> live{ { 3, 0 } };
 	table.keepOnly(live);
 	expect("a closed session is forgotten", table.size() == 1);
+
+	// With people on the tick, whoever stands nowhere is sent nothing, near or far.
+	std::function<int(bool)> strangersSent = [&](bool p_placeNeeded) {
+		InterestTable people(p_placeNeeded);
+		people.setPlayer(2, 8);
+		int sentToThem = 0;
+		for (uint64_t session : { 1, 2 }) { // one that named nobody, and one whose player stands nowhere
+			for (int64_t distance : { 0, 49, 900 }) {
+				sentToThem +=
+				    people.sends(session, { ZONE, (uint32_t)distance + 1 }, metres(distance), true, standing, {}, 1)
+				            .has_value()
+				        ? 1
+				        : 0;
+			}
+		}
+		return sentToThem;
+	};
+	expect("who stands nowhere is sent no cube", strangersSent(true) == 0);
+	expect("planted: a table that sends them everything is caught", strangersSent(false) > 0);
+	InterestTable people(true);
+	people.setPlayer(4, 7);
+	standing[7] = { metres(0) };
+	expect("whoever comes to stand is sent a resting cube they did not have",
+	       !people.sends(4, far, metres(10), false, {}, {}, 1).has_value() &&
+	           people.sends(4, far, metres(10), false, standing, {}, 1).has_value());
 
 	std::printf("RESULT: %s\n", g_fail == 0 ? "PASS" : "FAIL");
 	return g_fail == 0 ? 0 : 1;

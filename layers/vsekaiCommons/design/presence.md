@@ -10,7 +10,7 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
 
 | Halo  | Radius      | Sent                 | Updates a second | Representation                           |
 | ----- | ----------- | -------------------- | ---------------- | ---------------------------------------- |
-| 0     | ≤ 50 m      | every tick           | 32               | full per-entity fidelity (the vis-check) |
+| 0     | ≤ 50 m      | every tick           | 32               | full fidelity, with heads and hands      |
 | 1     | ≤ 200 m     | every 2nd tick       | 16               | aggregated to a bounded impostor budget  |
 | 2     | ≤ 800 m     | every 8th tick       | 4                | coarser impostors                        |
 | _n_   | ≤ 50 m · 4ⁿ | every 2 · 4ⁿ⁻¹ ticks | 64 / 4ⁿ          | bounded budget, coarsening outward       |
@@ -20,9 +20,11 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
   farther at a lower rate and a coarser resolution, to the edge of the frame.
 - Halo 0 was 64 updates a second when the tick was 64. That isn't a whole number of ticks at 32, so halo 0 is
   now every tick, 32 a second. The outer halos keep their rates, each of which is a whole number of ticks.
-- Halo 0 is the vis-check. A player sees everyone within 50 meters at the full rate and nobody beyond 52
-  meters. The 2-meter buffer prevents flicker. Peers on another overlay are included. See
-  [overlays](overlays.md#the-rules).
+- A player sees everyone in the island, however far away. Distance and load lower the detail and the rate, and nobody
+  and nothing disappears for them. Whoever stands nowhere yet is sent nobody.
+- Halo 0 is the vis-check: everyone within 50 meters, at the full rate and with their tracked parts. They stay in it to
+  52 meters, and in halo 1 from 200 to 208 meters. The buffer prevents flicker. Peers on another overlay are
+  included. See [overlays](overlays.md#the-rules).
 - The host's answer must equal the reference oracle exactly. The gate plants misses that the check must catch.
 - The check is judged at the authority's tick. A viewer an ocean away receives the same answer a quarter to a
   third of a second later. See [Seeing another person move](distance.md#seeing-another-person-move).
@@ -35,16 +37,31 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
   this cost ever gets. The budget of each ring is sized for it, so distant onlookers see the party through the
   outer halos at their aggregated budget, not as one packet each.
 
-- What runs today is narrower. A player has no position of its own: interest is computed from where the cubes
-  that the player holds are, and a session whose player holds nothing is fed everything. See
-  [interest for each session](innovations_authority.md#interest-for-each-session).
+### What runs today
+
+netphysd has three rings: halo 0, halo 1, and everything beyond in the last one, at 4 a second with no outer end. A
+player stands at their root.
+
+- The interval of a ring is how soon a second change of a person may follow the first. A person whose client can step
+  them right isn't sent at all, but for a keyframe a second. See
+  [when an avatar is sent](entity_packet.md#when-an-avatar-is-sent).
+- A cube that moves is sent at the ring's rate. A cube at rest was sent where it came to rest, and is sent again after
+  8 ticks, 16, and so on to 512, because a datagram may have been lost.
+- When a link takes less than all of it, near goes before far, and people before cubes. What has waited longer than
+  its share goes before that, so that everything comes more seldom and nothing stays away.
+- Nothing is aggregated. Everybody in the island is a packet of their own, and the host looks at every pair of a viewer
+  and a person. A very large crowd needs the budgets of the table and a grid of cells, and neither is built.
+- The role doesn't have the rings yet.
+
+### Prior art
+
 - A splat add-on, an impostor guest, a remesh guest, and levels of detail for an avatar exist as prior art for
   the outer halos. None is in this tree. See
   [splats, impostors and level of detail](prior_art_engine.md#splats-impostors-and-level-of-detail).
 - Lean models of interest management exist as prior art. See
   [the multiplayer fabric repositories](prior_art_servers.md#the-multiplayer-fabric-repositories).
 
-- The rule "enter at 50 m, keep to 52 m" is written in four places. The visibility check stands for the
+- The rule "enter at 50 m, keep to 52 m" is written in five places. The visibility check stands for the
   contract. The copies in the reference game's tick lanes and view-scan kernel are the game's own.
 
 ## Why rings and not one radius

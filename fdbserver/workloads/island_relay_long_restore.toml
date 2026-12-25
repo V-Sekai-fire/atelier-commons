@@ -1,0 +1,13 @@
+# Reading an island's rows back takes eight seconds, longer than its lease lasts, whoever takes it. The instance that
+# claimed it renews the lease meanwhile and keeps it.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayLongRestore'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    restore_delay_seconds = 8.0
+    restores_to_delay = -1
+    wants_same_holder = true

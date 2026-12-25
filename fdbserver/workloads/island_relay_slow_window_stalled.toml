@@ -1,0 +1,14 @@
+# island_relay_slow_window on the seed where the simulator's own database is slower than a span commit's timeout for
+# the whole run. B may never be sent A's poses. That is the expected outcome, and it has a criterion of its own: the
+# role acknowledges nothing that is not in the rows, delivers no tick past the durability bound, hands no viewer
+# anything the oracle does not, and refuses requests. If the database is not that slow, the run is judged as a relay.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelaySlowWindowStalled'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_delay_seconds = 0.3
+    stall_may_last = true

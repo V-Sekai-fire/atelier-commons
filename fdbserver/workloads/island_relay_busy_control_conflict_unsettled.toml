@@ -1,0 +1,12 @@
+# Planted control for island_relay_busy: the copy that finds the queue full is answered as not done, and the grab it is
+# a copy of lands afterwards. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBusyControlConflictUnsettled'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    actions_to_hold = 1
+    plant_conflict_unsettled = true

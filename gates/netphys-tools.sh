@@ -58,8 +58,16 @@ step "proximity_differential" <<'STEP'
 result-tools/bin/proximity_differential
 STEP
 
-step "interest_differential (each session is fed its halo 0; a feed-everyone and a forgetful table are caught)" <<'STEP'
+step "interest_differential (each session is fed every cube, at the rate of its ring; three planted controls)" <<'STEP'
 result-tools/bin/interest_differential
+STEP
+
+step "people_on_tick_proof (everybody there is seen, by steps and changes, near and far, through loss and a full link; nineteen planted controls)" <<'STEP'
+result-tools/bin/people_on_tick_proof layers/vsekaiCommons/design/player_vectors.json
+STEP
+
+step "sight_rings_proof (everything is sent however far, the farther the more seldom; six planted controls)" <<'STEP'
+result-tools/bin/sight_rings_proof
 STEP
 
 step "vischeck_differential" <<'STEP'
@@ -207,6 +215,9 @@ result-tools/bin/resident_proof result-guest/share/cube.elf holdinsolver
 STEP
 
 # Last, and run even when a step above failed, so one run reports the feed's gate and the resident ones.
+step -a "people_delivery_proof (24 and 64 people all arrive from a busy host; two planted controls)" <<'STEP'
+result-tools/bin/people_delivery_proof
+STEP
 step -a "space_feed_proof" <<'STEP'
 result-tools/bin/space_feed_proof fdbserver/netphys/tools/heartbeat_golden.csv
 STEP

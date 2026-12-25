@@ -1,0 +1,11 @@
+# island_relay_party -- the party's announcer on the island authority. Every announcement a participant hears is the
+# seeded schedule's point for its period, and after the holder's process is restarted the instance that takes the island
+# announces the period the island's tick is in. The period is three seconds here, not a minute.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayParty'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'party'

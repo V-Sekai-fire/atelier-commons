@@ -1,0 +1,11 @@
+# Planted control for island_relay_timed_out: a commit that ran out of time is taken as not landed, and a second span
+# is written over the first. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayTimedOutControlTimeoutIsFailure'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'timed_out'
+    plant_timeout_is_failure = true
