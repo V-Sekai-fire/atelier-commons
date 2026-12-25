@@ -1951,6 +1951,16 @@ EOF
       };
 
       apps.${system} = {
+        # The client with a world of its own, as a folder and a zip for a Windows computer (client/desk/test_package/).
+        test-package = {
+          type = "app";
+          meta.description = "Make the test package for Windows in the folder named";
+          program = "${pkgs.writeShellApplication {
+            name = "test-package";
+            runtimeInputs = [ pkgs.git pkgs.nix pkgs.curl pkgs.zip pkgs.gnutar pkgs.gzip ];
+            text = ''exec bash "$(git rev-parse --show-toplevel)/client/desk/test_package/make_test_package.sh" "$@"'';
+          }}/bin/test-package";
+        };
         gates = {
           type = "app";
           program = "${gatesProgram}/bin/gates";
