@@ -88,10 +88,10 @@ func _receive_packet(p_bytes: PackedByteArray) -> void:
 					heartbeat_advanced_usec = _arrival_usec
 				last_heartbeat = heartbeat
 				heartbeats_taken += 1
+				players.note_heartbeat()
 				if EntityPacket.unsigned_less(_heartbeat_epoch.get(heartbeat.zone, heartbeat.epoch), heartbeat.epoch):
 					players.forget_zone(self, heartbeat.zone)
 				_heartbeat_epoch[heartbeat.zone] = heartbeat.epoch
-				players.note_heartbeat(self, heartbeat.zone, heartbeat.tick)
 				var stated: int = _heartbeat_tick.get(heartbeat.zone, -1)
 				if not _heartbeat_tick.has(heartbeat.zone) or EntityPacket.unsigned_less(stated, heartbeat.tick):
 					_heartbeat_tick[heartbeat.zone] = heartbeat.tick

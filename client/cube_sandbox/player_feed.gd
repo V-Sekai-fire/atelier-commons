@@ -23,8 +23,14 @@ const HISTORY_SIZE := 32
 const CLOCK_CREEP := 1.0 / 16.0
 ## A packet this far from the clock is from an island that stopped or started again: the clock starts at it.
 const CLOCK_RESTART_USEC := 500000
-## With no heartbeat to say so, a player nothing has come of for this long is gone: the feed itself has stopped.
+## When neither a heartbeat nor an avatar has come for this long, the feed itself has stopped, and with it everybody.
 const SILENT_SECONDS_MOST := 1.5
+## Somebody not heard of for this many ticks begins to fade, and is gone at Packets.AVATAR_GONE_AFTER_TICKS.
+const FADES_AFTER_TICKS := 16
+## An authority from before people had a tick of their own gives an avatar the heartbeat's. After this many avatars that
+## all had it, the client says which kind it has met.
+const OLD_TICKS_TO_TELL := 96
+const OLD_TICK_APART_MOST := 1
 ## Of a frame no more than this counts as silence: a client that stood still did not listen.
 const SILENT_FRAME_SECONDS := 0.1
 ## The root's place in the history, beside the parts, which are from 1.
@@ -32,7 +38,13 @@ const ROOT := 0
 
 ## player -> {zone, player, tick, parts, input_tick, position_micrometres, velocity_codes, hlc}
 var players := {}
-var _silent := {} # player -> seconds since their newest avatar packet came
+## zone -> [the newest tick of anybody's avatar, how many ticks have had one that came], and player -> that number when
+## their own last came. Ticks that never came count for nobody: what the network loses, it loses of everybody.
+var _ticks_heard := {}
+var _last_heard := {}
+var _silent_seconds := 0.0
+var _avatars_on_heartbeat := 0
+var _kind_said := false
 ## How far behind the island's clock people are drawn.
 var buffer := JitterBuffer.new()
 ## Off, a sample is at the moment it arrived, as a held cube's is: a control.
@@ -75,8 +87,12 @@ func _receive_avatar(p_feed: RefCounted, p_avatar: Dictionary, p_arrival_usec: i
 		if not p_avatar.parts & (1 << part):
 			# Lost: when it is tracked again it is somewhere else, and nothing is drawn between the two places.
 			p_feed.history.erase(history_key(p_avatar.zone, p_avatar.player, part))
+	if not _ticks_heard.has(p_avatar.zone) or EntityPacket.unsigned_less(_ticks_heard[p_avatar.zone][0], p_avatar.tick):
+		_ticks_heard[p_avatar.zone] = [p_avatar.tick, _ticks_heard.get(p_avatar.zone, [0, 0])[1] + 1]
+	_last_heard[p_avatar.player] = _ticks_heard[p_avatar.zone][1]
 	players[p_avatar.player] = p_avatar
-	_silent[p_avatar.player] = 0.0
+	_silent_seconds = 0.0
+	_note_kind(p_feed, p_avatar)
 	_keep(p_feed, p_avatar, ROOT, p_arrival_usec)
 
 
@@ -143,10 +159,37 @@ func _keep(p_feed: RefCounted, p_packet: Dictionary, p_part: int, p_arrival_usec
 
 func advance(p_feed: RefCounted, p_delta_seconds: float) -> void:
 	buffer.advance(p_delta_seconds)
+	_silent_seconds += minf(p_delta_seconds, SILENT_FRAME_SECONDS)
 	for player: int in players.keys():
-		_silent[player] = _silent.get(player, 0.0) + minf(p_delta_seconds, SILENT_FRAME_SECONDS)
-		if _silent[player] > SILENT_SECONDS_MOST:
+		# Once a frame, when all that has arrived is taken. A session that stands somewhere is always sent its own avatar,
+		# so the island's ticks go on being heard when somebody else leaves or walks out of sight.
+		if _silent_seconds > SILENT_SECONDS_MOST or _missed(player) >= Packets.AVATAR_GONE_AFTER_TICKS:
 			remove(p_feed, player)
+
+
+func _missed(p_player: int) -> int:
+	return _ticks_heard[players[p_player].zone][1] - _last_heard[p_player]
+
+
+## How much of a player is still there: 1, and less to 0 while others are heard of and they are not.
+func presence(p_player: int) -> float:
+	return 1.0 - clampf(float(_missed(p_player) - FADES_AFTER_TICKS) / (Packets.AVATAR_GONE_AFTER_TICKS - FADES_AFTER_TICKS), 0.0, 1.0)
+
+
+func note_heartbeat() -> void:
+	_silent_seconds = 0.0
+
+
+func _note_kind(p_feed: RefCounted, p_avatar: Dictionary) -> void:
+	if _kind_said or p_feed.last_heartbeat.is_empty() or p_feed.last_heartbeat.zone != p_avatar.zone:
+		return
+	if absi(p_avatar.tick - p_feed.last_heartbeat.tick) > OLD_TICK_APART_MOST:
+		_kind_said = true
+		return
+	_avatars_on_heartbeat += 1
+	if _avatars_on_heartbeat >= OLD_TICKS_TO_TELL:
+		_kind_said = true
+		print("cube sandbox: this authority is of an older kind: it sends people on the island's tick, so they stand still while it commits and may seem to have left. Run one that steps people on their own tick")
 
 
 ## How long a tick of a zone lasts, by its packets, or 0.
@@ -184,19 +227,11 @@ func remove(p_feed: RefCounted, p_player: int) -> void:
 	players.erase(p_player)
 
 
-## An island's heartbeat has stated p_tick: a player it has not sent for AVATAR_GONE_AFTER_TICKS has left, or is out
-## of sight. An island that has stopped states no later tick, and nobody leaves it.
-func note_heartbeat(p_feed: RefCounted, p_zone: int, p_tick: int) -> void:
-	for player: int in players.keys():
-		var known: Dictionary = players[player]
-		if known.zone == p_zone and EntityPacket.unsigned_less(known.tick + Packets.AVATAR_GONE_AFTER_TICKS, p_tick):
-			remove(p_feed, player)
-
-
 ## The holder of an island has changed, and the new one goes on from the last committed tick: what was shown after it
 ## is not what happened. Everybody there is taken afresh.
 func forget_zone(p_feed: RefCounted, p_zone: int) -> void:
 	_clocks.erase(p_zone)
+	_ticks_heard.erase(p_zone)
 	for player: int in players.keys():
 		if players[player].zone == p_zone:
 			remove(p_feed, player)
@@ -205,4 +240,7 @@ func forget_zone(p_feed: RefCounted, p_zone: int) -> void:
 func forget(p_feed: RefCounted) -> void:
 	for player: int in players.keys():
 		remove(p_feed, player)
+	_ticks_heard.clear()
+	_kind_said = false
+	_avatars_on_heartbeat = 0
 	_clocks.clear()

@@ -9,7 +9,7 @@ extends SceneTree
 ##     nobody twice; and a client that walks is where the authority has it once it stops;
 ##   cubes: with an authority that knows none (as netphysd does not), a client sends MOVE and no part, grabs its three
 ##     cubes as before, and draws the other's held cubes and no body;
-##   lost: when the authority stops knowing players the person is cubes again;
+##   lost: when a session is opened again to an authority that knows no players, the person is cubes again;
 ##   labels: the holders' labels are over the cubes in the person's own view;
 ##   nothing a client sends in any of these is an avatar, which would be a position.
 ## Controls: a relay that withholds a peer leaves the other client with nobody, and that must be reported.
@@ -205,6 +205,9 @@ func _people() -> void:
 	_relay.knows_players = false
 	for player in PLAYERS:
 		_clients[player].counts = _no_counts()
+		# What the scene does when a session is up.
+		_clients[player].scene.on_tick.reset()
+		_clients[player].scene.feed.forget_ticks()
 	await _run(2.0)
 	_require(not walker.on_tick.up and _clients[201].counts.pushes > 0, "lost: the person is not cubes again")
 	_require(_relay.dropped.is_empty(), "people: the relay dropped %s" % [_relay.dropped])

@@ -248,7 +248,7 @@
     }
   },
   "players": {
-    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many island ticks, a person stands still. part_reach_um: a part's offset from the avatar's root is clamped to this on each axis. avatar_gone_after_ticks: a peer whose avatar hasn't come for this many island ticks is no longer drawn.",
+    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many island ticks, a person stands still. part_reach_um: a part's offset from the avatar's root is clamped to this on each axis. avatar_gone_after_ticks: a peer is no longer drawn when anybody's avatar has come for this many of the island's people ticks and theirs hasn't.",
     "move_speed_code_max": 4096,
     "move_held_ticks": 8,
     "part_reach_um": 3000000,
