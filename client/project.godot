@@ -26,3 +26,10 @@ shaders/enabled=true
 
 ; Tapered capsule shapes taper only under Jolt. The client has no physics body yet, so nothing else depends on this.
 3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+; Smooths the edges of bodies and what the engine draws of lashes and brows: 2 is 4x, 1 is 2x, 0 is off. It is for the
+; window's viewport, which is the headset's too (cube_sandbox/xr_rig.gd). For a weaker graphics card, an override.cfg
+; with this section and a lower number.
+anti_aliasing/quality/msaa_3d=2
