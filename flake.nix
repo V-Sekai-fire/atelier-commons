@@ -260,6 +260,9 @@
           export SCCACHE_IGNORE_SERVER_IO_ERROR=1
           export SCCACHE_C_CUSTOM_CACHE_BUSTER="$(env | grep -E '^NIX_(CFLAGS|CXX|HARDENING|CC_WRAPPER|ENFORCE)' \
             | sed -E 's/-frandom-seed=[^ ]*//g' | LC_ALL=C sort | sha256sum | cut -c1-64)"
+          # A server counts as idle while its compilers run, and one file can take longer than the 600 s it waits by
+          # default. Four hours is longer than any file, and a server whose shell is gone still ends by itself.
+          export SCCACHE_IDLE_TIMEOUT=14400
           # The server compiles in its own mount namespace, so a tree bound to a path of its own needs its own server.
           export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}-$(readlink /proc/self/ns/mnt | tr -cd 0-9).sock"
         fi
