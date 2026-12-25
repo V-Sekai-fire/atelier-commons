@@ -74,7 +74,7 @@ The wire knows no local frame. Every place, velocity, acceleration, and turn in 
 - A sender that works in a frame of its own, such as a hand over the floor of a room, converts before it sends.
 
 There's no exception. A `tracked_part` from a client has two places in it, the part's and the client's own root, and both
-are in the world. See [the payload of a tracked part](#the-payload-of-a-tracked-part).
+are in the world. See [a tracked part from a client](#a-tracked-part-from-a-client).
 
 ### Heartbeat and prop payload
 
@@ -184,8 +184,6 @@ It's the only sign of it. The authority sends it until the viewer has it. A clie
 
 #### The payload of a tracked part
 
-From the authority:
-
 | Bytes | Field  | Type     | Meaning                                  |
 | ----- | ------ | -------- | ---------------------------------------- |
 | 62–67 | zero   | 6 bytes  | senders write zero                       |
@@ -200,7 +198,7 @@ From the authority:
   turn. The authority reads the rate from the client's last two packets of the part. A client sends none.
 - A part has the root of its own tick in it. The avatar of that tick needn't come with it.
 
-From a client:
+#### A tracked part from a client
 
 | Bytes | Field         | Type    | Meaning                                                             |
 | ----- | ------------- | ------- | ------------------------------------------------------------------- |

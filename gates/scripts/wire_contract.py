@@ -130,7 +130,7 @@ for name, message in messages.items():
         size = size_of(kind)
         here.append([end, size, field, "bytes" if kind.endswith(" bytes") else kind])
         end += size
-    there = wire["command_runs"][layout["command"]]
+    there = [[at, size, field, kind.replace("×", "x")] for at, size, field, kind in wire["command_runs"][layout["command"]]]
     for row in there:
         if row not in here:
             fault(f"{name}: core.json has {row[2]} at {row[0]} of the run, {row[1]} bytes, {row[3]}, and the document has not")

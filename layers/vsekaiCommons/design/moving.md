@@ -69,7 +69,7 @@ datagram changes nothing that's told in time.
    `input_tick` less `tick` in its own avatar, and changes the speed of its clock by at most 5 in 100. It aims at 99 in
    100 of its words being in time.
 6. A tracked part waits for the island to reach its tick. See
-   [the payload of a tracked part](entity_packet.md#the-payload-of-a-tracked-part).
+   [a tracked part from a client](entity_packet.md#a-tracked-part-from-a-client).
 
 What follows from it:
 

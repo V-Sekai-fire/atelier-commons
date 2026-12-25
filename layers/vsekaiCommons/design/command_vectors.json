@@ -51,6 +51,10 @@
     {"answer": "busy", "gid": 12, "identity": null, "hex": "050000000c"},
     {"answer": "busy", "gid": 12, "identity": 16909064, "hex": "050000000c01020308"},
     {"answer": "pending", "gid": 12, "identity": null, "hex": "060000000c"},
-    {"answer": "pending", "gid": 12, "identity": 16909065, "hex": "060000000c01020309"}
+    {"answer": "pending", "gid": 12, "identity": 16909065, "hex": "060000000c01020309"},
+    {"answer": "rests", "gid": 12, "identity": null, "hex": "070000000c"},
+    {"answer": "rests", "gid": 12, "identity": 16909066, "hex": "070000000c0102030a"},
+    {"answer": "taken", "gid": 12, "identity": null, "hex": "080000000c"},
+    {"answer": "taken", "gid": 12, "identity": 16909067, "hex": "080000000c0102030b"}
   ]
 }
