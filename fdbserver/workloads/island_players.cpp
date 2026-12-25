@@ -277,7 +277,7 @@ struct IslandPlayersWorkload : TestWorkload {
 	}
 
 	static void put_part(Connection* p_connection, uint32_t p_player, uint32_t p_part, uint64_t p_tick) {
-		TrackedPart part;
+		netphys::player::ClientPart part; // its own root is at the origin
 		part.zone = island_authority::ISLAND_ZONE;
 		part.player = p_player;
 		part.part = p_part;
@@ -287,7 +287,7 @@ struct IslandPlayersWorkload : TestWorkload {
 		part.velocity = { 40, 0, -30 };
 		part.rotation = { 100, 200, (int16_t)p_part };
 		Packet packet;
-		netphys::player::encode_tracked_part(part, packet.data());
+		netphys::player::encode_client_part(part, packet.data());
 		p_connection->leaving.push_back(packet);
 	}
 

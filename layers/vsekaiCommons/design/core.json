@@ -250,10 +250,11 @@
     }
   },
   "players": {
-    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many steps, a person stands still. part_reach_um: a part's offset from the avatar's root is clamped to this on each axis. avatar_gone_after_ticks: a peer is no longer drawn when avatars of anybody in the island have come for this many ticks and theirs hasn't: three keyframes and a little (entity_packet.md -> When a person is gone). avatar_left_bit: alone in an avatar's parts, it says that the person has left. avatar_keyframe_ticks: everybody is sent at least this often, moving or not. avatar_repeated_after_ticks: a change goes again so long after it (entity_packet.md -> When an avatar is sent). parts_for_nearest: how many of the people in halo 0 a viewer is sent the parts of, and parts_kept_for_nearest how far down whoever has them keeps them.",
+    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many steps, a person stands still. part_reach_um: a part is held to this distance from the avatar's root on each axis. part_layout: byte 80 of a part from a client, and one with another number there is dropped. avatar_gone_after_ticks: a peer is no longer drawn when avatars of anybody in the island have come for this many ticks and theirs hasn't: three keyframes and a little (entity_packet.md -> When a person is gone). avatar_left_bit: alone in an avatar's parts, it says that the person has left. avatar_keyframe_ticks: everybody is sent at least this often, moving or not. avatar_repeated_after_ticks: a change goes again so long after it (entity_packet.md -> When an avatar is sent). parts_for_nearest: how many of the people in halo 0 a viewer is sent the parts of, and parts_kept_for_nearest how far down whoever has them keeps them.",
     "move_speed_code_max": 4096,
     "move_held_ticks": 8,
     "part_reach_um": 3000000,
+    "part_layout": 1,
     "avatar_gone_after_ticks": 100,
     "avatar_left_bit": 15,
     "avatar_keyframe_ticks": 32,

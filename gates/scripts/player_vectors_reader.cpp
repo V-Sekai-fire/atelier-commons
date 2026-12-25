@@ -126,6 +126,19 @@ void check_packet(std::string const& p_line) {
 		decoded = decode_avatar(raw.data(), raw.size(), read);
 		same = read == wanted;
 		encode_avatar(wanted, again);
+	} else if (kind == "tracked_part" && text(p_line, "from") == "client") {
+		ClientPart wanted{ zone,
+			               player,
+			               (uint32_t)whole(p_line, "part"),
+			               place(p_line, "position_um"),
+			               codes(p_line, "velocity"),
+			               codes(p_line, "rotation"),
+			               place(p_line, "root_um"),
+			               tick };
+		ClientPart read;
+		decoded = decode_client_part(raw.data(), raw.size(), read);
+		same = read == wanted;
+		encode_client_part(wanted, again);
 	} else if (kind == "tracked_part") {
 		TrackedPart wanted{ zone,
 			                player,
@@ -148,12 +161,14 @@ void check_packet(std::string const& p_line) {
 void check_refused(std::string const& p_line) {
 	std::vector<uint8_t> raw = bytes(text(p_line, "hex"));
 	TrackedPart part;
+	ClientPart own_part;
 	Avatar avatar;
 	Move move;
 	bool from_client = text(p_line, "from") == "client";
-	bool taken =
-	    decode_tracked_part(raw.data(), raw.size(), part) ||
-	    (from_client ? decode_move(raw.data(), raw.size(), move) : decode_avatar(raw.data(), raw.size(), avatar));
+	bool taken = from_client ? decode_client_part(raw.data(), raw.size(), own_part) ||
+	                               decode_move(raw.data(), raw.size(), move)
+	                         : decode_tracked_part(raw.data(), raw.size(), part) ||
+	                               decode_avatar(raw.data(), raw.size(), avatar);
 	require(!taken, "taken, and it must be refused: " + text(p_line, "name"));
 }
 
@@ -166,12 +181,15 @@ void check_step(std::string const& p_line) {
 }
 
 void check_part(std::string const& p_line) {
-	TrackedPart part;
-	part.position = place(p_line, "offset_um");
-	part.velocity = codes(p_line, "offset_velocity");
-	part = relayed_part(part, place(p_line, "root_um"), codes(p_line, "root_velocity"));
-	require(part.position == place(p_line, "position_um"), "another place: " + p_line);
-	require(part.velocity == codes(p_line, "velocity"), "another velocity: " + p_line);
+	ClientPart part;
+	part.root = place(p_line, "client_root_um");
+	part.position = place(p_line, "client_um");
+	Place root = place(p_line, "root_um");
+	Place stands = place_by_root(part, root);
+	Codes velocity = codes(p_line, "client_velocity");
+	keep_in_reach(root, codes(p_line, "root_velocity"), stands, velocity);
+	require(stands == place(p_line, "position_um"), "another place: " + p_line);
+	require(velocity == codes(p_line, "velocity"), "another velocity: " + p_line);
 }
 
 } // namespace

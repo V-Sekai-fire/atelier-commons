@@ -266,8 +266,7 @@ struct World {
 			netphys::player::encode_move(Move{ ZONE, player, steps, 0, 0, 0b1110 }, bytes);
 			people.take(1ull << 60 | index, bytes, sizeof bytes, hosted);
 			for (uint32_t part = 1; part <= 3; part++) {
-				netphys::player::encode_tracked_part(
-				    TrackedPart{ ZONE, player, part, { 0, 1000000, 0 }, {}, {}, 0, steps }, bytes);
+				netphys::player::encode_client_part({ ZONE, player, part, { 0, 1000000, 0 }, {}, {}, {}, steps }, bytes);
 				people.take(1ull << 60 | index, bytes, sizeof bytes, hosted);
 			}
 		}
@@ -347,9 +346,15 @@ struct World {
 			netphys::player::encode_move(move, bytes.data());
 			p_client.leaving.push_back(bytes);
 			for (uint32_t part = 1; part <= 3; part++) {
-				netphys::player::encode_tracked_part(
-				    TrackedPart{ ZONE, p_client.player, part, { 0, 1000000, 0 }, {}, {}, 0, p_client.move_tick },
-				    bytes.data());
+				netphys::player::encode_client_part({ ZONE,
+				                                      p_client.player,
+				                                      part,
+				                                      { 0, 1000000, 0 },
+				                                      netphys::player::velocity_of(move.direction_x, move.direction_z),
+				                                      {},
+				                                      {},
+				                                      p_client.move_tick },
+				                                    bytes.data());
 				p_client.leaving.push_back(bytes);
 			}
 			fz_quic_datagram_ready(p_client.quic);
