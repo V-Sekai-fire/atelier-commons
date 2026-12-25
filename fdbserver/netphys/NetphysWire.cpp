@@ -84,8 +84,9 @@ constexpr uint32_t HEARTBEAT_CLASS_OWNER = (uint32_t)CLASS_COMMAND << 24;
 constexpr uint32_t HEARTBEAT_SUB_INDEX = ((uint32_t)HEARTBEAT_BYTES_USED << 16) | COMMAND_ISLAND_HEARTBEAT;
 
 // EntityPacket.lean Class.ofByte?: a class byte not in this set is not a class (drop the packet).
+// 3 is retired (layers/vsekaiCommons/design/core.json, wire.packet_classes_retired).
 bool isListedClassByte(uint8_t p_classByte) {
-	return p_classByte <= 7 || p_classByte == 128;
+	return (p_classByte <= 7 && p_classByte != 3) || p_classByte == 128;
 }
 
 // HidamaRot.lean quantization: SWING_LSB_PER_RAD = 32767/pi, TWIST_LSB_PER_RAD = 65536/(2*pi).

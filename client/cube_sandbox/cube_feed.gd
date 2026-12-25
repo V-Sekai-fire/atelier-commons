@@ -10,6 +10,7 @@ const EntityPacket := preload("entity_packet.gd")
 const HISTORY_SIZE := 32
 const MotionPredict := preload("motion_predict.gd")
 const JitterBuffer := preload("jitter_buffer.gd")
+const PlayerFeed := preload("player_feed.gd")
 const VELOCITY_SUBSTEP_HZ := EntityPacket.VELOCITY_SUBSTEP_HZ
 ## Dead reckoning covers the gap between samples, not a missing authority: no farther than this many substeps (a quarter of a
 ## second) past the newest.
@@ -34,6 +35,8 @@ var heartbeat_advanced_usec := 0
 ## Late or lost packets say nothing about the authority's time: a body past its newest sample is dead-reckoned to
 ## the horizon and held there.
 var _heartbeat_tick := {}
+## zone -> the epoch of the newest heartbeat: it rises when another holder takes the island.
+var _heartbeat_epoch := {}
 var time_stopped := {}
 ## Heartbeats taken, and those of them that repeated a tick.
 var heartbeats_taken := 0
@@ -50,6 +53,8 @@ var blend_corrections := true
 var _views := {}
 ## How far behind its newest packet a held cube is drawn, from the waits between its packets.
 var buffer := JitterBuffer.new()
+## The people the authority sends (player_feed.gd). Their histories are in `history` too, by zone, player and part.
+var players := PlayerFeed.new()
 ## cube key -> [newest sample's arrival, whole lag, displacement at it, displacement a tick later], in metres.
 var _reckoned := {}
 var _arrival_usec := 0
@@ -83,6 +88,10 @@ func _receive_packet(p_bytes: PackedByteArray) -> void:
 					heartbeat_advanced_usec = _arrival_usec
 				last_heartbeat = heartbeat
 				heartbeats_taken += 1
+				if EntityPacket.unsigned_less(_heartbeat_epoch.get(heartbeat.zone, heartbeat.epoch), heartbeat.epoch):
+					players.forget_zone(self, heartbeat.zone)
+				_heartbeat_epoch[heartbeat.zone] = heartbeat.epoch
+				players.note_heartbeat(self, heartbeat.zone, heartbeat.tick)
 				var stated: int = _heartbeat_tick.get(heartbeat.zone, -1)
 				if not _heartbeat_tick.has(heartbeat.zone) or EntityPacket.unsigned_less(stated, heartbeat.tick):
 					_heartbeat_tick[heartbeat.zone] = heartbeat.tick
@@ -91,6 +100,8 @@ func _receive_packet(p_bytes: PackedByteArray) -> void:
 					time_stopped[heartbeat.zone] = true
 					heartbeats_repeated += 1
 				# A tick behind the newest is a datagram out of order and says nothing.
+		EntityPacket.CLASS_AVATAR, EntityPacket.CLASS_TRACKED_PART:
+			players.receive(self, p_bytes, _arrival_usec)
 		_:
 			_receive_state(p_bytes)
 
@@ -223,7 +234,9 @@ func forget_ticks() -> void:
 	for cube: Dictionary in cubes.values():
 		cube.tick = 0
 		cube.hlc = 0
+	players.forget(self)
 	history.clear()
+	_heartbeat_epoch.clear()
 	_views.clear()
 	_heartbeat_tick.clear()
 	time_stopped.clear()

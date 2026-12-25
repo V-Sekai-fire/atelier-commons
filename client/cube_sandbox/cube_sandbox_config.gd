@@ -48,6 +48,8 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		joints = int(parameters.get("joints", "0")),
 		# The .vrm a tracked person wears, or "none".
 		avatar = parameters.get("avatar", AvatarCache.default_avatar()),
+		# The .vrm every other person is drawn in, or "none": no message says yet which avatar a person wears.
+		peer_avatar = parameters.get("peer-avatar", AvatarCache.default_avatar()),
 		# dead-reckoning=0 holds a body at its newest sample; net-delay-ms, net-jitter-ms and net-loss-percent make
 		# the network worse, each way, for measuring the client at a distance.
 		dead_reckoning = parameters.get("dead-reckoning", "1") != "0",

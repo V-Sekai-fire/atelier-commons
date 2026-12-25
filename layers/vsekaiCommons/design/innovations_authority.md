@@ -371,7 +371,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The 100-byte entity packet, the class and operation numbers, and the three rotation codes (swing
   about two axes, twist about the up axis), ported from the Lean specification.
-- **Where:** [`fdbserver/netphys/NetphysWire.h`], [`fdbserver/netphys/NetphysWire.cpp`],
+- **Where:** [`fdbserver/netphys/NetphysWire.h`], [`fdbserver/netphys/NetphysWire.cpp`] (earlier version),
   [`fdbserver/netphys/netphys_rotation_codes.h`].
 - **State:** [built and gated][states] through the proofs that decode it ([`netphys-tools`][gates]).
 - **Evidence:** The golden vectors are those of [`V-Sekai-fire/contract-entity-packet`].

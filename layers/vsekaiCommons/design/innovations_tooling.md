@@ -104,7 +104,7 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 
 ### What is built and in no gate
 
-- **What it is:** A list, so that "built" isn't read as "checked": the client's checks; the recruited role's
+- **What it is:** A list, so that "built" isn't read as "checked": the client's checks against a live server or a headset; the recruited role's
   simulation workload and its control; the layer's simulation driver; the two-node routing run; the conflict probe;
   the map host's listener on a real port; the physics guest's own frontier and translation checks; the Lean
   interpreter's proofs; the reference game's two-copy, relay and load scripts and its packet test; the control of the
