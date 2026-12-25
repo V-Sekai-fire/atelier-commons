@@ -3,7 +3,7 @@
 This page covers a person's inventory: their things and their logic. Read [identity](identity.md) first, and
 then [build and party](build_and_party.md), because pulling an entry out is a build.
 
-> Decided. The first slice of the store is built and gated in the simulator: entries as rows on an account, and the
+> Decided. The first slice of the store is built, and its suite hasn't passed whole yet: entries as rows on an account, and the
 > rule of who may take them. Nothing shows an inventory to a person yet. See [What is built](#what-is-built).
 
 ## What it holds
