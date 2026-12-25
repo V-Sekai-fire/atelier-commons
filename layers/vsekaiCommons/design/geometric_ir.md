@@ -118,8 +118,8 @@ with fixed parameters for 3D, and tessellation of bands for 2D. Wherever it feed
 satisfy the vis-check and the determinism [gate](gate.md).
 
 Sine, cosine, and arcsine that round correctly already exist: they're summed in whole numbers and answered
-only when both bounds round to the same double, so the result is the same on every machine. They're on the map
-host's branches, not on `main`. A guest that needs a deterministic sine can use them. See
+only when both bounds round to the same double, so the result is the same on every machine. They're in the
+map host. A guest that needs a deterministic sine can use them. See
 [correctly rounded trigonometry](innovations_map_host.md#correctly-rounded-trigonometry).
 
 ## Baking to glTF

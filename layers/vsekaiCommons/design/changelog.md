@@ -17,6 +17,8 @@ they name sections and files that no longer exist.
   [everybody is shown](presence.md#everybody-is-shown); 144 frames a second and no blending between clips, on
   [client](client.md#the-frame-rate); and the catch-up of [carried
   cubes](tick.md#carried-cubes-and-the-translated-guest).
+- 2026-12-25: the map host's 58 stock actions and the repair to FoundationDB's UDP socket are on `main`, and the
+  pages say so.
 - 2026-12-25: [the plan](CORE.md#the-plan) is checked against `main`. Its table now holds what isn't started and had
   no row: shapes, content storage, the look, the social layer, and more. A row says when only the
   simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't

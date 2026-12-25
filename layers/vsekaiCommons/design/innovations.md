@@ -155,11 +155,9 @@ Each line names two or more things that do one job, and which one stands.
   WebSocket or on WebTransport datagrams for the map host. Both stand, each for its service.
 - Content is addressed in two ways: rows keyed by SHA-256 for a stored guest, and the chunker with SHA-512/256 for the
   content artifact format. The content format's way stands for artifacts.
-- The map host prints numbers in two ways: the older printer on `main`, and the canonical printer on the branches,
-  which supersedes it.
 - The stock map's behaviour was established twice: by one replay on a real database, which can't be repeated from the
   tree, and by the transcription of its SQL to Lean, which a gate runs. The transcription stands.
-- The two map branches each carry a gold file, and the files differ. Neither stands until a merge prints one.
+- The branch of the accounts carries a gold file that differs from the one on `main`. Its merge must print one.
 - There are two scans for threads: a step of the map host's gate on `main`, and the actor scan on a branch. The actor
   scan is to stand for all server code.
 - There are two files named `core.json`: this contract's, and the reference game's at 20 ticks a second. This

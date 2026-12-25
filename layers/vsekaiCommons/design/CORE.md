@@ -166,9 +166,9 @@ What separates that from the goal, in order:
 
 1. The recruited role on `main` holds an empty island: it has no relay, no scene, and no physics, and no client
    reaches it. The relay is being built, and has been tested in the simulator only, but for one cube grabbed
-   over a real port by a scripted program. A real port needs a repair to FoundationDB's UDP socket. That's
-   decided, and it lands with `map_merge`. Then the client needs sessions, and the role needs the scene and the
-   physics, which is the large part.
+   over a real port by a scripted program. The repair to FoundationDB's UDP socket that a real port needs
+   is on `main`. Next, the client needs sessions, and the role needs the scene and the physics, which is the
+   large part.
 2. Other participants are three cubes: `players_on_tick`, then `body_on_tick`.
 3. No person has been in a real headset. That needs a person.
 4. Nobody can sign in. Accounts are being built, against scripted providers only.
