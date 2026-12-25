@@ -492,6 +492,7 @@
         # The spatial fabric codecs and map rules, added from the carried fdbserver/CMakeLists.txt below.
         ./fdbserver/spatial_fabric
         ./fdbserver/workloads/spatial_fabric_gate.cpp
+        ./fdbserver/workloads/spatial_fabric_listen.cpp
         (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "spatial_fabric_" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/workloads/IslandAuthorityGate.cpp
         ./fdbserver/workloads/IslandAuthorityGate.toml
