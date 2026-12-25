@@ -292,6 +292,26 @@ struct IslandMachine {
 		bool is_greet = false;
 		bool is_part = false;
 		SessionCommand session_command;
+
+		// Whether both ask for the same thing, whichever connection each came on.
+		bool same_as(PendingAction const& p_other) const {
+			if (is_build || p_other.is_build) {
+				return is_build == p_other.is_build && build_command == p_other.build_command;
+			}
+			if (is_like || p_other.is_like) {
+				return is_like == p_other.is_like && like_command == p_other.like_command;
+			}
+			if (is_enter || p_other.is_enter) {
+				return is_enter == p_other.is_enter && enter_command == p_other.enter_command;
+			}
+			if (is_greet || is_part || p_other.is_greet || p_other.is_part) {
+				return is_greet == p_other.is_greet && is_part == p_other.is_part &&
+				       session_command == p_other.session_command;
+			}
+			return request.action == p_other.request.action && request.zone == p_other.request.zone &&
+			       request.gid == p_other.request.gid && request.player == p_other.request.player &&
+			       identified == p_other.identified && request_identity == p_other.request_identity;
+		}
 	};
 	struct Attempt {
 		CommittedSpan span;
@@ -358,6 +378,11 @@ struct IslandMachine {
 	// writes: once a span commits, that transaction can no longer land, and the cube's row is read again.
 	std::vector<uint32_t> loads_after_commit;
 	std::vector<uint32_t> loads_after_next_commit;
+	// The action in its transaction, and, for as long as such a cube waits, those that ended unknown: a copy of one
+	// that is asked for again may be the one that lands.
+	std::optional<PendingAction> begun;
+	std::vector<PendingAction> unknown_until_commit;
+	std::vector<PendingAction> unknown_until_next_commit;
 
 	uint64_t moved = 0;
 	// The party: a point that jumps on the seeded schedule (party_schedule.h) each time the island's tick
@@ -662,6 +687,7 @@ struct IslandMachine {
 			break;
 		case EventKind::entered:
 			in_flight = false;
+			ended(p_event);
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
 				break;
@@ -672,6 +698,7 @@ struct IslandMachine {
 			break;
 		case EventKind::liked:
 			in_flight = false;
+			ended(p_event);
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
 				break;
@@ -684,6 +711,7 @@ struct IslandMachine {
 			break;
 		case EventKind::built:
 			in_flight = false;
+			ended(p_event);
 			built_early.erase(p_event.build_command.gid);
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
@@ -718,6 +746,7 @@ struct IslandMachine {
 		case EventKind::applied:
 			in_flight = false;
 			applying = false;
+			ended(p_event);
 			if (released_unposed.erase(p_event.gid) != 0 && p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
 				defects->took_effect("release_without_pose");
 			}
@@ -793,6 +822,8 @@ struct IslandMachine {
 				}
 				loads_after_next_commit = loads_after_commit;
 				loads_after_commit.clear();
+				unknown_until_next_commit = unknown_until_commit;
+				unknown_until_commit.clear();
 				actions.push_back(beat());
 			} else {
 				attempt->sent = true;
@@ -1184,6 +1215,9 @@ private:
 		players = netphys::people::People{};
 		loads_after_commit.clear();
 		loads_after_next_commit.clear();
+		begun.reset();
+		unknown_until_commit.clear();
+		unknown_until_next_commit.clear();
 		r_actions.push_back(plain(ActionKind::fenced));
 	}
 
@@ -1202,13 +1236,45 @@ private:
 		}
 	}
 
+	void ended(const Event& p_event) {
+		if (p_event.outcome == ANSWER_UNKNOWN && begun.has_value()) {
+			unknown_until_commit.push_back(*begun);
+		}
+		begun.reset();
+	}
+
+	// What an action is told that is not taken now. "Busy" says that nothing of it can land, so it is not said while
+	// an earlier copy waits, is in its transaction, or ended with nothing known.
+	int not_taken(PendingAction const& p_asked) const {
+		if (begun.has_value() && begun->same_as(p_asked)) {
+			return ANSWER_PENDING;
+		}
+		for (PendingAction const& waiting : pending_actions) {
+			if (waiting.same_as(p_asked)) {
+				return ANSWER_PENDING;
+			}
+		}
+		for (std::vector<PendingAction> const* unknown : { &unknown_until_commit, &unknown_until_next_commit }) {
+			for (PendingAction const& earlier : *unknown) {
+				if (earlier.same_as(p_asked)) {
+					return ANSWER_PENDING;
+				}
+			}
+		}
+		return ANSWER_BUSY;
+	}
+
 	void take_build(const Event& p_event, std::vector<Action>& r_actions) {
 		if (p_event.build_command.zone != zone || !of_its_session(p_event.session, p_event.build_command.player)) {
 			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.build_command.gid));
 			return;
 		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_build = true;
+		pending.build_command = p_event.build_command;
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, p_event.build_command.gid));
+			r_actions.push_back(reply(p_event.session, not_taken(pending), p_event.build_command.gid));
 			return;
 		}
 		if (defects != nullptr && defects->build_shown_before_commit) {
@@ -1223,10 +1289,6 @@ private:
 				return;
 			}
 		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.is_build = true;
-		pending.build_command = p_event.build_command;
 		wait_in_line(pending);
 	}
 
@@ -1312,8 +1374,12 @@ private:
 			r_actions.push_back(enter_answer(p_event, ANSWER_ERROR));
 			return;
 		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_enter = true;
+		pending.enter_command = p_event.enter_command;
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(enter_answer(p_event, ANSWER_BUSY));
+			r_actions.push_back(enter_answer(p_event, not_taken(pending)));
 			return;
 		}
 		for (PendingAction const& waiting : pending_actions) {
@@ -1322,10 +1388,6 @@ private:
 				return;
 			}
 		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.is_enter = true;
-		pending.enter_command = p_event.enter_command;
 		wait_in_line(pending);
 	}
 
@@ -1334,8 +1396,12 @@ private:
 			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.like_command.gid));
 			return;
 		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_like = true;
+		pending.like_command = p_event.like_command;
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, p_event.like_command.gid));
+			r_actions.push_back(reply(p_event.session, not_taken(pending), p_event.like_command.gid));
 			return;
 		}
 		if (defects != nullptr && defects->like_acknowledged_before_commit) {
@@ -1348,10 +1414,6 @@ private:
 				return;
 			}
 		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.is_like = true;
-		pending.like_command = p_event.like_command;
 		wait_in_line(pending);
 	}
 
@@ -1362,8 +1424,13 @@ private:
 		}
 		bool full = pending_actions.size() >= PENDING_ACTIONS_MOST ||
 		            (defects != nullptr && defects->actions_to_hold > 0 && applying);
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.request = p_event.request;
+		pending.identified = p_event.identified;
+		pending.request_identity = p_event.request_identity;
 		if (state != State::held || quiet() || full) {
-			not_settled(p_event, ANSWER_BUSY, r_actions);
+			not_settled(p_event, not_taken(pending), r_actions);
 			return;
 		}
 		// A request that is already waiting in the lane isn't queued again: the one that waits will be answered,
@@ -1376,11 +1443,6 @@ private:
 				return;
 			}
 		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.request = p_event.request;
-		pending.identified = p_event.identified;
-		pending.request_identity = p_event.request_identity;
 		wait_in_line(pending);
 	}
 
@@ -1609,6 +1671,7 @@ private:
 			oldest_begun = std::max(oldest_begun, timer_ticks - pending_actions.front().waits_since);
 			action.tick = tick;
 			action.epoch = epoch;
+			begun = front;
 			pending_actions.pop_front();
 			in_flight = true;
 			r_actions.push_back(std::move(action));
