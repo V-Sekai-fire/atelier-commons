@@ -23,6 +23,7 @@ const FRAME_MILLISECONDS := 1000.0 / 144.0
 const VIEW_SIZE := Vector2i(4128, 2208)
 
 var _people := 8
+var _without := "" # springs, legs, arms: what is left out, to see what it costs
 var _seconds := 10.0
 var _relay: RefCounted = ScriptedRelay.new()
 var _feed: RefCounted = CubeFeed.new()
@@ -35,6 +36,7 @@ var _next_tick := 0
 var _whole: Array[float] = []
 var _drawing: Array[float] = []
 var _card: Array[float] = []
+var _relaying: Array[float] = [] # the authority's and the others' own halves, which a client does not run
 
 
 func _initialize() -> void:
@@ -44,6 +46,8 @@ func _initialize() -> void:
 			_bodies.avatar_path = argument.trim_prefix("--avatar=")
 		elif argument.begins_with("--people="):
 			_people = int(argument.trim_prefix("--people="))
+		elif argument.begins_with("--without="):
+			_without = argument.trim_prefix("--without=")
 		elif argument.begins_with("--seconds="):
 			_seconds = float(argument.trim_prefix("--seconds="))
 	Engine.max_fps = 0
@@ -81,6 +85,10 @@ func _process(p_delta: float) -> bool:
 	if _started == 0:
 		return false
 	var now := Time.get_ticks_usec()
+	if now - _started > (WARM_SECONDS + _seconds + 30.0) * 1e6:
+		print("PEOPLE_COST_FAIL no frames counted")
+		quit(1)
+		return true
 	while _next_tick <= now:
 		for player: int in _senders:
 			var source: Node3D = _senders[player][0]
@@ -91,20 +99,32 @@ func _process(p_delta: float) -> bool:
 		for bytes: PackedByteArray in sent[VIEWER]:
 			_feed.receive_datagram(bytes, _next_tick)
 		for player: int in _senders:
-			_senders[player][1].confirm({ tick = _relay.tick, input_tick = _senders[player][1].tick, position_micrometres = _relay.people[player].position
-					if _relay.people.has(player) and _relay.people[player].has("position") else ([0, 0, 0] as Array[int]) }, _next_tick)
+			var person: RefCounted = _relay.people[player]
+			_senders[player][1].confirm({ tick = _relay.tick, input_tick = person.move.tick, position_micrometres = person.root }, _next_tick)
 		_next_tick += TICK_USEC
+	var relayed := (Time.get_ticks_usec() - now) / 1e3
+	if _without == "bodies":
+		_bodies.process_mode = Node.PROCESS_MODE_DISABLED
+	elif _without == "drawing":
+		_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for body: Node3D in _bodies.bodies.values() if not _without.is_empty() else []:
+		for modifier in body.avatar.skeleton.get_children(true):
+			if modifier is SkeletonModifier3D and (modifier.name in { "legs": ["Pelvis", "Legs", "Soles"], "arms": ["Arms"], "springs": ["VRM_internal_skeleton_modifier"] }.get(_without, []) or _without == "all"):
+				modifier.active = false
 	var before := Time.get_ticks_usec()
 	_feed.players.advance(_feed, p_delta)
 	_bodies.draw(_feed, VIEWER, now, _camera, p_delta)
 	if (now - _started) / 1e6 > WARM_SECONDS:
 		_drawing.append((Time.get_ticks_usec() - before) / 1e3)
-		_whole.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1e3)
+		# The monitor is the last frame's.
+		if not _relaying.is_empty():
+			_whole.append(maxf(Performance.get_monitor(Performance.TIME_PROCESS) * 1e3 - _relaying[-1], 0.0))
+		_relaying.append(relayed)
 		_card.append(RenderingServer.viewport_get_measured_render_time_gpu(_view.get_viewport_rid()))
 	if (now - _started) / 1e6 < WARM_SECONDS + _seconds:
 		return false
-	print("PEOPLE_COST %d people of %s, %d bodies, %d frames: main thread p95 %.2f ms (median %.2f), of it bodies drawn p95 %.2f; graphics card p95 %.2f (median %.2f); a frame at 144 is %.2f; %s" % [
-			_people, _bodies.avatar_path.get_file(), _bodies.bodies.size(), _whole.size(), _at(_whole, 0.95), _at(_whole, 0.5), _at(_drawing, 0.95),
+	print("PEOPLE_COST %d people of %s, %d bodies, %d frames: main thread p95 %.2f ms (median %.2f), of it bodies drawn p95 %.2f (the check's own half, p95 %.2f, is not in it); graphics card p95 %.2f (median %.2f); a frame at 144 is %.2f; %s" % [
+			_people, _bodies.avatar_path.get_file(), _bodies.bodies.size(), _whole.size(), _at(_whole, 0.95), _at(_whole, 0.5), _at(_drawing, 0.95), _at(_relaying, 0.95),
 			_at(_card, 0.95), _at(_card, 0.5), FRAME_MILLISECONDS, RenderingServer.get_video_adapter_name()])
 	quit(0)
 	return true
