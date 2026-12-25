@@ -672,7 +672,9 @@ void handleBotDatagram(LoadRun& r_run, BotSession& r_bot, const uint8_t* p_bytes
 	case netphys::WIRE_REPLY_BYTES: {
 		uint8_t outcome = 0;
 		uint32_t gid = 0;
-		netphys::decodeReply(p_bytes, outcome, gid);
+		if (!netphys::decodeReply(p_bytes, outcome, gid) || outcome == netphys::ANSWER_PENDING) {
+			break; // its real answer comes later
+		}
 		r_bot.replies++;
 		if (r_bot.requestPending && gid == r_bot.requestGid) {
 			finishRequest(r_run, r_bot, outcome);
