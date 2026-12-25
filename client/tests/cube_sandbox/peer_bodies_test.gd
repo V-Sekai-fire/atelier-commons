@@ -29,10 +29,14 @@ const DRAWN_METRES := 0.02
 const POINTING_RADIANS := deg_to_rad(5.0)
 const REACH_MARGIN := 0.03
 const SHOWN_LATE_SECONDS := 0.3
-const FRAME_USEC := 16667
+## 144 frames a second, each of its own length, and one in FRAMES_TO_A_HITCH three times as long: 4.5 fall between two
+## packets, so what is drawn must be where the person was at the frame's own time.
+const FRAME_USEC := 6944
+const FRAME_UNEVEN_USEC := 3000
+const FRAMES_TO_A_HITCH := 50
 const TICK_USEC := 31250
-const WARM_FRAMES := 60
-const JUDGED_FRAMES := 300
+const WARM_FRAMES := 144
+const JUDGED_FRAMES := 720
 const VIEWER := 201
 const PEERS: Array[int] = [202, 203, 204]
 ## A datagram takes this long, each way.
@@ -41,6 +45,7 @@ const SITUATIONS := {
 	"even": {}, "uneven": { late_usec = 20000 }, "lossy": { loss = 0.05 }, "hand lost": { hand_lost = true }, "leaves": { leaves = 203 },
 	"control: a peer withheld": { withheld = 203 }, "control: a peer not drawn": { left_out = 204 },
 	"control: hands swapped": { swapped = true }, "control: by arrival": { late_usec = 20000, by_arrival = true },
+	"control: stepped": { stepped = true },
 }
 
 var _path := ""
@@ -50,6 +55,8 @@ var _names: Array = SITUATIONS.keys()
 var _situation := {}
 var _frame := 0
 var _now := 0
+var _frame_usec := FRAME_USEC
+var _frame_lengths := RandomNumberGenerator.new()
 var _random := RandomNumberGenerator.new()
 var _relay: RefCounted
 var _feed: RefCounted
@@ -86,6 +93,8 @@ func _initialize() -> void:
 		_names.erase("control: hands swapped") # it swaps the hands of an avatar
 	if not _pictures.is_empty():
 		_stage()
+	if _path != "none":
+		Avatar.keep_model.call_deferred(_path)
 	_begin.call_deferred()
 
 
@@ -108,6 +117,7 @@ func _begin() -> void:
 	var name: String = _names[0]
 	_situation = SITUATIONS[name]
 	_random.seed = 7
+	_frame_lengths.seed = 11
 	_frame = 0
 	_now = 10_000_000
 	_next_tick = _now + 7000
@@ -152,7 +162,8 @@ func _process(_delta: float) -> bool:
 	if _relay == null:
 		return false
 	_frame += 1
-	_now += FRAME_USEC
+	_frame_usec = FRAME_USEC * 3 if _frame % FRAMES_TO_A_HITCH == 0 else FRAME_USEC + _frame_lengths.randi_range(-FRAME_UNEVEN_USEC, FRAME_UNEVEN_USEC)
+	_now += _frame_usec
 	if _frame > WARM_FRAMES:
 		_judge()
 	_send_people()
@@ -169,8 +180,9 @@ func _process(_delta: float) -> bool:
 	_deliver(_down, _feed)
 	for player in PEERS:
 		_deliver(_people[player].down, _people[player].feed)
-	_feed.players.advance(FRAME_USEC / 1e6)
-	_bodies.draw(_feed, VIEWER, _now, _camera, FRAME_USEC / 1e6)
+	_feed.players.advance(_feed, _frame_usec / 1e6)
+	var drawn_at := _now - _now % TICK_USEC if _situation.get("stepped", false) else _now
+	_bodies.draw(_feed, VIEWER, drawn_at, _camera, _frame_usec / 1e6)
 	_frame_ticks.clear()
 	for player in PEERS:
 		_frame_ticks[player] = _feed.players.shown_tick(_feed, player, _now)
@@ -201,7 +213,7 @@ func _deliver(p_queue: Array, p_feed: RefCounted) -> void:
 func _send_people() -> void:
 	for player in PEERS:
 		var person: Dictionary = _people[player]
-		if _situation.get("leaves", 0) == player and _frame > WARM_FRAMES + 100:
+		if _situation.get("leaves", 0) == player and _frame > WARM_FRAMES + 240:
 			_relay.leave(player)
 			continue
 		var script := _script_at(player, _now, _situation.get("hand_lost", false))
@@ -211,7 +223,7 @@ func _send_people() -> void:
 		source.poses = script.poses
 		source.tracked = script.tracked
 		source.walk = script.walk
-		source.sample(FRAME_USEC / 1e6, 0)
+		source.sample(_frame_usec / 1e6, 0)
 		for bytes: PackedByteArray in person.sender.due(_now, _relay.zone, player, source, source.global_position):
 			person.sampled[person.sender.tick] = _now
 			if not _is_lost():
@@ -244,8 +256,8 @@ func _judge() -> void:
 	for player in PEERS:
 		var tick := floori(_frame_ticks[player])
 		var along: float = _frame_ticks[player] - tick
-		if _situation.get("leaves", 0) == player and _frame > WARM_FRAMES + 95:
-			if _frame > WARM_FRAMES + 200 and _bodies.bodies.has(player):
+		if _situation.get("leaves", 0) == player and _frame > WARM_FRAMES + 230:
+			if _frame > WARM_FRAMES + 480 and _bodies.bodies.has(player):
 				_problems.append("%s: %d left and is still drawn" % [_names[0], player])
 			continue
 		if not _bodies.bodies.has(player) or not _relay.people.has(player):
@@ -273,6 +285,9 @@ func _judge_person(p_player: int, p_from: Array, p_to: Array, p_along: float) ->
 		_late = maxf(_late, (_frame_drawn - scripted_usec) / 1e6)
 		var script := _script_at(p_player, scripted_usec, _situation.get("hand_lost", false))
 		var truth: Vector3 = from_root.lerp(to_root, p_along) + script.poses[index].origin
+		# A hand found again comes back to its place over a moment.
+		if _situation.get("hand_lost", false) and index > 0 and body.avatar != null and body.is_coming_back(index - 1):
+			continue
 		if not body.parts[index].valid:
 			if not _situation.get("hand_lost", false):
 				_missing += 1
