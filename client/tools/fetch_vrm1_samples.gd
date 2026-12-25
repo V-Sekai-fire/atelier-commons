@@ -3,8 +3,8 @@
 extends SceneTree
 ## Fetches two of the VRM consortium's sample VRM 1.0 models, by commit, into the avatar cache outside the tree, and
 ## checks their sha256. Run, in client/:  godot --headless --path . --script res://tools/fetch_vrm1_samples.gd
-## The files are not changed. tools/VRM1_SAMPLES_NOTICE.txt says whose the models are and under what terms. They
-## are for the checks that a standard VRM 1.0 file is read and worn, not avatars the client offers.
+## The files are not changed. tools/VRM1_SAMPLES_NOTICE.txt says whose the models are and under what terms. The
+## checks read both; the second, the twist sample, is also what the client wears when no avatar is named.
 ## Prints the cache's directory and FETCH_VRM1_SAMPLES_PASS, or FETCH_VRM1_SAMPLES_FAIL.
 
 const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")

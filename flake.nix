@@ -775,6 +775,8 @@
       # .#avbd_hair — that solver as an engine extension for the client. gates/avbd_hair.sh holds both.
       avbdHair = pkgs.callPackage ./client/nix/avbd_hair.nix { inherit avbdCore llvmMingw; };
       mireHair = pkgs.callPackage ./client/nix/mire_hair.nix { };
+      # .#twist_sample — the avatar the client wears when none is named, unchanged, with its notice.
+      twistSample = pkgs.callPackage ./client/nix/twist_sample.nix { };
 
       # .#blake3_known_answers — contrib/blake3/blake3.h against the BLAKE3 reference repository's known answers
       # (contrib/blake3/test/test_vectors.json), for gates/no_fnv.sh to run. The build also links the header as a
@@ -1904,6 +1906,7 @@ EOF
         avbd_core = avbdCore;
         avbd_hair = avbdHair;
         mire_hair = mireHair;
+        twist_sample = twistSample;
         logic_language_diagrams = logicLanguageDiagrams;
         khronos_interactivity_schema = khronosInteractivitySchema;
         json_schema_validator = jsonSchemaValidator;
