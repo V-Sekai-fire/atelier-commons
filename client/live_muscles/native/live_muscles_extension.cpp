@@ -11,7 +11,7 @@
 //   points()                     x y z and activation, eight a muscle, when there are new ones
 //   share(clock)                 how far what is drawn now is from the tick before to the last one
 //   status()                     see the end of this file's `status`
-//   message(), names()           text
+//   stopped(), muscles()        text
 #include "gdextension_interface.h"
 #include "live_body.h"
 
@@ -30,7 +30,7 @@ struct Method {
 	Kind gives;
 };
 
-enum Which { OPEN, SET, FOLLOW, POINTS, SHARE, STATUS, MESSAGE, NAMES };
+enum Which { OPEN, SET, FOLLOW, POINTS, SHARE, STATUS, STOPPED, MUSCLES };
 
 const Method METHODS[] = {
 	{ "open", { Kind::Bytes, Kind::Bytes, Kind::Bytes }, Kind::Text },
@@ -39,8 +39,8 @@ const Method METHODS[] = {
 	{ "points", {}, Kind::Reals },
 	{ "share", { Kind::Real }, Kind::Real },
 	{ "status", {}, Kind::Wides },
-	{ "message", {}, Kind::Text },
-	{ "names", {}, Kind::Text },
+	{ "stopped", {}, Kind::Text },
+	{ "muscles", {}, Kind::Text },
 };
 
 struct Engine {
@@ -212,11 +212,11 @@ void call_typed(void* method, GDExtensionClassInstancePtr instance, const GDExte
 	case STATUS:
 		give(status(live), result);
 		break;
-	case MESSAGE:
-		give(live.status().message, result);
+	case STOPPED:
+		give(live.stopped(), result);
 		break;
-	case NAMES:
-		give(live.body.model == nullptr ? std::string() : live.names(), result);
+	case MUSCLES:
+		give(live.body.model == nullptr ? std::string() : live.muscles(), result);
 		break;
 	}
 }
