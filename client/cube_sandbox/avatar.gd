@@ -64,6 +64,11 @@ const TRUNK_WITH_HANDS_SECONDS := 0.25
 const TRUNK_WALKING_SECONDS := 0.4
 const TRUNK_STANDING_SECONDS := 1.5
 const TRUNK_WALKS := 0.4
+const FINGERS: Array[String] = ["Index", "Middle", "Ring", "Little"]
+const FINGER_JOINTS: Array[String] = ["Proximal", "Intermediate", "Distal"]
+const FINGER_CLOSED := deg_to_rad(22.0)
+const FINGER_CLOSED_MORE := deg_to_rad(5.0)
+const FINGERS_CLOSE_SECONDS := 0.4
 const TaperedCollider := preload("tapered_collider.gd")
 const VRM_COLLIDER_GROUP := "res://addons/vrm/vrm_collider_group.gd"
 ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
@@ -90,6 +95,12 @@ var calibrate_arms := true
 var colliders: Array[Resource] = []
 ## How far the one who looks at this avatar is, or 0 for the wearer's own: set by whoever draws it, before follow().
 var viewer_metres := 0.0
+## How far a correction moved the head since the last follow(): set likewise (body_frame.gd shifted).
+var shifted := Vector3.ZERO
+## Which hands nobody tracks, left and right: set likewise. Their fingers close loosely.
+var hands_at_rest: Array = [false, false]
+var _closed: Array[float] = [0.0, 0.0]
+var _fingers: Array = [[], []] # for each hand, [bone, its rest, the axis it closes about in its own frame, how far]
 ## The pelvis and the legs, or null for a model without legs.
 var legs: Node3D
 var frame := BodyFrame.new()
@@ -222,6 +233,7 @@ func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER, p_engine_sp
 	skeleton.add_child(poser)
 	skeleton.move_child(poser, 0)
 	_reach_with_arms()
+	_find_fingers()
 	frame.skeleton = skeleton
 	legs = Legs.on(self)
 	# Hair of strands, where the client carries it. It goes last, after all that poses the skeleton.
@@ -383,7 +395,9 @@ func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 			hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
 	calibration.update(passed, head.pose, hands, p_floor_height)
 	_followed_usec = now
-	frame.advance(passed, Vector3(head.pose.origin.x, p_floor_height, head.pose.origin.z), head.pose)
+	frame.advance(passed, Vector3(head.pose.origin.x, p_floor_height, head.pose.origin.z), head.pose, shifted)
+	shifted = Vector3.ZERO
+	_close_fingers(passed)
 	frame.facing = _trunk
 	if legs != null:
 		legs.step(frame)
@@ -406,6 +420,38 @@ func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 					(upper.distance_to(lower) + lower.distance_to(hand)) * _size)
 		hand_targets[arm].global_transform = target
 		_real_hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
+
+
+## The fingers of a hand that hangs are half closed, the little one most. Every finger's axis is taken from the skeleton
+## at rest, where the palms look down, since models do not agree on their bones' axes.
+func _find_fingers() -> void:
+	for arm in 2:
+		for finger in FINGERS.size():
+			for joint in FINGER_JOINTS.size():
+				var bone := skeleton.find_bone(["Left", "Right"][arm] + FINGERS[finger] + FINGER_JOINTS[joint])
+				var tip := skeleton.find_bone(["Left", "Right"][arm] + FINGERS[finger] + FINGER_JOINTS[mini(joint + 1, 2)])
+				if joint == 2:
+					bone = tip
+					tip = skeleton.get_bone_parent(bone) if bone >= 0 else -1
+				if bone < 0 or tip < 0:
+					continue
+				var rest := skeleton.get_bone_global_rest(bone)
+				var along := (skeleton.get_bone_global_rest(tip).origin - rest.origin) * (-1.0 if joint == 2 else 1.0)
+				var axis := along.cross(Vector3.DOWN)
+				if axis.length() < 1e-5:
+					continue
+				_fingers[arm].append([bone, skeleton.get_bone_rest(bone).basis.get_rotation_quaternion(),
+						(rest.basis.orthonormalized().inverse() * axis).normalized(), FINGER_CLOSED + finger * FINGER_CLOSED_MORE])
+
+
+func _close_fingers(p_passed: float) -> void:
+	for arm in 2:
+		var toward := 1.0 if hands_at_rest[arm] else 0.0
+		if _closed[arm] == toward:
+			continue
+		_closed[arm] = toward if p_passed <= 0.0 else move_toward(_closed[arm], toward, p_passed / FINGERS_CLOSE_SECONDS)
+		for finger: Array in _fingers[arm]:
+			skeleton.set_bone_pose_rotation(finger[0], finger[1] * Quaternion(finger[2], finger[3] * smoothstep(0.0, 1.0, _closed[arm])))
 
 
 ## Which way the trunk faces, about +Y, p_passed seconds on.

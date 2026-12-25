@@ -15,6 +15,9 @@ var delta := 0.0
 ## which stays where it is when somebody walks about their own room.
 var root := Vector3.ZERO
 var velocity := Vector3.ZERO
+## How much of the way since the last frame was no walking: a place that was drawn wrong is made good by it, and the
+## feet and the stride are carried along. It is not in `velocity`.
+var shifted := Vector3.ZERO
 ## The person was moved: the feet go with them.
 var jumped := false
 ## The way the person faces, about +Y; 0 is -Z.
@@ -25,8 +28,9 @@ var skeleton: Skeleton3D
 var _known := false
 
 
-func advance(p_delta: float, p_root: Vector3, p_head: Transform3D) -> void:
-	var moved := Vector3(p_root.x - root.x, 0.0, p_root.z - root.z)
+func advance(p_delta: float, p_root: Vector3, p_head: Transform3D, p_shifted := Vector3.ZERO) -> void:
+	shifted = p_shifted if _known else Vector3.ZERO
+	var moved := Vector3(p_root.x - root.x - shifted.x, 0.0, p_root.z - root.z - shifted.z)
 	jumped = _known and moved.length() > JUMP_METRES
 	if _known and not jumped and p_delta > 0.0:
 		velocity = velocity.lerp(moved / p_delta, 1.0 - exp(-p_delta / VELOCITY_SETTLES_SECONDS))

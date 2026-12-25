@@ -16,9 +16,11 @@ extends SceneTree
 ##            HAND_OVER_SECONDS behind, stays one body that goes on smoothly, and a late word of the old one is dropped;
 ##   trunk    the hips no more than TRUNK_METRES from over the root, but for TRUNK_SECONDS: the four ticks in which a
 ##            part may still come after the root turned, and the fifth of a second to the calm pose;
+##   legs     what the legs are told of the walk is no faster than the walk, however the drawing is corrected;
 ##   posed    unless its packets are kept back, the head no more than POSED_METRES from standing over the root, and never leaping about it.
 ## The same is asked with one packet in twenty lost, by limits of its own. So it is with the head's
-## packets kept back for a second, and for ever. Controls, each of which must fail: a client whose parts go on by
+## packets kept back for a second, and for ever. Controls, each of which must fail: a client whose legs
+## take a correction for walking; one whose parts go on by
 ## themselves; a client
 ## that hides whoever is beyond 52 m; one that takes a second's silence for leaving; one that does not step.
 
@@ -39,6 +41,7 @@ const POSED_METRES := 0.35
 const LEAP_METRES := 0.05
 const TRUNK_METRES := 0.25
 const TRUNK_SECONDS := 0.33
+const GAIT_MOST := 4.6
 const STANDING := [1.0, 5.0, 20.0, 40.0, 49.0, 53.0, 80.0, 150.0, 199.0, 210.0, 400.0, 900.0]
 const WALKING := [8.0, 33.0, 60.0, 120.0, 300.0, 600.0, 899.0]
 const CROSSING := [28.0, 50.0, 200.0]
@@ -47,6 +50,7 @@ const HAND_OVER_EVERY := 5.0
 const CASES := {
 	"every distance": {}, "packets lost": { loss = 0.05 },
 	"head kept back for 1 s": { withheld = 1.0 }, "head kept back for ever": { withheld = 100.0 },
+	"control: corrections are walked": { withheld = 100.0, walked = true },
 	"control: a part goes alone": { withheld = 100.0, alone = true },
 	"control: hidden beyond 52 m": { hides = true }, "control: silence is leaving": { hasty = true },
 	"control: not stepped": { not_stepped = true },
@@ -144,7 +148,7 @@ func _case(p_case: Dictionary, p_bodies: Node3D, p_name: String) -> PackedString
 			person.bearing = people.size() * TAU / 22.0
 			people.append(person)
 	var wrong := {}
-	var worst := { without = 0.0, place = 0.0, late = 0.0, step = 0.0, trunk = 0.0, apart = 0.0, head = 0.0, leap = 0.0 }
+	var worst := { without = 0.0, place = 0.0, late = 0.0, step = 0.0, trunk = 0.0, apart = 0.0, gait = 0.0, head = 0.0, leap = 0.0 }
 	var now := 1_000_000
 	var tick := 100
 	var next_tick := now
@@ -168,6 +172,10 @@ func _case(p_case: Dictionary, p_bodies: Node3D, p_name: String) -> PackedString
 		if p_case.get("alone", false):
 			feed.players._turned.clear()
 		p_bodies.draw(feed, VIEWER, now, camera, delta)
+		if p_case.get("walked", false):
+			for body: Node3D in p_bodies.bodies.values():
+				if body.avatar != null:
+					body._walked = {}
 		for person in people:
 			if person.first_sent < 0:
 				continue
@@ -202,6 +210,10 @@ func _case(p_case: Dictionary, p_bodies: Node3D, p_name: String) -> PackedString
 					var skeleton: Skeleton3D = body.avatar.skeleton
 					var trunk: Vector3 = (skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Hips"))).origin - body.root_place
 					worst.trunk = maxf(worst.trunk, Vector2(trunk.x, trunk.z).length())
+					var gait: float = body.avatar.frame.velocity.length()
+					worst.gait = maxf(worst.gait, gait if now - person.first_sent > 1_000_000 else 0.0)
+					if worst.gait > GAIT_MOST:
+						wrong.legs = "the legs of %d at %.0f m are told of %.1f m/s" % [person.player, person.metres, worst.gait]
 					person.apart = person.apart + delta if Vector2(trunk.x, trunk.z).length() > TRUNK_METRES else 0.0
 					worst.apart = maxf(worst.apart, person.apart)
 					if person.apart > TRUNK_SECONDS and person.apart >= worst.apart:
@@ -222,9 +234,9 @@ func _case(p_case: Dictionary, p_bodies: Node3D, p_name: String) -> PackedString
 			person.drawn_last = body.root_place
 			person.head_last = head
 	camera.free()
-	print("PEOPLE_FAR %-30s %s; without a body %.2f s, %.2f m off, %.2f s late, %.3f m over a step, trunk %.2f m off and for %.2f s, head %.2f m off and leaping %.3f m%s" % [p_name,
+	print("PEOPLE_FAR %-30s %s; without a body %.2f s, %.2f m off, %.2f s late, %.3f m over a step, trunk %.2f m off and for %.2f s, legs at %.1f m/s, head %.2f m off and leaping %.3f m%s" % [p_name,
 			"ok" if wrong.is_empty() else "caught" if p_name.begins_with("control") else "FAIL", worst.without, worst.place, worst.late, worst.step,
-			worst.trunk, worst.apart, worst.head, worst.leap, "" if wrong.is_empty() else ": " + "; ".join(wrong.values())])
+			worst.trunk, worst.apart, worst.gait, worst.head, worst.leap, "" if wrong.is_empty() else ": " + "; ".join(wrong.values())])
 	return PackedStringArray(wrong.values())
 
 

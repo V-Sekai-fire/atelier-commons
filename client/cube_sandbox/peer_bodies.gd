@@ -98,6 +98,8 @@ class Body extends Node3D:
 	var _head_seconds := REST_SECONDS
 	var _head_was_tracked := false
 	var _last_root := Vector3.ZERO
+	var _walked := {} # the root and the head as the packets have them -> [where that was, how far corrections had moved it]
+	var _head_last := Vector3.ZERO
 	var settled_root := Vector3.ZERO # the root that the shown parts are about
 	var _faded := -1.0
 	## For each hand: where it was about the body when it was lost or found, and how long ago that was.
@@ -165,6 +167,11 @@ class Body extends Node3D:
 			var side := Vector3(-1.0 if arm == 1 else 1.0, 1.0, 1.0)
 			var down := Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), look.hand_at_side * side * height - Vector3(0.0, 0.0, stepped * SWING_SHARE * (-1.0 if arm == 0 else 1.0)))
 			var toward := parts[arm + 1].pose if tracked else about * down
+			# Legs that go by a recorded walk may know where that walk has the hands.
+			if not tracked and avatar != null and avatar.legs != null and avatar.legs.has_method(&"hand_of_walk"):
+				var walked: Variant = avatar.legs.call(&"hand_of_walk", arm)
+				if walked != null:
+					toward = walked
 			var along := smoothstep(0.0, 1.0, _hand_seconds[arm] / (_back_seconds() if tracked else HAND_DOWN_SECONDS))
 			if along >= 1.0 or not shown[arm + 1].valid:
 				shown[arm + 1].pose = toward
@@ -176,6 +183,21 @@ class Body extends Node3D:
 		_last_about = about
 
 	var _last_about := Transform3D.IDENTITY
+
+	## How far the drawn head went since this was last asked, but for what the person walked: corrections, and the way
+	## between a tracked head and the calm pose. Each of p_leads is [where it is, how far corrections have moved it] of the
+	## root and of the head, if that is tracked. The person walks as their head does, once it was tracked before too.
+	func unwalked(p_leads: Dictionary) -> Vector3:
+		var head := shown[0].pose.origin
+		var way := head - _head_last
+		_head_last = head
+		var by := 1 if p_leads.has(1) and _walked.has(1) else PlayerFeed.ROOT
+		if _walked.has(by):
+			way -= (p_leads[by][0] - _walked[by][0]) - (p_leads[by][1] - _walked[by][1])
+		else:
+			way = Vector3.ZERO
+		_walked = p_leads
+		return way
 
 	func fade(p_share: float) -> void:
 		share = clampf(p_share, 0.0, 1.0)
@@ -422,6 +444,11 @@ func _draw_one(p_people: RefCounted, p_feed: RefCounted, p_body: Body, p_root: V
 			if springs.active != (springs.influence > 0.0):
 				springs.active = springs.influence > 0.0
 		p_body.avatar.viewer_metres = p_body.metres
+		var leads := { PlayerFeed.ROOT: [p_body.root_place, p_people.shifted(p_body.player, PlayerFeed.ROOT)] }
+		if p_body.parts[0].valid:
+			leads[1] = [p_body.parts[0].pose.origin, p_people.shifted(p_body.player, 1)]
+		p_body.avatar.shifted = p_body.unwalked(leads)
+		p_body.avatar.hands_at_rest = [not p_body.parts[1].valid, not p_body.parts[2].valid]
 		p_body.avatar.follow(p_body.shown, p_body.root_place.y, p_body.waited)
 		_set_posed_by_hand(p_body.avatar, every > 1)
 		if every > 1:
