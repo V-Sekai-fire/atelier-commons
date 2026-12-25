@@ -62,6 +62,10 @@ step "interest_differential (each session is fed its halo 0; a feed-everyone and
 result-tools/bin/interest_differential
 STEP
 
+step "people_on_tick_proof (a person walks, is seen in halo 0 with their parts, stops, comes back; four planted controls)" <<'STEP'
+result-tools/bin/people_on_tick_proof layers/vsekaiCommons/design/player_vectors.json
+STEP
+
 step "vischeck_differential" <<'STEP'
 result-tools/bin/vischeck_differential
 STEP

@@ -1,0 +1,450 @@
+/*
+ * people_on_tick_proof.cpp
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// People on the tick (people_on_tick.h) against the known answers of player_vectors.json, and what a viewer finds in
+// its outbox after each step. Every rule has a planted control that the same judge must fail. No FDB, no network, no
+// clock.
+//
+//   people_on_tick_proof layers/vsekaiCommons/design/player_vectors.json
+
+#include "fdbserver/netphys/people_on_tick.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace netphys::people;
+using netphys::player::Avatar;
+using netphys::player::Codes;
+using netphys::player::Move;
+using netphys::player::Place;
+using netphys::player::TrackedPart;
+
+namespace {
+
+constexpr uint32_t ZONE = 7777;
+constexpr uint32_t OTHER_ZONE = 7779;
+constexpr uint64_t STEP_US = SessionPeople::STEP_US;
+
+std::vector<std::string> problems;
+
+void require(bool p_holds, std::string const& p_what) {
+	if (!p_holds) {
+		problems.push_back(p_what);
+	}
+}
+
+std::vector<int64_t> numbers(std::string const& p_line, std::string const& p_name) {
+	std::vector<int64_t> found;
+	size_t at = p_line.find("\"" + p_name + "\": [");
+	size_t end = p_line.find(']', at);
+	while (at != std::string::npos && (at = p_line.find_first_of("-0123456789", at)) < end) {
+		found.push_back(std::strtoll(p_line.c_str() + at, nullptr, 10));
+		at = p_line.find_first_not_of("-0123456789", at);
+	}
+	return found;
+}
+Place place_of(std::vector<int64_t> const& p_numbers) {
+	return p_numbers.size() == 3 ? Place{ p_numbers[0], p_numbers[1], p_numbers[2] } : Place{};
+}
+Codes codes_of(std::vector<int64_t> const& p_numbers) {
+	Place wide = place_of(p_numbers);
+	return { (int16_t)wide[0], (int16_t)wide[1], (int16_t)wide[2] };
+}
+
+// The steps and the relayed parts as the module makes them, each from a person placed where the vector starts.
+void known_answers(const char* p_path) {
+	std::ifstream file(p_path);
+	std::string line;
+	std::string section;
+	int steps = 0;
+	int parts = 0;
+	while (std::getline(file, line)) {
+		if (line.rfind("  \"", 0) == 0) {
+			section = line.substr(3, line.find('"', 3) - 3);
+		} else if (line.rfind("    {", 0) == 0 && (section == "steps" || section == "parts")) {
+			People people;
+			people.places[201] = place_of(numbers(line, "root_um"));
+			Move move{ ZONE, 201, 1, 0, 0, 1u << 1 };
+			if (section == "steps") {
+				std::vector<int64_t> direction = numbers(line, "direction");
+				require(direction.size() == 2, "no direction in: " + line);
+				move.direction_x = direction.size() == 2 ? (int16_t)direction[0] : 0;
+				move.direction_z = direction.size() == 2 ? (int16_t)direction[1] : 0;
+				people.take_move(move, 0);
+				Avatar shown = people.step(ZONE, 1, 1, 0, Defects{}).at(0).avatar;
+				require(shown.velocity == codes_of(numbers(line, "velocity")), "another velocity: " + line);
+				require(shown.root == place_of(numbers(line, "after_um")), "another root: " + line);
+				steps++;
+				continue;
+			}
+			// The root of a relayed part is the root after the step, so only a standing person has the vector's own.
+			TrackedPart part{
+				ZONE, 201, 1, place_of(numbers(line, "offset_um")), codes_of(numbers(line, "offset_velocity")), {}, 0, 1
+			};
+			Codes velocity = codes_of(numbers(line, "root_velocity"));
+			if (velocity != Codes{}) {
+				continue;
+			}
+			people.take_move(move, 0);
+			people.take_part(part);
+			std::vector<TrackedPart> relayed = people.step(ZONE, 1, 1, 0, Defects{}).at(0).parts;
+			require(relayed.size() == 1 && relayed[0].position == place_of(numbers(line, "position_um")),
+			        "another place: " + line);
+			require(relayed.size() == 1 && relayed[0].velocity == codes_of(numbers(line, "velocity")),
+			        "another velocity: " + line);
+			parts++;
+		}
+	}
+	std::printf("people_on_tick_proof: %d steps and %d parts of a standing person as written\n", steps, parts);
+	require(steps > 0 && parts > 0, "the file has no steps or no parts");
+}
+
+struct Received {
+	std::map<uint32_t, Avatar> avatars;
+	std::map<std::pair<uint32_t, uint32_t>, TrackedPart> parts;
+	bool operator==(Received const&) const = default;
+};
+
+// A host with four sessions: 1 is player 201 and 2 is 202 beside them, 3 is 203 sixty metres off, 4 forges.
+struct World {
+	SessionPeople people;
+	std::map<uint64_t, netphys::SpaceSession> sessions;
+	std::map<uint64_t, uint64_t> move_ticks;
+	uint64_t now_us = 1000000;
+	uint64_t tick = 100;
+
+	explicit World(Defects const& p_defects) {
+		people.defects = p_defects;
+		people.start_points = { { 0, 0, 0 }, { 1200000, 0, 0 }, { 2400000, 0, 0 }, { 62400000, 0, 0 } };
+		for (uint64_t session = 1; session <= 4; session++) {
+			sessions[session];
+		}
+	}
+
+	bool take(uint64_t p_session, std::vector<uint8_t> const& p_bytes) {
+		return people.take(p_session, p_bytes.data(), p_bytes.size(), [](uint32_t p_zone) {
+			return p_zone == ZONE || p_zone == OTHER_ZONE;
+		});
+	}
+	bool move(uint64_t p_session, uint32_t p_player, int16_t p_x, uint16_t p_parts, uint32_t p_zone = ZONE) {
+		std::vector<uint8_t> bytes(netphys::ENTITY_PACKET_BYTES);
+		encode_move(Move{ p_zone, p_player, ++move_ticks[p_session], p_x, 0, p_parts }, bytes.data());
+		return take(p_session, bytes);
+	}
+	bool part(uint64_t p_session, uint32_t p_player, uint32_t p_part, int64_t p_height) {
+		std::vector<uint8_t> bytes(netphys::ENTITY_PACKET_BYTES);
+		encode_tracked_part(TrackedPart{ ZONE, p_player, p_part, { 0, p_height, 0 }, {}, {}, 0, move_ticks[p_session] },
+		                    bytes.data());
+		return take(p_session, bytes);
+	}
+	// One step of 1/32 s, then what is in each session's outbox.
+	std::map<uint64_t, Received> step() {
+		now_us += STEP_US;
+		tick += 2;
+		std::map<uint64_t, Received> received;
+		std::optional<std::vector<PersonSeen>> shown = people.step_due(ZONE, tick, now_us);
+		if (!shown.has_value()) {
+			return received;
+		}
+		std::map<uint32_t, netphys::vischeck::Point> stand = people.stand();
+		for (std::pair<const uint64_t, netphys::SpaceSession>& session : sessions) {
+			uint32_t player = people.player_of_session(session.first).value_or(0);
+			std::vector<netphys::vischeck::Point> places;
+			if (stand.contains(player)) {
+				places.push_back(stand[player]);
+			}
+			people.hand(session.first, player, places, *shown, session.second.outbox);
+			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+			size_t count = 0;
+			while ((count = session.second.outbox.take(bytes, sizeof bytes, now_us)) != 0) {
+				Avatar avatar;
+				TrackedPart part;
+				if (decode_avatar(bytes, count, avatar)) {
+					received[session.first].avatars[avatar.player] = avatar;
+				} else if (decode_tracked_part(bytes, count, part)) {
+					received[session.first].parts[{ part.player, part.part }] = part;
+				} else {
+					require(false, "a packet that is no avatar and no part");
+				}
+			}
+		}
+		return received;
+	}
+	Place root(uint32_t p_player) {
+		std::map<uint32_t, netphys::vischeck::Point> stand = people.stand();
+		return { stand[p_player].x, stand[p_player].y, stand[p_player].z };
+	}
+};
+
+constexpr uint16_t HEAD_AND_HANDS = 0b1110;
+
+void judge(Defects const& p_defects) {
+	World world(p_defects);
+	require(world.step().empty(), "somebody is in the world before any MOVE");
+	require(world.part(2, 202, 1, 1600000), "a part of nobody is left to the host");
+
+	for (int turn = 0; turn < 4; turn++) {
+		require(world.move(1, 201, 32767, HEAD_AND_HANDS), "a MOVE is left to the host");
+		world.move(2, 202, 0, HEAD_AND_HANDS);
+		world.move(3, 203, 0, HEAD_AND_HANDS);
+		for (uint32_t part = 1; part <= 3; part++) {
+			world.part(1, 201, part, 1000000 + part * 100000 + turn);
+			world.part(2, 202, part, 1000000 + part * 200000);
+		}
+		std::map<uint64_t, Received> received = world.step();
+		// 125004 micrometres a step is 4.0 m/s: the speed is by the second, whatever the host's own rate.
+		Place walked = { 1200000 + 125004 * (turn + 1), 0, 0 };
+		require(world.root(201) == walked, "the walker is not where four metres a second puts them");
+		for (uint64_t viewer : { 1, 2 }) {
+			Received& got = received[viewer];
+			require(got.avatars.size() == 2, "a viewer near both is not sent just the two avatars");
+			require(got.avatars[201].root == walked && got.avatars[201].tick == world.tick,
+			        "the walker's avatar is wrong");
+			require(got.avatars[201].input_tick == world.move_ticks[1],
+			        "the avatar does not name the MOVE it includes");
+			uint32_t other = viewer == 1 ? 202 : 201;
+			require(got.parts.size() == 3, "a viewer is not sent just the three parts of the other person");
+			for (uint32_t part = 1; part <= 3; part++) {
+				require(got.parts.contains({ other, part }), "a part of the other person is missing");
+			}
+		}
+		require(received[2].parts[{ 201, 1 }].position == Place{ walked[0], 1100000 + turn, 0 },
+		        "the head is not on the root");
+		require(received[3].avatars.size() == 1 && received[3].avatars.contains(203),
+		        "a viewer sixty metres off is sent somebody");
+		require(received[4] == Received{}, "a session that stands nowhere is sent somebody");
+	}
+
+	// Twice the host's turns in the same time make no more steps, and a host that stood still makes none up.
+	world.now_us -= STEP_US / 2;
+	Place before = world.root(201);
+	world.step();
+	require(world.root(201) == before, "a step was taken before 1/32 s had passed");
+	world.now_us += 60 * STEP_US;
+	world.step();
+	// The newest MOVE was taken a step before `before`, so seven of its eight are left.
+	require(world.root(201)[0] == before[0] + 7 * 125004,
+	        "a host that stood still made up another time than the MOVE's own");
+
+	// Packets that act for somebody else, are of the past, or are a position.
+	before = world.root(202);
+	world.move(4, 204, 0, 0);
+	Received earlier = world.step()[1];
+	world.move_ticks[4] = 1000;
+	world.move(4, 202, 32767, 0);
+	world.part(4, 202, 1, 0);
+	std::vector<uint8_t> avatar(netphys::ENTITY_PACKET_BYTES);
+	encode_avatar(Avatar{ ZONE, 202, { 9, 9, 9 }, {}, 0, 5000, 0, 5000 }, avatar.data());
+	require(world.take(2, avatar), "an avatar from a client is left to the host");
+	Received later = world.step()[1];
+	require(world.root(202) == before, "a packet that names another player moved them");
+	require(later.parts[{ 202, 1 }].position == earlier.parts[{ 202, 1 }].position,
+	        "a part that names another player was relayed");
+
+	// Silence: the held direction lasts eight steps and no more, and the person stays.
+	world.move(1, 201, 32767, HEAD_AND_HANDS);
+	before = world.root(201);
+	for (int step = 0; step < 20; step++) {
+		world.step();
+	}
+	require(world.root(201)[0] == before[0] + 8 * 125004, "a MOVE older than eight steps still moves its player");
+	require(world.step()[2].avatars.contains(201), "a person who went silent has left the world");
+	for (int step = 0; step < 290; step++) {
+		world.move(2, 202, 0, HEAD_AND_HANDS);
+		world.move(4, 204, 0, 0);
+		world.step();
+	}
+	require(world.step()[2].avatars.contains(201), "a person was taken away before ten seconds of silence");
+	for (int step = 0; step < 20; step++) {
+		world.move(2, 202, 0, HEAD_AND_HANDS);
+		world.step();
+	}
+	require(!world.step()[2].avatars.contains(201), "a person is still shown after ten seconds of silence");
+
+	// A part that is no longer tracked is gone, and does not come back at its old place.
+	world.move(1, 201, 0, HEAD_AND_HANDS);
+	for (uint32_t part = 1; part <= 3; part++) {
+		world.part(1, 201, part, 1000000);
+	}
+	require(world.step()[2].parts.size() == 3, "a person who came back has not their parts");
+	world.move(1, 201, 0, 0b0010);
+	require(world.step()[2].parts.size() == 1, "a part that is not tracked is sent");
+	world.move(1, 201, 0, HEAD_AND_HANDS);
+	require(world.step()[2].parts.size() == 1, "a part came back before a packet of it did");
+
+	// The same player on a second session: they stand still where they are, and the first session is nobody's.
+	before = world.root(201);
+	world.sessions[5];
+	world.move(5, 201, 0, 0);
+	world.move(1, 201, 32767, 0);
+	std::map<uint64_t, Received> received = world.step();
+	require(world.root(201) == before, "the earlier session of a player still moves them");
+	require(received[1] == Received{} && received[5].avatars.contains(201),
+	        "the later session does not have the player");
+
+	// The end of the earlier session changes nothing; the end of the one that has the player takes them away.
+	world.sessions.erase(1);
+	world.people.keep_only(world.sessions);
+	require(world.step()[2].avatars.contains(201), "the end of a session that was nobody's took its old player away");
+	world.sessions.erase(5);
+	world.people.keep_only(world.sessions);
+	require(!world.step()[2].avatars.contains(201), "a person whose session ended is still in the world");
+	world.sessions[6];
+	world.move(6, 201, 0, 0);
+	world.step();
+	require(world.root(201) == before, "a person who came back stands somewhere else");
+	world.move(6, 201, 0, 0, ZONE + 1);
+	require(world.step()[2].avatars.contains(201), "a MOVE for an island that is not here took its player away");
+}
+
+// Two people on one line, walking to and from the band of 50 to 52 m. Each viewer's own avatar says where it is, and
+// the other's place is worked out here from the MOVEs sent, so the judge does not ask the server who is where.
+void judge_band(Defects const& p_defects, bool p_change_islands) {
+	SessionPeople people;
+	people.defects = p_defects;
+	people.start_points = { { 0, 0, 0 }, { 0, 0, 0 } };
+	std::map<uint64_t, netphys::SpaceSession> sessions;
+	int64_t places[2] = { 0, 0 };
+	bool saw[2] = { true, true };
+	uint64_t now_us = 1000000;
+	int in_band_seen = 0;
+	int in_band_unseen = 0;
+	for (uint64_t step = 1; step <= 2400; step++) {
+		// 203 walks out to 55 m and back; then 202 does, while 203 stands.
+		int walker = step <= 1200 ? 1 : 0;
+		int64_t way = (step - 1) % 1200 < 440 ? 1 : (step - 1) % 1200 < 880 ? -1 : 0;
+		// The walker is in the other island for a while, and changes every seven steps when it is asked to.
+		uint32_t zone = p_change_islands && (step / 7) % 2 == 1 ? OTHER_ZONE : ZONE;
+		for (int person = 0; person < 2; person++) {
+			int64_t direction = person == walker ? way * 32767 : 0;
+			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+			encode_move(Move{ zone, 202u + person, step, (int16_t)direction, 0, 1u << 1 }, bytes);
+			people.take(1 + person, bytes, sizeof bytes, [](uint32_t) { return true; });
+			encode_tracked_part(TrackedPart{ zone, 202u + person, 1, { 0, 1600000, 0 }, {}, {}, 0, step }, bytes);
+			people.take(1 + person, bytes, sizeof bytes, [](uint32_t) { return true; });
+			places[person] += person == walker ? way * 125004 : 0;
+		}
+		now_us += STEP_US;
+		std::map<uint32_t, netphys::vischeck::Point> stand;
+		std::set<uint32_t> avatars[2];
+		std::set<uint32_t> parts[2];
+		for (uint32_t island : { ZONE, OTHER_ZONE }) {
+			std::optional<std::vector<PersonSeen>> shown = people.step_due(island, step, now_us);
+			if (!shown.has_value()) {
+				continue;
+			}
+			stand = people.stand();
+			for (int viewer = 0; viewer < 2; viewer++) {
+				netphys::SpaceSession& session = sessions[1 + viewer];
+				people.hand(1 + viewer, 202 + viewer, { stand[202 + viewer] }, *shown, session.outbox);
+				uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+				size_t count = 0;
+				while ((count = session.outbox.take(bytes, sizeof bytes, now_us)) != 0) {
+					Avatar avatar;
+					TrackedPart part;
+					if (decode_avatar(bytes, count, avatar)) {
+						avatars[viewer].insert(avatar.player);
+						require(avatar.root[0] == places[avatar.player - 202],
+						        "band: a person is not where their MOVEs take them");
+					} else if (decode_tracked_part(bytes, count, part)) {
+						parts[viewer].insert(part.player);
+					}
+				}
+			}
+		}
+		int64_t apart = std::abs(places[0] - places[1]);
+		for (int viewer = 0; viewer < 2; viewer++) {
+			uint32_t other = 203 - viewer;
+			bool wanted = apart <= 50000000 || (saw[viewer] && apart <= 52000000);
+			bool band = apart > 50000000 && apart <= 52000000;
+			in_band_seen += band && wanted ? 1 : 0;
+			in_band_unseen += band && !wanted ? 1 : 0;
+			bool sees = avatars[viewer].contains(other);
+			require(sees == parts[viewer].contains(other), "band: an avatar and its part did not come together");
+			require(sees || !wanted, "band: somebody who must be seen is not");
+			require(!sees || wanted, "band: somebody who must not be seen is");
+			saw[viewer] = wanted;
+		}
+	}
+	require(in_band_seen > 20 && in_band_unseen > 20, "band: the walk did not pass the band both ways");
+}
+
+} // namespace
+
+int main(int p_count, char** p_arguments) {
+	if (p_count != 2) {
+		std::printf("usage: people_on_tick_proof player_vectors.json\n");
+		return 2;
+	}
+	known_answers(p_arguments[1]);
+	judge(Defects{});
+	judge_band(Defects{}, false);
+	judge_band(Defects{}, true);
+	for (std::string const& problem : problems) {
+		std::printf("people_on_tick_proof: FAIL  %s\n", problem.c_str());
+	}
+	bool passed = problems.empty();
+
+	struct Control {
+		const char* name;
+		bool Defects::* planted;
+		const char* must_say;
+	};
+	const Control controls[] = {
+		{ "a MOVE is held for ever",
+		  &Defects::stale_move_taken,
+		  "a MOVE older than eight steps still moves its player" },
+		{ "the outbox key has no sub_index",
+		  &Defects::part_without_sub_index,
+		  "a part of the other person is missing" },
+		{ "distance is not asked", &Defects::avatar_beyond_halo, "a viewer sixty metres off is sent somebody" },
+		{ "there is no band", &Defects::no_band, "band: somebody who must be seen is not" },
+		{ "whom a viewer saw is forgotten when they change islands",
+		  &Defects::seen_by_island,
+		  "band: somebody who must be seen is not" },
+		{ "a packet acts for the player it names",
+		  &Defects::written_player_accepted,
+		  "a packet that names another player moved them" },
+	};
+	for (Control const& control : controls) {
+		problems.clear();
+		int effects = 0;
+		Defects planted;
+		planted.*control.planted = true;
+		planted.took_effect = [&effects](const char*) { effects++; };
+		judge(planted);
+		judge_band(planted, true);
+		bool caught = false;
+		for (std::string const& problem : problems) {
+			caught = caught || problem == control.must_say;
+		}
+		std::printf("people_on_tick_proof: %s  %s: %d effects, %zu problems\n",
+		            caught && effects > 0 ? "caught" : "NOT CAUGHT",
+		            control.name,
+		            effects,
+		            problems.size());
+		passed = passed && caught && effects > 0;
+	}
+	std::printf("people_on_tick_proof: %s\n", passed ? "PASS" : "FAIL");
+	return passed ? 0 : 1;
+}

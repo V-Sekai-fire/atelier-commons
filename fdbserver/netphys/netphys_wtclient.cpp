@@ -15,6 +15,7 @@ extern "C" {
 extern "C" void fz_set_fixed_time(int64_t when);
 
 #include "fdbserver/netphys/NetphysWire.h" // the one EntityPacket + request/reply wire codec
+#include "fdbserver/netphys/player_packets.h"
 #include "fdbserver/netphys/session_wire.h"
 
 #include <arpa/inet.h>
@@ -203,10 +204,10 @@ int say_hello(Session& r_session,
 	return -1;
 }
 
-// Takes what a session is handed for two seconds, less the first tenth, and prints each cube with its last place and
-// how many states of how many ticks came: "seen GID X Y Z STATES TICKS OWNER", in micrometres. False when a state had
-// no tick.
-bool look(Session& r_session, uint16_t p_server_port) {
+// Takes what a session is handed for two seconds, less the first tenth, with its player in the world when p_moves, and
+// prints each cube with its last place and how many states of how many ticks came: "seen GID X Y Z STATES TICKS OWNER",
+// in micrometres. False when a state had no tick.
+bool look(Session& r_session, uint16_t p_server_port, uint32_t p_zone, uint32_t p_player, bool p_moves) {
 	struct Seen {
 		netphys::EntityPacket last;
 		uint64_t first_tick = 0;
@@ -238,7 +239,18 @@ bool look(Session& r_session, uint16_t p_server_port) {
 	    },
 	    &looked);
 	uint64_t began = now_us();
+	uint64_t moves = 0;
 	while (now_us() < began + 2100000) {
+		// A person comes into the world with a MOVE, and is gone from it when none comes. This one stands still.
+		if (p_moves && now_us() >= began + moves * 125000) {
+			netphys::player::Move move;
+			move.zone = p_zone;
+			move.player = p_player;
+			move.tick = ++moves;
+			uint8_t packet[netphys::ENTITY_PACKET_BYTES];
+			netphys::player::encode_move(move, packet);
+			fz_quic_send_datagram(r_session.quic, packet, sizeof packet);
+		}
 		looked.begun = now_us() > began + 100000;
 		pump(r_session, p_server_port, now_us());
 		struct timespec pause = { 0, 300000 };
@@ -290,14 +302,16 @@ int main(int argc, char** argv) {
 	}
 
 	uint64_t t0 = now_us();
-	bool looks = argc > 5 && std::string(argv[5]) == "look";
+	bool stands = argc > 5 && std::string(argv[5]) == "stand";
+	bool looks = stands || (argc > 5 && std::string(argv[5]) == "look");
 	if (looks || (argc > 5 && std::string(argv[5]) == "island")) {
 		// The island authority's edge, which asks a participant for no certificate and stamps a state with its
 		// tick: one session, its HELLO, one grab that carries an identity, and states pushed for the cube.
 		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME island [PLAYER] [GID]
 		// Exit 0: the grab was COMMITTED with its identity and a state came back with a tick. 3: it was DENIED.
 		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME look [PLAYER] [GID]
-		// Prints each cube it is handed in two seconds, once it holds the cube GID when one is named.
+		// Prints each cube it is handed in two seconds, once it holds the cube GID when one is named. With "stand" for
+		// "look" its player is in the world meanwhile.
 		uint32_t player = (uint32_t)(argc > 6 ? strtoul(argv[6], nullptr, 10) : 101);
 		uint32_t cube = (uint32_t)(argc > 7 ? strtoul(argv[7], nullptr, 10) : looks ? 0 : 1);
 		const uint32_t identity = 0x1d0a0b0c;
@@ -329,7 +343,7 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 		if (looks && cube == 0) {
-			return look(only, serverPort) ? 0 : 1;
+			return look(only, serverPort, zone, player, stands) ? 0 : 1;
 		}
 		uint8_t identified[17];
 		buildRequest(identified, 0 /*GRAB*/, zone, cube, player);
@@ -355,7 +369,7 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 		if (looks) {
-			return look(only, serverPort) ? 0 : 1;
+			return look(only, serverPort, zone, player, stands) ? 0 : 1;
 		}
 		int states = 0;
 		int64_t last[3] = { 0, 0, 0 };
