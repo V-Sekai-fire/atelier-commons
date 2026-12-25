@@ -41,6 +41,7 @@
 #include "fdbserver/netphys/NetphysSnapshot.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/Sha256.h"
+#include "fdbserver/netphys/NetphysUdp.h"
 #include "fdbserver/netphys/people_on_tick.h"
 #include "fdbserver/netphys/session_wire.h"
 extern "C" {
@@ -209,13 +210,23 @@ public:
 	}
 
 	void udp_send(uint32_t p_ip, uint16_t p_port, const uint8_t* p_bytes, size_t p_count) override {
+		refused.send(p_ip, p_port, p_bytes, p_count, taker());
+	}
+
+	// Whether the kernel has taken every packet it refused before.
+	bool sendRefused() { return refused.send_waiting(taker()); }
+
+	netphys::RefusedPackets refused;
+
+	// False when the kernel has no room now. Any other failure is the network's loss.
+	bool sendNow(uint32_t p_ip, uint16_t p_port, const uint8_t* p_bytes, size_t p_count) {
 		struct sockaddr_in to;
 		std::memset(&to, 0, sizeof to);
 		to.sin_family = AF_INET;
 		to.sin_addr.s_addr = htonl(p_ip);
 		to.sin_port = htons(p_port);
-		ssize_t sent = sendto(socketFd, (char const*)p_bytes, p_count, 0, (struct sockaddr*)&to, sizeof to);
-		(void)sent;
+		return sendto(socketFd, (char const*)p_bytes, p_count, 0, (struct sockaddr*)&to, sizeof to) >= 0 ||
+		       !netphys::host::wouldBlock();
 	}
 
 	// The prod entropy source: getrandom -> entropy_feed (the hook), never read inside the carved core.
@@ -234,6 +245,11 @@ public:
 
 private:
 	int socketFd = -1;
+	std::function<bool(uint32_t, uint16_t, const uint8_t*, size_t)> taker() {
+		return [this](uint32_t p_ip, uint16_t p_port, const uint8_t* p_bytes, size_t p_count) {
+			return sendNow(p_ip, p_port, p_bytes, p_count);
+		};
+	}
 	void open(uint16_t p_port, uint32_t p_bindIp) {
 		socketFd = netphys::host::openSocket(AF_INET, SOCK_DGRAM);
 		if (socketFd < 0) {
@@ -1551,6 +1567,47 @@ int main(int argc, char** argv) {
 		return sent ? 1 : 0;
 	};
 
+	// Where avatars are lost, if they are: before the connection takes them (replaced), in the kernel (refused,
+	// dropped), or on the way (lost). The window and the round trip are of the session that is worst off.
+	auto reportDelivery = [&]() {
+		netphys::SessionOutbox::Counts avatars;
+		fz_quic_limits worst = {};
+		uint64_t sent = 0;
+		uint64_t lost = 0;
+		size_t up = 0;
+		for (std::pair<const uint64_t, netphys::SpaceSession>& entry : peers) {
+			netphys::SessionOutbox::Counts& counted = entry.second.outbox.avatars;
+			avatars.put += counted.put;
+			avatars.replaced += counted.replaced;
+			avatars.taken += counted.taken;
+			counted = {};
+			if (fz_quic_session(entry.second.quic) != FZ_WT_UP) {
+				continue;
+			}
+			fz_quic_limits limits = fz_quic_read_limits(entry.second.quic);
+			worst.window = up == 0 ? limits.window : std::min(worst.window, limits.window);
+			worst.round_trip_us = std::max(worst.round_trip_us, limits.round_trip_us);
+			sent += limits.sent;
+			lost += limits.lost;
+			up++;
+		}
+		std::fprintf(
+		    stderr,
+		    "netphysd: delivery sessions=%zu avatars due=%llu taken=%llu replaced=%llu; since the start: "
+		    "kernel refused=%llu dropped_in=%lld, packets sent=%llu lost=%llu; least window=%llu bytes, longest "
+		    "round trip=%.1f ms\n",
+		    up,
+		    (unsigned long long)avatars.put,
+		    (unsigned long long)avatars.taken,
+		    (unsigned long long)avatars.replaced,
+		    (unsigned long long)ioDriver.refused.refused,
+		    (long long)netphys::socket_drops(ioDriver.fd()).value_or(-1),
+		    (unsigned long long)sent,
+		    (unsigned long long)lost,
+		    (unsigned long long)worst.window,
+		    worst.round_trip_us / 1000.0);
+	};
+
 	// The people of the island to each session whose player has them in halo 0, when a step of theirs is due.
 	auto publishPeople = [&](Island const& p_island, uint64_t p_nowUs) {
 		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(p_island.zone, p_nowUs);
@@ -1596,11 +1653,40 @@ int main(int argc, char** argv) {
 			             peopleMicros / 1000.0 / peoplePublishes,
 			             peopleMicrosMost / 1000.0,
 			             people.widest_gap_us / 1000.0);
+			if (people.steps_made > peoplePublishes + people.steps_made / 100) {
+				std::fprintf(stderr,
+				             "netphysd: WARNING people were shown only %.1f times a second, in %.1f steps a second\n",
+				             peopleLoggedUs == 0 ? 0.0 : peoplePublishes * 1e6 / (p_nowUs - peopleLoggedUs),
+				             peopleLoggedUs == 0 ? 0.0 : people.steps_made * 1e6 / (p_nowUs - peopleLoggedUs));
+			}
+			reportDelivery();
 			people.widest_gap_us = 0;
 			people.steps_made = people.steps_lost = peopleMicros = peopleMicrosMost = peoplePublishes = 0;
 			peopleLoggedUs = p_nowUs;
 		}
 	};
+
+	// The kernel's buffers, and how much of the socket is read at once: all there is, but for a flood.
+	int packetsATurn = 1 << 16;
+	int bufferBytes = netphys::UDP_BUFFER_BYTES;
+#ifdef NETPHYSD_PLANTED
+	if (plant == "flush_64") {
+		peers.packetsAFlush = 64;
+		peers.bundling = false;
+	}
+	if (plant == "small_buffer") {
+		bufferBytes = 0; // as the kernel gives it
+	}
+	if (plant == "read_256") {
+		packetsATurn = 256;
+	}
+	if (plant == "one_a_packet") {
+		peers.bundling = false;
+	}
+#endif
+	int receiveBytes = netphys::widen_socket_buffer(ioDriver.fd(), SO_RCVBUF, bufferBytes);
+	int sendBytes = netphys::widen_socket_buffer(ioDriver.fd(), SO_SNDBUF, bufferBytes);
+	std::fprintf(stderr, "netphysd: the kernel gives the socket %d bytes in and %d out\n", receiveBytes, sendBytes);
 
 	// Read the socket: each datagram to the session of its sender, which is made on first contact.
 	auto receiveUdp = [&](uint64_t p_nowUs) {
@@ -1610,7 +1696,8 @@ int main(int argc, char** argv) {
 		credentials.rootPem = cert.leaves.root;
 		credentials.requireClientCertificate = requireClientCert != 0; // false => browsers (no client cert) OK
 		uint8_t packet[2048];
-		for (int round = 0; round < 256; round++) {
+		ioDriver.sendRefused();
+		for (int round = 0; round < packetsATurn; round++) {
 			uint32_t fromIp = 0;
 			uint16_t fromPort = 0;
 			size_t n = ioDriver.udp_poll(&fromIp, &fromPort, packet, sizeof packet);
@@ -1658,7 +1745,11 @@ int main(int argc, char** argv) {
 			}
 		}
 		peers.flush(nowUs);
-		return std::max<uint64_t>(people.until_due(nowUs, netphys::TICK_PERIOD_US), 1000);
+		// A drive waits for its transaction alone, so the socket and the sessions' timers are looked at this often.
+		constexpr uint64_t LOOKED_AT_EVERY_US = 2000;
+		return std::max<uint64_t>(
+		    peers.untilNextWakeUs(nowUs, people.until_due(nowUs, ioDriver.refused.empty() ? LOOKED_AT_EVERY_US : 1000)),
+		    1000);
 	};
 
 	// Stage F direct-or-forward: a request reached this node for an island it does NOT host. If the lease
@@ -1966,6 +2057,9 @@ int main(int argc, char** argv) {
 			waitUs = std::min(waitUs, std::max<uint64_t>(people.until_due(nowUs, waitUs), 1000));
 		}
 		waitUs = peers.untilNextWakeUs(nowUs, waitUs);
+		if (!ioDriver.refused.empty()) {
+			waitUs = std::min<uint64_t>(waitUs, 1000);
+		}
 		int timeoutMs = (int)((waitUs + 999) / 1000); // round up; 0 only when a tick is due right now
 		if (timeoutMs > 1000)
 			timeoutMs = 1000; // cap so SIGHUP / cert rotation still gets serviced when fully idle

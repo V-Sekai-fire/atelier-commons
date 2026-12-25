@@ -78,6 +78,13 @@ public:
 	size_t pendingReplies() const { return replies.size(); }
 	bool empty() const { return states.empty() && replies.empty(); }
 
+	// The avatars that were put, those that a newer one replaced before they went, and those that the connection took.
+	struct Counts {
+		uint64_t put = 0;
+		uint64_t replaced = 0;
+		uint64_t taken = 0;
+	} avatars;
+
 private:
 	struct PendingState {
 		Entity entity;
@@ -178,6 +185,11 @@ public:
 	void flush(uint64_t p_nowUs);
 	// Pull mode: the next packet of the sessions, taken in turn, into r_out: its length, or 0 when none has one.
 	size_t prepare(uint64_t p_nowUs, uint8_t* r_out, size_t p_capacity, uint32_t* r_toIp, uint16_t* r_toPort);
+
+	// How many packets one flush takes from a session. What is left waits for the next, so this must be more than a
+	// turn makes: a control sets it lower.
+	int packetsAFlush = 1024;
+	bool bundling = true; // off: a packet carries one datagram, for the control of a proof. For the sessions made after
 
 	// Microseconds until the earliest session timer, at most p_capUs.
 	uint64_t untilNextWakeUs(uint64_t p_nowUs, uint64_t p_capUs);
