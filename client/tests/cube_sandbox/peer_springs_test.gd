@@ -26,6 +26,7 @@ var _path := AvatarCache.default_avatar()
 
 
 func _initialize() -> void:
+	Avatar.own_stepper = false # what is compared is what takes its place where the library is missing
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--avatar="):
 			_path = argument.trim_prefix("--avatar=")

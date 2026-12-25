@@ -70,6 +70,7 @@ const FINGER_CLOSED := deg_to_rad(22.0)
 const FINGER_CLOSED_MORE := deg_to_rad(5.0)
 const FINGERS_CLOSE_SECONDS := 0.4
 const TaperedCollider := preload("tapered_collider.gd")
+const SpringChains := preload("spring_chains.gd")
 const VRM_COLLIDER_GROUP := "res://addons/vrm/vrm_collider_group.gd"
 ## The engine setting that blends overlapping alpha-blended surfaces (hair cards) whatever their order. A later
 ## engine build has it; the client turns it on where it exists.
@@ -79,10 +80,13 @@ var model: Node3D
 var skeleton: Skeleton3D
 ## The addon's spring bone node (vrm_secondary.gd), or null for a model with no springs.
 var secondary: Node3D
+## The stepper of its springs: spring_chains.gd; on other people's avatars where that is missing the engine's own
+## (peer_springs.gd); or null where the addon's is at work.
+var springs: SkeletonModifier3D
+## Off, spring_chains.gd is left out: for the checks of the steppers that take its place.
+static var own_stepper := true
 ## What the recipe added to the model on loading, or empty.
 var recipe := {}
-## The engine's own stepper of the springs, on other people's avatars (peer_springs.gd), or null.
-var springs: SkeletonModifier3D
 ## Nodes at the tracked hands, which the arms reach for: left, right.
 var hand_targets: Array[Node3D] = []
 ## The person's arm lengths, found as they move (arm_calibration.gd), and whether hands are carried over by them to
@@ -236,10 +240,12 @@ func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER, p_engine_sp
 	_find_fingers()
 	frame.skeleton = skeleton
 	legs = Legs.on(self)
-	# Hair of strands, where the client carries it. It goes last, after all that poses the skeleton.
+	# Hair of strands, where the client carries it. It goes after all that poses the skeleton but the springs.
 	if ResourceLoader.exists(HANGING_HAIR):
 		(load(HANGING_HAIR) as GDScript).call("wear", self, p_path, p_head_hiding != HEAD_WHOLE)
-	if p_engine_springs:
+	if own_stepper:
+		springs = SpringChains.on(self)
+	if springs == null and p_engine_springs:
 		springs = PeerSprings.on(self)
 	return true
 
@@ -318,9 +324,10 @@ func _capsule_on(p_bone: String, p_from: Vector3, p_to: Vector3, p_radius_metres
 
 
 ## Gives every spring of the model the wearer's head and arms to collide with: capsules sized from the person's
-## stature (COLLIDER_RADII), in one group. Called once, when the stature is first known.
+## stature (COLLIDER_RADII), in one group. Called once, when the stature is first known. A file that brings colliders of
+## its own says with them what its springs meet, and gets none.
 func _add_colliders() -> void:
-	if secondary == null or secondary.get("spring_bones") == null or skeleton.find_bone(HEAD_BONE) < 0:
+	if secondary == null or secondary.get("spring_bones") == null or skeleton.find_bone(HEAD_BONE) < 0 or SpringChains.has_colliders(secondary):
 		return
 	var stature: float = calibration.stature
 	var head := skeleton.get_bone_global_rest(skeleton.find_bone(HEAD_BONE)).origin
@@ -342,10 +349,7 @@ func _add_colliders() -> void:
 	for spring: Resource in secondary.get("spring_bones"):
 		var groups: Array = spring.get("collider_groups")
 		groups.append(group)
-	# The add-on builds its colliders again, and with them its skeleton modifier.
-	secondary.set("colliders_changed", true)
-	if springs != null:
-		PeerSprings.collide(self, springs, _size)
+	springs_changed()
 
 
 ## Makes this avatar ready for another person: it is sized to them when their head is first seen.
@@ -356,13 +360,32 @@ func renew() -> void:
 	_real_hands = [null, null]
 	calibration = ArmCalibration.new()
 	_trunk_known = false
+	if springs != null and springs.has_method(&"reset"):
+		springs.call("reset")
+
+
+## To be called when a spring or a collider of the model was changed: it is read again.
+func springs_changed() -> void:
+	if springs == null:
+		if secondary != null:
+			# The add-on builds its colliders again, and with them its skeleton modifier.
+			secondary.set("colliders_changed", true)
+	elif springs.has_method(&"build"):
+		springs.call("build")
+	else:
+		if springs.get("setting_count") != secondary.get("spring_bones").size():
+			springs.free()
+			springs = PeerSprings.on(self)
+		if springs != null:
+			PeerSprings.collide(self, springs, _size if _size > 0.0 else 1.0)
 
 
 ## Steps the model's spring bones, or leaves them where they are.
 func set_springs_enabled(p_enabled: bool) -> void:
-	var stepper: Node = springs
-	if stepper == null and secondary != null:
-		stepper = secondary.get("internal_modifier_node")
+	if springs != null:
+		springs.active = p_enabled
+		return
+	var stepper: Node = secondary.get("internal_modifier_node") if secondary != null else null
 	if stepper != null:
 		stepper.set("active", p_enabled)
 
@@ -380,7 +403,7 @@ func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 		_size = clampf((head.pose.origin.y - p_floor_height) / _head_rest.y, 0.25, 4.0)
 		_stands_anew = true
 		if springs != null:
-			PeerSprings.collide(self, springs, _size)
+			springs_changed()
 	var now := Time.get_ticks_usec()
 	var passed := p_delta if p_delta >= 0.0 else (0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6)
 	# The body stands under the head; the head bone takes the head's whole turn.

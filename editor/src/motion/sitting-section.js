@@ -23,7 +23,7 @@ export async function sittingSection(input){
   body.head={rawControls:db.raw,previewPose:settings=>poseFromFit(db,body.anchor,settings,fit)}
   for(const cages of [model.rest.breastCages,model.rest.gluteCages]){
     for(const cage of cages??[]){
-      for(const v of [cage.root,cage.normal,...cage.rest,...cage.upright])Object.setPrototypeOf(v,Vector3.prototype)
+      for(const v of [cage.root,cage.normal,...cage.rest])Object.setPrototypeOf(v,Vector3.prototype)
     }
   }
   const cached=take?.bytes&&openBake(take.bytes,model,body)
