@@ -171,6 +171,21 @@ def short() -> list[str]:
     return lines
 
 
+def trial() -> list[str]:
+    """Twenty seconds in which each kind of line that the judge lives on must come. The world lets go after ten of silence."""
+    walks = {
+        301: ["turn", *take(1), "go -3 0"],
+        302: ["go 0 -6", *HAND_LOST[:4]],
+        308: ["go 3 -3", "mute 14", "wait 2"],
+        313: ["go 3 3", "mute 12.5", "wait 2"],
+    }
+    return [
+        f"{player} {command}"
+        for player, commands in walks.items()
+        for command in ["parts 14", "enter", "wait 1", *commands, "meet end 4"]
+    ]
+
+
 def crowd(
     people: int, seconds: float, least: float, most: float, seed: int
 ) -> list[str]:
@@ -210,7 +225,7 @@ def crowd(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("walks", choices=["cases", "short", "crowd"])
+    parser.add_argument("walks", choices=["trial", "cases", "short", "crowd"])
     parser.add_argument("--people", type=int, default=64)
     parser.add_argument("--seconds", type=float, default=60.0)
     parser.add_argument(
@@ -226,6 +241,8 @@ def main() -> None:
     options = parser.parse_args()
     if options.walks == "cases":
         lines = cases()
+    elif options.walks == "trial":
+        lines = trial()
     elif options.walks == "short":
         lines = short()
     else:

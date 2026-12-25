@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # people_sight_live.sh -- people who walk on a running netphysd, and a judge of whether everybody is shown to everybody.
 #
-#   people_sight_live.sh cases | short | pauses | crowd | crowd_far | planted NAME:VERDICT... | quiet NAME:VERDICT... |
+#   people_sight_live.sh trial | cases | short | pauses | crowd | crowd_far | planted NAME:VERDICT... | quiet NAME:VERDICT... |
 #                        no_result | again NAME
 #
+#   trial      twenty seconds, only to see that each kind of line that the judge lives on comes; quiet begins with it
 #   cases      one centre and people about it at every distance to 900 m, and the judge's controls on that recording
 #   short      fifteen people for a minute, in which each planted defect shows
 #   pauses     the short walks, and each third client stands still for 60 ms every two seconds, as a headset on a radio link
@@ -141,6 +142,7 @@ verdicts() {
 	judges=()
 	return "$one"
 }
+trial() { live trial "$NETPHYSD" trial -- --lines; }
 cases() { live cases "$NETPHYSD" cases -- --returns --clock --ring 0 --ring 1 --ring 2 "$@"; }
 short() { live short "$NETPHYSD" short -- --returns --clock --ring 0 --ring 1; }
 pauses() { live pauses "$NETPHYSD" short --pauses -- --clock --ring 0 --ring 1; }
@@ -167,13 +169,17 @@ fi
 start_database
 case "$part" in
 cases) cases --controls || failed=$? ;;
-short | pauses | crowd | crowd_far) "$part" || failed=$? ;;
+trial | short | pauses | crowd | crowd_far) "$part" || failed=$? ;;
 planted)
 	shift
 	planted "$@" || failed=$?
 	;;
 quiet)
 	shift
+	if ! trial; then
+		echo "the first walk did not bring what the judge needs, so nothing else was run"
+		exit 1
+	fi
 	behind=yes
 	cases && short || failed=1
 	if verdicts && [ "$failed" = 0 ]; then

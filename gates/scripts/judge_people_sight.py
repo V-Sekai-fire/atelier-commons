@@ -1642,6 +1642,41 @@ def controls(truth: Truth, options: argparse.Namespace, clean: Verdict) -> bool:
 # ---- is it the build under test, and could it keep up ----------------------------------------------------
 
 
+def lines_are_there(truth: Truth, verdict: Verdict) -> bool:
+    """Whether a short first walk brought every kind of line that the judge lives on. No mark is held to."""
+    right = bool(truth.holds and truth.turning)
+    for gid, (player, *_) in sorted(truth.holds.items()):
+        ats, hands = truth.hands[player]
+        ways = [way for (_, person), way in truth.ways.items() if person == player]
+        far = [
+            min(
+                metres(hand, way.place(truth.recording.tick_at(zone, at)))
+                for way in ways
+            )
+            for zone in truth.recording.moments
+            for at, hand in zip(ats[::16], hands[::16])
+        ]
+        near = bool(far) and max(far) < 3
+        print(
+            f"cube {gid}: {len(ats)} lines of the hand of {player}, {max(far, default=0):.2f} m from their root at most"
+        )
+        right = right and near
+    for player in sorted(truth.turning):
+        poses = [len(truth.sent[(player, part)][0]) for part in (1, 2, 3)]
+        got = sum(
+            key[2] == player and len(stream.at)
+            for key, stream in truth.recording.parts.items()
+        )
+        print(
+            f"{player} turns: {poses} lines of poses, and {got} packets of their parts came to others"
+        )
+        right = right and min(poses) > 1 and got > 0
+    for kind in ("still", "turning", "away as well", "tracked again"):
+        print(f"seen again, {kind}: {verdict.returns[kind]} times")
+        right = right and verdict.returns[kind] > 0
+    return right
+
+
 def why_no_result(options: argparse.Namespace) -> str | None:
     """Why the recording says nothing of the program under test, or None when it does."""
     try:
@@ -1770,6 +1805,11 @@ def main() -> int:
         help="packets are lost on purpose: first parts may take 8 ticks",
     )
     parser.add_argument(
+        "--lines",
+        action="store_true",
+        help="only whether every kind of line is there; no verdict",
+    )
+    parser.add_argument(
         "--returns",
         action="store_true",
         help="NO RESULT unless viewers came back to who is still, turns, and was away, and parts were tracked again",
@@ -1820,7 +1860,7 @@ def main() -> int:
         f"after the first person entered, the recorder stood still for more than {STILL_US // 1000} ms {len(still)} times"
     )
     no_result = len(still) > STILL_MOST
-    if no_result:
+    if no_result and not options.lines:
         print(
             f"NO RESULT: the recorder stood still too often, {STILL_MOST} times are allowed"
         )
@@ -1854,6 +1894,17 @@ def main() -> int:
     for name, count in sorted(verdict.notes.items()):
         print(f"    {count:>9} {name}")
     due, wrong = sum(verdict.due.values()), sum(verdict.wrong.values())
+    if options.lines:
+        there = lines_are_there(truth, verdict)
+        for name in VERDICTS:  # for information
+            for fault in verdict.faults[name][:3]:
+                print(f"    {name}: {fault}")
+        print(
+            "every kind of line is there"
+            if there
+            else "FAIL: a kind of line is missing"
+        )
+        return 0 if there else 1
     if due < CHECKS_LEAST:
         print(f"NO RESULT: {due} checks are too few, and {CHECKS_LEAST} are needed")
         return 3
