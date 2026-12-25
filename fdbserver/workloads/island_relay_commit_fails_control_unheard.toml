@@ -1,0 +1,11 @@
+# Planted control for island_relay_commit_fails: nobody hears of the error. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayCommitFailsControlUnheard'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_fails = true
+    plant_failures_unheard = true

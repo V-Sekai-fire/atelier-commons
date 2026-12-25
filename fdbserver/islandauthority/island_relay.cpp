@@ -1687,6 +1687,13 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	if (!p_action.resend) {
 		p_shell->span_first_sent = now();
 	}
+	if (planted_defects().commits_to_fail > 0) {
+		planted_defects().commits_to_fail--;
+		if (planted_defects().failures_unheard) {
+			planted_defects().took_effect("failures_unheard");
+		}
+		throw operation_failed();
+	}
 	if (planted_defects().commit_delay_seconds > 0 && !planted_defects().commit_delay_within_timeout) {
 		co_await delay(planted_defects().commit_delay_seconds);
 	}
@@ -2501,7 +2508,27 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	start.kind = EventKind::start;
 	shell.mailbox.send(start);
 
-	co_await Choose().When(island, [](Void const&) {}).When(edge, [](Void const&) {}).run();
+	// A transaction that fails for good leaves the machine waiting for its outcome for ever, so an error in any of
+	// these ends the instance: it gives its lease back, and another is recruited.
+	const PlantedDefects& defects = planted_defects();
+	Error failure;
+	try {
+		co_await Choose()
+		    .When(island, [](Void const&) {})
+		    .When(edge, [](Void const&) {})
+		    .When(defects.failures_unheard ? Never() : neighbours, [](Void const&) {})
+		    .When(defects.failures_unheard ? Never() : shell.in_flight.getResult(), [](Void const&) {})
+		    .run();
+	} catch (Error& error) {
+		if (error.code() == error_code_actor_cancelled) {
+			throw;
+		}
+		failure = error;
+	}
+	if (failure.isValid()) {
+		TraceEvent(SevWarnAlways, "IslandAuthority_Failed", shell.id).errorUnsuppressed(failure);
+	}
+	observations().islands_ended++;
 	TraceEvent("IslandAuthority_IslandEnded", shell.id)
 	    .detail("Moved", machine.moved)
 	    .detail("Refused", machine.refused)

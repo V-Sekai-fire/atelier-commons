@@ -1436,6 +1436,8 @@ struct IslandRelayWorkload : TestWorkload {
 	int builds_before; // so many builds are in zone 0's rows before the role first takes it
 	bool strays; // B pushes for cubes that never were
 	bool plant_unknown_cubes_read;
+	bool commit_fails; // a span commit of the holder ends in an error that no retry mends
+	bool plant_failures_unheard;
 	bool comes_back;
 	bool plant_connection_by_address;
 	bool late_joiner;
@@ -1546,6 +1548,8 @@ struct IslandRelayWorkload : TestWorkload {
 		builds_before = getOption(options, "builds_before"_sr, 0);
 		strays = getOption(options, "strays"_sr, false);
 		plant_unknown_cubes_read = getOption(options, "plant_unknown_cubes_read"_sr, false);
+		commit_fails = getOption(options, "commit_fails"_sr, false);
+		plant_failures_unheard = getOption(options, "plant_failures_unheard"_sr, false);
 		comes_back = getOption(options, "comes_back"_sr, false);
 		plant_connection_by_address = getOption(options, "plant_connection_by_address"_sr, false);
 		late_joiner = getOption(options, "late_joiner"_sr, false);
@@ -3462,6 +3466,19 @@ struct IslandRelayWorkload : TestWorkload {
 					co_await delay(0.1);
 				}
 			}
+			if (p_self->commit_fails) {
+				uint64_t ended_before = observations().islands_ended;
+				planted_defects().commits_to_fail = 1;
+				deadline = now() + 30.0;
+				while (observations().islands_ended == ended_before) {
+					if (now() > deadline) {
+						co_return p_self->fail("an instance went on after a commit of its had failed for good");
+					}
+					co_await delay(0.1);
+				}
+				// Another has the island now, and the directory names it before it is restarted below.
+				co_await delay(5.0);
+			}
 			planted_defects().restores_to_delay = p_self->restores_to_delay;
 			size_t claims_before = observations().claims.size();
 			bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
@@ -4211,6 +4228,7 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.first_page_only = p_self->plant_first_page_only;
 		defects.rows_page_bytes = p_self->builds_before > 0 ? 10000 : 0;
 		defects.unknown_cubes_read = p_self->plant_unknown_cubes_read;
+		defects.failures_unheard = p_self->plant_failures_unheard;
 		defects.connection_by_address = p_self->plant_connection_by_address;
 		defects.identity_not_scoped = p_self->plant_identity_not_scoped;
 		defects.written_player_accepted = p_self->plant_written_player_accepted;
@@ -4281,6 +4299,7 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_restoring_unrenewed, "restoring_unrenewed" },
 		       std::pair<bool, const char*>{ p_self->plant_first_page_only, "first_page_only" },
 		       std::pair<bool, const char*>{ p_self->plant_unknown_cubes_read, "unknown_cubes_read" },
+		       std::pair<bool, const char*>{ p_self->plant_failures_unheard, "failures_unheard" },
 		       std::pair<bool, const char*>{ p_self->plant_connection_by_address, "connection_by_address" },
 		       std::pair<bool, const char*>{ p_self->plant_identity_not_scoped, "identity_not_scoped" },
 		       std::pair<bool, const char*>{ p_self->plant_written_player_accepted, "written_player_accepted" },
