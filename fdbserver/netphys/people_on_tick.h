@@ -65,6 +65,7 @@ struct Defects {
 	bool replaced_not_told = false; // a session that has lost its player to a later one is not told
 	bool everything = false; // everybody is sent in every step, known or not
 	bool change_swallowed = false; // a change is taken to be sent, and is not
+	bool crossings_forgotten = false; // who comes back is taken for one who never crossed
 	bool losses_unheard = false; // what the connection says it lost is not sent again
 	mailbox::Defects mail;
 	std::function<void(const char*)> took_effect = [](const char*) {};
@@ -125,6 +126,9 @@ struct People {
 	std::map<uint32_t, uint64_t> session_of; // by player
 	std::map<uint32_t, player::Place> places; // where each player who has left, or is yet to move, stands
 	std::set<uint32_t> moved; // whose root has changed since take_moved
+	// How often each player has crossed into another island. It outlives the person: what a viewer is told of them after
+	// they are back must be the later word.
+	std::map<uint32_t, uint32_t> crossings;
 	// Where new players enter. With none, they enter at the origin.
 	std::vector<player::Place> start_points;
 
@@ -178,7 +182,7 @@ struct People {
 				}
 				moved.insert(p_move.player);
 			}
-			found = people.emplace(p_move.player, Person{ Timeline(root, p_tick) }).first;
+			found = people.emplace(p_move.player, Person{ Timeline(root, p_tick, crossings[p_move.player]) }).first;
 		}
 		Person& person = found->second;
 		// Those of before a crossing are ticks of another island.

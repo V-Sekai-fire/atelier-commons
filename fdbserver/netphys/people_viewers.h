@@ -677,6 +677,9 @@ private:
 			people.places.erase(p_move.player);
 			break;
 		}
+		if (!people.people.contains(p_move.player) && !defects.crossings_forgotten) {
+			people.crossings[p_move.player] = crossed_by[p_move.player];
+		}
 		for (std::pair<const uint32_t, People>& island : islands) {
 			if (island.first != p_move.zone && island.second.places.contains(p_move.player)) {
 				people.places[p_move.player] = island.second.places[p_move.player]; // they left there, and come back here
@@ -709,12 +712,14 @@ private:
 		if (!crossed) {
 			r_person.line = Timeline(r_person.line.root(), now, crossings + 1);
 		}
+		crossed_by[p_move.player] = crossings + 1;
 		if (!crossed || p_move.tick - p_move.crossed != p_move.tick_there) {
 			r_person.forget_parts(); // their ticks were another count's
 		}
 	}
 
 	std::map<uint32_t, People> islands; // by zone
+	std::map<uint32_t, uint32_t> crossed_by; // by player: how often they crossed
 	uint64_t now = 0;
 	uint64_t stepped_us = 0; // the time of `now`
 	uint64_t shown_us = 0; // the last turn with a step
