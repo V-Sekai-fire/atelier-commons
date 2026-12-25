@@ -44,7 +44,9 @@ Each gate is one script under `gates/`. The 30 on `main`:
 | `web_transport_unreliable` | The same session over QUIC datagrams with loss | A dead network; no fragments; no recovery; no replay; a wrong path |
 | `windows-cross` | The Windows programs build, export and import correctly, pass the runtime's tests, and a cluster keeps its data after a kill | A missing export; a foreign library import; a key never written |
 
-Four more gates exist only on branches: `procedures` (both map branches), `accounts` (branch
+Two gates came with the map host's 58 actions: `procedures`, which replays the model's steps on the guest in the
+simulator, and `upstream_overlay`, which holds the list of FoundationDB's files that this repository replaces to the
+tree. Each has planted controls. Three more exist only on branches: `accounts` (branch
 `spatial-fabric-accounts`), and `island_relay` and [`actor_scan`][plan] (branch `authority-on-role`). Their entries are in
 [the map host](innovations_map_host.md) and [the authority](innovations_authority.md).
 

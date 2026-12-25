@@ -4,10 +4,9 @@ This page lists what exists in this repository for the map host: a replacement o
 cluster, with its model in Lean, its carriers, its overlay and its accounts. It is one page of [the
 inventory](innovations.md), which says how an entry is laid out and what each state means.
 
-State of this page: written on December 24, 2026. `main` at commit `ef3f6f4` serves six client actions. Most of the
-map host is on two sibling branches that forked at commit `8bfa922`: `spatial-fabric-version-003` at `a5c81b1` (draft
-pull request 21) and `spatial-fabric-accounts` at `8e5e8c6` (draft pull request 40). Each entry says where it is.
-Nothing was run for this page.
+State of this page: written on December 24, 2026, and brought up to date when the 58 stock actions landed on `main`.
+The accounts aren't on `main`: they're on the branch `spatial-fabric-accounts` at `8e5e8c6`. Each entry says where it
+is. Nothing was run for this page.
 
 ## The host and its model
 
@@ -21,8 +20,7 @@ Nothing was run for this page.
 - **State:** [built and gated][states]. Gates [`spatial_fabric`][gates], [`web_socket`][gates], [`web_transport_unreliable`][gates],
   [`reverse_proxy_overlay`][gates] and [`one_order`][gates]. Each simulator suite runs seeds 1 and 2 twice and requires one `Unseed`.
 - **Evidence:** Its own plan marks steps 1, 2 and 7 done and 3 to 6 in progress; recruited roles, a probe, and a stock
-  browser tried by hand aren't started. `main` serves the older nested object shape, which its protocol page says the
-  stock browser can't read.
+  browser tried by hand aren't started.
 - **Used by:** [directory](directory.md), [identity](identity.md) and [overlays](overlays.md); the tasks [`map_merge`][plan],
   [`accounts`][plan] and [`directory`][plan].
 - **Easy to forget because:** the directory is named [`spatial_fabric`][gates], and no page of the contract uses that name.
@@ -35,7 +33,7 @@ Nothing was run for this page.
 - **Where:** `fdbserver/spatial_fabric/guest/map_guest.c`, `fdbserver/spatial_fabric/suites/guest_suite.h`.
 - **State:** [built and gated][states]. Gate [`spatial_fabric`][gates], suite `guest`; planted controls: no write rule, a starved rules
   search, exhausted instructions or calls, and a truncated guest.
-- **Evidence:** On the branches the guest gains host calls for reading numbers, double arithmetic, sine, cosine and
+- **Evidence:** The guest has host calls for reading numbers, double arithmetic, sine, cosine and
   arcsine.
 - **Used by:** [logic](logic.md); the task [`map_merge`][plan].
 - **Easy to forget because:** it is the largest guest in the tree that does real work, and it isn't under [`guests/`] (earlier version).
@@ -45,15 +43,12 @@ Nothing was run for this page.
 
 - **What it is:** Every action of the stock map: 9 on the root, 20 celestial, 14 terrestrial and 11 physical, plus
   subscribe, unsubscribe, login and logout.
-- **Where:** branches `spatial-fabric-version-003` (`a5c81b1`) and `spatial-fabric-accounts` (`8e5e8c6`):
-  `fdbserver/spatial_fabric/lean/MapProcedures.lean`, `fdbserver/spatial_fabric/guest/map_guest.c`,
+- **Where:** `fdbserver/spatial_fabric/lean/MapProcedures.lean`, `fdbserver/spatial_fabric/guest/map_guest.c`,
   `fdbserver/spatial_fabric/design/asyncapi.yaml`.
-- **State:** [built and gated][states], on the branches only. Gate `procedures`, with eleven planted controls on the first
-  branch and ten on the second.
-- **Evidence:** "all 447 steps of the model's script replay byte for byte", as commit `dc8729a` records. `main` has
-  six actions.
+- **State:** [built and gated][states]. Gate `procedures`, in the simulator, with eleven planted controls.
+- **Evidence:** "all 447 steps of the model's script replay byte for byte", as commit `dc8729a` records.
 - **Used by:** the task [`map_merge`][plan].
-- **Easy to forget because:** `main` shows a host with six actions; the other fifty-two are a merge away.
+- **Easy to forget because:** no client of ours asks for any of them yet.
 - **Related:** [gold steps](#gold-steps), [the stock procedures in Lean](#the-stock-procedures-modelled-in-lean).
 
 ### The rules of the map in Lean
@@ -65,7 +60,7 @@ Nothing was run for this page.
   `fdbserver/spatial_fabric/corpus/rules_gold.txt`.
 - **State:** [built and gated][states]. Gate [`spatial_fabric_model`][gates] (the committed files are what Lean prints; planted control:
   a changed header) and [`spatial_fabric`][gates], suite `rules` (planted control: no type rule).
-- **Evidence:** `main` names the surface type 17; the branches correct it to 20 in commit `be5ce48`.
+- **Evidence:** The surface type is 20, as the stock map has it. An earlier version named 17.
 - **Used by:** [logic](logic.md); the task [`map_merge`][plan].
 - **Easy to forget because:** it is a second statement of the logic language, beside the one the four forms use.
 - **Related:** [the relational engine](innovations_interpreter_and_logic.md#the-relational-engine).
@@ -87,9 +82,9 @@ Nothing was run for this page.
 
 - **What it is:** Every stock action as a function from the map, the persona and the request to a new map, an answer
   and events, with numbers held as exact doubles.
-- **Where:** on both branches: `fdbserver/spatial_fabric/lean/MapNumbers.lean`, `MapObjects.lean`,
+- **Where:** `fdbserver/spatial_fabric/lean/MapNumbers.lean`, `MapObjects.lean`,
   `MapProcedures.lean`, `MapTrigonometry.lean` and `ProcedureEmit.lean`.
-- **State:** [built and gated][states], on the branches only. Gate [`spatial_fabric_model`][gates]; the printer refuses to print unless
+- **State:** [built and gated][states]. Gate [`spatial_fabric_model`][gates]; the printer refuses to print unless
   its hand-worked steps hold and its planted defects are caught.
 - **Evidence:** Sine, cosine and arcsine are opaque in the model: it knows 13 table rows and gives no outcome
   elsewhere.
@@ -101,12 +96,11 @@ Nothing was run for this page.
 
 - **What it is:** The model's printed script (persona, action, request, acknowledgement, pushed texts), replayed on
   the guest and compared byte for byte.
-- **Where:** on both branches: `fdbserver/spatial_fabric/corpus/procedures_gold.txt`,
+- **Where:** `fdbserver/spatial_fabric/corpus/procedures_gold.txt`,
   `fdbserver/spatial_fabric/suites/procedures_suite.h`.
-- **State:** [built and gated][states], on the branches only. Gate `procedures`; planted controls include an altered gold file,
+- **State:** [built and gated][states]. Gate `procedures`; planted controls include an altered gold file,
   dropped events, exchanged cells, exchanged sine and cosine, a lost write and a stale inverse.
-- **Evidence:** 542 steps on the first branch and 472 on the second. The two gold files differ, so a merge must print
-  the file again.
+- **Evidence:** 542 steps. The branch of the accounts carries another gold file, so its merge must print the file again.
 - **Used by:** the task [`map_merge`][plan].
 - **Easy to forget because:** Not applicable.
 - **Related:** [the stock procedures modelled in Lean](#the-stock-procedures-modelled-in-lean).
@@ -115,7 +109,7 @@ Nothing was run for this page.
 
 - **What it is:** The script replayed once through the stock stored procedures on a scratch SQL database outside the
   tree.
-- **Where:** on both branches: `fdbserver/spatial_fabric/design/stock/measured.md`.
+- **Where:** `fdbserver/spatial_fabric/design/stock/measured.md`.
 - **State:** [experiment with a recorded result][states]. Of 447 steps: 371 equal, 64 different by a decided departure, 12 that
   reach no procedure. The model was wrong in 19 steps and was changed. The stock SQL doesn't install as shipped.
 - **Evidence:** The harness was never committed. The 70 steps for typed arguments were never replayed on the server.
@@ -128,51 +122,49 @@ Nothing was run for this page.
 
 - **What it is:** The stock SQL routines as Lean syntax with the SQL dialect's semantics, run step by step beside the
   model. Each difference is laid to a named decision.
-- **Where:** branch `spatial-fabric-version-003` (`a5c81b1`) only: `fdbserver/spatial_fabric/lean/StockSql.lean`,
+- **Where:** `fdbserver/spatial_fabric/lean/StockSql.lean`,
   `StockCompare.lean`, `StockProofs.lean` and nine more `Stock*.lean` files; the reader
   `fdbserver/spatial_fabric/tools/sql_to_lean.py`.
-- **State:** [built and gated][states], on that branch only. Gate [`spatial_fabric_model`][gates]; planted controls: six on the
+- **State:** [built and gated][states]. Gate [`spatial_fabric_model`][gates]; planted controls: six on the
   comparison, one for each finding, an unrecorded finding, and a changed stock procedure.
 - **Evidence:** 15 named departures and two open findings. Agreement for every input is proved only for login, logout,
   the three information actions and unsubscribe; the rest is tested on scripts.
 - **Used by:** the task [`map_merge`][plan].
-- **Easy to forget because:** it replaces the unrepeatable measurement with one that a gate can run, and it is on one
-  branch only.
+- **Easy to forget because:** it replaces the unrepeatable measurement with one that a gate can run.
 - **Related:** [typed arguments](#typed-arguments).
 
 ### Typed arguments
 
 - **What it is:** Rule 8 of the model: a request value keeps its JSON type. A string sent for a number, or the
   reverse, is refused, where the stock database converts.
-- **Where:** branch `spatial-fabric-version-003` (`a5c81b1`) only: `fdbserver/spatial_fabric/design/stock/README.md`;
+- **Where:** `fdbserver/spatial_fabric/design/stock/README.md`;
   the departure `typed_arguments` in `fdbserver/spatial_fabric/lean/StockCompare.lean`.
-- **State:** [built and gated][states], on that branch only. Gate `procedures`; planted control: a coerced string.
+- **State:** [built and gated][states]. Gate `procedures`; planted control: a coerced string.
 - **Evidence:** Four older steps changed with it, as `measured.md` lists.
 - **Used by:** [bots and players](bots_and_players.md); the tasks [`map_merge`][plan] and [`wire_contract_gate`][plan].
-- **Easy to forget because:** it is a decided departure from the stock behaviour, written as a numbered rule in a
-  branch's notes.
+- **Easy to forget because:** it is a decided departure from the stock behaviour, written as a numbered rule in the
+  stock map's notes.
 - **Related:** [canonical printing of numbers](#canonical-printing-of-numbers).
 
 ### Canonical printing of numbers
 
 - **What it is:** All JSON is read and written as a browser's own parse and print would give it, with the engine's
   shortest-digits routine and a correction for the cases where its digits aren't the fewest.
-- **Where:** on both branches: `fdbserver/spatial_fabric/canonical_json.h`, `fdbserver/spatial_fabric/object_json.h`,
+- **Where:** `fdbserver/spatial_fabric/canonical_json.h`, `fdbserver/spatial_fabric/object_json.h`,
   `contrib/grisu2/`.
-- **State:** [built and gated][states], on the branches only. Gate [`spatial_fabric`][gates]: the codec test, and a file-for-file
+- **State:** [built and gated][states]. Gate [`spatial_fabric`][gates]: the codec test, and a file-for-file
   comparison of the vendored routine with the pinned engine source.
 - **Evidence:** The routine isn't the shortest "for about one double in 270", as commit `7ded934` records.
 - **Used by:** the task [`map_merge`][plan].
-- **Easy to forget because:** `main` has an older `object_json.h` that prints another style, so a second number
-  printer would be easy to write.
+- **Easy to forget because:** a second number printer would be easy to write.
 - **Related:** [correctly rounded trigonometry](#correctly-rounded-trigonometry).
 
 ### Correctly rounded trigonometry
 
 - **What it is:** Sine, cosine and arcsine summed in whole numbers and answered only when both bounds round to the
   same double, so the result is the same on every machine.
-- **Where:** on both branches: `fdbserver/spatial_fabric/map_trigonometry.h`.
-- **State:** [built and gated][states], on the branches only. Gates [`spatial_fabric`][gates] (codec test) and `procedures` (planted
+- **Where:** `fdbserver/spatial_fabric/map_trigonometry.h`.
+- **State:** [built and gated][states]. Gates [`spatial_fabric`][gates] (codec test) and `procedures` (planted
   control: sine and cosine exchanged).
 - **Evidence:** Checked against the platform library at 4200 other arguments and never more than one double from it,
   as commit `dc8729a` records. No answer for angles past 4 or arcsine arguments past 1.
@@ -268,7 +260,7 @@ Nothing was run for this page.
 - **What it is:** The map host's wire as an AsyncAPI 3.1 document, held to the code by action name in both directions.
 - **Where:** `fdbserver/spatial_fabric/design/asyncapi.yaml`, `gates/scripts/spatial_fabric_contract.sh`.
 - **State:** [built and gated][states]. Gate [`spatial_fabric`][gates]; planted control: one action deleted from the document.
-- **Evidence:** 6 client events on `main`, 58 on the branches. Nothing checks the document's schemas against the
+- **Evidence:** 58 client events. Nothing checks the document's schemas against the
   answers the code gives.
 - **Used by:** [bots and players](bots_and_players.md#gates); the task [`wire_contract_gate`][plan], which asks the same for
   the entity packet.
