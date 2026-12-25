@@ -50,6 +50,11 @@ def codes(player: int, step: int) -> tuple[int, int, int]:
     return 0, 0, 0
 
 
+def swing(step: int) -> int:
+    """A hand that goes to and fro beside whoever stands, a metre at 1.6 m a second."""
+    return abs(step % 40 - 20) * 50_000
+
+
 def is_away(player: int, step: int) -> bool:
     since, until = LEAVING.get(player, (0, 0))
     return since * 32 <= step < until * 32
@@ -137,7 +142,7 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                 )
             ]
     events += [
-        (BEGIN_US + step * STEP_US, 1, 1, f"hand_at {step * 50_000} 1200000 0")
+        (BEGIN_US + step * STEP_US, 1, 1, f"hand_at {swing(step)} 1200000 5000000")
         for step in range(1, SECONDS * 32)
     ]
     end = BEGIN_US + SECONDS * 1_000_000
@@ -252,7 +257,7 @@ def make(prefix: Path, loss: float, repeats: int) -> None:
                     sent.append(
                         packet(
                             1,
-                            (step * 50_000, 1_200_000, 0),
+                            (swing(step), 1_200_000, 5_000_000),
                             (0, 0, 0),
                             step,
                             4,
@@ -281,7 +286,9 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("directory", type=Path)
-    directory = parser.parse_args().directory
+    parser.add_argument("--only", nargs="*", help="these cases and no others")
+    options = parser.parse_args()
+    directory = options.directory
     directory.mkdir(parents=True, exist_ok=True)
     prefix, judge = directory / "made", Path(__file__).with_name(
         "judge_people_sight.py"
@@ -361,6 +368,9 @@ def main() -> int:
         ),
         "starved_and_right": ({}, {}, events, starved, 0, "VIS: PASS"),
     }
+    kept = [line for line in events.splitlines(True) if "hand_at" not in line]
+    cases["lines"] = ({}, {}, events, keeps_up, 0, "every kind of line is there")
+    cases["lines_missing"] = ({}, {}, "".join(kept), keeps_up, 1, "FAIL: a kind")
     cases["half_in_a_thousand"] = ({}, {}, events, keeps_up, 0, "VIS: PASS")
     failed = False
     cases["loss"] = (
@@ -380,6 +390,8 @@ def main() -> int:
         "CHECKS: FAIL",
     )
     for name, (before, after, said, steps, status, line) in cases.items():
+        if options.only and name not in options.only:
+            continue
         prefix = directory / (name if name in ("loss", "loss_once") else "made")
         Path(f"{prefix}.before").write_text(json.dumps({**good, **before}))
         Path(f"{prefix}.after").write_text(json.dumps({**good, **after}))
@@ -404,6 +416,8 @@ def main() -> int:
             command += [option, f"{prefix}.{ending}"]
         if name == "half_in_a_thousand":
             command += ["--fail-share", "0.5"]
+        if name.startswith("lines"):
+            command += ["--lines"]
         if name.startswith("loss"):
             command += ["--loss"]
         if name == "right":
@@ -414,7 +428,7 @@ def main() -> int:
         right = (
             answer.returncode == status
             and line in answer.stdout
-            and verdict == (status != 3)
+            and verdict == (status != 3 and not name.startswith("lines"))
         )
         print(f"{'ok' if right else 'WRONG'}: {name}, exit status {answer.returncode}")
         if name == "right" or not right:
