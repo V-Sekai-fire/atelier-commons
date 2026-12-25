@@ -28,6 +28,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <map>
@@ -59,7 +60,8 @@ constexpr uint64_t LEASE_TERM_MILLISECONDS = 3000; // [tick.lease.term_ms]
 // With no commit for the term less its margin the holder says nothing that claims authority: a second holder may
 // be near.
 constexpr uint64_t LEASE_MARGIN_MILLISECONDS = 750; // [tick.lease.margin_ms]
-constexpr uint64_t QUIET_AFTER_TICKS = (LEASE_TERM_MILLISECONDS - LEASE_MARGIN_MILLISECONDS) * TICK_HZ / 1000;
+constexpr uint64_t QUIET_AFTER_MILLISECONDS = LEASE_TERM_MILLISECONDS - LEASE_MARGIN_MILLISECONDS;
+constexpr uint64_t DURABILITY_WINDOW_MILLISECONDS = DURABILITY_WINDOW_TICKS * 1000 / TICK_HZ;
 // The concentric halos (presence.md, "What every player sees"). Ring n reaches halo 0's radius times 4^n, and is read
 // every 2 * 4^(n-1) ticks: 16, 4 and 1 a second for rings 1, 2 and 3. Within ring 1 the rows of a neighbouring island
 // say who is near, and what either island has within ring 1 of the other is what the live exchange for halo 0 is
@@ -201,6 +203,10 @@ constexpr uint8_t CONTROLLER_TAG = 4;
 inline std::string controller_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::keys::authKey(CONTROLLER_TAG, p_zone, p_gid);
 }
+// What the keys of one tag in one zone begin with: the tag's byte and the zone's four.
+inline std::string zone_prefix(uint8_t p_tag, uint32_t p_zone) {
+	return netphys::keys::authKey(p_tag, p_zone, 0).substr(0, 5);
+}
 
 inline std::string span_value(CommittedSpan const& p_span) {
 	return netphys::keys::valueU64(p_span.sequence) + netphys::keys::valueU64(p_span.first_tick) +
@@ -226,6 +232,7 @@ struct PlantedDefects {
 	bool holder_unchecked = false; // a push moves a cube whoever sent it
 	bool push_order_unchecked = false; // a push that comes after a newer one puts its older pose over it
 	bool grant_check_skipped = false; // a grab commits without asking the rules whether the player may
+	bool connection_by_address = false; // a new connection is taken for the one before it at its address
 	bool wrong_zone_served = false; // a connection that asks for another zone is welcomed and served here
 	bool identity_not_scoped = false; // a request's row is under its player and not under its session
 	bool written_player_accepted = false; // a request is taken as the player it writes, not as its session's
@@ -250,6 +257,16 @@ struct PlantedDefects {
 	bool free_release_refused = false; // a release of a cube that nobody holds is refused
 	bool replies_unidentified = false; // an answer does not repeat its request's identity
 	bool quiet_late = false; // the holder goes quiet a margin late: it delivers on a lease with no margin left
+	bool lease_counted_in_ticks = false; // the lease's age is the timer's firings since it was heard to be renewed
+	double timer_late_seconds = 0; // not a defect: the next firing of a tick timer comes this much late, once
+	double restore_delay_seconds = 0; // not a defect: an island's rows take this much longer to read back
+	bool unknown_cubes_read = false; // a push for a cube that has no rows makes an entry and has the rows read
+	bool failures_unheard = false; // an error in a transaction of the island, or in its feed, ends nothing
+	int commits_to_fail = 0; // not a defect: this many span commits end in an error that no retry mends
+	bool restoring_unrenewed = false; // the lease is not renewed while an island's rows are read back
+	bool first_page_only = false; // of an island's rows only the first page is read
+	int rows_page_bytes = 0; // not a defect: a test's smaller page, so that a run reads several
+	int restores_to_delay = 0; // for this many restores; -1 is every one
 	bool commit_delay_within_timeout = false; // not a defect: the delay is the database's, and counts as its time
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
 	uint64_t stalled_owner = 0; // the instance whose commits wait; 0 is every instance
@@ -268,6 +285,8 @@ struct PlantedDefects {
 	bool miss_resting_cube = false; // a cube nobody holds is not delivered
 	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0
 	bool miss_beyond_kept = false; // a viewer is handed every held cube, however far
+	// On every tick: a viewer that stands nowhere is handed every held cube of its island and of the neighbours.
+	bool miss_nowhere_sees = false;
 	// Planted misses across islands, each on every tick.
 	bool miss_across_left_out = false; // interest is computed for each island alone
 	bool miss_across_beyond_kept = false; // a neighbour's cubes are handed however far
@@ -284,6 +303,7 @@ struct PlantedDefects {
 	uint32_t read_as_ring_standing = 0; // the same, only while the island stands at its bound
 	bool reading_missed_standing = false; // the first reading that falls due in each stand at the bound is left out
 	bool reading_missed_after_stand = false; // one that falls due on the first tick after a stand is left out
+	bool ring_forgotten = false; // what a dropped state told of a nearer ring is forgotten with it
 	bool deposed_accepted = false; // a state is taken from an instance that the rows say lost the island
 	// Not defects: what a test does to the messages between instances.
 	double feed_dropped = 0; // the share that is lost
@@ -349,7 +369,7 @@ struct RingReading {
 	uint32_t zone = 0;
 	uint32_t ring = 0;
 	double asked_at = 0;
-	double ended_at = 0;
+	double ended_at = std::numeric_limits<double>::max(); // for one that never ended too
 	uint32_t of_zone = 0; // the island the reader held, and under which lease
 	uint64_t of_epoch = 0;
 	bool answered = false; // and then what the rows were: which tick, and whose lease
@@ -404,6 +424,7 @@ struct Observations {
 	// Commits that a test held back until their action was settled: those that then wrote nothing, and those
 	// that landed.
 	uint64_t late_commits_refused = 0;
+	uint64_t islands_ended = 0; // instances whose island ended, but for those that were killed
 	uint64_t commits_held = 0; // span commits that a test's stop of the database kept from starting
 	uint64_t late_commits_landed = 0;
 	// An answer as it was sent: to whom, to which request, and what identity it repeated.
@@ -430,6 +451,7 @@ struct Observations {
 		double commit_seconds = 0;
 		double action_seconds = 0;
 		double read_seconds = 0;
+		uint64_t cubes_read = 0; // cubes whose rows were read back one by one
 		uint64_t spans_waited = 0; // spans kept back for the bound after a slow commit
 		uint64_t idle_at_bound = 0; // tick periods at the bound with nothing in the island's lane
 		uint64_t most_waiting = 0; // the most actions that waited at once
@@ -447,6 +469,7 @@ struct Observations {
 		double landed_at = 0;
 	};
 	std::vector<Renewal> renewals;
+	std::vector<Renewal> claims; // the same of a claim, and of a renewal before the island's first span
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
 	std::vector<FeedMessage> messages;

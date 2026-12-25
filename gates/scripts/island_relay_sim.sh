@@ -34,27 +34,29 @@ mkdir -p "$runs"
 store_open "$ROOT/gates/scripts/island_relay_sim.sh" "$ROOT/gates/scripts/simulation_store.sh"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
-more="island_relay_pushes_reordered:3 island_relay_queue_flooded:3 island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19 island_relay_boundary_contend_slow_database:36"
+more="island_relay_pushes_reordered:3 island_relay_queue_flooded:3 island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19 island_relay_comes_back:20 island_relay_late_timer:27 island_relay_late_restore:28 island_relay_long_restore:29 island_relay_many_builds:30 island_relay_strays:57 island_relay_commit_fails:58 island_relay_boundary_contend_slow_database:36"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24 island_relay_overlay:25 island_relay_overlay:26"
-misses="viewer_left_out tick_twice stale_after_newer resting_cube tick_zero"
+misses="viewer_left_out tick_twice stale_after_newer resting_cube tick_zero nowhere_sees"
 b=island_relay_boundary
 boundary="${b}_inside:31 ${b}_near:32 ${b}_peer_approaches:33 ${b}_peer_leaves:34 ${b}_viewer_crosses:35 ${b}_contend:40 ${b}_peer_killed:37 ${b}_viewer_killed:38 ${b}_feed_lost:39 ${b}_ring_two:47 ${b}_jump:48 ${b}_jump_lost:49"
 kills="island_relay_two_zones_kills:41 island_relay_contend_kills:42 island_relay_kill_each_kills:43 ${b}_near_kills:44 ${b}_peer_approaches_kills:45 ${b}_peer_killed_kills:46"
+# What is run is what is judged: a loop that takes one of these names for its own ends the gate.
+readonly situations more same_role game boundary kills
 # Each miss, and the situations where it can show: a peer that is never near can't be left out, one that is always
 # near can't be kept too long, and only one that goes out is ever in the band between 50 m and 52 m.
 near="near peer_approaches peer_leaves viewer_crosses contend peer_killed viewer_killed feed_lost"
 across_misses() {
 	case "$1" in
-	across_left_out | across_twice | across_two_ticks_late | across_own_tick | across_from_rows) echo "$near" ;;
+	across_left_out | across_twice | across_two_ticks_late | across_own_tick | across_from_rows | nowhere_sees_across) echo "$near" ;;
 	across_beyond_kept) echo "peer_approaches peer_leaves viewer_crosses feed_lost" ;;
 	across_band_dropped) echo "peer_leaves" ;;
 	across_feed_late) echo "peer_approaches peer_leaves viewer_crosses feed_lost" ;;
 	across_arrival_order | across_held_on) echo "feed_lost" ;;
 	esac
 }
-every_across_miss="across_left_out across_beyond_kept across_band_dropped across_twice across_two_ticks_late across_own_tick across_from_rows across_feed_late across_arrival_order across_held_on"
+every_across_miss="across_left_out across_beyond_kept across_band_dropped across_twice across_two_ticks_late across_own_tick across_from_rows across_feed_late across_arrival_order across_held_on nowhere_sees_across"
 # The seeds a planted run is tried on: its own, and then each of these more.
 seeds_more="100 200 300 400"
 fail=0
@@ -167,11 +169,11 @@ no_effect() {
 # The planted runs whose defect had no effect, on the next seed of the list. $runs/last has the run each name ends on.
 : > "$runs/last"
 cp "$list" "$runs/round"
-for more in $seeds_more; do
+for further in $seeds_more; do
 	: > "$runs/next_round"
 	while IFS=$'\t' read -r name file seed; do
 		if no_effect "$name"; then
-			next="$(($(awk -F "'" -v name="${name%%@*} " '$1 == name { print $3 }' "$list") + more))"
+			next="$(($(awk -F "'" -v name="${name%%@*} " '$1 == name { print $3 }' "$list") + further))"
 			echo "no effect: ${name%%@*} on seed $seed, so it is run on seed $next"
 			echo "${name%%@*}@$next $file $next" >> "$runs/next_round"
 			echo "${name%%@*} ${name%%@*}@$next" >> "$runs/last"
@@ -311,14 +313,20 @@ reason_of() {
 	*conflict_unsettled) echo "answered as not done landed afterwards" ;;
 	*identity_not_scoped) echo "answered as committed that the rows do not have" ;;
 	*written_player_accepted) echo "not its session" ;;
+	*comes_back_control_by_address) echo "taken for the one before it at its address" ;;
 	*wrong_zone_served) echo "asked for another zone was welcomed and served" ;;
+	*control_lease_in_ticks) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
+	*long_restore_control_unrenewed) echo "taken from an instance that was reading it back|sent nothing by an instance that took the island|B was not sent A's poses" ;;
+	*many_builds_control_first_page) echo "fewer cubes than its rows have" ;;
+	*strays_control_read) echo "has no rows had them read|B was not sent A's poses|sent nothing by an instance" ;;
+	*commit_fails_control_unheard) echo "went on after a commit of its had failed for good" ;;
 	*quiet_late) echo "less than its margin left" ;;
 	*release_without_pose) echo "no committed pose where it was shown" ;;
 	*replies_unidentified) echo "acknowledged before it was committed" ;;
 	*free_release_refused) echo "nobody holds was refused" ;;
 	*arrival_order) echo "what a viewer was handed of another island is not what the oracle says it sees" ;;
 	*jump_control_untold) echo "jumped near a viewer was not handed to it in time" ;;
-	*ring_two_control_*) echo "were not read at the pace of the ring it stands in" ;;
+	*ring_two_control_* | *control_ring_forgotten) echo "were not read at the pace of the ring it stands in" ;;
 	*deposed_accepted) echo "of an instance that had lost its island" ;;
 	*deposed_sends) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
 	*byes_unbounded) echo "more actions waited at once than the queue may hold" ;;

@@ -1,0 +1,10 @@
+# An island with 1100 builds, whose rows take many pages to read. The instance that takes it has them all.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayManyBuilds'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    builds_before = 1100

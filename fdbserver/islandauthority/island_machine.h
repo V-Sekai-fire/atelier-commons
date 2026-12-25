@@ -139,7 +139,8 @@ struct IslandMachine {
 	};
 	struct Event {
 		EventKind kind = EventKind::tick_due;
-		uint64_t session = 0;
+		uint64_t at = 0; // when it is handled, by the run loop's clock in milliseconds
+		uint64_t session = 0; // the connection's number, which no other connection of this instance ever has
 		netphys::WireRequest request;
 		netphys::EntityPacket packet;
 		int outcome = 0; // applied: the authority's answer. committed: a netphys LEASE_ outcome.
@@ -150,8 +151,10 @@ struct IslandMachine {
 		uint64_t epoch = 0;
 		uint64_t sequence = 0;
 		uint64_t committed_tick = 0;
+		uint64_t lease_renewed_at = 0; // claimed: when what renewed it last was sent, by the same clock
 		// claimed: the cubes the rows have a pose for, each with who controls it.
 		std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
+		std::vector<std::pair<uint32_t, uint32_t>> restored_held; // claimed: a cube with no pose, and who controls it
 		std::vector<uint32_t> restored_built; // claimed: which of them are builds
 		// claimed: they are the start world, of an island that has committed no span, and no row has them yet
 		bool started = false;
@@ -287,7 +290,8 @@ struct IslandMachine {
 		bool party_moved = false;
 		uint64_t party_period = 0;
 		party_schedule::Point party_point;
-		uint64_t first_sent_at = 0; // the count of timer ticks when it was first sent
+		uint64_t first_sent_at = 0; // the clock when it was first sent
+		uint64_t first_sent_in_period = 0; // planted: the count of timer ticks then
 	};
 
 	uint32_t zone = ISLAND_ZONE;
@@ -300,11 +304,12 @@ struct IslandMachine {
 	uint64_t sequence = 0;
 	uint64_t tick = 0;
 	uint64_t committed_tick = 0;
-	// Timer ticks since the lease was last known renewed. A commit renews the lease from when it is sent, and a
-	// commit learned of late (sent again after it ran out of time, and found landed) renewed it when it was
-	// first sent: so the count goes on from that send, not from the news. Counting from the news would let the
-	// holder speak after its lease had passed.
-	uint64_t ticks_since_commit = 0;
+	uint64_t clock = 0; // the newest event's time, in milliseconds
+	// When the lease was last renewed, for all that is known: when the commit that renewed it was first sent, and not
+	// when it was heard to have landed. Counted from the news, or in timer ticks that may come late, the holder could
+	// speak after its lease had passed.
+	uint64_t lease_renewed_at = 0;
+	uint64_t renewed_in_period = 0; // planted: the count of timer ticks when it was heard of
 	uint64_t timer_ticks = 0;
 	uint64_t ticks_since_commit_started = TICKS_BETWEEN_COMMITS;
 	bool in_flight = false;
@@ -329,6 +334,7 @@ struct IslandMachine {
 	bool stands = false; // whether it found the tick at the bound
 	bool stood = false; // whether it took the first tick after a stand
 	bool missed_in_stand = false; // planted: whether this stand's first due reading was left out
+	std::map<uint32_t, uint32_t> nearest_since_read; // by zone: the nearest ring it was in since it was last read
 	std::map<uint32_t, uint64_t> read_asked_at; // by zone: the count of timer ticks when it was last asked for
 	std::map<uint32_t, uint64_t> jumped_at; // by gid: the tick a shown cube jumped, or was first shown, at
 	std::vector<NeighbourLive> arrived; // since the timer last fired
@@ -369,6 +375,8 @@ struct IslandMachine {
 		std::map<uint32_t, uint64_t> newest_push; // each cube it moved: the newest of its ticks taken for that cube
 	};
 	std::map<uint64_t, Bound> bound;
+	// The connection whose HELLO is in its transaction. One that closes meanwhile is not welcomed.
+	std::optional<uint64_t> greeting;
 	uint64_t ticks_since_sweep = 0;
 
 	bool stopped() const { return state == State::stopped; }
@@ -378,7 +386,8 @@ struct IslandMachine {
 			return false;
 		}
 		r_timer = 0;
-		r_seconds = TICK_SECONDS;
+		r_seconds = TICK_SECONDS + planted_defects().timer_late_seconds;
+		planted_defects().timer_late_seconds = 0;
 		return true;
 	}
 	static Event timeout_event(int) {
@@ -386,13 +395,19 @@ struct IslandMachine {
 		event.kind = EventKind::tick_due;
 		return event;
 	}
+	static void handled_at(Event& r_event, double p_seconds) { r_event.at = (uint64_t)(p_seconds * 1000.0); }
 
 	bool lawless() const { return defects != nullptr && defects->relay_without_lease; }
+	uint64_t lease_age() const {
+		return defects != nullptr && defects->lease_counted_in_ticks
+		           ? (timer_ticks - renewed_in_period) * 1000 / TICK_HZ
+		           : clock - lease_renewed_at;
+	}
 	bool quiet() const {
 		// planted: the holder speaks until the lease's whole term has passed, and not its term less its margin
-		uint64_t late = defects != nullptr && defects->quiet_late ? LEASE_MARGIN_MILLISECONDS * TICK_HZ / 1000 : 0;
+		uint64_t late = defects != nullptr && defects->quiet_late ? LEASE_MARGIN_MILLISECONDS : 0;
 		bool held = defects != nullptr && defects->held_is_quiet && defects->actions_to_hold > 0 && applying;
-		return (held || ticks_since_commit >= QUIET_AFTER_TICKS + late) && !lawless();
+		return (held || lease_age() >= QUIET_AFTER_MILLISECONDS + late) && !lawless();
 	}
 	bool at_bound() const { return tick >= committed_tick + DURABILITY_WINDOW_TICKS && !lawless(); }
 	// After a commit that took longer than the durability window, the next span is sent when the tick reaches
@@ -414,7 +429,7 @@ struct IslandMachine {
 			return waits;
 		}
 		return !at_bound() && span_waited_ticks < DURABILITY_WINDOW_TICKS &&
-		       ticks_since_commit + DURABILITY_WINDOW_TICKS < QUIET_AFTER_TICKS;
+		       lease_age() + DURABILITY_WINDOW_MILLISECONDS < QUIET_AFTER_MILLISECONDS;
 	}
 
 	std::vector<Action> handle_event(const Event& p_event) {
@@ -422,6 +437,7 @@ struct IslandMachine {
 		if (state == State::stopped) {
 			return actions;
 		}
+		clock = std::max(clock, p_event.at);
 		switch (p_event.kind) {
 		case EventKind::start:
 			actions.push_back(plain(ActionKind::claim));
@@ -434,7 +450,8 @@ struct IslandMachine {
 			sequence = p_event.sequence;
 			tick = p_event.committed_tick;
 			committed_tick = p_event.committed_tick;
-			ticks_since_commit = 0;
+			lease_renewed_at = p_event.lease_renewed_at;
+			renewed_in_period = timer_ticks;
 			cubes.clear();
 			for (std::pair<uint32_t, netphys::EntityPacket> const& restored : p_event.restored) {
 				Cube& cube = cubes[restored.second.gid];
@@ -443,6 +460,11 @@ struct IslandMachine {
 				cube.posed = true;
 				cube.pose = restored.second;
 				cube.dirty = p_event.started;
+			}
+			for (std::pair<uint32_t, uint32_t> const& held : p_event.restored_held) {
+				Cube& cube = cubes[held.first];
+				cube.known = true;
+				cube.controller = held.second;
 			}
 			for (uint32_t gid : p_event.restored_built) {
 				cubes[gid].built = true;
@@ -478,21 +500,21 @@ struct IslandMachine {
 			if (state != State::held) {
 				break;
 			}
-			ticks_since_commit++;
 			timer_ticks++;
 			ticks_since_commit_started++;
 			ticks_since_sweep++;
 			actions.push_back(plain(ActionKind::set_tick_timer));
 			take_arrived();
+			note_rings(); // before the island's own cubes move or go
 			stepped = false;
 			stood = false;
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
 			if (!at_bound() && !quiet()) {
 				if (lawless() &&
-				    (ticks_since_commit >= QUIET_AFTER_TICKS || tick >= committed_tick + DURABILITY_WINDOW_TICKS)) {
+				    (lease_age() >= QUIET_AFTER_MILLISECONDS || tick >= committed_tick + DURABILITY_WINDOW_TICKS)) {
 					defects->took_effect("relay_without_lease");
-				} else if (ticks_since_commit >= QUIET_AFTER_TICKS) {
-					defects->took_effect("quiet_late");
+				} else if (clock - lease_renewed_at >= QUIET_AFTER_MILLISECONDS) {
+					defects->took_effect(defects->quiet_late ? "quiet_late" : "lease_counted_in_ticks");
 				}
 				for (size_t early = 0; early < built_early.size(); early++) {
 					defects->took_effect("build_shown_before_commit");
@@ -550,7 +572,15 @@ struct IslandMachine {
 			}
 			break;
 		case EventKind::session_reset:
+			// Nothing that waits for a connection is begun once it has closed: there is nobody to answer, and what was
+			// asked under its session would be begun under none. Its client asks again. A BYE names its session itself.
 			bound.erase(p_event.session);
+			if (greeting == p_event.session) {
+				greeting.reset();
+			}
+			std::erase_if(pending_actions, [&p_event](PendingAction const& p_pending) {
+				return !p_pending.is_part && p_pending.session == p_event.session;
+			});
 			break;
 		case EventKind::greeted:
 			in_flight = false;
@@ -558,6 +588,10 @@ struct IslandMachine {
 				stop(actions);
 				break;
 			}
+			if (greeting != p_event.session) {
+				break;
+			}
+			greeting.reset();
 			if (p_event.outcome == ANSWER_COMMITTED) {
 				// The same session welcomed again keeps the order of its pushes. Another one counts from its own start.
 				Bound& welcomed = bound[p_event.session];
@@ -650,7 +684,7 @@ struct IslandMachine {
 			if (released_unposed.erase(p_event.gid) != 0 && p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
 				defects->took_effect("release_without_pose");
 			}
-			if (cubes[p_event.gid].releasing) {
+			if (cubes.contains(p_event.gid) && cubes[p_event.gid].releasing) {
 				cubes[p_event.gid].releasing = false;
 				if (p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
 					cubes[p_event.gid].dirty = false;
@@ -685,6 +719,7 @@ struct IslandMachine {
 				Cube& cube = cubes[p_event.gid];
 				cube.known = true;
 				cube.controller = p_event.controller;
+				forget_if_no_rows(p_event.gid);
 			}
 			actions.push_back(answer(p_event, p_event.outcome));
 			break;
@@ -694,6 +729,7 @@ struct IslandMachine {
 			cube.known = true;
 			cube.loading = false;
 			cube.controller = p_event.controller;
+			forget_if_no_rows(p_event.gid);
 			break;
 		}
 		case EventKind::committed:
@@ -709,8 +745,9 @@ struct IslandMachine {
 			if (p_event.outcome == netphys::LEASE_COMMITTED) {
 				sequence = attempt->span.sequence;
 				committed_tick = attempt->span.last_tick;
-				ticks_since_commit = timer_ticks - attempt->first_sent_at;
-				last_commit_slow = ticks_since_commit > DURABILITY_WINDOW_TICKS;
+				lease_renewed_at = std::max(lease_renewed_at, attempt->first_sent_at);
+				renewed_in_period = attempt->first_sent_in_period;
+				last_commit_slow = clock - attempt->first_sent_at > DURABILITY_WINDOW_MILLISECONDS;
 				span_waited_ticks = 0;
 				attempt.reset();
 				// Two commits, not one: the first to be reported may be an attempt that landed before the action began.
@@ -739,6 +776,8 @@ struct IslandMachine {
 					}
 				}
 			}
+			nearest_since_read.clear();
+			note_rings();
 			break;
 		case EventKind::neighbour_shown:
 			arrived.push_back(p_event.live);
@@ -753,6 +792,15 @@ struct IslandMachine {
 	}
 
 private:
+	// A cube that nobody holds and that has no pose has no rows either.
+	void forget_if_no_rows(uint32_t p_gid) {
+		std::map<uint32_t, Cube>::const_iterator found = cubes.find(p_gid);
+		bool kept = defects != nullptr && defects->unknown_cubes_read;
+		if (found != cubes.end() && !found->second.posed && !found->second.built && !found->second.loading &&
+		    found->second.controller == 0 && !kept) {
+			cubes.erase(found);
+		}
+	}
 	static Action plain(ActionKind p_kind) {
 		Action action;
 		action.kind = p_kind;
@@ -804,6 +852,18 @@ private:
 		}
 		return ring;
 	}
+	// Keeps the nearest ring that each neighbour has been in since it was last read. A cube that is gone at the next
+	// tick, on either side, was near all the same.
+	void note_rings() {
+		if (defects != nullptr && (defects->read_as_ring != 0 || defects->read_as_ring_standing != 0)) {
+			return; // planted: the ring isn't asked
+		}
+		for (NeighbourReading const& reading : neighbours) {
+			uint32_t ring = ring_of_neighbour(reading);
+			std::map<uint32_t, uint32_t>::iterator since = nearest_since_read.try_emplace(reading.zone, ring).first;
+			since->second = std::min(since->second, ring);
+		}
+	}
 	// Asks for the rows of each neighbour whose ring's period has passed, that was never read, or that has sent a
 	// state under a newer lease than its rows were read with.
 	void read_neighbours(std::vector<Action>& r_actions) {
@@ -830,6 +890,17 @@ private:
 						defects->took_effect("read_as_ring_standing");
 						ring = defects->read_as_ring_standing;
 					}
+					// A state that came is dropped after a while, and what it told of a cube the rows don't have yet
+					// must not go with it: the rows are read by the nearest ring since the last reading.
+					std::map<uint32_t, uint32_t>::iterator since =
+					    nearest_since_read.try_emplace(neighbour, ring).first;
+					since->second = std::min(since->second, ring);
+					uint64_t waited = timer_ticks - read_asked_at[neighbour];
+					if (defects == nullptr || !defects->ring_forgotten) {
+						ring = since->second;
+					} else if (waited >= ring_every_ticks(since->second) && waited < ring_every_ticks(ring)) {
+						defects->took_effect("ring_forgotten");
+					}
 					due = timer_ticks >= read_asked_at[neighbour] + ring_every_ticks(ring) ||
 					      (sent != live.end() && sent->second.epoch > reading.lease_epoch);
 					if (due && defects != nullptr && defects->reading_missed_standing && at_bound() && !stepped &&
@@ -848,6 +919,7 @@ private:
 			}
 			if (due) {
 				read_asked_at[neighbour] = timer_ticks;
+				nearest_since_read.erase(neighbour);
 				action.rings.push_back({ neighbour, ring });
 			}
 		}
@@ -1313,16 +1385,24 @@ private:
 			held_back++;
 			return;
 		}
-		Cube& cube = cubes[pushed.gid];
+		// The holder has every cube the rows have, from when it took the island. A cube it does not have has no rows
+		// and nobody holds it: a push for it makes no entry and asks nothing of the database.
+		std::map<uint32_t, Cube>::iterator found = cubes.find(pushed.gid);
+		if (found == cubes.end()) {
+			refused++;
+			if (defects != nullptr && defects->unknown_cubes_read) {
+				defects->took_effect("unknown_cubes_read");
+				cubes[pushed.gid].loading = true;
+				pending_loads.push_back(pushed.gid);
+			}
+			return;
+		}
+		Cube& cube = found->second;
 		if (cube.releasing) {
 			return; // the release in flight names the place
 		}
 		if (!cube.known) {
-			if (!cube.loading) {
-				cube.loading = true;
-				pending_loads.push_back(pushed.gid);
-			}
-			return;
+			return; // what became of its action is being read
 		}
 		uint32_t player = pushed.classOwner & 0xffffff;
 		bool unchecked = defects != nullptr && defects->holder_unchecked;
@@ -1387,7 +1467,8 @@ private:
 				made.party_period = party_period;
 				made.party_point = party_point;
 				party_moved = false;
-				made.first_sent_at = timer_ticks;
+				made.first_sent_at = clock;
+				made.first_sent_in_period = timer_ticks;
 				spans_waited += span_waited_ticks > 0 ? 1 : 0;
 				made.span.sequence = sequence + 1;
 				made.span.first_tick = committed_tick < tick ? committed_tick + 1 : tick;
@@ -1423,8 +1504,9 @@ private:
 			return;
 		}
 		committed_last = false;
-		// The read of a cube goes before an action. There is at most one for each cube nobody here knows yet, and
-		// until it is done every push for that cube is dropped; a stream of requests must not keep it waiting.
+		// The read of a cube goes before an action. Only an action that ended unknown asks for one, so there are never
+		// more reads than actions; until it is done every push for that cube is dropped, and a stream of requests must
+		// not keep it waiting.
 		if (!pending_loads.empty()) {
 			Action action;
 			action.kind = ActionKind::load;
@@ -1454,7 +1536,9 @@ private:
 			action.identified = pending_actions.front().identified;
 			action.request_identity = pending_actions.front().request_identity;
 			if (action.kind == ActionKind::apply && action.request.action == netphys::OP_RELEASE) {
-				Cube& cube = cubes[action.request.gid];
+				std::map<uint32_t, Cube>::iterator found = cubes.find(action.request.gid);
+				Cube unknown;
+				Cube& cube = found == cubes.end() ? unknown : found->second;
 				bool planted = defects != nullptr && defects->release_without_pose;
 				if (cube.known && cube.posed && cube.controller == action.request.player && !planted) {
 					cube.releasing = true;
@@ -1464,6 +1548,9 @@ private:
 				}
 			}
 			applying = action.kind == ActionKind::apply;
+			if (front.is_greet) {
+				greeting = front.session;
+			}
 			action.build_command = pending_actions.front().build_command;
 			oldest_begun = std::max(oldest_begun, timer_ticks - pending_actions.front().waits_since);
 			action.tick = tick;

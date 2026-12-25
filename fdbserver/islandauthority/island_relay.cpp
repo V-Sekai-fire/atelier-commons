@@ -81,9 +81,11 @@ using ActionKind = IslandMachine::ActionKind;
 
 constexpr double EDGE_WAKE_MOST_SECONDS = 0.05;
 constexpr uint32_t EDGE_LOCAL_NAME = 0x7f000001;
-// The cubes a holder reads back when it takes an island. More than this and the read is cut into pages, which is
-// for the move that brings the guest's world.
-constexpr int RESTORED_CUBES_MOST = 1000;
+// Rows are read in pages of this many bytes, to the last: it bounds what one read carries, not how many there are.
+constexpr int ROWS_PAGE_BYTES = 250000;
+// How often an instance that is still reading its island back renews the lease, and how long it waits for that.
+constexpr uint64_t RESTORING_RENEWS_EVERY_MILLISECONDS = LEASE_TERM_MILLISECONDS / 3;
+constexpr int64_t RESTORING_RENEWAL_TIMEOUT_MILLISECONDS = LEASE_TERM_MILLISECONDS / 3;
 
 uint64_t now_milliseconds() {
 	return (uint64_t)(g_network->now() * 1000.0);
@@ -258,7 +260,7 @@ IslandMachine::CubeState shown_cube(uint32_t p_zone, const uint8_t* p_value) {
 }
 
 // Reads the cubes a zone's shown rows have, by gid.
-std::vector<IslandMachine::CubeState> shown_cubes(uint32_t p_zone, RangeResult const& p_rows) {
+std::vector<IslandMachine::CubeState> shown_cubes(uint32_t p_zone, std::vector<KeyValue> const& p_rows) {
 	std::vector<IslandMachine::CubeState> cubes;
 	std::string prefix = shown_prefix(p_zone);
 	for (KeyValueRef const& row : p_rows) {
@@ -397,8 +399,32 @@ struct IslandShell {
 	// Last, so that the transactions in flight stop before what they post to is gone.
 	ActorCollection in_flight{ false };
 	std::set<uint64_t> redirecting; // the connections whose redirect is being read
-	std::map<uint64_t, fz_quic*>
-	    connection_of; // which connection each address was, to tell a new one at an old address
+	// The connection at each address: its engine, which session of that engine it is, and the number it is known by
+	// here. A number is given once. So what was asked by a connection that is gone, or is still on its way to it, is
+	// never another's that has its address since.
+	struct Connection {
+		fz_quic* quic = nullptr;
+		uint64_t opened = 0;
+		uint64_t number = 0;
+	};
+	std::map<uint64_t, Connection> connections; // by address
+	uint64_t connections_numbered = 0;
+
+	uint64_t number_of(netphys::SpaceSession const& p_session) const {
+		std::map<uint64_t, Connection>::const_iterator known = connections.find(address_of(p_session));
+		return known == connections.end() ? 0 : known->second.number;
+	}
+	netphys::SpaceSession* session_numbered(uint64_t p_number) {
+		for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end(); ++entry) {
+			if (p_number != 0 && number_of(entry->second) == p_number) {
+				return &entry->second;
+			}
+		}
+		return nullptr;
+	}
+	static uint64_t address_of(netphys::SpaceSession const& p_session) {
+		return ((uint64_t)p_session.ip << 16) | p_session.port;
+	}
 
 	Future<Void> perform(const Action& p_action, std::vector<Event>& r_next);
 };
@@ -424,6 +450,77 @@ Future<Optional<T>> within(Future<T> p_transaction, int64_t p_milliseconds) {
 	co_return result;
 }
 
+// The rows from p_begin to before p_end that one page holds.
+Future<RangeResult> read_page(Transaction* p_transaction, Key p_begin, Key p_end) {
+	int bytes = planted_defects().rows_page_bytes != 0 ? planted_defects().rows_page_bytes : ROWS_PAGE_BYTES;
+	RangeResult page = co_await p_transaction->getRange(KeyRangeRef(p_begin, p_end),
+	                                                    GetRangeLimits(GetRangeLimits::ROW_LIMIT_UNLIMITED, bytes));
+	co_return page;
+}
+
+// Adds a page to the rows, and moves p_begin past it. False when it was the last page.
+bool take_page(RangeResult const& p_page, std::vector<KeyValue>& r_rows, Key& r_begin) {
+	for (KeyValueRef const& row : p_page) {
+		r_rows.push_back(row);
+	}
+	if (p_page.more && planted_defects().first_page_only) {
+		planted_defects().took_effect("first_page_only");
+		return false;
+	}
+	if (p_page.more && !p_page.empty()) {
+		r_begin = keyAfter(p_page.back().key);
+	}
+	return p_page.more;
+}
+
+// Every row under a prefix as one transaction sees them. A page that fails throws, for the caller to begin again.
+Future<std::vector<KeyValue>> rows_in(Transaction* p_transaction, std::string p_prefix) {
+	std::string prefix_end = netphys::releng::strinc(p_prefix);
+	Key begin = key_of(p_prefix);
+	Key end = key_of(prefix_end);
+	std::vector<KeyValue> rows;
+	for (;;) {
+		RangeResult page = co_await read_page(p_transaction, begin, end);
+		if (!take_page(page, rows, begin)) {
+			co_return rows;
+		}
+	}
+}
+
+Future<RangeResult> read_page_alone(IslandShell* p_shell, Key p_begin, Key p_end) {
+	Transaction transaction(p_shell->database);
+	for (;;) {
+		Error failure;
+		try {
+			RangeResult page = co_await read_page(&transaction, p_begin, p_end);
+			co_return page;
+		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
+			failure = error;
+		}
+		co_await transaction.onError(failure);
+	}
+}
+
+// Every row under a prefix, each page in a transaction of its own, so that an island may have more rows than one
+// transaction can live to read. The rows must not change meanwhile. Those of an island that was just claimed don't:
+// whoever writes them reads the lease, and conflicts with the claim.
+Future<std::vector<KeyValue>> rows_of(IslandShell* p_shell, std::string p_prefix) {
+	std::string prefix_end = netphys::releng::strinc(p_prefix);
+	Key begin = key_of(p_prefix);
+	Key end = key_of(prefix_end);
+	std::vector<KeyValue> rows;
+	for (;;) {
+		Optional<RangeResult> page =
+		    co_await within(read_page_alone(p_shell, begin, end), RESTORE_TIMEOUT_MILLISECONDS);
+		if (page.present() && !take_page(page.get(), rows, begin)) {
+			co_return rows;
+		}
+	}
+}
+
 // What a holder reads when it takes an island: the tick it resumes from, which is the last one a commit covered,
 // and its cubes where the rows have them. The motion the holder before had shown and not committed is gone, and
 // nothing else is.
@@ -432,10 +529,45 @@ Future<Event> restore_island(IslandShell* p_shell) {
 	std::vector<std::pair<uint32_t, netphys::EntityPacket>> restored;
 	bool started = false;
 	std::vector<uint32_t> restored_built;
-	std::vector<IslandMachine::CubeState> restored_shown;
+	std::vector<std::pair<uint32_t, uint32_t>> restored_held;
 	uint64_t party_seed = 0;
 	uint64_t party_period = 0;
 	party_schedule::Point party_point;
+
+	std::vector<KeyValue> controllers = co_await rows_of(p_shell, zone_prefix(CONTROLLER_TAG, p_shell->zone));
+	std::map<uint32_t, uint32_t> controller_of; // by gid
+	for (KeyValue const& row : controllers) {
+		if (row.key.size() == (int)controller_key(p_shell->zone, 0).size()) {
+			uint32_t gid = (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(row.key.substr(5, 4)));
+			controller_of[gid] = (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(row.value));
+		}
+	}
+	std::map<uint32_t, uint32_t> const holds = controller_of;
+	std::vector<KeyValue> poses = co_await rows_of(p_shell, zone_prefix(POSE_TAG, p_shell->zone));
+	for (KeyValue const& row : poses) {
+		if (row.key.size() != (int)pose_key(p_shell->zone, 0).size() || row.value.size() < (int)POSE_BYTES) {
+			continue;
+		}
+		netphys::EntityPacket pose = pose_of(row.value.begin());
+		pose.gid = (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(row.key.substr(5, 4)));
+		pose.subIndex = p_shell->zone;
+		std::map<uint32_t, uint32_t>::iterator held = controller_of.find(pose.gid);
+		uint32_t controller = held == controller_of.end() ? 0 : held->second;
+		pose.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | (controller & 0xffffff);
+		restored.emplace_back(controller, pose);
+		if (held != controller_of.end()) {
+			controller_of.erase(held);
+		}
+	}
+	std::vector<KeyValue> builds = co_await rows_of(p_shell, builds_prefix(p_shell->zone));
+	for (KeyValue const& row : builds) {
+		std::optional<BuildRow> parsed = parse_build_row(netphys::gate::toByteString(row.value));
+		if (parsed.has_value()) {
+			restored_built.push_back(parsed->build.gid);
+		}
+	}
+	std::vector<KeyValue> shown = co_await rows_of(p_shell, shown_prefix(p_shell->zone));
+	std::vector<IslandMachine::CubeState> restored_shown = shown_cubes(p_shell->zone, shown);
 	Transaction read(p_shell->database);
 	netphys::gate::FlowTxnAdapter reader{ &read };
 	for (;;) {
@@ -446,26 +578,14 @@ Future<Event> restore_island(IslandShell* p_shell) {
 			if (raw.present()) {
 				span = parse_span(netphys::gate::toByteString(raw.get())).value_or(CommittedSpan{});
 			}
-			restored.clear();
-			RangeResult poses = co_await read.getRange(
-			    KeyRangeRef(key_of(pose_key(p_shell->zone, 0)), key_of(pose_key(p_shell->zone, 0xffffffffu))),
-			    RESTORED_CUBES_MOST);
-			for (KeyValueRef const& row : poses) {
-				if (row.key.size() != 9 || row.value.size() < (int)POSE_BYTES) {
-					continue;
-				}
-				netphys::EntityPacket pose = pose_of(row.value.begin());
-				pose.gid = (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(row.key.substr(5, 4)));
-				pose.subIndex = p_shell->zone;
-				restored.emplace_back(0, pose);
-			}
 			// An island that never committed a span starts in its scene (NetphysScene.h), when it has one, whatever
 			// poses a seeding left. A later holder goes on from the poses.
 			if (!raw.present()) {
 				std::vector<netphys::scene::Place> places = co_await netphys::scene::readScene(reader, p_shell->zone);
-				if (!places.empty()) {
-					started = true;
+				started = !places.empty();
+				if (started) {
 					restored.clear();
+					controller_of = holds;
 				}
 				for (netphys::scene::Place const& place : places) {
 					netphys::EntityPacket pose;
@@ -473,32 +593,13 @@ Future<Event> restore_island(IslandShell* p_shell) {
 					pose.subIndex = p_shell->zone;
 					std::copy(std::begin(place.micrometres), std::end(place.micrometres), std::begin(pose.posUm));
 					netphys::encodeRotSwingTwist(place.quat, pose.rot);
-					restored.emplace_back(0, pose);
+					std::map<uint32_t, uint32_t>::iterator held = controller_of.find(place.gid);
+					uint32_t controller = held == controller_of.end() ? 0 : held->second;
+					pose.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | (controller & 0xffffff);
+					restored.emplace_back(controller, pose);
+					controller_of.erase(place.gid);
 				}
 			}
-			for (std::pair<uint32_t, netphys::EntityPacket>& cube : restored) {
-				Optional<Value> controller = co_await read.get(key_of(controller_key(p_shell->zone, cube.second.gid)));
-				cube.first = controller.present()
-				                 ? (uint32_t)netphys::keys::parseU64(netphys::gate::toByteString(controller.get()))
-				                 : 0;
-				cube.second.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | (cube.first & 0xffffff);
-			}
-			restored_built.clear();
-			std::string builds = builds_prefix(p_shell->zone);
-			std::string builds_end = netphys::releng::strinc(builds);
-			RangeResult built =
-			    co_await read.getRange(KeyRangeRef(key_of(builds), key_of(builds_end)), RESTORED_CUBES_MOST);
-			for (KeyValueRef const& row : built) {
-				std::optional<BuildRow> parsed = parse_build_row(netphys::gate::toByteString(row.value));
-				if (parsed.has_value()) {
-					restored_built.push_back(parsed->build.gid);
-				}
-			}
-			std::string shown = shown_prefix(p_shell->zone);
-			std::string shown_end = netphys::releng::strinc(shown);
-			RangeResult shown_rows =
-			    co_await read.getRange(KeyRangeRef(key_of(shown), key_of(shown_end)), RESTORED_CUBES_MOST);
-			restored_shown = shown_cubes(p_shell->zone, shown_rows);
 			Optional<Value> seed = co_await read.get(key_of(party_seed_key()));
 			party_seed = seed.present() ? netphys::keys::parseU64(netphys::gate::toByteString(seed.get())) : 0;
 			Optional<Value> party = co_await read.get(key_of(party_key(p_shell->zone)));
@@ -519,13 +620,12 @@ Future<Event> restore_island(IslandShell* p_shell) {
 			}
 			break;
 		} catch (Error& error) {
+			if (error.code() == error_code_actor_cancelled) {
+				throw;
+			}
 			failure = error;
 		}
-		if (failure.code() == error_code_transaction_timed_out) {
-			read.reset();
-		} else {
-			co_await read.onError(failure);
-		}
+		co_await read.onError(failure);
 	}
 	Event event;
 	event.kind = EventKind::claimed;
@@ -533,6 +633,8 @@ Future<Event> restore_island(IslandShell* p_shell) {
 	event.committed_tick = span.last_tick;
 	event.started = started;
 	event.restored = std::move(restored);
+	restored_held.assign(controller_of.begin(), controller_of.end());
+	event.restored_held = std::move(restored_held);
 	event.restored_built = std::move(restored_built);
 	event.restored_shown = std::move(restored_shown);
 	event.shown_epoch = span.shown_epoch;
@@ -593,16 +695,50 @@ Future<std::vector<IslandZone>> read_zones(Database p_database) {
 	co_return zones;
 }
 
-Future<Void> claim_island(IslandShell* p_shell) {
+// Reading an island back may take longer than its lease lasts, so the lease is renewed meanwhile. Ends when the
+// lease is another's.
+Future<Void> renew_while_restoring(IslandShell* p_shell, uint64_t p_epoch, uint64_t* r_renewed_at) {
+	const PlantedDefects& defects = planted_defects();
 	Transaction transaction(p_shell->database);
 	netphys::gate::FlowTxnAdapter adapter{ &transaction };
-	if (g_network->isSimulated()) {
-		// Where this instance's edge is, for the directory: written before it holds anything, so that every
-		// instance is listed, a standby too.
-		std::string endpoint = endpoint_value(edge_address());
-		co_await netphys::nodeEndpointPublish(adapter, p_shell->owner, netphys::ByteView(endpoint));
+	for (;;) {
+		co_await delay((double)RESTORING_RENEWS_EVERY_MILLISECONDS / 1000.0);
+		if (defects.restoring_unrenewed) {
+			defects.took_effect("restoring_unrenewed");
+			continue;
+		}
+		uint64_t sent = now_milliseconds();
+		Optional<int> renewed = co_await within(
+		    netphys::leaseRenew(adapter, p_shell->zone, p_shell->owner, p_epoch, sent, LEASE_TERM_MILLISECONDS),
+		    RESTORING_RENEWAL_TIMEOUT_MILLISECONDS);
+		transaction.reset();
+		if (renewed.present() && renewed.get() == netphys::LEASE_FENCED) {
+			co_return;
+		}
+		if (renewed.present() && renewed.get() == netphys::LEASE_COMMITTED) {
+			*r_renewed_at = sent;
+			if (observations().recording) {
+				observations().claims.push_back(
+				    Observations::Renewal{ p_shell->zone, p_shell->owner, p_epoch, (double)sent / 1000.0, now() });
+			}
+		}
 	}
-	co_await publish_feed(p_shell);
+}
+
+Future<Event> restore_delayed(IslandShell* p_shell) {
+	int& delays = planted_defects().restores_to_delay;
+	if (delays != 0) {
+		delays -= delays > 0 ? 1 : 0;
+		co_await delay(planted_defects().restore_delay_seconds);
+	}
+	Event event = co_await restore_island(p_shell);
+	co_return event;
+}
+
+// Asks for each island in turn until one is free, and takes it.
+Future<netphys::ClaimResult> claim_free_island(IslandShell* p_shell, uint64_t* r_claimed_at) {
+	Transaction transaction(p_shell->database);
+	netphys::gate::FlowTxnAdapter adapter{ &transaction };
 	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
 	netphys::ClaimResult claim;
 	std::vector<IslandZone> zones;
@@ -618,8 +754,9 @@ Future<Void> claim_island(IslandShell* p_shell) {
 			IslandZone const candidate = zones[(first + offset) % zones.size()];
 			uint32_t zone = candidate.zone;
 			try {
+				*r_claimed_at = now_milliseconds(); // the lease's term counts from here
 				Optional<netphys::ClaimResult> answered = co_await within(
-				    netphys::leaseClaim(adapter, zone, p_shell->owner, now_milliseconds(), LEASE_TERM_MILLISECONDS),
+				    netphys::leaseClaim(adapter, zone, p_shell->owner, *r_claimed_at, LEASE_TERM_MILLISECONDS),
 				    RESTORE_TIMEOUT_MILLISECONDS);
 				if (answered.present()) {
 					claim = answered.get();
@@ -638,18 +775,47 @@ Future<Void> claim_island(IslandShell* p_shell) {
 			transaction.reset();
 		}
 		if (claim.claimed) {
-			break;
+			co_return claim;
 		}
 		co_await delay(0.5); // a standby: every zone has a holder whose lease has not passed
 	}
-	p_shell->lease_held->zone = p_shell->zone;
-	p_shell->lease_held->epoch = claim.epoch;
-	p_shell->lease_held->held = true;
+}
 
+Future<Void> claim_island(IslandShell* p_shell) {
+	{
+		Transaction transaction(p_shell->database);
+		netphys::gate::FlowTxnAdapter adapter{ &transaction };
+		if (g_network->isSimulated()) {
+			// Where this instance's edge is, for the directory: written before it holds anything, so that every
+			// instance is listed, a standby too.
+			std::string endpoint = endpoint_value(edge_address());
+			co_await netphys::nodeEndpointPublish(adapter, p_shell->owner, netphys::ByteView(endpoint));
+		}
+		co_await publish_feed(p_shell);
+	}
+	netphys::ClaimResult claim;
+	uint64_t renewed_at = 0;
 	Optional<Event> read;
 	while (!read.present()) {
-		Optional<Event> attempt = co_await within(restore_island(p_shell), RESTORE_TIMEOUT_MILLISECONDS);
-		read = attempt;
+		claim = co_await claim_free_island(p_shell, &renewed_at);
+		p_shell->lease_held->zone = p_shell->zone;
+		p_shell->lease_held->epoch = claim.epoch;
+		p_shell->lease_held->held = true;
+		if (observations().recording) {
+			observations().claims.push_back(Observations::Renewal{
+			    p_shell->zone, p_shell->owner, claim.epoch, (double)renewed_at / 1000.0, now() });
+		}
+		Future<Void> lost = renew_while_restoring(p_shell, claim.epoch, &renewed_at);
+		co_await Choose()
+		    .When(restore_delayed(p_shell), [&read](Event const& p_read) { read = p_read; })
+		    .When(lost, [](Void const&) {})
+		    .run();
+		if (!read.present()) {
+			p_shell->lease_held->held = false;
+			TraceEvent("IslandAuthority_LostWhileRestoring", p_shell->id)
+			    .detail("Zone", p_shell->zone)
+			    .detail("Epoch", claim.epoch);
+		}
 	}
 	Event event = read.get();
 	event.epoch = claim.epoch;
@@ -657,6 +823,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	for (IslandZone const& zone : zones) {
 		event.zones.push_back(zone.zone);
 	}
+	event.lease_renewed_at = renewed_at;
 	p_shell->party_seed = event.party_seed;
 	TraceEvent("IslandAuthority_Claimed", p_shell->id)
 	    .detail("Zone", p_shell->zone)
@@ -681,15 +848,12 @@ Future<Event> read_neighbours_in_transaction(IslandShell* p_shell, std::vector<s
 			double started = now();
 			for (std::pair<uint32_t, uint32_t> const& to_read : p_rings) {
 				uint32_t zone = to_read.first;
-				std::string shown = shown_prefix(zone);
-				std::string shown_end = netphys::releng::strinc(shown);
 				Future<Optional<Value>> span_row = transaction.get(key_of(span_key(zone)));
-				Future<RangeResult> shown_rows =
-				    transaction.getRange(KeyRangeRef(key_of(shown), key_of(shown_end)), RESTORED_CUBES_MOST);
+				Future<std::vector<KeyValue>> shown_rows = rows_in(&transaction, shown_prefix(zone));
 				Future<Optional<Value>> lease_row = transaction.get(key_of(lease_key(zone)));
 				Optional<Value> raw = co_await span_row;
 				Optional<Value> lease = co_await lease_row;
-				RangeResult rows = co_await shown_rows;
+				std::vector<KeyValue> rows = co_await shown_rows;
 				CommittedSpan span;
 				if (raw.present()) {
 					span = parse_span(netphys::gate::toByteString(raw.get())).value_or(CommittedSpan{});
@@ -733,18 +897,30 @@ Future<Event> read_neighbours_in_transaction(IslandShell* p_shell, std::vector<s
 }
 
 Future<Void> read_neighbours(IslandShell* p_shell, Action p_action) {
-	double asked_at = now();
-	uint64_t of_epoch = p_shell->lease_held->epoch;
+	// Recorded when it is asked for, so that one that never ends is on the record too.
+	size_t recorded_from = observations().readings.size();
+	bool recorded = observations().recording;
+	if (recorded) {
+		for (std::pair<uint32_t, uint32_t> const& to_read : p_action.rings) {
+			RingReading reading;
+			reading.owner = p_shell->owner;
+			reading.zone = to_read.first;
+			reading.ring = to_read.second;
+			reading.asked_at = now();
+			reading.of_zone = p_shell->zone;
+			reading.of_epoch = p_shell->lease_held->epoch;
+			observations().readings.push_back(reading);
+		}
+	}
 	Optional<Event> read =
 	    co_await within(read_neighbours_in_transaction(p_shell, p_action.rings), ACTION_TIMEOUT_MILLISECONDS);
-	if (observations().recording) {
-		for (std::pair<uint32_t, uint32_t> const& to_read : p_action.rings) {
-			RingReading reading{ p_shell->owner, to_read.first, to_read.second, asked_at, now() };
-			reading.of_zone = p_shell->zone;
-			reading.of_epoch = of_epoch;
+	if (recorded && observations().readings.size() >= recorded_from + p_action.rings.size()) {
+		for (size_t index = 0; index < p_action.rings.size(); index++) {
+			RingReading& reading = observations().readings[recorded_from + index];
+			reading.ended_at = now();
 			if (read.present()) {
 				for (IslandMachine::NeighbourReading const& rows : read.get().neighbours) {
-					if (rows.zone == to_read.first) {
+					if (rows.zone == reading.zone) {
 						reading.answered = true;
 						reading.epoch = rows.epoch;
 						reading.tick = rows.tick;
@@ -752,7 +928,6 @@ Future<Void> read_neighbours(IslandShell* p_shell, Action p_action) {
 					}
 				}
 			}
-			observations().readings.push_back(reading);
 		}
 	}
 	Event event;
@@ -1214,12 +1389,9 @@ Future<Void> redirect_session(IslandShell* p_shell, uint64_t p_session, uint32_t
 	}
 	uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 	encode_redirect(redirect, bytes);
-	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
-	     entry != p_shell->feed->end();
-	     ++entry) {
-		if ((((uint64_t)entry->second.ip << 16) | entry->second.port) == p_session) {
-			p_shell->feed->sendTo(entry->second, bytes, sizeof bytes, netphys_flow::nowUs());
-		}
+	netphys::SpaceSession* session = p_shell->session_numbered(p_session);
+	if (session != nullptr) {
+		p_shell->feed->sendTo(*session, bytes, sizeof bytes, netphys_flow::nowUs());
 	}
 }
 
@@ -1534,6 +1706,7 @@ Future<Void> load_cube(IslandShell* p_shell, uint32_t p_gid) {
 		Optional<Event> read = co_await within(read_cube(p_shell, p_gid), RESTORE_TIMEOUT_MILLISECONDS);
 		if (observations().recording) {
 			observations().measured[p_shell->zone].read_seconds += now() - started;
+			observations().measured[p_shell->zone].cubes_read++;
 			started = now();
 		}
 		if (read.present()) {
@@ -1663,6 +1836,13 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	if (!p_action.resend) {
 		p_shell->span_first_sent = now();
+	}
+	if (planted_defects().commits_to_fail > 0) {
+		planted_defects().commits_to_fail--;
+		if (planted_defects().failures_unheard) {
+			planted_defects().took_effect("failures_unheard");
+		}
+		throw operation_failed();
 	}
 	if (planted_defects().commit_delay_seconds > 0 && !planted_defects().commit_delay_within_timeout) {
 		co_await delay(planted_defects().commit_delay_seconds);
@@ -1816,6 +1996,12 @@ std::vector<CubeAcross> across_for(IslandShell* p_shell,
 			}
 			handed = cubes; // planted: distance is not asked
 		}
+		if (defects.miss_nowhere_sees && !p_viewer.has_value()) {
+			if (!cubes.empty()) {
+				defects.took_effect("miss_nowhere_sees");
+			}
+			handed = cubes;
+		}
 		if (defects.miss_across_left_out) {
 			if (!handed.empty()) {
 				defects.took_effect("miss_across_left_out");
@@ -1933,7 +2119,7 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		if (fz_quic_session(entry->second.quic) != FZ_WT_UP) {
 			continue;
 		}
-		uint64_t session = ((uint64_t)entry->second.ip << 16) | entry->second.port;
+		uint64_t session = p_shell->number_of(entry->second);
 		std::map<uint64_t, uint32_t>::iterator acts_for = players.find(session);
 		if (acts_for == players.end()) {
 			continue; // not welcomed: it is handed nothing
@@ -1946,13 +2132,18 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		std::set<uint32_t> seen = p_shell->seen_by_session[session];
 		std::vector<CubeSeen> handed;
 		if (defects.miss_beyond_kept && planted_now) {
-			std::set<uint32_t> everything;
-			handed = island_sees(std::nullopt, cubes, everything); // planted: distance is not asked
+			handed = cubes; // planted: distance is not asked
 			if (handed != island_sees(viewer_stands(player, cubes), cubes, seen)) {
 				defects.took_effect("miss_beyond_kept");
 			}
 		} else {
 			handed = island_sees(viewer_stands(player, cubes), cubes, seen);
+		}
+		if (defects.miss_nowhere_sees && !viewer_stands(player, cubes).has_value()) {
+			handed = cubes;
+			if (!handed.empty()) {
+				defects.took_effect("miss_nowhere_sees");
+			}
 		}
 		seen_now[session] = seen;
 		SeenAcross seen_across = p_shell->seen_across_by_session[session];
@@ -2117,11 +2308,9 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 		if (feed != nullptr) {
 			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 			encode_session(COMMAND_WELCOME, p_action.session_command, bytes);
-			for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end();
-			     ++entry) {
-				if ((((uint64_t)entry->second.ip << 16) | entry->second.port) == p_action.session) {
-					feed->sendTo(entry->second, bytes, sizeof bytes, now_microseconds);
-				}
+			netphys::SpaceSession* session = session_numbered(p_action.session);
+			if (session != nullptr) {
+				feed->sendTo(*session, bytes, sizeof bytes, now_microseconds);
 			}
 		}
 		break;
@@ -2147,23 +2336,20 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 			put_identity(p_action.request_identity, bytes + netphys::WIRE_REPLY_BYTES);
 			bool identified = p_action.identified && !planted_defects().replies_unidentified;
 			size_t size = identified ? IDENTIFIED_REPLY_BYTES : (size_t)netphys::WIRE_REPLY_BYTES;
-			for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end();
-			     ++entry) {
-				uint64_t session = ((uint64_t)entry->second.ip << 16) | entry->second.port;
-				if (session == p_action.session) {
-					feed->sendTo(entry->second, bytes, size, now_microseconds);
-					if (identified != p_action.identified) {
-						planted_defects().took_effect("replies_unidentified");
-					}
-					if (observations().recording) {
-						observations().answers.push_back(Observations::Answer{
-						    edge->peer_names.address(entry->second.ip, entry->second.port).toString(),
-						    p_action.gid,
-						    p_action.answers,
-						    p_action.outcome,
-						    identified,
-						    p_action.request_identity });
-					}
+			netphys::SpaceSession* session = session_numbered(p_action.session);
+			if (session != nullptr) {
+				feed->sendTo(*session, bytes, size, now_microseconds);
+				if (identified != p_action.identified) {
+					planted_defects().took_effect("replies_unidentified");
+				}
+				if (observations().recording) {
+					observations().answers.push_back(
+					    Observations::Answer{ edge->peer_names.address(session->ip, session->port).toString(),
+					                          p_action.gid,
+					                          p_action.answers,
+					                          p_action.outcome,
+					                          identified,
+					                          p_action.request_identity });
 				}
 			}
 		}
@@ -2233,38 +2419,67 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 	return Void();
 }
 
+void forget_connection(IslandShell* p_shell, uint64_t p_number) {
+	Event reset;
+	reset.kind = EventKind::session_reset;
+	reset.session = p_number;
+	p_shell->mailbox.send(reset);
+}
+
+// Gives each new connection its number, and tells the machine of those that are gone. A new connection has said no
+// HELLO, and what another at its address was welcomed as is not its.
+void number_connections(IslandShell* p_shell) {
+	const PlantedDefects& defects = planted_defects();
+	std::map<uint64_t, IslandShell::Connection> present;
+	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
+	     entry != p_shell->feed->end();
+	     ++entry) {
+		uint64_t address = IslandShell::address_of(entry->second);
+		IslandShell::Connection now_there{ entry->second.quic, fz_quic_sessions_opened(entry->second.quic), 0 };
+		std::map<uint64_t, IslandShell::Connection>::const_iterator known = p_shell->connections.find(address);
+		bool same_engine = known != p_shell->connections.end() && known->second.quic == now_there.quic;
+		// The first session of an engine is of the connection that was numbered when the engine was made.
+		bool same = same_engine && (known->second.opened == now_there.opened || known->second.opened == 0);
+		if (same_engine && !same && defects.connection_by_address) {
+			defects.took_effect("connection_by_address");
+			same = true;
+		}
+		if (same) {
+			now_there.number = known->second.number;
+		} else {
+			now_there.number = ++p_shell->connections_numbered;
+			entry->second.outbox = netphys::SessionOutbox{}; // what waited there was for the one before
+		}
+		present[address] = now_there;
+	}
+	for (std::pair<const uint64_t, IslandShell::Connection> const& known : p_shell->connections) {
+		std::map<uint64_t, IslandShell::Connection>::const_iterator still = present.find(known.first);
+		if (still == present.end() || still->second.number != known.second.number) {
+			forget_connection(p_shell, known.second.number);
+		}
+	}
+	p_shell->connections = present;
+}
+
 // What a turn of the edge does after a datagram or a timer: the sessions' packets out, the closed sessions
 // freed, and each datagram a session received into the machine's mailbox as a request or a push.
 void service_edge(IslandShell* p_shell) {
 	netphys::SpaceFeed* feed = p_shell->feed.get();
+	number_connections(p_shell);
 	feed->flush(netphys_flow::nowUs());
-	feed->reapClosed();
+	if (feed->reapClosed() > 0) {
+		number_connections(p_shell);
+	}
 	size_t came_up = feed->takeSessionsUp();
 	if (came_up > 0) {
 		TraceEvent("IslandAuthority_SessionsUp", p_shell->id)
 		    .detail("CameUp", came_up)
 		    .detail("Sessions", feed->size());
 	}
-	// A session is its source address here, so a new connection at an address is told from the one before it by
-	// the connection itself: it has said no HELLO, and what the old one was welcomed as is not its.
-	std::map<uint64_t, fz_quic*> present;
-	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end(); ++entry) {
-		present[((uint64_t)entry->second.ip << 16) | entry->second.port] = entry->second.quic;
-	}
-	for (std::pair<const uint64_t, fz_quic*> const& known : p_shell->connection_of) {
-		std::map<uint64_t, fz_quic*>::const_iterator still = present.find(known.first);
-		if (still == present.end() || still->second != known.second) {
-			Event reset;
-			reset.kind = EventKind::session_reset;
-			reset.session = known.first;
-			p_shell->mailbox.send(reset);
-		}
-	}
-	p_shell->connection_of = present;
 	std::vector<netphys::SessionDatagram> datagrams = feed->takeDatagrams();
 	for (netphys::SessionDatagram const& datagram : datagrams) {
 		Event event;
-		event.session = ((uint64_t)datagram.session->ip << 16) | datagram.session->port;
+		event.session = p_shell->number_of(*datagram.session);
 		if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_BUILD) {
 			if (!decode_build(datagram.bytes.data(), datagram.bytes.size(), event.build_command)) {
 				continue;
@@ -2468,6 +2683,7 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 	p_shell->edge->socket = socket;
 	p_shell->edge->socket->bind(address);
 	p_shell->feed = netphys_flow::openSpaceFeed(p_shell->edge, EDGE_LOCAL_NAME, address.port);
+	number_connections(p_shell); // an edge that was started again has none of those before
 	TraceEvent("IslandAuthority_EdgeServing", p_shell->id).detail("Address", address.toString());
 
 	ActorCollection loops(false);
@@ -2533,7 +2749,27 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	start.kind = EventKind::start;
 	shell.mailbox.send(start);
 
-	co_await Choose().When(island, [](Void const&) {}).When(edge, [](Void const&) {}).run();
+	// A transaction that fails for good leaves the machine waiting for its outcome for ever, so an error in any of
+	// these ends the instance: it gives its lease back, and another is recruited.
+	const PlantedDefects& defects = planted_defects();
+	Error failure;
+	try {
+		co_await Choose()
+		    .When(island, [](Void const&) {})
+		    .When(edge, [](Void const&) {})
+		    .When(defects.failures_unheard ? Never() : neighbours, [](Void const&) {})
+		    .When(defects.failures_unheard ? Never() : shell.in_flight.getResult(), [](Void const&) {})
+		    .run();
+	} catch (Error& error) {
+		if (error.code() == error_code_actor_cancelled) {
+			throw;
+		}
+		failure = error;
+	}
+	if (failure.isValid()) {
+		TraceEvent(SevWarnAlways, "IslandAuthority_Failed", shell.id).errorUnsuppressed(failure);
+	}
+	observations().islands_ended++;
 	TraceEvent("IslandAuthority_IslandEnded", shell.id)
 	    .detail("Moved", machine.moved)
 	    .detail("Refused", machine.refused)

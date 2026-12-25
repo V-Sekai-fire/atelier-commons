@@ -23,12 +23,11 @@
 //
 // A viewer stands at the cube with the lowest gid that its player controls. It does not stand between its
 // cubes, so it does not move when another of them does, and it jumps only when it lets that cube go. A viewer
-// whose player controls no cube stands nowhere, and is handed every cube of the island.
+// whose player controls no cube stands nowhere, so nothing is within its halo and it is handed no cube.
 //
 // A cube of a neighbouring island is judged by the same distance from the same place: the viewer's own position at the
 // tick that is delivered, and the cube's at the neighbour's tick that is delivered with it. An instance has it from
-// the neighbour's holder (island_machine.h, NeighbourLive). A viewer that stands nowhere is handed no cube of a
-// neighbour.
+// the neighbour's holder (island_machine.h, NeighbourLive).
 #ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_INTEREST_H
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_INTEREST_H
 
@@ -67,12 +66,11 @@ inline std::vector<CubeSeen> island_sees(std::optional<netphys::vischeck::Point>
 	std::vector<CubeSeen> handed;
 	std::set<uint32_t> now_seen;
 	for (CubeSeen const& cube : p_cubes) {
-		bool sees = true;
-		if (p_viewer.has_value()) {
-			netphys::vischeck::Peer peer{ cube.gid, point_of(cube), 0, r_seen.contains(cube.gid) };
-			sees = netphys::vischeck::sees(*p_viewer, peer, 0);
+		if (!p_viewer.has_value()) {
+			break;
 		}
-		if (sees) {
+		netphys::vischeck::Peer peer{ cube.gid, point_of(cube), 0, r_seen.contains(cube.gid) };
+		if (netphys::vischeck::sees(*p_viewer, peer, 0)) {
 			handed.push_back(cube);
 			now_seen.insert(cube.gid);
 		}
