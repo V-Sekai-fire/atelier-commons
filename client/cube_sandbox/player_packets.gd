@@ -163,11 +163,17 @@ static func velocity_of(p_direction: Vector2i) -> Array[int]:
 	return [_divide_rounded(x * MOVE_SPEED_CODE_MAX, DIRECTION_FULL), 0, _divide_rounded(z * MOVE_SPEED_CODE_MAX, DIRECTION_FULL)]
 
 
+## How far a tick takes one axis at a velocity code, in whole micrometres: the same in every tick, so that n ticks go n
+## times as far.
+static func tick_micrometres(p_velocity_code: int) -> int:
+	return _divide_rounded(p_velocity_code * TICK_FULL_SCALE_MICROMETRES, DIRECTION_FULL)
+
+
 ## The root one island tick later at these velocity codes (4).
 static func step_root(p_root: Array, p_velocity_codes: Array) -> Array[int]:
 	var after: Array[int] = []
 	for axis in 3:
-		after.append(_add_saturated(p_root[axis], _divide_rounded(p_velocity_codes[axis] * TICK_FULL_SCALE_MICROMETRES, DIRECTION_FULL)))
+		after.append(_add_saturated(p_root[axis], tick_micrometres(p_velocity_codes[axis])))
 	return after
 
 
