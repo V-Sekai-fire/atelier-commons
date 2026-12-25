@@ -207,6 +207,8 @@ func _act(p_walker: Walker, p_now: int) -> void:
 	while p_walker.line < p_walker.lines.size():
 		if p_walker.line_began < 0:
 			p_walker.line_began = p_now
+			# The judge counts a person from their "line enter".
+			_event(p_walker, "line " + " ".join(p_walker.lines[p_walker.line]))
 		p_walker.person.walk_wanted = Vector2.ZERO
 		if not _line_done(p_walker, p_walker.lines[p_walker.line], (p_now - p_walker.line_began) / 1e6):
 			return
