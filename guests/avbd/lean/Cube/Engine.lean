@@ -225,6 +225,10 @@ def startPosition (i count layout : Nat) : V3 :=
       (((i % c).toFloat - F_2_0) * F_0_35 + F_0_175, ((i / c).toFloat - F_2_0) * F_0_35 + F_0_175, F_0_25)
   ⟨x, z, -y⟩
 
+/-- One more than the most cubes a world can have. A contact record names its bodies in floats, which are exact up to
+    here, and the output has 24 bits for a cube's island. A pair of cubes is a * PAIR_BASE + b. -/
+def PAIR_BASE : Nat := 16777216
+
 /-- Per cube in World.hand: position, then the rotation's columns c0 and c1. -/
 def HAND : Nat := 9
 /-- Per cube in World.targets: driven flag, absolute position, rotation columns c0 and c1. -/
@@ -372,7 +376,7 @@ def reset (count layout : Nat) (seed : Nat := 0) (defect : Nat := 0) (kernel : B
   let cell : V3 := ⟨(originUm.1.fdiv 1000000).toFloat, (originUm.2.1.fdiv 1000000).toFloat, (originUm.2.2.fdiv 1000000).toFloat⟩
   let origin : V3 := ⟨(originUm.1.fmod 1000000).toFloat * F_MICROMETRE, (originUm.2.1.fmod 1000000).toFloat * F_MICROMETRE,
     (originUm.2.2.fmod 1000000).toFloat * F_MICROMETRE⟩
-  let count := if layout == 7 then CHAIR_PERSON.size else max 1 (min 16384 count)
+  let count := if layout == 7 then CHAIR_PERSON.size else max 1 (min (PAIR_BASE - 1) count)
   let mut s := FloatArray.emptyWithCapacity ((count + 1) * BS + count * 8 * CS)
   for i in [0:count] do
     let base := if layout >= 5 && layout <= 8 then harnessPosition i count layout else startPosition i count layout
@@ -391,7 +395,7 @@ def reset (count layout : Nat) (seed : Nat := 0) (defect : Nat := 0) (kernel : B
 
 @[extern "cube_float_prefix"] opaque floatPrefix (s : @& FloatArray) (n capacity : USize) : FloatArray
 
-/-- The contact kernel: the cube-cube narrowphase of the candidate pairs (packed a * 65536 + b, a < b), the floor
+/-- The contact kernel: the cube-cube narrowphase of the candidate pairs (packed a * PAIR_BASE + b, a < b), the floor
     narrowphase after them, then every record. Returns the records, each cube's floor contacts (first, count), and
     the touching pairs' manifolds, sorted. -/
 @[extern "cube_build_contacts"] opaque buildContacts (s : @& FloatArray) (old oldFloor oldManifolds : @& ByteArray)
@@ -623,7 +627,7 @@ def endStep (s : FloatArray) (i : Nat) : FloatArray :=
 def ISLAND_REACH : Float := 2.0 * (0.1 + 0.06)
 
 /-- The broadphase (guest/avbd_contacts_host.cpp): half-metre grid cells by counting sort, each body against its 27
-    neighbouring cells. Returns the candidate contact pairs (a * 65536 + b, a < b) within reach and bounding spheres,
+    neighbouring cells. Returns the candidate contact pairs (a * PAIR_BASE + b, a < b) within reach and bounding spheres,
     and each cube's island representative (its smallest body) over the ISLAND_REACH boxes. -/
 @[extern "cube_broadphase"] opaque broadphase (s : @& FloatArray) (count : USize) (reach islandReach bound dt : Float)
   : Array Nat × Array Nat
@@ -657,8 +661,8 @@ def awakeMask (w : World) (pairs island : Array Nat) : Array Bool := Id.run do
   while changed do
     changed := false
     for p in pairs do
-      let ia := island[p / 65536]!
-      let ib := island[p % 65536]!
+      let ia := island[p / PAIR_BASE]!
+      let ib := island[p % PAIR_BASE]!
       if islandAwake[ia]! != islandAwake[ib]! then
         islandAwake := (islandAwake.set! ia true).set! ib true
         changed := true
@@ -675,6 +679,13 @@ def updateQuiet (w : World) (awake : Array Bool) : Array Nat := Id.run do
       let slow := v.dot v < SLEEP_SPEED * SLEEP_SPEED && a.dot a * (BOUND * BOUND) < SLEEP_SPEED * SLEEP_SPEED
       quiet := quiet.set! i (if slow && !w.forced[i]! then quiet[i]! + 1 else 0)
   return quiet
+
+/-- The pairs without those of two driven cubes. Two hands may be closer than two cubes fit, and neither gives way: the
+    contact between them pushed one of the cubes away from its hand. Each still pushes every loose cube. -/
+def pairsThatPush (w : World) (pairs : Array Nat) : Array Nat :=
+  if w.targets.size != w.count * TARGET then pairs else
+    let driven (i : Nat) : Bool := w.targets.get! (i * TARGET) != F_0_0
+    pairs.filter (fun p => !(driven (p / PAIR_BASE) && driven (p % PAIR_BASE)))
 
 def stepAll (w : World) (ns : FloatArray) (pairs island : Array Nat) : World :=
   let count := w.count
@@ -695,8 +706,8 @@ def stepAwake (w : World) (ns : FloatArray) (pairs island : Array Nat) (awake : 
     if awake[i]! then
       index := index.set! i next
       next := next + 1
-  let compactPairs := (pairs.filter (fun p => awake[p / 65536]! && awake[p % 65536]!)).map
-    (fun p => index[p / 65536]! * 65536 + index[p % 65536]!)
+  let compactPairs := (pairs.filter (fun p => awake[p / PAIR_BASE]! && awake[p % PAIR_BASE]!)).map
+    (fun p => index[p / PAIR_BASE]! * PAIR_BASE + index[p % PAIR_BASE]!)
   let (cs, oldRecords, oldFloor, oldManifolds) := sleepGather ns w.records w.floorRanges w.manifolds mask count.toUSize
   let (records, floorRanges, manifolds) := buildContacts cs oldRecords oldFloor oldManifolds compactPairs
     next.toUSize (oldRecords.size / (CS * 4)).toUSize (contactParams w.margin w.penaltyMin w.gravity)
@@ -716,6 +727,7 @@ def step (w : World) : World := Id.run do
   let bodyEnd := (count + 1) * BS
   let ns := floatPrefix w.s bodyEnd.toUSize bodyEnd.toUSize
   let (pairs, island) := broadphase ns count.toUSize (F_2_0 * BOUND + w.margin) ISLAND_REACH BOUND DT
+  let pairs := pairsThatPush w pairs
   if w.kernel && w.sleep then
     let awake := awakeMask w pairs island
     let w := if awake.all id then stepAll w ns pairs island else stepAwake w ns pairs island awake

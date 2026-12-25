@@ -158,18 +158,12 @@ public:
 		}
 		std::vector<netphys::WorldOp> world;
 		std::deque<std::vector<netphys::WorldOp>> steps((size_t)std::clamp(p_steps, 1, STEPS_A_TICK_MOST));
-		size_t most = core.worldOpsMost();
-		size_t filling = 0;
 		for (WorldCommand const& command : p_commands) {
 			if (command.kind == WorldCommand::Kind::reset || command.kind == WorldCommand::Kind::place) {
 				world.push_back(operation_of(command));
 				continue;
 			}
-			// What one input doesn't hold goes with the tick's next step.
-			if (steps[filling].size() >= most && filling + 1 < steps.size()) {
-				filling++;
-			}
-			steps[filling].push_back(operation_of(command));
+			steps.front().push_back(operation_of(command));
 		}
 		inputs = std::move(steps);
 		if (!world.empty()) {

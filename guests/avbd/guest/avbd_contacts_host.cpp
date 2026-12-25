@@ -28,6 +28,7 @@ namespace {
 using cube_layout::BODY;
 using cube_layout::CELL;
 constexpr size_t CONTACT = 46, KREQUEST = 16;
+constexpr size_t PAIR_BASE = size_t(1) << 24; // Engine.lean PAIR_BASE
 template <typename T> struct Grow {
 	T *ptr = nullptr;
 	size_t n = 0, cap = 0;
@@ -72,7 +73,7 @@ Grow<double> shove;
 Grow<int32_t> pairIds, newMan, manOut, manCur;
 }
 
-// Returns (records, floor ranges, manifolds). Lean's sweep queues candidate pairs (a < b, packed a * 65536 + b); the
+// Returns (records, floor ranges, manifolds). Lean's sweep queues candidate pairs (a < b, packed a * PAIR_BASE + b); the
 // kernel runs their narrowphase, appends the floor contacts after them, and reports each cube's floor contacts
 // (first, count) and each touching pair's manifold (b, first, count) bucketed by a, for the next step's match.
 extern "C" lean_obj_res cube_build_contacts(b_lean_obj_arg state, b_lean_obj_arg oldRecords, b_lean_obj_arg oldFloor,
@@ -393,7 +394,7 @@ size_t cellBucket(const int64_t *c) {
 // only the bodies of its 27 neighbouring cells: linear in the bodies. Cell coordinates come from the exact
 // Int64-micrometre position (the body's cell metres times a million plus its local micrometres), over the whole
 // wire range. Returns the
-// candidate contact pairs (packed a * 65536 + b, a < b, in (a, b) order) and each cube's
+// candidate contact pairs (packed a * PAIR_BASE + b, a < b, in (a, b) order) and each cube's
 // island representative.
 extern "C" lean_obj_res cube_broadphase(b_lean_obj_arg state, size_t count, double reach, double islandReach, double bound,
 		double dt) {
@@ -501,7 +502,7 @@ extern "C" lean_obj_res cube_broadphase(b_lean_obj_arg state, size_t count, doub
 	}
 	lean_object *pairs = lean_alloc_array(npairs, npairs);
 	for (size_t e = 0; e < npairs; e++)
-		lean_array_set_core(pairs, e, lean_box(size_t(pairA.ptr[e]) * 65536 + size_t(pairB.ptr[e])));
+		lean_array_set_core(pairs, e, lean_box(size_t(pairA.ptr[e]) * PAIR_BASE + size_t(pairB.ptr[e])));
 	lean_object *island = lean_alloc_array(count, count);
 	for (size_t i = 0; i < count; i++) lean_array_set_core(island, i, lean_box(size_t(findRoot(int32_t(i)))));
 	lean_object *result = lean_alloc_ctor(0, 2, 0);
@@ -516,8 +517,18 @@ extern "C" lean_obj_res cube_broadphase(b_lean_obj_arg state, size_t count, doub
 #include "fdbserver/netphys/netphys_hand_track.h"
 #include "fdbserver/netphys/netphys_rotation_codes.h"
 
-static NetphysHandTrack g_hand_tracks[256];
-static uint8_t g_hand_tracked[256];
+static Grow<NetphysHandTrack> g_hand_tracks;
+static Grow<uint8_t> g_hand_tracked;
+
+// A track for each cube of the world, none of them followed when it is new.
+static void hand_tracks_for(size_t p_count) {
+	const size_t before = g_hand_tracked.n;
+	if (p_count <= before)
+		return;
+	g_hand_tracks.resize(p_count);
+	g_hand_tracked.resize(p_count);
+	memset(g_hand_tracked.ptr + before, 0, p_count - before);
+}
 
 static uint32_t read_u32_le(const uint8_t *p_bytes) {
 	return uint32_t(p_bytes[0]) | uint32_t(p_bytes[1]) << 8 | uint32_t(p_bytes[2]) << 16 | uint32_t(p_bytes[3]) << 24;
@@ -549,10 +560,11 @@ static void rotationCodesToBasis(const int16_t *codes, double *c0, double *c1) {
 // Applies the tick's ops to the hand tracks and returns TARGET doubles per cube: 1 when tracked, then the hand's
 // position (metres) and rotation (the basis's columns c0, c1). Called once per tick, before the ops are applied.
 extern "C" lean_obj_res cube_hold_targets(b_lean_obj_arg p_input, size_t p_count) {
-	size_t count = p_count < 256 ? p_count : 256;
+	const size_t count = p_count;
+	hand_tracks_for(count);
 	for (size_t i = 0; i < count; i++)
-		if (g_hand_tracked[i])
-			netphys_hand_track_tick(&g_hand_tracks[i]);
+		if (g_hand_tracked.ptr[i])
+			netphys_hand_track_tick(&g_hand_tracks.ptr[i]);
 	const uint8_t *input = lean_sarray_cptr(p_input);
 	size_t size = lean_sarray_size(p_input);
 	if (size >= 8 && read_u32_le(input) == 0x3149504Eu) {
@@ -563,7 +575,7 @@ extern "C" lean_obj_res cube_hold_targets(b_lean_obj_arg p_input, size_t p_count
 			const uint8_t *op = input + 8 + 64 * k;
 			uint32_t code = read_u32_le(op), gid = read_u32_le(op + 4);
 			if (code == 2) {
-				memset(g_hand_tracked, 0, sizeof g_hand_tracked);
+				memset(g_hand_tracked.ptr, 0, g_hand_tracked.n);
 				break;
 			}
 			if (gid < 1 || gid > count)
@@ -573,20 +585,20 @@ extern "C" lean_obj_res cube_hold_targets(b_lean_obj_arg p_input, size_t p_count
 			switch (code) {
 			case 0:
 			case 1:
-				g_hand_tracked[i] = 0;
+				g_hand_tracked.ptr[i] = 0;
 				break;
 			case NETPHYS_WORLD_OP_HOLD_SAMPLE:
 				switch (netphys_hold_sample_read(op + 8, &sample)) {
 				case NETPHYS_HOLD_SAMPLE_GRAB:
-					netphys_hand_track_grab(&g_hand_tracks[i], &sample);
-					g_hand_tracked[i] = 1;
+					netphys_hand_track_grab(&g_hand_tracks.ptr[i], &sample);
+					g_hand_tracked.ptr[i] = 1;
 					break;
 				case NETPHYS_HOLD_SAMPLE_PUSH:
-					if (!g_hand_tracked[i]) {
-						netphys_hand_track_grab(&g_hand_tracks[i], &sample);
-						g_hand_tracked[i] = 1;
+					if (!g_hand_tracked.ptr[i]) {
+						netphys_hand_track_grab(&g_hand_tracks.ptr[i], &sample);
+						g_hand_tracked.ptr[i] = 1;
 					}
-					netphys_hand_track_correct(&g_hand_tracks[i], &sample);
+					netphys_hand_track_correct(&g_hand_tracks.ptr[i], &sample);
 					break;
 				default:
 					break;
@@ -603,10 +615,10 @@ extern "C" lean_obj_res cube_hold_targets(b_lean_obj_arg p_input, size_t p_count
 	double *targets = lean_float_array_cptr(result);
 	memset(targets, 0, p_count * (TARGET + 1) * sizeof(double));
 	for (size_t i = 0; i < count; i++) {
-		if (!g_hand_tracked[i])
+		if (!g_hand_tracked.ptr[i])
 			continue;
 		NetphysMotionSample hand;
-		netphys_hand_track_predict(&g_hand_tracks[i], &hand);
+		netphys_hand_track_predict(&g_hand_tracks.ptr[i], &hand);
 		targets[i * TARGET] = 1.0;
 		for (int axis = 0; axis < 3; axis++)
 			targets[i * TARGET + 1 + axis] = double(hand.positionMicrometres[axis]) / 1e6;
