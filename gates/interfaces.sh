@@ -65,11 +65,18 @@ STEP
 GATE_SHELL="${INTERFACES_SHELL-.#default}"
 step "Build the C++ reader" <<'STEP'
 "${CXX:-c++}" -std=c++20 -Wall -Wextra -O1 -I. gates/scripts/player_vectors_reader.cpp fdbserver/netphys/NetphysWire.cpp -o "$WORK/reader"
+"${CXX:-c++}" -std=c++20 -Wall -Wextra -O1 -I. gates/scripts/command_vectors_reader.cpp fdbserver/netphys/NetphysWire.cpp -o "$WORK/command_reader"
 STEP
 GATE_SHELL=""
 
 step "The C++ reader gives every known answer" <<'STEP'
 "$WORK/reader" layers/vsekaiCommons/design/player_vectors.json
+"$WORK/command_reader" layers/vsekaiCommons/design/command_vectors.json
+sed '/"held by another"/s/1032547698badcfe/1132547698badcfe/' layers/vsekaiCommons/design/command_vectors.json >"$WORK/planted.json"
+if "$WORK/command_reader" "$WORK/planted.json" >"$WORK/planted.log" || ! grep -F "redirect, held by another: a field is not the one written" "$WORK/planted.log"; then
+	echo "NOT CAUGHT  a changed byte in a REDIRECT"
+	exit 1
+fi
 STEP
 
 step "Controls: a changed byte, a changed step and a packet that must be refused among the good are each reported" <<'STEP'

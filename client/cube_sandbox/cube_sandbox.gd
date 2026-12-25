@@ -726,18 +726,26 @@ func _poll_session() -> void:
 			_wait_and_retry()
 
 
-## Another instance holds the zone: connects to that one, at the address its endpoint row gives. False when the row
-## says nowhere to go, or here; the HELLO is then said again.
+## Another instance holds the zone: connects to that one. False when the redirect says nowhere to go, or here; the HELLO
+## is then said again.
 func _follow(p_redirect: Dictionary) -> bool:
-	var fields: PackedStringArray = p_redirect.endpoint.split(":")
-	if p_redirect.zone != configuration.zone or fields.size() < 3:
+	if p_redirect.zone != configuration.zone or p_redirect.port == 0:
 		return false
-	var url := "https://%s:%s%s" % [fields[0], fields[1], Config.SESSION_PATH]
+	var address: PackedByteArray = p_redirect.address
+	var host := ""
+	if address.slice(0, 12) == PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff]):
+		host = "%d.%d.%d.%d" % [address[12], address[13], address[14], address[15]]
+	else:
+		var groups := PackedStringArray()
+		for at in range(0, 16, 2):
+			groups.append("%02x%02x" % [address[at], address[at + 1]])
+		host = "[%s]" % ":".join(groups)
+	var url := "https://%s:%d%s" % [host, p_redirect.port, Config.SESSION_PATH]
 	if url == configuration.url:
 		return false
 	configuration.url = url
-	if fields[2] != "0" and configuration.certificate_hash.is_empty():
-		configuration.discovery_url = "http://%s:%s%s" % [fields[0], fields[2], Config.DISCOVERY_PATH]
+	if p_redirect.discovery_port != 0 and configuration.certificate_hash.is_empty():
+		configuration.discovery_url = "http://%s:%d%s" % [host, p_redirect.discovery_port, Config.DISCOVERY_PATH]
 	_wait_and_retry()
 	_retry_seconds = 0.0
 	return true
