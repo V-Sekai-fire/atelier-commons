@@ -452,13 +452,13 @@ since the skirt that stays out of the thighs in a crouch comes to 3.6 mm and nob
 
 | In the skin at worst, mm | 1.5 m/s | 4 m/s | the client's walk |
 | --- | --- | --- | --- |
-| Skirt | 0.0 | 3.6 | 12.3 (the crease at the hip, crouching) |
+| Skirt | 0.4 | 4.1 | 20.2 (the crease at the hip, crouching: the known failure) |
 | Side bangs | 10.2 | 10.8 | 0.3 |
 | Ears | 9.7 | 8.1 | 0.0 |
 | Tail | 0.0 | 0.0 | 3.9 |
 | Ahoge | 0.0 | 0.0 | 0.0 |
 
-At 95% all of it is 0.0. Hair leans 34 degrees at most, the side bangs 22, the skirt 31; everything stands still within
+At 95% all of it is 0.0. Hair leans 34 degrees at most, the side bangs 22, the skirt 34; everything stands still within
 0.02 s of the body; 1.1 mm past. On the client's walk the body never stands still for longer than 0.18 s, so it says nothing
 about settling. The skirt's swing is counted against the hips (the format's `center`), so that going fast does not press
 it into the thighs. Two controls must fail: the file without its colliders, and every kind put into the hips, which the
@@ -482,15 +482,19 @@ What it does not do:
 
 **Where Mire and Maro stand** (24 December 2026, work stopped here).
 
-**Do not ship Mire's present file or film it:** `mire_springs.vrm`, sha256
-`1ee0cc23ead6b995d0d68c3bd735f88112283692a1d3baf9778d1f4212ba90fe`. Decided by the coordinator, not yet done, and the first step
-when work resumes, before Maro:
+**Mire's file is `mire_springs.vrm`, sha256 `9ace2c9370aad61fb1d2d57479d7ff357e7e176b461a6ae4d5786378bfb3cd40`** (25 December 2026).
+The one before, `1ee0cc23...`, must not ship or be filmed: when she sits, the front of its skirt stands up and leaves her
+uncovered.
 
-1. The share of the thighs in the skirt goes back to .6 (`RIDE` in tools/make_mire_vrm.mjs): being covered when she sits
-   outweighs a hidden crease. That makes a new file with a new sum for `avatar_cache.gd`.
-2. The crease at the hip is then 20.6 mm deep when she crouches. `tools/check_springs.mjs` names it as a known failure that
-   shows in every run; the limit stays at 15.
-3. The check gets a sitting pose that asks whether she is covered at the front, so that numbers catch this next time.
+- The share of the thighs in the skirt (`RIDE` in tools/make_mire_vrm.mjs) is .65. It was chosen by a rule written before
+  the run, over .60 to .85 in steps of .05: she must be covered when she sits, every limit but the skirt's depth must hold,
+  and of those the smallest crease wins, the one nearer .60 within a millimetre. With .60 the skirt leans 35.16 degrees on
+  the client's walk, and 35 are allowed. From .75 on she is not covered. .65 and .70 are left, with creases of 20.2 and 19.8 mm.
+- The crease at the hip is 20.2 mm deep when she crouches. `tools/check_springs.mjs` names it as a known failure that shows
+  in every run; the limit stays at 15.
+- The check measures a sitting wearer: how far the front of the hem is from the nearer thigh bone, 95% of it. 198 mm are
+  allowed, between a file that was seen covered (139) and one that was seen uncovered (257). The new file has 144.9, and
+  the old one fails with 257.4. The limit comes from two pictures of one avatar, and has not been tried on another.
 
 - Proved: `tools/check_springs.mjs` passes with both of its controls, at a stroll, at 4 m/s and on the client's own walk.
 - Not proved: the client's own engine has not loaded this file. It loaded the one before (`a3898007...`), with its springs and

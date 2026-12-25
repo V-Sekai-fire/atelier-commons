@@ -16,7 +16,7 @@ const DRESS = 'Mire.Mt.Fleure.Dress', WAIST = 1.015, OVER = .04
 // Nothing here may bounce or flutter: a person is seen from close by, and calm hair is better than lively hair.
 const HAIR = {drag: .7, lean: 28, parts: ['head']}
 // Most over the thigh, a half each in the middle, less at the sides, hardly any behind.
-const RIDE = round => .85 * Math.max(.1, Math.cos(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, (round - .5) * .95)))) ** 1.5
+const RIDE = round => .65 * Math.max(.1, Math.cos(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, (round - .5) * .95)))) ** 1.5
 const SKIRT = ['F', 'F.L', 'S.L', 'B.L', 'B.R', 'S.R', 'F.R']
 
 export function read_author(path) {
