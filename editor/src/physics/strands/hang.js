@@ -8,6 +8,10 @@ import {make_solver} from '../avbd.js'
 import {pull} from '../pull.js'
 import {stretch} from '../stretch.js'
 import {contact} from '../contact.js'
+// Of the memory that packed() writes. Raise it whenever a program built from
+// core/ could no longer read what an older one wrote: then the client refuses
+// the older file and the avatar keeps the hair it has.
+export const version=1
 export const knots=24
 const line_density=2.6e-3   // kg a metre: some forty hairs a guide
 
