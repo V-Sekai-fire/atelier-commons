@@ -15,6 +15,7 @@ extern "C" {
 extern "C" void fz_set_fixed_time(int64_t when);
 
 #include "fdbserver/netphys/NetphysWire.h" // the one EntityPacket + request/reply wire codec
+#include "fdbserver/netphys/session_wire.h"
 
 #include <arpa/inet.h>
 #include <cstdint>
@@ -164,6 +165,41 @@ int collectState(Session& s,
 	}
 	return count;
 }
+// Says HELLO for a zone until the island authority answers: 0 welcomed, 1 sent on to another instance, 2 refused, -1
+// nothing in time. A token of 0 asks for a new session, and the token of the session welcomed is written back.
+int say_hello(Session& r_session,
+              uint16_t p_server_port,
+              island_authority::SessionCommand& r_asked,
+              island_authority::Redirect& r_redirect) {
+	uint8_t hello[netphys::ENTITY_PACKET_BYTES];
+	island_authority::encode_session(island_authority::COMMAND_HELLO, r_asked, hello);
+	for (int asked = 0; asked < 20; asked++) {
+		fz_quic_send_datagram(r_session.quic, hello, sizeof hello);
+		for (int round = 0; round < 1500; round++) {
+			pump(r_session, p_server_port, now_us());
+			uint8_t answer[1500];
+			size_t count = fz_quic_take_datagram(r_session.quic, answer, sizeof answer);
+			island_authority::SessionCommand welcomed;
+			if (island_authority::decode_session(answer, count, island_authority::COMMAND_WELCOME, welcomed)) {
+				r_asked = welcomed;
+				return 0;
+			}
+			if (island_authority::decode_redirect(answer, count, r_redirect)) {
+				return 1;
+			}
+			uint8_t outcome = 0;
+			uint32_t gid = 0;
+			if (count == (size_t)netphys::WIRE_REPLY_BYTES && netphys::decodeReply(answer, outcome, gid) &&
+			    outcome == 1) {
+				return 2;
+			}
+			struct timespec pause = { 0, 300000 };
+			nanosleep(&pause, nullptr);
+		}
+	}
+	return -1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -198,7 +234,7 @@ int main(int argc, char** argv) {
 	uint64_t t0 = now_us();
 	if (argc > 5 && std::string(argv[5]) == "island") {
 		// The island authority's edge, which asks a participant for no certificate and stamps a state with its
-		// tick: one session, one grab that carries an identity, and states pushed for the cube.
+		// tick: one session, its HELLO, one grab that carries an identity, and states pushed for the cube.
 		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME island [PLAYER] [GID]
 		// Exit 0: the grab was COMMITTED with its identity and a state came back with a tick. 3: it was DENIED.
 		uint32_t player = (uint32_t)(argc > 6 ? strtoul(argv[6], nullptr, 10) : 101);
@@ -218,6 +254,19 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 		std::printf("[island handshake] session UP on 127.0.0.1:%u, zone %u\n", serverPort, zone);
+		island_authority::SessionCommand session{ zone, player, 0 };
+		island_authority::Redirect redirect;
+		int greeted = say_hello(only, serverPort, session, redirect);
+		std::printf("[island HELLO zone %u as player %u] -> %s\n",
+		            zone,
+		            player,
+		            greeted == 0   ? "WELCOME"
+		            : greeted == 1 ? "REDIRECT"
+		            : greeted == 2 ? "DENIED"
+		                           : "TIMEOUT");
+		if (greeted != 0 || session.player != player || session.token == 0) {
+			return 1;
+		}
 		uint8_t identified[17];
 		buildRequest(identified, 0 /*GRAB*/, zone, cube, player);
 		identified[13] = (uint8_t)(identity >> 24);
