@@ -38,7 +38,7 @@ more="island_relay_pushes_reordered:3 island_relay_queue_flooded:3 island_relay_
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24 island_relay_overlay:25 island_relay_overlay:26"
-misses="viewer_left_out tick_twice stale_after_newer unheld_cube tick_zero"
+misses="viewer_left_out tick_twice stale_after_newer unheld_cube tick_zero nowhere_sees"
 b=island_relay_boundary
 boundary="${b}_inside:31 ${b}_near:32 ${b}_peer_approaches:33 ${b}_peer_leaves:34 ${b}_viewer_crosses:35 ${b}_contend:40 ${b}_peer_killed:37 ${b}_viewer_killed:38 ${b}_feed_lost:39 ${b}_ring_two:47 ${b}_jump:48 ${b}_jump_lost:49"
 kills="island_relay_two_zones_kills:41 island_relay_contend_kills:42 island_relay_kill_each_kills:43 ${b}_near_kills:44 ${b}_peer_approaches_kills:45 ${b}_peer_killed_kills:46"
@@ -49,14 +49,14 @@ readonly situations more same_role game boundary kills
 near="near peer_approaches peer_leaves viewer_crosses contend peer_killed viewer_killed feed_lost"
 across_misses() {
 	case "$1" in
-	across_left_out | across_twice | across_two_ticks_late | across_own_tick | across_from_rows) echo "$near" ;;
+	across_left_out | across_twice | across_two_ticks_late | across_own_tick | across_from_rows | nowhere_sees_across) echo "$near" ;;
 	across_beyond_kept) echo "peer_approaches peer_leaves viewer_crosses feed_lost" ;;
 	across_band_dropped) echo "peer_leaves" ;;
 	across_feed_late) echo "peer_approaches peer_leaves viewer_crosses feed_lost" ;;
 	across_arrival_order | across_held_on) echo "feed_lost" ;;
 	esac
 }
-every_across_miss="across_left_out across_beyond_kept across_band_dropped across_twice across_two_ticks_late across_own_tick across_from_rows across_feed_late across_arrival_order across_held_on"
+every_across_miss="across_left_out across_beyond_kept across_band_dropped across_twice across_two_ticks_late across_own_tick across_from_rows across_feed_late across_arrival_order across_held_on nowhere_sees_across"
 # The seeds a planted run is tried on: its own, and then each of these more.
 seeds_more="100 200 300 400"
 fail=0

@@ -237,7 +237,7 @@ struct Participant {
 	uint32_t zone = 0; // the zone it names in what it sends
 	uint32_t asks_directory_for = 0; // the zone whose holder it connects to; the same, but for the one that errs
 	bool moves_cubes = false; // A: move a cube and let it go, then hold the other and move it for good
-	bool intrudes = false; // B: push a position for the cube A holds, and ask for a cube it is not granted
+	bool intrudes = false; // the intruder: push a position for the cube A holds, and ask for a cube it is not granted
 	bool pushes_strays = false; // and pushes for cubes that never were, one after another
 	uint64_t strays_pushed = 0;
 	bool only_asks = false; // the one that names another zone: it asks to grab, and pushes
@@ -462,8 +462,12 @@ struct VisVerdict {
 	// Every miss but the one at an island's boundary.
 	uint64_t misses_within() const {
 		return left_out + twice + stale + wrong + peer_left_out + kept_beyond + skipped + unknown + tick_zero +
-		       usurped + resumed_wrong;
+		       usurped + resumed_wrong + nowhere_handed;
 	}
+	// Viewer-ticks of viewers that stand nowhere while their island, or a neighbour whose state was there, had a cube
+	// to show; and the cubes, of any island, that such a viewer was handed.
+	uint64_t nowhere = 0;
+	uint64_t nowhere_handed = 0;
 	uint64_t misses_across() const {
 		return across + across_beyond + across_twice + across_wrong + across_stale + across_unsent + across_needless +
 		       across_deposed + halo1_stale + readings_overdue + readings_needless;
@@ -533,8 +537,8 @@ netphys::vischeck::Point point_of(CubeSeen const& p_cube) {
 // tick that is stamped on it, and the 50 m and 52 m lines are drawn on that pair. A viewer stands at the cube with the
 // lowest gid that its player controls, and sees every held cube of the world within halo 0 of there by world-space
 // distance (NetphysVisCheck.h: in at 50 m, kept to 52 m once seen), whichever island holds it. A viewer whose player
-// controls no cube stands nowhere and sees the held cubes of its own island. `r_seen` is what the oracle said this
-// viewer saw at its island's tick before, by zone and gid.
+// controls no cube stands nowhere and sees nothing. `r_seen` is what the oracle said this viewer saw at its island's
+// tick before, by zone and gid.
 struct OracleSees {
 	std::vector<CubeSeen> own; // of the viewer's island, by gid
 	std::vector<CubeAcross> across; // of other islands, by zone and gid
@@ -542,6 +546,7 @@ struct OracleSees {
 	uint64_t across_in_band = 0;
 	uint64_t hid = 0;
 	uint64_t kept_in_band = 0;
+	bool nowhere = false; // the viewer stands nowhere, and there was something to hide from it
 };
 OracleSees oracle_sees(TickPositions const& p_island,
                        std::map<uint32_t, const TickPositions*> const& p_world,
@@ -564,7 +569,8 @@ OracleSees oracle_sees(TickPositions const& p_island,
 			if (cube.controller == 0 && !cube.built) {
 				continue;
 			}
-			bool seen = own;
+			bool seen = false;
+			sees.nowhere = !stands.has_value();
 			if (stands.has_value()) {
 				bool before = r_seen.contains({ island.first, cube.gid });
 				netphys::vischeck::Peer peer{ cube.gid, point_of(cube), 0, before };
@@ -1249,6 +1255,7 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 			}
 			verdict.hid += sees.hid;
 			verdict.kept_in_band += sees.kept_in_band;
+			verdict.nowhere += sees.nowhere ? 1 : 0;
 			Handed::iterator found = handed.find({ at, viewer });
 			if (found == handed.end()) {
 				verdict.left_out++;
@@ -1258,6 +1265,7 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 				verdict.twice++;
 			}
 			for (const TickDelivery* delivery : found->second) {
+				verdict.nowhere_handed += sees.nowhere ? delivery->cubes.size() + delivery->across.size() : 0;
 				if (delivery->tick == positions.tick) {
 					judge_across(delivery->across, sees, world, verdict);
 				}
@@ -2648,7 +2656,7 @@ struct IslandRelayWorkload : TestWorkload {
 	static Future<bool> judge_party(IslandRelayWorkload* p_self,
 	                                Database p_database,
 	                                std::vector<Participant*> p_participants) {
-		Participant* b = p_participants[1];
+		Participant* b = watcher_of(p_self, p_participants, 0);
 		bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
 		if (!resumed) {
 			co_return false;
@@ -2877,11 +2885,12 @@ struct IslandRelayWorkload : TestWorkload {
 	}
 
 	// Entering an overlay. A holds overlay 70, which is exposed in zone 0, and overlay 90, which is exposed only
-	// in zone 1. B holds nothing.
+	// in zone 1. The stranger holds none of them, and stands beside A.
 	static Future<bool> judge_overlay(IslandRelayWorkload* p_self,
 	                                  Database p_database,
 	                                  Participant* a,
-	                                  Participant* b) {
+	                                  Participant* b,
+	                                  Participant* p_stranger) {
 		const uint32_t here = 70;
 		const uint32_t elsewhere = 90;
 		std::string player = std::to_string(a->player);
@@ -2903,8 +2912,8 @@ struct IslandRelayWorkload : TestWorkload {
 		if (again != 0 || still != on) {
 			co_return p_self->fail("entering the overlay a participant is on was refused, or wrote something");
 		}
-		int stranger = co_await ask_enter(p_self, b, here);
-		std::pair<uint64_t, uint64_t> of_stranger = co_await membership_of(p_database, b->player);
+		int stranger = co_await ask_enter(p_self, p_stranger, here);
+		std::pair<uint64_t, uint64_t> of_stranger = co_await membership_of(p_database, p_stranger->player);
 		if (stranger != 1 || of_stranger.first != island_authority::DEFAULT_OVERLAY) {
 			co_return p_self->fail("a participant entered an overlay it does not hold");
 		}
@@ -2915,8 +2924,8 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 
 		// A builds while it is on its overlay. The build's row says which overlay it belongs to, and that changes
-		// nothing about who is handed it: sight is by distance and crosses overlays, so B, on the default overlay,
-		// is handed the build.
+		// nothing about who is handed it: sight is by distance and crosses overlays, so the stranger, on the default
+		// overlay, is handed the build.
 		a->build_circle = 7;
 		a->build_creator = 71;
 		a->build_content = content_address(work_of(0xc1));
@@ -2939,7 +2948,7 @@ struct IslandRelayWorkload : TestWorkload {
 		bool handed = false;
 		for (island_authority::TickDelivery const& delivery : observations().deliveries) {
 			for (island_authority::CubeSeen const& cube : delivery.cubes) {
-				handed = handed || (delivery.viewer == b->viewer && cube.gid == a->build_gid && cube.built);
+				handed = handed || (delivery.viewer == p_stranger->viewer && cube.gid == a->build_gid && cube.built);
 			}
 		}
 		if (!handed) {
@@ -2987,6 +2996,7 @@ struct IslandRelayWorkload : TestWorkload {
 		Participant* a = p_participants[0];
 		Participant* b = p_participants[1];
 		Participant* other = p_participants.back();
+		Participant* watcher = watcher_of(p_self, p_participants, 0);
 		double deadline = now() + p_self->phase_seconds;
 		while (a->build_answer < 0) {
 			if (now() > deadline) {
@@ -3005,7 +3015,7 @@ struct IslandRelayWorkload : TestWorkload {
 			co_await delay(0.1);
 		}
 		co_await delay(2.0);
-		bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
+		bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { watcher });
 		if (!resumed) {
 			co_return false;
 		}
@@ -3196,6 +3206,12 @@ struct IslandRelayWorkload : TestWorkload {
 		return false;
 	}
 
+	static Participant* watcher_of(IslandRelayWorkload* p_self,
+	                               std::vector<Participant*> const& p_participants,
+	                               int p_zone) {
+		return p_participants[2 * p_self->zones + p_zone];
+	}
+
 	// Restarts the holder of a zone and waits until that zone's B has `states_wanted` poses from another
 	// instance. False, with the reason printed, when it does not.
 	static Future<bool> restart_holder_and_wait(IslandRelayWorkload* p_self,
@@ -3301,9 +3317,8 @@ struct IslandRelayWorkload : TestWorkload {
 	static Future<bool> judge(IslandRelayWorkload* p_self,
 	                          Database p_database,
 	                          std::vector<Participant*> p_participants) {
-		// In zone z, A is participant 2z and B is 2z + 1.
-		Participant* a = p_participants[0];
-		Participant* b = p_participants[1];
+		Participant* a = p_participants[0]; // the mover of zone 0
+		Participant* b = watcher_of(p_self, p_participants, 0);
 		Future<Void> watching = watch_rows(p_self, p_database);
 		Future<Void> watching_releases = watch_releases(p_self, p_database, p_participants);
 		Future<Void> watching_answers = watch_answers(p_participants);
@@ -3326,7 +3341,8 @@ struct IslandRelayWorkload : TestWorkload {
 		for (;;) {
 			bool all = true;
 			for (int zone = 0; zone < p_self->zones; zone++) {
-				all = all && p_participants[2 * zone + 1]->accepted_of_held_cube >= (size_t)p_self->states_wanted;
+				all = all &&
+				      watcher_of(p_self, p_participants, zone)->accepted_of_held_cube >= (size_t)p_self->states_wanted;
 			}
 			if (all) {
 				break;
@@ -3381,6 +3397,8 @@ struct IslandRelayWorkload : TestWorkload {
 				        (p_self->plant_miss == "unheld_cube" && planted.wrong > 0) ||
 				        (p_self->plant_miss == "tick_zero" && planted.tick_zero > 0) ||
 				        (p_self->plant_miss == "beyond_kept" && planted.kept_beyond > 0) ||
+				        (p_self->plant_miss == "nowhere_sees" && planted.nowhere_handed > 0) ||
+				        (p_self->plant_miss == "nowhere_sees_across" && planted.across_beyond > 0) ||
 				        (p_self->plant_miss == "across_left_out" && planted.across > 0) ||
 				        (p_self->plant_miss == "across_band_dropped" && planted.across > 0) ||
 				        (p_self->plant_miss == "across_beyond_kept" && planted.across_beyond > 0) ||
@@ -3599,7 +3617,7 @@ struct IslandRelayWorkload : TestWorkload {
 				co_return false;
 			}
 		} else if (p_self->scenario == "overlay") {
-			bool entered = co_await judge_overlay(p_self, p_database, a, b);
+			bool entered = co_await judge_overlay(p_self, p_database, a, b, p_participants.back());
 			if (!entered) {
 				co_return false;
 			}
@@ -3668,14 +3686,14 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 		} else if (p_self->scenario == "kill_one") {
 			// One island's holder is restarted while the other island goes on: the viewer's or the peer's.
-			Participant* watcher = p_participants[2 * p_self->kill_zone + 1];
+			Participant* watcher = watcher_of(p_self, p_participants, p_self->kill_zone);
 			bool resumed = co_await restart_holder_and_wait(p_self, { (uint32_t)p_self->kill_zone }, { watcher });
 			if (!resumed) {
 				co_return false;
 			}
 			co_await delay(p_self->linger_seconds);
 		} else if (p_self->scenario == "kill_each") {
-			Participant* b_one = p_participants[3];
+			Participant* b_one = watcher_of(p_self, p_participants, 1);
 			for (int turn = 0; turn < 3; turn++) {
 				size_t mark_zero = b->accepted_of_held_cube;
 				size_t mark_one = b_one->accepted_of_held_cube;
@@ -3863,6 +3881,14 @@ struct IslandRelayWorkload : TestWorkload {
 		    (p_self->wants_across == "enters" && (verdict.across_entered == 0 || accepted_across == 0)) ||
 		    (p_self->wants_across == "leaves" && (verdict.across_left == 0 || verdict.across_in_band == 0))) {
 			co_return p_self->fail("the run was not at the boundary it is about, so it says nothing of it");
+		}
+		std::printf("island_relay %s: nowhere: %llu viewer-ticks of viewers that stand nowhere, who were handed %llu "
+		            "cubes\n",
+		            p_self->scenario.c_str(),
+		            (unsigned long long)verdict.nowhere,
+		            (unsigned long long)verdict.nowhere_handed);
+		if (verdict.nowhere < (uint64_t)p_self->states_wanted) {
+			co_return p_self->fail("too few ticks had a viewer that stands nowhere to say what it is handed");
 		}
 		if (verdict.viewer_ticks < 2 * (uint64_t)p_self->states_wanted) {
 			co_return p_self->fail("the visibility check judged too few ticks to mean anything");
@@ -4259,6 +4285,7 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.miss_unheld_cube = p_self->plant_miss == "unheld_cube";
 		defects.miss_tick_zero = p_self->plant_miss == "tick_zero";
 		defects.miss_beyond_kept = p_self->plant_miss == "beyond_kept";
+		defects.miss_nowhere_sees = p_self->plant_miss == "nowhere_sees" || p_self->plant_miss == "nowhere_sees_across";
 		defects.miss_across_left_out = p_self->plant_miss == "across_left_out";
 		defects.miss_across_beyond_kept = p_self->plant_miss == "across_beyond_kept";
 		defects.miss_across_band_dropped = p_self->plant_miss == "across_band_dropped";
@@ -4329,6 +4356,7 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ defects.miss_unheld_cube, "miss_unheld_cube" },
 		       std::pair<bool, const char*>{ defects.miss_tick_zero, "miss_tick_zero" },
 		       std::pair<bool, const char*>{ defects.miss_beyond_kept, "miss_beyond_kept" },
+		       std::pair<bool, const char*>{ defects.miss_nowhere_sees, "miss_nowhere_sees" },
 		       std::pair<bool, const char*>{ defects.miss_across_left_out, "miss_across_left_out" },
 		       std::pair<bool, const char*>{ defects.miss_across_beyond_kept, "miss_across_beyond_kept" },
 		       std::pair<bool, const char*>{ defects.miss_across_band_dropped, "miss_across_band_dropped" },
@@ -4367,8 +4395,9 @@ struct IslandRelayWorkload : TestWorkload {
 		if (p_self->scenario == "two_zones" || p_self->scenario == "kill_each" || p_self->scenario == "kill_one") {
 			p_self->zones = 2;
 		}
-		// In zone z, A is participant 2z and B is 2z + 1. A is granted the cubes of its zone. Nobody else is
-		// granted anything.
+		// In zone z, A is participant 2z and the intruder is 2z + 1. A is granted the cubes of its zone. The intruder
+		// is granted nothing and holds nothing, so it stands nowhere and is to be handed nothing. After them comes each
+		// zone's B: a second session of A's player, which stands where A does and only watches.
 		std::vector<std::unique_ptr<Participant>> owned;
 		std::vector<Participant*> participants;
 		for (int zone = 0; zone < p_self->zones; zone++) {
@@ -4408,6 +4437,15 @@ struct IslandRelayWorkload : TestWorkload {
 			participants[2 * zone + 1]->byes_to_send = zone == 0 ? p_self->stray_byes : 0;
 			participants[2 * zone]->pushes_twice = p_self->pushes_twice;
 			co_await grant(p_database, participants[2 * zone]->player, (uint32_t)zone);
+		}
+		for (int zone = 0; zone < p_self->zones; zone++) {
+			owned.push_back(std::make_unique<Participant>());
+			Participant* watcher = owned.back().get();
+			participants.push_back(watcher);
+			watcher->player = participants[2 * zone]->player;
+			watcher->zone = (uint32_t)zone;
+			watcher->asks_directory_for = (uint32_t)zone;
+			watcher->loss = p_self->loss;
 		}
 		if (p_self->scenario == "two_zones") {
 			// It asks the directory for zone 0 and then names zone 1 in everything it sends. It is granted zone 1,
@@ -4467,16 +4505,27 @@ struct IslandRelayWorkload : TestWorkload {
 			other->build_after = &p_self->first_build_committed;
 			co_await grant_fact(p_database, "circle_owner", "404", "8");
 		}
+		if (p_self->scenario == "overlay") {
+			// It stays on the default overlay and stands beside A with a cube of its own.
+			owned.push_back(std::make_unique<Participant>());
+			Participant* neighbour = owned.back().get();
+			participants.push_back(neighbour);
+			neighbour->player = 606;
+			neighbour->moves_cubes = true;
+			neighbour->releases_first = false;
+			neighbour->held_cube = 5;
+			co_await grant(p_database, neighbour->player, 0);
+		}
 		if (p_self->comes_back) {
 			owned.push_back(std::make_unique<Participant>());
 			participants.push_back(owned.back().get());
-			owned.back()->player = 505;
+			owned.back()->player = participants[0]->player;
 			owned.back()->comes_back = true;
 		}
 		if (p_self->late_joiner) {
 			owned.push_back(std::make_unique<Participant>());
 			participants.push_back(owned.back().get());
-			owned.back()->player = 303;
+			owned.back()->player = participants[0]->player;
 			owned.back()->loss = p_self->loss;
 			owned.back()->joins_at = 4.0;
 		}
@@ -4509,7 +4558,7 @@ struct IslandRelayWorkload : TestWorkload {
 		TraceEvent("IslandRelayResult")
 		    .detail("Scenario", p_self->scenario)
 		    .detail("Passed", passed)
-		    .detail("Accepted", participants[1]->accepted.size())
+		    .detail("Accepted", participants[2 * p_self->zones]->accepted.size())
 		    .detail("Pushed", participants[0]->pushed)
 		    .detail("Heartbeats", participants[1]->heartbeats);
 		p_self->verified = passed;
