@@ -21,10 +21,14 @@ const RANGES := "res://motion_matching/joint_ranges.yamlld"
 ## native/walking_legs.hpp Bone: a bone of the spine by its name, a bone of the legs by the part that drives it.
 const BONES: PackedStringArray = ["Hips", "Spine", "Chest", "UpperChest", "Neck", "LeftLeg", "LeftShin", "LeftFoot", "LeftToeBase",
 		"RightLeg", "RightShin", "RightFoot", "RightToeBase"]
+enum { NEAR, MIDDLE, FAR }
+## What the scoring weighs: the way to come and where it faces, the joints and their speeds, and how much better a pose
+## has to be than the one that plays. The guest has 1, 1, 1, 1, 0.2; with that the feet jump at two thirds of the switches.
+const WEIGHTS: PackedFloat64Array = [1.0, 1.0, 2.0, 2.0, 0.5]
 const SPINE_FROM := 1
 const SPINE_TO := 4
 const NECK := 4
-const FAULTS: PackedStringArray = ["hips without support", "legs cross", "hip out of range", "jump at a switch", "foot out of reach"]
+const FAULTS: PackedStringArray = ["hips without support", "legs cross", "hip out of range", "jump at a switch", "foot out of reach", "stepped sideways"]
 const OPTIONAL: PackedStringArray = ["Chest", "UpperChest", "LeftToeBase", "RightToeBase"]
 
 
@@ -53,6 +57,8 @@ var plain := true
 var counts := PackedFloat64Array()
 ## How long the last frame's steps took, but for the bones.
 var microseconds := 0
+## And how long the bones took.
+var bones_microseconds := 0
 var _avatar: Node3D
 var _matcher: RefCounted
 var _bones := PackedInt32Array()
@@ -85,6 +91,7 @@ static func load_matcher() -> String:
 	var matcher: RefCounted = ClassDB.instantiate(&"MotionMatching")
 	var said: String = matcher.mm_load_clips(FileAccess.get_file_as_bytes(CLIPS))
 	if said.begins_with("LOADED"):
+		matcher.legs_weights(WEIGHTS[0], WEIGHTS[1], WEIGHTS[2], WEIGHTS[3], WEIGHTS[4])
 		said = matcher.mm_bake()
 	if not said.begins_with("BAKED"):
 		return "%s: %s" % [CLIPS, said]
@@ -146,8 +153,10 @@ func _rig(p_avatar: Node3D, p_rows: Array = []) -> String:
 	return ""
 
 
-## After avatar.gd follow() has put the body in its place: this frame's hips and legs.
-func step(p_frame: RefCounted) -> void:
+## After avatar.gd follow() has put the body in its place: this frame's hips and legs. p_level: how much is done for them.
+## NEAR searches ten times a second; MIDDLE every 0.4 s, and plays the clip on between; FAR never, everybody walks with
+## one clip at their own speed. The feet are planted at each, and the stride goes on from one to another.
+func step(p_frame: RefCounted, p_level := NEAR) -> void:
 	var started := Time.get_ticks_usec()
 	var skeleton: Skeleton3D = _avatar.skeleton
 	var place := skeleton.global_transform
@@ -158,7 +167,7 @@ func step(p_frame: RefCounted) -> void:
 	var answer: PackedFloat64Array = _matcher.legs_match(PackedFloat64Array([p_frame.delta, head.x, head.y, head.z, p_frame.facing + PI,
 			velocity.x, velocity.y, velocity.z, p_frame.floor_height, float(p_frame.jumped),
 			turn.x.x, turn.y.x, turn.z.x, turn.x.y, turn.y.y, turn.z.y, turn.x.z, turn.y.z, turn.z.z,
-			place.origin.x, place.origin.y, place.origin.z, size, float(planting)]))
+			place.origin.x, place.origin.y, place.origin.z, size, float(planting), float(p_level)]))
 	if answer.is_empty():
 		return
 	matched.clip = int(answer[0])
@@ -199,6 +208,7 @@ func clip_name() -> String:
 func _pose_bones() -> void:
 	if _fitted.is_empty():
 		return
+	var started := Time.get_ticks_usec()
 	var skeleton: Skeleton3D = _avatar.skeleton
 	for index in _bones.size():
 		if _bones[index] < 0:
@@ -207,3 +217,4 @@ func _pose_bones() -> void:
 		skeleton.set_bone_pose(_bones[index], Transform3D(Basis(Vector3(_fitted[at], _fitted[at + 3], _fitted[at + 6]),
 				Vector3(_fitted[at + 1], _fitted[at + 4], _fitted[at + 7]), Vector3(_fitted[at + 2], _fitted[at + 5], _fitted[at + 8])),
 				Vector3(_fitted[at + 9], _fitted[at + 10], _fitted[at + 11])))
+	bones_microseconds = Time.get_ticks_usec() - started

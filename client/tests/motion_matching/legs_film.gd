@@ -72,7 +72,7 @@ func _initialize() -> void:
 ## A PuzzleBoard, so that a foot that slides is seen to, and its place can be read from a picture. The plane that
 ## takes the shadow is over it.
 func _add_floor() -> void:
-	var board: Node3D = PuzzleFloor.new().setup(PuzzleFloor.pattern_material(), 0, false, 0.1)
+	var board: Node3D = PuzzleFloor.new().setup(PuzzleFloor.pattern_material(), 0, false, 0.25)
 	root.add_child(board)
 	var shadow := StandardMaterial3D.new()
 	shadow.albedo_color = Color.WHITE
@@ -102,8 +102,8 @@ func _process(p_delta: float) -> bool:
 	_parts[0].pose = head
 	var body := Transform3D(Basis(Vector3.UP, head.basis.get_euler().y), head.origin)
 	var swing := 0.12 * sin(_now * TAU * 0.95)
-	_parts[1].pose = body * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(-0.24, -0.66, -0.06 + swing))
-	_parts[2].pose = body * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0.24, -0.66, -0.06 - swing))
+	_parts[1].pose = body * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(-0.30, -0.66, -0.06 + swing))
+	_parts[2].pose = body * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0.30, -0.66, -0.06 - swing))
 	_avatar.follow(_parts, 0.0, p_delta)
 	_follow = _follow.lerp(Vector3(head.origin.x, ScriptedPerson.HEAD_HEIGHT, head.origin.z), 1.0 - exp(-p_delta / 0.25))
 	var at := _follow + (VIEWS[_view] as Vector3)

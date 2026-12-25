@@ -12,12 +12,14 @@
 //   mm_load_clips(bytes)    the clips of a file of clips.hpp, each through mm_add_clip
 //   mm_pose(clip, time)     where the joints of clips.hpp are in the clip's own space: 12 numbers a joint, the rotation
 //                           by rows and then the place, and then the heights of a planted ankle and of a planted toe
+//   legs_weights(...)       what the matcher's scoring weighs (mm::Settings), between mm_load_clips and mm_bake
 //   legs_rest(numbers)      the avatar: for every bone of walking_legs.hpp Bone whether it is there, its place at rest in
 //                           the skeleton (12), the one of these bones above it or -1, and the place at rest of its own
 //                           parent in the skeleton (12); then the joints' ranges: knee, ankle up, ankle down, toe
 //   legs_match(frame)       the first step, for one drawn frame. frame: seconds, the head bone's place (3), the way the
 //                           head faces, the speed of the head (3), the floor's height, whether the person was put
-//                           elsewhere, the skeleton's turn by rows (9) and its place (3), its size, whether feet are planted.
+//                           elsewhere, the skeleton's turn by rows (9) and its place (3), its size, whether feet are planted, and
+//                           walker.hpp Level.
 //                           Gives: clip, seconds, switched, the clip's place in the world: its turn by rows (9), its
 //                           size and its origin (3); the point the body stands over (3), the way it faces, crouched, moving
 //   legs_fit(parts)         the third, with the clip's own pose when parts is empty, else with those 12 numbers a part in
@@ -54,6 +56,17 @@ Variant mm_load_clips(PackedArray<uint8_t> bytes)
         mm_add_clip(String(clip.name), String(names), PackedArray<int32_t>(parents), PackedArray<float>(clip.transforms), clip.rate, clip.loop);
     walking_legs::loaded = std::move(clips);
     return Variant(String("LOADED clips " + std::to_string(walking_legs::loaded.size())));
+}
+
+Variant legs_weights(double place, double facing, double bones, double bone_speeds, double margin)
+{
+    mm::Settings& settings = g_db.settings;
+    settings.w_traj_pos = (float)place;
+    settings.w_traj_facing = (float)facing;
+    settings.w_bone_pos = (float)bones;
+    settings.w_bone_vel = (float)bone_speeds;
+    settings.switch_margin = (float)margin;
+    return Variant(String("WEIGHTS"));
 }
 
 Variant mm_pose(int64_t clip, double time)
@@ -117,7 +130,7 @@ Variant legs_match(PackedArray<double> frame_numbers)
     using namespace walking_legs;
     const std::vector<double>& in = frame_numbers.elements;
     Person& person = *of_call;
-    if (in.size() != 24)
+    if (in.size() != 25)
         return Variant(PackedArray<double>({}));
     Frame frame;
     frame.seconds = in[0];
@@ -131,6 +144,7 @@ Variant legs_match(PackedArray<double> frame_numbers)
     frame.standing_height = person.avatar.bones[NECK].place.at.y * person.size;
     person.fit.planting = in[23] != 0;
     person.frame = frame;
+    person.level = std::clamp((int)in[24], (int)NEAR, (int)FAR);
     std::vector<double> out;
     if (!match(person, frame, person.size))
         return Variant(PackedArray<double>(out));
@@ -418,6 +432,7 @@ void initialize(void*, GDExtensionInitializationLevel level)
         register_guest();
         ADD_API_FUNCTION(mm_load_clips, "String", "PackedByteArray bytes", "");
         ADD_API_FUNCTION(mm_pose, "PackedFloat32Array", "int clip, float time", "");
+        ADD_API_FUNCTION(legs_weights, "String", "float place, float facing, float bones, float bone_speeds, float margin", "");
         ADD_API_FUNCTION(legs_rest, "String", "PackedFloat64Array numbers", "");
         ADD_API_FUNCTION(legs_match, "PackedFloat64Array", "PackedFloat64Array frame", "");
         ADD_API_FUNCTION(legs_fit, "PackedFloat64Array", "PackedFloat64Array parts", "");

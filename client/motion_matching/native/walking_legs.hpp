@@ -115,13 +115,14 @@ struct Walk
     static constexpr double lean_most = 0.17, lean_quick = 0.08, quick = 0.5; // a head goes so far before the feet follow
     static constexpr double stops_under = 0.12, stops_after = 0.25;
     static constexpr double turns_from = 45.0 * pi / 180.0, turned_within = 4.0 * pi / 180.0;
+    static constexpr double aims_after = 1.1, aims_most = 45.0 * pi / 180.0, settles_from = 12.0 * pi / 180.0;
     static constexpr double crouches_under = 0.80, stands_over = 0.86;
 
     Vector stand; // the point the body stands over
     Vector stand_velocity;
     double yaw = 0; // the way the body faces
     bool moving = false, turning = false, crouched = false, known = false;
-    double slow_for = 0;
+    double slow_for = 0, gone_sideways = 0, aim = 0;
 
     void step(const Frame& frame, double leg)
     {
@@ -139,7 +140,8 @@ struct Walk
         if (!moving && (flat_length(off) > lean_most * leg || (speed > quick && flat_length(off) > lean_quick * leg)))
             moving = true;
         slow_for = speed < stops_under ? slow_for + frame.seconds : 0;
-        if (moving && slow_for > stops_after)
+        const bool stopped = moving && slow_for > stops_after;
+        if (stopped)
             moving = false;
         if (moving && frame.seconds > 0)
         {
@@ -150,7 +152,14 @@ struct Walk
         }
         else
             stand_velocity = {};
-        const double turn = wrapped(frame.head_yaw - yaw);
+        // Somebody who goes sideways for a step or two keeps facing ahead. For a longer way their hips turn toward it.
+        const Vector goes = about_up(frame.head_yaw).transposed() * stand_velocity;
+        const bool sideways = moving && std::fabs(goes.x) > 0.15 && std::fabs(goes.x) > (aim != 0 ? 0.4 : 1.0) * std::fabs(goes.z);
+        gone_sideways = sideways ? gone_sideways + std::fabs(goes.x) * frame.seconds : 0;
+        aim = gone_sideways > aims_after * leg ? std::clamp(std::atan2(goes.x, std::fabs(goes.z)), -aims_most, aims_most) * (goes.z < -0.3 * std::fabs(goes.x) ? -1.0 : 1.0) : 0;
+        if (stopped)
+            turning = std::fabs(wrapped(frame.head_yaw - yaw)) > settles_from;
+        const double turn = wrapped(frame.head_yaw + aim - yaw);
         turning = turning ? std::fabs(turn) > turned_within : std::fabs(turn) > turns_from;
         if (moving || turning)
         {
@@ -205,7 +214,8 @@ struct Foot
     // the one to the other, and neither moves.
     Vector print[2];
     // Where the foot was let go, from where it is wanted, and how long ago.
-    Vector carry;
+    Vector carry, goal;
+    bool behind = false; // its goal is not yet where it is wanted
     double carry_yaw = 0, carry_pitch = 0, let_go = 1e9;
     bool steps = false; // a step that is not in the clip, to bring a foot back under the body
     Vector sole_before[2];
@@ -213,11 +223,12 @@ struct Foot
 };
 
 // Why the matched pose was not shown. A person sees a body that is wrong at once, and a plain stand not at all.
-enum Fault { UNSUPPORTED, LEGS_CROSS, HIP_RANGE, JUMPED, NOT_REACHED, FAULTS };
+// SIDEWAYS is no fault of a pose: the clips step sideways with one leg across the other, and that looks odd.
+enum Fault { UNSUPPORTED, LEGS_CROSS, HIP_RANGE, JUMPED, NOT_REACHED, SIDEWAYS, FAULTS };
 
 struct Fit
 {
-    static constexpr double low = 0.06, slow = 0.35, fast = 0.6; // Body.cpp: 0.06 m, and 0.01 m a frame at 30 a second
+    static constexpr double low = 0.06, comes_down = 0.025, slow = 0.35, fast = 0.6; // Body.cpp: 0.06 m, and 0.01 m a frame at 30 a second
     static constexpr double reach = 0.996, solved_reach = 0.999;
     static constexpr double heel_behind = 0.36; // of the way from the ankle to the toe joint, behind the ankle
     static constexpr double sole_slack = 0.012, pitch_slack = 4.0 * pi / 180.0; // what a clip's flat foot is off by
@@ -228,10 +239,12 @@ struct Fit
     static constexpr double stray_yaw_most = 0.7;
     // The plain stand: a foot this far from its place under the body steps there, of a leg.
     static constexpr double plain_stray_still = 0.10, plain_stray = 0.16, plain_stray_yaw = 0.45;
+    static constexpr double goal_goes_most = 4.0; // of a leg, a second
+    static constexpr double plain_apart_least = 0.14;
     static constexpr double plain_least = 0.6, plain_eases = 0.3; // seconds it is kept, and taken up in
     static constexpr double trunk_bends = 36.0 * pi / 180.0; // of a deep crouch
     // What a matched pose may do, lengths of a leg.
-    static constexpr double support_walking = 0.28, support_running = 0.5, feet_apart_least = 0.07;
+    static constexpr double support_walking = 0.28, support_running = 0.5, feet_apart_least = 0.07, crossed_most = 0.05;
     static constexpr double hip_back_most = 0.52, hip_ahead_most = 2.0;
     static constexpr double jump_turn_most = 12.0 * pi / 180.0, jump_foot_most = 0.045;
 
@@ -289,7 +302,7 @@ struct Fit
             matched_ankle_before[side] = wanted[side].ankle;
         matched_hips_before = matched_hips;
         if (fault >= 0 && !still)
-            plain_for = plain_least;
+            plain_for = std::max(plain_for, plain ? plain_least : since_change < 1.5 ? 2.0 * plain_least : plain_least);
         else
             plain_for -= seconds;
         const bool plain_now = planting && (still || plain_for > 0);
@@ -318,6 +331,16 @@ struct Fit
             hips_wanted = about_side(0.6 * bend);
             for (int side = 0; side < 2; side++)
                 wanted[side] = plain_foot(avatar, frame, size, side, walk, behind);
+            // A foot that steps comes down beside the one that stands, and not across it.
+            for (int side = 0; side < 2; side++)
+            {
+                const Foot& other = feet[1 - side];
+                const double outward = side == 0 ? 1.0 : -1.0;
+                const Vector stands = other.planted ? other.ankle : wanted[1 - side].ankle;
+                const double gap = (faces_back * (wanted[side].ankle - stands)).x * outward;
+                if (!feet[side].planted && gap < plain_apart_least * leg)
+                    wanted[side].ankle = wanted[side].ankle + faces * Vector{outward * (plain_apart_least * leg - gap), 0, 0};
+            }
         }
 
         // The hips: as far behind the head as the pose has them, and as high as the torso is long. It is never longer:
@@ -398,6 +421,9 @@ struct Fit
     int fault_of(const Avatar& avatar, const Pose& pose, double size, double leg, const Wanted wanted[2], const Turn& turn, const Walk& walk, Vector behind) const
     {
         const Vector hips{walk.stand.x + behind.x, 0, walk.stand.z + behind.z};
+        const Vector goes = about_up(walk.yaw).transposed() * walk.stand_velocity;
+        if (walk.moving && std::fabs(goes.x) > (plain ? 1.2 : 1.4) * std::fabs(goes.z) && std::fabs(goes.x) > 0.15)
+            return SIDEWAYS;
         const bool runs = flat_length(walk.stand_velocity) > 1.9 * leg / 0.8;
         // The hips from the line between the feet.
         const Vector first{wanted[0].ankle.x, 0, wanted[0].ankle.z}, second{wanted[1].ankle.x, 0, wanted[1].ankle.z}, line = second - first;
@@ -405,6 +431,8 @@ struct Fit
         if (flat_length(hips - first - line * along) > (runs ? support_running : support_walking) * leg)
             return UNSUPPORTED;
         const Vector apart = about_up(walk.yaw).transposed() * (first - second);
+        if (apart.x < -crossed_most * leg)
+            return LEGS_CROSS;
         if (std::fabs(apart.z) < 0.12 * leg && std::fabs(apart.x) < feet_apart_least * leg && std::fabs(wanted[0].ankle.y - wanted[1].ankle.y) < 0.2 * leg)
             return LEGS_CROSS;
         for (int side = 0; side < 2; side++)
@@ -477,7 +505,7 @@ struct Fit
             wanted.ankle.y = pose.to_world(part_ankle.at).y + avatar.bones[LEFT_FOOT + 4 * side].place.at.y * size - pose.ankle_height * pose.size;
         }
         const double scale = leg / 0.8;
-        wanted.rests = clearance < low * scale && (foot.planted ? speed < fast * scale : speed < slow * scale);
+        wanted.rests = clearance < (foot.planted ? low : comes_down) * scale && (foot.planted ? speed < fast * scale : speed < slow * scale);
         // Body.cpp: the knee goes where the pose has it from the middle of the leg, and a little ahead.
         const Vector part_hip = pose.to_world(pose.parts[walk_clips::LEFT_LEG + 4 * side].at), part_knee = pose.to_world(pose.parts[walk_clips::LEFT_SHIN + 4 * side].at);
         wanted.pole = part_knee - (part_hip + pose.to_world(part_ankle.at)) * 0.5 + about_up(wanted.yaw) * Vector{0, 0, 0.05};
@@ -527,10 +555,13 @@ struct Fit
             const Foot& other = feet[1 - side];
             const Vector stray = foot.ankle - raw;
             const double yaw_off = std::fabs(wrapped(foot.yaw - wanted.yaw));
-            const double off = flat_length(stray) / leg + 0.25 * yaw_off;
+            // Of two feet as far off the one goes first that is on the side the body goes to.
+            const Vector way = raw - foot.ankle, apart = both[side].ankle - both[1 - side].ankle;
+            const bool ahead = plain && !still && dot(apart, way) > 0.3 * length(apart) * length(way), after = plain && !still && dot(apart, way) < -0.3 * length(apart) * length(way);
+            const double off = flat_length(stray) / leg + 0.25 * yaw_off + (ahead ? 0.1 : 0.0);
             const Vector other_stray = other.ankle - both[1 - side].ankle;
-            const double other_off = flat_length(other_stray) / leg + 0.25 * std::fabs(wrapped(other.yaw - both[1 - side].yaw));
-            const bool strayed = plain ? flat_length(stray) > (still ? plain_stray_still : plain_stray) * leg || yaw_off > plain_stray_yaw
+            const double other_off = flat_length(other_stray) / leg + 0.25 * std::fabs(wrapped(other.yaw - both[1 - side].yaw)) + (after ? 0.1 : 0.0);
+            const bool strayed = plain ? flat_length(stray) > (still ? plain_stray_still : ahead ? 0.4 * plain_stray : plain_stray) * leg || yaw_off > plain_stray_yaw
                                        : flat_length(stray) > stray_most * leg || yaw_off > stray_yaw_most;
             const bool far = needed_drop(avatar, side, size, socket, foot.ankle) > room + 0.02 * leg;
             const bool other_holds = other.known && other.planted && other.let_go > 0.04;
@@ -546,18 +577,23 @@ struct Fit
         }
         else if (changed)
         {
-            foot.steps = plain;
+            foot.steps = wanted.rests;
             let_go(foot, wanted);
         }
         if (!foot.planted)
         {
             const double left = 1.0 - eased(foot.let_go / (foot.steps ? plain_step_seconds : carry_seconds));
-            foot.ankle = raw + foot.carry * left;
+            // Where a step goes to may change while it is under way, as when the other foot comes down.
+            const Vector further = raw - foot.goal;
+            const double most = (plain ? goal_goes_most : 2.0 * goal_goes_most) * leg * frame.seconds;
+            foot.goal = foot.steps || foot.behind ? foot.goal + further * std::min(1.0, most / std::max(length(further), 1e-9)) : raw;
+            foot.behind = length(raw - foot.goal) > 1e-6;
+            foot.ankle = foot.goal + foot.carry * left;
             foot.yaw = wrapped(wanted.yaw + foot.carry_yaw * left);
             foot.pitch = wanted.pitch + foot.carry_pitch * left;
             if (foot.steps)
-                foot.ankle.y += 0.09 * leg * std::sin(pi * std::clamp(foot.let_go / plain_step_seconds, 0.0, 1.0));
-            else if (wanted.rests)
+                foot.ankle.y += std::max(0.0, 0.09 * leg - std::max(0.0, foot.carry.y)) * std::sin(pi * std::clamp(foot.let_go / plain_step_seconds, 0.0, 1.0));
+            else if (wanted.rests && std::fabs(foot.ankle.y - raw.y) < 0.01)
             {
                 Vector under[2];
                 foot.planted = true;
@@ -638,6 +674,7 @@ struct Fit
     {
         foot.carry = foot.ankle - wanted.ankle;
         foot.carry_yaw = wrapped(foot.yaw - wanted.yaw);
+        foot.goal = wanted.ankle;
         foot.carry_pitch = foot.pitch - wanted.pitch;
         foot.let_go = 0;
     }
