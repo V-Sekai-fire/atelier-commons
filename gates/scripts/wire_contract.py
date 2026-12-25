@@ -65,7 +65,8 @@ def runs(places):
 with open(sys.argv[1], encoding="utf-8") as file:
     document = yaml.load(file, UniqueKeys)
 with open(sys.argv[2], encoding="utf-8") as file:
-    wire = json.load(file)["wire"]
+    core = json.load(file)
+wire = core["wire"]
 observed = dict(argument.split("=", 1) for argument in sys.argv[3:])
 
 components = document["components"]
@@ -138,6 +139,12 @@ for name, message in messages.items():
             fault(f"{name}: the document has {row[2]} at {row[0]} of the run, {row[1]} bytes, {row[3]}, and core.json has not")
 
 
+for name, message in messages.items():
+    for field, value in message["x-wire"].get("constants", {}).items():
+        if core["players"].get(field) != value:
+            fault(f"{name}: {field} is {value} in the document and {core['players'].get(field)} in core.json")
+
+
 # --- the document and the codecs --------------------------------------------------------------------------------------
 def placed(name, fields, places):
     """Each field with the bytes it takes, in order. The fields must take all of them."""
@@ -192,13 +199,18 @@ def expected():
                     fields[other] = (runs(packet[field][1]), kind)
             if not isinstance(layout["sub_index"], int):
                 fields["sub_index"] = (runs(packet["sub_index"][1]), packet["sub_index"][0])
+        for field, value in layout.get("constants", {}).items():
+            at, kind = fields.pop(field)
+            if kind != "u8":
+                fault(f"{name}: {field} is a constant of {kind}, and only one byte can be")
+            constants[name, int(at.partition("-")[0])] = value
         result[name] = (size, numbers["packet_classes"].get(layout["class"]), 0, fields)
     return result
 
 
 def read_lines(path):
     """The same from what a codec was seen to do, and its numbers and bits."""
-    seen, tables = {}, {}
+    seen, tables, fixed = {}, {}, {}
     with open(path, encoding="utf-8") as file:
         for line in file:
             words = line.split()
@@ -216,18 +228,21 @@ def read_lines(path):
                 if words[0] == "message":
                     whole = len(words) > 3
                     seen[name] = (int(words[2]), int(words[4]) if whole else None, int(words[6], 16) if whole else None, {})
+                elif words[0] == "constant":
+                    fixed[name, int(words[2])] = int(words[3])
                 elif words[0] == "field":
                     seen[name][3][words[-1]] = (words[2], " ".join(words[3:-1]))
                 else:
                     fault(f"{path}: {line.strip()}: not a line of a probe")
     if not seen or not tables:
         fault(f"{path}: the probe said nothing")
-    return seen, tables
+    return seen, tables, fixed
 
 
+constants = {}  # (message, byte): its value
 wanted = expected()
 for side, path in observed.items():
-    seen, tables = read_lines(path)
+    seen, tables, fixed = read_lines(path)
     lacks, used = set(document["info"]["x-not-in-codec"][side]), set()
 
     def missing(what):
@@ -254,6 +269,9 @@ for side, path in observed.items():
                 (places, kind), (places_seen, kind_seen) = fields[field], seen[name][3][field]
                 if places != places_seen or kind_seen not in ("-", kind):
                     fault(f"{side}: {name}: {field} is bytes {places_seen}, {kind_seen}, in the codec, and bytes {places}, {kind}, in the document")
+    for name, at in sorted(set(constants) | set(fixed)):
+        if name in seen and constants.get((name, at)) != fixed.get((name, at)):
+            fault(f"{side}: {name}: byte {at} is always {fixed.get((name, at), 0)} in the codec and {constants.get((name, at), 0)} in the document")
     lists = {word: numbers[table] for word, table in NUMBERS.items()}
     lists.update({f"bit {name}": message["x-wire"]["bits"]["parts"] for name, message in messages.items() if "bits" in message["x-wire"]})
     for word, table in lists.items():

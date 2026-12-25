@@ -54,9 +54,9 @@ type 3, its `gid` is 0, its `class_owner` is `0x80000000`, and its `sub_index` i
 | 16–17 | `direction_x`        | Int16      | the direction along the world's X, with 32767 as full                  |
 | 18–19 | `direction_z`        | Int16      | the direction along the world's Z, with 32767 as full                  |
 | 20–21 | `parts`              | u16        | the parts that are tracked now, as in [the avatar](entity_packet.md#the-parts-of-a-body) |
-| 22    | `earlier`            | u8         | how many of the seven places at 24 are used, 0 to 7                    |
+| 22    | `earlier_count`      | u8         | how many of the seven places at 24 are used, 0 to 7                    |
 | 23    | `crossed`            | u8         | 0, or _c_ from 1 to 8: the first tick on this island was `tick` − (_c_ − 1) |
-| 24–51 | `earlier_directions` | 14 × Int16 | seven places of an X and a Z: place _i_, from 1, is of the _i_-th tick before `tick` |
+| 24–51 | `earlier`            | 14 × Int16 | seven places of an X and a Z: place _i_, from 1, is of the _i_-th tick before `tick` |
 | 52–59 | `tick_there`         | u64        | with `crossed`, the last tick on the island before                     |
 | 60–63 | `zone_there`         | u32        | with `crossed`, that island                                            |
 
@@ -177,7 +177,24 @@ and a certificate hash the row is up to 71 characters, and a run has room for 65
 A request about one cube isn't an entity packet. It's 13 bytes, or 17 with an identity: the operation (u8), then
 `zone`, `gid`, and `player` (u32 each), then the identity (u32). An answer is 5 bytes, or 9 with an identity: the
 answer (u8), then `gid` (u32), then the identity that it answers (u32). Unlike the rest of the wire, these numbers
-have the most significant byte first. netphysd takes requests of 13 bytes only.
+have the most significant byte first. As a datagram, netphysd takes requests of 13 bytes only.
+
+### On a stream
+
+> netphysd has the code, and hasn't run with it yet. The client doesn't open the stream yet, and the recruited role
+> doesn't take it.
+
+A datagram may be lost, and a request then has no answer. So a client may open one stream with both directions, and make its
+requests on it. Each message has its length before it, a u16 with the most significant byte first:
+
+| Length | Message |
+| --- | --- |
+| 100 | a command packet, as in a datagram; netphysd passes over it |
+| 17 | from the client: a request, and its number in the place of the identity |
+| 9 | from the authority: an answer, and the number of the request that it answers |
+
+- Any other length ends the stream. So does a second stream, which ends alone, and the first goes on.
+- An answer goes back the way its request came.
 
 ### The operations
 
@@ -200,13 +217,17 @@ have the most significant byte first. netphysd takes requests of 13 bytes only.
 | 4 | `unknown` | never sent; a program may use it inside for an outcome that it doesn't know |
 | 5 | `busy` | it isn't done and won't be, because the island takes no more now; ask again, as a new request |
 | 6 | `pending` | it's held, and its real answer comes later |
+| 7 | `rests` | the cube that was released has come to rest |
+| 8 | `taken` | the cube that was released is somebody's again, or was put back at its start |
 
 - "Pending" is the only answer that isn't final. A client goes on waiting, and doesn't ask for the same thing as a
   new request. An authority may send it any number of times, or never.
 - "Busy" is sent only when it's certain that the action hasn't committed and can't. See
   [unknown commit results](tick.md#unknown-commit-results). A new request has a new identity.
 - A client treats a number that it doesn't know as final and not done.
-- netphysd sends the first four only.
+- "Rests" and "taken" are news of a cube after its release was committed. One of the two comes, once, on the stream, with
+  the number of the release. A release in a datagram gets neither.
+- netphysd sends the first four, and on the stream these two. The recruited role sends neither of the two.
 
 ## Known answers
 

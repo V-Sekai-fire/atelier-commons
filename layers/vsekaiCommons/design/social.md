@@ -18,9 +18,9 @@ local, roles, the live feed, and the density map. Read [presence](presence.md) f
   [What every player sees](presence.md#what-every-player-sees).
 - People are sent as intents. The authority says where a person is after a tick and at which velocity they walk, and
   it and every client step them from there with [the same whole-number arithmetic](moving.md#the-step). It says it
-  again when the intent changes, and once a second in any case.
-- The authority says when a person has left. Silence alone removes them only after about 3 seconds, so nobody
-  vanishes because a few datagrams were lost, or because they stood still.
+  again when the intent changes, and when the connection lost it.
+- The authority says when a person has left. Silence removes nobody, so nobody vanishes because a few datagrams were
+  lost, or because they stood still.
 - The goal is a crowd of about 2,000 people in a place, 500 of them on one screen. Nothing has reached it yet. A
   crowd that is too large for the budget lowers detail and rate, and leaves nobody out.
 - Presence adds no role. The authority relays each player's tracked parts to the others without a commit for each

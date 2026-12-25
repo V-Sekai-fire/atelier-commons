@@ -21,6 +21,11 @@ they name sections and files that no longer exist.
   no row: shapes, content storage, the look, the social layer, and more. A row says when only the
   simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't
   dead-reckon, or that the engine isn't published are corrected.
+- 2026-12-25: a person is sent when they depart from what a viewer was told, and [again when it was
+  lost](entity_packet.md#when-an-avatar-is-sent). There are no keyframes and no repeats, and silence removes nobody. An
+  `avatar` has `crossings`, and a `tracked_part` has `turning`. `players.avatar_gone_after_ticks` is gone. Requests may be
+  made [on a stream](commands.md#on-a-stream), with the answers "rests" and "taken". An authority with this rule needs a
+  client with it.
 - 2026-12-25: [`MOVE`](commands.md#move) names the tick of the island's people at which its direction takes effect, and says
   again those of up to seven ticks before. Its run is 64 bytes. The authority keeps
   [a timeline for each person](moving.md#a-timeline-for-each-person), so a lost or late datagram changes nothing that's told

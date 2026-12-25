@@ -75,6 +75,7 @@ plant "a misspelt name of a field" 's/\[input_tick, u64\]/[input_tik, u64]/' "au
 plant "a misspelt name of a command" 's/\{ heartbeat: 1/{ heartbeet: 1/' "command_types: the document has heartbeet, 1, and core.json has not"
 plant "a dropped operation" 's/take: 1, state: 2/state: 2/' "the codec takes operation 1, and the document has no such number"
 plant "another byte order of a run" 's/run: \[\[4, 36\], \[56, 42\]\]/run: [[4, 30], [50, 48]]/' "authority: heartbeat: durable_tick is bytes 32-39"
+plant "another constant" 's/part_layout: 1 \}/part_layout: 2 }/' "authority: clientPart: byte 80 is always 1 in the codec and 2 in the document"
 plant "a part that a set can't name" 's/hips: 4, left: 15 \}/left: 15 }/' "the codec takes bit avatar 4, and the document has no such number"
 STEP
 
@@ -99,7 +100,7 @@ if plant added player_packets.h 's/^(\tuint16_t parts = 0; \/\/ bit n: .*)$/\1\n
 	echo "NOT CAUGHT  a field added to MOVE in the code and in nothing else"
 	exit 1
 fi
-grep -F "has_members<player::Move, 6>" "$WORK/added.build" | head -1 >"$WORK/named.log"
+grep -F "has_members<player::Move, 11>" "$WORK/added.build" | head -1 >"$WORK/named.log"
 test -s "$WORK/named.log" || { cat "$WORK/added.build"; exit 1; }
 echo "caught  a field added to MOVE in the code and in nothing else: it does not build"
 STEP
