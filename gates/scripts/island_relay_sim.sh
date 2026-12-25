@@ -320,7 +320,7 @@ reason_of() {
 	*free_release_refused) echo "nobody holds was refused" ;;
 	*arrival_order) echo "what a viewer was handed of another island is not what the oracle says it sees" ;;
 	*jump_control_untold) echo "jumped near a viewer was not handed to it in time" ;;
-	*ring_two_control_*) echo "were not read at the pace of the ring it stands in" ;;
+	*ring_two_control_* | *control_ring_forgotten) echo "were not read at the pace of the ring it stands in" ;;
 	*deposed_accepted) echo "of an instance that had lost its island" ;;
 	*deposed_sends) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
 	*byes_unbounded) echo "more actions waited at once than the queue may hold" ;;
