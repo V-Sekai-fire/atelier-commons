@@ -1,0 +1,8 @@
+# A planted control of spatial_fabric_hub: an upstream's answer is kept in one value, however long.
+[[test]]
+testTitle = 'spatial_fabric_hub_control_whole_answers'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'hub'
+    plant = 'whole_answers'
+    guestElf = 'map_guest.elf'

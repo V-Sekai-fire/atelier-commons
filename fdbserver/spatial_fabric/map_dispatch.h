@@ -31,7 +31,7 @@
 //    whichever hub's client made it.
 //  - A request that asks for an answer is run at most once however the commit goes, and however often the
 //    client repeats it. Its answer is written under ("msf","done",session,id) in the transaction that runs
-//    it, and every attempt looks there first.
+//    it, and every attempt looks there first. An answer longer than a value is kept in parts.
 //
 // Every actor here is a state machine with a mailbox (state_machine.h). A carrier puts the packets of a
 // session in the session's mailbox and is handed the packets to send back.
@@ -328,6 +328,10 @@ struct MapHub {
 	}
 };
 
+// The most bytes this map puts in one value, below FoundationDB's 100,000: a file or an answer longer than that is
+// kept in parts.
+constexpr size_t MAP_PART_BYTES = 80000;
+
 // A file of the map. The value under ("msf","file",path) is the content type, a line feed, then the bytes, or
 // the first of them: a file too long for one value goes on under ("msf","file_part",path,number), in order.
 // A file this map does not hold is the upstream's, when there is one.
@@ -536,15 +540,61 @@ inline Future<Void> place_at_read(Transaction* transaction, RequestOutcome* outc
 	co_return;
 }
 
+// A long answer is more than one value holds, so it is kept in parts: the first under `done_key`, and each after it
+// under that key with the part's number as one more element, which sorts them in order right behind it.
+inline void keep_answer(MapTransaction& writer,
+                        const std::string& done_key,
+                        const std::string& answer,
+                        size_t part_bytes) {
+	writer.set(done_key, answer.substr(0, part_bytes));
+	for (size_t offset = part_bytes, number = 1; offset < answer.size(); offset += part_bytes, number++) {
+		writer.set(done_key + netphys::releng::encodeTuple({ decimal_text(number, 20) }),
+		           answer.substr(offset, part_bytes));
+	}
+}
+
+// The answer kept under `done_key`, or nothing.
+inline Future<std::optional<std::string>> kept_answer(MapTransaction* reader, std::string done_key) {
+	std::optional<std::string> answer;
+	const std::string end = netphys::releng::strinc(done_key);
+	std::string begin = done_key;
+	for (;;) {
+		netphys::RangeResult rows = co_await reader->getRange(begin, end, 16);
+		for (const netphys::KeyValue& row : rows) {
+			answer = answer.value_or(std::string()) + row.value;
+			begin = row.key + '\0';
+		}
+		if (rows.size() < 16) {
+			co_return answer;
+		}
+	}
+}
+
+// Waits as the error asks before the transaction is tried again. False when trying again would fail the same way.
+inline Future<bool> may_retry(MapTransaction* transaction, int failure) {
+	try {
+		co_await transaction->onError(failure);
+	} catch (Error& error) {
+		if (error.code() == error_code_actor_cancelled) {
+			throw;
+		}
+		TraceEvent(SevWarnAlways, "SpatialFabricNotCommitted").error(error);
+		co_return false;
+	}
+	co_return true;
+}
+
 // Keeps the answer the upstream gave, so that the request, if the client repeats it, is not forwarded again.
-// It is a transaction of its own, after the fact: an upstream cannot be made part of this map's commit.
+// It is a transaction of its own, after the fact: an upstream cannot be made part of this map's commit. An answer
+// that cannot be kept is still the client's: the upstream has already done what it says.
 inline Future<Void> keep_forwarded_answer(MapHub* hub, std::string done_key, std::string answer) {
 	Transaction transaction(hub->database);
 	MapTransaction writer{ &transaction, hub->prefix };
 	for (;;) {
 		int failure = 0;
 		try {
-			writer.set(done_key, answer);
+			// The planted defect: one value, however long.
+			keep_answer(writer, done_key, answer, hub->plant == "whole_answers" ? answer.size() : MAP_PART_BYTES);
 			co_await writer.commit();
 			co_return;
 		} catch (Error& error) {
@@ -553,7 +603,10 @@ inline Future<Void> keep_forwarded_answer(MapHub* hub, std::string done_key, std
 			}
 			failure = error.code();
 		}
-		co_await writer.onError(failure);
+		bool again = co_await may_retry(&writer, failure);
+		if (!again) {
+			co_return;
+		}
 	}
 }
 
@@ -624,7 +677,7 @@ inline Future<RequestOutcome> run_map_request(MapSession* session,
 		int failure = 0;
 		try {
 			if (keeps_answer) {
-				std::optional<std::string> done = co_await writer.get(done_key);
+				std::optional<std::string> done = co_await kept_answer(&writer, done_key);
 				if (done.has_value()) {
 					outcome.answer = done.value();
 					co_await place_at_read(&transaction, &outcome);
@@ -664,7 +717,7 @@ inline Future<RequestOutcome> run_map_request(MapSession* session,
 			MapOutcome ran = co_await run_map_action(writer, hub->guest, request, hub->limits);
 			if (!ran.writes.empty() || !ran.events.empty()) {
 				if (keeps_answer) {
-					writer.set(done_key, ran.result);
+					keep_answer(writer, done_key, ran.result, MAP_PART_BYTES);
 				}
 				Future<Standalone<StringRef>> stamp = transaction.getVersionstamp();
 				co_await writer.commit();
@@ -683,13 +736,19 @@ inline Future<RequestOutcome> run_map_request(MapSession* session,
 			}
 			failure = error.code();
 		}
-		if (failure == error_code_transaction_too_old && ++runs_too_old == MAXIMUM_RUNS_TOO_OLD &&
-		    hub->plant != "endless_runs") {
+		bool again = failure != error_code_transaction_too_old || ++runs_too_old != MAXIMUM_RUNS_TOO_OLD ||
+		             hub->plant == "endless_runs";
+		if (again && hub->plant == "unanswered_failure") {
+			co_await writer.onError(failure);
+		} else if (again) {
+			again = co_await may_retry(&writer, failure);
+		}
+		if (!again) {
+			// Nothing of this run was committed.
 			outcome = RequestOutcome();
 			outcome.answer = MAP_FAILED_RESULT;
 			co_return outcome;
 		}
-		co_await writer.onError(failure);
 	}
 }
 
@@ -876,7 +935,7 @@ inline Future<Void> MapSession::perform(const SocketIoServer::Action& action,
 inline std::vector<std::pair<std::string, std::string>> map_file_rows(const std::string& path,
                                                                       const std::string& content_type,
                                                                       const std::string& bytes) {
-	const size_t part_bytes = 80000;
+	const size_t part_bytes = MAP_PART_BYTES;
 	std::vector<std::pair<std::string, std::string>> rows;
 	rows.emplace_back(netphys::releng::encodeTuple({ "msf", "file", path }),
 	                  content_type + "\n" + bytes.substr(0, part_bytes));
