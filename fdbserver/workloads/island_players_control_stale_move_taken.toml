@@ -1,0 +1,9 @@
+# Planted control for island_players: a MOVE older than 8 ticks still moves its player. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersControlStaleMoveTaken'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    plant_stale_move_taken = true

@@ -1,0 +1,13 @@
+# Planted control for island_relay_pushes_reordered: a push that comes after a newer one puts its older pose over it.
+# This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlPushOrderUnchecked'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    pushes_late = 0.2
+    pushes_twice = 0.1
+    plant_push_order_unchecked = true

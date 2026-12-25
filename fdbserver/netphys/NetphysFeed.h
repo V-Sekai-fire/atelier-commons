@@ -16,6 +16,8 @@
 #include "fz_ca.h"
 #include "fz_quic.h"
 
+#include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -55,21 +57,35 @@ inline constexpr uint64_t REPLY_LIFETIME_US = 1500000;
 
 // What a session still owes its peer, taken one datagram at a time as its connection sends.
 //
-// A state is latest-wins. The outbox holds at most one datagram per entity (a cube by its zone and gid, an
-// island's heartbeat by its zone), a newer one replaces it in place, and the entity that has waited longest
-// goes first. So it never holds more datagrams than there are entities, and never sends a state that a
-// newer one replaced. A reply goes ahead of every state, in the order of the replies, and is dropped once
-// it is REPLY_LIFETIME_US old.
+// A state is latest-wins. The outbox holds at most one datagram per entity (a cube by its zone and gid, a
+// person's part by its number too, an island's heartbeat by its zone), a newer one replaces it in place, and the entity
+// that has waited longest goes first. So it never holds more datagrams than there are entities, and never sends a state
+// that a newer one replaced. A reply goes ahead of every state, in the order of the replies, and is dropped once it is
+// REPLY_LIFETIME_US old.
+//
+// On a link that takes less than all of it, what is near goes before what is far, and people before cubes; but whatever
+// has waited longer than its patience goes before that, so that everything comes more seldom and nothing stays away.
+enum class SendRank : uint8_t { first, person_near, parts, person, person_far, cube_near, cube, cube_far };
+inline constexpr size_t SEND_RANKS = 8;
+// With the steps between two sends of its ring (sight_rings.h) a person waits at most sixteen steps of 1/32 s. The
+// first rank needs none: it is never behind another.
+inline constexpr uint64_t PATIENCE_US[SEND_RANKS] = { 0, 375000, 4000000, 375000, 250000, 4000000, 6000000, 8000000 };
+
 class SessionOutbox {
 public:
 	struct Entity {
 		uint32_t kind = 0; // the class byte
 		uint32_t zone = 0;
 		uint32_t gid = 0;
-		bool operator==(Entity const&) const = default;
+		uint32_t sub_index = 0; // which part of a person: their parts share one gid
+		std::strong_ordering operator<=>(Entity const&) const = default;
 	};
 
-	void putState(Entity const& p_entity, const uint8_t* p_bytes, size_t p_count);
+	void putState(Entity const& p_entity,
+	              const uint8_t* p_bytes,
+	              size_t p_count,
+	              SendRank p_rank = SendRank::first,
+	              uint64_t p_nowUs = 0);
 	void putReply(const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
 	// The next datagram into r_out when it fits in p_capacity: its length, or 0.
 	size_t take(uint8_t* r_out, size_t p_capacity, uint64_t p_nowUs);
@@ -77,17 +93,36 @@ public:
 	size_t pendingReplies() const { return replies.size(); }
 	bool empty() const { return states.empty() && replies.empty(); }
 
+	// The avatars that were put, those that a newer one replaced before they went, and those that the connection took.
+	struct Counts {
+		uint64_t put = 0;
+		uint64_t replaced = 0;
+		uint64_t taken = 0;
+	} avatars;
+
 private:
 	struct PendingState {
-		Entity entity;
-		std::vector<uint8_t> bytes;
+		SendRank rank = SendRank::first;
+		uint64_t number = 0; // of its place in the rank
+		uint64_t sinceUs = 0;
+		uint8_t count = 0;
+		std::array<uint8_t, ENTITY_PACKET_BYTES> bytes;
 	};
+	struct Place {
+		Entity entity;
+		uint64_t number = 0;
+		uint64_t sinceUs = 0;
+	};
+	// The rank whose first place goes next. Something is waiting.
+	size_t nextRank(uint64_t p_nowUs);
 	struct PendingReply {
 		uint64_t queuedUs = 0;
 		std::vector<uint8_t> bytes;
 	};
 
-	std::deque<PendingState> states; // the entity that has waited longest first
+	std::map<Entity, PendingState> states;
+	std::array<std::deque<Place>, SEND_RANKS> order; // who has waited longest first; some have left for another rank
+	uint64_t places = 0;
 	std::deque<PendingReply> replies; // in the order they were put
 };
 
@@ -172,6 +207,11 @@ public:
 	void flush(uint64_t p_nowUs);
 	// Pull mode: the next packet of the sessions, taken in turn, into r_out: its length, or 0 when none has one.
 	size_t prepare(uint64_t p_nowUs, uint8_t* r_out, size_t p_capacity, uint32_t* r_toIp, uint16_t* r_toPort);
+
+	// How many packets one flush takes from a session. What is left waits for the next, so this must be more than a
+	// turn makes: a control sets it lower.
+	int packetsAFlush = 1024;
+	bool bundling = true; // off: a packet carries one datagram, for the control of a proof. For the sessions made after
 
 	// Microseconds until the earliest session timer, at most p_capUs.
 	uint64_t untilNextWakeUs(uint64_t p_nowUs, uint64_t p_capUs);

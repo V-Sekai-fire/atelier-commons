@@ -74,6 +74,12 @@ target_link_libraries(netphysd PRIVATE
 # output, so it never perturbs the fdbserver gate build.
 set_target_properties(netphysd PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# netphysd with defects planted by NETPHYSD_PLANT, which the live gate of people must fail. Never deployed.
+add_executable(netphysd_planted EXCLUDE_FROM_ALL netphysd_main.cpp)
+target_compile_definitions(netphysd_planted PRIVATE NETPHYSD_PLANTED)
+target_include_directories(netphysd_planted PRIVATE ${CMAKE_SOURCE_DIR} ${netphys_fdb_c_include_dirs})
+target_link_libraries(netphysd_planted PRIVATE netphys netphys_host ${netphys_fdb_c_target})
+
 # ---- netphys_wtclient: the headless two-session WebTransport client (a test driver, NOT deployed) ----
 # Links libnetphys (== fz_quic + fz_ca + the wire codecs) only -- NO fdb_c. It opens two real UDP
 # sockets and drives the grab/throw/release/reset scenario against a running netphysd, standing in for
@@ -326,6 +332,19 @@ set_target_properties(proximity_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 add_executable(interest_differential tools/interest_differential.cpp)
 target_include_directories(interest_differential PRIVATE ${CMAKE_SOURCE_DIR})
 set_target_properties(interest_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- people_on_tick_proof: people on the tick (people_on_tick.h) --------------------------------------
+# The known answers of player_vectors.json, and what each viewer finds in its outbox; four planted controls must fail.
+add_executable(people_on_tick_proof tools/people_on_tick_proof.cpp)
+target_include_directories(people_on_tick_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(people_on_tick_proof PRIVATE netphys)
+set_target_properties(people_on_tick_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- sight_rings_proof: how often a viewer is sent each thing there is (sight_rings.h) ----------------
+# A seeded world judged by presence.md's words; six planted controls must fail. Header-only.
+add_executable(sight_rings_proof tools/sight_rings_proof.cpp)
+target_include_directories(sight_rings_proof PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(sight_rings_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # ---- vischeck_differential: the halo-0 vis-check (NetphysVisCheck.h) ---------------------------------
 # Named cases plus seeded vectors whose seen-sets hash to one constant, and the no-hysteresis / per-layer

@@ -1,0 +1,12 @@
+# Planted control for island_relay: recruitment is switched off before the role's process is restarted, so no role
+# is recruited again and nothing resumes. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlRecruitmentOff'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_recruitment_off = true
+    phase_seconds = 40.0

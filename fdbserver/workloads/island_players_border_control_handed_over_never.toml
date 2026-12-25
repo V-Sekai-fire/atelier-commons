@@ -1,0 +1,10 @@
+# Planted control for island_players_border: a person who went over is kept by the island they left, and told of by both. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlHandedOverNever'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'handed_over_never'

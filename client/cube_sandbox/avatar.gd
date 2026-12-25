@@ -4,8 +4,8 @@ extends Node3D
 ## One VRM on the person, loaded from a file when the client runs (V-Sekai-fire/godot-vrm, addons/vrm, with its
 ## MToon shaders at addons/Godot-MToon-Shader, whose path the materials name). The avatar is sized to the person,
 ## stands under their head and turns its head with theirs, and the model's spring bones are stepped by the addon.
-## Each arm reaches for its tracked hand through the engine's two-bone solver. It is local: other participants do
-## not see it.
+## Each arm reaches for its tracked hand through the engine's two-bone solver, and the feet stay on the floor
+## (foot_planting.gd). It is made here from the parts tracked: nothing about it is sent.
 
 ## The add-on's readers: of VRM 0.x, and of VRM 1.0 in the order the add-on's own editor plugin registers them. The
 ## client only reads VRM. The scene a file becomes is where everything the client adds lives (springs, the wearer's
@@ -22,6 +22,10 @@ const IMPORT_USE_NAMED_SKIN_BINDS := 16
 const AvatarCache := preload("avatar_cache.gd")
 const AvatarRecipe := preload("avatar_recipe.gd")
 const ArmCalibration := preload("arm_calibration.gd")
+const BodyFrame := preload("body_frame.gd")
+## What moves the pelvis and the legs: static on(avatar) -> Node3D or null, and step(BodyFrame).
+const Legs := preload("foot_planting.gd")
+const HANGING_HAIR := "res://avbd_hair/hanging_hair.gd"
 const HEAD_BONE := "Head"
 const HAND_BONES: Array[String] = ["LeftHand", "RightHand"]
 const ARM_BONES: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightUpperArm", "RightLowerArm", "RightHand"]]
@@ -72,6 +76,11 @@ var calibrate_arms := true
 ## The colliders the model's springs meet on the wearer's own head and arms, as the add-on's collider resources:
 ## the head, then the upper arm, the forearm and the hand of the left arm and of the right.
 var colliders: Array[Resource] = []
+## How far the one who looks at this avatar is, or 0 for the wearer's own: set by whoever draws it, before follow().
+var viewer_metres := 0.0
+## The pelvis and the legs, or null for a model without legs.
+var legs: Node3D
+var frame := BodyFrame.new()
 var _followed_usec := 0
 ## Where each tracked hand really is, as of the last follow; null while it is not tracked.
 var _real_hands: Array = [null, null]
@@ -109,6 +118,35 @@ static func load_model(p_path: String, p_head_hiding := HEAD_WHOLE, p_readers :=
 	return scene
 
 
+## path -> the scene of a file, for bodies made more than once. Reading a file takes seconds, in which nothing is
+## drawn, and people come while somebody is in a headset.
+static var _kept := {}
+
+
+## Reads p_path now, so that the next whole-headed body of it is made in a few milliseconds.
+static func keep_model(p_path: String) -> void:
+	if _kept.has(p_path):
+		return
+	var scene := load_model(p_path)
+	if scene == null:
+		return
+	for node in scene.find_children("*", "", true, false):
+		node.owner = scene
+	# The springs and their colliders are changed for each body, so each body has its own.
+	var secondary := scene.find_child("secondary", true, false)
+	var springs: Variant = secondary.get("spring_bones") if secondary != null else null
+	for spring: Resource in (springs if springs != null else []):
+		spring.resource_local_to_scene = true
+		for group: Resource in spring.get("collider_groups"):
+			group.resource_local_to_scene = true
+			for collider: Resource in group.get("colliders"):
+				collider.resource_local_to_scene = true
+	var packed := PackedScene.new()
+	if packed.pack(scene) == OK:
+		_kept[p_path] = packed
+	scene.free()
+
+
 ## What a camera at the wearer's eyes draws: everything but the meshes made for others to look at.
 static func eye_cull_mask(p_mask: int) -> int:
 	return p_mask & ~THIRD_PERSON_LAYERS
@@ -130,7 +168,8 @@ static func use_order_independent_transparency() -> bool:
 ## Loads the avatar and rigs it to follow a person. False, with the reason printed, when the file is no humanoid.
 ## p_head_hiding: HEAD_HIDDEN_FROM_WEARER for the avatar the person at this client wears.
 func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
-	model = load_model(p_path, p_head_hiding)
+	model = (_kept[p_path] as PackedScene).instantiate() if p_head_hiding == HEAD_WHOLE and _kept.has(p_path) \
+			else load_model(p_path, p_head_hiding)
 	if model == null:
 		print("cube sandbox: cannot load the avatar %s" % p_path)
 		return false
@@ -162,6 +201,11 @@ func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
 	skeleton.add_child(poser)
 	skeleton.move_child(poser, 0)
 	_reach_with_arms()
+	frame.skeleton = skeleton
+	legs = Legs.on(self)
+	# Hair of strands, where the client carries it. It goes last, after all that poses the skeleton.
+	if ResourceLoader.exists(HANGING_HAIR):
+		(load(HANGING_HAIR) as GDScript).call("wear", self, p_path, p_head_hiding != HEAD_WHOLE)
 	return true
 
 
@@ -257,6 +301,15 @@ func _add_colliders() -> void:
 	secondary.set("colliders_changed", true)
 
 
+## Makes this avatar ready for another person: it is sized to them when their head is first seen.
+func renew() -> void:
+	_size = 0.0
+	_head_seen = false
+	_followed_usec = 0
+	_real_hands = [null, null]
+	calibration = ArmCalibration.new()
+
+
 ## Steps the model's spring bones, or leaves them where they are.
 func set_springs_enabled(p_enabled: bool) -> void:
 	var stepper: Node = secondary.get("internal_modifier_node") if secondary != null else null
@@ -265,8 +318,8 @@ func set_springs_enabled(p_enabled: bool) -> void:
 
 
 ## Puts the avatar on the person: p_parts are the head, the left hand and the right hand (pose_source.gd Part), and
-## p_floor_height is where the person's floor is.
-func follow(p_parts: Array, p_floor_height := 0.0) -> void:
+## p_floor_height is where the person's floor is. p_delta: the seconds since the last time, or by the clock.
+func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 	if model == null:
 		return
 	var head: RefCounted = p_parts[0]
@@ -286,8 +339,12 @@ func follow(p_parts: Array, p_floor_height := 0.0) -> void:
 	for arm in 2:
 		if p_parts[arm + 1].valid:
 			hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
-	calibration.update(0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6, head.pose, hands, p_floor_height)
+	var passed := p_delta if p_delta >= 0.0 else (0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6)
+	calibration.update(passed, head.pose, hands, p_floor_height)
 	_followed_usec = now
+	frame.advance(passed, Vector3(head.pose.origin.x, p_floor_height, head.pose.origin.z), head.pose)
+	if legs != null:
+		legs.step(frame)
 	if colliders.is_empty() and calibration.stature > 0.0:
 		_add_colliders()
 	for arm in hand_targets.size():

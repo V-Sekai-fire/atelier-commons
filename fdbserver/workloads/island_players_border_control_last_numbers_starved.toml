@@ -1,0 +1,10 @@
+# Planted control for island_players_border: past halo 0 the highest player number is never sent. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlLastNumbersStarved'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'last_numbers_starved'

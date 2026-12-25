@@ -145,8 +145,9 @@
         hash = "sha256-3Kifr9kslQ3XGiVOBZIm1KAGvQ3Tej9bUsv6Yz6pmtM=";
       };
 
-      # The overlay laid over that tree. It is this repository's files, including the 17 upstream files
-      # the fork modifies, whose copies here take upstream's.
+      # The overlay laid over that tree. It is this repository's files, including the upstream files the fork
+      # modifies, whose copies here take upstream's. gates/scripts/upstream_overlay.tsv lists them, and the gate
+      # upstream_overlay holds that list to the tree.
       overlaySource = pkgs.lib.fileset.toSource {
         root = ./.;
         fileset = fdbFileset;
@@ -250,7 +251,8 @@
           export SCCACHE_IGNORE_SERVER_IO_ERROR=1
           export SCCACHE_C_CUSTOM_CACHE_BUSTER="$(env | grep -E '^NIX_(CFLAGS|CXX|HARDENING|CC_WRAPPER|ENFORCE)' \
             | sed -E 's/-frandom-seed=[^ ]*//g' | LC_ALL=C sort | sha256sum | cut -c1-64)"
-          export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}.sock"
+          # The server compiles in its own mount namespace, so a tree bound to a path of its own needs its own server.
+          export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}-$(readlink /proc/self/ns/mnt | tr -cd 0-9).sock"
         fi
       '';
       # .#sccache-store: the store, run by one service on the machine. It speaks sccache's Redis protocol and keeps
@@ -462,6 +464,7 @@
         ./fdbserver/workloads/FlowRVStoreQuery.toml
         ./fdbserver/workloads/FlowRVStoreRebac.toml
         ./fdbserver/workloads/NetphysFlowTxn.h
+        ./fdbserver/workloads/NetphysFlowEdge.h
         ./fdbserver/workloads/NetphysServer.cpp
         ./fdbserver/workloads/NetphysServer.toml
         ./fdbserver/workloads/RelEngine.cpp
@@ -484,6 +487,8 @@
         ./fdbserver/workloads/IslandAuthorityGate.cpp
         ./fdbserver/workloads/IslandAuthorityGate.toml
         ./fdbserver/workloads/IslandAuthorityGate-control.toml
+        ./fdbserver/workloads/island_relay.cpp
+        (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "island_relay" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/core/include/fdbserver/core/ServerDBInfo.h
         ./fdbserver/core/include/fdbserver/core/Knobs.h
         ./fdbserver/core/ServerKnobs.cpp
@@ -616,6 +621,7 @@
         fileset = pkgs.lib.fileset.unions [
           ./fdbserver/netphys
           ./fdbserver/workloads/NetphysFlowTxn.h
+          ./fdbserver/workloads/NetphysFlowEdge.h
         ];
       };
 
@@ -1030,6 +1036,8 @@
         "route_differential"
         "proximity_differential"
         "interest_differential"
+        "people_on_tick_proof"
+        "sight_rings_proof"
         "vischeck_differential"
         "scaling_differential"
         "visgate_differential"
@@ -1868,6 +1876,8 @@ EOF
         # The combined source tree the builds use: Apple's pinned tree with this repository's files
         # over it. Exposed so a checkout can lay the same tree into itself (see `fdb-use-upstream`).
         fdb-source = fdbSource;
+        # Apple's tree alone, for the gate that lists what the overlay replaces in it.
+        fdb-upstream-source = upstreamFdbSource;
         # Both come from the single combined build (bin/fdbserver + bin/fdbcli), so asking for the pair
         # compiles the shared tree once.
         fdb-tools = fdbToolsDrv;

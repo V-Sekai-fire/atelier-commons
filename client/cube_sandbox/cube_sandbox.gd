@@ -8,6 +8,7 @@ extends Node3D
 const EntityPacket := preload("entity_packet.gd")
 const Config := preload("cube_sandbox_config.gd")
 const Transport := preload("cube_sandbox_transport.gd")
+const SessionHello := preload("session_hello.gd")
 const CubeFeed := preload("cube_feed.gd")
 const CubeHold := preload("cube_hold.gd")
 const RoundTrip := preload("round_trip.gd")
@@ -20,6 +21,8 @@ const BodyCubes := preload("body_cubes.gd")
 const JointDisplay := preload("joint_display.gd")
 const Pointing := preload("pointing.gd")
 const Avatar := preload("avatar.gd")
+const PlayerOnTick := preload("player_on_tick.gd")
+const PeerBodies := preload("peer_bodies.gd")
 
 const CUBE_SIZE_METRES := 0.18
 const RECONNECT_INTERVAL_SECONDS := 0.5
@@ -38,9 +41,10 @@ const PENDING_ALPHA := 0.45
 const PLACE_SPEED_MOST_METRES_PER_SECOND := 0.25
 ## A placement is recorded once the authority has fed the cube in one place for this long.
 const PLACE_REST_SECONDS := 0.25
-## The authority at this desk counts 64 ticks a second where the contract counts 32 (layers/vsekaiCommons/design/
-## tick.md), so the party's period is read off its heartbeat at two of its ticks to one.
-const AUTHORITY_TICKS_PER_CONTRACT_TICK := 2
+## netphysd counts 64 ticks a second where the contract counts 32 (layers/vsekaiCommons/design/tick.md), so the party's
+## period is read off its heartbeat at two of its ticks to one. The island authority, which welcomes a session, counts
+## the contract's.
+const NETPHYSD_TICKS_PER_CONTRACT_TICK := 2
 ## The engine's lasso is taken at its word only this near the hand's aim.
 const LASSO_ANGLE_MOST_DEGREES := 45.0
 ## The hand that points and grabs.
@@ -64,6 +68,7 @@ enum Phase { IDLE, DISCOVERING, CONNECTING, UP, WAITING }
 
 var configuration := {}
 var transport: Object
+var hello := SessionHello.new()
 ## The certificate-hash fetch over HTTP/3; tests swap in a fake with the same methods.
 var discovery: Object = Discovery.new()
 var _discovery_seconds := 0.0
@@ -73,6 +78,10 @@ var _phase := Phase.IDLE
 var player := randi() & 0xffffff
 ## The person's head and hands as held cubes; no parts until a headset or a pose file tracks them.
 var body := BodyCubes.new()
+## The person on the tick, once the authority says it knows players; until then they are the three cubes of `body`.
+var on_tick := PlayerOnTick.new()
+## Everybody else the authority sends as a person (peer_bodies.gd). A peer it sends as held cubes is drawn as cubes.
+var peers := PeerBodies.new()
 ## Bones and joint axes (joint_display.gd): J steps through off, bones, bones and axes, full; K draws it in front.
 var joints: Node3D = JointDisplay.new()
 ## What tracks the person (pose_source.gd), or null when nobody is tracked.
@@ -146,6 +155,7 @@ func _ready() -> void:
 	_hud.reset_pressed.connect(reset_positions)
 	_hud.scheme_chosen.connect(apply_scheme)
 	add_child(joints)
+	add_child(peers)
 	apply_scheme(scheme)
 	if not autostart:
 		return
@@ -167,6 +177,10 @@ func _ready() -> void:
 	feed.buffer.floor_ticks = configuration.buffer_floor_ticks
 	feed.buffer.ceiling_ticks = configuration.buffer_ceiling_ticks
 	feed.buffer.percentile = configuration.buffer_percentile / 100.0
+	for setting: StringName in [&"fixed_seconds", &"floor_ticks", &"ceiling_ticks", &"percentile"]:
+		feed.players.buffer.set(setting, feed.buffer.get(setting))
+	peers.avatar_path = configuration.peer_avatar
+	peers.prepare()
 	feed.dead_reckoning = configuration.dead_reckoning
 	joints.mode = clampi(int(configuration.get("joints", 0)), 0, JointDisplay.Mode.size() - 1)
 	transport = Transport.new()
@@ -294,6 +308,11 @@ func _grab_with_hand() -> void:
 func _sample_person(p_delta: float) -> void:
 	if person == null:
 		return
+	var own: Dictionary = feed.players.players.get(player, {})
+	on_tick.confirm(own, Time.get_ticks_usec())
+	person.walked_by_authority = on_tick.up
+	if on_tick.up:
+		person.global_position = on_tick.shown_root(Time.get_ticks_usec())
 	person.sample(p_delta, _tick_now())
 	for index in body.parts.size():
 		body.set_pose(index, person.parts[index].pose, person.parts[index].valid)
@@ -304,9 +323,17 @@ func _sample_person(p_delta: float) -> void:
 		held.hand = person.parts[POINTING_PART].pose * _hand_offset
 
 
-## One push a tick for each tracked part of the body.
+## The person's MOVE and parts, once a tick. For an authority that has not sent them their own avatar they are three
+## held cubes as well: one push a tick for each tracked part.
 func _push_body(p_delta: float) -> void:
-	if person != null:
+	for datagram in on_tick.due(Time.get_ticks_usec(), int(configuration.get("zone", Config.DEFAULT_ZONE)), player, person,
+			person.global_position if person != null else Vector3.ZERO):
+		transport.send_datagram(datagram)
+	if person == null:
+		return
+	if on_tick.up:
+		body.let_go(p_delta, transport, player)
+	else:
 		body.process(p_delta, transport, player, _tick_now())
 
 
@@ -392,6 +419,7 @@ func _wait_and_retry() -> void:
 func _process(p_delta: float) -> void:
 	_frame_seconds = p_delta
 	feed.buffer.advance(p_delta)
+	feed.players.advance(feed, p_delta)
 	_sample_person(p_delta)
 	match _phase:
 		Phase.DISCOVERING:
@@ -410,6 +438,7 @@ func _process(p_delta: float) -> void:
 	_retry_releases(p_delta)
 	_confirm_placements()
 	_draw_cubes()
+	peers.draw(feed, player, Time.get_ticks_usec(), _view_camera(), p_delta)
 	_show_loose_joints()
 	_show_party()
 	_update_interface(p_delta)
@@ -433,7 +462,7 @@ func _unhandled_input(p_event: InputEvent) -> void:
 		else:
 			_release()
 	elif p_event is InputEventMouseMotion and held != null:
-		var camera: Camera3D = $Camera
+		var camera := _view_camera()
 		var motion := p_event as InputEventMouseMotion
 		held.hand = held.hand_for(camera.project_ray_origin(motion.position), camera.project_ray_normal(motion.position))
 
@@ -442,7 +471,7 @@ func _unhandled_input(p_event: InputEvent) -> void:
 func _grab_at(p_screen: Vector2) -> void:
 	if _phase != Phase.UP or held != null:
 		return
-	var camera: Camera3D = $Camera
+	var camera := _view_camera()
 	var origin := camera.project_ray_origin(p_screen)
 	var direction := camera.project_ray_normal(p_screen)
 	var best_key := ""
@@ -507,6 +536,8 @@ func _receive_reply(p_reply: Dictionary) -> void:
 			held = null # the authority did not give us the cube: back to the feed
 			_held_by_hand = false
 	elif _releasing.has(p_reply.gid):
+		if p_reply.outcome == CubeHold.OUTCOME_BUSY:
+			return # the release is sent again
 		if _releasing[p_reply.gid][4] == 0:
 			round_trip.note((Time.get_ticks_usec() - _releasing[p_reply.gid][3]) / 1e6)
 		var cube_key := "%d:%d" % [_releasing[p_reply.gid][0], p_reply.gid]
@@ -525,12 +556,12 @@ func _receive_reply(p_reply: Dictionary) -> void:
 func _show_party() -> void:
 	if party == null or feed.last_heartbeat.is_empty():
 		return
-	var camera: Camera3D = $Camera
+	var camera := _view_camera()
 	var wrist := camera.global_position - camera.global_basis.z * 0.6 - camera.global_basis.y * 0.2
 	if person != null and person.parts[1].valid:
 		wrist = (person.parts[1].pose as Transform3D).origin + Vector3.UP * 0.1
 	party.featured_lines = likes.featured_lines(party.seed_value, party_period())
-	party.update(int(feed.last_heartbeat.tick) / AUTHORITY_TICKS_PER_CONTRACT_TICK, wrist)
+	party.update(_contract_tick(), wrist)
 
 
 ## Records each pending placement the authority has answered and fed back as nobody's cube. One that another player
@@ -589,7 +620,12 @@ func _caption_build(p_cube_key: String, p_node: Node3D) -> void:
 func party_period() -> int:
 	if feed.last_heartbeat.is_empty():
 		return 0
-	return PartySchedule.period_of_tick(int(feed.last_heartbeat.tick) / AUTHORITY_TICKS_PER_CONTRACT_TICK)
+	return PartySchedule.period_of_tick(_contract_tick())
+
+
+## The tick of the last heartbeat, at the contract's 32 a second.
+func _contract_tick() -> int:
+	return int(feed.last_heartbeat.tick) / (1 if hello.welcomed else NETPHYSD_TICKS_PER_CONTRACT_TICK)
 
 
 ## This person gives a Like to the build standing on a cube. A cube with no confirmed build on it, a pending
@@ -657,18 +693,29 @@ func _poll_session() -> void:
 				_attempt = 0
 				_was_up = true
 				body.forget_holds()
+				on_tick.reset()
 				_feed_silent_seconds = 0.0
+				hello.connected()
 				feed.forget_ticks()
 				_show("")
 				_paint_cubes()
 			for datagram in transport.take_datagrams():
 				_feed_silent_seconds = 0.0
-				if datagram.size() == EntityPacket.REPLY_SIZE:
+				var redirect := hello.receive(datagram, configuration.zone)
+				if not redirect.is_empty():
+					if _follow(redirect):
+						return
+				elif datagram.size() == EntityPacket.REPLY_SIZE:
 					var reply := CubeHold.reply(datagram)
+					if reply.outcome == CubeHold.OUTCOME_PENDING:
+						continue
 					if not body.receive_reply(reply):
 						_receive_reply(reply)
 				else:
 					feed.receive_datagram(datagram)
+			var greeting := hello.due(_frame_seconds, configuration.zone, player)
+			if not greeting.is_empty():
+				transport.send_datagram(greeting)
 			_push_held()
 			_push_body(_frame_seconds)
 			if _feed_silent_seconds > FEED_SILENCE_SECONDS:
@@ -677,6 +724,31 @@ func _poll_session() -> void:
 			pass
 		_:
 			_wait_and_retry()
+
+
+## Another instance holds the zone: connects to that one. False when the redirect says nowhere to go, or here; the HELLO
+## is then said again.
+func _follow(p_redirect: Dictionary) -> bool:
+	if p_redirect.zone != configuration.zone or p_redirect.port == 0:
+		return false
+	var address: PackedByteArray = p_redirect.address
+	var host := ""
+	if address.slice(0, 12) == PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff]):
+		host = "%d.%d.%d.%d" % [address[12], address[13], address[14], address[15]]
+	else:
+		var groups := PackedStringArray()
+		for at in range(0, 16, 2):
+			groups.append("%02x%02x" % [address[at], address[at + 1]])
+		host = "[%s]" % ":".join(groups)
+	var url := "https://%s:%d%s" % [host, p_redirect.port, Config.SESSION_PATH]
+	if url == configuration.url:
+		return false
+	configuration.url = url
+	if p_redirect.discovery_port != 0 and configuration.certificate_hash.is_empty():
+		configuration.discovery_url = "http://%s:%d%s" % [host, p_redirect.discovery_port, Config.DISCOVERY_PATH]
+	_wait_and_retry()
+	_retry_seconds = 0.0
+	return true
 
 
 func _draw_cubes() -> void:
@@ -823,6 +895,13 @@ func _holder_of(p_cube_key: String) -> int:
 	return 0 if owner == player else owner
 
 
+## The camera the window is drawn from: the person's eyes, or the overview.
+func _view_camera() -> Camera3D:
+	var overview: Camera3D = $Camera
+	var eyes: Camera3D = person.eye_camera() if person != null else null
+	return overview if eyes == null or overview.current else eyes
+
+
 ## The camera back where the page starts it.
 func recenter() -> void:
 	$Camera.look_at_from_position(CAMERA_POSITION, CAMERA_TARGET)
@@ -841,7 +920,7 @@ func reset_positions() -> bool:
 
 
 func _update_interface(p_delta: float) -> void:
-	var camera: Camera3D = $Camera
+	var camera := _view_camera()
 	var tags := {}
 	var frozen := _phase != Phase.UP and _was_up
 	var holds := 0

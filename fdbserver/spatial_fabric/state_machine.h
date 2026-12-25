@@ -43,6 +43,11 @@
 //
 //   static bool timer_request(const Action& action, int& timer, double& seconds);
 //   static Event timeout_event(int timer);
+//
+// A machine that has to know how late it is asks for the time of each event. The actor writes it into the event as
+// the event is handled, so a timer that fires late says so:
+//
+//   static void handled_at(Event& event, double seconds);
 #ifndef FDBSERVER_SPATIAL_FABRIC_STATE_MACHINE_H
 #define FDBSERVER_SPATIAL_FABRIC_STATE_MACHINE_H
 
@@ -103,6 +108,9 @@ Future<Void> run_state_machine(Machine* machine, FutureStream<typename Machine::
 				event = Machine::timeout_event(timers[due].timer);
 				timers.erase(timers.begin() + static_cast<std::ptrdiff_t>(due));
 			}
+		}
+		if constexpr (requires { Machine::handled_at(event, 0.0); }) {
+			Machine::handled_at(event, now());
 		}
 		std::vector<typename Machine::Action> actions = machine->handle_event(event);
 		for (const typename Machine::Action& action : actions) {

@@ -3,6 +3,8 @@
  */
 #include "fdbserver/netphys/NetphysFeed.h"
 
+#include "fdbserver/netphys/player_packets.h"
+
 #include <cstring>
 #include <utility>
 
@@ -83,6 +85,7 @@ bool SpaceFeed::receive(const uint8_t* p_bytes,
 			return false;
 		}
 		fz_quic_set_require_client_cert(session.quic, p_credentials.requireClientCertificate ? 1 : 0);
+		fz_quic_set_bundling(session.quic, bundling ? 1 : 0);
 		fz_quic_set_datagram_receiver(session.quic, &SpaceFeed::collectDatagram, this);
 		found = sessions.emplace(key, session).first;
 		fz_quic_set_datagram_source(found->second.quic, &SpaceFeed::pullDatagram, &found->second);
@@ -136,14 +139,58 @@ std::vector<SessionDatagram> SpaceFeed::takeDatagrams() {
 	return datagrams;
 }
 
-void SessionOutbox::putState(Entity const& p_entity, const uint8_t* p_bytes, size_t p_count) {
-	for (PendingState& pending : states) {
-		if (pending.entity == p_entity) {
-			pending.bytes.assign(p_bytes, p_bytes + p_count);
-			return;
+void SessionOutbox::putState(Entity const& p_entity,
+                             const uint8_t* p_bytes,
+                             size_t p_count,
+                             SendRank p_rank,
+                             uint64_t p_nowUs) {
+	if (p_count > (size_t)ENTITY_PACKET_BYTES) {
+		return; // no state is longer
+	}
+	bool avatar = p_entity.kind == player::CLASS_AVATAR;
+	avatars.put += avatar ? 1 : 0;
+	std::pair<std::map<Entity, PendingState>::iterator, bool> found = states.try_emplace(p_entity);
+	PendingState& pending = found.first->second;
+	if (found.second) {
+		pending.sinceUs = p_nowUs;
+	} else {
+		avatars.replaced += avatar ? 1 : 0;
+	}
+	if (found.second || pending.rank != p_rank) {
+		pending.rank = p_rank;
+		pending.number = ++places;
+		order[(size_t)p_rank].push_back(Place{ p_entity, pending.number, pending.sinceUs });
+	}
+	pending.count = (uint8_t)p_count;
+	std::memcpy(pending.bytes.data(), p_bytes, p_count);
+}
+
+size_t SessionOutbox::nextRank(uint64_t p_nowUs) {
+	size_t next = SEND_RANKS;
+	size_t impatient = SEND_RANKS;
+	double longest = 1;
+	for (size_t rank = 0; rank < SEND_RANKS; rank++) {
+		std::deque<Place>& waiting = order[rank];
+		while (!waiting.empty()) {
+			std::map<Entity, PendingState>::const_iterator state = states.find(waiting.front().entity);
+			if (state != states.end() && state->second.number == waiting.front().number) {
+				break;
+			}
+			waiting.pop_front();
+		}
+		if (waiting.empty()) {
+			continue;
+		}
+		next = std::min(next, rank);
+		if (PATIENCE_US[rank] != 0 && p_nowUs > waiting.front().sinceUs) {
+			double waited = (double)(p_nowUs - waiting.front().sinceUs) / (double)PATIENCE_US[rank];
+			if (waited >= longest) {
+				longest = waited;
+				impatient = rank;
+			}
 		}
 	}
-	states.push_back(PendingState{ p_entity, std::vector<uint8_t>(p_bytes, p_bytes + p_count) });
+	return next != 0 && impatient != SEND_RANKS ? impatient : next;
 }
 
 void SessionOutbox::putReply(const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs) {
@@ -158,17 +205,26 @@ size_t SessionOutbox::take(uint8_t* r_out, size_t p_capacity, uint64_t p_nowUs) 
 	if (!reply && states.empty()) {
 		return 0;
 	}
-	std::vector<uint8_t> const& next = reply ? replies.front().bytes : states.front().bytes;
-	if (next.size() > p_capacity) {
+	if (reply) {
+		std::vector<uint8_t> const& next = replies.front().bytes;
+		size_t count = next.size();
+		if (count > p_capacity) {
+			return 0;
+		}
+		std::memcpy(r_out, next.data(), count);
+		replies.pop_front();
+		return count;
+	}
+	std::deque<Place>& waiting = order[nextRank(p_nowUs)];
+	std::map<Entity, PendingState>::iterator state = states.find(waiting.front().entity);
+	size_t count = state->second.count;
+	if (count > p_capacity) {
 		return 0;
 	}
-	size_t count = next.size();
-	std::memcpy(r_out, next.data(), count);
-	if (reply) {
-		replies.pop_front();
-	} else {
-		states.pop_front();
-	}
+	std::memcpy(r_out, state->second.bytes.data(), count);
+	avatars.taken += state->first.kind == player::CLASS_AVATAR ? 1 : 0;
+	states.erase(state);
+	waiting.pop_front();
 	return count;
 }
 
@@ -234,7 +290,7 @@ void SpaceFeed::flushSession(SpaceSession& p_session, uint64_t p_nowUs) {
 		return;
 	}
 	uint8_t buffer[2048];
-	for (int round = 0; round < 64; round++) {
+	for (int round = 0; round < packetsAFlush; round++) {
 		size_t count = 0;
 		uint32_t toIp = 0;
 		uint16_t toPort = 0;

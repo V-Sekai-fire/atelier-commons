@@ -1,0 +1,11 @@
+# Planted control for island_relay_build: a work that is under one circle commits under another. This run MUST
+# fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBuildControlWorkCircleUnchecked'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'build'
+    plant_work_circle_unchecked = true

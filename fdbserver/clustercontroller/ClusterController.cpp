@@ -1709,14 +1709,10 @@ void processRegisteredSingletons(ClusterControllerData* self,
 		    self, worker, currSingleton, registeringSingleton, self->recruitingConsistencyScanID);
 	}
 
-	// A registering IslandAuthority is only ever seen when the knob recruited one, so this block is inert on a
-	// cluster that has not opted in.
-	if (islandAuthorityInterf.present()) {
-		IslandAuthoritySingleton currSingleton(self->db.serverInfo->get().islandAuthority);
-		IslandAuthoritySingleton registeringSingleton(islandAuthorityInterf);
-		haltRegisteringOrCurrentSingleton<IslandAuthoritySingleton>(
-		    self, worker, currSingleton, registeringSingleton, self->recruitingIslandAuthorityID);
-	}
+	// The island authority has several instances at once, and which of them holds an island is the leases' to
+	// say. A worker that registers with one is neither halted for not being the instance ServerDBInfo names
+	// nor put in that one's place: a controller that needs an instance on that worker is answered with it.
+	(void)islandAuthorityInterf;
 }
 
 void registerWorker(RegisterWorkerRequest req, ClusterControllerData* self) {
@@ -3373,10 +3369,109 @@ Future<Void> monitorIslandAuthority(ClusterControllerData* self) {
 				    .detail("IAID", self->db.serverInfo->get().islandAuthority.get().id());
 				self->db.clearIslandAuthority();
 			}
+		} else if (!SERVER_KNOBS->ISLAND_AUTHORITY_ENABLED) {
+			// The knob went off after this monitor started, which only a simulation's planted control does: a
+			// role that died is then not recruited again.
+			co_await delay(SERVER_KNOBS->ATTEMPT_RECRUITMENT_DELAY);
 		} else {
 			TraceEvent("CCMonitorIslandAuthorityStarting", self->id).log();
 			co_await startIslandAuthority(self);
 		}
+	}
+}
+
+// The island authority is one role with several instances: the one ServerDBInfo names, and this many more, each
+// on a worker of its own. An instance takes whichever island it finds free and stands by when it finds none, so
+// which instance holds which island is the leases' to say, not this controller's. A controller that takes over
+// does not know the instances the one before recruited, and recruits its own: a worker that already hosts one
+// answers with it.
+constexpr int ISLAND_AUTHORITY_MORE_INSTANCES = 2;
+
+struct IslandAuthorityStandbys : ReferenceCounted<IslandAuthorityStandbys> {
+	std::vector<Optional<IslandAuthorityInterface>> instances;
+};
+
+bool islandAuthorityInstanceKnown(ClusterControllerData* self, Reference<IslandAuthorityStandbys> standbys, UID id) {
+	if (self->db.serverInfo->get().islandAuthority.present() &&
+	    self->db.serverInfo->get().islandAuthority.get().id() == id) {
+		return true;
+	}
+	for (Optional<IslandAuthorityInterface> const& instance : standbys->instances) {
+		if (instance.present() && instance.get().id() == id) {
+			return true;
+		}
+	}
+	return false;
+}
+
+Future<Void> monitorIslandAuthorityInstance(ClusterControllerData* self,
+                                            Reference<IslandAuthorityStandbys> standbys,
+                                            int slot) {
+	while (self->db.serverInfo->get().recoveryState < RecoveryState::ACCEPTING_COMMITS) {
+		co_await self->db.serverInfo->onChange();
+	}
+	while (true) {
+		if (standbys->instances[slot].present()) {
+			// The instance ServerDBInfo names can come to be this one, when it is recruited again on this worker:
+			// the slot is then empty, and another worker is asked.
+			if (self->db.serverInfo->get().islandAuthority.present() &&
+			    self->db.serverInfo->get().islandAuthority.get().id() == standbys->instances[slot].get().id()) {
+				standbys->instances[slot] = Optional<IslandAuthorityInterface>();
+				continue;
+			}
+			bool died = false;
+			co_await Choose()
+			    .When(waitFailureClient(standbys->instances[slot].get().waitFailure,
+			                            SERVER_KNOBS->ISLANDAUTHORITY_FAILURE_TIME),
+			          [&died](Void const&) { died = true; })
+			    .When(self->db.serverInfo->onChange(), [](Void const&) {})
+			    .run();
+			if (!died) {
+				continue;
+			}
+			TraceEvent("CCIslandAuthorityInstanceDied", self->id)
+			    .detail("Slot", slot)
+			    .detail("IAID", standbys->instances[slot].get().id());
+			standbys->instances[slot] = Optional<IslandAuthorityInterface>();
+			continue;
+		}
+		if (SERVER_KNOBS->ISLAND_AUTHORITY_ENABLED) {
+			// A worker that hosts no instance yet, in the order of the workers' ids.
+			std::set<NetworkAddress> hosting;
+			if (self->db.serverInfo->get().islandAuthority.present()) {
+				hosting.insert(self->db.serverInfo->get().islandAuthority.get().address());
+			}
+			for (Optional<IslandAuthorityInterface> const& instance : standbys->instances) {
+				if (instance.present()) {
+					hosting.insert(instance.get().address());
+				}
+			}
+			Optional<WorkerInterface> chosen;
+			for (std::pair<const Optional<Standalone<StringRef>>, WorkerInfo> const& worker : self->id_worker) {
+				if (worker.second.details.processClass.classType() == ProcessClass::TesterClass ||
+				    hosting.contains(worker.second.details.interf.address())) {
+					continue;
+				}
+				chosen = worker.second.details.interf;
+				break;
+			}
+			if (chosen.present()) {
+				InitializeIslandAuthorityRequest req(deterministicRandom()->randomUniqueID());
+				ErrorOr<IslandAuthorityInterface> interf =
+				    co_await chosen.get().islandAuthority.getReplyUnlessFailedFor(
+				        req, SERVER_KNOBS->WAIT_FOR_ISLANDAUTHORITY_JOIN_DELAY, 0);
+				// Asked again now: another slot may have recruited on this worker while this one waited.
+				if (interf.present() && !islandAuthorityInstanceKnown(self, standbys, interf.get().id())) {
+					TraceEvent("CCIslandAuthorityInstanceRecruited", self->id)
+					    .detail("Slot", slot)
+					    .detail("Addr", chosen.get().address())
+					    .detail("IAID", interf.get().id());
+					standbys->instances[slot] = interf.get();
+					continue;
+				}
+			}
+		}
+		co_await delay(SERVER_KNOBS->ATTEMPT_RECRUITMENT_DELAY);
 	}
 }
 
@@ -3740,6 +3835,11 @@ Future<Void> clusterControllerCore(ClusterControllerFullInterface interf,
 	self.addActor.send(monitorConsistencyScan(&self));
 	if (SERVER_KNOBS->ISLAND_AUTHORITY_ENABLED) {
 		self.addActor.send(monitorIslandAuthority(&self));
+		Reference<IslandAuthorityStandbys> standbys = makeReference<IslandAuthorityStandbys>();
+		standbys->instances.resize(ISLAND_AUTHORITY_MORE_INSTANCES);
+		for (int slot = 0; slot < ISLAND_AUTHORITY_MORE_INSTANCES; slot++) {
+			self.addActor.send(monitorIslandAuthorityInstance(&self, standbys, slot));
+		}
 	}
 	self.addActor.send(self.clusterHealthMonitor.run());
 	self.addActor.send(dbInfoUpdater(&self));

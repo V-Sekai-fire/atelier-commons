@@ -1,0 +1,10 @@
+# Planted control for island_players_border: nobody is told that somebody has left. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlLeavingUnsaid'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'leaving_unsaid'

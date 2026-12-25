@@ -1,0 +1,14 @@
+# island_players_border -- two islands with a holder each, and a person in each, neither with a cube, who walk from 5 m
+# apart to 300 m and back, while others stand near, in the middle distance and as far away as there is. Everybody is
+# shown to everybody all the time, in either island: nobody of the other island is believed where they are not for
+# longer than 4 ticks in halo 0, 8 in ring 1 and 16 beyond, and nobody of the same island for longer than 1, 2 and 8.
+# One goes over to the other island and back, and is neither missing nor told of by both holders. Then a holder is
+# restarted, and the gap is printed.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorder'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'

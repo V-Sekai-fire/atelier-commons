@@ -9,6 +9,8 @@ extends "pose_source.gd"
 
 const HEAD_HEIGHT := 1.6
 const WALK_METRES_PER_SECOND := 1.5
+## The authority's full speed: players.move_speed_code_max of core.json.
+const FULL_METRES_PER_SECOND := 4.0
 const LOOK_RADIANS_PER_PIXEL := 0.004
 const HAND_REST: Array[Vector3] = [Vector3(-0.25, -0.45, -0.4), Vector3(0.25, -0.45, -0.4)]
 const RAISED_METRES := 0.4
@@ -25,8 +27,7 @@ var _reach := 0.0
 func begin() -> bool:
 	name = "Person"
 	add_child(camera)
-	# Near enough to see the hands, far enough that the avatar's own head is not in the view.
-	camera.near = 0.15
+	camera.near = EYE_NEAR_METRES
 	camera.current = true
 	# A mark at the middle of the view: it is what the hands point at.
 	var layer := CanvasLayer.new()
@@ -53,9 +54,14 @@ func eye_camera() -> Camera3D:
 func sample(p_delta: float, p_tick: int) -> void:
 	super(p_delta, p_tick)
 	var turn := Basis(Vector3.UP, _yaw)
-	var walk := Vector3(float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), 0.0,
+	var step := Vector3(float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), 0.0,
 			float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W)))
-	_place += turn * walk * WALK_METRES_PER_SECOND * p_delta
+	var along := turn * step.limit_length(1.0) * WALK_METRES_PER_SECOND
+	if walked_by_authority:
+		_place = Vector3.ZERO
+		walk = Vector2(along.x, along.z) / FULL_METRES_PER_SECOND
+	else:
+		_place += turn * step * WALK_METRES_PER_SECOND * p_delta
 	_reach = clampf(_reach + (float(Input.is_key_pressed(KEY_R)) - float(Input.is_key_pressed(KEY_F))) * p_delta, 0.0, 0.5)
 	var head := Transform3D(turn * Basis(Vector3.RIGHT, _pitch), _place + Vector3.UP * HEAD_HEIGHT)
 	_set_part(HEAD, head, true)
