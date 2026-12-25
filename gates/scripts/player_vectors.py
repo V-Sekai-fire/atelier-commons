@@ -275,7 +275,7 @@ def text(values):
 
 def build():
     body = 1 << PART["head"] | 1 << PART["left_hand"] | 1 << PART["right_hand"]
-    packets, refused, steps, parts, motions, draws, depths = [], [], [], [], [], [], []
+    packets, refused, steps, parts, motions, draws, depths, orders = [], [], [], [], [], [], [], []
 
     def add_move(name, zone, player, tick, direction, mask, earlier=(), crossed=0, tick_there=0, zone_there=0):
         packets.append({"name": name, "kind": "move", "from": "client", "zone": zone, "player": player, "tick": str(tick),
@@ -469,16 +469,26 @@ def build():
         depths.append({"name": name, "ticks": ticks, "late": [[tick, by] for tick, by in late.items()] or [[0, 0]],
                        "in_time": in_time, "behind": seen})
 
+    # Of one person: crossings, tick and hlc of an avatar and of the one that a receiver has.
+    for one, other in (((7, 90, 5), (7, 89, 9)), ((7, 90, 5), (7, 90, 4)), ((8, 1, 1), (7, 500, 9)),
+                       ((0, 1, 1), (0xffffffff, 500, 9)), ((0x80000006, 1, 1), (7, 500, 9)), ((5, 5, 5), (5, 5, 5))):
+        ahead = (one[0] - other[0]) & 0xffffffff
+        later = 0 < ahead < 0x80000000 if ahead else one[1:] > other[1:]
+        orders.append({"one": one, "other": other, "later": int(later)})
+        orders.append({"one": other, "other": one, "later": int(not later and one != other)})
+
     return {"_comment": "Written by gates/scripts/player_vectors.py; don't edit. packets: each decodes to its fields and "
                         "encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. The tick of an avatar and of a part from the authority counts those steps, not the heartbeat's tick. "
                         "parts: a client's part in the step in which the authority takes it up. "
                         "motions: where what was said at a tick puts a thing at a later one. "
                         "draws: what a viewer draws, at each moment (a tick and its fraction) the place in micrometres and the turn in codes. "
+                        "orders: whether an avatar (crossings, tick, hlc) is the later word of a person than another. Crossings go round: one "
+                        "is after another when it is less than 2^31 ahead of it. "
                         "depths: how many ticks behind the newest others are drawn; in each tick first comes a state that is late, if one is listed, "
                         "and then in_time states of that tick; within a millionth is right. "
                         "A line is its tick, the moment that was drawn when it came, place, velocity, rotation, turning; within 1 and a hundred-thousandth is right.",
             "packets": packets, "refused": refused, "steps": steps, "parts": parts, "motions": motions, "draws": draws,
-            "depths": depths}
+            "depths": depths, "orders": orders}
 
 
 def rendered():

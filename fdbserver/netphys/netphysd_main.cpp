@@ -1491,7 +1491,7 @@ int main(int argc, char** argv) {
 	people.defects.written_player_accepted = planted("written_player");
 	people.defects.stale_move_taken = planted("stale_move");
 	people.defects.replaced_not_told = planted("replaced_not_told");
-	people.defects.away_keeps_told = planted("away_keeps_told");
+	people.defects.crossings_forgotten = planted("crossings_forgotten");
 	if (planted("fail_open")) {
 		interest = netphys::InterestTable(false);
 	}
@@ -1500,6 +1500,12 @@ int main(int argc, char** argv) {
 		// Eight places 1.2 m apart in a row behind the cubes, on the floor.
 		people.start_points.push_back({ (place * 2 - 7) * 600000, 0, 1600000 });
 	}
+	people.crossings_clock = []() {
+		int64_t wall_us =
+		    std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch())
+		        .count();
+		return (uint32_t)(wall_us / (int64_t)netphys::people::SessionPeople::STEP_US);
+	};
 	people.on_player = [&interest](uint32_t p_player, uint64_t p_session, std::optional<uint64_t> p_before) {
 		std::fprintf(stderr,
 		             "netphysd: player %u is the session at port %u%s\n",
@@ -2450,8 +2456,8 @@ int main(int argc, char** argv) {
 		}
 		// THE RESIDENT SIM TICK (64 Hz): hand the guest this tick's committed ops IN COMMIT ORDER, step the
 		// whole world for the 64ths of a second since the last one (tick_catch_up.h), then persist all cube poses to
-		// their transforms and push them on the STATE feed. This is the authoritative shared sim -- both sessions see the
-		// same collision + scatter. Authority (above) stays the sole gate on what becomes an input.
+		// their transforms and push them on the STATE feed. This is the authoritative shared sim -- both sessions see
+		// the same collision + scatter. Authority (above) stays the sole gate on what becomes an input.
 		//
 		// PER-ISLAND cost scaling is the GUEST's job: asleep islands have their contacts disabled and are
 		// pinned, so the step cost tracks the awake islands. netphysd just drives one step per tick and lets

@@ -89,7 +89,8 @@ struct Avatar {
 	uint64_t tick = 0;
 	uint16_t parts = 0; // those that this receiver is sent, or PARTS_LEFT
 	uint64_t input_tick = 0; // the newest tick of which a MOVE has told
-	uint32_t crossings = 0; // into another island. Of two avatars, the later has more of them, then the later tick, then hlc
+	uint32_t crossings =
+	    0; // into another island. Of two avatars, the later has more of them, then the later tick, then hlc
 	bool operator==(Avatar const&) const = default;
 };
 
@@ -224,7 +225,8 @@ inline bool decode_move(const uint8_t* p_in, size_t p_count, Move& r_move) {
 	r_move.parts = (uint16_t)detail::get(run + 20, 2);
 	r_move.earlier_count = run[22];
 	r_move.crossed = run[23];
-	if (r_move.earlier_count > MOVE_EARLIER_MOST || r_move.crossed > MOVE_CROSSED_MOST || r_move.tick < r_move.crossed) {
+	if (r_move.earlier_count > MOVE_EARLIER_MOST || r_move.crossed > MOVE_CROSSED_MOST ||
+	    r_move.tick < r_move.crossed) {
 		return false;
 	}
 	for (size_t index = 0; index < r_move.earlier_count; index++) {
@@ -258,6 +260,18 @@ inline void encode_avatar(Avatar const& p_avatar, uint8_t r_out[ENTITY_PACKET_BY
 }
 
 // For a receiver of the authority's. An avatar that a client sends is a position, and the authority drops it unread.
+// Whether crossings p_one are after p_other. They go round after 2^32, so only which half of the circle counts.
+constexpr bool is_later_crossing(uint32_t p_one, uint32_t p_other) {
+	return (int32_t)(p_one - p_other) > 0;
+}
+// Whether a receiver that has p_other of the same person is to take p_one.
+inline bool is_later(Avatar const& p_one, Avatar const& p_other) {
+	if (p_one.crossings != p_other.crossings) {
+		return is_later_crossing(p_one.crossings, p_other.crossings);
+	}
+	return p_one.tick != p_other.tick ? p_one.tick > p_other.tick : p_one.hlc > p_other.hlc;
+}
+
 inline bool decode_avatar(const uint8_t* p_in, size_t p_count, Avatar& r_avatar) {
 	EntityPacket packet;
 	if (!detail::is_player_packet(p_in, p_count, CLASS_AVATAR, packet) || packet.subIndex != 0) {
@@ -287,8 +301,7 @@ inline void encode_tracked_part(TrackedPart const& p_part, uint8_t r_out[ENTITY_
 	detail::put(packet.payload.data() + detail::PAYLOAD_TICK, p_part.tick, 8);
 	detail::put(packet.payload.data() + detail::PAYLOAD_ZONE, p_part.zone, 4);
 	for (size_t axis = 0; axis < 3; axis++) {
-		detail::put(
-		    packet.payload.data() + detail::PAYLOAD_TURNING + 2 * axis, (uint16_t)p_part.turning[axis], 2);
+		detail::put(packet.payload.data() + detail::PAYLOAD_TURNING + 2 * axis, (uint16_t)p_part.turning[axis], 2);
 	}
 	encodeEntityPacket(packet, r_out);
 }
@@ -308,8 +321,7 @@ inline bool decode_tracked_part(const uint8_t* p_in, size_t p_count, TrackedPart
 	r_part.tick = detail::get(packet.payload.data() + detail::PAYLOAD_TICK, 8);
 	r_part.zone = (uint32_t)detail::get(packet.payload.data() + detail::PAYLOAD_ZONE, 4);
 	for (size_t axis = 0; axis < 3; axis++) {
-		r_part.turning[axis] =
-		    (int16_t)detail::get(packet.payload.data() + detail::PAYLOAD_TURNING + 2 * axis, 2);
+		r_part.turning[axis] = (int16_t)detail::get(packet.payload.data() + detail::PAYLOAD_TURNING + 2 * axis, 2);
 	}
 	return true;
 }
@@ -338,7 +350,8 @@ inline bool decode_client_part(const uint8_t* p_in, size_t p_count, ClientPart& 
 	if (!decode_tracked_part(p_in, p_count, shared)) {
 		return false;
 	}
-	r_part = { shared.zone, shared.player, shared.part, shared.position, shared.velocity, shared.rotation, {}, shared.tick };
+	r_part = { shared.zone,     shared.player,   shared.part, shared.position,
+		       shared.velocity, shared.rotation, {},          shared.tick };
 	constexpr size_t PAYLOAD = 62;
 	r_part.root = { (int64_t)shared.hlc,
 		            (int64_t)detail::get(p_in + PAYLOAD + detail::PAYLOAD_ROOT_Y, 8),

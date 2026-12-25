@@ -47,11 +47,15 @@ constexpr uint64_t CLOCKS_OFF_MOST = 4;
 
 using player::Direction;
 
-// Which of two states of a person is the later one. Two islands count their ticks apart, so the crossings come first.
+// Which of two states of a person is the later one. Two islands count their ticks apart, and so do two runs of one
+// host, so the crossings come first. They go round (player_packets.h).
 struct Order {
 	uint32_t crossings = 0;
 	uint64_t tick = 0;
-	std::strong_ordering operator<=>(Order const&) const = default;
+	bool later_than(Order const& p_other) const {
+		return crossings != p_other.crossings ? player::is_later_crossing(crossings, p_other.crossings)
+		                                      : tick > p_other.tick;
+	}
 };
 
 // Planted in a test only.
@@ -70,6 +74,7 @@ public:
 
 	uint64_t tick() const { return now; }
 	Order order() const { return { crossings, now }; }
+	void set_crossings(uint32_t p_crossings) { crossings = p_crossings; }
 	player::Place const& root() const { return root_now; }
 	player::Codes velocity() const { return velocity_at(now); }
 	uint64_t newest_told() const { return newest; } // an avatar's input_tick

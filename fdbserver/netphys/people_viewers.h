@@ -59,6 +59,9 @@ public:
 	// wakes.
 	std::function<void(uint64_t p_session, player::Move const& p_move, uint32_t p_times)> on_replaced =
 	    [](uint64_t, player::Move const&, uint32_t) {};
+	// 32 a second since any one moment, the same on every host and after a restart: what a person's crossings are
+	// counted from when they come into the world.
+	std::function<uint32_t()> crossings_clock = []() { return 0u; };
 	uint64_t steps_made = 0;
 	uint64_t steps_lost = 0; // not made up, because the host stood still
 	uint64_t widest_gap_us = 0; // between two turns that had a step
@@ -151,9 +154,8 @@ public:
 			ended(entry->first);
 			entry = player_of.erase(entry);
 		}
-		std::erase_if(viewers, [&](std::pair<const uint64_t, Viewer> const& p_viewer) {
-			return !live.contains(p_viewer.first);
-		});
+		std::erase_if(
+		    viewers, [&](std::pair<const uint64_t, Viewer> const& p_viewer) { return !live.contains(p_viewer.first); });
 		std::erase_if(told,
 		              [&](std::pair<const uint64_t, uint32_t> const& p_told) { return !live.contains(p_told.first); });
 	}
@@ -248,8 +250,8 @@ public:
 		return everybody;
 	}
 
-	// hand() for a session's player wherever they stand. Who stands nowhere is sent nobody, and their client takes
-	// everybody away, so that they are to be told of all when they are back.
+	// hand() for a session's player wherever they stand. Who stands nowhere is sent nobody, and what they were told
+	// before still holds.
 	size_t hand_to(uint64_t p_session,
 	               uint32_t p_viewer_player,
 	               std::map<uint32_t, std::vector<vischeck::Point>> const& p_places,
@@ -258,11 +260,6 @@ public:
 		std::map<uint32_t, std::vector<vischeck::Point>>::const_iterator stands = p_places.find(p_viewer_player);
 		if (p_viewer_player != 0 && stands != p_places.end() && !stands->second.empty()) {
 			return hand(p_session, p_viewer_player, stands->second, p_now_us, r_outbox);
-		}
-		if (!defects.away_keeps_told) {
-			viewers.erase(p_session);
-		} else if (viewers.contains(p_session)) {
-			defects.took_effect("away_keeps_told");
 		}
 		return 0;
 	}
@@ -328,11 +325,8 @@ public:
 				// Always: it is what the client judges its own steps by, and how it counts the ticks.
 				uint8_t bytes[ENTITY_PACKET_BYTES];
 				player::encode_avatar(person.now, bytes);
-				r_outbox.putState({ player::CLASS_AVATAR, 0, told.player },
-				                  bytes,
-				                  sizeof bytes,
-				                  SendRank::person_near,
-				                  p_now_us);
+				r_outbox.putState(
+				    { player::CLASS_AVATAR, 0, told.player }, bytes, sizeof bytes, SendRank::person_near, p_now_us);
 				handed++;
 				continue;
 			}
@@ -403,7 +397,8 @@ private:
 		uint32_t player = 0;
 		uint32_t ring = sight::RING_LAST; // of the last look, for the band between two rings
 		bool parts = false; // they are sent the parts too
-		uint64_t changed_at = 0; // the tick at which that changed: their avatars are stamped with it if with no later one
+		uint64_t changed_at =
+		    0; // the tick at which that changed: their avatars are stamped with it if with no later one
 		mailbox::Mail mail;
 		std::array<mailbox::Mail, player::PART_LAST + 1> part_mails;
 	};
@@ -505,9 +500,8 @@ private:
 				cursor++;
 			}
 			bool there = cursor < told_of.size() && told_of[cursor].player == entry.first;
-			if (entry.second.left &&
-			    (!there || told_of[cursor].mail.told == 0 ||
-			     told_of[cursor].mail.state(entry.second.lines) == mailbox::State::known)) {
+			if (entry.second.left && (!there || told_of[cursor].mail.told == 0 ||
+			                          told_of[cursor].mail.state(entry.second.lines) == mailbox::State::known)) {
 				continue;
 			}
 			r_viewer.leaving = r_viewer.leaving || entry.second.left;
@@ -517,8 +511,8 @@ private:
 	}
 
 	static ToldOf* find_told(std::vector<ToldOf>& r_told_of, uint32_t p_player) {
-		std::vector<ToldOf>::iterator found = std::lower_bound(
-		    r_told_of.begin(), r_told_of.end(), p_player, [](ToldOf const& p_told, uint32_t p_wanted) {
+		std::vector<ToldOf>::iterator found =
+		    std::lower_bound(r_told_of.begin(), r_told_of.end(), p_player, [](ToldOf const& p_told, uint32_t p_wanted) {
 			    return p_told.player < p_wanted;
 		    });
 		return found != r_told_of.end() && found->player == p_player ? &*found : nullptr;
@@ -677,12 +671,13 @@ private:
 			people.places.erase(p_move.player);
 			break;
 		}
-		if (!people.people.contains(p_move.player) && !defects.crossings_forgotten) {
-			people.crossings[p_move.player] = crossed_by[p_move.player];
+		if (!in_world(p_move.player)) {
+			people.crossings[p_move.player] = next_crossing(p_move.player);
 		}
 		for (std::pair<const uint32_t, People>& island : islands) {
 			if (island.first != p_move.zone && island.second.places.contains(p_move.player)) {
-				people.places[p_move.player] = island.second.places[p_move.player]; // they left there, and come back here
+				people.places[p_move.player] =
+				    island.second.places[p_move.player]; // they left there, and come back here
 				island.second.places.erase(p_move.player);
 			}
 		}
@@ -692,12 +687,25 @@ private:
 		return &people;
 	}
 
+	// Later than any that this host, or one before it, has given this player.
+	uint32_t next_crossing(uint32_t p_player) {
+		if (defects.crossings_forgotten) {
+			return 0;
+		}
+		uint32_t number = crossings_clock();
+		std::map<uint32_t, uint32_t>::iterator last = last_crossing.find(p_player);
+		if (last != last_crossing.end() && !player::is_later_crossing(number, last->second)) {
+			number = last->second + 1;
+		}
+		last_crossing[p_player] = number;
+		return number;
+	}
+
 	// The islands of a host count their ticks together, so a client that says where it crossed changes nothing but the
 	// island. One that does not say it, or is wrong by too much, goes on from where the person stands now.
 	void cross(Person& r_person, uint32_t p_from, player::Move const& p_move) {
 		r_person.zone_before = p_from;
 		r_person.tick_before = r_person.line.newest_told();
-		uint32_t crossings = r_person.line.order().crossings;
 		bool crossed = false;
 		if (p_move.crossed != 0 && p_move.zone_there == p_from) {
 			for (size_t index = p_move.crossed - 1u; index < p_move.earlier_count; index++) {
@@ -710,16 +718,16 @@ private:
 			crossed = r_person.line.cross(p_move.tick_there, p_move.tick - p_move.crossed + 1, now);
 		}
 		if (!crossed) {
-			r_person.line = Timeline(r_person.line.root(), now, crossings + 1);
+			r_person.line = Timeline(r_person.line.root(), now);
 		}
-		crossed_by[p_move.player] = crossings + 1;
+		r_person.line.set_crossings(next_crossing(p_move.player));
 		if (!crossed || p_move.tick - p_move.crossed != p_move.tick_there) {
 			r_person.forget_parts(); // their ticks were another count's
 		}
 	}
 
 	std::map<uint32_t, People> islands; // by zone
-	std::map<uint32_t, uint32_t> crossed_by; // by player: how often they crossed
+	std::map<uint32_t, uint32_t> last_crossing; // by player
 	uint64_t now = 0;
 	uint64_t stepped_us = 0; // the time of `now`
 	uint64_t shown_us = 0; // the last turn with a step

@@ -121,7 +121,7 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | 80–81 | `parts`      | u16     | the parts that this receiver is sent, or bit 15 alone: has left      |
 | 82–83 | zero         | 2 bytes | senders write zero                                                   |
 | 84–91 | `input_tick` | u64     | the newest tick that a [`MOVE`](commands.md#move) has told of, or 0  |
-| 92–95 | `crossings`  | u32     | how often the person has crossed to another island                    |
+| 92–95 | `crossings`  | u32     | grows with each crossing and each return; compared by difference      |
 | 96–97 | zero         | 2 bytes | senders write zero                                                   |
 
 - `pos` is the root, and `vel` is the velocity code of [the step](moving.md#the-step) that reached it.
@@ -129,7 +129,11 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
   (`players.avatar_left_bit`) alone, which says that the person has left. With another bit beside it, it is dropped too.
 - `tick` counts [the steps](moving.md#the-step) of the people of one island, and starts again with a new holder of it.
   It isn't the heartbeat's `tick`, and the two aren't compared: the heartbeat's can stand still while people walk.
-- Of two avatars of one person, the later is the one with more `crossings`, then the one with the higher `tick`, and then
+- `crossings` grows when the person crosses, and when they come into the world again, also after the authority has
+  begun again. Only which of two is the later means anything. It goes round after 2^32, so it is compared by the
+  difference: `a` is later than `b` when `(a - b) mod 2^32` is over 0 and under 2^31. netphysd starts it from the time in
+  32nds of a second. The vectors' section `orders` has the answers.
+- Of two avatars of one person, the later is the one with the later `crossings`, then the one with the higher `tick`, and then
   the one with the higher `hlc`. Two islands may count their ticks apart, so `tick` alone doesn't say it.
 - `rot` is zero. The root doesn't turn: which way a person faces is read from their head.
 - A part that isn't in `parts` has lost tracking, was never tracked, or isn't sent to this receiver, because the person

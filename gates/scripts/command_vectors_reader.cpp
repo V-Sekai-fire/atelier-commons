@@ -22,6 +22,7 @@
 // decodes to the fields written beside it and encodes back to its bytes, and each refused packet is refused. The file
 // has one vector to a line, and a line is read by the names in it.
 
+#include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/session_wire.h"
 
 #include <algorithm>
@@ -174,6 +175,19 @@ void check_endpoint() {
 	}
 }
 
+// Whether the authority's decoder of an answer takes it, and says what is written.
+void check_answer(std::string const& p_line) {
+	std::string hex = text(p_line, "hex");
+	uint8_t bytes[netphys::WIRE_REPLY_BYTES] = {};
+	for (size_t index = 0; index < sizeof bytes && 2 * index + 2 <= hex.size(); index++) {
+		bytes[index] = (uint8_t)std::strtoul(hex.substr(2 * index, 2).c_str(), nullptr, 16);
+	}
+	uint8_t outcome = 0;
+	uint32_t gid = 0;
+	require(netphys::decodeReply(bytes, outcome, gid) && outcome == bytes[0] && gid == whole(p_line, "gid"),
+	        "an answer is not read: " + p_line);
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
@@ -182,18 +196,22 @@ int main(int p_count, char** p_arguments) {
 	std::string section;
 	int commands = 0;
 	int refused = 0;
+	int answers = 0;
 	while (std::getline(file, line)) {
 		if (line.rfind("  \"", 0) == 0) {
 			section = line.substr(3, line.find('"', 3) - 3);
 		} else if (line.rfind("    {", 0) == 0 && section == "refused") {
 			check_refused(line);
 			refused++;
+		} else if (line.rfind("    {", 0) == 0 && section == "answers") {
+			check_answer(line);
+			answers++;
 		} else if (line.rfind("    {", 0) == 0 && !text(line, "command").empty()) {
 			commands += check_command(line) ? 1 : 0;
 		}
 	}
 	check_endpoint();
-	require(commands >= 10 && refused >= 5, "the file has too few vectors");
-	std::printf("%d commands and %d refused packets, %d problems\n", commands, refused, problems);
+	require(commands >= 10 && refused >= 5 && answers >= 16, "the file has too few vectors");
+	std::printf("%d commands and %d refused packets, %d answers, %d problems\n", commands, refused, answers, problems);
 	return problems == 0 ? 0 : 1;
 }
