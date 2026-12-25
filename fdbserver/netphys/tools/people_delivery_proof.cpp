@@ -95,6 +95,10 @@ struct Host {
 	uint64_t guest_us = 6000;
 	uint64_t commit_us = 13000;
 	uint64_t packet_us = 6; // to read or to send one
+	const char* congestion = "newreno";
+	uint64_t least_window = 0;
+	int loses = 0; // of a hundred packets, each way
+	uint64_t pause_us = 0; // a client stands still for so long, on average once a second
 };
 
 struct Packet {
@@ -144,6 +148,7 @@ struct Client {
 	SocketBuffer socket;
 	std::deque<std::vector<uint8_t>> leaving;
 	uint64_t next_move_us = 0;
+	uint64_t asleep_until_us = 0;
 	uint64_t move_tick = 0;
 	uint64_t newest = 0;
 	std::map<uint32_t, uint64_t> came; // avatars since SETTLED_US, by player
@@ -166,6 +171,7 @@ struct Client {
 };
 
 struct Outcome {
+	double average = 0;
 	double least_viewer = 1; // the share of what was due that came to the viewer who got least
 	double least_person = 1; // and of one person to one viewer
 	double first_person = 0; // the share of the lowest player number that came, over all viewers, and of the highest
@@ -201,13 +207,18 @@ struct World {
 	World(Host const& p_host, netphys::SessionLeaves const& p_leaves, netphys::SessionCredentials const& p_credentials)
 	  : host(p_host), leaves(p_leaves), credentials(p_credentials),
 	    feed(HOST_IP, HOST_PORT, [this](uint32_t, uint16_t p_port, const uint8_t* p_bytes, size_t p_count) {
-		    clients[p_port - 10000].socket.put(
-		        Packet{ HOST_IP, HOST_PORT, std::vector<uint8_t>(p_bytes, p_bytes + p_count) });
 		    packets_sent++;
 		    owed_us += host.packet_us;
+		    if (entropy_word() % 100 < (uint64_t)host.loses) {
+			    return;
+		    }
+		    clients[p_port - 10000].socket.put(
+		        Packet{ HOST_IP, HOST_PORT, std::vector<uint8_t>(p_bytes, p_bytes + p_count) });
 	    }) {
 		socket.most = p_host.buffer_bytes;
 		feed.bundling = p_host.bundling;
+		feed.congestion = p_host.congestion;
+		feed.leastWindow = p_host.least_window;
 		feed.packetsAFlush = p_host.packets_a_flush;
 		people.start_points = { { 0, 0, 0 }, { 1200000, 0, 0 }, { 2400000, 0, 0 }, { 3600000, 0, 0 } };
 		clients.resize(host.people);
@@ -255,6 +266,13 @@ struct World {
 	static inline bool settled = false;
 
 	void client_turn(Client& p_client) {
+		if (now_us < p_client.asleep_until_us) {
+			return;
+		}
+		if (host.pause_us != 0 && entropy_word() % 500 == 0) { // it has five hundred turns a second
+			p_client.asleep_until_us = now_us + host.pause_us;
+			return;
+		}
 		while (std::optional<Packet> packet = p_client.socket.take()) {
 			fz_quic_incoming(p_client.quic,
 			                 packet->bytes.data(),
@@ -289,6 +307,9 @@ struct World {
 			fz_quic_prepare(p_client.quic, now_us, buffer, sizeof buffer, &count, &to_ip, &to_port);
 			if (count == 0) {
 				break;
+			}
+			if (entropy_word() % 100 < (uint64_t)host.loses) {
+				continue;
 			}
 			socket.put(Packet{ CLIENT_IP, p_client.port, std::vector<uint8_t>(buffer, buffer + count) });
 		}
@@ -411,6 +432,7 @@ struct World {
 				outcome.longest_gap = std::max(outcome.longest_gap, gap);
 			}
 			outcome.least_viewer = std::min(outcome.least_viewer, viewer);
+			outcome.average += viewer / host.people;
 		}
 		return outcome;
 	}
@@ -418,7 +440,7 @@ struct World {
 
 } // namespace
 
-int main() {
+int main(int p_count, char**) {
 	fz_set_fixed_time(WALL_SECONDS);
 	fz_entropy_force_host(1);
 	feed_entropy();
@@ -449,11 +471,32 @@ int main() {
 		{ "slow, one a packet", false, WIDE, 1 << 16, false, true, 1024, 24, 20000, 40000, 20 },
 	};
 	bool passed = true;
-	for (Host const& host : hosts) {
+	std::vector<Host> runs(std::begin(hosts), std::end(hosts));
+	if (p_count > 1) { // a survey, judged by the reader
+		runs.clear();
+		for (int loses : { 0, 1, 5 }) {
+			for (uint64_t pause : { 60000, 100000 }) {
+				for (uint64_t least : { 0, 15360 }) {
+					for (const char* congestion : { "newreno", "cubic", "bbr", "c4" }) {
+						runs.push_back(Host{ congestion, true, WIDE, 1 << 16, true, true, 1024, 24, 6000, 13000, 6, congestion, least, loses, pause });
+					}
+				}
+			}
+		}
+	}
+	for (Host const& host : runs) {
 		feed_entropy();
 		World world(host, *leaves, credentials);
 		world.run();
 		Outcome outcome = world.judge();
+		if (p_count > 1) {
+			std::printf("survey %-8s least %5llu loses %d pause %3llu ms: average %5.1f%% worst viewer %5.1f%% longest gap %llu, lost %llu of %llu, replaced %llu, window now %llu\n",
+			            host.congestion, (unsigned long long)host.least_window, host.loses, (unsigned long long)host.pause_us / 1000,
+			            outcome.average * 100, outcome.least_viewer * 100, (unsigned long long)outcome.longest_gap, (unsigned long long)outcome.lost,
+			            (unsigned long long)outcome.sent, (unsigned long long)outcome.replaced, (unsigned long long)outcome.least_window);
+			std::fflush(stdout);
+			continue;
+		}
 		std::printf(
 		    "people_delivery_proof: %-27s up %zu, of the avatars due came %5.1f%% to the worst viewer, %5.1f%% of the "
 		    "worst pair, %5.1f%% of the first and %5.1f%% of the last person; longest gap %llu ticks; dropped %llu "

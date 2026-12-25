@@ -189,6 +189,8 @@ public:
 	// How many packets one flush takes from a session. What is left waits for the next, so this must be more than a
 	// turn makes: a control sets it lower.
 	int packetsAFlush = 1024;
+	const char* congestion = "newreno"; // and the least window in bytes, for the sessions made after
+	uint64_t leastWindow = 0;
 	bool bundling = true; // off: a packet carries one datagram, for the control of a proof. For the sessions made after
 
 	// Microseconds until the earliest session timer, at most p_capUs.

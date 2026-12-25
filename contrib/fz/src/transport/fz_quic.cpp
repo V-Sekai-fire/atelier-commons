@@ -7,6 +7,10 @@
 #include <picoquic.h>
 #include <picoquic_crypto_provider_api.h>
 #include <picoquic_internal.h>
+#include <picoquic_bbr.h>
+#include <picoquic_c4.h>
+#include <picoquic_cubic.h>
+#include <picoquic_newreno.h>
 #include <h3zero_common.h>
 #include <pico_webtransport.h>
 #include <tls_api.h>
@@ -57,6 +61,7 @@ struct fz_quic {
 	void *source_context;
 	int source_has_more;
 	int bundling;
+	uint64_t least_window;
 	// Set once the connection is gone. A server's connection is deleted by picoquic, so cnx is dropped too.
 	int closed;
 	uint64_t close_error;
@@ -97,6 +102,16 @@ void drop_deleted_connection(fz_quic *p_quic) {
 		}
 	}
 	mark_closed(p_quic, nullptr);
+}
+
+// Whether the window was less than the least and is now that.
+bool widen_window(fz_quic *p_quic) {
+	if (p_quic->cnx == nullptr || p_quic->cnx->path == nullptr || p_quic->cnx->path[0]->cwin >= p_quic->least_window) {
+		return false;
+	}
+	p_quic->cnx->path[0]->cwin = p_quic->least_window;
+	picoquic_update_pacing_data(p_quic->cnx->path[0], 0);
+	return true;
 }
 
 // One datagram from the host's source into the packet picoquic is filling. While the source has more the session is
@@ -299,6 +314,7 @@ extern "C" fz_quic *fz_quic_new(int p_is_server, const char *p_cert_pem, const c
 	self->source_context = nullptr;
 	self->source_has_more = 0;
 	self->bundling = 1;
+	self->least_window = 0;
 	self->closed = 0;
 	self->close_error = 0;
 	self->path_text = FZ_WT_PATH;
@@ -384,6 +400,7 @@ extern "C" int fz_quic_prepare(fz_quic *p_quic, uint64_t p_now_us, uint8_t *r_ou
 	if (p_quic->source_has_more && fz_quic_session(p_quic) == FZ_WT_UP) {
 		h3zero_set_datagram_ready(p_quic->cnx, p_quic->control_stream_id);
 	}
+	widen_window(p_quic);
 	struct sockaddr_storage to;
 	struct sockaddr_storage from;
 	memset(&to, 0, sizeof to);
@@ -394,12 +411,33 @@ extern "C" int fz_quic_prepare(fz_quic *p_quic, uint64_t p_now_us, uint8_t *r_ou
 	int ret = picoquic_prepare_next_packet(p_quic->quic, p_now_us, r_out, p_capacity, r_count, &to, &from, &if_index,
 			&log_cid, &last);
 	drop_deleted_connection(p_quic);
+	if (ret == 0 && *r_count == 0 && widen_window(p_quic)) { // it was this call that found the timer run out
+		ret = picoquic_prepare_next_packet(p_quic->quic, p_now_us, r_out, p_capacity, r_count, &to, &from, &if_index,
+				&log_cid, &last);
+		drop_deleted_connection(p_quic);
+	}
 	if (ret == 0 && *r_count > 0 && to.ss_family == AF_INET) {
 		const struct sockaddr_in *in = reinterpret_cast<const struct sockaddr_in *>(&to);
 		*r_to_ip = ntohl(in->sin_addr.s_addr);
 		*r_to_port = ntohs(in->sin_port);
 	}
 	return ret;
+}
+
+extern "C" int fz_quic_set_congestion(fz_quic *p_quic, const char *p_name) {
+	picoquic_congestion_algorithm_t const *known[] = { picoquic_newreno_algorithm, picoquic_cubic_algorithm,
+		picoquic_bbr_algorithm, picoquic_c4_algorithm };
+	for (picoquic_congestion_algorithm_t const *algorithm : known) {
+		if (strcmp(algorithm->congestion_algorithm_id, p_name) == 0) {
+			picoquic_set_default_congestion_algorithm(p_quic->quic, algorithm);
+			return 0;
+		}
+	}
+	return -1;
+}
+
+extern "C" void fz_quic_set_least_window(fz_quic *p_quic, uint64_t p_bytes) {
+	p_quic->least_window = p_bytes;
 }
 
 extern "C" void fz_quic_set_require_client_cert(fz_quic *p_quic, int p_require) {

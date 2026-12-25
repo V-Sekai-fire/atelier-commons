@@ -86,6 +86,8 @@ bool SpaceFeed::receive(const uint8_t* p_bytes,
 		}
 		fz_quic_set_require_client_cert(session.quic, p_credentials.requireClientCertificate ? 1 : 0);
 		fz_quic_set_bundling(session.quic, bundling ? 1 : 0);
+		fz_quic_set_congestion(session.quic, congestion);
+		fz_quic_set_least_window(session.quic, leastWindow);
 		fz_quic_set_datagram_receiver(session.quic, &SpaceFeed::collectDatagram, this);
 		found = sessions.emplace(key, session).first;
 		fz_quic_set_datagram_source(found->second.quic, &SpaceFeed::pullDatagram, &found->second);
