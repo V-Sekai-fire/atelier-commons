@@ -15,7 +15,7 @@ stdenv.mkDerivation {
     root = ../..;
     fileset = lib.fileset.unions [
       ../tools/make_mire_vrm.mjs ../tools/vrm_file.mjs ../tools/vrm_one.mjs ../tools/body_colliders.mjs ../tools/hang_springs.mjs
-      ../tools/check_springs.mjs ../tools/MIRE_NOTICE.txt ../cube_sandbox/avatar_cache.gd
+      ../tools/check_springs.mjs ../tools/engine_walk.json ../tools/MIRE_NOTICE.txt ../cube_sandbox/avatar_cache.gd
       ../avbd_hair/native/spring_chains.hpp ../avbd_hair/native/spring_chains_replay.cpp ../../editor/LICENSES/Apache-2.0.txt
     ];
   };

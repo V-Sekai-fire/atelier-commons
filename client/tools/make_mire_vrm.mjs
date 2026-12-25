@@ -16,7 +16,7 @@ const DRESS = 'Mire.Mt.Fleure.Dress', WAIST = 1.015, OVER = .04
 // Nothing here may bounce or flutter: a person is seen from close by, and calm hair is better than lively hair.
 const HAIR = {drag: .7, lean: 28, parts: ['head']}
 // Most over the thigh, a half each in the middle, less at the sides, hardly any behind.
-const RIDE = round => .6 * Math.max(.1, Math.cos(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, (round - .5) * .95)))) ** 1.5
+const RIDE = round => .85 * Math.max(.1, Math.cos(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, (round - .5) * .95)))) ** 1.5
 const SKIRT = ['F', 'F.L', 'S.L', 'B.L', 'B.R', 'S.R', 'F.R']
 
 export function read_author(path) {
@@ -72,7 +72,7 @@ export function make(path) {
 	const wanted = [
 		...pair('Hair.Middle', HAIR), ...pair('Hair.Side', HAIR), ...pair('SideBang', {...HAIR, lean: 24, parts: ['head', 'trunk', 'upper_arm']}), ...pair('Ear', {drag: .8, lean: 15, thick: .026, parts: ['head', 'upper_arm', 'forearm']}),
 		{...HAIR, name: 'Hair.Back', parts: ['head', 'trunk', 'upper_arm']}, {...HAIR, name: 'Ahoge'}, {name: 'Tail', drag: .8, lean: 15, parts: ['trunk', 'thigh']},
-		...chains.map(start => ({name: file.json.nodes[start].name, drag: .9, lean: 14, thick: .016, center: bones.hips, parts: ['trunk', 'thigh']})),
+		...chains.map(start => ({name: file.json.nodes[start].name, drag: .9, lean: 14, thick: .024, center: bones.hips, parts: ['trunk', 'thigh']})),
 	]
 	end_chains(file, wanted.map(({name}) => file.node(name)), [file.node('Hair.Back')]).forEach((line, k) => { wanted[k].line = line })
 	const places = file.places(), skin = file.surfaces().filter(({material}) => !/Hair|Sheep/.test(material)).map(surface => ({places: file.posed(surface, places), bones: surface.bones,
