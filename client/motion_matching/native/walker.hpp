@@ -17,6 +17,25 @@ namespace walking_legs
 {
 inline std::vector<walk_clips::Clip> loaded;
 
+// Clips have 60 frames a second, and so has everything that is decided: which clip, which foot stands, which lets go.
+// Drawn frames come at any rate and only show what is between two of these.
+constexpr double tick_seconds = 1.0 / 60.0;
+constexpr int ticks_most = 15; // in one drawn frame, after a stall
+constexpr double velocity_settles = 0.083; // halved in
+
+// What a drawn frame brings.
+struct Seen
+{
+    Vector head; // the head bone's place
+    double head_yaw = 0, floor = 0;
+    Place skeleton; // where the avatar's is, its size apart
+};
+inline Seen between(const Seen& a, const Seen& b, double share)
+{
+    return {a.head * (1.0 - share) + b.head * share, wrapped(a.head_yaw + wrapped(b.head_yaw - a.head_yaw) * share), a.floor + (b.floor - a.floor) * share,
+        {Fit::between(a.skeleton.turn, b.skeleton.turn, share), a.skeleton.at * (1.0 - share) + b.skeleton.at * share}};
+}
+
 struct Person
 {
     mm::Controller controller;
@@ -35,15 +54,23 @@ struct Person
     double asked[4] = {}; // seconds, velocity x and z, facing: of the step under way
     Vector asked_from; // where the person was before it, in the matcher's metres
     int asked_mode = 0;
+    // How far the person was put elsewhere since the last step was asked for, and before that; in the matcher's metres.
+    Vector moved, asked_moved;
     bool under_way = false;
     int clip = -1;
     double time = 0;
     bool switched = false;
     double matcher_size = 1; // the person's metres to a metre of the clips
     Pose pose;
-    // The frame being drawn: the head, and where the avatar's skeleton is, its size apart.
+    // The step that is under way, and where the avatar's skeleton is then, its size apart.
     Frame frame;
     Place skeleton;
+    bool pending = false; // it is matched and not yet fitted
+    Seen seen; // the last drawn frame
+    bool seen_any = false, waits = false;
+    double since_tick = 0, drawn_seconds = 0;
+    Vector seen_speed; // of the head between the last two drawn frames
+    Vector velocity, tick_head;
     double size = 1;
     int turn = 0; // of this person among all, to spread the searches
 };
@@ -91,6 +118,8 @@ struct Matcher
         person.answer.swap(person.next_answer);
         person.next_answer.clear();
         person.answer_age = person.asked_age;
+        person.answer[2] += (float)person.moved.x;
+        person.answer[3] += (float)person.moved.z;
         if (person.hand_over)
             person.own_clip = person.hand_over = false;
         return true;
@@ -121,6 +150,10 @@ struct Matcher
     // character, whose place is the clip's, is brought to within a few centimetres of them.
     static void step(Person& person)
     {
+        const mm::v3 moved{(float)person.asked_moved.x, 0, (float)person.asked_moved.z};
+        g_ctl.char_pos = g_ctl.char_pos + moved;
+        for (mm::Controller::Past& past : g_ctl.history)
+            past.pos = past.pos + moved;
         if (person.hand_over)
         {
             g_ctl.clip = person.own_clip_now;
@@ -247,6 +280,8 @@ inline bool match(Person& person, const Frame& frame, double size)
             answer[3] = at.z;
         });
     }
+    if (person.waits)
+        matcher.wait_for(person);
     const bool came = matcher.take_answer(person);
     person.answer_age += frame.seconds;
     person.asked_age += frame.seconds;
@@ -301,6 +336,8 @@ inline bool match(Person& person, const Frame& frame, double size)
     person.asked[2] = velocity.z / ratio;
     person.asked[3] = walk.yaw;
     person.asked_mode = walk.crouched;
+    person.asked_moved = person.moved;
+    person.moved = {};
     matcher.ask(person);
     return true;
 }
@@ -320,5 +357,74 @@ inline void take_clip_pose(Person& person)
     }
     person.pose.ankle_height = clip.ankle_height;
     person.pose.toe_height = clip.toe_height;
+}
+
+inline void fit_pending(Person& person)
+{
+    if (person.pending)
+        person.fit.step(person.avatar, person.pose, person.frame, person.skeleton, person.size, person.walk);
+    person.pending = false;
+}
+
+// A drawn frame: does the steps that are due by now, but for the third of the last one, which may get another pose first.
+// Each step is for where the body will be at the next, so that what is drawn between two is not behind the head.
+// shifted: how far the body was put elsewhere since the last drawn frame, by a correction and not by the person.
+inline bool advance(Person& person, const Seen& now, double seconds, bool jumped, double standing_height, Vector shifted = {})
+{
+    if (person.seen_any && !jumped && length(shifted) > 0)
+    {
+        const Vector along{shifted.x, 0, shifted.z};
+        person.seen.head = person.seen.head + shifted;
+        person.seen.skeleton.at = person.seen.skeleton.at + shifted;
+        person.tick_head = person.tick_head + along;
+        person.walk.stand = person.walk.stand + along;
+        person.fit.move(along);
+        const Vector for_matcher = along * (1.0 / person.matcher_size);
+        person.moved = person.moved + for_matcher;
+        if (!person.answer.empty())
+        {
+            person.answer[2] += (float)for_matcher.x;
+            person.answer[3] += (float)for_matcher.z;
+        }
+    }
+    const bool fresh = !person.seen_any || jumped;
+    const double had = fresh ? 0.0 : person.since_tick, due = fresh ? 0.0 : had + seconds;
+    const int count = fresh ? 1 : (int)std::floor(due / tick_seconds + 1e-9), from = std::max(1, count - ticks_most + 1);
+    const Vector speed = fresh || seconds <= 0 ? Vector{} : (now.head - person.seen.head) * (1.0 / seconds);
+    const Vector bends = fresh || seconds <= 0 || person.drawn_seconds <= 0 ? Vector{} : (speed - person.seen_speed) * (seconds * seconds / (seconds + person.drawn_seconds));
+    bool switched = false;
+    for (int tick = from; tick <= count; tick++)
+    {
+        if (person.pending)
+        {
+            take_clip_pose(person);
+            fit_pending(person);
+        }
+        const double share = fresh || seconds <= 0 ? 1.0 : (tick * tick_seconds - had) / seconds;
+        Seen at = share >= 1.0 ? now : between(person.seen, now, share);
+        // A head goes in curves: on the straight line between two frames it is a millimetre off, and the fewer the frames the more.
+        const Vector curve = bends * (share * (share - 1.0));
+        at.head = at.head + curve;
+        at.skeleton.at = at.skeleton.at + curve;
+        const double gap = tick == from ? from * tick_seconds : tick_seconds;
+        const Vector moved{at.head.x - person.tick_head.x, 0, at.head.z - person.tick_head.z};
+        if (!fresh)
+            person.velocity = person.velocity + (moved * (1.0 / gap) - person.velocity) * (1.0 - left_after(gap, velocity_settles));
+        person.tick_head = at.head;
+        const Vector next = person.velocity * tick_seconds;
+        person.frame = {tick_seconds, at.head + next, at.head_yaw, person.velocity, at.floor, jumped, standing_height};
+        person.skeleton = {at.skeleton.turn, at.skeleton.at + next};
+        if (!match(person, person.frame, person.size))
+            return false;
+        switched = switched || person.switched;
+        person.pending = true;
+    }
+    person.switched = switched;
+    person.since_tick = fresh ? 0.0 : due - count * tick_seconds;
+    person.seen_speed = speed;
+    person.seen = now;
+    person.seen_any = true;
+    person.drawn_seconds = seconds;
+    return true;
 }
 } // namespace walking_legs

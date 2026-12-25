@@ -12,8 +12,8 @@ const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
 const AvatarLegs := preload("res://motion_matching/avatar_legs.gd")
 const ScriptedPerson := preload("scripted_person.gd")
 const LEVELS: PackedStringArray = ["near", "middle", "far"]
-## An ankle goes no farther in a frame where the level changes than a running one does.
-const LEVEL_JUMP_MOST := 0.06
+## Metres a second: an ankle goes no faster after a change of level than that of somebody who runs.
+const LEVEL_SPEED_MOST := 10.0
 
 
 class Part extends RefCounted:
@@ -35,6 +35,9 @@ var _spent: Array = [[], [], []]
 var _native: Array = [[], [], []]
 var _bones_spent := 0
 var _jump := 0.0
+var _level := 0
+var _level_changes := 0
+var _since_level := INF
 var _before: Array = []
 
 
@@ -91,9 +94,16 @@ func _process(p_delta: float) -> bool:
 	if _frame > 30:
 		_spent[level].append(microseconds)
 		_native[level].append(_bones())
-		if level != int((_now - p_delta) / (_seconds / 6.0)) % 3:
-			for index in ankles.size():
-				_jump = maxf(_jump, (ankles[index] as Vector3).distance_to(_before[index]))
+		if level != _level:
+			_since_level = 0.0
+			_level_changes += 1
+		_since_level += p_delta
+		# The legs take a step 60 times a second, and what is drawn follows it by one: so for three of them.
+		for index in ankles.size():
+			var speed := (ankles[index] as Vector3).distance_to(_before[index]) / maxf(p_delta, 1e-4)
+			if _level_changes > 0 and _since_level < 0.05:
+				_jump = maxf(_jump, speed)
+	_level = level
 	_before = ankles
 	return false
 
@@ -124,8 +134,8 @@ func _report() -> int:
 		failed += int(not holds)
 		print("  %s  %-6s all of them take the main thread %.3f ms (median), %.3f ms (95 in 100), %.3f ms (most); limit %.2f; of it the bones %.3f ms; a person %.1f us" % [
 				"ok  " if holds else "FAIL", LEVELS[level], _at(all, 0.5), p95, _at(all, 1.0), _limit, _at(_native[level], 0.5), _at(all, 0.5) / _people * 1e3])
-	var smooth := _jump < LEVEL_JUMP_MOST
+	var smooth := _level_changes > 0 and _jump < LEVEL_SPEED_MOST
 	failed += int(not smooth)
-	print("  %s  an ankle goes at most %.1f mm in a frame that changes the level (limit %.0f)" % ["ok  " if smooth else "FAIL", _jump * 1e3, LEVEL_JUMP_MOST * 1e3])
+	print("  %s  after a change of level an ankle goes at most %.1f m/s (limit %.0f); %d changes" % ["ok  " if smooth else "FAIL", _jump, LEVEL_SPEED_MOST, _level_changes])
 	print("FAIL" if failed > 0 else "PASS")
 	return 1 if failed > 0 else 0
