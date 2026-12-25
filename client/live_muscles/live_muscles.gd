@@ -17,6 +17,8 @@ const MODEL := "res://live_muscles/built/body.mjb"
 const MOTIONS := "res://live_muscles/built/muscle_motions.bin"
 const CLIPS := "res://motion_matching/built/walk.clips"
 const MuscleView := preload("muscle_view.gd")
+## Between two steps of the legs. What a step gives is for where the body is one step later.
+const STEP_SECONDS := 1.0 / 60.0
 
 enum Shown { NOTHING, COMPUTED_ONLY, SIMULATED }
 ## The places in status().
@@ -50,6 +52,11 @@ var _runs := false
 var _matched: RefCounted
 var _frame: RefCounted
 var _asked := 0
+var _place_before := Vector3.ZERO
+var _place_after := Vector3.ZERO
+var _since_step := 0.0
+var _stepped := false
+var _last_clock := -1.0
 ## The skeleton and its motions are read beside the frames; until then nothing runs.
 var _opening := -1
 var _open_problem := ""
@@ -94,9 +101,18 @@ func _process(p_delta: float) -> void:
 	if _opening >= 0 and WorkerThreadPool.is_task_completed(_opening):
 		finish_opening()
 	var started := Time.get_ticks_usec()
+	if clock >= 0.0:
+		p_delta = clock - _last_clock if _last_clock >= 0.0 else 0.0
+		_last_clock = clock
+	if _matched != null:
+		_since_step += p_delta
+		if _stepped: # as the legs count them: what is over after the whole steps
+			_since_step = maxf(0.0, _since_step - STEP_SECONDS * maxf(1.0, floorf(_since_step / STEP_SECONDS + 1e-4)))
+			_stepped = false
 	if view != null and _matched != null:
 		view.text = says()
-		view.draw_new(_matched.origin, _frame.facing + PI, clock, p_delta, _runs)
+		var place := _place_before.lerp(_place_after, minf(_since_step / STEP_SECONDS, 1.0))
+		view.draw_new(place, _frame.facing + PI, clock, p_delta, _runs)
 	microseconds = _asked + Time.get_ticks_usec() - started
 	_asked = 0
 
@@ -139,6 +155,9 @@ func _body(p_matched: RefCounted, p_frame: RefCounted) -> RefCounted:
 	var was_plain := _plain
 	_plain = _legs.plain
 	_runs = (view != null or simulate) and not _plain
+	_place_before = _place_after if _matched != null else p_matched.origin
+	_place_after = p_matched.origin
+	_stepped = true
 	_matched = p_matched
 	_frame = p_frame
 	_played[0] = p_matched.clip if _runs else -1
