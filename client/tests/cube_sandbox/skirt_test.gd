@@ -37,7 +37,7 @@ var _failed := false
 
 
 func _process(_delta: float) -> bool:
-	var path := AvatarCache.default_avatar()
+	var path := AvatarCache.mire_path()
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--avatar="):
 			path = argument.get_slice("=", 1)
