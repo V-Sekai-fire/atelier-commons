@@ -244,6 +244,10 @@ struct IslandMachine {
 		// beat: counts of this holder, for a check that the next span is never kept back past the bound
 		uint64_t spans_waited = 0;
 		uint64_t idle_at_bound = 0;
+		uint64_t pushes_moved = 0;
+		uint64_t pushes_behind = 0;
+		uint64_t most_waiting = 0;
+		uint64_t oldest_begun = 0;
 	};
 
 	struct Cube {
@@ -258,6 +262,7 @@ struct IslandMachine {
 	};
 	struct PendingAction {
 		uint64_t session = 0;
+		uint64_t waits_since = 0; // the count of timer ticks when it was queued
 		netphys::WireRequest request;
 		bool is_build = false;
 		bool identified = false;
@@ -343,6 +348,10 @@ struct IslandMachine {
 	std::set<uint32_t> released_unposed; // planted: the releases in flight whose cube has moved since the last commit
 	uint64_t party_counts_from = 0; // planted: the tick the period count restarts from
 	uint64_t refused = 0;
+	uint64_t pushes_behind = 0; // pushes older than one taken before
+	uint64_t aged_out = 0; // actions refused because they had waited their age
+	uint64_t most_waiting = 0; // the most actions that waited at once
+	uint64_t oldest_begun = 0; // the timer ticks the longest-waiting action had waited when it began
 	uint64_t held_back = 0; // pushes that arrived while the island was not held, or was quiet
 	// The player a session last acted for with success: a committed grab or take, or a push that moved a cube.
 	// A connection that has said HELLO and been welcomed: the session it is of, and the session's player. A
@@ -350,6 +359,7 @@ struct IslandMachine {
 	struct Bound {
 		uint64_t token = 0;
 		uint32_t player = 0;
+		std::map<uint32_t, uint64_t> newest_push; // each cube it moved: the newest of its ticks taken for that cube
 	};
 	std::map<uint64_t, Bound> bound;
 	uint64_t ticks_since_sweep = 0;
@@ -492,6 +502,7 @@ struct IslandMachine {
 			if (waits_for_bound()) {
 				span_waited_ticks++;
 			}
+			refuse_aged(actions);
 			start_next(actions);
 			if (at_bound() && !quiet() && !in_flight) {
 				idle_at_bound++;
@@ -512,12 +523,17 @@ struct IslandMachine {
 		case EventKind::bye:
 			// The token is the session: a connection that was not welcomed here may end it too, as a connection
 			// that came back while its BYE was unanswered does.
-			if (state == State::held && p_event.session_command.zone == zone && p_event.session_command.token != 0) {
+			// One that finds the queue full is said again, as one whose answer was lost.
+			if (state == State::held && p_event.session_command.zone == zone && p_event.session_command.token != 0 &&
+			    (pending_actions.size() < PENDING_ACTIONS_MOST || (defects != nullptr && defects->byes_unbounded))) {
+				if (pending_actions.size() >= PENDING_ACTIONS_MOST) {
+					defects->took_effect("byes_unbounded");
+				}
 				PendingAction pending;
 				pending.session = p_event.session;
 				pending.is_part = true;
 				pending.session_command = p_event.session_command;
-				pending_actions.push_back(pending);
+				wait_in_line(pending);
 			}
 			break;
 		case EventKind::session_reset:
@@ -530,7 +546,13 @@ struct IslandMachine {
 				break;
 			}
 			if (p_event.outcome == ANSWER_COMMITTED) {
-				bound[p_event.session] = Bound{ p_event.session_command.token, p_event.session_command.player };
+				// The same session welcomed again keeps the order of its pushes. Another one counts from its own start.
+				Bound& welcomed = bound[p_event.session];
+				if (welcomed.token != p_event.session_command.token) {
+					welcomed.newest_push.clear();
+				}
+				welcomed.token = p_event.session_command.token;
+				welcomed.player = p_event.session_command.player;
 				Action action = plain(ActionKind::welcome);
 				action.session = p_event.session;
 				action.session_command = p_event.session_command;
@@ -987,6 +1009,10 @@ private:
 		action.tick = timer_ticks; // for a measurement: the tick periods this holder has seen
 		action.spans_waited = spans_waited;
 		action.idle_at_bound = idle_at_bound;
+		action.pushes_moved = moved;
+		action.pushes_behind = pushes_behind;
+		action.most_waiting = most_waiting;
+		action.oldest_begun = oldest_begun;
 		return action;
 	}
 	Action deliver() const {
@@ -1060,7 +1086,7 @@ private:
 		pending.session = p_event.session;
 		pending.is_build = true;
 		pending.build_command = p_event.build_command;
-		pending_actions.push_back(pending);
+		wait_in_line(pending);
 	}
 
 	// A HELLO for this island, while it is held, makes or resumes a session in a transaction. Any other is sent on:
@@ -1101,7 +1127,7 @@ private:
 		pending.session = p_event.session;
 		pending.is_greet = true;
 		pending.session_command = p_event.session_command;
-		pending_actions.push_back(pending);
+		wait_in_line(pending);
 	}
 
 	// What a connection sends is taken only when it has been welcomed, and only as its session's player. The
@@ -1146,7 +1172,7 @@ private:
 		pending.session = p_event.session;
 		pending.is_enter = true;
 		pending.enter_command = p_event.enter_command;
-		pending_actions.push_back(pending);
+		wait_in_line(pending);
 	}
 
 	void take_like(const Event& p_event, std::vector<Action>& r_actions) {
@@ -1172,7 +1198,7 @@ private:
 		pending.session = p_event.session;
 		pending.is_like = true;
 		pending.like_command = p_event.like_command;
-		pending_actions.push_back(pending);
+		wait_in_line(pending);
 	}
 
 	void take_request(const Event& p_event, std::vector<Action>& r_actions) {
@@ -1201,7 +1227,43 @@ private:
 		pending.request = p_event.request;
 		pending.identified = p_event.identified;
 		pending.request_identity = p_event.request_identity;
-		pending_actions.push_back(pending);
+		wait_in_line(pending);
+	}
+
+	void wait_in_line(PendingAction& p_pending) {
+		p_pending.waits_since = timer_ticks;
+		pending_actions.push_back(p_pending);
+		most_waiting = std::max(most_waiting, (uint64_t)pending_actions.size());
+	}
+
+	// An action that has waited its age isn't begun. It is answered as one that finds the queue full. The first in
+	// the queue has waited longest.
+	void refuse_aged(std::vector<Action>& r_actions) {
+		while (!pending_actions.empty() &&
+		       timer_ticks - pending_actions.front().waits_since >= ACTION_AGE_MOST_MILLISECONDS * TICK_HZ / 1000) {
+			if (defects != nullptr && defects->action_age_unbounded) {
+				defects->took_effect("action_age_unbounded");
+				return;
+			}
+			PendingAction const& aged = pending_actions.front();
+			Event refused;
+			refused.session = aged.session;
+			refused.request = aged.request;
+			refused.gid = aged.request.gid;
+			refused.identified = aged.identified;
+			refused.request_identity = aged.request_identity;
+			refused.enter_command = aged.enter_command;
+			if (aged.is_enter) {
+				r_actions.push_back(enter_answer(refused, ANSWER_CONFLICT));
+			} else if (aged.is_build || aged.is_like || aged.is_greet) {
+				uint32_t gid = aged.is_build ? aged.build_command.gid : aged.is_like ? aged.like_command.gid : 0;
+				r_actions.push_back(reply(aged.session, ANSWER_CONFLICT, gid));
+			} else if (!aged.is_part) {
+				not_settled(refused, r_actions);
+			}
+			pending_actions.pop_front();
+			aged_out++;
+		}
 	}
 
 	void take_push(const Event& p_event) {
@@ -1241,7 +1303,25 @@ private:
 		if (player == 0 || cube.controller != player) {
 			defects->took_effect("holder_unchecked");
 		}
+		// Datagrams come late and out of order. An older pose is not put over a newer one. Two pushes may have one
+		// tick, the last of a hold among them, and are taken as they come. A sender with no tick writes 0 in every
+		// push.
+		uint64_t pushed_tick = 0;
+		for (size_t index = 0; index < PROP_TICK_BYTES; index++) {
+			pushed_tick |= (uint64_t)pushed.payload[PROP_TICK_IN_PAYLOAD + index] << (8 * index);
+		}
+		uint64_t& newest_tick = bound[p_event.session].newest_push[pushed.gid];
+		if (pushed_tick < newest_tick) {
+			pushes_behind++;
+			if (defects == nullptr || !defects->push_order_unchecked) {
+				return;
+			}
+			defects->took_effect("push_order_unchecked");
+		}
+		newest_tick = std::max(newest_tick, pushed_tick);
 		cube.pose = pushed;
+		// The sender's tick is not the island's, and no viewer is sent it.
+		std::fill_n(cube.pose.payload.begin() + PROP_TICK_IN_PAYLOAD, PROP_TICK_BYTES, (uint8_t)0);
 		cube.pose.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | player;
 		cube.pose.subIndex = zone;
 		cube.posed = true;
@@ -1355,6 +1435,7 @@ private:
 			}
 			applying = action.kind == ActionKind::apply;
 			action.build_command = pending_actions.front().build_command;
+			oldest_begun = std::max(oldest_begun, timer_ticks - pending_actions.front().waits_since);
 			action.tick = tick;
 			action.epoch = epoch;
 			pending_actions.pop_front();

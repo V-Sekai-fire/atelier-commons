@@ -34,7 +34,7 @@ mkdir -p "$runs"
 store_open "$ROOT/gates/scripts/island_relay_sim.sh" "$ROOT/gates/scripts/simulation_store.sh"
 situations="island_relay:1 island_relay_late_joiner:2 island_relay_loss:3 island_relay_burst:4 island_relay_slow_commit:5 island_relay_slow_time:6 island_relay_two_holders:7 island_relay_unknown_result:8"
 # Runs that are judged the same way and are not of the level: the same-role situations are a level of their own.
-more="island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19 island_relay_boundary_contend_slow_database:36"
+more="island_relay_pushes_reordered:3 island_relay_queue_flooded:3 island_relay_timed_out:9 island_relay_slow_window:11 island_relay_slow_window_stalled:10 island_relay_database_slower_than_timeout:11 island_relay_settle:17 island_relay_busy:18 island_relay_quiet:19 island_relay_boundary_contend_slow_database:36"
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24 island_relay_overlay:25 island_relay_overlay:26"
@@ -321,6 +321,9 @@ reason_of() {
 	*ring_two_control_*) echo "were not read at the pace of the ring it stands in" ;;
 	*deposed_accepted) echo "of an instance that had lost its island" ;;
 	*deposed_sends) echo "no longer held the island|after another had taken its island|less than its margin left" ;;
+	*byes_unbounded) echo "more actions waited at once than the queue may hold" ;;
+	*action_age_unbounded) echo "began after it had waited longer than an action may" ;;
+	*push_order_unchecked) echo "poses out of the order A pushed them" ;;
 	*holder_unchecked) echo "the visibility check|was relayed|does not own" ;;
 	*grant_check_skipped) echo "granted nothing|has a holder" ;;
 	*lease_read_removed) echo "late commit changed rows|after another had taken its island" ;;

@@ -109,6 +109,7 @@ inline double micrometres_between(const int64_t p_one[3], const int64_t p_other[
 constexpr uint64_t NEIGHBOUR_HELD_TICKS = DURABILITY_WINDOW_TICKS;
 // Actions that wait for the island's one transaction. One more is refused as a conflict, which a client retries.
 constexpr size_t PENDING_ACTIONS_MOST = 64; // [tick.action_queue.count_max]
+constexpr int64_t ACTION_AGE_MOST_MILLISECONDS = 2000; // [tick.action_queue.age_max_ms]
 // How often a holder with nothing else to do removes requests' rows that are past their age.
 constexpr uint64_t IDENTITY_SWEEP_TICKS = 320;
 // The party jumps every minute.
@@ -123,6 +124,11 @@ constexpr int64_t SPAN_COMMIT_TIMEOUT_MILLISECONDS = 200; // [tick.timeouts.span
 constexpr int64_t ACTION_TIMEOUT_MILLISECONDS = 2000; // [tick.timeouts.action_ms]
 // Taking an island, and reading back a cube, may use all that a transaction can live.
 constexpr int64_t RESTORE_TIMEOUT_MILLISECONDS = 5000; // [tick.timeouts.restore_read_ms]
+
+// Where the payload of a prop has its tick: byte 68 of the packet. On a push it is the sender's own tick, and 0
+// from a sender that has none.
+constexpr size_t PROP_TICK_IN_PAYLOAD = 6;
+constexpr size_t PROP_TICK_BYTES = 8;
 
 // A relayed cube's stamp: the island tick, and its place among the cubes relayed in that tick.
 constexpr uint64_t stamp_of(uint64_t p_tick, uint64_t p_place) {
@@ -211,7 +217,10 @@ inline std::optional<CommittedSpan> parse_span(std::string_view p_value) {
 // every simulated process's; nothing sets them elsewhere.
 struct PlantedDefects {
 	bool relay_off = false; // no tick is delivered to anybody
+	bool byes_unbounded = false; // a BYE is queued however many actions wait
+	bool action_age_unbounded = false; // an action is begun however long it has waited
 	bool holder_unchecked = false; // a push moves a cube whoever sent it
+	bool push_order_unchecked = false; // a push that comes after a newer one puts its older pose over it
 	bool grant_check_skipped = false; // a grab commits without asking the rules whether the player may
 	bool wrong_zone_served = false; // a connection that asks for another zone is welcomed and served here
 	bool identity_not_scoped = false; // a request's row is under its player and not under its session
@@ -410,6 +419,10 @@ struct Observations {
 		double read_seconds = 0;
 		uint64_t spans_waited = 0; // spans kept back for the bound after a slow commit
 		uint64_t idle_at_bound = 0; // tick periods at the bound with nothing in the island's lane
+		uint64_t most_waiting = 0; // the most actions that waited at once
+		uint64_t oldest_begun = 0; // the timer ticks the longest-waiting action had waited when it began
+		uint64_t pushes_moved = 0;
+		uint64_t pushes_behind = 0; // pushes older than one the island had taken
 	};
 	std::map<uint32_t, Measured> measured;
 	// A span commit that landed: when its rows were first sent, which is when its lease renewal counts from.

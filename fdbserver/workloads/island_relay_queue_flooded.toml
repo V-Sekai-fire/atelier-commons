@@ -1,0 +1,11 @@
+# island_relay, another situation: a viewer sends 200 BYEs in a row for sessions that don't exist. The island's queue
+# holds 64 actions and no more, and begins none that has waited 2 s.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayQueueFlooded'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    stray_byes = 200
