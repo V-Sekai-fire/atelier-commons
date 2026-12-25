@@ -355,6 +355,9 @@ struct Peer {
 
 // The fixed authority tick: 64 Hz, the whole world's single-writer cadence (no RVV, no variable step).
 inline constexpr uint64_t TICK_HZ = 64;
+// The guest follows the hands of this many cubes and ignores a hand on any after them (guests/avbd g_hand_tracks), and
+// it makes a world of 16384 cubes when it is asked for more. A larger world is refused, which stops it with a fault.
+inline constexpr double WORLD_CUBES_ACCEPTED = 256;
 inline constexpr uint64_t TICK_PERIOD_US = 1000000 / TICK_HZ; // 15625 us
 
 /*
@@ -549,6 +552,11 @@ public:
 		using namespace world_wire;
 		if (!residentReady || !world) {
 			return false;
+		}
+		for (WorldOp const& op : p_ops) {
+			if (op.opcode == WORLD_RESET && !(op.p[0] <= WORLD_CUBES_ACCEPTED)) {
+				return false;
+			}
 		}
 		std::vector<uint8_t> in(IN_HEADER, 0);
 		putU32(&in[0], IN_MAGIC);
