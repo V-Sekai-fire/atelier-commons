@@ -956,6 +956,7 @@
         "flowrv_differential"
         "flowrv_kanren_differential"
         "drive_spin_proof"
+        "netphysd_steps_differential"
         "server_gauges_proof"
       ];
       netphysToolsDrv = fdbTree.overrideAttrs (old: {
