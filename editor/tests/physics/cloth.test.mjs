@@ -41,6 +41,32 @@ test('cloth rows push along the slope of their energy',()=>{
   assert.ok(gradient_error(wrong,crumpled.slice(0,9))>1e-2)
 })
 
+test('shearing and bending cloth resists its own speed',()=>{
+  // Over a step the loss is one more spring, from where the step began, of
+  // loss / dt times the stiffness.
+  const dt=.001,after=crumpled.map((x,k)=>x+.01*Math.sin(5*k))
+  const push=(term,from,to,vertex)=>{
+    const position=Float64Array.from(from),system=new Float64Array(9)
+    const body={position,mass:new Float64Array(4).fill(1),pinned:[],implicit_dt:dt,alpha:.9,gamma:.999,dt}
+    const list=[...term.vertices.keys()].filter(k=>term.vertices[k]===vertex)
+    term.begin(body);position.set(to);term.primal(vertex,list,0,list.length,system,body)
+    return system.slice(6)
+  }
+  const fold=loss=>bend({hinges:[0,1,2,3],rest:.3,stiffness:2,loss})
+  const angle=loss=>membrane({triangles:[0,1,2],material:[0,0,1,.1,.1,.9],warp:0,weft:0,shear:2,loss})
+  for(const [make,size] of [[fold,12],[angle,9]])for(let vertex=0;vertex<3;vertex++){
+    const from=crumpled.slice(0,size),to=after.slice(0,size),row=make===fold?0:2
+    const error=p=>{const term=make(0);term.begin({position:p,mass:[1,1,1,1],pinned:[],implicit_dt:dt,alpha:.9,gamma:.999,dt});return term.rows.error[row]}
+    const plain=push(make(0),from,to,vertex),lossy=push(make(.01),from,to,vertex)
+    const share=1+.01/dt*(1-error(from)/error(to))
+    for(let k=0;k<3;k++)assert.ok(Math.abs(lossy[k]-plain[k]*share)<1e-9*(1+Math.abs(lossy[k])))
+    // Control: a loss that is not there is seen.
+    assert.ok(Math.hypot(...plain.map((x,k)=>x-lossy[k]))>1e-3*Math.hypot(...lossy))
+    // At rest it does not push.
+    push(make(0),to,to,vertex).forEach((x,k)=>assert.ok(Math.abs(x-push(make(.01),to,to,vertex)[k])<1e-9*(1+Math.abs(x))))
+  }
+})
+
 // A lattice of equal triangles, as pattern-mesh.js makes, `length` along x.
 function strip(length,width,h){
   const dy=h*Math.sqrt(.75),columns=Math.round(length/h)+2,rows=Math.round(width/dy),flat=[],triangles=[]

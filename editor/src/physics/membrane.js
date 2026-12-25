@@ -8,7 +8,9 @@ import {make_rows,begin_row,row_force,dual_row,inertia_of,stamp} from './row.js'
 // and v along the warp, six numbers to a triangle. The stiffnesses are newtons
 // per metre of width, as fabric testers print them: warp and weft per unit of
 // strain, shear per radian. One number for all, or one for each triangle.
-export function membrane({triangles,material,warp,weft,shear}){
+// loss  seconds: shearing also resists its own speed, by loss times the
+//   stiffness, as the yarns rub where they cross. Pulling has none.
+export function membrane({triangles,material,warp,weft,shear,loss=0}){
   const vertices=Int32Array.from(triangles),count=vertices.length/3,rows=make_rows(3*count)
   const slope=new Float64Array(6*count)      // d/du and d/dv of each corner
   const area=new Float64Array(count),stiffnesses=new Float64Array(3*count)
@@ -37,12 +39,16 @@ export function membrane({triangles,material,warp,weft,shear}){
   const length=o=>Math.sqrt(now[o]*now[o]+now[o+1]*now[o+1]+now[o+2]*now[o+2])||1e-12
   const across=()=>now[0]*now[3]+now[1]*now[4]+now[2]*now[5]
   function begin(body){
+    const share=loss/body.dt
     for(let e=0;e<count;e++){
       measure(body.position,e)
       const inertia=inertia_of(body,vertices[3*e],vertices[3*e+1])
       begin_row(rows,3*e,body,inertia,stiffnesses[3*e],1,length(0)-1,Infinity)
       begin_row(rows,3*e+1,body,inertia,stiffnesses[3*e+1],1,length(3)-1,Infinity)
-      begin_row(rows,3*e+2,body,inertia,stiffnesses[3*e+2],1,across(),Infinity)
+      const angle=across()
+      begin_row(rows,3*e+2,body,inertia,stiffnesses[3*e+2]*(1+share),1,angle,Infinity)
+      // k angle + k loss (angle - angle at the start) / dt, as one spring.
+      rows.kept[3*e+2]=angle*share/(1+share)
     }
   }
   function primal(vertex,list,from,to,system,body){
