@@ -74,6 +74,7 @@ inline Future<Void> serve_map_connection(MapHub* hub, Reference<IConnection> con
 	// The name of a session names its kept answers in the cluster, so it must be no other process's either.
 	std::shared_ptr<WebSocketServerConnection> server =
 	    std::make_shared<WebSocketServerConnection>(hub, deterministicRandom()->randomUniqueID().toString(), options);
+	server->asker = asker_of_address(connection->getPeerAddress().ip);
 	PromiseStream<std::string> outgoing;
 	server->write = [outgoing](std::string bytes) mutable { outgoing.send(std::move(bytes)); };
 	bool failed = false;

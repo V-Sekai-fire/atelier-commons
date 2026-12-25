@@ -48,6 +48,7 @@ struct HttpRequest {
 	std::string query;
 	std::vector<HttpHeader> headers;
 	std::string body;
+	std::string asker; // not of the request: who the connection says sent it (asker_of_address)
 };
 
 struct HttpParseResult {

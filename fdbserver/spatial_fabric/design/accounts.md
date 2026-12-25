@@ -45,7 +45,8 @@ written as JavaScript would write it (`canonical_json.h`), like every other JSON
 
 ## The token
 
-A session token is 32 random bytes, written in base64url without padding (43 characters). The cluster holds
+A session token is `fabric_session_` and then 32 random bytes, written in base64url without padding (58 characters in
+all). The mark tells the host that a text is one of its tokens even after the token has ended. The cluster holds
 only its digest. A request carries the token in one of three places, looked for in this order:
 
 1. `Authorization: Bearer <token>`
@@ -126,7 +127,18 @@ Refusals:
 | The same with a cookie and a bad token                   | 401    | `{"message":"Invalid credentials","code":"unauthorized"}`    |
 | `POST /session/renew` with no token or a bad one         | 401    | `{"error":{"status":401,"message":"Invalid token"}}`         |
 | A path under `/api/v1` that no route has, by any method  | 404    | `{"message":"Not Found","code":"not_found"}`                 |
-| Too many password checks are waiting                     | 503    | `{"message":"Service Unavailable","code":"service_unavailable"}` |
+| Too many wrong passwords, or four checks of one address waiting | 429 | `{"message":"Too Many Requests","code":"too_many_requests"}`, with `Retry-After` |
+| A body over 65,536 bytes, on any route                   | 413    | `{"message":"Content Too Large","code":"content_too_large"}` |
+| A form that a page of another site sent, on any route    | 403    | `{"message":"Forbidden","code":"forbidden"}`                 |
+| The cluster refused the request, on any route            | 500    | `{"message":"Internal Server Error","code":"internal_server_error"}` |
+
+A session of a locked account is nobody's, on every route.
+
+A password attempt is counted in the cluster before the password is looked at: in a window of 15 minutes, 10 for one name
+from one address and 100 from one address for any name. A sign-in that succeeds isn't counted. An IPv6 address counts
+as its network of 64 bits. The checks of different addresses take turns, so one address can't keep the others waiting.
+Behind a proxy every request comes from the proxy's address, so the operator must name the header the proxy writes the
+address in (`addressHeader`). There's no limit for one name over all addresses, because anybody could then keep its owner out.
 
 The shapes differ from one route to the next because Uro's do, and a client may depend on each.
 
@@ -144,6 +156,14 @@ There's no second action and no second field, so a client and a bot log in the s
 An account's persona is a number given when the account is made, from 2 upward. Persona 1 stays the key's.
 An account whose ruleset has `is_admin` is given the fact `msf_admin(<persona>, "yes")` in the transaction
 that writes its row, which is what lets a persona write the map.
+
+The hub reads the session's row again with every action, in the action's own transaction. When the token has ended or run
+out, or its account is locked, the open socket is nobody. A client that renewed its token logs in again with the new one.
+
+Over an upstream origin, a login that this map takes isn't forwarded, and neither is anything that holds one of its session
+tokens, even one that has ended. Any other login is. A file that comes from the upstream carries `nosniff`, and while accounts are on also
+`Content-Security-Policy: sandbox allow-scripts`: its scripts run in an origin of their own, with no storage and without this
+host's cookie. That doesn't cover a script of the upstream's that a page of this map itself includes.
 
 `logout` makes the session nobody again. It doesn't end the token: `DELETE /session` does that.
 
@@ -347,7 +367,8 @@ a key it's twenty decimal digits. A value is JSON, written canonically, unless i
 | `("account","by_email",<email, lowercase>)`          | The account id, as text                                                  |
 | `("account","persona_counter")`                      | The last persona given, as decimal text                                  |
 | `("account","session",<token digest>)`               | `{"account","state","expires_at","created_at"}`                          |
-| `("account","session_by_account",<account id>,<token digest>)` | The expiry as twenty digits, then the token digest             |
+| `("account","session_by_account",<account id>,<expiry>,<token digest>)` | The token digest                                      |
+| `("account","password_attempt",<window>,<digest of who and for what>)` | How many passwords were tried, as decimal text         |
 | `("account","device",<device code digest>)`          | `{"user_code","client_id","state","account","interval","polled_at","expires_at"}` |
 | `("account","device_by_user_code",<user code>)`      | The device code's digest                                                 |
 | `("account","device_by_expiry",<expiry>,<device code digest>)` | The device code digest, then the user code                     |
@@ -373,7 +394,8 @@ No row holds a password, a session token, a device code, or anything that a prov
 There's no registration yet. An account is made by a first sign-in through a provider, or by the host's operator: `seed_account` writes one account if
 its username isn't taken and leaves an account that exists as it is, as Uro's seeds do. The listening
 workload serves the routes when its option `publicBase` gives the address people reach it at, and makes one
-account from its options `accountUsername`, `accountEmail`, `accountPassword` and `accountIsAdmin`.
+account from its options `accountUsername`, `accountEmail`, `accountPasswordFile` and `accountIsAdmin`. The password is the first line of that file,
+because the tester writes every option in its trace.
 
 ## What differs from Uro, and why
 
@@ -442,7 +464,7 @@ Different by design:
 
 ## The gate
 
-`accounts`, `accounts_hubs`, and `providers` run in the simulator on two seeds, twice each, and each seed's two runs must
+`accounts`, `accounts_hubs`, `account_guards` and `providers` run in the simulator on two seeds, twice each, and each seed's two runs must
 end on one `Unseed`. What `accounts` judges with one hub, and the defect planted to prove it can see:
 
 | Claim                                                                   | Planted control                                                   |
@@ -468,6 +490,18 @@ connections and stops and restarts the cluster's machines:
 | A hub stopped mid-renewal: the token has one successor, and what was acknowledged still reads |                                                 |
 | A hub stopped mid-redemption: the grant makes one session, not two and not none    |                                                           |
 | A token one hub gave logs a map session in at another                              |                                                           |
+
+What `account_guards` judges, with a map laid over another:
+
+| Claim                                                                                   | Planted control                                                |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| No session token and no key of this map's is sent to the upstream, good or ended        | `forward_own_key`: a login goes to both                      |
+| A page of the upstream's can't act as the person signed in here                         | `upstream_unsandboxed`: it's served as this map's own          |
+| An open socket writes nothing once its token has ended or its account is locked         | `socket_outlives_session`: it stays who it was                 |
+| A locked account's session neither reads nor renews                                     | `locked_session_reads`: it does                                |
+| Forty wrong passwords at once: ten are looked at, and another address signs in          | `burst_passes`: all forty are looked at                        |
+| A body too large for a row is answered                                                  | `body_unbounded`: the connection is never answered             |
+| Another site's form doesn't sign the browser in                                         | `cross_site_form`: it does                                     |
 
 What `providers` judges, with GitHub and VRoid Hub each played by a script that checks what it's sent:
 

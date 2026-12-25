@@ -273,8 +273,14 @@ channels:
         $ref: '#/components/messages/accountLocked'
       badRequest:
         $ref: '#/components/messages/accountBadRequest'
-      busy:
-        $ref: '#/components/messages/accountBusy'
+      tooMany:
+        $ref: '#/components/messages/accountTooMany'
+      tooLarge:
+        $ref: '#/components/messages/accountTooLarge'
+      forbidden:
+        $ref: '#/components/messages/accountForbidden'
+      failed:
+        $ref: '#/components/messages/accountFailed'
   accountSessionRenewal:
     address: /api/v1/session/renew
     title: A session's renewal
@@ -2613,7 +2619,7 @@ components:
             properties:
               access_token:
                 type: string
-                description: 32 random bytes in base64url, 43 characters. The host keeps only its digest.
+                description: The mark `fabric_session_` and 32 random bytes in base64url. The host keeps only its digest.
               renewal_token:
                 type: string
                 description: The same text as access_token.
@@ -2700,7 +2706,7 @@ components:
         http:
           statusCode: 400
     accountBusy:
-      summary: Too many password checks are waiting, or no free user code was drawn. Ask again.
+      summary: No free user code was drawn. Ask again.
       contentType: application/json
       payload:
         type: string
@@ -2708,6 +2714,42 @@ components:
       bindings:
         http:
           statusCode: 503
+    accountTooMany:
+      summary: Too many wrong passwords from this address, or too many of its checks waiting. Retry-After says when to ask again.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Too Many Requests","code":"too_many_requests"}'
+      bindings:
+        http:
+          statusCode: 429
+    accountTooLarge:
+      summary: The body is over 65,536 bytes. Any route of the accounts answers so.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Content Too Large","code":"content_too_large"}'
+      bindings:
+        http:
+          statusCode: 413
+    accountForbidden:
+      summary: A page of another site sent this as a form. Any route of the accounts answers so.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Forbidden","code":"forbidden"}'
+      bindings:
+        http:
+          statusCode: 403
+    accountFailed:
+      summary: The cluster refused the request. Any route of the accounts answers so.
+      contentType: application/json
+      payload:
+        type: string
+        const: '{"message":"Internal Server Error","code":"internal_server_error"}'
+      bindings:
+        http:
+          statusCode: 500
     accountNotFound:
       summary: No route has the path, or the user code is unknown, has run out, or is decided.
       contentType: application/json

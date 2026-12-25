@@ -38,12 +38,36 @@
 
 namespace spatial_fabric {
 
+// Whom an address counts as: itself, and of IPv6 the network of 64 bits that one subscriber is given.
+inline std::string asker_of_address(const IPAddress& address) {
+	if (address.isV4()) {
+		return address.toString();
+	}
+	const IPAddress::IPAddressStore& bytes = address.toV6();
+	return encode_hex(std::string_view(reinterpret_cast<const char*>(bytes.data()), 8));
+}
+
+// Who sent a request: the address in the header the operator said to trust, or else the far end.
+inline std::string asker_of_request(const std::string& address_header,
+                                    const HttpRequest& request,
+                                    const std::string& far_end) {
+	const std::string* stated = address_header.empty() ? nullptr : find_header(request, address_header);
+	if (stated != nullptr) {
+		Optional<IPAddress> address = IPAddress::parse(*stated);
+		if (address.present()) {
+			return asker_of_address(address.get());
+		}
+	}
+	return far_end;
+}
+
 struct WebSocketServerConnection {
 	MapHub* hub;
 	MapSession session;
 	WebSocketServerEnd machine;
 	PromiseStream<WebSocketServerEnd::Event> mailbox;
 	Address<std::string> write; // bytes, to the client
+	std::string asker; // whom the far end counts as (asker_of_address)
 	Future<Void> actor;
 
 	WebSocketServerConnection(MapHub* hub, std::string name, SessionOptions options)
@@ -90,7 +114,9 @@ struct WebSocketServerConnection {
 			break;
 		}
 		if (hub->accounts.enabled && account_route_claims(action.request.path)) {
-			RouteResponse answer = co_await serve_account_request(hub, action.request);
+			HttpRequest asked = action.request;
+			asked.asker = asker_of_request(hub->accounts.address_header, asked, asker);
+			RouteResponse answer = co_await serve_account_request(hub, asked);
 			if (hub->observe) {
 				hub->observe("route " + action.request.method + " " + action.request.path + " -> " +
 				             std::to_string(answer.status));
@@ -118,6 +144,14 @@ struct WebSocketServerConnection {
 		                 : file.status == 405 ? "Method Not Allowed"
 		                                      : "Bad Gateway";
 		respond.content_type = std::move(file.content_type);
+		if (file.from_upstream) {
+			respond.headers.push_back(HttpHeader{ "X-Content-Type-Options", "nosniff" });
+			// A page of the upstream's is given an origin of its own by the browser. Its scripts run, and none can ask
+			// this host who is signed in, or approve a device, as the person at the browser.
+			if (hub->accounts.enabled && hub->plant != "upstream_unsandboxed") {
+				respond.headers.push_back(HttpHeader{ "Content-Security-Policy", "sandbox allow-scripts" });
+			}
+		}
 		respond.text = std::move(file.body);
 		next.push_back(std::move(respond));
 		co_return;

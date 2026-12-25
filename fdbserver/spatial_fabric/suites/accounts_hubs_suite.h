@@ -326,7 +326,7 @@ inline Future<Void> run_accounts_hubs_suite(Database database,
 	    first, "POST", "/api/v1/session", json_headers(), sign_in_body("username", "regularuser", "correct horse"));
 	const std::string token = json_string_at(signed_in.body, { "data", "access_token" });
 	const std::string account = json_string_at(signed_in.body, { "data", "user", "id" });
-	report->check("a person signs in through one hub", signed_in.status == 200 && token.size() == 43);
+	report->check("a person signs in through one hub", signed_in.status == 200 && token.size() == 58);
 	{
 		Future<int> at_second = hub_read(second, token);
 		Future<int> at_third = hub_read(third, token);
@@ -375,7 +375,7 @@ inline Future<Void> run_accounts_hubs_suite(Database database,
 		const HttpAnswer& loser = one_answer.status == 200 ? other_answer : one_answer;
 		const std::string successor = json_string_at(winner.body, { "data", "access_token" });
 		report->check("of two renewals at one moment, one is given a new token",
-		              winner.status == 200 && successor.size() == 43 && successor != held);
+		              winner.status == 200 && successor.size() == 58 && successor != held);
 		report->check_text("and the other the refusal that route has",
 		                   std::to_string(loser.status) + " " + loser.body,
 		                   "401 " + invalid_token);

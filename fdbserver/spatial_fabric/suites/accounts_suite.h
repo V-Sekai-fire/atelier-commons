@@ -324,7 +324,7 @@ inline Future<Void> run_accounts_suite(Database database,
 	    hub.get(), "POST", "/api/v1/session", json_headers(), sign_in_body("username", "regularuser", "correct horse"));
 	const std::string token = json_string_at(signed_in.body, { "data", "access_token" });
 	const std::string account_identifier = json_string_at(signed_in.body, { "data", "user", "id" });
-	report->check("the right password signs in", signed_in.status == 200 && token.size() == 43);
+	report->check("the right password signs in", signed_in.status == 200 && token.size() == 58);
 	report->check("the renewal token is the access token",
 	              json_string_at(signed_in.body, { "data", "renewal_token" }) == token);
 	report->check("the answer names the account",
@@ -476,7 +476,7 @@ inline Future<Void> run_accounts_suite(Database database,
 		const std::string successor = json_string_at(renewed.body, { "data", "access_token" });
 		double renewed_at = now();
 		report->check("a renewal gives another token",
-		              renewed.status == 200 && successor.size() == 43 && successor != token &&
+		              renewed.status == 200 && successor.size() == 58 && successor != token &&
 		                  json_string_at(renewed.body, { "data", "renewal_token" }) == successor);
 		HttpAnswer old_read = co_await ask_http(hub.get(), "GET", "/api/v1/session", bearer(token), "");
 		int64_t old_left = json_integer_at(old_read.body, "expires_in");

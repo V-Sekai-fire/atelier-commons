@@ -66,8 +66,16 @@ inline std::string account_session_key(std::string_view digest) {
 inline std::string account_session_index_prefix(std::string_view account) {
 	return netphys::releng::encodeTuple({ "account", "session_by_account", account });
 }
-inline std::string account_session_index_key(std::string_view account, std::string_view digest) {
-	return netphys::releng::encodeTuple({ "account", "session_by_account", account, digest });
+// In the order the sessions run out, so that a sweep finds the ones that have without reading the rest.
+inline std::string account_session_index_key(std::string_view account, int64_t expires_at, std::string_view digest) {
+	return netphys::releng::encodeTuple(
+	    { "account", "session_by_account", account, account_decimal(expires_at), digest });
+}
+inline std::string account_password_attempt_prefix() {
+	return netphys::releng::encodeTuple({ "account", "password_attempt" });
+}
+inline std::string account_password_attempt_key(int64_t window, std::string_view subject) {
+	return netphys::releng::encodeTuple({ "account", "password_attempt", account_decimal(window), subject });
 }
 inline std::string account_device_key(std::string_view digest) {
 	return netphys::releng::encodeTuple({ "account", "device", digest });

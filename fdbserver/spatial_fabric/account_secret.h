@@ -72,9 +72,21 @@ inline std::string account_random_bytes(size_t count) {
 	return bytes;
 }
 
-// A session token or a device code: 32 random bytes in base64url, unpadded.
+// A device code, a state or a one-time code: 32 random bytes in base64url, unpadded.
 inline std::string account_random_token() {
 	return encode_base64(account_random_bytes(32), true, false);
+}
+
+// Begins every session token this host gives, so that a text can be told to be one, whether or not it is still
+// good. Nothing that holds it is sent to an upstream origin.
+constexpr std::string_view ACCOUNT_SESSION_MARK = "fabric_session_";
+
+inline std::string account_session_token() {
+	return std::string(ACCOUNT_SESSION_MARK) + account_random_token();
+}
+
+inline bool holds_session_token(std::string_view text) {
+	return text.find(ACCOUNT_SESSION_MARK) != std::string_view::npos;
 }
 
 // Eight of twenty consonants: no vowel, so no word, and no letter that reads as a digit.

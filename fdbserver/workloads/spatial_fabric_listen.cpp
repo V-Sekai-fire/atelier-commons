@@ -68,6 +68,15 @@ bool read_whole_file(const std::string& path, std::string& bytes) {
 	return true;
 }
 
+// The first line of the file. The tester writes every option in its trace, so a password comes by its path.
+std::string password_of_file(const std::string& path) {
+	std::string bytes;
+	if (!path.empty() && read_whole_file(path, bytes)) {
+		bytes = bytes.substr(0, bytes.find_first_of("\r\n"));
+	}
+	return bytes;
+}
+
 } // namespace
 
 struct SpatialFabricListenWorkload : TestWorkload {
@@ -84,6 +93,7 @@ struct SpatialFabricListenWorkload : TestWorkload {
 	std::string upstream_service;
 	bool upstream_tls;
 	std::string public_base;
+	std::string address_header;
 	spatial_fabric::AccountSeed account;
 	spatial_fabric::UpstreamOrigin origin;
 	spatial_fabric::MapHub hub;
@@ -106,7 +116,8 @@ struct SpatialFabricListenWorkload : TestWorkload {
 		public_base = getOption(options, "publicBase"_sr, ""_sr).toString();
 		account.username = getOption(options, "accountUsername"_sr, ""_sr).toString();
 		account.email = getOption(options, "accountEmail"_sr, ""_sr).toString();
-		account.password = getOption(options, "accountPassword"_sr, ""_sr).toString();
+		account.password = password_of_file(getOption(options, "accountPasswordFile"_sr, ""_sr).toString());
+		address_header = getOption(options, "addressHeader"_sr, ""_sr).toString();
 		account.is_admin = getOption(options, "accountIsAdmin"_sr, false);
 	}
 
@@ -172,6 +183,7 @@ struct SpatialFabricListenWorkload : TestWorkload {
 		if (!self->public_base.empty()) {
 			self->hub.accounts.enabled = true;
 			self->hub.accounts.set_public_base(self->public_base);
+			self->hub.accounts.address_header = self->address_header;
 			if (!self->account.username.empty() && !self->account.password.empty()) {
 				bool made = co_await spatial_fabric::seed_account(database, self->prefix, self->account);
 				std::printf("spatial_fabric_listen: account %s %s\n",
