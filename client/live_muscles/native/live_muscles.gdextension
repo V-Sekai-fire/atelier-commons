@@ -1,0 +1,14 @@
+[configuration]
+
+entry_symbol = "live_muscles_begin"
+compatibility_minimum = "4.8"
+
+[libraries]
+
+windows.x86_64 = "live_muscles.windows.x86_64.dll"
+linux.x86_64 = "liblive_muscles.linux.x86_64.so"
+
+[dependencies]
+
+windows.x86_64 = { "mujoco.dll": "" }
+linux.x86_64 = { "libmujoco.so.3.4.0": "" }
