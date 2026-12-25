@@ -456,7 +456,8 @@ The map's own keys:
 | `("msf", "next", class)`                                   | The next index of the class    | Yes           |
 | `("msf", "event")`, then 12 bytes                          | One event's text. The bytes are the commit's 10-byte versionstamp and the event's 2-byte number in its commit, so key order is commit order. | Yes |
 | `("msf", "event_head")`                                    | The versionstamp of the last commit that appended. Each process that serves the map watches it. | Yes |
-| `("msf", "done", session, id)`                             | The answer to a request already run | Yes      |
+| `("msf", "done", session, id)`                             | The answer to a request already run, or its first 80,000 bytes | Yes      |
+| `("msf", "done", session, id, n)`                          | The answer's next 80,000 bytes, from `n` 1 | Yes      |
 | `("msf", "name", class, name, index)`                      | Empty; for search              | No            |
 | `("msf", "subsurface", index)`                             | A terrestrial object's coordinates: their kind (8 bits) and three doubles | Yes |
 | `("msf", "matrix", "+" then index)`                        | A terrestrial object's matrix: sixteen doubles by rows | Yes |
@@ -499,7 +500,7 @@ unknown is retried, and the retry finds the row and returns its answer instead o
 
 An action's answer is a snapshot: everything in it is as of one version. FoundationDB serves reads of a version for
 about five seconds, and a run that needs longer is started over at a new version. After five such runs the action
-is answered `{"nResult":-1,"aResultSet":[]}`, so a search under an object that holds too much for one snapshot
+is answered `{"nResult":-1,"aResultSet":[]}`, as is one whose commit can't be made at all. So a search under an object that holds too much for one snapshot
 says that it failed, and never gives a part of what it should have found.
 
 ## The overlay
