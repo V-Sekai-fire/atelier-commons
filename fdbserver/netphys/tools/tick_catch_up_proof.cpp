@@ -39,6 +39,8 @@ using namespace netphys;
 
 namespace {
 
+constexpr char const* GUEST = "e4a431642e22a7a654865cd3057b37bf72a52bbd32566c1bb96234ca0b715bf6";
+
 int failures = 0;
 void check(bool p_holds, std::string const& p_what) {
 	std::printf("%s  %s\n", p_holds ? "PASS" : "FAIL", p_what.c_str());
@@ -140,7 +142,7 @@ void carry(std::vector<uint8_t> const& p_guest,
 		EntityPacket push = push_of(walked, speed);
 		moveHandToPush(world.held, push);
 		appendPushOps(world.held, push, ops);
-		r_run.log.push_back(catch_up::log_entry(ops, due.steps));
+		r_run.log.push_back(catch_up::log_entry(GUEST, ops, due.steps));
 		catch_up::Stepped stepped =
 		    catch_up::step(world.core, world.held, ops, due.steps, world.poses, world.previous, world.digest);
 		if (stepped.awake < 0) {
@@ -167,9 +169,12 @@ size_t ghost_differs(std::vector<uint8_t> const& p_guest, Carried const& p_owner
 	}
 	size_t differs = 0;
 	for (size_t tick = 0; tick < p_owner.log.size(); tick++) {
-		ByteString entry =
-		    p_steps_forgotten ? serializeWorldOps(deserializeWorldOps(p_owner.log[tick])) : p_owner.log[tick];
-		catch_up::replay(ghost->core, ghost->held, entry, ghost->poses, ghost->digest);
+		ByteString entry = p_owner.log[tick];
+		if (p_steps_forgotten) {
+			entry =
+			    catch_up::log_entry(GUEST, deserializeWorldOps(ByteView(entry).substr(catch_up::ENTRY_HEAD_BYTES)), 1);
+		}
+		catch_up::replay(ghost->core, ghost->held, GUEST, entry, ghost->poses, ghost->digest);
 		differs += ghost->digest != p_owner.digests[tick] ? 1 : 0;
 	}
 	bool same_holds = ghost->held.size() == p_owner.world.held.size() &&
@@ -210,6 +215,27 @@ void check_due() {
 	stepped_to = 1000000;
 	due = catch_up::due(stepped_to, 1900000, false, unmade);
 	check(due.lost > 0, "control: an island that was awake would owe that time");
+}
+
+// A ghost of another version or guest takes nothing of the log.
+void check_refusal(std::vector<uint8_t> const& p_guest) {
+	std::unique_ptr<World> ghost = std::make_unique<World>();
+	if (!ghost->load(p_guest, 1)) {
+		check(false, "the guest runs");
+		return;
+	}
+	ByteString entry = catch_up::log_entry(GUEST, {}, 2);
+	uint64_t digest = 0;
+	check(catch_up::replay(ghost->core, ghost->held, "another guest", entry, ghost->poses, digest) ==
+	              catch_up::REPLAY_REFUSED &&
+	          digest == 0,
+	      "a ghost with another guest refuses the log and steps nothing");
+	check(catch_up::replay(ghost->core, ghost->held, GUEST, serializeWorldOps({}), ghost->poses, digest) ==
+	              catch_up::REPLAY_REFUSED &&
+	          digest == 0,
+	      "and one of this version refuses a log of the version before");
+	check(catch_up::replay(ghost->core, ghost->held, GUEST, entry, ghost->poses, digest) >= 0 && digest != 0,
+	      "control: its own it takes");
 }
 
 void check_hold_lease(std::vector<uint8_t> const& p_guest) {
@@ -271,6 +297,7 @@ int main(int p_count, char** p_arguments) {
 	std::ifstream file(p_arguments[1], std::ios::binary);
 	std::vector<uint8_t> guest((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 	check_due();
+	check_refusal(guest);
 	check_hold_lease(guest);
 	check_settled(guest);
 

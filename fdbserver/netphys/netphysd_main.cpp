@@ -1919,7 +1919,14 @@ int main(int argc, char** argv) {
 				fdb_transaction_destroy(ot);
 				uint64_t digest = 0;
 				int awake = netphys::catch_up::replay(
-				    ghost.core, ghost.held, opraw.value_or(netphys::ByteString()), ghost.poses, digest);
+				    ghost.core, ghost.held, guestSha, opraw.value_or(netphys::ByteString()), ghost.poses, digest);
+				if (awake == netphys::catch_up::REPLAY_REFUSED) {
+					std::fprintf(
+					    stderr,
+					    "netphysd: ERROR GHOST zone=%u refuses its owner's log: the owner is of another version or "
+					    "steps another guest. This island has no standby until both are the same build\n",
+					    ghost.zone);
+				}
 				if (awake < 0) {
 					std::fprintf(
 					    stderr, "netphysd: GHOST zone=%u shadow FAULTED during replay -- dropping\n", ghost.zone);
@@ -2410,8 +2417,8 @@ int main(int argc, char** argv) {
 		}
 		// THE RESIDENT SIM TICK (64 Hz): hand the guest this tick's committed ops IN COMMIT ORDER, step the
 		// whole world for the 64ths of a second since the last one (tick_catch_up.h), then persist all cube poses to
-		// their transforms and push them on the STATE feed. This is the authoritative shared sim -- both sessions see the
-		// same collision + scatter. Authority (above) stays the sole gate on what becomes an input.
+		// their transforms and push them on the STATE feed. This is the authoritative shared sim -- both sessions see
+		// the same collision + scatter. Authority (above) stays the sole gate on what becomes an input.
 		//
 		// PER-ISLAND cost scaling is the GUEST's job: asleep islands have their contacts disabled and are
 		// pinned, so the step cost tracks the awake islands. netphysd just drives one step per tick and lets
@@ -2568,7 +2575,7 @@ int main(int argc, char** argv) {
 					stateWrites.emplace_back(netphys::detail::authKey(netphys::keys::GHOST_OPS_TAG,
 					                                                  island.zone,
 					                                                  (uint32_t)island.chain.tick),
-					                         netphys::catch_up::log_entry(tickOps, due.steps));
+					                         netphys::catch_up::log_entry(guestSha, tickOps, due.steps));
 					if (island.chain.tick >= ghostOpWindow) {
 						stateWrites.emplace_back(
 						    netphys::detail::authKey(netphys::keys::GHOST_OPS_TAG,
