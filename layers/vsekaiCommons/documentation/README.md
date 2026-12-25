@@ -2,16 +2,35 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Documents
 
-This directory holds the documentation standard (`standard/`), the style guide (`guide/`), the sample set that
-the gate plants its controls in (`sample/`), and the landing page of the published documents (`site/`). The
-contract pages are in `layers/vsekaiCommons/design/`.
+This directory holds the documentation standard (`standard/`), the style guide (`guide/`), the glossary
+(`glossary/`), the sample set that the gate plants its controls in (`sample/`), and the landing page of the
+published documents (`site/`). The contract pages are in `layers/vsekaiCommons/design/`.
 
 ## Build and check
 
 ```bash
-nix build .#documentation_site      # the bundle: style-guide/, commons/, documents/
+nix build .#documentation_site      # the bundle: style-guide/, commons/, documents/ with documents/glossary/
 nix run .#gates -- documentation    # every check, then every planted control
 ```
+
+## The glossary
+
+The glossary is one card for one term, drawn from `glossary/terms.json`. A card has a code of four levels
+(realm, group, cluster, card), a figure, a state, a face, and an anchor: one related published work that is
+found by its DOI. The references are `glossary/CITATION.cff`.
+
+```bash
+python3 gates/scripts/check_glossary.py                # the cards against the tree; no network
+python3 gates/scripts/glossary_references.py resolve   # reads the network, without a sign-in
+python3 gates/scripts/glossary_references.py check     # the references against the record; no network
+```
+
+To add or change a card, change `terms.json` and run the first command. It names a path, a page, a heading or
+a gate that is not there. To add or change a reference, change `CITATION.cff` and run `resolve`: it asks doi.org
+for the record of each DOI and each address for an answer, and writes `gates/scripts/glossary_references.tsv`
+and `glossary/references.json`. Commit both. A DOI is never written from memory: it is found by a search of the
+registry by title, and `resolve` compares the title of its record. A face above common (rare, foil) is a claim
+about other games; the card gives its ground in one line, and a person who knows the games decides it.
 
 ## Links out of the pages
 
@@ -40,8 +59,9 @@ or stays plain text. The home of a third-party project is a line of
 ## Publish
 
 The documents ship in the one deployment of the web editor, under `/documents/`, `/style-guide/` and
-`/commons/` of anime-atelier.fly.dev. Nothing deploys on a push. Deploy from a clean checkout of a commit on
-which the gates `documentation` and `editor` pass, after `documentation_links.py verify` has passed:
+`/commons/` of anime-atelier.fly.dev; the glossary is under `/documents/glossary/`. Nothing deploys on a push.
+Deploy from a clean checkout of a commit on which the gates `documentation` and `editor` pass, after
+`documentation_links.py verify` and `glossary_references.py resolve` have passed:
 
 ```bash
 GH_TOKEN=<a token that reads the library-v1 release> nix run .#atelier-deploy

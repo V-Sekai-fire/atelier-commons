@@ -9,6 +9,7 @@
   "stylesheet": "layers/vsekaiCommons/documentation/standard/theme/docs.css",
   "bookstyle": "layers/vsekaiCommons/documentation/standard/theme/epub.css",
   "player": "layers/vsekaiCommons/documentation/standard/js/figure_player.js",
+  "cardplayer": "layers/vsekaiCommons/documentation/standard/js/card_player.js",
   "render": "layers/vsekaiCommons/documentation/standard/render.sh",
   "samplelist": "layers/vsekaiCommons/documentation/sample/sources.json",
   "wire": "fdbserver/netphys/NetphysWire.h",

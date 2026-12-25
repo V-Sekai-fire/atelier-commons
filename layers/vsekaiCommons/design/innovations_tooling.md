@@ -200,6 +200,27 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 - **Easy to forget because:** Not applicable.
 - **Related:** [the style guide and the sample set](#the-style-guide-and-the-sample-set).
 
+### The glossary
+
+- **What it is:** An index of the contract and of this inventory as cards: one term on one card, in one sentence, with
+  how it works, why, where its code is, the page that has the full text, and one related published work found by its
+  DOI. A card has a code of four levels, a figure that loops, a state, and a face that says how rare the like is among
+  games.
+- **Where:** `layers/vsekaiCommons/documentation/glossary/` (`terms.json`, `CITATION.cff`), the card shortcodes in
+  `layers/vsekaiCommons/documentation/standard/lua/glossary.lua`, the player in
+  `layers/vsekaiCommons/documentation/standard/js/card_player.js`, and the checks `gates/scripts/check_glossary.py` and
+  `gates/scripts/glossary_references.py`.
+- **State:** [built and gated][states]. Gate [`documentation`][gates]; planted controls: a path, a heading, a gate and a
+  card that are not there, a card with no figure, a loop that jumps, a DOI that was never checked, and a player that
+  moves for a reader who asked for less motion.
+- **Evidence:** It was written on December 25, 2026 from the pages of this directory. Four faces are foil by the
+  author's judgement: nothing in the tree compares a part with other games, so a person decides each face above common.
+- **Used by:** nothing yet.
+- **Easy to forget because:** a card is a copy of what a page says, so a change to a page can leave its card behind; the
+  check sees a path or a heading that is gone, and not a sentence that is no longer true.
+- **Related:** [the documentation standard](#the-documentation-standard), [the vector figure
+  renderer](#the-vector-figure-renderer).
+
 ### The vector figure renderer
 
 - **What it is:** Figures drawn from a description as straight paths with stroke lettering, written both as SVG and as
