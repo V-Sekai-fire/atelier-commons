@@ -19,10 +19,11 @@
  */
 
 // What a hub must do whatever it is sent: keep credentials out of what it tells its operator and of what it
-// sends to another origin.
+// sends to another origin, and answer the heaviest message a client may send.
 #ifndef FDBSERVER_SPATIAL_FABRIC_SUITES_HUB_SUITE_H
 #define FDBSERVER_SPATIAL_FABRIC_SUITES_HUB_SUITE_H
 
+#include "fdbserver/spatial_fabric/expected_texts.h"
 #include "fdbserver/spatial_fabric/suites/gate_support.h"
 #include "fdbserver/spatial_fabric/suites/overlay_suite.h"
 
@@ -107,6 +108,54 @@ inline Future<Void> check_credentials(Database database,
 	co_return;
 }
 
+// The heaviest texts a message can hold, from a client that has not logged in: data as deep as it goes, and as many
+// names as fit. Each has its answer, and the hub is there afterwards.
+inline Future<Void> check_heavy_messages(Database database,
+                                         std::string prefix,
+                                         const std::vector<uint8_t>* guest,
+                                         GateReport* report) {
+	MapHub hub;
+	hub.database = database;
+	hub.prefix = prefix;
+	hub.guest = *guest;
+	hub.admin_key = "the-administrators-key";
+	PipeConnection connection(&hub, "heavy", SessionOptions());
+	PipeClient client(&connection);
+	client.cut_bytes = false;
+	bool up = co_await connect_pipe_client(&client);
+	report->check("a client connects to send heavy messages", up);
+	if (!up) {
+		co_return;
+	}
+	const size_t depth = 499000;
+	const std::string deep = std::string(depth, '[') + std::string(depth, ']');
+	std::string answer = co_await ask_over_pipe(&client, "login", deep);
+	report->check_text("a login with lists as deep as a message allows", answer, "{\"nResult\":-1}");
+	answer = co_await ask_over_pipe(&client, "login", "{\"acToken64U_RP1\":" + deep + "}");
+	report->check_text("a key that is lists as deep", answer, "{\"nResult\":-1}");
+	answer = co_await ask_over_pipe(&client, "RMRoot:update", "{\"twRMRootIx\":" + deep + "}");
+	report->check_text("an action's field that is lists as deep", answer, MAP_FAILED_RESULT);
+
+	std::string names = "{\"twRMRootIx\":5";
+	for (int number = 0; number < 80000; number++) {
+		names += ",\"n" + std::to_string(number) + "\":0";
+	}
+	names += ",\"twRMRootIx\":1}";
+	uint64_t comparisons = 0;
+	MapRequest request;
+	bool made = map_request_from_json("RMRoot:update", names, 0, request, &comparisons);
+	report->check("a name written twice among eighty thousand has its last value, in its last place",
+	              made && request.fields.size() == 80001 && request.fields.back().name == "twRMRootIx" &&
+	                  request.fields.back().integer == 1 && request.fields.front().name == "n0");
+	// Seventeen levels hold them, and a tree may be twice as deep.
+	report->check("and they are told apart in few comparisons", comparisons > 80000 && comparisons < 80002 * 35);
+	answer = co_await ask_over_pipe(&client, "login", names);
+	report->check_text("a login with eighty thousand names", answer, "{\"nResult\":-1}");
+	answer = co_await ask_over_pipe(&client, "RMRoot:update", "{\"twRMRootIx\":999}");
+	report->check_text("the session goes on", answer, expected_error(3, "Root does not exist"));
+	co_return;
+}
+
 inline Future<Void> run_hub_suite(Database database,
                                   const std::vector<uint8_t>* guest,
                                   std::string plant,
@@ -115,6 +164,7 @@ inline Future<Void> run_hub_suite(Database database,
 	co_await seed_map(database, prefix, guest, "{}");
 	co_await seed_map(database, prefix + "lower/", guest, "{}");
 	co_await check_credentials(database, prefix, guest, plant, report);
+	co_await check_heavy_messages(database, prefix, guest, report);
 	co_return;
 }
 

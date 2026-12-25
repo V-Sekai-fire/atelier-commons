@@ -662,6 +662,79 @@ void test_deep_json() {
 	        }));
 }
 
+// An object of `count` names. `name_of` gives the name of each.
+template <class NameOf>
+std::string object_of(size_t count, NameOf name_of) {
+	std::string text = "{";
+	for (size_t index = 0; index < count; index++) {
+		text += (index == 0 ? "\"" : ",\"") + name_of(index) + "\":" + std::to_string(index % 10);
+	}
+	return text + "}";
+}
+
+// The most comparisons `count` names may take: a balanced tree's, twice the logarithm for each, and one to tell
+// equal from greater.
+uint64_t allowed_comparisons(uint64_t count) {
+	uint64_t logarithm = 1;
+	while ((uint64_t(1) << logarithm) < count + 1) {
+		logarithm++;
+	}
+	return count * (2 * logarithm + 1);
+}
+
+// As many names as a message holds. The work is counted and not timed.
+void test_many_names() {
+	struct Names {
+		const char* name;
+		std::string text;
+		size_t count;
+	};
+	const size_t count = 75000;
+	const Names many[] = {
+		{ "names in rising order", object_of(count, [](size_t index) { return std::to_string(1000000 + index); }), count },
+		{ "names in falling order", object_of(count, [](size_t index) { return std::to_string(1999999 - index); }), count },
+		{ "names that are no indexes", object_of(count, [](size_t index) { return "a" + std::to_string(index); }), count },
+		{ "every name twice", object_of(count, [](size_t index) { return "a" + std::to_string(index % 37500); }), count },
+	};
+	for (const Names& one : many) {
+		rapidjson::Document document;
+		document.Parse<JAVASCRIPT_PARSE>(one.text.data(), one.text.size());
+		uint64_t comparisons = 0;
+		std::string written;
+		check(one.name, one.text.size() <= SessionOptions().maximum_payload && !document.HasParseError() &&
+		                    append_canonical_json(written, document, &comparisons));
+		check("take no more comparisons than a tree of them",
+		      comparisons > one.count && comparisons <= allowed_comparisons(one.count));
+	}
+	std::string written;
+	canonical_json(many[0].text, written);
+	check("names in rising order are written as they came", written == many[0].text);
+	canonical_json(many[2].text, written);
+	check("and so are names that are no indexes", written == many[2].text);
+	canonical_json(many[1].text, written);
+	check("indexes in falling order are written in rising order",
+	      written.rfind("{\"1925000\":9,\"1925001\":8,", 0) == 0 && written.size() == many[1].text.size());
+	canonical_json("{\"b\":1,\"7\":2,\"a\":3,\"b\":4,\"3\":5,\"7\":6}", written);
+	check_text("a name written twice keeps its first place among many",
+	           written,
+	           "{\"3\":5,\"7\":6,\"b\":4,\"a\":3}");
+	// The planted defect: each name looked for among all before it. A tenth of the names is enough to see it.
+	uint64_t comparisons = 0;
+	std::vector<std::string> met;
+	for (size_t index = 0; index < count / 10; index++) {
+		std::string name = "a" + std::to_string(index);
+		for (const std::string& earlier : met) {
+			comparisons++;
+			if (earlier == name) {
+				break;
+			}
+		}
+		met.push_back(std::move(name));
+	}
+	control("a search of the names one by one takes more than is allowed",
+	        comparisons > allowed_comparisons(count / 10));
+}
+
 // JSON as JavaScript reads and writes it. Each expected text is what JSON.stringify(JSON.parse(input)) gives.
 void test_canonical_json() {
 	struct Number {
@@ -1178,6 +1251,7 @@ int main(int argc, char** argv) {
 	test_session();
 	test_canonical_json();
 	test_deep_json();
+	test_many_names();
 	test_object_json();
 	test_map_trigonometry();
 	test_signed_fabric(corpus);
