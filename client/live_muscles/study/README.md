@@ -13,6 +13,16 @@ These scripts chose the body, the motions and the limits of the live muscles. Th
 | `look.py`, `diff.py`, `film.py` | Read a run: the torque it lacks, how far it is from the clip, and a film of both |
 | `compare.cpp` | Sets two files of motions side by side, clip by clip, against the limits of `live_body_test.cpp` |
 
+## Whose the body and the motions are
+
+- **The body** is MS-Human-700, by the [LNS Group](https://lnsgroup.cc/research/MS-Human/) of Tsinghua University, under
+  Apache-2.0. The group asks for this citation: Zuo, He, Shao and Sui, "Self model for embodied intelligence", ICRA 2024,
+  pages 13062 to 13069.
+- **The motions** aren't the group's. They're the 75 clips of
+  [interactor-motion-matching-guest](https://github.com/V-Sekai-fire/interactor-motion-matching-guest), put on that body
+  at 100 frames a second. By their names, 54 are output of NVIDIA's Kimodo and 21 are motion capture of the Open 3D
+  Engine. Their licences are in `../../motion_matching/native/LICENSES_OF_THE_CLIPS.md`.
+
 ## To run it
 
 Install the environment with `pixi install` in this folder. `LIVE_MUSCLES` names a folder that holds:
@@ -21,15 +31,18 @@ Install the environment with `pixi install` in this folder. `LIVE_MUSCLES` names
 - `menagerie`: [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) at `0b8773a`
 - `clips/msh700-100hz-v2/traj100/`: the motions that `bake.py` reads, one `.npz` for each clip
 
-**The clips aren't here,** and weren't in the folder that this was taken from. Without them `bake.py` makes the body and
-stops at the motions.
+The clips are a release of `V-Sekai-fire/interactor-muscle-drive`, which is private: `msh700-100hz-v2.tar.zst` of
+`v0.0.0-20261103235258-c061f4e11f46`, sha256 `80e1a504d6eee3b2f147f20c7d49d059a8d18b6826d60f1273ad4040ccc7c6b8`. Unpack it
+in `clips`. Its notes say that 62 of the 75 clips pass its gates; the crouched walks are among those that don't.
 
 ## Checked when it was brought here, 25 December 2026
 
 - `shapes.py` on the kept body gives `../muscle_skeleton.tsv` byte for byte.
 - `inspect_model.py` loads the model: 700 muscles, 86 positions, 60.2 kg.
 - `compare.cpp` compiles, and for the clips up to 300 frames it gives the figures of the new motions below again.
-- `bake.py`, `motions.py`, `build.sh`, `look.py`, `diff.py` and `film.py` haven't been run since their paths became settings.
+- `bake.py`, with the clips in place, makes a body, and not the kept one byte for byte, and makes the motions of `walk`, `idle` and `walk_1`.
+- `motions.py` lists the clips it would pack; packing wasn't run. `build.sh`, `look.py`, `diff.py` and `film.py` haven't been run
+  since their paths became settings.
 
 ## What the comparison found
 
