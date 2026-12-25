@@ -6,6 +6,8 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: [the map host and accounts](where_the_work_stands.md#the-map-host-and-accounts) say which suites have
+  run and which haven't. The map host lands only together with its repairs.
 - 2026-12-25: [where the work stands](where_the_work_stands.md) is added: each piece that isn't on `main`, with what
   is proved, what has never been run, its faults, its next steps, and its branch, and the questions for the project's
   owner. The plan's table is brought to the same state.

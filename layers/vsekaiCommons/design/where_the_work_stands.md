@@ -31,11 +31,13 @@ from the handovers on the branches.
 | [Mire and Maro](#mire-and-maro) | Two characters to wear | Mire's new file must not ship. Maro isn't finished |
 | [Hair shapes in the editor](#hair-shapes-in-the-editor) | Hair to start from, with no model of your own | Its tests pass. Nobody has checked it in a browser |
 | [The judge of who sees whom, and its film](#the-judge-of-who-sees-whom-and-its-film) | Nobody is missing | It works on recordings. It waits for a quiet machine |
-| [The map host and accounts](#the-map-host-and-accounts) | One map, and one account | Not landed |
+| [The map host and accounts](#the-map-host-and-accounts) | One map, and one account | Not landed. The map host waits for its repairs, and those for their gates |
 
 ## What to take up first
 
-1. Land what waits for a run of its gates only: the map host, then its repairs, then accounts.
+1. Join the map host and its repairs, rebase them on `main`, and run every gate on that head. The map host must not
+   land without its repairs. Accounts come after both. See
+   [the steps](#next-for-the-map-host-and-accounts).
 2. Bring people in the right place to green, judge it on a live server, and land it.
 3. Build netphysd with the timelines and mailboxes, and play the client against it.
 4. Repair the translated guest. The catch-up of cubes waits for it.
@@ -498,25 +500,73 @@ haven't been run.
 
 **For a player.** One map of the whole world, one account to sign in with, and an inventory that is yours.
 
-> Not landed. `main` serves six actions of the stock map, and nobody can sign in.
+> Not landed. `main` serves six actions of the stock map, and nobody can sign in. **The map host must not land
+> without its repairs.** Without them a login's details could be read in the log.
 
 | Part | What it has | Branch |
 | --- | --- | --- |
 | The map host | 58 actions of the stock map, a comparison with the stock procedures, typed arguments, and the repair of FoundationDB's UDP socket | `map-host-and-socket` |
-| Its repairs | Credentials stay out of the log, JSON of any depth is read without recursion, and many names cost few comparisons | `map-host-repairs` |
-| Accounts | Sessions, the sign-in of a device, two providers on one account, an inventory in rows, which zone an object names, and protection against floods of sign-ins | `accounts-on-map-host` |
+| Its repairs | Eight repairs, A to H, on top of the map host | `map-host-repairs-try` |
+| Accounts | Sessions, the sign-in of a device, two providers on one account, an inventory in rows, and which zone an object names | `accounts-on-map-host` |
 
-**Proved** in the simulator, suite by suite, with planted controls. The full run of every gate on one head
-hasn't passed.
+### How far the map host is
 
-**Never run:** a sign-in with a real provider. Every flow was tested against a scripted one. No authority
-announces its zone yet, and no client asks for one.
+Its suites passed in the simulator, each with planted controls. Its run of every gate was stopped on December 25, 2026,
+before the end. `vis-gate` had failed on an overloaded machine and hasn't been run again, so whether the fault is the
+machine's or the code's isn't known. Two differences from the stock map are open findings.
 
-**Known limits:** two differences from the stock map are open findings. An inventory entry names its content,
-and the bytes are stored nowhere yet. Three of the last commits of accounts are corrections to be folded into
-earlier ones.
+### How far the repairs are
 
-**Next, in order:** the map host with every gate on its head, then the repairs, then accounts.
+All eight are written. They keep a login's details out of the log, and let the map answer every request within its
+limits, also when an answer is long or an object has thousands of children. An object's row now has a number for its
+layout.
+
+| Check | Result |
+| --- | --- |
+| `spatial_fabric_codec_test` | 250 checks and 83 controls as they must be, on an earlier build |
+| Suite `hub` | 35 checks pass on two seeds, twice each with the same `Unseed`. One control ran and is caught |
+| Suite `guest` | Passed up to closing an object with 4,500 children, which is more than one transaction holds, and stopped there. Three controls are caught |
+| Suite `guest` as it is now, with 1,200 children to close | Not compiled |
+| The controls of repair E, and one of G | Not run |
+| Suites `procedures`, `overlay`, `rules`, `web_socket`, `one_order`, and `web_transport_unreliable` | Not run |
+| Every gate | Not run |
+
+So nothing shows yet that the map still answers the recorded procedures to the byte.
+
+**Known limit:** closing some thousands of objects at once, or a search that matches some hundreds, ends as an action
+that failed.
+
+### How far accounts are
+
+One server was built from the branch, outside the gates. The branch stands on the first three repairs only.
+
+| Suite | Result |
+| --- | --- |
+| `directory`, `providers`, `hub` | Pass on two seeds, twice each with one `Unseed` a seed, and all controls are caught |
+| `account_guards` | Passes on two seeds, twice each. One of its seven controls ran, and is caught |
+| `inventory` | One of 16 checks failed, by a mistake in the suite. It's corrected and hasn't run since |
+| `accounts` | One of 77 checks failed, by a mistake in the suite. It's corrected and hasn't run since. Its controls didn't run |
+| `accounts_hubs` | Stopped before a result. It passed on an earlier build |
+| `web_socket`, `overlay` | Not run on this server. They passed on an earlier build |
+| `rules`, `guest` | Not run whole |
+
+**Never run:** the gates `accounts`, `directory`, `inventory`, and `spatial_fabric_model`, and a sign-in with a real
+provider. Every flow was tested against a scripted one.
+
+**Known limits:** no authority announces its zone yet, and no client asks for one. An inventory entry names its
+content, and the bytes are stored nowhere yet.
+
+### Next for the map host and accounts
+
+1. Join the map host and its repairs. `map-host-repairs-try` already holds both. Rebase it on `main`.
+2. Compile the workload, and run the eight suites with their controls. Then run every gate on that head, `vis-gate`
+   among them, on a machine that isn't overloaded. Land both together.
+3. Rebase accounts on that. Two files conflict, `map_dispatch.h` and `flake.nix`, and both sides are kept in each.
+4. Build once, and run every suite of accounts with its controls, then the gates. Land it.
+5. Give a host its providers' identifiers and secrets by file, and build the page at `/login`.
+
+**Branches:** `map-host-and-socket`, `map-host-repairs-try` (its last commit's message is the handover), and
+`accounts-on-map-host` (handover, under "Where it was parked").
 
 ## Open questions for the project's owner
 
@@ -585,5 +635,5 @@ A commit is named so that a reader knows which state this page describes. A bran
 | `vis-film` | `ac51bf7a` | |
 | `presence-gate` | `101f32cc` | |
 | `map-host-and-socket` | `aeba1c70` | |
-| `map-host-repairs` | `d08cb820` | |
-| `accounts-on-map-host` | `6fd2aaf6` | |
+| `map-host-repairs-try` | `640dc35b` | The commit's message |
+| `accounts-on-map-host` | `89cfc6d7` | `fdbserver/spatial_fabric/design/accounts.md` |
