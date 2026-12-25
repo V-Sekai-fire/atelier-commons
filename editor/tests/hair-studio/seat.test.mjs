@@ -10,6 +10,12 @@ import {projector} from '../../src/portrait/attachment.js'
 import {smooth} from '../../src/portrait/surface.js'
 import {children,settings,style} from '../../src/hair-studio/curves.js'
 import {groupFibers} from '../../src/hair-studio/flow.js'
+import {Euler,Matrix4} from 'three'
+import {rootHold} from '../../src/hair-studio/flow.js'
+import {scalpField} from '../../src/hair-studio/scalp-field.js'
+import {lockInput} from '../../src/hair-studio/locks/session.js'
+import {buildLocks} from '../../src/hair-studio/locks/build.js'
+import {createLiveLocks} from '../../src/hair-studio/locks/live.js'
 import {madeHead} from './truth/head.mjs'
 
 const template=madeHead(),wide=madeHead({jaw:.25}),scalp=scalpRadius(template)
@@ -190,6 +196,57 @@ test('strands go where the mesh was fitted',()=>{
   const moved=wear('bob',template,1000,mesh=>mesh.map((v,k)=>v+center[k%3]-(k%3===1?.03:0)))
   assert(Math.abs(lowest(left)-lowest(wear('bob',template,1000)))<1e-4)
   assert(Math.abs(lowest(left)-lowest(moved)-.03)<.002)
+})
+// The studio's own locks and live solver, driven by the head as a clip drives it.
+for(const kind of ['short','bob','waves'])test('the '+kind+' shape stays off the eyes when the head bows and turns',()=>{
+  const count=6000,curves=groupFibers(absolute(starter(kind,scalp,seat(template,template,false)).dress.strands(count)))
+  const base={...curves,cut:'custom'},guides=curves.src.length/72,roots=new Float32Array(3*guides)
+  for(let i=0;i<guides;i++)roots.set(curves.src.subarray(72*i,72*i+3),3*i)
+  const s={...settings('custom'),density:count,clump:0,frizz:2,length:100,hold:rootHold(curves.fibers)},styled=style(base,s,roots)
+  const {rig}=buildLocks(lockInput(base,styled,children(base,styled,s,count))),locks=rig.parent.length,ease=t=>smooth(0,1,t)
+  const motions={
+    turn:t=>[80*ease(t/.5)-160*ease((t-.8)/.8)+80*ease((t-1.9)/.5),0],
+    bow:t=>[60*Math.sin(2*Math.PI*(t-.5)*.7)*ease((t-.5)/.3)*(1-ease((t-2)/.4)),42*ease(t/.5)]
+  }
+  for(const [name,motion] of Object.entries(motions)){
+    const live=createLiveLocks(rig,s,{scalp:scalpField(template,template)}),neck=[0,1.5,0]
+    let most=0
+    for(let frame=0;frame<=150;frame++){
+      const [yaw,pitch]=motion(frame/60).map(v=>v*Math.PI/180)
+      live.update(new Matrix4().makeTranslation(...neck).multiply(new Matrix4().makeRotationFromEuler(new Euler(pitch,yaw,0,'YXZ'))).multiply(new Matrix4().makeTranslation(...neck.map(v=>-v))),frame/60)
+      const p=live.solver.positions
+      let across=0
+      for(let i=0;i<locks;i++){
+        let hit=false
+        for(let k=72*i;k<72*i+69&&!hit;k+=3)for(let n=0;n<4&&!hit;n++){
+          const [x,y,z]=center.map((c,d)=>p[k+d]+(p[k+3+d]-p[k+d])*n/4-c)
+          // The open eyes, 17 to 47 mm from the middle of the face.
+          hit=z>.06&&Math.abs(x)>.017&&Math.abs(x)<.047&&y>-.008&&y<.004
+        }
+        if(hit)across++
+      }
+      most=Math.max(most,across/locks)
+    }
+    assert(most<=.005,name+': '+(100*most).toFixed(2)+'% of the locks cross the eyes')
+  }
+})
+test('long waves cover the neck from the side, and few lie on the back',()=>{
+  const p=starter('waves',scalp,seat(template,template,false)).dress.strands(6000),cell=.004
+  // The neck in profile, from under the ear to the shoulder.
+  const cols=25,rows=18,covered=new Uint8Array(cols*rows)
+  let back=0
+  for(let i=0;i<p.length;i+=72){
+    const tip=i+69
+    if(p[tip+1]<-.2&&p[tip+2]<0)back++
+    for(let k=i;k<tip;k+=3)for(let n=0;n<8;n++){
+      const [x,y,z]=[0,1,2].map(d=>p[k+d]+(p[k+3+d]-p[k+d])*n/8),c=Math.floor((z+.055)/cell),r=Math.floor((-.09-y)/cell)
+      if(x>.03&&c>=0&&c<cols&&r>=0&&r<rows)covered[r*cols+c]=1
+    }
+  }
+  const bare=1-covered.reduce((a,b)=>a+b,0)/covered.length
+  assert(bare<.2,'bare neck '+bare)
+  // Each of them ends inside the body when the head tilts back.
+  assert(back/(p.length/72)<.25,'on the back '+back/(p.length/72))
 })
 test('a beard is full at the ear, the jaw and under the chin, and fades out',()=>{
   const {grow}=starter('beard',scalp,seat(template,template,true)).dress

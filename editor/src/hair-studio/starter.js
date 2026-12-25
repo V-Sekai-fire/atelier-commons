@@ -10,7 +10,7 @@ const rings=28,sides=8
 export const starters={
   short:{label:'Short',length:.075,cut:-.085,fray:.02,locks:320,width:.0095,lift:.006,wave:0},
   bob:{label:'Bob',length:.3,cut:-.105,fray:.004,locks:260,width:.0115,lift:.007,wave:0},
-  waves:{label:'Long waves',length:.42,cut:-.3,fray:.03,locks:260,width:.012,lift:.009,wave:.012},
+  waves:{label:'Long waves',length:.42,cut:-.3,fray:.03,locks:260,width:.012,lift:.009,wave:.012,layers:.17},
   beard:{label:'Beard',facial:true}
 }
 // The scalp stops at the hairline. At the nape roots stay above the skin that
@@ -31,23 +31,26 @@ function roots(count,crowded){
   for(let pass=0;pass<4;pass++)total=Math.ceil(total*even/spread(total).length)
   while(spread(total).length<even)total++
   const list=spread(total).slice(0,even)
+  // They crowd just behind the whorl, the place that its hair is combed away from.
   for(let i=0;i<close;i++){
-    const r=.28*sqrt((i+.3)/close),x=r*cos(golden*i),y=r*sin(golden*i)
+    const r=.28*((i+.3)/close)**.7,x=r*cos(golden*i)-.06,y=r*sin(golden*i)-.04
     list.push(unit(crown.map((v,d)=>v+(d===0?x:d===1?-y*crown[2]:y*crown[1]))))
   }
   return list
 }
 const unit=v=>{const l=hypot(...v)||1;return v.map(x=>x/l)}
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
-// Hair turns out from the crown and falls. Over the forehead it ends in a fringe
-// above the brows, and beside the face it hangs clear of the eyes.
+// Hair turns out from the crown and falls. Over the forehead and the temples it
+// ends in a fringe above the brows. Only from the ear back does it hang down the
+// face, clear of the eyes also when the head bows and turns.
 const crown=[0,sin(1.2),-cos(1.2)]
 function comb(root,i,style,radius,count=rings){
   // Hair at the crown lies flat and winds around it, so that each lock covers
   // the roots of the next.
   const near=1-smooth(.1,.6,Math.acos(min(1,root[0]*crown[0]+root[1]*crown[1]+root[2]*crown[2])))
   const lift=style.lift*(1-.75*near)*(.55+.9*((i*.618)%1)),length=style.length*(.86+.14*sin(i*7.3)),fine=56
-  const cut=style.cut+style.fray*sin(i*4.7)
+  // Layers end at all heights down from the shoulder, and few reach the full length.
+  const layer=(style.layers??0)*(1-((i*.7548776662)%1)**2.5),cut=style.cut+style.fray*sin(i*4.7)+layer
   let p=root.map(v=>v*.05)
   // At the very middle hair first crosses the crown, so that no skin shows there.
   const middle=1-smooth(.03,.12,Math.acos(min(1,root[1]*crown[1]+root[2]*crown[2])))
@@ -60,7 +63,7 @@ function comb(root,i,style,radius,count=rings){
     on(h)
     const n=unit(p),e=asin(n[1]),angle=abs(atan2(p[0],p[2]))
     if(j>5&&p[1]<cut)break
-    if(j>5&&e<.2-1.5*smooth(.62,1,angle))break
+    if(j>5&&e<.2-1.5*smooth(.85,1.15,angle))break
     path.push(p.slice())
     // Away from the crown with a slight turn, and straight down lower on the head.
     const c=n[0]*crown[0]+n[1]*crown[1]+n[2]*crown[2],turn=cross(n,crown),over=middle*(1-smooth(.006,.02,t*length))
@@ -76,13 +79,14 @@ function comb(root,i,style,radius,count=rings){
     return q
   })
 }
-// Long hair parts at the shoulder: most falls behind it, and the rest before it.
+// Long hair covers the neck and parts at the shoulder. Hair from as far back as
+// the ear falls before it, so that little lies on the back when the head tilts.
 // It waves on the way, and hair that hangs side by side turns together.
 function sway(q,i,wave){
-  const low=smooth(-.03,-.17,q[1]),round=atan2(q[0],q[2]),angle=abs(round),flat=hypot(q[0],q[2])
+  const low=smooth(-.07,-.2,q[1]),round=atan2(q[0],q[2]),angle=abs(round),flat=hypot(q[0],q[2])
   // The chest and the back stand out under it.
   const r=flat+low*max(0,.1+.28*max(0,-.11-q[1])-flat)
-  const to=angle<1.36+.08*sin(i*2.4)?.5+.36*angle:PI-(PI-angle)*.48
+  const to=angle<1.9+.3*sin(i*2.4)?.7+.29*angle:PI-(PI-angle)*.62
   const size=wave*smooth(-.01,-.1,q[1]),phase=2*PI*q[1]/.1+1.3*sin(5*round)+.9*sin(11*round+1)
   const a=sign(round)*(angle+(to-angle)*low)+size*sin(phase)/r,out=r+.6*size*cos(phase)
   q[0]=out*sin(a)
