@@ -3,8 +3,8 @@
 This page covers how a person moves through the world: the authority's movement, changing overlay, going to a
 friend, and where a new player starts. Read [verbs](verbs.md) first, then [world](world.md).
 
-> Partly built. The wire of `MOVE` is fixed, and the client sends it. No authority on `main` takes it, so there a
-> participant is still the cubes it holds. `LAYER` and a jump to a friend are in no client.
+> Partly built. The client sends `MOVE`, and both authorities take it, netphysd only with `NETPHYSD_PEOPLE=1`. The
+> recruited role takes `LAYER`. `LAYER` and a jump to a friend are in no client.
 
 ## The authority moves you
 
