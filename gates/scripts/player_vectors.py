@@ -212,7 +212,7 @@ class Drawer:
         if any(other["tick"] == line["tick"] for other in self.lines):
             return
         before = self.draw(at) if self.lines else None
-        self.lines = sorted(self.lines + [line], key=lambda one: one["tick"])[-8:]
+        self.lines = sorted(self.lines + [line], key=lambda one: one["tick"])[-16:]
         for older, newer in zip(self.lines, self.lines[1:]):
             if line in (older, newer):
                 self.mixes[newer["tick"]] = self.mixes_from(older, newer, at)

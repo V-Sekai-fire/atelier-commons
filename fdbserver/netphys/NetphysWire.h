@@ -40,6 +40,9 @@ constexpr uint32_t COMMAND_ISLAND_HEARTBEAT = 1;
 constexpr int ENTITY_PACKET_BYTES = 100;
 constexpr int WIRE_REQUEST_BYTES = 13;
 constexpr int WIRE_REPLY_BYTES = 5;
+// What is said later of a cube that was released on the stream, beside the outcomes of a request.
+constexpr uint8_t ANSWER_RESTS = 7;
+constexpr uint8_t ANSWER_TAKEN = 8;
 
 // The decoded STATE packet. posUm is micrometres (integer wire); rot is three swing-twist codes.
 struct EntityPacket {

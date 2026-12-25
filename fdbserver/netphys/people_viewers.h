@@ -427,12 +427,12 @@ private:
 		std::pair<std::map<uint32_t, Shown>::iterator, bool> entry = everyone.try_emplace(avatar.player);
 		Shown& shown = entry.first->second;
 		comings += entry.second || shown.left ? 1 : 0;
-		bool other_zone = shown.lines.any() && shown.now.zone != avatar.zone;
+		bool anew = defects.everything || (shown.lines.any() && shown.now.zone != avatar.zone);
 		shown.now = avatar;
 		shown.left = false;
 		shown.place = point_of_root(avatar.root);
 		shown.truth = mailbox::Motion{ avatar.tick, avatar.root, avatar.velocity, {}, {}, avatar.parts };
-		if (other_zone) {
+		if (anew) {
 			shown.lines.begin(shown.truth);
 			shown.said = avatar;
 		} else if (shown.lines.look(shown.truth, mailbox::Limits{})) {
@@ -443,7 +443,7 @@ private:
 			ShownPart& own = shown.parts[part.part];
 			tracked[part.part] = true;
 			own.truth = mailbox::Motion{ part.tick, part.position, part.velocity, part.rotation, part.turning, 0 };
-			bool begins = !own.tracked || other_zone;
+			bool begins = !own.tracked || anew;
 			if (begins) {
 				own.lines.begin(own.truth);
 			}

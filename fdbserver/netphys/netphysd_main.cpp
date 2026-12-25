@@ -1665,13 +1665,12 @@ int main(int argc, char** argv) {
 
 	// What each session is to be told of the people of all the islands here, when a step of theirs is due.
 	auto publishPeople = [&](uint64_t p_nowUs) {
-		std::optional<std::vector<netphys::people::PersonSeen>> shown =
-		    people.step_due(p_nowUs, [&](uint32_t p_zone) {
-			    std::map<uint32_t, Island>::const_iterator island = islands.find(p_zone);
-			    // Past its lease the island may be another node's, whose people these then are.
-			    return island != islands.end() && island->second.worldUp &&
-			           (!leaseMode || p_nowUs - island->second.provenUs < leaseTtlMs * 1000);
-		    });
+		std::optional<std::vector<netphys::people::PersonSeen>> shown = people.step_due(p_nowUs, [&](uint32_t p_zone) {
+			std::map<uint32_t, Island>::const_iterator island = islands.find(p_zone);
+			// Past its lease the island may be another node's, whose people these then are.
+			return island != islands.end() && island->second.worldUp &&
+			       (!leaseMode || p_nowUs - island->second.provenUs < leaseTtlMs * 1000);
+		});
 		if (!shown.has_value()) {
 			return;
 		}
@@ -1800,6 +1799,25 @@ int main(int argc, char** argv) {
 		return std::max<uint64_t>(
 		    peers.untilNextWakeUs(nowUs, people.until_due(nowUs, ioDriver.refused.empty() ? LOOKED_AT_EVERY_US : 1000)),
 		    1000);
+	};
+
+	struct PlacedCube {
+		uint64_t session = 0;
+		uint32_t request = 0; // the release
+	};
+	std::map<std::pair<uint32_t, uint32_t>, PlacedCube> placedCubes; // by zone and gid, until they rest
+	auto tellPlaced = [&](uint32_t p_zone, uint32_t p_gid, uint8_t p_answer, uint64_t p_nowUs) {
+		std::map<std::pair<uint32_t, uint32_t>, PlacedCube>::iterator placed = placedCubes.find({ p_zone, p_gid });
+		if (placed == placedCubes.end()) {
+			return;
+		}
+		std::map<uint64_t, netphys::SpaceSession>::iterator session = peers.find(placed->second.session);
+		if (session != peers.end()) {
+			uint8_t reply[netphys::WIRE_REPLY_BYTES];
+			netphys::encodeReply(p_answer, p_gid, reply);
+			peers.answer(session->second, reply, placed->second.request, p_nowUs);
+		}
+		placedCubes.erase(placed);
 	};
 
 	// Stage F direct-or-forward: a request reached this node for an island it does NOT host. If the lease
@@ -2369,7 +2387,17 @@ int main(int argc, char** argv) {
 				}
 				uint8_t reply[netphys::WIRE_REPLY_BYTES];
 				netphys::encodeReply((uint8_t)outcome, rgid, reply);
-				peers.sendTo(p, reply, sizeof reply, t);
+				peers.answer(p, reply, datagram.request, t);
+				if (outcome == netphys::OUT_COMMITTED) {
+					// Whoever put a cube down is told what became of it, once: that it rests, or that somebody has it.
+					for (uint32_t gid = rawAction == 4 ? 1 : rgid; gid <= (rawAction == 4 ? island.cubeCount : rgid);
+					     gid++) {
+						tellPlaced(rzone, gid, netphys::ANSWER_TAKEN, t);
+					}
+					if (rawAction == 3 && datagram.request.has_value()) {
+						placedCubes[{ rzone, rgid }] = PlacedCube{ sessionKey(p), *datagram.request };
+					}
+				}
 				if (outcome == netphys::OUT_COMMITTED && rawAction != 4 && rgid >= 1 && rgid <= island.poses.size()) {
 					broadcasts += publishCube(island, rgid - 1, true, playerPlaces(), t);
 				}
@@ -2610,6 +2638,9 @@ int main(int argc, char** argv) {
 				if (!peers.empty()) {
 					netphys::PlayerPlaces const places = playerPlaces();
 					for (size_t index = 0; index < island.poses.size(); index++) {
+						if ((island.poses[index].flags & 1u) != 0) {
+							tellPlaced(island.zone, (uint32_t)index + 1, netphys::ANSWER_RESTS, t);
+						}
 						// An asleep cube has nothing new, but a player may have come within its halo.
 						bool changed = (island.poses[index].flags & 1u) == 0 || island.forceBroadcast;
 						broadcasts += publishCube(island, index, changed, places, t);
