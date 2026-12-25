@@ -315,8 +315,8 @@ public:
 	static constexpr uint64_t STEP_US = 31250;
 	// A late host owes at most the steps that a MOVE is worth, and loses the rest.
 	static constexpr uint64_t STEPS_OWED_MOST = player::MOVE_HELD_TICKS;
-	// It pays them back at twice the walking speed, which is a quarter of V_MAX, and never more than this many in a turn: a
-	// viewer is shown only the last step of a turn, so they are one jump, of a quarter of a metre.
+	// It pays them back at twice the walking speed, which is a quarter of V_MAX, and never more than this many in a
+	// turn: a viewer is shown only the last step of a turn, so they are one jump, of a quarter of a metre.
 	static constexpr uint64_t STEPS_AT_ONCE_MOST = 2;
 
 	Defects defects;
@@ -424,8 +424,8 @@ public:
 		uint64_t until = p_most_us;
 		for (std::pair<const uint32_t, IslandOfPeople> const& island : islands) {
 			if (!island.second.people.people.empty()) {
-				uint64_t at = std::max(island.second.stepped_us + STEP_US,
-				                       island.second.shown_us + STEP_US / STEPS_AT_ONCE_MOST);
+				uint64_t at =
+				    std::max(island.second.stepped_us + STEP_US, island.second.shown_us + STEP_US / STEPS_AT_ONCE_MOST);
 				until = std::min(until, at > p_now_us ? at - p_now_us : 0);
 			}
 		}

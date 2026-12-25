@@ -36,8 +36,8 @@ struct LoopState {
 	std::vector<WSAPOLLFD> loopSet; // the completion socket first, then what watchLoopFd adds
 	bool driveWaitsOnLoopSet = false; // only drive_spin_proof's planted control sets this
 	std::deque<std::coroutine_handle<>> ready;
-	// What must not wait for a transaction. A drive calls it before each wait, and again after at most the microseconds it
-	// returns. It must start no drive of its own.
+	// What must not wait for a transaction. A drive calls it before each wait, and again after at most the microseconds
+	// it returns. It must start no drive of its own.
 	std::function<uint64_t()> whileDriving;
 	uint64_t driveWakeups = 0;
 };
@@ -99,8 +99,8 @@ struct LoopState {
 	int loopEpollFd = -1;
 	int driveEpollFd = -1;
 	std::deque<std::coroutine_handle<>> ready;
-	// What must not wait for a transaction. A drive calls it before each wait, and again after at most the microseconds it
-	// returns. It must start no drive of its own.
+	// What must not wait for a transaction. A drive calls it before each wait, and again after at most the microseconds
+	// it returns. It must start no drive of its own.
 	std::function<uint64_t()> whileDriving;
 	uint64_t driveWakeups = 0; // epoll_wait returns inside drives, the spin's measure
 };
@@ -164,10 +164,11 @@ inline int waitDrive(LoopState& r_loop, int p_timeoutMs) {
 
 #endif
 
-// Wait for a completion, at most p_timeoutMs, and call whileDriving meanwhile. Above 0: signalled. `ready` belongs to the
-// signalling thread until then.
+// Wait for a completion, at most p_timeoutMs, and call whileDriving meanwhile. Above 0: signalled. `ready` belongs to
+// the signalling thread until then.
 inline int waitCompletion(LoopState& r_loop, int p_timeoutMs) {
-	std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + std::chrono::milliseconds(p_timeoutMs);
+	std::chrono::steady_clock::time_point end =
+	    std::chrono::steady_clock::now() + std::chrono::milliseconds(p_timeoutMs);
 	int wait = p_timeoutMs;
 	while (true) {
 		if (r_loop.whileDriving) {
