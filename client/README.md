@@ -442,27 +442,34 @@ A raised thigh pushes the chains of a skirt off to both of its sides, and the cl
 many joints they have. So what carries each chain turns by a share of either thigh's turn (`VRMC_node_constraint`), and
 colliders do the rest; there are 14 chains of four joints where the author has seven of two.
 
-`tools/check_springs.mjs` plays 27 seconds of a scripted person (ahead, backwards and sideways, stops, a half turn, a corner,
-the head turned and nodded, arms up, sitting down) through the client's own stepper with no engine, at a stroll of 1.5 m/s
-and at the client's own 4 m/s with stops in an eighth of a second. It measures the visible mesh, not the joints. Allowed:
-5 mm in the skin at 95% and 15 at worst, 35 degrees of lean, 0.5 s to stand still, 10 mm past the place, 3 mm between 144
-and 72 frames a second. On her, at 4 m/s: 0.0 mm at 95%; at worst
-11.3 for the skirt, 10.8 for the side bangs, 8.1 for the ears (9.7 at a stroll) and 0 for ahoge and tail; hair
-leans 34 degrees at most, the side bangs 22, the skirt 30; 1.0 mm past; 2.4 mm between the rates. The skirt's swing is
-counted against the hips (the format's `center`), so that going fast does not press it into the thighs. The control, the
-same file without colliders, fails with 30 mm.
+`tools/check_springs.mjs` moves the bones through the client's own stepper with no engine: 27 seconds of a scripted person
+(ahead, backwards and sideways, stops, a half turn, a corner, the head turned and nodded, arms up, sitting down) at a stroll
+of 1.5 m/s and at the client's own 4 m/s with stops in an eighth of a second, and `engine_walk.json`, the bones of the
+client's own avatar on a walk that ends in a deep crouch. It measures the visible mesh, not the joints. Allowed: 5 mm in the
+skin at 95% and 15 at worst, 35 degrees of lean, 0.5 s to stand still once the body does, 10 mm past the place, and 5 mm
+between 144 and 72 frames a second. That last limit was 3 mm until 24 December 2026; the coordinator of the work raised it,
+since the skirt that stays out of the thighs in a crouch comes to 3.6 mm and nobody sees that between two computers.
 
-In the engine, on a scripted walk in the client at 144 and 72 frames a second (up to 4 m/s, backwards, corner, quick turn,
-crouch), nothing hanging was deeper in the skin than 1.9 mm, and in the head's frame ears, ahoge and back hair were the
-same at both rates to 0.1 mm. Side bangs, which touch the arms, differed by up to 27 mm, and the skirt more, because the
-legs of the two walks are in another phase of the stride.
+| In the skin at worst, mm | 1.5 m/s | 4 m/s | the client's walk |
+| --- | --- | --- | --- |
+| Skirt | 0.0 | 3.6 | 12.3 (the crease at the hip, crouching) |
+| Side bangs | 10.2 | 10.8 | 0.3 |
+| Ears | 9.7 | 8.1 | 0.0 |
+| Tail | 0.0 | 0.0 | 3.9 |
+| Ahoge | 0.0 | 0.0 | 0.0 |
+
+At 95% all of it is 0.0. Hair leans 34 degrees at most, the side bangs 22, the skirt 31; everything stands still within
+0.02 s of the body; 1.1 mm past. On the client's walk the body never stands still for longer than 0.18 s, so it says nothing
+about settling. The skirt's swing is counted against the hips (the format's `center`), so that going fast does not press
+it into the thighs. Two controls must fail: the file without its colliders, and every kind put into the hips, which the
+measurement must see there. That second one is here because the measurement twice called what was in the body outside it.
 
 What it does not do:
 
 - Hands and forearms go through the skirt. With the client's hands at rest they are beside it, and as colliders they lifted
   it now from outside and now from within.
 - The back hair goes more with the head than with its chain in the author's weights. No spring takes it out of the way:
-  looking up puts it up to 15.7 mm into the neck, and an arm held straight up goes through it. The check says so and does
+  it goes up to 18.7 mm into the body as she stops from a side step, 15.7 looking up, and an arm held straight up goes through it. The check says so and does
   not count it.
 - The front and side hair is all but fixed to the head in those weights (no vertex goes with its chains by a fifth), so its
   springs hardly show.
