@@ -84,6 +84,7 @@ var _truth: FileAccess # what the server says of the pictures of the floor
 var _posts := {} # number -> where it stands
 var _totals := {}
 var _verdicts := {}
+var _ticks_from := {}
 
 
 func _initialize() -> void:
@@ -332,7 +333,12 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 	var total: Dictionary = _totals.get_or_add(p_segment.case, { looks = 0, missing = 0, unmeasured = 0, over = 0, worst = 0.0, red = {} })
 	for player: int in p_tape.own_places:
 		var body: Variant = client.peers.bodies.get(player)
-		var tick: float = client.feed.players.shown_tick(client.feed, player, p_usec)
+		# People far away are not moved at every frame, so a body's own tick is what is on the screen. Older clients move
+		# everybody at every frame and have only the feed's.
+		var on_screen: Variant = body.get("shown_tick") if body != null else null
+		var tick: float = client.feed.players.shown_tick(client.feed, player, p_usec) if on_screen == null else float(on_screen)
+		if body != null:
+			_ticks_from["the feed" if on_screen == null else "the body"] = true
 		var now: Variant = p_tape.place_at(player, float(_tick_at(p_tape, p_usec)))
 		if player == viewer or now == null:
 			continue
@@ -754,6 +760,7 @@ static func _is_blank(p_picture: Image) -> bool:
 func _finish() -> bool:
 	print("FILM %d frames of clients compared with the live run, %d differ in who is drawn" % [_frames_compared, _drawn_differences])
 	for case: String in _totals:
+		print("FILM the tick on the screen is told by %s" % " and ".join(_ticks_from.keys()))
 		print("FILM case %s: %d looks at a person, %d of them not drawn, %d too far off, the farthest %.1f cm" % [case, _totals[case].looks, _totals[case].missing, _totals[case].over, _totals[case].worst * 100.0])
 	_shown.close()
 	if _truth != null:
