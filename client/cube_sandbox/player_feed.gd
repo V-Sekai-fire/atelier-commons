@@ -133,10 +133,11 @@ class Track extends RefCounted:
 		return exact
 
 	## Keeps what was drawn as p_before going on from there, now that it would be drawn at p_after.
-	func run_out(p_before: Vector3, p_after: Vector3) -> void:
+	## Whether there is anything to run out.
+	func run_out(p_before: Vector3, p_after: Vector3) -> bool:
 		var apart := p_before - p_after
 		if apart.length() < 1e-5:
-			return
+			return false
 		_off_speed = _speed()
 		_off_from = off + apart
 		_off_seconds = 0.0
@@ -144,16 +145,16 @@ class Track extends RefCounted:
 			_off_from = Vector3.ZERO
 			_off_speed = Vector3.ZERO
 		off = _off_from
+		return true
 
-	## Along a makima curve to nothing: it sets out at the speed it has, and arrives at rest.
-	func advance(p_delta: float) -> void:
-		if _off_seconds >= BLEND_SECONDS:
-			return
+	## Along a makima curve to nothing: it sets out at the speed it has, and arrives at rest. Whether it has arrived.
+	func advance(p_delta: float) -> bool:
 		var was := off
 		_off_seconds += p_delta
 		var at := minf(_off_seconds / BLEND_SECONDS, 1.0)
 		off = _off_from * (1.0 - smoothstep(0.0, 1.0, at)) + _off_speed * BLEND_SECONDS * at * (1.0 - at) * (1.0 - at)
 		shifted += off - was
+		return _off_seconds >= BLEND_SECONDS
 
 	func _speed() -> Vector3:
 		if _off_seconds >= BLEND_SECONDS:
@@ -175,6 +176,10 @@ var _turned := {} # player -> the first tick in which the root went the way it g
 ## everybody, and nobody has left.
 var _heard_seconds := 0.0
 var _last_heard := {}
+## Track -> [player, part], for the parts. This and _last_heard are kept with the longest unheard first, so that a frame
+## asks after nobody but those who are due.
+var _part_heard := {}
+var _running := {} # Track -> true: those that something runs out of
 ## player -> {zone -> the newest tick taken of them from there}, until they are gone.
 var _zone_ticks := {}
 var _left := {} # player -> [the island that said they left, the tick it said so at]
@@ -222,6 +227,7 @@ func _receive_avatar(p_feed: RefCounted, p_avatar: Dictionary, p_arrival_usec: i
 	if moves:
 		_change_zone(known, p_avatar)
 	players[player] = p_avatar
+	_last_heard.erase(player)
 	_last_heard[player] = _heard_seconds
 	var tracks: Dictionary = _tracks.get_or_add(player, {})
 	for part: int in tracks.keys():
@@ -264,6 +270,9 @@ func _keep(p_packet: Dictionary, p_part: int, p_now_usec: int) -> void:
 			Packets.step_root([0, 0, 0], p_packet.velocity_codes) if stepping else [0, 0, 0] as Array[int],
 			EntityPacket.rotation_basis(p_packet.rotation_codes).get_rotation_quaternion() if p_part != ROOT else Quaternion.IDENTITY,
 			_heard_seconds, false])
+	if p_part != ROOT and index == samples.size() - 1:
+		_part_heard.erase(track)
+		_part_heard[track] = [p_packet.player, p_part]
 	if index > 0 and index == samples.size() - 1:
 		var was: Array = samples[-2]
 		var exact := track.turn_earlier(ceili(at))
@@ -272,7 +281,7 @@ func _keep(p_packet: Dictionary, p_part: int, p_now_usec: int) -> void:
 	if samples.size() > SAMPLES_KEPT:
 		samples.pop_front()
 	if samples.size() > 1:
-		track.run_out(before, track.drawn_at(at))
+		_run_out(track, before, track.drawn_at(at))
 
 
 ## Another island speaks for a person now. What is known goes on, its ticks counted on from the first one of the new
@@ -292,8 +301,13 @@ func _change_zone(p_known: Dictionary, p_avatar: Dictionary) -> void:
 			sample[0] += p_avatar.tick - tick
 	for sample: Array in tracks[ROOT].samples:
 		sample[1] = [sample[1][0] + over[0], sample[1][1] + over[1], sample[1][2] + over[2]]
-	(tracks[ROOT] as Track).run_out(Vector3.ZERO, EntityPacket.position_metres(over))
+	_run_out(tracks[ROOT], Vector3.ZERO, EntityPacket.position_metres(over))
 	_turned[p_known.player] = p_avatar.tick
+
+
+func _run_out(p_track: Track, p_before: Vector3, p_after: Vector3) -> void:
+	if p_track.run_out(p_before, p_after):
+		_running[p_track] = true
 
 
 ## Sets the island's clock by a packet.
@@ -344,16 +358,27 @@ func advance(p_feed: RefCounted, p_delta_seconds: float) -> void:
 	_people_silent_seconds += passed
 	if _people_silent_seconds < HEARD_SECONDS:
 		_heard_seconds += passed
-	for player: int in players.keys():
-		if ticks_unheard(player) >= Packets.AVATAR_GONE_AFTER_TICKS:
-			remove(p_feed, player)
-			continue
-		var tracks: Dictionary = _tracks[player]
-		for part: int in tracks.keys():
-			var track: Track = tracks[part]
-			track.advance(p_delta_seconds)
-			if part != ROOT and (_heard_seconds - track.samples[-1][4]) * Packets.TICK_HZ >= Packets.AVATAR_GONE_AFTER_TICKS:
-				tracks.erase(part)
+	for track: Track in _running.keys():
+		if track.advance(p_delta_seconds):
+			_running.erase(track)
+	var gone: Array = []
+	for player: int in _last_heard:
+		if ticks_unheard(player) < Packets.AVATAR_GONE_AFTER_TICKS:
+			break
+		gone.append(player)
+	for player: int in gone:
+		remove(p_feed, player)
+	gone.clear()
+	for track: Track in _part_heard:
+		if (_heard_seconds - track.samples[-1][4]) * Packets.TICK_HZ < Packets.AVATAR_GONE_AFTER_TICKS:
+			break
+		gone.append(track)
+	for track: Track in gone:
+		var whose: Array = _part_heard[track]
+		var tracks: Dictionary = _tracks.get(whose[0], {})
+		if tracks.get(whose[1]) == track: # and not one that came after it
+			tracks.erase(whose[1])
+		_part_heard.erase(track)
 
 
 ## For how many ticks nothing was heard of a player while others were.
@@ -434,7 +459,7 @@ func _stand_or_go_on(p_now_usec: int) -> void:
 		for player: int in players:
 			var zone: int = players[player].zone
 			for track: Track in _tracks[player].values():
-				track.run_out(track.drawn_at(tick_drawn(zone, _stands_since_usec)), track.drawn_at(tick_drawn(zone, p_now_usec)))
+				_run_out(track, track.drawn_at(tick_drawn(zone, _stands_since_usec)), track.drawn_at(tick_drawn(zone, p_now_usec)))
 		_stands_since_usec = -1
 
 
