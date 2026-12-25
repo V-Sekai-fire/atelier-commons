@@ -212,6 +212,37 @@ inline Future<MapOutcome> act_on_map(Database database,
 	}
 }
 
+// `count` more children of an object, numbered from `first`, each a copy of `source`'s row. For reads only: a copy
+// has no facts.
+inline Future<Void> copy_children(Database database,
+                                  std::string prefix,
+                                  uint64_t parent_class,
+                                  uint64_t parent_index,
+                                  uint64_t child_class,
+                                  uint64_t source,
+                                  uint64_t first,
+                                  uint64_t count) {
+	const std::string child_text = decimal_text(child_class, 2);
+	std::string source_key = netphys::releng::encodeTuple({ "msf", "object", child_text, decimal_text(source, 20) });
+	KeyValues row = co_await read_map_keys(database, prefix, source_key);
+	ASSERT(row.size() == 1);
+	std::vector<MapRow> rows;
+	for (uint64_t index = first; index < first + count; index++) {
+		const std::string index_text = decimal_text(index, 20);
+		rows.push_back(
+		    MapRow{ netphys::releng::encodeTuple({ "msf", "object", child_text, index_text }), row[0].second });
+		rows.push_back(MapRow{ netphys::releng::encodeTuple({ "msf",
+		                                                      "child",
+		                                                      decimal_text(parent_class, 2),
+		                                                      decimal_text(parent_index, 20),
+		                                                      child_text,
+		                                                      index_text }),
+		                       std::string() });
+	}
+	co_await put_map_rows(database, prefix, rows);
+	co_return;
+}
+
 // The rules, the fixed table, and the root the stock install makes.
 inline Future<Void> seed_map(Database database,
                              std::string prefix,

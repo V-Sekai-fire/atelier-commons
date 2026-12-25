@@ -188,6 +188,86 @@ inline Future<Void> check_long_read(Database database,
 	co_return;
 }
 
+// An upstream's answer longer than a value of this map's store, and a commit that cannot be made whatever is
+// tried again. The first planted defect keeps an answer in one value; the second leaves the client with none.
+inline Future<Void> check_uncommitted(Database database,
+                                      std::string prefix,
+                                      const std::vector<uint8_t>* guest,
+                                      std::string plant,
+                                      GateReport* report) {
+	MapHub lower;
+	lower.database = database;
+	lower.prefix = prefix + "lower/";
+	lower.guest = *guest;
+	MapOutcome opened = co_await act_on_map(
+	    database, lower.prefix, guest, "RMRoot:rmpobject_open", expected_open_data("Stool"), 1, MapLimits());
+	report->check("an object is opened to copy", opened.result.rfind("{\"nResult\":0,", 0) == 0);
+	co_await copy_children(database, lower.prefix, 70, 1, 73, 1, 2, 400);
+	bool cut = false;
+	UpstreamOrigin origin;
+	origin.host = "lower.test";
+	origin.connect = [&lower, &cut](Address<std::string> from_origin) -> std::shared_ptr<ByteLink> {
+		return std::make_shared<PipeLink>(&lower, "from-hub", &cut, from_origin);
+	};
+	// A map that holds nothing, so every read is the upstream's.
+	MapHub hub;
+	hub.database = database;
+	hub.prefix = prefix + "empty/";
+	hub.guest = *guest;
+	hub.upstream = &origin;
+	hub.plant = plant;
+	PipeConnection connection(&hub, "keeps", SessionOptions());
+	PipeClient client(&connection);
+	client.cut_bytes = false;
+	bool up = co_await connect_pipe_client(&client);
+	report->check("a client connects over a full upstream", up);
+	if (!up) {
+		co_return;
+	}
+	const std::string root = "{\"twRMRootIx\":1}";
+	uint64_t identifier = client.client.next_identifier;
+	std::string answer = co_await ask_over_pipe(&client, "RMRoot:update", root);
+	report->check("an answer of the upstream longer than two values reaches the client",
+	              answer.size() > 2 * MAP_PART_BYTES && answer.rfind("{\"nResult\":0,", 0) == 0);
+	KeyValues kept = co_await read_map_keys(database, hub.prefix, netphys::releng::encodeTuple({ "msf", "done" }));
+	std::string joined;
+	for (const std::pair<std::string, std::string>& row : kept) {
+		joined += row.second;
+	}
+	report->check("it is kept whole, in parts", kept.size() > 2 && joined == answer);
+	// The client's request again, as a client that never had the answer sends it.
+	uint64_t ran = lower.actions_run;
+	client.client.next_identifier = identifier;
+	std::string repeated = co_await ask_over_pipe(&client, "RMRoot:update", root);
+	report->check("the same request again has the same answer", repeated == answer && !answer.empty());
+	report->check("and the upstream is not asked again", lower.actions_run == ran);
+
+	// The session's name is in the key its answers are kept under, and this one is longer than a key may be.
+	MapHub alone;
+	alone.database = database;
+	alone.prefix = prefix;
+	alone.guest = *guest;
+	alone.admin_key = "the-administrators-key";
+	alone.plant = plant;
+	PipeConnection unkept(&alone, std::string(20000, 'n'), SessionOptions());
+	PipeClient writer(&unkept);
+	writer.cut_bytes = false;
+	up = co_await connect_pipe_client(&writer);
+	answer = co_await ask_over_pipe(&writer, "login", "{\"acToken64U_RP1\":\"the-administrators-key\"}");
+	report->check("an administrator with a name too long to keep answers under",
+	              up && answer.rfind("{\"nResult\":0,", 0) == 0);
+	const std::string objects = netphys::releng::encodeTuple({ "msf", "object" });
+	KeyValues before = co_await read_map_keys(database, prefix, objects);
+	answer = co_await ask_over_pipe(&writer, "RMRoot:rmpobject_open", expected_open_data("Stool"));
+	report->check_text(
+	    "an action whose commit cannot be made is answered as one that failed", answer, MAP_FAILED_RESULT);
+	KeyValues after = co_await read_map_keys(database, prefix, objects);
+	report->check("and wrote nothing", before == after);
+	answer = co_await ask_over_pipe(&writer, "RMRoot:update", root);
+	report->check("and the session goes on", answer.rfind("{\"nResult\":0,", 0) == 0);
+	co_return;
+}
+
 inline Future<Void> run_hub_suite(Database database,
                                   const std::vector<uint8_t>* guest,
                                   std::string plant,
@@ -198,6 +278,7 @@ inline Future<Void> run_hub_suite(Database database,
 	co_await check_credentials(database, prefix, guest, plant, report);
 	co_await check_heavy_messages(database, prefix, guest, report);
 	co_await check_long_read(database, prefix, guest, plant, report);
+	co_await check_uncommitted(database, prefix, guest, plant, report);
 	co_return;
 }
 
