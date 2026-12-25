@@ -106,7 +106,10 @@ struct Solvers
     int64_t task = -1;
     std::chrono::steady_clock::time_point started;
     std::atomic<double> spent{0};
-    std::atomic<int> left{0};
+    std::atomic<int> left{0}, unsolved{0};
+    // The bound mesh as it goes with this share of the motion.
+    std::vector<float> laid_out;
+    double laid_out_share = -1;
 
     void wait()
     {
@@ -122,6 +125,10 @@ struct Solvers
         Solver& solver = self.solvers[index];
         solver.integers[0] = 2;
         avbd_run(solver.integers.data(), (int)solver.integers.size(), solver.reals.data(), (int)solver.reals.size());
+        // Whoever is last lays the mesh out, so that the frame has only to take it.
+        const bool last = self.unsolved.fetch_sub(1) == 1;
+        if (last)
+            self.lay_out(1);
         const double now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - self.started).count();
         double before = self.spent.load();
         while (now > before && !self.spent.compare_exchange_weak(before, now)) {}
@@ -160,6 +167,7 @@ struct Solvers
         static const Text about("Hair on the solver");
         spent = 0;
         left = (int)solvers.size();
+        unsolved = (int)solvers.size();
         started = std::chrono::steady_clock::now();
         task = engine.add_task(engine.threads, solve, this, (int32_t)solvers.size(), -1, true, &about.data);
     }
@@ -201,12 +209,23 @@ struct Solvers
         }
         memcpy(rest.data(), engine.byte_of(rest_bytes, 0), rest.size() * sizeof(float));
         memcpy(links.data(), engine.byte_of(link_bytes, 0), links.size() * sizeof(Link));
+        laid_out_share = -1;
     }
     void draped(double share, GDExtensionTypePtr out)
     {
         wait();
         if (rest.empty())
             return;
+        if (share != laid_out_share)
+            lay_out(share);
+        resize(out, (int64_t)(laid_out.size() * sizeof(float)));
+        memcpy(engine.byte_at(out, 0), laid_out.data(), laid_out.size() * sizeof(float));
+    }
+    void lay_out(double share)
+    {
+        if (rest.empty())
+            return;
+        laid_out_share = share;
         all.clear();
         for (const Solver& solver : solvers)
         {
@@ -215,8 +234,8 @@ struct Solvers
             for (int k = 0; k < 3 * frame[7]; k++)
                 all.push_back((float)(from[k] * share));
         }
-        resize(out, (int64_t)(rest.size() * sizeof(float)));
-        float* to = reinterpret_cast<float*>(engine.byte_at(out, 0));
+        laid_out.resize(rest.size());
+        float* to = laid_out.data();
         const size_t vertices = rest.size() / 3, each = links.size() / vertices;
         for (size_t v = 0; v < vertices; v++)
         {
