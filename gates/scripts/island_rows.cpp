@@ -83,6 +83,16 @@ int main(int p_count, char** p_arguments) {
 		std::printf("set %s \"%s\"\n", escaped(key).c_str(), escaped(value).c_str());
 		return 0;
 	}
+	if (what == "elsewhere" && p_count == 5) {
+		uint64_t owner = std::strtoull(p_arguments[3], nullptr, 10);
+		std::string lease =
+		    netphys::keys::authKey(netphys::keys::LEASE_TAG, (uint32_t)std::strtoul(p_arguments[2], nullptr, 10), 0);
+		std::printf("set %s \"%s\"\n",
+		            escaped(lease).c_str(),
+		            escaped(netphys::keys::leaseValue(owner, 1, UINT64_MAX)).c_str());
+		std::printf("set %s \"%s\"\n", escaped(netphys::keys::nodeKey(owner)).c_str(), escaped(p_arguments[4]).c_str());
+		return 0;
+	}
 	if (what == "party_seed" && p_count == 3) {
 		std::string value = netphys::keys::valueU64(std::strtoull(p_arguments[2], nullptr, 10));
 		std::printf(
@@ -91,6 +101,6 @@ int main(int p_count, char** p_arguments) {
 	}
 	std::fprintf(stderr,
 	             "usage: island_rows zone ZONE PLACE | party_seed SEED | grant ZONE PLAYER | controller ZONE GID | "
-	             "span ZONE | number TEXT [N]\n");
+	             "elsewhere ZONE OWNER ENDPOINT | span ZONE | number TEXT [N]\n");
 	return 2;
 }
