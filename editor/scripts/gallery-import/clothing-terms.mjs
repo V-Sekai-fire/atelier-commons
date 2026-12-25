@@ -42,7 +42,9 @@ export const pieces=[
   rule('mesh top|sheer top|fishnet top','base','meshTop'),
   rule('bra|bralette|bustier|corset|bandeau|tube top','bra'),
   rule('camisoles?|tank tops?|halter\\w*|cami','camisole'),
-  rule('blouses?','blouse','laceTie',{near:true}),
+  // The one blouse here is sheer lace. Plain blouses wait for a cut of their own.
+  rule('lace (?:\\w+ )*(?:blouse|top)','blouse','laceTie'),
+  rule('blouses?','blouse'),
   rule('(?:check|plaid|denim) shirt','coat','checkShirt'),
   rule('t-?shirts?|tees?|short sleeves','top','tourTee',{near:true}),
   rule('long sleeves?|base layer|cut-?and-?sew','top','longTee'),
@@ -120,7 +122,9 @@ export function dress(texts){
 export function garments(list){
   return list.map(p=>{
     const edits=[]
-    if(p.colour)edits.push({region:'whole',group:'material',property:'color',value:p.colour})
+    // A preset's own colour belongs to its own look. Unnamed colours turn a quiet charcoal.
+    const colour=p.colour??(['bottom','dress','top','coat'].includes(p.kind)?'#3a3b3e':null)
+    if(colour)edits.push({region:'whole',group:'material',property:'color',value:colour})
     if(p.length&&p.length!==100)edits.push({region:'whole',group:'fit',property:'length',value:p.length})
     return {preset:p.preset,...(p.fabric?{fabric:p.fabric}:{}),edits}
   })

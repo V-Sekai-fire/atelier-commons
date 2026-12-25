@@ -104,9 +104,22 @@ by the depth map: 20. Hands that are not read take the editor's relaxed curl; ha
 
 ## Clothing, iteration 1: the term table
 
-2,824 outfits. 1,253 have their main pieces and can be worn, 36 of them with nothing missing or approximate. The rest are
-blank. What is missing, by how many outfits need it: socks 398, sandals 383, heels 320, cardigan 271, jacket 251, camisole
+2,824 outfits. 1,195 have their main pieces and can be worn, 36 of them with nothing missing or approximate. The rest are
+blank. Seen on the body, 3 of 6 sampled outfits: two right, one with a sheer lace top for a plain blouse and a skirt in
+the preset's own green. Both rules are corrected. What is missing, by how many outfits need it: socks 398, sandals 383, heels 320, cardigan 271, jacket 251, camisole
 231, long coat 215, flat shoes 202, one-piece swimwear and bodysuits 197, hats 195, scarves 187, trousers 184. This is the
 order in which parts are to be built.
 
 23 entries are left out of the 18+ set because the costume is school wear or the card describes its adult as youthful.
+
+## Poses that ship, iteration 11
+
+Upper-body poses must also have every joint within 6% and stand upright: by eye the outline alone passed poses whose
+arms were wrong. Ready: 50 of 98 general entries and 67 of 245 gated ones. Blank: 110 pair entries, not solved, and 116
+single poses over a bar.
+
+## Faces, iteration 1
+
+The editor's own face fit on the front head of each sheet, about 15 a minute on five pages. Many sliders end at the
+solver's limit in the same direction on different cards, which is the drawing style and not the person. The median over
+all cards is taken out, the rest is kept at 0.6 of its strength and within 38 of 100. Likeness has not been judged yet.

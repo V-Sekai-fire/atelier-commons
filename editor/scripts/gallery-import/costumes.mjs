@@ -11,6 +11,15 @@ import {sourceLeak} from '../../src/content/library-packs.js'
 const work=process.argv[2],json=f=>JSON.parse(readFileSync(work+'/'+f))
 const real=json('cache/costume-zh.json'),anime=json('cache/costume-anime-zh.json'),roster=json('cache/roster.json'),english=json('cache/en-costumes.json'),people=json('cache/en-characters.json')
 const faces=existsSync(work+'/report/faces.json')?json('report/faces.json'):{}
+// The solver leans the same way on every sheet, often to a slider's end: that is the drawing
+// style against this head, and no likeness. Take out the common part, keep what sets a face
+// apart, and stay well inside the sliders.
+export function unbias(list){
+  const rows=Object.values(list).filter(r=>r.values),keys=[...new Set(rows.flatMap(r=>Object.keys(r.values)))]
+  const common=Object.fromEntries(keys.map(k=>{const v=rows.map(r=>r.values[k]??0).sort((a,b)=>a-b);return [k,v[v.length>>1]]}))
+  return values=>Object.fromEntries(keys.map(k=>[k,Math.max(-38,Math.min(38,Math.round(((values[k]??0)-common[k])*.6)))]).filter(([,v])=>v))
+}
+const plain=unbias(faces)
 const families={春季穿搭:'spring',夏季穿搭:'summer',秋季穿搭:'autumn',冬季穿搭:'winter','内衣・睡衣':'lingerie',性感穿搭:'glamour','泳装・度假':'beach','派对・礼服':'party',
   制服与校园风:'school',偶像与舞台:'stage',军事与科幻:'science-fiction',和服:'kimono',奇幻:'fantasy',居家与睡衣:'home',春夏休闲:'spring',泳装:'beach',洛丽塔与地雷系:'lolita',礼服与派对:'party',秋冬休闲:'autumn',职业与角色扮演:'work',节庆与季节:'festive',运动:'sport',通勤与职场:'office',
   日韩日常:'everyday',都市职场:'office',法式复古:'french-vintage',礼服派对:'party',学院制服:'school',国风雅韵:'chinese-classical',街头潮酷:'street',运动休闲:'sport',甜美哥特:'sweet-gothic',幻想立绘:'fantasy',纯欲辣妹:'glamour',泳装度假:'beach',甜美少女:'sweet'}
@@ -52,7 +61,7 @@ roster.forEach((c,n)=>{
   const common={id,name:{zh:c.姓名,en:fit(clean(name))},tags:[family,c.画风==='二次元'?'anime-reference':'everyday-reference',c.性别==='男'?'man':'woman'],adult}
   const age=Number(c.年龄),height=parseFloat(c.身高)
   const outfit=p&&add(c.id,p.title,c.标题,family,adult,p.summary.replace(/\.$/,'').split(/,\s*(?:and\s+)?/))
-  const face=faces[c.id]?.values
+  const face=faces[c.id]?.values&&plain(faces[c.id].values)
   // The Atelier body is a woman's. The ten men wait for a base of their own.
   const why=c.性别==='男'?'no body base':!(age>=18)?'age':!face?'no face yet':!(height>=120&&height<=220)?'height':null
   if(why){characters.push({...common,state:'blank'});index.push([id,c.id,'blank',why]);return}
