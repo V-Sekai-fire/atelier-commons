@@ -21,6 +21,9 @@ var packets := {}
 var frames := {}
 ## player -> { tick: [x, y, z] in micrometres }, by the word of their own session
 var own_places := {}
+## [microseconds, tick] of each tick of the people when the first packet of it, or of a later one, came to any session.
+## All sessions are of one process and one clock.
+var first_heard: Array = []
 ## case -> [begins, ends], in microseconds
 var cases := {}
 ## "player line" -> the moments at which that player began that line of the script
@@ -55,6 +58,8 @@ func load_from(p_prefix: String) -> bool:
 		var session := _data.decode_u32(offset + 8)
 		packets[session].append([_data.decode_u64(offset), offset + 12])
 		var player: int = players[session]
+		if _data[offset + 12 + 51] == 1 and (first_heard.is_empty() or _data.decode_u64(offset + 12 + 68) > first_heard[-1][1]):
+			first_heard.append([_data.decode_u64(offset), _data.decode_u64(offset + 12 + 68)])
 		if _data[offset + 12 + 51] == 1 and _data.decode_u32(offset + 12) == player:
 			var avatar := Packets.decode_avatar(_data.slice(offset + 12, offset + RECORD))
 			if not avatar.is_empty():
@@ -88,6 +93,12 @@ static func _number(p_bits: int) -> float:
 	bytes.resize(8)
 	bytes.encode_s64(0, p_bits)
 	return bytes.decode_double(0)
+
+
+## The newest tick of which any session had heard, or -1.
+func newest_tick_at(p_usec: int) -> int:
+	var after := first_heard.bsearch_custom(p_usec, func(p_entry: Array, p_at: int) -> bool: return p_entry[0] <= p_at)
+	return first_heard[after - 1][1] if after > 0 else -1
 
 
 func bytes_at(p_offset: int) -> PackedByteArray:
