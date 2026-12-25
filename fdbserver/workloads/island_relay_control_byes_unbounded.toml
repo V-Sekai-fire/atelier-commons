@@ -1,0 +1,11 @@
+# Planted control for island_relay_queue_flooded: a BYE is queued however many actions wait. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlByesUnbounded'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    stray_byes = 200
+    plant_byes_unbounded = true

@@ -129,6 +129,8 @@ constexpr uint32_t IMPERSONATED_CUBE = 4;
 constexpr uint8_t ANSWER_DENIED = 1;
 // A request with an identity is answered within this, or its session ends, while its island can answer: an action
 // ahead of it and its own, each with its settling (2 s and 2 s), and the client's longest wait before it asks again.
+// Where a push has its sender's tick in the packet.
+constexpr int PUSH_TICK_OFFSET = 62 + (int)island_authority::PROP_TICK_IN_PAYLOAD;
 constexpr double ANSWERED_WITHIN_SECONDS = 9.0;
 // How long the run watches an island whose database is slower than a span commit's timeout.
 constexpr double STALL_SECONDS = 30.0;
@@ -252,6 +254,11 @@ struct Participant {
 	int build_answer = -1; // the authority's answer once it is COMMITTED or DENIED
 	double next_build = 0;
 	int pushes_a_tick = 1;
+	uint64_t stamped = 0; // the tick it has written in its newest push: one more for each
+	int byes_to_send = 0; // one in each step, from five seconds after it connected
+	double pushes_late = 0; // the share of its pushes that leave one to three ticks late, behind newer ones
+	double pushes_twice = 0; // the share that leave now and again one to three ticks later
+	std::vector<std::pair<double, std::vector<uint8_t>>> pushes_kept; // when each is to leave
 	double loss = 0; // the share of datagrams that never reach it
 	double joins_at = 0;
 
@@ -1166,13 +1173,19 @@ struct IslandRelayWorkload : TestWorkload {
 	bool late_joiner;
 	double loss;
 	int burst;
+	int stray_byes;
+	double pushes_late;
+	double pushes_twice;
 	double commit_delay_seconds;
 	int span_commit_timeout_ms;
 	std::string plant_miss;
 	bool plant_relay_off;
 	bool plant_recruitment_off;
 	bool plant_unheld_position;
+	bool plant_byes_unbounded;
+	bool plant_action_age_unbounded;
 	bool plant_holder_unchecked;
+	bool plant_push_order_unchecked;
 	bool plant_lease_read_removed;
 	bool plant_sequence_check_removed;
 	bool plant_timeout_is_failure;
@@ -1254,13 +1267,19 @@ struct IslandRelayWorkload : TestWorkload {
 		late_joiner = getOption(options, "late_joiner"_sr, false);
 		loss = getOption(options, "loss"_sr, 0.0);
 		burst = getOption(options, "burst"_sr, 1);
+		stray_byes = getOption(options, "stray_byes"_sr, 0);
+		pushes_late = getOption(options, "pushes_late"_sr, 0.0);
+		pushes_twice = getOption(options, "pushes_twice"_sr, 0.0);
 		commit_delay_seconds = getOption(options, "commit_delay_seconds"_sr, 0.0);
 		span_commit_timeout_ms = getOption(options, "span_commit_timeout_ms"_sr, 0);
 		plant_miss = getOption(options, "plant_miss"_sr, ""_sr).toString();
 		plant_relay_off = getOption(options, "plant_relay_off"_sr, false);
 		plant_recruitment_off = getOption(options, "plant_recruitment_off"_sr, false);
 		plant_unheld_position = getOption(options, "plant_unheld_position"_sr, false);
+		plant_byes_unbounded = getOption(options, "plant_byes_unbounded"_sr, false);
+		plant_action_age_unbounded = getOption(options, "plant_action_age_unbounded"_sr, false);
 		plant_holder_unchecked = getOption(options, "plant_holder_unchecked"_sr, false);
+		plant_push_order_unchecked = getOption(options, "plant_push_order_unchecked"_sr, false);
 		plant_lease_read_removed = getOption(options, "plant_lease_read_removed"_sr, false);
 		plant_sequence_check_removed = getOption(options, "plant_sequence_check_removed"_sr, false);
 		plant_timeout_is_failure = getOption(options, "plant_timeout_is_failure"_sr, false);
@@ -1321,6 +1340,7 @@ struct IslandRelayWorkload : TestWorkload {
 			p_participant->socket.clear();
 		}
 		p_participant->arrived.clear();
+		p_participant->pushes_kept.clear();
 		p_participant->answered = false;
 		p_participant->asked = false;
 		if (p_participant->step == 4) {
@@ -1674,14 +1694,49 @@ struct IslandRelayWorkload : TestWorkload {
 		return true;
 	}
 
+	// A connection holds one datagram that waits to leave, so one is sent in a step.
+	static bool send_kept_push(Participant* p_participant) {
+		for (size_t index = 0; index < p_participant->pushes_kept.size(); index++) {
+			std::pair<double, std::vector<uint8_t>> const& kept = p_participant->pushes_kept[index];
+			if (now() >= kept.first) {
+				fz_quic_send_datagram(p_participant->quic, kept.second.data(), kept.second.size());
+				p_participant->pushes_kept.erase(p_participant->pushes_kept.begin() + index);
+				return true;
+			}
+		}
+		return false;
+	}
+
 	static bool send_pose(Participant* p_participant, uint32_t p_gid, int64_t p_position) {
 		netphys::EntityPacket packet;
 		packet.gid = p_gid;
 		packet.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | p_participant->player;
 		packet.subIndex = p_participant->zone;
 		packet.posUm[0] = p_position;
+		p_participant->stamped++;
+		for (size_t index = 0; index < island_authority::PROP_TICK_BYTES; index++) {
+			packet.payload[island_authority::PROP_TICK_IN_PAYLOAD + index] =
+			    (uint8_t)(p_participant->stamped >> (8 * index));
+		}
 		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 		netphys::encodeEntityPacket(packet, bytes);
+		if (p_participant->pushes_late > 0 || p_participant->pushes_twice > 0) {
+			double drawn = deterministicRandom()->random01();
+			if (drawn < p_participant->pushes_late + p_participant->pushes_twice) {
+				double leaves_at = now() + deterministicRandom()->randomInt(1, 4) * island_authority::TICK_SECONDS;
+				std::vector<uint8_t> kept(bytes, bytes + sizeof bytes);
+				if (drawn >= p_participant->pushes_late && deterministicRandom()->coinflip()) {
+					// A careless copy says no tick, and is older than what has been taken all the same.
+					std::fill_n(kept.end() - (netphys::ENTITY_PACKET_BYTES - PUSH_TICK_OFFSET),
+					            island_authority::PROP_TICK_BYTES,
+					            (uint8_t)0);
+				}
+				p_participant->pushes_kept.emplace_back(leaves_at, std::move(kept));
+			}
+			if (drawn < p_participant->pushes_late) {
+				return true;
+			}
+		}
 		return fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes) == 0;
 	}
 
@@ -1768,6 +1823,18 @@ struct IslandRelayWorkload : TestWorkload {
 		return true;
 	}
 
+	// A BYE for a session that doesn't exist: an action that waits for the island's lane.
+	static void send_stray_bye(Participant* p_participant) {
+		island_authority::SessionCommand session;
+		session.zone = p_participant->zone;
+		session.player = p_participant->player;
+		session.token = (uint64_t)p_participant->byes_to_send;
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		island_authority::encode_session(island_authority::COMMAND_BYE, session, bytes);
+		fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes);
+		p_participant->byes_to_send--;
+	}
+
 	static void send_session(Participant* p_participant, uint32_t p_type) {
 		island_authority::SessionCommand session;
 		session.zone = p_participant->zone;
@@ -1787,11 +1854,18 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			return;
 		}
+		if (p_participant->byes_to_send > 0 && at >= p_participant->connected_at + 5.0) {
+			send_stray_bye(p_participant);
+			return;
+		}
 		if (!p_participant->welcomed) {
 			if (at >= p_participant->next_hello) {
 				send_session(p_participant, island_authority::COMMAND_HELLO);
 				p_participant->next_hello = at + 0.5;
 			}
+			return;
+		}
+		if (send_kept_push(p_participant)) {
 			return;
 		}
 		if (ask_to_build(p_participant)) {
@@ -3402,10 +3476,18 @@ struct IslandRelayWorkload : TestWorkload {
 		// lease's term less its margin before, with the tick periods a timer may run late.
 		uint64_t spans_waited = 0;
 		uint64_t idle_at_bound = 0;
+		uint64_t pushes_moved = 0;
+		uint64_t pushes_behind = 0;
+		uint64_t most_waiting = 0;
+		uint64_t oldest_begun = 0;
 		for (std::pair<const uint32_t, island_authority::Observations::Measured> const& zone :
 		     observations().measured) {
 			spans_waited += zone.second.spans_waited;
 			idle_at_bound += zone.second.idle_at_bound;
+			pushes_moved += zone.second.pushes_moved;
+			pushes_behind += zone.second.pushes_behind;
+			most_waiting = std::max(most_waiting, zone.second.most_waiting);
+			oldest_begun = std::max(oldest_begun, zone.second.oldest_begun);
 		}
 		double oldest_renewal = oldest_renewal_milliseconds() / 1000.0;
 		std::printf("island_relay %s: bound: %llu spans waited for the bound, %llu tick periods idle at the bound; "
@@ -3414,6 +3496,25 @@ struct IslandRelayWorkload : TestWorkload {
 		            (unsigned long long)spans_waited,
 		            (unsigned long long)idle_at_bound,
 		            oldest_renewal * 1000.0);
+		std::printf("island_relay %s: pushes: %llu moved a cube, %llu came after a newer one\n",
+		            p_self->scenario.c_str(),
+		            (unsigned long long)pushes_moved,
+		            (unsigned long long)pushes_behind);
+		std::printf(
+		    "island_relay %s: queue: at most %llu actions waited at once, and one began after %.0f ms at most\n",
+		    p_self->scenario.c_str(),
+		    (unsigned long long)most_waiting,
+		    1000.0 * oldest_begun * island_authority::TICK_SECONDS);
+		if (most_waiting > island_authority::PENDING_ACTIONS_MOST) {
+			co_return p_self->fail("more actions waited at once than the queue may hold");
+		}
+		if (oldest_begun * 1000 >
+		    (uint64_t)island_authority::ACTION_AGE_MOST_MILLISECONDS * island_authority::TICK_HZ) {
+			co_return p_self->fail("an action began after it had waited longer than an action may");
+		}
+		if ((p_self->pushes_late > 0 || p_self->pushes_twice > 0) && pushes_behind == 0) {
+			co_return p_self->fail("no push came after a newer one, though pushes were sent late");
+		}
 		if (ticks_past_the_bound() > 0) {
 			co_return p_self->fail("a tick was delivered past the durability bound");
 		}
@@ -3630,7 +3731,10 @@ struct IslandRelayWorkload : TestWorkload {
 		island_authority::PlantedDefects& defects = planted_defects();
 		defects = island_authority::PlantedDefects{};
 		defects.relay_off = p_self->plant_relay_off;
+		defects.byes_unbounded = p_self->plant_byes_unbounded;
+		defects.action_age_unbounded = p_self->plant_action_age_unbounded;
 		defects.holder_unchecked = p_self->plant_holder_unchecked;
+		defects.push_order_unchecked = p_self->plant_push_order_unchecked;
 		defects.lease_read_removed = p_self->plant_lease_read_removed;
 		defects.sequence_check_removed = p_self->plant_sequence_check_removed;
 		defects.timeout_is_failure = p_self->plant_timeout_is_failure;
@@ -3690,7 +3794,10 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_unheld_position, "unheld_position" },
 		       std::pair<bool, const char*>{ p_self->plant_relay_without_lease, "relay_without_lease" },
 		       std::pair<bool, const char*>{ p_self->plant_relay_off, "relay_off" },
+		       std::pair<bool, const char*>{ p_self->plant_byes_unbounded, "byes_unbounded" },
+		       std::pair<bool, const char*>{ p_self->plant_action_age_unbounded, "action_age_unbounded" },
 		       std::pair<bool, const char*>{ p_self->plant_holder_unchecked, "holder_unchecked" },
+		       std::pair<bool, const char*>{ p_self->plant_push_order_unchecked, "push_order_unchecked" },
 		       std::pair<bool, const char*>{ p_self->plant_lease_read_removed, "lease_read_removed" },
 		       std::pair<bool, const char*>{ p_self->plant_sequence_check_removed, "sequence_check_removed" },
 		       std::pair<bool, const char*>{ p_self->plant_timeout_is_failure, "timeout_is_failure" },
@@ -3796,6 +3903,9 @@ struct IslandRelayWorkload : TestWorkload {
 			}
 			participants[2 * zone]->without_grab = p_self->plant_unheld_position;
 			participants[2 * zone]->pushes_a_tick = p_self->burst;
+			participants[2 * zone]->pushes_late = p_self->pushes_late;
+			participants[2 * zone + 1]->byes_to_send = zone == 0 ? p_self->stray_byes : 0;
+			participants[2 * zone]->pushes_twice = p_self->pushes_twice;
 			co_await grant(p_database, participants[2 * zone]->player, (uint32_t)zone);
 		}
 		if (p_self->scenario == "two_zones") {

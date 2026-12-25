@@ -298,6 +298,8 @@ struct IslandShell {
 	uint64_t party_sent_microseconds = 0;
 	uint64_t timer_ticks_seen = 0; // the tick periods of this holder already counted in a measurement
 	uint64_t spans_waited_seen = 0;
+	uint64_t pushes_moved_seen = 0;
+	uint64_t pushes_behind_seen = 0;
 	uint64_t idle_at_bound_seen = 0;
 	double span_first_sent = 0; // when the rows of the span commit in flight were first sent
 	uint64_t party_seed = 0; // the seed the island's party is on, written with its row
@@ -2058,10 +2060,17 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 			observations().measured[zone].timer_ticks += p_action.tick - timer_ticks_seen;
 			observations().measured[zone].spans_waited += p_action.spans_waited - spans_waited_seen;
 			observations().measured[zone].idle_at_bound += p_action.idle_at_bound - idle_at_bound_seen;
+			island_authority::Observations::Measured& measured = observations().measured[zone];
+			measured.most_waiting = std::max(measured.most_waiting, p_action.most_waiting);
+			measured.oldest_begun = std::max(measured.oldest_begun, p_action.oldest_begun);
+			observations().measured[zone].pushes_moved += p_action.pushes_moved - pushes_moved_seen;
+			observations().measured[zone].pushes_behind += p_action.pushes_behind - pushes_behind_seen;
 		}
 		timer_ticks_seen = p_action.tick;
 		spans_waited_seen = p_action.spans_waited;
 		idle_at_bound_seen = p_action.idle_at_bound;
+		pushes_moved_seen = p_action.pushes_moved;
+		pushes_behind_seen = p_action.pushes_behind;
 		if (feed != nullptr) {
 			feed->beatIsland(p_action.heartbeat, heartbeat_sent_microseconds, now_microseconds);
 		}
@@ -2292,6 +2301,8 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	    .detail("Moved", machine.moved)
 	    .detail("Refused", machine.refused)
 	    .detail("HeldBack", machine.held_back)
+	    .detail("PushesBehind", machine.pushes_behind)
+	    .detail("AgedOut", machine.aged_out)
 	    .detail("Sequence", machine.sequence)
 	    .detail("Tick", machine.tick)
 	    .detail("CommittedTick", machine.committed_tick);
