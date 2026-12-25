@@ -70,7 +70,13 @@ function csr(count,term){
 //   needs sweeps enough to solve the step, or it gains energy. 0 is backward
 //   Euler, for a sheet too stiff to be solved in a few sweeps.
 // quantum  a sweep that moves no vertex this far, in metres, is the last.
-export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alpha=.9,gamma=.999,memory=1/3,quantum=1e-7}){
+// frame  for a thing that hangs on bones (core/frame.slang): run_frame() then
+//   solves a whole frame from where the bones are. {bones, the 3x4 numbers of
+//   each; bone_of, a bone a vertex; share, of the push, a vertex; shapes, [bone,
+//   ax ay az ra bx by bz rb] each; outputs, [vertex, vertex, share of the second]
+//   each; pull and contact, which of the terms follow the bones; rate, steps a
+//   second; longest; jump}
+export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alpha=.9,gamma=.999,memory=1/3,quantum=1e-7,frame}){
   if(terms.length>16)throw Error('Too many terms')
   const count=mass.length,held=Uint8Array.from({length:count},(_,i)=>pinned[i]?1:0)
   const incidence=terms.map(term=>csr(count,term))
@@ -85,7 +91,7 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
   // Where everything goes, then the memory, then the contents.
   let reals=real_front,integers=integer_front
   const real_writes=[],integer_writes=[],ignore=()=>{}
-  const put_reals=(data,done)=>{const at=reals;real_writes.push({at,data,done});reals+=data.length;return at}
+  const put_reals=(data,done=ignore)=>{const at=reals;real_writes.push({at,data,done});reals+=data.length;return at}
   const put_integers=(data,done=ignore)=>{const at=integers;integer_writes.push({at,data,done});integers+=data.length;return at}
   const body={count},first={position,start:position,target:position,mass,pinned:held}
   const flats_at=reals
@@ -109,6 +115,26 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
     return [kinds[term.kind],elements,term.arity,vertices,offsets_at,list_at,reals_at,integers_at,rows_at,row_integers_at,rows]
   })
   const table_at=put_integers(table)
+  let frame_at=0
+  if(frame){
+    const {bones,bone_of,share,shapes,outputs}=frame,n=bones.length/12,rest=new Float64Array(4*count)
+    for(let i=0;i<count;i++){
+      const m=bones.slice(12*bone_of[i],12*bone_of[i]+12),[x,y,z]=[3,7,11].map((k,d)=>position[3*i+d]-m[k])
+      for(let d=0;d<3;d++)rest[4*i+d]=m[d]*x+m[4+d]*y+m[8+d]*z
+      rest[4*i+3]=share[i]
+    }
+    const bones_at=put_reals(Float64Array.from({length:48*n},(_,k)=>bones[k%(12*n)]),a=>{body.bones=a.subarray(12*n,24*n)})
+    put_reals(Array.from({length:3*n},(_,k)=>bones[12*Math.floor(k/3)+4+k%3]))
+    const rest_at=put_reals(rest),bone_of_at=put_integers(bone_of)
+    const shape_bones_at=put_integers(shapes.map(s=>s[0])),shapes_at=put_reals(shapes.flatMap(s=>s.slice(1)))
+    const outputs_at=put_integers(outputs.flatMap(o=>o.slice(0,2)))
+    const told_at=put_reals(new Float64Array(count))
+    put_reals(outputs.map(o=>o[2]))
+    put_reals(new Float64Array(3*outputs.length),a=>{body.moved=a})
+    const settings_at=put_reals([0,frame.rate,frame.longest,frame.jump,0,-9.81,0,0,0,0],a=>{body.frame=a})
+    frame_at=put_integers([n,bones_at,bone_of_at,rest_at,shapes.length,shape_bones_at,shapes_at,outputs.length,outputs_at,told_at,
+      settings_at,frame.pull??-1,frame.contact??-1,1,0])
+  }
 
   const heap=new WebAssembly.Memory({initial:2,maximum:32768})
   const {exports}=new WebAssembly.Instance(module,{env:{memory:heap}})
@@ -121,6 +147,7 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
     view.set(data);done(view)
   }
   N.set([0,count,order_at,order.length,driven_at,driven.length,iterations,table_at,terms.length,flats_at,scalars_at])
+  N[14]=frame_at
   D[9]=Infinity
   const run=operation=>{N[0]=operation;exports.avbd_run(integers_from,integers,base,reals)}
 
@@ -140,6 +167,13 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
     for(const term of prepared)term.prepare(body)
     run(0)
     return N[12]
+  }
+  // A frame: body.bones is where they are at its end, body.frame its settings
+  // as core/frame.slang lists them, body.moved what came of it.
+  function run_frame(time){
+    body.frame[0]=time
+    run(2)
+    return N[frame_at+14]
   }
   // The Hessian's lower triangle, l00 l10 l11 l20 l21 l22, and the gradient of
   // one vertex as things stand, for looking into a solve.
@@ -170,5 +204,5 @@ export function make_solver({position,mass,pinned=[],terms=[],iterations=10,alph
   // Everything a later step depends on, besides what the host sets.
   const state=[body.position,velocity,previous_velocity,body.older,body.older_velocity,steady,D.subarray(8,9),
     ...terms.flatMap(({rows})=>[rows.penalty,rows.lambda])]
-  return {body,terms,step,block,reset,carry,readings,state,colour,colours,colour_offsets,order:sweep_order}
+  return {body,terms,integers:N,reals:D,step,run_frame,block,reset,carry,readings,state,colour,colours,colour_offsets,order:sweep_order}
 }

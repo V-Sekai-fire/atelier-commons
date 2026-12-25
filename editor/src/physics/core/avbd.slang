@@ -168,13 +168,16 @@ void step(){
   }
 }
 
+#include "frame.slang"
+
 // One entry for every operation. 0: a step. 1: the block of vertex ARGUMENT as
-// things stand, for looking into a solve.
+// things stand, for looking into a solve. 2: a frame on bones.
 [shader("compute")][numthreads(1,1,1)]
 void run(uint3 id:SV_DispatchThreadID){
   count=N[VERTICES];flats=N[FLATS];scalars=N[SCALARS];term_count=N[TERM_COUNT];
   for(int t=0;t<term_count;t++)terms[t]=read_term(t);
   if(N[OPERATION]==0)step();
+  else if(N[OPERATION]==2)run_frame();
   else{
     Block b=block_of(N[ARGUMENT]);
     D[BLOCK]=b.xx;D[BLOCK+1]=b.yx;D[BLOCK+2]=b.yy;D[BLOCK+3]=b.zx;D[BLOCK+4]=b.zy;D[BLOCK+5]=b.zz;
