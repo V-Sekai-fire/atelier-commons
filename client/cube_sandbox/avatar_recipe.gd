@@ -11,15 +11,16 @@ extends RefCounted
 ## has one by that name). The addon reads VRM 0.x, which the source is, at run time.
 
 ## A chain is every bone from a child of one of these down to its leaf.
-const CHAIN_PARENTS: Array[String] = ["Hair.Root", "Hair.Front", "Ear.Root", "Skirt.Root"]
+## The chains of the skirt are left out: no vertex of the file hangs on them, the skirt goes with hips and thighs.
+const CHAIN_PARENTS: Array[String] = ["Hair.Root", "Hair.Front", "Ear.Root"]
 ## A chain also starts at each of these.
 const CHAIN_ROOTS: Array[String] = ["Tail.001"]
 ## Bones that only hold other chains: not chains themselves.
 const NOT_CHAINS: Array[String] = ["Hair.Front"]
-## The springs' settings, the same for every joint: plain values, to be tuned by eye.
-const STIFFNESS := 1.0
-const DRAG := 0.4
-const GRAVITY := 0.05
+## The springs' settings, the same for every joint of a chain, by how the chain's name begins; HAIR for the others.
+## How far a chain leans while its wearer goes on at one speed is drag times that speed over stiffness.
+const HAIR := { stiffness = 1.0, drag = 0.4, gravity = 0.05 }
+const CALM := { Ear = { stiffness = 16.0, drag = 0.8, gravity = 0.0 }, Tail = { stiffness = 16.0, drag = 0.8, gravity = 0.0 } }
 const HIT_RADIUS_METRES := 0.02
 ## The hair is alpha-blended when at least this share of its texture is neither clear nor solid.
 const SOFT_ALPHA_SHARE := 0.005
@@ -50,9 +51,10 @@ static func apply(p_model: Node3D, p_skeleton: Skeleton3D, p_secondary: Node3D) 
 				spring.hit_radius.append(1.0)
 				var children := p_skeleton.get_bone_children(joint)
 				joint = children[0] if children.size() == 1 else -1
-			spring.stiffness_scale = STIFFNESS
-			spring.drag_force_scale = DRAG
-			spring.gravity_scale = GRAVITY
+			var settings: Dictionary = CALM.get(bone_name.get_slice(".", 0), HAIR)
+			spring.stiffness_scale = settings.stiffness
+			spring.drag_force_scale = settings.drag
+			spring.gravity_scale = settings.gravity
 			spring.hit_radius_scale = HIT_RADIUS_METRES
 			if spring.joint_nodes.size() >= 2:
 				springs.append(spring)
