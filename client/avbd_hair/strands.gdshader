@@ -3,8 +3,17 @@
 // Hair as strands: the material of the editor's strands (editor/src/hair-studio/render.js, the path without
 // strandDetail), number for number. One instance is one strand of 24 knots; its mesh carries nothing.
 shader_type spatial;
-// The strands blend in the order they are drawn. With rendering/oit/enabled the engine averages them instead, which is
-// softer. Premultiplied alpha would keep them out of that, but the engine then draws blocks of white.
+// What the material assumes of the blending, for whoever changes that:
+// - "Over", in linear light: colour * ALPHA + behind * (1 - ALPHA), a strand at a time. ALBEDO is not multiplied.
+// - Depth is tested and never written, so bodies hide strands and strands do not hide each other.
+// - Strands come in the order of their instances, which is the editor's and is not by depth. Nothing sorts them, and a
+//   blending by depth is as good: neither colour nor coverage looks at what is behind.
+// - Some twenty to forty strands lie over a pixel, most with ALPHA below 1. What is behind them must come through as
+//   the product of all (1 - ALPHA), and near strands must count for more than far ones; an average over all of them
+//   shows as grey, light hair.
+// - The coverage is changed for one layer over skin (`background`, below). ALPHA is therefore larger or smaller than
+//   the share of the pixel the strand covers, by a factor that depends on the strand's colour only.
+// blend_premul_alpha with rendering/oit/enabled drew blocks of white.
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, skip_vertex_transform, shadows_disabled, fog_disabled;
 
 // Per strand and knot: the place at rest and the taper. A row holds `per_row` strands.

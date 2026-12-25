@@ -91,7 +91,8 @@ func _process_modification_with_delta(p_delta: float) -> void:
 	if _solvers == null:
 		return
 	var began := Time.get_ticks_usec()
-	_time += fixed_time if fixed_time > 0.0 else p_delta
+	if p_delta > 0.0:
+		_time += fixed_time if fixed_time > 0.0 else p_delta
 	var skeleton := get_skeleton()
 	var size := skeleton.global_basis.get_scale().x * _metre
 	var bones := PackedFloat64Array()
@@ -104,7 +105,10 @@ func _process_modification_with_delta(p_delta: float) -> void:
 			bones.append_array([place.basis.x[row], place.basis.y[row], place.basis.z[row], place.origin[row]])
 		if index == _hair_bone:
 			hair = place
-	if fixed_time > 0.0 or _solvers.finished():
+	if p_delta <= 0.0:
+		# The engine runs the modifiers once more in a frame in which a bone was set: only where the head is counts then.
+		pass
+	elif fixed_time > 0.0 or _solvers.finished():
 		if _asked:
 			strands.move(_solvers.moved())
 			solved_in = _solvers.milliseconds()
