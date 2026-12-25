@@ -12,7 +12,7 @@
 // whose penalty is that stiffness and which needs no multiplier; infinity is
 // a hard limit, whose penalty ramps up and whose multiplier lambda carries
 // the force (Eqs. 11, 16 and 19 of the paper).
-static const real penalty_max=1e6;   // the cap, in units of the row's inertia
+static const real penalty_max=1e6lf;   // the cap, in units of the row's inertia
 static const real penalty_ramp=4;    // gain per sweep and unit of error over `size`
 
 // The rows of one term: ten reals and two integers each, list after list.
@@ -46,15 +46,17 @@ real bounded(Rows rows,int k,real force){return least(D[rows.upper(k)],most(D[ro
 // Start row k's step from its error now. A row whose force stays 0 for any
 // error within `reach` of that is idle: nothing looks at it in this step. So
 // is one without any stiffness.
+// a, b  the vertices it acts between; the same one twice if it is only one.
 // size  the error that counts as large, for the ramp.
-void begin_row(Rows rows,int k,real inertia,real stiffness,real size,real error,real reach){
+void begin_row(Rows rows,int k,int a,int b,real stiffness,real size,real error,real reach){
   bool hard=stiffness==D[INFINITY];
+  D[rows.hard(k)]=hard?real(1):real(0);
   D[rows.error(k)]=error;D[rows.force(k)]=0;
   N[rows.started(k)]=0;
   N[rows.idle(k)]=stiffness==real(0)||(bounded(rows,k,error-reach)==real(0)&&bounded(rows,k,error+reach)==real(0))?1:0;
   if(N[rows.idle(k)]!=0){D[rows.penalty(k)]=0;D[rows.lambda(k)]=0;return;}
+  real inertia=hard?inertia_of(a,b):real(0);
   real share=hard?real(1):real(0),maximum=hard?inertia*penalty_max:stiffness;
-  D[rows.hard(k)]=share;
   D[rows.maximum(k)]=maximum;
   D[rows.penalty(k)]=least(maximum,most(hard?inertia:stiffness,D[rows.penalty(k)]*D[GAMMA]));
   D[rows.gain(k)]=penalty_ramp*inertia/size;
@@ -69,6 +71,9 @@ void begin_row(Rows rows,int k,real inertia,real stiffness,real size,real error,
 real row_force(Rows rows,int k,real error){
   return bounded(rows,k,D[rows.penalty(k)]*(error-D[rows.kept(k)])+D[rows.lambda(k)]);
 }
+// A spring has nothing to update between sweeps. Its error and force are only
+// noted, once after the last sweep.
+bool is_hard(Rows rows,int k){return D[rows.hard(k)]!=real(0);}
 void dual_row(Rows rows,int k,real error){
   real force=row_force(rows,k,error);
   D[rows.error(k)]=error;D[rows.force(k)]=force;

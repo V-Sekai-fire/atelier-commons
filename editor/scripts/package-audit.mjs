@@ -84,12 +84,12 @@ const guideImages=new Map([
   ['docs/images/tiptoe.webp','a94a809930178f92d728de31d2cad3543c2d19c8e2bacce21a97fb2fd7b6f8aa'],
   ['docs/images/wire.webp','d1fcea6e24a7706b8e4510e51ea45826b1802e3317c48ccaa09d766ab2d1d46c']
 ])
-// The locked meshoptimizer JavaScript embeds WASM in chunks. Match those
+// The locked meshoptimizer JavaScript embeds WASM in chunks, and the solver's
+// core is one (gates/avbd_core.sh rebuilds it from its source). Match those
 // exact fragments instead of exempting every bundle that contains one.
 const fragments=text=>text.match(/[A-Za-z0-9+/_-]{96,}/g)??[]
-const meshopt=new Set(['clusterizer','decoder','encoder','simplifier'].flatMap(part=>
-  fragments(readFileSync(new URL('../node_modules/meshoptimizer/meshopt_'+part+'.js',import.meta.url),'utf8'))
-))
+const embedded=new Set([...['clusterizer','decoder','encoder','simplifier'].map(part=>'../node_modules/meshoptimizer/meshopt_'+part+'.js'),
+  '../src/physics/avbd_core.js'].flatMap(file=>fragments(readFileSync(new URL(file,import.meta.url),'utf8'))))
 function inspect(name,bytes,asset){
   const hash=sha(bytes)
   if(hashes.has(hash)||dependencies.get(bytes.length)?.has(sha(bytes,'sha1')))
@@ -110,7 +110,7 @@ function inspect(name,bytes,asset){
     unsafe.add('Unreviewed binary · '+name)
   else{
     const text=bytes.toString()
-    const encoded=fragments(text).filter(chunk=>!meshopt.has(chunk))
+    const encoded=fragments(text).filter(chunk=>!embedded.has(chunk))
     // A pixi.lock is an integrity lockfile: its long runs are package-index
     // URLs and hashes, not a smuggled binary. The NUL-byte and private-key
     // checks still apply below.

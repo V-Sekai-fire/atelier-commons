@@ -9,7 +9,8 @@
 //                 listed elements for this vertex; an entry of the list is
 //                 element*arity + slot. The Hessian added must be positive
 //                 semidefinite.
-//   dual()        after each sweep: update the rows
+//   dual(hard)    update the rows: the hard ones after each sweep, the others
+//                 once after the last
 struct Term{
   int kind,elements,arity,vertices,offsets,list,reals,integers;
   Rows rows;
@@ -62,7 +63,7 @@ struct Pull{
     for(int e=0;e<n;e++){
       int i=term.vertex(e);
       for(int k=0;k<3;k++)
-        begin_row(term.rows,3*e+k,inertia_of(i,i),D[term.reals+3*n+e],D[term.reals+4*n],
+        begin_row(term.rows,3*e+k,i,i,D[term.reals+3*n+e],D[term.reals+4*n],
           D[flat(POSITION,3*i+k)]-D[term.reals+3*e+k],D[INFINITY]);
     }
   }
@@ -74,8 +75,8 @@ struct Pull{
       b.zz+=D[term.rows.penalty(r+2)];b.z+=row_force(term.rows,r+2,D[o+2]-D[term.reals+r+2]);
     }
   }
-  void dual(){
-    for(int e=0;e<term.elements;e++)for(int k=0;k<3;k++)
+  void dual(bool hard){
+    for(int e=0;e<term.elements;e++)if(N[term.rows.idle(3*e)]==0&&is_hard(term.rows,3*e)==hard)for(int k=0;k<3;k++)
       dual_row(term.rows,3*e+k,D[flat(POSITION,3*term.vertex(e)+k)]-D[term.reals+3*e+k]);
   }
 };
@@ -95,7 +96,7 @@ struct Stretch{
   void begin(){
     for(int e=0;e<term.elements;e++){
       int a=term.vertex(2*e),b=term.vertex(2*e+1);
-      begin_row(term.rows,e,inertia_of(a,b),D[term.reals+term.elements+e],rest(e),load(e,error(e)),
+      begin_row(term.rows,e,a,b,D[term.reals+term.elements+e],rest(e),load(e,error(e)),
         real(.25)*rest(e)+travel_of(a)+travel_of(b));
     }
   }
@@ -106,7 +107,7 @@ struct Stretch{
       int a=flat(POSITION,3*vertex),b=flat(POSITION,3*term.vertex(entry^1));
       real x=D[a]-D[b],y=D[a+1]-D[b+1],z=D[a+2]-D[b+2];
       real l=sqrt(x*x+y*y+z*z);
-      if(l==real(0))l=real(1e-12);
+      if(l==real(0))l=real(1e-12lf);
       real d=l-rest(e),force=row_force(term.rows,e,load(e,d));
       // Tension also resists a sideways turn. Under compression that part
       // of the Hessian is negative, so leave it out.
@@ -115,8 +116,8 @@ struct Stretch{
       block.xx+=turn;block.yy+=turn;block.zz+=turn;
     }
   }
-  void dual(){
-    for(int e=0;e<term.elements;e++)if(N[term.rows.idle(e)]==0)dual_row(term.rows,e,load(e,error(e)));
+  void dual(bool hard){
+    for(int e=0;e<term.elements;e++)if(N[term.rows.idle(e)]==0&&is_hard(term.rows,e)==hard)dual_row(term.rows,e,load(e,error(e)));
   }
 };
 
@@ -145,26 +146,26 @@ struct Contact{
       int i=term.vertex(e),b=basis(e),r=3*e,s=sample(e);
       real x=D[s],y=D[s+1],z=D[s+2];
       D[b]=x;D[b+1]=y;D[b+2]=z;
+      D[offset(r)]=D[s+3];
+      // Depth that the surface's own movement adds in this step is not an
+      // old error: measure that from where the surface was.
+      real carried=(x*D[s+4]+y*D[s+5]+z*D[s+6])*dt;
+      begin_row(term.rows,r,i,i,D[INFINITY],size,D[offset(r)]+carried,margin+travel_of(i)+size_of(carried));
+      for(int row=1;row<3;row++){
+        // Unbounded until the normal force is known.
+        D[term.rows.upper(r+row)]=D[INFINITY];D[term.rows.lower(r+row)]=-D[INFINITY];
+        begin_row(term.rows,r+row,i,i,across,size,real(0),D[INFINITY]);
+      }
+      if(N[term.rows.idle(r)]!=0)continue;
       // A tangent from the axis least along the normal; t2 completes the frame.
       int axis=size_of(x)<=size_of(y)&&size_of(x)<=size_of(z)?0:size_of(y)<=size_of(z)?1:2;
       real d=D[b+axis],scale=real(1)/sqrt(real(1)-d*d);
       for(int k=0;k<3;k++)D[b+3+k]=((k==axis?real(1):real(0))-d*D[b+k])*scale;
       real u=D[b+3],v=D[b+4],w=D[b+5];
       D[b+6]=y*w-z*v;D[b+7]=z*u-x*w;D[b+8]=x*v-y*u;
-      D[offset(r)]=D[s+3];
       for(int row=1;row<3;row++){
         int t=b+3*row;
         D[offset(r+row)]=-(D[t]*D[s+4]+D[t+1]*D[s+5]+D[t+2]*D[s+6])*dt;
-      }
-      // Depth that the surface's own movement adds in this step is not an
-      // old error: measure that from where the surface was.
-      real carried=(x*D[s+4]+y*D[s+5]+z*D[s+6])*dt;
-      real inertia=inertia_of(i,i),reach=margin+travel_of(i)+size_of(carried);
-      begin_row(term.rows,r,inertia,D[INFINITY],size,D[offset(r)]+carried,reach);
-      for(int row=1;row<3;row++){
-        // Unbounded until the normal force is known.
-        D[term.rows.upper(r+row)]=D[INFINITY];D[term.rows.lower(r+row)]=-D[INFINITY];
-        begin_row(term.rows,r+row,inertia,across,size,real(0),D[INFINITY]);
       }
     }
   }
@@ -200,7 +201,8 @@ struct Contact{
       stamp(block,D[b+6],D[b+7],D[b+8],D[term.rows.penalty(r+2)],row_force(term.rows,r+2,v));
     }
   }
-  void dual(){
+  void dual(bool hard){
+    if(!hard)return;
     for(int e=0;e<term.elements;e++){
       int r=3*e;
       if(N[term.rows.idle(r)]!=0)continue;

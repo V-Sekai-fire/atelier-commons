@@ -766,6 +766,11 @@
         '';
       };
 
+      # .#avbd_core — the soft-tissue, hair and cloth solver of the editor from its one Slang source, as
+      # WebAssembly, C++ and WGSL. The build compares the bits of the first two. gates/avbd_core.sh holds the
+      # committed WebAssembly to it; `nix run .#avbd_core_write` writes it.
+      avbdCore = pkgs.callPackage ./editor/nix/avbd_core.nix { };
+
       # .#blake3_known_answers — contrib/blake3/blake3.h against the BLAKE3 reference repository's known answers
       # (contrib/blake3/test/test_vectors.json), for gates/no_fnv.sh to run. The build also links the header as a
       # freestanding rv64imac guest, with the map guest's compiler, to show it needs no C++ standard library.
@@ -1891,6 +1896,7 @@ EOF
         client-engine-custom-build = import ./desk/engine.nix { inherit pkgs; };
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
+        avbd_core = avbdCore;
         logic_language_diagrams = logicLanguageDiagrams;
         khronos_interactivity_schema = khronosInteractivitySchema;
         json_schema_validator = jsonSchemaValidator;
@@ -1960,6 +1966,17 @@ EOF
           type = "app";
           program = "${deskProgram}/bin/desk";
           meta.description = "Run a procedure of the desk: set a machine up, run gates, land a branch, publish";
+        };
+        avbd_core_write = {
+          type = "app";
+          program = "${pkgs.writeShellApplication {
+            name = "avbd_core_write";
+            runtimeInputs = [ pkgs.git ];
+            text = ''
+              cp --no-preserve=mode ${avbdCore}/avbd_core.js "$(git rev-parse --show-toplevel)/editor/src/physics/avbd_core.js"
+            '';
+          }}/bin/avbd_core_write";
+          meta.description = "Compile the editor's solver from Slang and write it into the editor";
         };
       };
 
