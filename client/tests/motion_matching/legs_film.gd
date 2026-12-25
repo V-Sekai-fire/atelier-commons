@@ -4,15 +4,16 @@ extends SceneTree
 ## A film of an avatar walking as another person sees them, by the scripted person: head and hands are given, the legs
 ## are the client's own. Run in client/, with a window:
 ##   godot --path . --position -4000,100 --resolution 960x720 --write-movie DIR/walk.png --fixed-fps 60 \
-##         --script res://tests/motion_matching/legs_film.gd -- [--avatar=PATH] [--from=S] [--to=S] [--view=side|front|legs|talking]
+##         --script res://tests/motion_matching/legs_film.gd -- [--avatar=PATH] [--from=S] [--to=S] [--view=side|front|legs|talking|read]
 ##         [--planting=off] [--trace=FILE]
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
 const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
+const AvatarLegs := preload("res://motion_matching/avatar_legs.gd")
 const PuzzleFloor := preload("res://tests/presence_film/puzzle_floor.gd")
 const ScriptedPerson := preload("scripted_person.gd")
 const VIEWS := { "side": Vector3(3.6, -0.35, -1.0), "front": Vector3(0.9, -0.4, -3.2), "legs": Vector3(1.9, -0.9, -0.5),
-		"talking": Vector3(0.5, -0.05, -1.5) }
+		"talking": Vector3(0.5, -0.05, -1.5), "read": Vector3(0.8, 0.1, -0.2) }
 
 
 class Part extends RefCounted:
@@ -33,6 +34,8 @@ var _planting := true
 var _path := ""
 var _trace: FileAccess
 var _follow := Vector3.ZERO
+## For --view=read: a disc of one colour under the ball of each foot, for read_steps.py to find on the floor.
+var _marks: Array[Node3D] = []
 
 
 func _initialize() -> void:
@@ -60,7 +63,7 @@ func _initialize() -> void:
 	light.look_at_from_position(Vector3.ZERO, Vector3(0.3, -1.0, 0.5))
 	_add_floor()
 	root.add_child(_camera)
-	_camera.fov = 70.0 if _view == "talking" else 40.0
+	_camera.fov = {"talking": 70.0, "read": 60.0}.get(_view, 40.0)
 	_label.position = Vector2(16, 10)
 	_label.add_theme_font_size_override("font_size", 26)
 	_label.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -74,6 +77,8 @@ func _initialize() -> void:
 func _add_floor() -> void:
 	var board: Node3D = PuzzleFloor.new().setup(PuzzleFloor.pattern_material(), 0, false, 0.25)
 	root.add_child(board)
+	if _view == "read":
+		return
 	var shadow := StandardMaterial3D.new()
 	shadow.albedo_color = Color.WHITE
 	shadow.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
@@ -86,6 +91,35 @@ func _add_floor() -> void:
 	root.add_child(over)
 
 
+func _mark(p_foot: String, p_toe: String, p_colour: Color) -> void:
+	var skeleton: Skeleton3D = _avatar.skeleton
+	var at := BoneAttachment3D.new()
+	at.bone_name = p_foot
+	skeleton.add_child(at)
+	var foot := skeleton.get_bone_global_rest(skeleton.find_bone(p_foot))
+	var toe := skeleton.get_bone_global_rest(skeleton.find_bone(p_toe)).origin
+	var low := INF
+	for points: Dictionary in AvatarLegs.shoe_points(_avatar):
+		for bone: int in points:
+			for point: Vector3 in points[bone]:
+				low = minf(low, point.y)
+	var colour := StandardMaterial3D.new()
+	colour.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	colour.albedo_color = p_colour
+	colour.no_depth_test = true
+	colour.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.02
+	disc.bottom_radius = 0.02
+	disc.height = 0.0
+	disc.material = colour
+	var mark := MeshInstance3D.new()
+	mark.mesh = disc
+	mark.transform = foot.affine_inverse() * Transform3D(Basis.IDENTITY, Vector3(toe.x, low, toe.z))
+	at.add_child(mark)
+	_marks.append(mark)
+
+
 func _process(p_delta: float) -> bool:
 	if _avatar == null:
 		_avatar = Avatar.new()
@@ -95,6 +129,9 @@ func _process(p_delta: float) -> bool:
 			return true
 		if _avatar.legs != null:
 			_avatar.legs.planting = _planting
+		if _view == "read":
+			_mark("LeftFoot", "LeftToes", Color.MAGENTA)
+			_mark("RightFoot", "RightToes", Color.GREEN)
 		_follow = _person.at(_now).origin
 		return false
 	_now += p_delta
@@ -107,7 +144,7 @@ func _process(p_delta: float) -> bool:
 	_avatar.follow(_parts, 0.0, p_delta)
 	_follow = _follow.lerp(Vector3(head.origin.x, ScriptedPerson.HEAD_HEIGHT, head.origin.z), 1.0 - exp(-p_delta / 0.25))
 	var at := _follow + (VIEWS[_view] as Vector3)
-	_camera.look_at_from_position(at, _follow + Vector3(0.0, -1.1 if _view == "legs" else (-0.45 if _view == "talking" else -0.62), 0.0))
+	_camera.look_at_from_position(at, _follow + Vector3(0.0, -1.1 if _view == "legs" else (-0.45 if _view == "talking" else (-ScriptedPerson.HEAD_HEIGHT if _view == "read" else -0.62)), 0.0))
 	var legs: Node3D = _avatar.legs
 	if legs != null:
 		_label.text = "%s   %5.2f s   clip %s %.2f s%s\nfeet %s %s   pelvis down %3.0f mm" % [_person.part_at(_now), _now, legs.clip_name(),
@@ -118,5 +155,7 @@ func _process(p_delta: float) -> bool:
 			for foot in legs.feet:
 				line.append_array([int(foot.planted), foot.place.x, foot.place.y, foot.place.z, foot.sole.x, foot.sole.y, foot.sole.z, foot.turn])
 			line.append_array([head.origin.x, head.origin.z, legs.matched.origin.x, legs.matched.origin.z, legs.matched.yaw])
+			for mark in _marks:
+				line.append_array([mark.global_position.x, mark.global_position.y, mark.global_position.z])
 			_trace.store_line(",".join(line.map(func(p_value: Variant) -> String: return "%.5f" % p_value if p_value is float else str(p_value))))
 	return _now >= minf(_to, _person.seconds)

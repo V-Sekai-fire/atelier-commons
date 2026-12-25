@@ -28,6 +28,8 @@ const WEIGHTS: PackedFloat64Array = [1.0, 1.0, 2.0, 2.0, 0.5]
 const SPINE_FROM := 1
 const SPINE_TO := 4
 const NECK := 4
+## Of the ankle's height: the part of a sole that is this near to its lowest point stands on the floor.
+const SOLE_FLAT := 0.08
 const FAULTS: PackedStringArray = ["hips without support", "legs cross", "hip out of range", "jump at a switch", "foot out of reach", "stepped sideways"]
 const OPTIONAL: PackedStringArray = ["Chest", "UpperChest", "LeftToeBase", "RightToeBase"]
 
@@ -110,6 +112,72 @@ static func _append_place(p_to: PackedFloat64Array, p_place: Transform3D) -> voi
 			p_place.origin.x, p_place.origin.y, p_place.origin.z])
 
 
+## The vertices of p_avatar's feet and shoes, at rest in its skeleton: for each foot, by the bone that moves them.
+static func shoe_points(p_avatar: Node3D) -> Array[Dictionary]:
+	var skeleton: Skeleton3D = p_avatar.skeleton
+	var points: Array[Dictionary] = [{}, {}]
+	var side_of := {}
+	for side in 2:
+		var foot := skeleton.find_bone(["LeftFoot", "RightFoot"][side])
+		for bone in skeleton.get_bone_count():
+			var above := bone
+			while above >= 0 and above != foot:
+				above = skeleton.get_bone_parent(above)
+			if above >= 0:
+				side_of[bone] = side
+	var reader: RefCounted = ClassDB.instantiate(&"MotionMatching")
+	for shown: MeshInstance3D in p_avatar.model.find_children("*", "MeshInstance3D", true, false):
+		if shown.skin == null or shown.mesh == null or shown.get_node_or_null(shown.skeleton) != skeleton:
+			continue
+		var bones := PackedInt32Array()
+		var binds := PackedFloat64Array()
+		for bind in shown.skin.get_bind_count():
+			var bone := shown.skin.get_bind_bone(bind)
+			if bone < 0 or not shown.skin.get_bind_name(bind).is_empty():
+				bone = skeleton.find_bone(shown.skin.get_bind_name(bind))
+			bones.append(bone)
+			binds.append(float(side_of.has(bone)))
+			var to := skeleton.get_bone_global_rest(bone) * shown.skin.get_bind_pose(bind) if bone >= 0 else Transform3D.IDENTITY
+			binds.append_array([to.basis.x.x, to.basis.y.x, to.basis.z.x, to.basis.x.y, to.basis.y.y, to.basis.z.y, to.basis.x.z, to.basis.y.z, to.basis.z.z,
+					to.origin.x, to.origin.y, to.origin.z])
+		if not bones.any(func(p_bone: int) -> bool: return side_of.has(p_bone)):
+			continue
+		for surface in shown.mesh.get_surface_count():
+			var arrays := shown.mesh.surface_get_arrays(surface)
+			if arrays[Mesh.ARRAY_BONES] == null or arrays[Mesh.ARRAY_WEIGHTS] == null:
+				continue
+			var found: PackedFloat64Array = reader.shoe_points((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).to_byte_array(),
+					PackedInt32Array(arrays[Mesh.ARRAY_BONES]), PackedFloat32Array(arrays[Mesh.ARRAY_WEIGHTS]), binds)
+			for at in range(0, found.size(), 4):
+				var bone := bones[int(found[at])]
+				var of_side: Dictionary = points[side_of[bone]]
+				if not of_side.has(bone):
+					of_side[bone] = PackedVector3Array()
+				of_side[bone].append(Vector3(found[at + 1], found[at + 2], found[at + 3]))
+	return points
+
+
+## For each foot, how far its ankle is over the sole and before the heel, by the mesh; 0, 0 when no mesh shows it.
+func _soles() -> PackedFloat64Array:
+	var skeleton: Skeleton3D = _avatar.skeleton
+	var soles := PackedFloat64Array()
+	var points := shoe_points(_avatar)
+	for side in 2:
+		var ankle := skeleton.get_bone_global_rest(skeleton.find_bone(["LeftFoot", "RightFoot"][side])).origin
+		var low := INF
+		for bone: int in points[side]:
+			for point: Vector3 in points[side][bone]:
+				low = minf(low, point.y)
+		var back := INF
+		for bone: int in points[side]:
+			for point: Vector3 in points[side][bone]:
+				if point.y < low + SOLE_FLAT * ankle.y:
+					back = minf(back, point.z)
+		var known := low < ankle.y and back < ankle.z
+		soles.append_array([ankle.y - low if known else 0.0, ankle.z - back if known else 0.0])
+	return soles
+
+
 ## p_rows: the drive table, or a control's.
 func _rig(p_avatar: Node3D, p_rows: Array = []) -> String:
 	var problem := load_matcher()
@@ -139,6 +207,7 @@ func _rig(p_avatar: Node3D, p_rows: Array = []) -> String:
 	for row: Dictionary in _rows(RANGES):
 		ranges[row.joint] = row
 	rest.append_array([ranges.knee_angle.most, ranges.ankle_angle.most, -ranges.ankle_angle.least, ranges.mtp_angle.most])
+	rest.append_array(_soles())
 	_matcher = ClassDB.instantiate(&"MotionMatching")
 	var said: String = _matcher.legs_rest(rest)
 	if said != "LEGS":

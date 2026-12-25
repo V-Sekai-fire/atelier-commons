@@ -7,7 +7,7 @@
 | Part | Licence |
 | --- | --- |
 | The controller, a port of godot-motion-matching by Guilherme Sousa and contributors | MIT |
-| Clips `crouching_1`, `turn_on_spot_1`, `walk_1` and `walk_stop_turn_1`: motion capture of the MotionMatching gem of the Open 3D Engine, copyright Contributors to the Open 3D Engine Project | Apache-2.0 OR MIT |
+| Clips `turn_on_spot_1`, `walk_1` and `walk_stop_turn_1`: motion capture of the MotionMatching gem of the Open 3D Engine, copyright Contributors to the Open 3D Engine Project | Apache-2.0 OR MIT |
 | All other clips: output of Kimodo-SOMA-RP-v1.1, a model of NVIDIA. No person was recorded | The model is under the NVIDIA Open Model License, under which NVIDIA claims no ownership of its output |
 | The engine's C interface, from godot-cpp | MIT |
 
