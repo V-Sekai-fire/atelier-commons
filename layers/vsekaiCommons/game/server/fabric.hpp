@@ -47,7 +47,7 @@ enum class EntityClass : uint8_t {
 	unset = 0,
 	avatar = 1,
 	trackedPart = 2,
-	persona = 3,
+	// 3 is not a class, and the number is not reused.
 	prop = 4,
 	camera = 5,
 	light = 6,
@@ -154,7 +154,6 @@ inline std::optional<std::pair<EntityClass, uint32_t>> splitClassOwner(uint32_t 
 	case 0:
 	case 1:
 	case 2:
-	case 3:
 	case 4:
 	case 5:
 	case 6:

@@ -158,6 +158,7 @@ int main(int argc, char** argv) {
 	check(droppedUnlisted, "CONTROL: unlisted class byte is dropped");
 	// Sanity: a listed class (avatar = 1) is accepted, so the drop above is discriminating, not blanket.
 	check(fabric::splitClassOwner((1u << 24) | 7u).has_value(), "listed class is accepted");
+	check(!fabric::splitClassOwner((3u << 24) | 1u).has_value(), "the retired class 3 is dropped");
 
 	// Planted control B: corrupting a field must break the byte-identical comparison,
 	// proving the round-trip check is not vacuous.

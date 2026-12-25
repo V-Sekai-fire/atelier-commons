@@ -18,8 +18,12 @@ const bakes=[
     command:()=>separateCommand().catch(()=>{throw Error('Vocal separation is not installed. The Companion setup installs it on a computer with an NVIDIA GPU.')})},
   {route:'/api/godot/scene',name:'Godot scene',frame:4,limit:Infinity,
     failed:'The Godot scene could not be built. Check the Companion log.',
+    reason:line=>'The Godot scene could not be built: '+line,
     command:()=>sceneCommand().catch(()=>{throw Error('Godot scene export is not installed. The Companion setup installs it on a Windows or Linux computer with a Vulkan GPU.')})}
 ]
+
+// A program that fails names the cause in the last line it writes.
+export const lastLine=text=>text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).at(-1)?.slice(0,300)??''
 
 // Ten minutes of audio on a computer without an NVIDIA GPU.
 const bakeTimeout=1200000
@@ -57,13 +61,18 @@ function install(server){
     res.once('close',()=>{if(!res.writableEnded)child.kill()})
     const output=[]
     child.stdout.on('data',buf=>output.push(buf))
-    child.stderr.on('data',buf=>(server.config?.logger??console).warn(buf.toString().slice(0,800)))
+    let said=''
+    child.stderr.on('data',buf=>{
+      said=(said+buf).slice(-4000)
+      ;(server.config?.logger??console).warn(buf.toString().slice(0,800))
+    })
     child.on('error',()=>error(503,'Unable to start the local '+bake.name+' solver.'))
     child.stdin.on('error',()=>child.kill())
     child.on('close',code=>{
       running=null
       if(res.destroyed||res.writableEnded)return
-      if(code!==0)return error(500,bake.failed??bake.name+' could not bake this recording. Check the local server log.')
+      const why=bake.reason&&lastLine(said)
+      if(code!==0)return error(500,why?bake.reason(why):bake.failed??bake.name+' could not bake this recording. Check the local server log.')
       res.writeHead(200,{'Content-Type':'application/octet-stream'})
       Readable.from(output).pipe(res)
     })

@@ -137,10 +137,10 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** A node that does not own an island follows it as a ghost, replays its inputs, and adopts it at a
   target tick through the fence. Three proofs cover the adoption, the replay, and a cube thrown from one island to
   another.
-- **Where:** [`fdbserver/netphys/tools/ghost_differential.cpp`], [`fdbserver/netphys/tools/ghost_replay_proof.cpp`],
+- **Where:** [`fdbserver/netphys/tools/ghost_differential.cpp`], [`fdbserver/netphys/tools/ghost_replay_proof.cpp`] (earlier version),
   [`fdbserver/netphys/tools/throw_across_proof.cpp`].
 - **State:** [built and gated][states]. Gate [`netphys-tools`][gates]; each tool carries its own planted controls.
-- **Evidence:** [`ghost_replay_proof.cpp`] uses a coupling pass so that a dropped or reordered input changes the result.
+- **Evidence:** [`ghost_replay_proof.cpp`] (earlier version) uses a coupling pass so that a dropped or reordered input changes the result.
 - **Used by:** [tick](tick.md#restoring-or-moving-an-island); the task [`roles_together`][plan].
 - **Easy to forget because:** the tools model the world with a few bodies; no live run with two nodes is in a gate.
 - **Related:** [island leases and fencing](#island-leases-and-fencing), [placement by
@@ -190,7 +190,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A broad phase that predicts when bodies of two islands will touch, and a canonical-order digest that
   shows a merge gives the same world on every node.
-- **Where:** [`fdbserver/netphys/NetphysMerge.h`], [`fdbserver/netphys/tools/merge_differential.cpp`].
+- **Where:** [`fdbserver/netphys/NetphysMerge.h`] (earlier version), [`fdbserver/netphys/tools/merge_differential.cpp`] (earlier version).
 - **State:** [parked][states]. The code is built and its tool runs in [`netphys-tools`][gates], but merging is switched off on the live
   program, so a held cube does not touch the cubes of another island.
 - **Evidence:** The digest is FNV; draft pull request 41 (branch `no-fnv-and-four-forms`, commit `8f1abb2`) moves it

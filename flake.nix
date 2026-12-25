@@ -112,6 +112,8 @@
           # hold every derivation hash — and so its Cachix entry — steady.
           ./packaging/nix-docker
           ./packaging/fdb-runtime
+          # The repairs of Apple's tree: mkFdbSource applies them, by path.
+          ./packaging/foundationdb
           ./packaging/fdbserver-lib
           ./packaging/netphys-flow
           # The Windows port, its installer and its toolchain file: only the Windows outputs read them, by path.
@@ -128,8 +130,6 @@
           # The Atelier editor and its companion: a web application. Only the editor outputs below
           # read it, by path; no FoundationDB build step does.
           ./editor
-          # The BLAKE3 header and its known-answer check: only .#blake3_known_answers reads them, by path.
-          ./contrib/blake3
           # The cube sandbox client: a Godot project and its desk scripts. No build step reads it; the engine it
           # runs on is fetched at .#client-engine-windows.
           ./client
@@ -153,12 +153,22 @@
         fileset = fdbFileset;
       };
 
+      # Repairs of upstream files that this repository doesn't otherwise change: a patch each, not a copy of the
+      # file. They go on after the overlay, so an overlay copy of the same file can't silently undo one, and
+      # --fuzz=0 stops every build if an upstream bump moves the lines.
+      upstreamRepairs = [
+        ./packaging/foundationdb/udp-read-endpoint.patch
+      ];
+
       mkFdbSource = overlay:
         pkgs.runCommand "fdb-source" { } ''
           cp -a ${upstreamFdbSource} "$out"
           chmod -R u+w "$out"
           cp -a ${overlay}/. "$out"/
           chmod -R u+w "$out"
+          for repair in ${pkgs.lib.escapeShellArgs upstreamRepairs}; do
+            patch -p1 --fuzz=0 --no-backup-if-mismatch -d "$out" < "$repair"
+          done
         '';
 
       fdbSource = mkFdbSource overlaySource;
@@ -251,7 +261,11 @@
           export SCCACHE_IGNORE_SERVER_IO_ERROR=1
           export SCCACHE_C_CUSTOM_CACHE_BUSTER="$(env | grep -E '^NIX_(CFLAGS|CXX|HARDENING|CC_WRAPPER|ENFORCE)' \
             | sed -E 's/-frandom-seed=[^ ]*//g' | LC_ALL=C sort | sha256sum | cut -c1-64)"
-          export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}.sock"
+          # A server counts as idle while its compilers run, and one file can take longer than the 600 s it waits by
+          # default. Four hours is longer than any file, and a server whose shell is gone still ends by itself.
+          export SCCACHE_IDLE_TIMEOUT=14400
+          # The server compiles in its own mount namespace, so a tree bound to a path of its own needs its own server.
+          export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}-$(readlink /proc/self/ns/mnt | tr -cd 0-9).sock"
         fi
       '';
       # .#sccache-store: the store, run by one service on the machine. It speaks sccache's Redis protocol and keeps
@@ -450,6 +464,7 @@
       # NetPhysServer uses. The cut moves it to the hidama-* repositories. Until then
       # the outputs built from hidamaFreeSource leave it out.
       hidamaPaths = [
+        ./contrib/blake3
         ./contrib/fz
         ./fdbserver/netphys
         ./fdbserver/workloads/guests
@@ -482,7 +497,7 @@
         # The spatial fabric codecs and map rules, added from the carried fdbserver/CMakeLists.txt below.
         ./fdbserver/spatial_fabric
         ./fdbserver/workloads/spatial_fabric_gate.cpp
-        (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "spatial_fabric_" file.name && file.hasExt "toml") ./fdbserver/workloads)
+        ./fdbserver/workloads/spatial_fabric_listen.cpp
         ./fdbserver/workloads/IslandAuthorityGate.cpp
         ./fdbserver/workloads/IslandAuthorityGate.toml
         ./fdbserver/workloads/IslandAuthorityGate-control.toml
@@ -498,7 +513,13 @@
         ./fdbserver/worker/worker.cpp
         ./fdbserver/worker/CMakeLists.txt
         ./fdbserver/CMakeLists.txt
-      ];
+      ]
+      # Paths and not a fileset, because lib.hidamaPaths gives them to a script.
+      ++ map (name: ./fdbserver/workloads + "/${name}") (
+        builtins.filter (name: pkgs.lib.hasPrefix "spatial_fabric_" name && pkgs.lib.hasSuffix ".toml" name) (
+          builtins.attrNames (builtins.readDir ./fdbserver/workloads)
+        )
+      );
 
       # .#fdbserver-lib — fdbserver as a static library, for simulation programs built outside this tree:
       # libfdbserver_main.a (the objects of the fdbserver executable, main() included), every archive the

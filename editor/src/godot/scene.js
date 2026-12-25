@@ -99,7 +99,7 @@ export function influences(sets){
   return {bones,weights,width}
 }
 
-const behaviour=`extends Node
+const behaviour=tree=>`extends Node
 
 ## The character performs once when the scene starts. Call perform() to play the
 ## recording again and stop() to end it early.
@@ -107,7 +107,7 @@ const behaviour=`extends Node
 var performing := true
 
 func _ready() -> void:
-	$Tree.animation_finished.connect(_finished)
+	get_node(TREE).animation_finished.connect(_finished)
 
 func perform() -> void:
 	performing = true
@@ -118,7 +118,7 @@ func stop() -> void:
 func _finished(clip: StringName) -> void:
 	if clip == &"perform":
 		performing = false
-`
+`.replace('TREE',()=>JSON.stringify(tree))
 
 // pixels(blob, {opaque}) resolves to {data, width, height} as RGBA bytes.
 export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=>{}}){
@@ -129,9 +129,13 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
 
   const root=calls.node('Node3D',nodeName(json.nodes[json.scenes[json.scene||0].nodes[0]]?.name,'Character'))
   if(json.asset.copyright||notice)calls.set(root,'metadata/terms',[json.asset.copyright,notice].filter(Boolean).join('\n\n'))
+  // Names are made unique, so a track or a script finds a node by the path that
+  // add() returns, from the root, and never by the name that was asked for.
+  const places=new Map([[root,'']])
   const add=(parent,type,title,properties)=>{
-    const chosen=nodeName(title,type),node=calls.node(type,chosen,properties)
-    return {node:calls.add(parent,node,root),name:chosen}
+    const chosen=nodeName(title,type),node=calls.node(type,chosen,properties),place=places.get(parent)+chosen
+    places.set(node,place+'/')
+    return {node:calls.add(parent,node,root),name:chosen,path:place}
   }
   // One skeleton carries every skinned part.
   const palette=json.skins?.[0]?.joints||[],joints=parentsFirst(palette,parents),bones=new Map(joints.map((node,i)=>[node,i]))
@@ -194,6 +198,13 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
     }
     if(m.normalTexture)Object.assign(properties,{normal_enabled:true,normal_scale:float(m.normalTexture.scale??1),
       normal_texture:await texture(m.normalTexture.index,'normal')})
+    const glow=m.emissiveFactor||[0,0,0]
+    if(glow.some(Boolean)){
+      Object.assign(properties,{emission_enabled:true,emission:color(...glow.map(srgb),1),
+        emission_energy_multiplier:float(m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1)})
+      // glTF multiplies the colour by the texture. Godot adds them unless told.
+      if(m.emissiveTexture)Object.assign(properties,{emission_operator:1,emission_texture:await texture(m.emissiveTexture.index,'color')})
+    }
     materials.set(key,calls.resource('StandardMaterial3D',properties))
     return materials.get(key)
   }
@@ -270,7 +281,7 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
       if(parts.still.length)still.push(await surface(p,parts.still,[],skinned!==undefined,title))
     }
     if(still.length)instance(node,title,still,[])
-    if(moving.length)faces.set(node,{shapes,path:'Skeleton/'+instance(node,still.length?title+' face':title,moving,shapes).name})
+    if(moving.length)faces.set(node,{shapes,path:instance(node,still.length?title+' face':title,moving,shapes).path})
   }
   for(const [i,node] of json.nodes.entries())if(node.mesh!==undefined)await mesh(i)
 
@@ -305,8 +316,8 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
       const bone=bones.get(target.node)
       if(bone===undefined)throw Error('This export moves a part that is not a bone.')
       const [type,width,key]={translation:['position_3d',3,'position'],rotation:['rotation_3d',4,'rotation'],scale:['scale_3d',3,'scale']}[target.path]
-      perform.push(track(type,'Skeleton:'+names[bone],pack(width,(i,j)=>values[i*width+j])))
-      rest.push(track(type,'Skeleton:'+names[bone],Float32Array.of(0,1,...rests[bone][key])))
+      perform.push(track(type,skeleton.path+':'+names[bone],pack(width,(i,j)=>values[i*width+j])))
+      rest.push(track(type,skeleton.path+':'+names[bone],Float32Array.of(0,1,...rests[bone][key])))
     }
     const animation=(tracks,seconds,loop)=>{
       const clip=calls.resource('Animation',{length:float(seconds),loop_mode:loop?1:0})
@@ -319,9 +330,8 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
     if(audio){
       const stream=calls.resource(audio.type,audio.properties)
       const clip=calls.dictionary([['end_offset',float(0)],['start_offset',float(0)],['stream',stream]])
-      perform.push(track('audio','Voice',calls.dictionary([['clips',calls.array([clip])],['times',Float32Array.of(0)]])))
+      perform.push(track('audio',add(root,'AudioStreamPlayer','Voice',{stream}).path,calls.dictionary([['clips',calls.array([clip])],['times',Float32Array.of(0)]])))
       perform.at(-1).extra={use_blend:true}
-      add(root,'AudioStreamPlayer','Voice',{stream})
     }
     const library=calls.resource('AnimationLibrary',{_data:calls.dictionary([
       [stringName('perform'),animation(perform,Math.max(length,.01),false)],[stringName('rest'),animation(rest,1,true)]])})
@@ -334,8 +344,8 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
       'states/rest/node':state('rest'),'states/rest/position':vector2(200,100),
       'states/perform/node':state('perform'),'states/perform/position':vector2(400,100),
       transitions:calls.array(['Start','rest',go('',0),'rest','perform',go('performing',0),'perform','rest',go('not performing',.2)])})
-    add(root,'AnimationTree','Tree',{root_node:path('..'),tree_root:machine,advance_expression_base_node:path('..'),anim_player:path('../'+player.name)})
-    calls.set(root,'script',calls.resource('GDScript',{'script/source':behaviour}))
+    const tree=add(root,'AnimationTree','Tree',{root_node:path('..'),tree_root:machine,advance_expression_base_node:path('..'),anim_player:path('../'+player.path)})
+    calls.set(root,'script',calls.resource('GDScript',{'script/source':behaviour(tree.path)}))
   }
   return calls.finish(root)
 }

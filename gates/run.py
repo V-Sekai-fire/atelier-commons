@@ -9,17 +9,22 @@
   nix run .#gates -- status         print the table of the last run
 
 A failed gate does not stop the rest. Each gate's log and the table (summary.md, to paste in a pull request) are in
-~/.local/state/atelier-gates/<time>-<commit>-<pid>. Exits 0 only when every gate passed.
+~/.local/state/atelier-gates/<time>-<commit>-<pid>. Exits 0 only when every gate passed and the checkout stayed as it
+was: a run during which HEAD or a tracked file changed says so in its table and does not pass.
+
+  python3 gates/run.py --self-test  prove that a changed checkout is seen, and that an unchanged one passes
 """
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -31,6 +36,13 @@ SOURCE = re.compile(r"-(source|src)(-|$)|-fdb-source$")
 
 def git(*arguments: str) -> str:
     return subprocess.run(["git", *arguments], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def checkout_state() -> tuple[str, str]:
+    """HEAD, and a digest of how the tracked files differ from it. Files that git does not track are left out, because
+    the gates' own builds leave links among them."""
+    difference = subprocess.run(["git", "diff", "HEAD", "--binary"], check=True, capture_output=True).stdout
+    return git("rev-parse", "HEAD"), hashlib.sha256(difference).hexdigest()
 
 
 def find_gates(directory: Path) -> dict[str, str]:
@@ -117,14 +129,18 @@ def run_all(root: Path, names: list[str], trace: bool) -> int:
     last.symlink_to(logs)
 
     rows = {gate: ("not run", "") for gate in names}
+    at_start = checkout_state()
+    changed = ""
 
     def save(state: str) -> str:
-        text = table(f"{where}: {state}", rows, logs)
+        text = table(f"{where}: {state}{changed}", rows, logs)
         (logs / "summary.md").write_text(text)
         return text
 
     try:
         for gate in names:
+            if not changed and checkout_state() != at_start:
+                changed = f". **The checkout changed before `{gate}`**, so the gates from there on tested another tree"
             rows[gate] = ("running", "")
             save("still running")
             print(f"{gate:<20}", end="\n" if trace else " ", flush=True)
@@ -137,9 +153,48 @@ def run_all(root: Path, names: list[str], trace: bool) -> int:
         rows[gate] = ("stopped", "")
         print("\n" + save("stopped before the end"))
         return 130
+    if not changed and checkout_state() != at_start:
+        changed = f". **The checkout changed during `{names[-1]}`**, the last gate"
     count = sum(result == "pass" for result, _ in rows.values())
     print("\n" + save(f"{count} of {len(rows)} passed"))
-    return 0 if count == len(rows) else 1
+    return 0 if count == len(rows) and not changed else 1
+
+
+def self_test() -> int:
+    """Two small gates in a scratch repository, run by this file. In the control the first gate edits a tracked file."""
+    gate = "#!/usr/bin/env bash\n# {name} -- nothing\n{act}\necho 'PASS {name} (1 steps)'\n"
+    cases = {
+        "an unchanged checkout passes": ("", 0, False),
+        "control: a gate that edits a tracked file": ("echo more >> file.txt", 1, True),
+    }
+    failed = 0
+    for case, (act, status, marked) in cases.items():
+        with tempfile.TemporaryDirectory() as scratch:
+            work = Path(scratch) / "work"
+            (work / "gates").mkdir(parents=True)
+            (work / "file.txt").write_text("a line\n")
+            for name, does in (("first", act), ("second", "")):
+                path = work / "gates" / f"{name}.sh"
+                path.write_text(gate.format(name=name, act=does))
+                path.chmod(0o755)
+            identity = ["-c", "user.name=Self test", "-c", "user.email=self-test@example.invalid"]
+            for words in (["init", "--quiet"], ["add", "-A"], [*identity, "commit", "--quiet", "-m", "Start"]):
+                subprocess.run(["git", *words], cwd=work, check=True)
+            ran = subprocess.run(
+                [sys.executable, __file__, "first", "second"],
+                cwd=work,
+                capture_output=True,
+                text=True,
+                env=os.environ | {"XDG_STATE_HOME": f"{scratch}/state"},
+            )
+            says = "The checkout changed before `second`" in ran.stdout
+            good = ran.returncode == status and says == marked and "2 of 2 passed" in ran.stdout
+            failed += not good
+            print(f"{case}: {'caught' if marked and good else 'ok' if good else 'FAILED'}")
+            if not good:
+                print(ran.stdout + ran.stderr)
+    print("FAIL" if failed else "PASS")
+    return 1 if failed else 0
 
 
 def main() -> int:
@@ -150,7 +205,10 @@ def main() -> int:
     parser.add_argument("-t", "--trace", action="store_true", help="show the output, print each command, keep the files")
     parser.add_argument("--push", action="store_true", help="upload the built programs if every gate passed")
     parser.add_argument("gates", nargs="*", metavar="gate", help="gates to run, or `list` or `status`; default all")
+    parser.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
+    if options.self_test:
+        return self_test()
     root = Path(git("rev-parse", "--show-toplevel"))
     known = find_gates(root / "gates")
     if options.gates == ["list"]:

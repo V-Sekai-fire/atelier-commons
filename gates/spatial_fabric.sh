@@ -36,6 +36,20 @@ if bash gates/scripts/spatial_fabric_contract.sh "$WORK/planted.yaml"; then
 fi
 STEP
 
+# Each example in the document is held to the pattern or the constant of its own message.
+step "Every example in the AsyncAPI document fits its own pattern" <<'STEP'
+python3 gates/scripts/check_asyncapi_examples.py
+STEP
+
+step "Control: an answer's example with an event's digits is seen not to fit" <<'STEP'
+sed "s|- payload: '436\[{|- payload: '426[{|" fdbserver/spatial_fabric/design/asyncapi.yaml > "$WORK/planted_example.yaml"
+! cmp -s fdbserver/spatial_fabric/design/asyncapi.yaml "$WORK/planted_example.yaml"
+if python3 gates/scripts/check_asyncapi_examples.py "$WORK/planted_example.yaml"; then
+	echo "control: an example that does not fit its pattern passed"
+	exit 1
+fi
+STEP
+
 step "Build the codec test (.#spatial_fabric_tools)" <<'STEP'
 nix build --print-build-logs '.#spatial_fabric_tools' -o result-spatial-fabric
 STEP
