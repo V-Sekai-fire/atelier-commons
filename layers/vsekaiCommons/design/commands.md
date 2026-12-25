@@ -27,7 +27,9 @@ table to it.
 | 9    | `redirect`  | the authority | [the layout](#redirect) is fixed; no authority on `main` sends it       |
 | 10   | `bye`       | either        | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes or sends it |
 
-The run of each is also in `wire.command_runs` of `core.json`, for a program to read.
+The run of each is also in `wire.command_runs` of `core.json`, for a program to read. The whole wire of a session,
+with every message and who sends it, is `asyncapi.yaml` beside this page. `gates/wire_contract.sh` holds it to
+`core.json` and to what the codecs of the authority and the client do, in both directions.
 
 ## The heartbeat
 
