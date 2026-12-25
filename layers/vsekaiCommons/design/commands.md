@@ -222,6 +222,3 @@ The build command is command type 2. Its run is 76 bytes, little-endian:
 - It's answered after its commit, as every action is. See [Motion and actions](tick.md#motion-and-actions).
 - The second row is what refuses the same work under a second circle. See
   [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
-
-The authority's branch still sends types from `0x7f01` for the party, the Like, `LAYER`, and the session. Those
-numbers were never reserved, and that branch is to take the ones above.
