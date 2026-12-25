@@ -497,6 +497,38 @@ bool shown_through_commits(bool p_wait) {
 	       people.widest_gap_us <= 50000;
 }
 
+// The player of session 1 connects again as session 4, and the first goes on sending.
+void judge_replaced(Defects const& p_defects) {
+	World world(p_defects);
+	std::map<uint64_t, uint32_t> told;
+	world.people.on_replaced = [&told](uint64_t p_session, Move const& p_move, uint32_t p_times) {
+		require(p_move.player == 201 && p_times == told[p_session] + 1, "replaced: another player or count is told");
+		told[p_session] = p_times;
+	};
+	for (int turn = 0; turn < 4; turn++) {
+		world.move(1, 201, 32767, HEAD_AND_HANDS);
+		world.move(2, 202, 0, 0);
+		world.step();
+	}
+	require(told.empty(), "replaced: a session that has its player is told");
+	Place stood = world.root(201);
+	for (int turn = 0; turn < 20; turn++) {
+		world.move(4, 201, 0, 0);
+		world.move(1, 201, 32767, HEAD_AND_HANDS);
+		world.move(2, 202, 0, 0);
+		std::map<uint64_t, Received> received = world.step();
+		require(world.root(201) == stood, "replaced: the earlier session still moves the player");
+		require(received[1] == Received{}, "replaced: the earlier session is still sent people");
+		require(received[2].avatars.size() == 2 && received[4].avatars.size() == 2,
+		        "replaced: another number of bodies is there than of people");
+	}
+	require(told[1] == 20, "replaced: the earlier session is not told with each MOVE");
+	require(told.size() == 1, "replaced: a session that has its player is told");
+	world.sessions.erase(1);
+	world.people.keep_only(world.sessions);
+	require(world.step()[2].avatars.contains(201), "replaced: the person left with the earlier session");
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
@@ -508,6 +540,7 @@ int main(int p_count, char** p_arguments) {
 	judge(Defects{});
 	judge_band(Defects{}, false);
 	judge_band(Defects{}, true);
+	judge_replaced(Defects{});
 	require(shown_through_commits(false), "people do not arrive 32 times a second while commits wait");
 	for (std::string const& problem : problems) {
 		std::printf("people_on_tick_proof: FAIL  %s\n", problem.c_str());
@@ -530,6 +563,9 @@ int main(int p_count, char** p_arguments) {
 		{ "a late host pays every step at once",
 		  &Defects::owed_at_once,
 		  "a late host moved a person more than two steps in one turn" },
+		{ "a session that lost its player is not told",
+		  &Defects::replaced_not_told,
+		  "replaced: the earlier session is not told with each MOVE" },
 		{ "there is no band", &Defects::no_band, "band: somebody who must be seen is not" },
 		{ "whom a viewer saw is forgotten when they change islands",
 		  &Defects::seen_by_island,
@@ -552,6 +588,7 @@ int main(int p_count, char** p_arguments) {
 		planted.took_effect = [&effects](const char*) { effects++; };
 		judge(planted);
 		judge_band(planted, true);
+		judge_replaced(planted);
 		bool caught = false;
 		for (std::string const& problem : problems) {
 			caught = caught || problem == control.must_say;

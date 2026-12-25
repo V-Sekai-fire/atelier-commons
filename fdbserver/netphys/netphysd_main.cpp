@@ -42,6 +42,7 @@
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/Sha256.h"
 #include "fdbserver/netphys/people_on_tick.h"
+#include "fdbserver/netphys/session_wire.h"
 extern "C" {
 #include "fz_ca.h"
 }
@@ -1452,6 +1453,7 @@ int main(int argc, char** argv) {
 	people.defects.seen_by_island = plant == "seen_by_island";
 	people.defects.written_player_accepted = plant == "written_player";
 	people.defects.stale_move_taken = plant == "stale_move";
+	people.defects.replaced_not_told = plant == "replaced_not_told";
 	if (plant == "fail_open") {
 		interest = netphys::InterestTable(false);
 	}
@@ -1460,12 +1462,34 @@ int main(int argc, char** argv) {
 		// Eight places 1.2 m apart in a row behind the cubes, on the floor.
 		people.start_points.push_back({ (place * 2 - 7) * 600000, 0, 1600000 });
 	}
-	people.on_player = [](uint32_t p_player, uint64_t p_session, std::optional<uint64_t> p_before) {
+	people.on_player = [&interest](uint32_t p_player, uint64_t p_session, std::optional<uint64_t> p_before) {
 		std::fprintf(stderr,
 		             "netphysd: player %u is the session at port %u%s\n",
 		             p_player,
 		             (unsigned)(p_session & 0xffff),
 		             p_before.has_value() ? ", and an earlier session has lost them" : "");
+		if (p_before.has_value()) {
+			interest.setPlayer(*p_before, 0); // it stands nowhere now, and is fed nothing
+		}
+	};
+	people.on_replaced = [&peers,
+	                      &ioDriver](uint64_t p_session, netphys::player::Move const& p_move, uint32_t p_times) {
+		// A client that keeps to the pages goes at the first. One that hasn't by now does not know the command, and is
+		// closed late, because it may connect again and take the player back.
+		constexpr uint32_t TOLD_MOST = 32;
+		std::map<uint64_t, netphys::SpaceSession>::iterator found = peers.find(p_session);
+		if (found == peers.end()) {
+			return;
+		}
+		uint64_t nowUs = ioDriver.now_us();
+		if (p_times > TOLD_MOST) {
+			peers.endSession(p_session, nowUs);
+			return;
+		}
+		uint8_t goodbye[netphys::ENTITY_PACKET_BYTES];
+		island_authority::encode_session(
+		    island_authority::COMMAND_BYE, island_authority::SessionCommand{ p_move.zone, p_move.player, 0 }, goodbye);
+		peers.sendTo(found->second, goodbye, sizeof goodbye, nowUs);
 	};
 	uint64_t peopleLoggedUs = 0;
 	uint64_t peopleMicros = 0;
@@ -1612,7 +1636,7 @@ int main(int argc, char** argv) {
 			if (taken && player != 0) {
 				interest.setPlayer(p_session, player);
 			}
-			return taken;
+			return taken || people.replaced(p_session); // whose cubes are the later session's too
 		});
 	};
 	// People wait for neither the guest nor the database: this runs between two islands and inside every drive. It

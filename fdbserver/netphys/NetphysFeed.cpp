@@ -219,6 +219,14 @@ void SpaceFeed::sendTo(SpaceSession& p_session, const uint8_t* p_bytes, size_t p
 	flushSession(p_session, p_nowUs);
 }
 
+void SpaceFeed::endSession(uint64_t p_session, uint64_t p_nowUs) {
+	std::map<uint64_t, SpaceSession>::iterator found = sessions.find(p_session);
+	if (found != sessions.end()) {
+		fz_quic_close(found->second.quic);
+		flushSession(found->second, p_nowUs);
+	}
+}
+
 void SpaceFeed::offer(SpaceSession& p_session, uint64_t /*p_nowUs*/) {
 	fz_quic_datagram_ready(p_session.quic);
 }
