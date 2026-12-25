@@ -124,7 +124,7 @@ func _initialize() -> void:
 			generation = argument.trim_prefix("--client=")
 		elif argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
-	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{real}", FileAccess.get_file_as_string(run.path_join("real_clients.txt")).strip_edges()).replace("{pair}", FileAccess.get_file_as_string(run.path_join("pair.txt")).strip_edges() if FileAccess.file_exists(run.path_join("pair.txt")) else "not counted").replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
+	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{real}", FileAccess.get_file_as_string(run.path_join("real_clients.txt")).strip_edges()).replace("{pair}", FileAccess.get_file_as_string(run.path_join("pair.txt")).strip_edges() if FileAccess.file_exists(run.path_join("pair.txt")) else "not counted").replace("{cubes}", FileAccess.get_file_as_string(run.path_join("cubes.txt")).strip_edges() if FileAccess.file_exists(run.path_join("cubes.txt")) else "not judged here").replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
 	if int(_ticks_planted > 0.0) + int(_age_planted > 0.0) + int(_cut_planted) > 1:
 		push_error("plant one fault at a time")
 		quit(1)
@@ -532,7 +532,7 @@ func _stamp(p_tape: String) -> Array:
 	if not _film.stamp.is_empty():
 		return [_film.stamp, FilmPicture.WRONG]
 	var word: String = _verdicts.get(p_tape, "NOT JUDGED")
-	return ["Judge: " + word, FilmPicture.RIGHT if word == "PASS" else FilmPicture.WRONG]
+	return ["Judge, people: " + word, FilmPicture.RIGHT if word == "PASS" else FilmPicture.WRONG]
 
 
 ## "{case still}" in a card is what was counted while that case was drawn.
