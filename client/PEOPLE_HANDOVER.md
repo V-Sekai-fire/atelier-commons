@@ -45,19 +45,31 @@ On `a357c914`, seven commits earlier, and not since: `avatar_arms`, `avatar_head
 | this branch | none | `90219034` is three commits on from `47c466f0` |
 | `avbd-in-godot`, `ca3918f3` | `client/README.md`, `cube_sandbox/avatar.gd` | resolved in `70b7163f` on `client-together-unfinished`, where two checks fail |
 | `legs-from-motion-matching`, `ca76341d` | `cube_sandbox/avatar.gd`, `cube_sandbox/peer_bodies.gd` | its owner had not named a tested commit |
-| `crowd-in-the-sandbox`, `316ebd88` | none | begins at `90219034`; ask its owner what passed |
+| `crowd-in-the-sandbox`, `8ec99c3a` | none | has `90219034` in it; `people_far` has not run on it since. See its `client/crowd/HANDOVER.md` |
 | `live-muscles`, `39a9e1e1` | `cube_sandbox/avatar.gd`, `cube_sandbox/peer_bodies.gd` | was to move onto the legs first |
 
 Conflicts were found by a dry run of each branch against this head alone. Joined one after another they may have more.
 
 The two failures in `70b7163f`, with no known cause: `calm_springs`, where Mire's tail goes 35 mm from its place and 15 is
 allowed; and `avatar` on the confirmed Mire, where `Hair.Middle.L.001` does not swing at all. The author's Mire passes.
+`70b7163f` must not ship: it names the Mire `1ee0cc23`, whose skirt stands up in front when she sits. A changed file is to come, with
+another `MIRE_SPRINGS_SHA256` in `avatar_cache.gd`.
 Still to write there: the order in which the parts pose one bone (clip, feet, trunk and tracked parts, constraints, springs;
 muscles only read).
 
 `people-mailbox`, on `423481ef`, is the client for the new packets. It runs against no server, since the feed and the
 session still use the old ones, and it lands only together with the authority's half and its pages.
 
-- `df82dbc0`: the packets and the drawing agree with `player_vectors.json` in the engine. The client's half of the gate
-  `wire_contract` has not run.
+- `df82dbc0`: the packets and the drawing agree with `player_vectors.json` in the engine. The gate `wire_contract` passes with
+  them on `parts-in-the-world`, `a06d2b1c`. Take `wire_probe.gd` from there.
 - `5ae0d396`: the request stream and the sender. The engine has never even parsed them.
+- Unproven: `tick_lead.gd` tries leads of 2, 17, 32, 47 and 62 ticks until the authority hears a word, for round trips over
+  about 280 ms. Nobody has checked that against the authority's timeline.
+
+Still to write there:
+
+1. Which of two avatars of one person is later: crossings, then tick, then hlc. The crossings go round, so _a_ is later than
+   _b_ when (_a_ - _b_) mod 2^32 is over 0 and under 2^31. The authority's side is `0676f15f` on `people-timeline`, which is
+   parked at `8426bbfb`; its `player_vectors.json` has the known answers under `orders`.
+2. The feed, by `person_drawing.gd`. It must stop using `AVATAR_GONE_AFTER_TICKS`, or people who stand still fade out.
+3. The session, on the request stream. `cube_hold.gd` needs the constants `OUTCOME_` for 7, rests, and 8, taken.
