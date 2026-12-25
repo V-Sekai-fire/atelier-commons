@@ -27,7 +27,9 @@ DELAY_SECONDS_MOST = 0.4
 FRAMES_FEWEST = 200
 TICKS_A_SECOND_FEWEST = 20
 FRAMES_A_SECOND_FEWEST = 20
-DRAWN_SHARE = 0.98
+# Every frame of a viewer in which the other is there is one check of whether they are drawn.
+DRAWN_SHARE = 0.999
+MISSING_SECONDS_MOST = 0.25
 MOVED_METRES = 0.05
 # The first second after the other is first drawn is not judged: the buffer finds its depth in it.
 SETTLES_SECONDS = 1.0
@@ -103,8 +105,16 @@ def judge(viewer, seen):
     drawn = [frame for frame in drawn if start <= frame["time"] <= end]
     if len(due) < FRAMES_FEWEST:
         return [f"{who}: the two were there together for {len(due)} frames, fewer than {FRAMES_FEWEST}"], ""
-    if len(drawn) < DRAWN_SHARE * len(due):
-        faults.append(f"{who}: drawn in {len(drawn)} of {len(due)} frames")
+    share = len(drawn) / len(due)
+    if share < DRAWN_SHARE:
+        faults.append(f"{who}: drawn in {len(drawn)} of {len(due)} frames, {share:.2%}, fewer than {DRAWN_SHARE:.1%}")
+    seen_at = [start] + [frame["time"] for frame in drawn] + [due[-1]["time"]]
+    missing = max((after - before for before, after in zip(seen_at, seen_at[1:])), default=0.0)
+    # A client that drew no frame meanwhile saw nobody missing.
+    checks = [frame["time"] for frame in due]
+    pause = max((after - before for before, after in zip(checks, checks[1:])), default=0.0)
+    if missing > max(MISSING_SECONDS_MOST, pause):
+        faults.append(f"{who}: missing for {missing:.2f} s, more than {MISSING_SECONDS_MOST}")
 
     def errors(delay, part, other=None):
         found = []
@@ -138,7 +148,7 @@ def judge(viewer, seen):
     if names != {name_of(watched)}:
         faults.append(f"{who}: named {', '.join(sorted(names))}, and is {name_of(watched)}")
     ticks = [frame["tick_ms"] for frame in drawn if "tick_ms" in frame]
-    return faults, (f"{who}: {len(drawn)} of {len(due)} frames, {delay * 1000:.0f} ms late, at p95 {', '.join(said)} off, "
+    return faults, (f"{who}: drawn in {share:.3%} of {len(due)} checks, missing for {missing:.2f} s at most, {delay * 1000:.0f} ms late, at p95 {', '.join(said)} off, "
                     f"as {names.pop() if len(names) == 1 else names}, a tick of {p95(ticks) if ticks else 0:.1f} ms")
 
 
