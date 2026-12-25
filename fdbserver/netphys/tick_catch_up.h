@@ -90,33 +90,60 @@ Stepped step(Core& r_core,
 	return stepped;
 }
 
-// A tick in the ghosts' log: its ops, and after them the count of its steps when it isn't one.
-inline ByteString log_entry(std::vector<WorldOp> const& p_ops, int p_steps) {
-	ByteString entry = serializeWorldOps(p_ops);
-	if (p_steps != 1) {
-		uint8_t count[4];
-		world_wire::putU32(count, (uint32_t)p_steps);
-		entry.append((const char*)count, sizeof count);
-	}
-	return entry;
+// A tick in the ghosts' log: ENTRY_VERSION as u32, the guest it was made with (the first 16 letters of its SHA-256,
+// filled up with zeros), the count of its steps as u32, and its ops as serializeWorldOps has them. An owner and its
+// ghosts have one world only when they are of one version and one guest.
+inline constexpr uint32_t ENTRY_VERSION = 0x3254504E; // "NPT2". The entries before it began with the count of ops.
+inline constexpr size_t ENTRY_GUEST_BYTES = 16, ENTRY_HEAD_BYTES = 8 + ENTRY_GUEST_BYTES;
+
+inline ByteString guest_of_entry(ByteView p_guest) {
+	ByteString named(p_guest.substr(0, ENTRY_GUEST_BYTES));
+	named.resize(ENTRY_GUEST_BYTES, '\0');
+	return named;
 }
-inline int steps_of_entry(ByteView p_entry) {
-	size_t ops = p_entry.size() < 4 ? 0 : world_wire::getU32((const uint8_t*)p_entry.data());
-	size_t at = 4 + ops * (size_t)world_wire::OP_BYTES;
-	return p_entry.size() < at + 4
-	           ? 1
-	           : std::clamp((int)world_wire::getU32((const uint8_t*)p_entry.data() + at), 1, STEPS_A_TICK_MOST);
+inline ByteString log_entry(ByteView p_guest, std::vector<WorldOp> const& p_ops, int p_steps) {
+	uint8_t number[4];
+	world_wire::putU32(number, ENTRY_VERSION);
+	ByteString entry((const char*)number, sizeof number);
+	entry += guest_of_entry(p_guest);
+	world_wire::putU32(number, (uint32_t)p_steps);
+	entry.append((const char*)number, sizeof number);
+	return entry + serializeWorldOps(p_ops);
+}
+// The steps of an entry, or 0 for one that a ghost with p_guest can't take.
+inline int steps_of_entry(ByteView p_guest, ByteView p_entry) {
+	const uint8_t* bytes = (const uint8_t*)p_entry.data();
+	if (p_entry.size() < ENTRY_HEAD_BYTES + 4 || world_wire::getU32(bytes) != ENTRY_VERSION ||
+	    p_entry.substr(4, ENTRY_GUEST_BYTES) != ByteView(guest_of_entry(p_guest))) {
+		return 0;
+	}
+	uint32_t steps = world_wire::getU32(bytes + 4 + ENTRY_GUEST_BYTES);
+	return steps <= (uint32_t)STEPS_A_TICK_MOST ? (int)steps : 0;
 }
 
-// A ghost takes a logged tick as the owner took it, its holds too. Less than 0 when the guest failed.
+inline constexpr int REPLAY_FAILED = -1, REPLAY_REFUSED = -2;
+
+// A ghost takes a logged tick as the owner took it, its holds too. An empty p_entry is a tick that was not logged, one
+// step with no ops: a ghost that took an island over made up for the gap with those. Less than 0 when it isn't taken.
 template <class Core>
-int replay(Core& r_core, HeldHands& r_held, ByteView p_entry, std::vector<CubePose>& r_poses, uint64_t& r_digest) {
-	int before = steps_of_entry(p_entry) - 1;
-	std::vector<WorldOp> ops = deserializeWorldOps(p_entry);
+int replay(Core& r_core,
+           HeldHands& r_held,
+           ByteView p_guest,
+           ByteView p_entry,
+           std::vector<CubePose>& r_poses,
+           uint64_t& r_digest) {
+	int steps = p_entry.empty() ? 1 : steps_of_entry(p_guest, p_entry);
+	if (steps == 0) {
+		return REPLAY_REFUSED;
+	}
+	std::vector<WorldOp> ops;
+	if (!p_entry.empty()) {
+		ops = deserializeWorldOps(p_entry.substr(ENTRY_HEAD_BYTES));
+	}
 	replayHoldOps(r_held, ops);
-	for (; before > 0; before--) {
+	for (int before = steps - 1; before > 0; before--) {
 		if (r_core.stepWorldTick(islandTickOps(r_held, {}), r_poses, r_digest) < 0) {
-			return -1;
+			return REPLAY_FAILED;
 		}
 	}
 	return r_core.stepWorldTick(ops, r_poses, r_digest);

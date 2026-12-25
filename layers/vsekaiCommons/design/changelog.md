@@ -21,6 +21,9 @@ they name sections and files that no longer exist.
   no row: shapes, content storage, the look, the social layer, and more. A row says when only the
   simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't
   dead-reckon, or that the engine isn't published are corrected.
+- 2026-12-24: netphysd steps a world for the time that has passed, one to four steps a commit, and the log its ghosts read
+  names its version, the guest and the steps. An owner and its ghosts must be of one build and one guest: a ghost of
+  another refuses the log, says so, and is no standby. Update them together.
 - 2026-12-24: a person is sent when the viewer's own steps would be wrong, and once a second, and no longer in every tick.
   See [when an avatar is sent](entity_packet.md#when-an-avatar-is-sent). Bit 15 of an avatar's `parts` says that the
   person has left, and `players.avatar_gone_after_ticks` goes from 32 to 100. Nobody is cut off at 52 m any more:
