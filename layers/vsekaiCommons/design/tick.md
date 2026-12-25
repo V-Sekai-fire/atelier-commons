@@ -13,6 +13,8 @@ Every number that this page takes from `tick` in [`core.json`](core.json) is a p
 The authority is a deterministic-lockstep peer built on a database. The model follows "1500 Archers on a 28.8"
 (Game Developers Conference, 2001; the full reference is in `CITATION.cff`): peers exchange commands, a command
 runs a fixed number of turns after it's issued, and a peer that can't keep up makes the game slower, not wrong.
+A person's own motion will leave the turn delay below: see [a timeline for each
+person](moving.md#a-timeline-for-each-person).
 
 - The world advances by tick number, on a fixed step. No tick is skipped.
 - The turn delay is one tick, written t+1. An input that the authority accepts during tick _t_ takes effect at
@@ -216,6 +218,18 @@ An island counts how many ticks it's behind real time.
   substeps, so a client advances them by island ticks. See [The rate](#the-rate).
 - No tick is skipped, so physics and a script that counts ticks stay exact. An overloaded island feels slow,
   never wrong.
+
+### Carried cubes and the translated guest
+
+> Decided, not yet built.
+
+netphysd takes one step of 1/64 second a tick today, however late the tick is, so a cube falls behind the hand of
+whoever walks with it. The repair takes as many steps as have passed, up to four. It goes live only together with the
+physics guest translated to machine code. With the present interpreter, an island whose step takes 13 ms would fall
+from 38 commits a second to 15. See [carried cubes](where_the_work_stands.md#carried-cubes) and
+[the translated guest](where_the_work_stands.md#the-translated-guest).
+
+This is netphysd's step. The contract's own rule, `catch_up_ticks` above, doesn't change.
 
 ## The ladder
 

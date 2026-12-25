@@ -35,6 +35,20 @@ the tick is 32 a second. See [The rate](tick.md#the-rate).
   this cost ever gets. The budget of each ring is sized for it, so distant onlookers see the party through the
   outer halos at their aggregated budget, not as one packet each.
 
+### Everybody is shown
+
+> Decided, not yet built. On `main` nothing beyond halo 0 is sent.
+
+- Everybody and everything is shown, however far and however many. Nobody is hidden, dropped, or left out to save work.
+- What falls with distance is the detail: fewer triangles, simpler motion, and news that comes more seldom. How wrong
+  a far person may be before the viewer is told again grows with the distance.
+- When a client can't keep up, it lowers the detail. It never takes people away.
+- So the "nobody beyond 52 meters" of halo 0 is the border of full detail, and not of who is seen.
+- Being seen comes before every other feature. See
+  [the judge of who sees whom](where_the_work_stands.md#the-judge-of-who-sees-whom-and-its-film).
+
+### What runs today, and prior art
+
 - What runs today is narrower. A player has no position of its own: interest is computed from where the cubes
   that the player holds are, and a session whose player holds nothing is fed everything. See
   [interest for each session](innovations_authority.md#interest-for-each-session).

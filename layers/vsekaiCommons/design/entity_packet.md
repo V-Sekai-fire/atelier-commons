@@ -57,6 +57,19 @@ vector in the plane at `32767` codes per π, and a twist about Y, which is circu
 wire frame is right-handed: X is right, Y is up, and −Z is forward. Another engine's convention maps in through
 a signed permutation named `Frame`.
 
+### One frame
+
+> Decided. The packets of `main` keep to it already. Avatars and tracked parts aren't on `main` yet, and they'll keep to
+> it too.
+
+Every place, velocity, and turn on the wire is in the frame of [the world](world.md#the-world), which is the same on
+every island. There's no local frame and no parent:
+
+- No packet says that a thing hangs on another. A hand and a held cube each have their own place in the world.
+- A client doesn't work out a local frame either. It steps each thing by that thing's own packets, so a lost packet
+  spoils one thing and nothing else.
+- A sender that works in a frame of its own, such as a hand over the floor of a room, converts before it sends.
+
 ### Heartbeat and prop payload
 
 - The payload of a prop holds only what changes each tick: `ang_vel` (3 × Int16 at byte 62, at 1024 codes per

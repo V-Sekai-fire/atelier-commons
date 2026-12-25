@@ -6,6 +6,15 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: [where the work stands](where_the_work_stands.md) is added: each piece that isn't on `main`, with what
+  is proved, what has never been run, its faults, its next steps, and its branch, and the questions for the project's
+  owner. The plan's table is brought to the same state.
+- 2026-12-25: rules decided this month are written down, none of them built on `main`: a timeline for each person,
+  mailboxes instead of timers and repeats, one copy on its way, and how far back others are drawn, with the
+  comparison, on [moving](moving.md#a-timeline-for-each-person); [one frame](entity_packet.md#one-frame);
+  [everybody is shown](presence.md#everybody-is-shown); 144 frames a second and no blending between clips, on
+  [client](client.md#the-frame-rate); and the catch-up of [carried
+  cubes](tick.md#carried-cubes-and-the-translated-guest).
 - 2026-12-25: [the plan](CORE.md#the-plan) is checked against `main`. Its table now holds what isn't started and had
   no row: shapes, content storage, the look, the social layer, and more. A row says when only the
   simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't

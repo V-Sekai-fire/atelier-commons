@@ -45,6 +45,28 @@ Commons combines distinctive craft with reach that has no friction:
 - Colors are validated in OKLab by a checker that runs, not by eye.
 - The client draws the world and the interface for building. The authority sends the shared state.
 
+## The frame rate
+
+> Decided, not yet reached. Nothing has been measured in a real headset.
+
+The goal is 144 frames a second, which leaves 6.9 ms for a frame. It isn't 90. The authority's tick stays at
+32 a second, and the client draws [between the ticks](moving.md#how-others-are-drawn).
+
+## How people move
+
+> Decided, not yet built. See [legs](where_the_work_stands.md#legs).
+
+- **No blending between clips.** When another recorded walk fits better, it takes over at once. There's no cross-fade
+  and no inertialization, so no pose is drawn that nobody ever recorded. The clip is chosen so that the change is
+  small, and a foot that stands stays where it is.
+- **A hand that nobody tracks swings by the feet,** ahead with the other side's foot. It isn't taken from the clip,
+  because there it jumps at every change.
+- A tracked head or hand is always where the person has it.
+- The avatar stays stylized. When the data is unsure, motion is calm and simple.
+
+Whether the rule also forbids three short easings of foot and pelvis is
+[an open question](where_the_work_stands.md#the-easing-of-foot-and-pelvis).
+
 ## Building by hand
 
 > Decided, not yet built.

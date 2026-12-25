@@ -22,6 +22,12 @@ This page covers the limits the design sets on itself, and the limits of what ru
   ticks, which is 250 ms at 32 ticks a second. This is a deliberate trade: the tick doesn't wait on its commit,
   and what a participant is told has happened is always committed. See
   [The durability window](tick.md#the-durability-window).
+- Nothing is sent or tried again because time has passed. State machines with mailboxes are moved by events, and the
+  connection's report of a loss is one. Decided, not yet built everywhere: see
+  [how people are told of](moving.md#how-people-are-told-of). FoundationDB's own timeouts, the lease, and the
+  heartbeat stay.
+- The wire has one frame, the world's. See [one frame](entity_packet.md#one-frame).
+- Everybody is shown, with less detail the farther they are. See [the rule](presence.md#everybody-is-shown).
 - A late tick is slower, never wrong. No tick is skipped. An island that can't keep up runs its clock slower
   and says so in its heartbeat. See
   [Fixed step, catch-up, and slower time](tick.md#fixed-step-catch-up-and-slower-time).
