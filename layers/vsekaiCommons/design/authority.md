@@ -1495,8 +1495,8 @@ takes back an island that nobody advanced, and with its ghost, which is off by d
 - **A hold doesn't lapse yet**, and a cube that nobody has posed is in no world.
 - **People don't push cubes with their bodies.** The guest knows cubes and hands. A player who walks through a pile neither
   moves nor wakes it, as with netphysd: only a hold, a throw or a reset does.
-- **A cube of the island more than 50 m from a viewer isn't sent at all.** The rule is that nothing disappears with distance
-  and what is far comes at a lower rate. The role's interest (`island_interest.h`) doesn't do that yet, asleep or awake.
+- **Today a cube more than 50 m from a viewer isn't sent**, asleep or awake. That is a limit of `island_interest.h` as it
+  stands and not the rule: nothing disappears with distance, and what is far comes at a lower rate.
 - **When the guest fails, the island goes on without a world**, and its cubes stay where they are.
 
 ### The socket fault, as it could be reported to FoundationDB
