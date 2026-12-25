@@ -47,8 +47,10 @@ Class 3 was `persona`, a presence that isn't a player. It told every receiver wh
 which breaks [one wire](bots_and_players.md#one-wire), and nothing ever sent it. A guide or a performer is an
 `avatar`, like anyone. Numbers aren't reused, so 3 stays empty.
 
-netphysd sends only `prop` and `command` today. The task `players_on_tick` of [the plan](CORE.md#the-plan) adds the
-player classes.
+Each number is reserved in `wire` of [`core.json`](core.json), and `gates/interfaces.sh` holds this table to it.
+
+netphysd sends only `prop` and `command` today. The layouts of `avatar` and `tracked_part` are
+[below](#the-avatar-and-its-parts).
 
 ### Rotation
 
@@ -79,14 +81,125 @@ every island. There's no local frame and no parent:
   client of today counts 64 a second. A sender with no stamp writes 0,
   and the receiver orders its frames by arrival.
 
+### The avatar and its parts
+
+> The layout is fixed, and the client writes and reads it. No authority on `main` sends it yet: that's the task
+> `players_on_tick` of [the plan](CORE.md#the-plan).
+
+A person is one `avatar` packet, which is their root, and one `tracked_part` packet for each part of their body
+that is tracked. The root is a point on the floor that the authority alone moves. The parts are where the head
+and the hands are around it.
+
+In both classes, `gid` and the owner in `class_owner` are the player's number, `accel` is zero, and
+`hlc` is the island clock's stamp. A packet whose `gid` isn't its owner, or whose owner is 0, is dropped. A
+player's number is the same on every island, so `gid` names the person, and `zone` says which island speaks.
+
+#### The parts of a body
+
+The `sub_index` of a `tracked_part` is the part. A number that isn't listed isn't a part, and the packet is
+dropped. The set of a person's tracked parts is written as `parts`, 16 bits, in which bit _n_ is part _n_. Bit 0
+and the bits above 4 are zero.
+
+| Part | Name         |
+| ---- | ------------ |
+| 1    | `head`       |
+| 2    | `left_hand`  |
+| 3    | `right_hand` |
+| 4    | `hips`       |
+
+The pose of a part is in the packet's frame: −Z is where a face looks, and where a hand points.
+
+#### The payload of an avatar
+
+Only the authority sends an `avatar`. One that a client sends is dropped, because it would be a position.
+
+| Bytes | Field        | Type    | Meaning                                                              |
+| ----- | ------------ | ------- | -------------------------------------------------------------------- |
+| 62–67 | zero         | 6 bytes | senders write zero                                                   |
+| 68–75 | `tick`       | u64     | the step of the island's people that this pose is of, 32 a second    |
+| 76–79 | `zone`       | u32     | the island                                                           |
+| 80–81 | `parts`      | u16     | the parts that this receiver is sent, or bit 15 alone: has left      |
+| 82–83 | zero         | 2 bytes | senders write zero                                                   |
+| 84–91 | `input_tick` | u64     | the `tick` of the newest `MOVE` that this pose includes, or 0        |
+| 92–97 | zero         | 6 bytes | senders write zero                                                   |
+
+- `pos` is the root, and `vel` is the velocity code of [the step](moving.md#the-step) that reached it.
+- An `avatar` whose `sub_index` isn't 0, or whose `parts` has a bit of no part, is dropped. The one exception is bit 15
+  (`players.avatar_left_bit`) alone, which says that the person has left. With another bit beside it, it is dropped too.
+- `tick` counts [the steps](moving.md#the-step) of the people of one island, and starts again with a new holder of it.
+  It isn't the heartbeat's `tick`, and the two aren't compared: the heartbeat's can stand still while people walk.
+- `rot` is zero. The root doesn't turn: which way a person faces is read from their head.
+- A part that isn't in `parts` has lost tracking, was never tracked, or isn't sent to this receiver, because the person
+  is too far away. The receiver doesn't draw it at its last place, and needs no timeout to know.
+- A session is sent its own avatar too, in every tick, and not its own parts. From `input_tick`, a client knows which of its own
+  steps the authority hasn't taken yet.
+
+#### When an avatar is sent
+
+A receiver steps everybody on by itself: at tick t + n, a person is where [the step](moving.md#the-step), taken n times
+with the `vel` of their avatar of tick t, puts them. Nothing stops a person today, no wall and no cube. The authority
+does the same with what it last sent each viewer, and sends an `avatar` when that is wrong:
+
+- The velocity, `parts`, or the zone is another, or the root isn't where the steps put it. That goes at once, however far
+  away the person is, and again 1 and 3 ticks later (`players.avatar_repeated_after_ticks`), with the state of then.
+- The next change may follow after the interval of [the ring](presence.md#what-every-player-sees) that the person is in.
+- Everybody is sent once in 32 ticks (`players.avatar_keyframe_ticks`), by player number, so that they don't all go in
+  one tick. A person who stands, or walks straight, costs a viewer no more than that.
+- A viewer's own avatar is sent in every tick. The client judges its own steps by it, and counts the ticks.
+- A tracked part follows the same rule, stepped by its own `vel`, with 3 mm of room and about half a degree. It is sent
+  for the nearest 32 people in halo 0 (`players.parts_for_nearest`). Whoever has them keeps them down to the 40th place.
+
+A client that drew a straight line between two avatars far apart in time would let somebody creep who stood for a second
+and then set off. It fills the ticks between them with steps.
+
+#### When a person is gone
+
+An `avatar` whose `parts` is bit 15 alone says that the person has left the world, with their last root and velocity 0.
+It is sent like any change, and at the next three keyframes. A client removes them at once, and a later `avatar`
+without the bit brings them back. Nobody says it when a person goes to another island, or to another holder. When a
+holder dies, nobody can say it. For that, and for lost packets, a client compares the avatars of an island with one
+another:
+
+- The clock is the ticks of which an `avatar` of anybody in the island came, the viewer's own included. A person who
+  isn't in 68 of them begins to fade. At `players.avatar_gone_after_ticks` (100, which is three keyframes and a little)
+  their body has been removed. One who is heard from in between fades back. A tick of which nothing came counts for
+  nobody, because a burst of lost packets isn't a leave.
+- A viewer who has no avatar yet stands nowhere, and is sent nobody. So the client shows nobody.
+- When every avatar stops at once, the clock stops too, and this rule removes nobody. When nothing at all has come
+  for a second, people stand still where they are drawn, and stay until the connection is lost.
+- When a session ends properly, everybody is told within 0.25 s that its person has left.
+  A client that vanishes without a word leaves after ten seconds of silence.
+- A client that removed people by the heartbeat's `tick` would show nobody. A check of two people fails when one is sent
+  the other's avatar and doesn't draw them.
+- On the role the two ticks are equal, and that's no sign of an older authority.
+
+#### The payload of a tracked part
+
+| Bytes | Field  | Type     | Meaning                                                                         |
+| ----- | ------ | -------- | ------------------------------------------------------------------------------- |
+| 62–67 | zero   | 6 bytes  | senders write zero                                                              |
+| 68–75 | `tick` | u64      | from the authority, as in the `avatar`; from a client, the client's own tick    |
+| 76–79 | `zone` | u32      | the island                                                                      |
+| 80–97 | zero   | 18 bytes | senders write zero                                                              |
+
+- From a client, `pos` is the part's offset from the avatar's root, along the world's axes, in micrometers. It
+  isn't a place in the world. `vel` is the velocity of that offset, and `hlc` is 0.
+- The authority clamps the offset to `players.part_reach_um` on each axis, and the velocity of an axis that it
+  clamped is 0. Then it adds the root, and relays the sum: from the authority, `pos` is the part's place in the
+  world, and `vel` is the sum of the root's velocity and the part's, held to the range of an Int16.
+- `rot` is relayed as it came.
+- A part has the root of its own tick in it. The avatar of that tick needn't come with it.
+
+What isn't on the wire: which avatar a person wears, how tall they are, and any part beyond these four.
+
 ### Fields to come
 
 > Decided, not yet built.
 
 Each motion datagram carries its tick as a step count, so a client predicts against the island's clock and
 knows which motion to discard after a failover. Today a STATE frame carries the island stamp, which is a clock
-and not a step count. Where the step count lies in the packet isn't assigned yet, and no present byte moves.
-The task `interfaces` of [the plan](CORE.md#the-plan) assigns it. The last committed tick comes with the
+and not a step count. An `avatar` and a `tracked_part` carry the step count, in `tick`. Where it lies in a `prop`
+isn't assigned yet, and no present byte moves. The last committed tick comes with the
 heartbeat, not with each datagram. See [Motion and actions](tick.md#motion-and-actions).
 
 ### Golden tests
@@ -97,6 +210,11 @@ kernel dead-reckons in the decoder and doesn't change the wire: `Predict.lean` i
 acknowledged snapshots of `vel`, and `PredictRot.lean` is a spherical Makima with CORDIC over `rot`. It lets
 the authority send fewer frames. The encoder, the decoder, and the emitters for C, Python, and JavaScript all
 read the one file of offsets.
+
+The three packets that a person needs, `avatar`, `tracked_part`, and `MOVE`, aren't in that repository yet. Their
+known packets are `player_vectors.json` beside this page. One program makes them,
+`gates/scripts/player_vectors.py`, and two others that share no code with it read them: a C++ one in
+`gates/interfaces.sh` and the client's own.
 
 The packet has four ports: the authority's, the reference game's, the client's, and the editor's. The Lean
 specification stands over all of them, through its golden vectors.

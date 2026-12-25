@@ -1,0 +1,19 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Planted control for situation 11: a jump is not told to a neighbour that is far by the last reading. This run MUST
+# fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryJumpControlUntold'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'
+    wants_across = 'sees'
+    zone_apart_metres = 1000.0
+    jump_viewer_to_metres = 2000.0
+    jump_peer_to_metres = 2040.0
+    linger_seconds = 10.0
+    seen_within_ticks = 3
+    plant_jump_untold = true

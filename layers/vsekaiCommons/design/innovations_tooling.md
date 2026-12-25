@@ -45,7 +45,7 @@ Each gate is one script under `gates/`. The 30 on `main`:
 | `windows-cross` | The Windows programs build, export and import correctly, pass the runtime's tests, and a cluster keeps its data after a kill | A missing export; a foreign library import; a key never written |
 
 Four more gates exist only on branches: `procedures` (both map branches), `accounts` (branch
-`spatial-fabric-accounts`), and `island_relay` and [`actor_scan`][plan] (branch `authority-on-role`). Their entries are in
+`spatial-fabric-accounts`), and [`island_relay`][gates] and `actor_scan` (branch `authority-on-role`). Their entries are in
 [the map host](innovations_map_host.md) and [the authority](innovations_authority.md).
 
 ## Judging
@@ -104,7 +104,7 @@ Four more gates exist only on branches: `procedures` (both map branches), `accou
 
 ### What is built and in no gate
 
-- **What it is:** A list, so that "built" isn't read as "checked": the client's checks; the recruited role's
+- **What it is:** A list, so that "built" isn't read as "checked": the client's checks against a live server or a headset; the recruited role's
   simulation workload and its control; the layer's simulation driver; the two-node routing run; the conflict probe;
   the map host's listener on a real port; the physics guest's own frontier and translation checks; the Lean
   interpreter's proofs; the reference game's two-copy, relay and load scripts and its packet test; the control of the

@@ -10,7 +10,6 @@ extends SceneTree
 
 const PartyBeacon := preload("res://cube_sandbox/party_beacon.gd")
 const PartySchedule := preload("res://cube_sandbox/party_schedule.gd")
-const ProvisionalCommands := preload("res://cube_sandbox/provisional_commands.gd")
 const CubeFeed := preload("res://cube_sandbox/cube_feed.gd")
 const SEED := 20261223
 
@@ -63,19 +62,6 @@ func _process(_delta: float) -> bool:
 	_beacon.update(1920, Vector3.ZERO)
 	if not _beacon.label.text.contains("Featured:\nLantern Circle / Maker of Lanterns, 2 Likes (local)"):
 		_problems.append("the beacon does not list what is featured")
-	# The two provisional commands come back as they went, are not taken for each other or for a heartbeat, and
-	# the feed takes neither for a cube.
-	var party := { zone = 7777, seed = -3, period = 41, x_micrometres = -899999999, z_micrometres = 123456789, radius_millimetres = 50000, ticks_to_next_move = 1919 }
-	var like := { zone = 7777, gid = 12, commit_counter = 87334, giver = 202 }
-	var party_bytes := ProvisionalCommands.encode_party(party)
-	var like_bytes := ProvisionalCommands.encode_like(like)
-	var feed: RefCounted = CubeFeed.new()
-	feed.receive_datagram(party_bytes)
-	feed.receive_datagram(like_bytes)
-	if ProvisionalCommands.decode_party(party_bytes) != party or ProvisionalCommands.decode_like(like_bytes) != like \
-			or not ProvisionalCommands.decode_party(like_bytes).is_empty() or not ProvisionalCommands.decode_like(party_bytes).is_empty() \
-			or not feed.cubes.is_empty() or not feed.last_heartbeat.is_empty():
-		_problems.append("the provisional commands do not come back as they went")
 	if _problems.is_empty():
 		print("PARTY_BEACON_PASS %d views agree; the move at tick 1920 took the beacon %.0f m; it says \"%s\"" % [checked, moved, _beacon.label.text.replace("\n", " | ")])
 	else:

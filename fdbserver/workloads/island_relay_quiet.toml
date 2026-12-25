@@ -1,0 +1,13 @@
+# island_relay, another situation: the transaction of a first grab starts a second late, and the holder is quiet
+# until it has ended, as one is whose lease may pass. The grab is sent again meanwhile, by the client that has no
+# answer yet. The copy is told nothing, because the grab may land, and the grab is then answered as committed.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayQuiet'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    actions_to_hold = 1
+    held_is_quiet = true

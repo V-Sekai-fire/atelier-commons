@@ -10,6 +10,8 @@ const XrRig := preload("xr_rig.gd")
 const BUTTONS := {
 	&"by_button": [LEFT_HAND, ACTION_JOINT_STEP], &"grip_click": [-1, ACTION_GRAB], &"ax_button": [RIGHT_HAND, ACTION_LIKE],
 }
+## A stick this near its middle is at rest.
+const STICK_REST := 0.15
 
 var rig: XROrigin3D
 
@@ -43,6 +45,10 @@ func sample(p_delta: float, p_tick: int) -> void:
 		parts[part].tick = p_tick
 		if parts[part].valid:
 			parts[part].pose = rig.part_transform(part)
+	# The left stick walks the way the head faces.
+	var stick: Vector2 = rig.hands[0].get_vector2(&"primary")
+	var facing: Vector3 = Basis(Vector3.UP, parts[HEAD].pose.basis.get_euler().y) * Vector3(stick.x, 0.0, -stick.y)
+	walk = Vector2(facing.x, facing.z) if stick.length() > STICK_REST else Vector2.ZERO
 
 
 func haptic(p_part: int, p_amplitude: float, p_seconds: float) -> void:

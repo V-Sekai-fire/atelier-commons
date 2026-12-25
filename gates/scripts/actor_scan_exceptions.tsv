@@ -1,0 +1,9 @@
+# count	path -- the lines gates/scripts/actor_scan.sh counts in each file that is not an actor yet. Counts go down only.
+18	fdbserver/netphys/NetphysDrive.h
+6	fdbserver/netphys/NetphysHost.h
+6	fdbserver/netphys/NetphysMetricsPost.h
+8	fdbserver/netphys/netphys_wtclient.cpp
+20	fdbserver/netphys/netphysd_main.cpp
+17	fdbserver/netphys/tools/netphys_loadclient.cpp
+2	packaging/netphys-flow/NetphysFlowEdgeProof.cpp
+2	packaging/netphys-flow/NetphysdFlow.cpp

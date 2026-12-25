@@ -1,0 +1,12 @@
+# Planted control for island_relay_late_timer: the holder counts its lease in ticks of the timer that came late. This
+# run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayLateTimerControlLeaseInTicks'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    timer_late_seconds = 4.0
+    plant_lease_in_ticks = true

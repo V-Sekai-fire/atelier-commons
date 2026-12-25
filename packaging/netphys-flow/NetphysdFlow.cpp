@@ -28,7 +28,7 @@
 #include "flow/genericactors.h"
 
 #include "fdbserver/netphys/NetphysFeed.h"
-#include "NetphysFlowEdge.h"
+#include "fdbserver/workloads/NetphysFlowEdge.h"
 
 #include "fz_ca.h"
 

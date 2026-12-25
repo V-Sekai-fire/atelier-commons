@@ -32,6 +32,7 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include "fdbserver/netphys/NetphysVisGate.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/netphys_motion_sample.h"
+#include "fdbserver/netphys/session_wire.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -168,6 +169,7 @@ struct LoadOptions {
 	uint32_t firstGid = 1;
 	uint32_t playerBase = 1000;
 	bool resetWorld = false;
+	bool sayHello = false; // the island authority takes nothing from a session before it has welcomed it
 };
 
 struct LoadSummary {
@@ -255,7 +257,8 @@ enum class Flag {
 	Roster,
 	TravelSpeed,
 	Misplace,
-	Interest
+	Interest,
+	Hello
 };
 
 struct FlagName {
@@ -281,6 +284,7 @@ const FlagName FLAG_NAMES[] = {
 	{ "--travel-speed", Flag::TravelSpeed, true },
 	{ "--misplace", Flag::Misplace, true },
 	{ "--interest", Flag::Interest, false },
+	{ "--hello", Flag::Hello, false },
 };
 
 // "player x y z layer" a line, in metres; blank lines and lines from '#' are skipped.
@@ -372,6 +376,9 @@ bool parseOptions(int p_count, char** p_arguments, int p_first, LoadOptions& r_o
 		case Flag::Interest:
 			r_options.stubInterest = true;
 			break;
+		case Flag::Hello:
+			r_options.sayHello = true;
+			break;
 		}
 	}
 	if (!r_options.roster.empty()) {
@@ -390,6 +397,7 @@ constexpr int REQUEST_ATTEMPTS = 8;
 constexpr uint64_t CONNECT_TIMEOUT_MICROSECONDS = 12000000;
 constexpr uint64_t CONNECT_RETRY_MICROSECONDS = 2000000;
 constexpr int CONNECT_ATTEMPTS = 4;
+constexpr uint64_t HELLO_RETRY_MICROSECONDS = 250000;
 constexpr uint64_t GRAB_TIMEOUT_MICROSECONDS = 20000000;
 constexpr double HOLD_HEIGHT_METRES = 0.55;
 constexpr double HOLD_CIRCLE_METRES = 0.05;
@@ -432,6 +440,8 @@ struct BotSession {
 	uint32_t player = 0;
 	bool up = false;
 	uint64_t upAtMicroseconds = 0;
+	uint64_t token = 0; // the session a WELCOME gave it
+	uint64_t helloSentMicroseconds = 0;
 	uint64_t connectStartedMicroseconds = 0;
 	int connectAttempts = 0;
 	LinkCounters link;
@@ -563,6 +573,19 @@ void sendRequest(BotSession& r_bot, uint8_t p_action, uint32_t p_zone, uint32_t 
 	r_bot.requestAttempts++;
 }
 
+void sayHello(LoadRun const& p_run, BotSession& r_bot, uint64_t p_now) {
+	if (r_bot.helloSentMicroseconds != 0 && p_now - r_bot.helloSentMicroseconds < HELLO_RETRY_MICROSECONDS) {
+		return;
+	}
+	uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+	island_authority::encode_session(island_authority::COMMAND_HELLO,
+	                                 island_authority::SessionCommand{ p_run.options.zone, r_bot.player, 0 },
+	                                 bytes);
+	fz_quic_send_datagram(r_bot.quic, bytes, sizeof bytes);
+	flushBot(r_bot, p_now);
+	r_bot.helloSentMicroseconds = p_now;
+}
+
 // p_outcome is the reply's outcome byte, or -1 when every attempt timed out.
 void finishRequest(LoadRun& r_run, BotSession& r_bot, int p_outcome) {
 	r_bot.requestPending = false;
@@ -649,7 +672,9 @@ void handleBotDatagram(LoadRun& r_run, BotSession& r_bot, const uint8_t* p_bytes
 	case netphys::WIRE_REPLY_BYTES: {
 		uint8_t outcome = 0;
 		uint32_t gid = 0;
-		netphys::decodeReply(p_bytes, outcome, gid);
+		if (!netphys::decodeReply(p_bytes, outcome, gid) || outcome == netphys::ANSWER_PENDING) {
+			break; // its real answer comes later
+		}
 		r_bot.replies++;
 		if (r_bot.requestPending && gid == r_bot.requestGid) {
 			finishRequest(r_run, r_bot, outcome);
@@ -657,6 +682,11 @@ void handleBotDatagram(LoadRun& r_run, BotSession& r_bot, const uint8_t* p_bytes
 		break;
 	}
 	case netphys::ENTITY_PACKET_BYTES: {
+		island_authority::SessionCommand welcome;
+		if (island_authority::decode_session(p_bytes, p_length, island_authority::COMMAND_WELCOME, welcome)) {
+			r_bot.token = welcome.token;
+			break;
+		}
 		netphys::EntityPacket packet;
 		// A cube frame. An island heartbeat is 100 bytes too, and is not one.
 		if (!netphys::decodeEntityPacket(p_bytes, packet) || (packet.classOwner >> 24) != CLASS_PROP) {
@@ -689,7 +719,7 @@ void handleBotDatagram(LoadRun& r_run, BotSession& r_bot, const uint8_t* p_bytes
 	}
 }
 
-// Read every queued packet. The engine keeps one datagram, so it is taken before the next packet is read.
+// Read every queued packet. One may hold several datagrams, and all are taken before the next is read.
 void drainBot(LoadRun& r_run, BotSession& r_bot, uint64_t p_now) {
 	uint8_t packet[2048];
 	uint8_t datagram[FZ_WT_DATAGRAM_MAX];
@@ -711,8 +741,7 @@ void drainBot(LoadRun& r_run, BotSession& r_bot, uint64_t p_now) {
 		                 LOOPBACK_ADDRESS,
 		                 r_bot.localPort,
 		                 p_now);
-		size_t length = fz_quic_take_datagram(r_bot.quic, datagram, sizeof datagram);
-		if (length > 0) {
+		while (size_t length = fz_quic_take_datagram(r_bot.quic, datagram, sizeof datagram)) {
 			handleBotDatagram(r_run, r_bot, datagram, length, p_now);
 		}
 	}
@@ -846,7 +875,10 @@ void advancePhase(LoadRun& r_run, uint64_t p_now) {
 				bot.up = true;
 				bot.upAtMicroseconds = p_now;
 			}
-			allUp = allUp && bot.up;
+			if (r_run.options.sayHello && bot.up && bot.token == 0) {
+				sayHello(r_run, bot, p_now);
+			}
+			allUp = allUp && bot.up && (!r_run.options.sayHello || bot.token != 0);
 		}
 		reconnectStalledBots(r_run, p_now);
 		if (allUp || p_now >= r_run.phaseDeadlineMicroseconds) {
@@ -1349,8 +1381,7 @@ int runStubServer(std::string const& p_certificateDirectory, uint32_t p_zone, do
 			fz_quic_incoming(
 			    peer.quic, packet, (size_t)received, sourceAddress, sourcePort, LOOPBACK_ADDRESS, port, now);
 			peer.up = peer.up || fz_quic_session(peer.quic) == FZ_WT_UP;
-			size_t length = fz_quic_take_datagram(peer.quic, datagram, sizeof datagram);
-			if (length > 0) {
+			while (size_t length = fz_quic_take_datagram(peer.quic, datagram, sizeof datagram)) {
 				handleStubDatagram(peer, stubSocket, datagram, length, now);
 			}
 			peer.link.packetsIn++;

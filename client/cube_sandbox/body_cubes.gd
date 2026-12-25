@@ -20,6 +20,8 @@ class Part extends RefCounted:
 	var pose := Transform3D.IDENTITY
 	var grab_wait_seconds := 0.0
 	var push_tick := -1
+	## Its RELEASE is sent and not yet answered.
+	var releasing := false
 	var position_at_last_push := Vector3.ZERO
 
 
@@ -68,7 +70,10 @@ func part_holding(p_zone: int, p_gid: int) -> Part:
 func receive_reply(p_reply: Dictionary) -> bool:
 	for part in parts:
 		if part.hold.gid == p_reply.get("gid", -1):
-			part.hold.committed = p_reply.outcome == CubeHold.OUTCOME_COMMITTED
+			if part.releasing and p_reply.outcome == CubeHold.OUTCOME_BUSY:
+				return true # it is asked again
+			part.hold.committed = p_reply.outcome == CubeHold.OUTCOME_COMMITTED and not part.releasing
+			part.releasing = false
 			return true
 	return false
 
@@ -77,6 +82,7 @@ func receive_reply(p_reply: Dictionary) -> bool:
 func forget_holds() -> void:
 	for part in parts:
 		part.hold.committed = false
+		part.releasing = false
 		part.grab_wait_seconds = 0.0
 		part.push_tick = -1
 
@@ -103,6 +109,22 @@ func process(p_delta: float, p_transport: Object, p_player: int, p_tick: int) ->
 		part.position_at_last_push = part.pose.origin
 		part.push_tick = p_tick
 		p_transport.send_datagram(hold.push(p_player, p_tick + 1))
+
+
+## Lets every part go and asks again until the authority answers: the person is on the tick, and is no longer cubes.
+func let_go(p_delta: float, p_transport: Object, p_player: int) -> void:
+	for part in parts:
+		if part.hold.committed:
+			part.hold.committed = false
+			part.releasing = true
+			part.push_tick = -1
+			part.grab_wait_seconds = 0.0
+		if not part.releasing:
+			continue
+		part.grab_wait_seconds -= p_delta
+		if part.grab_wait_seconds <= 0.0:
+			part.grab_wait_seconds = GRAB_RETRY_SECONDS
+			p_transport.send_datagram(CubeHold.request(CubeHold.OP_RELEASE, part.hold.zone, part.hold.gid, p_player))
 
 
 ## Lets every part go.

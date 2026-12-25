@@ -1,0 +1,11 @@
+# Planted control for island_relay_two_zones: a connection that asks for zone 1 is welcomed and served by zone 0's
+# holder, and not sent on. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayTwoZonesControlWrongZoneServed'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'
+    plant_wrong_zone_served = true

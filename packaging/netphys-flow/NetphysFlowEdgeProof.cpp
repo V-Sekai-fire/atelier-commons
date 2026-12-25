@@ -16,8 +16,8 @@
 #include "flow/Platform.h"
 #include "flow/flow.h"
 
-#include "NetphysFlowEdge.h"
 #include "fdbserver/netphys/NetphysFeed.h"
+#include "fdbserver/workloads/NetphysFlowEdge.h"
 #include "fdbserver/netphys/NetphysWire.h"
 
 #include "fz_ca.h"

@@ -1,0 +1,12 @@
+# Planted miss for island_relay's visibility check: one viewer is handed nothing for four ticks in every 32.
+# The check MUST find it, so this run MUST
+# fail. The gate plants the same miss in every other situation.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayMiss_viewer_left_out'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_miss = 'viewer_left_out'
