@@ -43,6 +43,10 @@
 #include "fdbserver/spatial_fabric/socket_io.h"
 #include "fdbserver/spatial_fabric/web_socket_frame.h"
 
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
@@ -604,6 +608,60 @@ void test_session() {
 	        sent_by(broken.handle_event(socket_event(SocketIoServer::EventKind::message, "x"))) == "close");
 }
 
+// Runs `recurse` in a process of its own and says whether it died there.
+template <class Function>
+bool dies(Function recurse) {
+	std::fflush(stdout);
+	pid_t child = fork();
+	if (child == 0) {
+		struct rlimit no_core = { 0, 0 };
+		setrlimit(RLIMIT_CORE, &no_core);
+		recurse();
+		_exit(0);
+	}
+	int status = 0;
+	return child > 0 && waitpid(child, &status, 0) == child && WIFSIGNALED(status);
+}
+
+std::string nested(const char* open, const char* innermost, const char* close, size_t depth) {
+	std::string text;
+	for (size_t level = 0; level < depth; level++) {
+		text += open;
+	}
+	text += innermost;
+	for (size_t level = 0; level < depth; level++) {
+		text += close;
+	}
+	return text;
+}
+
+// The deepest texts a message can hold. JavaScript's own reader takes them, so what refuses one is what the action
+// wants of its data, as with any other data of the wrong kind.
+void test_deep_json() {
+	const size_t message = SessionOptions().maximum_payload;
+	const std::string lists = nested("[", "", "]", message / 2 - 20);
+	const std::string objects = nested("{\"a\":", "1", "}", message / 6 - 20);
+	std::string written;
+	check("lists as deep as a message allows are read and written back", canonical_json(lists, written));
+	check("and are what was sent", written == lists);
+	check("objects as deep as a message allows are read and written back", canonical_json(objects, written));
+	check("and are what was sent", written == objects);
+	control("lists left open as deep as a message allows", !canonical_json(std::string(message, '['), written));
+	control("objects left open as deep as a message allows",
+	        !canonical_json(nested("{\"a\":", "", "", message / 5), written));
+
+	SocketIoEvent event;
+	check("an event whose argument is that deep is read",
+	      parse_socket_io_event("[\"login\"," + lists + "]", event) && event.name == "login" && event.argument == lists);
+	std::string data;
+	control("lists are no action's data, however deep", !normalize_action_data(lists, data));
+	check("an object that deep is an object", normalize_action_data(objects, data) && data == objects);
+	control("the parser that recurses dies of the same lists", dies([&lists] {
+		        rapidjson::Document document;
+		        document.Parse<JAVASCRIPT_PARSE & ~unsigned(rapidjson::kParseIterativeFlag)>(lists.data(), lists.size());
+	        }));
+}
+
 // JSON as JavaScript reads and writes it. Each expected text is what JSON.stringify(JSON.parse(input)) gives.
 void test_canonical_json() {
 	struct Number {
@@ -1119,6 +1177,7 @@ int main(int argc, char** argv) {
 	test_datagram_fragment();
 	test_session();
 	test_canonical_json();
+	test_deep_json();
 	test_object_json();
 	test_map_trigonometry();
 	test_signed_fabric(corpus);
