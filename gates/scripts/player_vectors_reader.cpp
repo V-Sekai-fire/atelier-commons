@@ -261,13 +261,39 @@ void check_draw(std::string const& p_line) {
 	require(checked > 100, "nothing is drawn: " + text(p_line, "name"));
 }
 
+void check_depth(std::string const& p_line) {
+	std::vector<std::vector<double>> late = rows(p_line, "late");
+	std::vector<std::vector<double>> behind = rows(p_line, "behind");
+	netphys::drawing::Depth depth;
+	size_t next = 0;
+	size_t checked = 0;
+	for (uint64_t tick = 1; tick <= whole(p_line, "ticks"); tick++) {
+		depth.heard(1000 + tick);
+		for (; next < late.size() && late[next].at(0) <= (double)tick; next++) {
+			if (late[next].at(0) > 0) {
+				depth.came(1000 + tick - (uint64_t)late[next].at(1));
+			}
+		}
+		for (uint64_t state = 0; state < whole(p_line, "in_time"); state++) {
+			depth.came(1000 + tick);
+		}
+		double now = depth.advance(1);
+		if (checked < behind.size() && behind[checked].at(0) == (double)tick) {
+			require(std::abs(now - behind[checked].at(1)) < 2e-6,
+			        text(p_line, "name") + ": another depth at tick " + std::to_string(tick));
+			checked++;
+		}
+	}
+	require(checked >= 6 && checked == behind.size(), "no depth is checked: " + text(p_line, "name"));
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
 	std::ifstream file(p_count > 1 ? p_arguments[1] : "");
 	std::string line;
 	std::string section;
-	int packets = 0, refused = 0, steps = 0, parts = 0, motions = 0, draws = 0;
+	int packets = 0, refused = 0, steps = 0, parts = 0, motions = 0, draws = 0, depths = 0;
 	while (std::getline(file, line)) {
 		if (line.rfind("  \"", 0) == 0) {
 			section = line.substr(3, line.find('"', 3) - 3);
@@ -290,18 +316,22 @@ int main(int p_count, char** p_arguments) {
 			} else if (section == "draws") {
 				check_draw(line);
 				draws++;
+			} else if (section == "depths") {
+				check_depth(line);
+				depths++;
 			}
 		}
 	}
-	std::printf("%d packets, %d refused, %d steps, %d parts, %d motions, %d draws, %d problems\n",
+	std::printf("%d packets, %d refused, %d steps, %d parts, %d motions, %d draws, %d depths, %d problems\n",
 	            packets,
 	            refused,
 	            steps,
 	            parts,
 	            motions,
 	            draws,
+	            depths,
 	            problems);
-	bool read_all = packets > 0 && refused > 0 && steps > 0 && parts > 0 && motions > 0 && draws > 0;
+	bool read_all = packets > 0 && refused > 0 && steps > 0 && parts > 0 && motions > 0 && draws > 0 && depths > 0;
 	std::printf("%s\n", problems == 0 && read_all ? "PASS" : "FAIL");
 	return problems == 0 && read_all ? 0 : 1;
 }

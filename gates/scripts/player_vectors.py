@@ -234,6 +234,30 @@ class Drawer:
         self.takes = max(self.LEAST, math.ceil(1.5 * way / (max(self.FASTEST, thing + self.FASTER) - thing)))
 
 
+class Depth:
+    """How many ticks behind the newest one others are drawn, in floats. Counted in what comes, and not in seconds."""
+
+    LEAST, MOST, CHANGES, SHRINKS = 3.0, 8.0, 0.05, 1 / 396
+
+    def __init__(self):
+        self.newest, self.wanted, self.behind = 0, self.LEAST, self.LEAST
+
+    def heard(self, tick):
+        self.newest = max(self.newest, tick)
+
+    def came(self, tick):
+        late = self.newest - min(self.newest, tick)
+        if late < self.LEAST:
+            self.wanted = max(self.LEAST, self.wanted - self.SHRINKS)
+        else:
+            self.wanted = max(self.wanted, min(late + 2, self.MOST))
+
+    def advance(self, ticks):
+        most = self.CHANGES * ticks
+        self.behind += clamp(self.wanted - self.behind, -most, most)
+        return self.behind
+
+
 def client_part(player, zone, part, position, velocity, rotation, root, tick):
     layout = PLAYERS["part_layout"]
     payload = bytes(6) + struct.pack("<QIBBqq", tick, zone, layout, 0, root[1], root[2])
@@ -248,7 +272,7 @@ def text(values):
 
 def build():
     body = 1 << PART["head"] | 1 << PART["left_hand"] | 1 << PART["right_hand"]
-    packets, refused, steps, parts, motions, draws = [], [], [], [], [], []
+    packets, refused, steps, parts, motions, draws, depths = [], [], [], [], [], [], []
 
     def add_move(name, zone, player, tick, direction, mask, earlier=(), crossed=0, tick_there=0, zone_there=0):
         packets.append({"name": name, "kind": "move", "from": "client", "zone": zone, "player": player, "tick": str(tick),
@@ -422,13 +446,36 @@ def build():
                                               for line, came in arrivals],
                       "drawn": drawn})
 
+    # By tick: how late the states are that come in it, and how many in time.
+    for name, ticks, late, in_time in (
+            ("nothing is late", 60, {}, 1),
+            ("up to two ticks late is in time", 60, {10: 1, 20: 2}, 1),
+            ("one repair, and then it shrinks", 400, {10: 4}, 5),
+            ("later than the most", 200, {10: 20}, 0),
+            ("a second one while the first still shows", 300, {10: 3, 30: 5, 60: 4}, 8)):
+        depth, seen = Depth(), []
+        for tick in range(1, ticks + 1):
+            depth.heard(1000 + tick)
+            if tick in late:
+                depth.came(1000 + tick - late[tick])
+            for _ in range(in_time):
+                depth.came(1000 + tick)
+            behind = depth.advance(1)
+            if tick % 10 == 0:
+                seen.append([tick, round(behind, 6)])
+        depths.append({"name": name, "ticks": ticks, "late": [[tick, by] for tick, by in late.items()] or [[0, 0]],
+                       "in_time": in_time, "behind": seen})
+
     return {"_comment": "Written by gates/scripts/player_vectors.py; don't edit. packets: each decodes to its fields and "
                         "encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. The tick of an avatar and of a part from the authority counts those steps, not the heartbeat's tick. "
                         "parts: a client's part in the step in which the authority takes it up. "
                         "motions: where what was said at a tick puts a thing at a later one. "
                         "draws: what a viewer draws, at each moment (a tick and its fraction) the place in micrometres and the turn in codes. "
+                        "depths: how many ticks behind the newest others are drawn; in each tick first comes a state that is late, if one is listed, "
+                        "and then in_time states of that tick; within a millionth is right. "
                         "A line is its tick, the moment that was drawn when it came, place, velocity, rotation, turning; within 1 and a hundred-thousandth is right.",
-            "packets": packets, "refused": refused, "steps": steps, "parts": parts, "motions": motions, "draws": draws}
+            "packets": packets, "refused": refused, "steps": steps, "parts": parts, "motions": motions, "draws": draws,
+            "depths": depths}
 
 
 def rendered():
