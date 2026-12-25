@@ -167,9 +167,7 @@ int collectState(Session& s,
 }
 // Says HELLO for a zone until the island authority answers: 0 welcomed, 1 sent on to another instance, 2 refused, -1
 // nothing in time. A token of 0 asks for a new session, and the token of the session welcomed is written back.
-int say_hello(Session& r_session,
-              uint16_t p_server_port,
-              island_authority::SessionCommand& r_asked,
+int say_hello(Session& r_session, uint16_t p_server_port, island_authority::SessionCommand& r_asked,
               island_authority::Redirect& r_redirect) {
 	uint8_t hello[netphys::ENTITY_PACKET_BYTES];
 	island_authority::encode_session(island_authority::COMMAND_HELLO, r_asked, hello);
@@ -189,8 +187,7 @@ int say_hello(Session& r_session,
 			}
 			uint8_t outcome = 0;
 			uint32_t gid = 0;
-			if (count == (size_t)netphys::WIRE_REPLY_BYTES && netphys::decodeReply(answer, outcome, gid) &&
-			    outcome == 1) {
+			if (count == (size_t)netphys::WIRE_REPLY_BYTES && netphys::decodeReply(answer, outcome, gid) && outcome == 1) {
 				return 2;
 			}
 			struct timespec pause = { 0, 300000 };
