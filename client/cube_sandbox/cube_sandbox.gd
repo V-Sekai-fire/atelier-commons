@@ -55,8 +55,13 @@ const CAMERA_TARGET := Vector3(0, 0.9, 0)
 const SUN_DIRECTION := Vector3(-0.5, -1.0, 0.4)
 ## Where a person in a headset stands: back from the cubes, facing them.
 const PERSON_ORIGIN := Vector3(0.0, 0.0, 1.6)
+const NOTICE_METRES := 1.6
+## The notice stays where it is until the person looks this far away from it.
+const NOTICE_FOLLOWS_DEGREES := 35.0
 
-enum Phase { IDLE, DISCOVERING, CONNECTING, UP, WAITING }
+## TAKEN: another connection acts for the player. This one does not come back by itself, or the two would take the
+## player from one another for ever.
+enum Phase { IDLE, DISCOVERING, CONNECTING, UP, WAITING, TAKEN }
 
 ## False in tests, which hand over their own transport with start_with_transport().
 @export var autostart := true
@@ -145,6 +150,8 @@ var _attempt := 0
 var _stats_seconds := 0.0
 var _last_outcome := ""
 var _was_up := false
+var _notice := Label3D.new()
+var _notice_placed := false
 
 
 func _ready() -> void:
@@ -156,6 +163,17 @@ func _ready() -> void:
 	_hud.scheme_chosen.connect(apply_scheme)
 	add_child(joints)
 	add_child(peers)
+	_notice.name = "Notice"
+	_notice.top_level = true
+	_notice.font_size = 48
+	_notice.pixel_size = 0.0009
+	_notice.outline_size = 16
+	_notice.width = 1100.0
+	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_notice.shaded = false
+	_notice.no_depth_test = true
+	_notice.visible = false
+	add_child(_notice)
 	apply_scheme(scheme)
 	if not autostart:
 		return
@@ -243,7 +261,9 @@ func set_person(p_source: Node3D) -> bool:
 
 
 func _on_person_action(p_action: StringName, p_pressed: bool) -> void:
-	if p_pressed and p_action == joint_step_action:
+	if p_pressed and p_action == &"grab" and _phase == Phase.TAKEN:
+		_take_back()
+	elif p_pressed and p_action == joint_step_action:
 		joints.cycle_mode()
 	elif p_pressed and p_action == &"like":
 		like_cube(pointed_cube())
@@ -352,6 +372,23 @@ func cube_nodes() -> Dictionary:
 	return _cubes
 
 
+## The banner's words once more in the world: in a headset nobody sees the flat screen's.
+func _place_notice() -> void:
+	_notice.text = _hud.banner_text()
+	_notice.visible = person != null and not _notice.text.is_empty()
+	if not _notice.visible:
+		_notice_placed = false
+		return
+	var eyes := _view_camera().global_transform
+	var toward := _notice.global_position - eyes.origin
+	if _notice_placed and (-eyes.basis.z).angle_to(toward) < deg_to_rad(NOTICE_FOLLOWS_DEGREES) and toward.length() < 2.0 * NOTICE_METRES:
+		return
+	var ahead := -eyes.basis.z * Vector3(1.0, 0.0, 1.0)
+	ahead = ahead.normalized() if ahead.length() > 0.01 else Vector3.FORWARD
+	_notice.global_transform = Transform3D(Basis.looking_at(ahead), eyes.origin + ahead * NOTICE_METRES + Vector3.DOWN * 0.1)
+	_notice_placed = true
+
+
 func _show(p_text: String) -> void:
 	if not p_text.is_empty():
 		print("cube sandbox: ", p_text)
@@ -444,6 +481,7 @@ func _process(p_delta: float) -> void:
 	_retry_grab(p_delta)
 	_retry_releases(p_delta)
 	_confirm_placements()
+	_place_notice()
 	_draw_cubes()
 	peers.draw(feed, player, Time.get_ticks_usec(), _view_camera(), p_delta)
 	_show_loose_joints()
@@ -464,7 +502,9 @@ func _unhandled_input(p_event: InputEvent) -> void:
 		return
 	var button := p_event as InputEventMouseButton
 	if button != null and button.button_index == MOUSE_BUTTON_LEFT:
-		if button.pressed:
+		if button.pressed and _phase == Phase.TAKEN:
+			_take_back()
+		elif button.pressed:
 			_grab_at(button.position)
 		else:
 			_release()
@@ -708,6 +748,9 @@ func _poll_session() -> void:
 				_paint_cubes()
 			for datagram in transport.take_datagrams():
 				_feed_silent_seconds = 0.0
+				if hello.is_taken(datagram, configuration.zone, player):
+					_leave_taken()
+					return
 				var redirect := hello.receive(datagram, configuration.zone)
 				if not redirect.is_empty():
 					if _follow(redirect):
@@ -731,6 +774,26 @@ func _poll_session() -> void:
 			pass
 		_:
 			_wait_and_retry()
+
+
+func _leave_taken() -> void:
+	held = null
+	_held_by_hand = false
+	_releasing.clear()
+	transport.close()
+	feed.players.forget(feed)
+	_phase = Phase.TAKEN
+	_show("This player is now in use elsewhere. Press the trigger, G, or the mouse button to take them back.")
+
+
+func _take_back() -> void:
+	hello.token = 0
+	_attempt = 0
+	_was_up = false
+	if autostart:
+		_begin_attempt()
+	else:
+		_open_session(PackedStringArray())
 
 
 ## Another instance holds the zone: connects to that one. False when the redirect says nowhere to go, or here; the HELLO
@@ -954,6 +1017,8 @@ func _update_interface(p_delta: float) -> void:
 		mode = "authority <b>online</b> · you %x%s" % [player, (" · " + _last_outcome) if not _last_outcome.is_empty() else ""]
 	elif _phase == Phase.WAITING:
 		mode = "reconnecting… · attempt %d" % _attempt
+	elif _phase == Phase.TAKEN:
+		mode = "in use elsewhere"
 	else:
 		mode = "connecting to authority…"
 	_hud.set_stats(_zones_drawn().size(), _cubes.size(), holds, Engine.get_frames_per_second(), mode)
