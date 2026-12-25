@@ -40,6 +40,14 @@ engine="$scratch/engine/$(basename "$ENGINE")"
 project="$(wslpath -w "$scratch/project")"
 timeout 300 "$engine" --headless --path "$project" --import > "$scratch/import.out" 2>&1 < /dev/null || true
 
+. "$root/gates/scripts/running_program.sh"
+desk_pid() {
+	systemctl --user show -p MainPID --value "$ROLE_DESK_NAME-$1.service"
+}
+program_is "the desk's server" "$(desk_pid fdb)" "$FDB_SERVER"
+program_is "the bot" "$(desk_pid bot)" "$LOADCLIENT"
+echo "the client's engine: sha256 $(sha256sum < "$engine" | cut -d' ' -f1); its project: $(cd "$root" && git rev-parse HEAD 2> /dev/null || echo unknown)$(cd "$root" && git diff --quiet HEAD -- client 2> /dev/null || echo ", client/ changed since")"
+
 participant() { # a name, then its arguments; its verdict in the file of that name
 	local name="$1"
 	shift
@@ -57,6 +65,8 @@ wait
 for name in first second; do
 	grep -q '^PLAY_THROUGH_PASS' "$scratch/$name" || {
 		tail -20 "$scratch/$name.out"
+		program_still "the desk's server"
+		program_still "the bot"
 		fail "the $name participant"
 	}
 done
@@ -65,10 +75,12 @@ participant alone --player=202 --grab=0 --watch=101:1,201:1 --watch-seconds=4
 grep -q '^PLAY_THROUGH_FAIL player 201: 0 cubes moved' "$scratch/alone" ||
 	fail "control: with the first participant gone, its cube was still seen to move, or something else failed"
 echo "control: with the first participant gone, the second fails for the carried cube"
+program_still "the bot"
 "$root/client/desk/role_desk_stop.sh" bot > /dev/null
 sleep 2
 participant quiet --player=203 --watch=101:1 --watch-seconds=4
 grep -q '^PLAY_THROUGH_FAIL player 101: 0 cubes moved' "$scratch/quiet" ||
 	fail "control: with the bot stopped, its cube was still seen to move, or something else failed"
 echo "control: with the bot stopped, the first fails for the bot's cube"
+program_still "the desk's server"
 echo "PASS island_client"
