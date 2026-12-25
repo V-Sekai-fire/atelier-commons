@@ -23,10 +23,11 @@ async function load(page,port){
   await page.goto('http://127.0.0.1:'+port+'/editor.html?preset=asian&qa=1',{waitUntil:'domcontentloaded'})
   await page.waitForFunction(()=>window.forma&&!forma.loading&&document.documentElement.dataset.ready==='true',null,{timeout:120000})
 }
-export async function studio({port=5848,reload=false}={}){
+export async function studio({port=5848,reload=false,fresh=false}={}){
   const shared=await chromium.connectOverCDP(address).catch(()=>null)
   const browser=shared??await launch([])
-  let page=shared?.contexts()[0]?.pages().find(p=>p.url().includes('/editor.html'))
+  // A fresh page works beside the shared one.
+  let page=fresh?null:shared?.contexts()[0]?.pages().find(p=>p.url().includes('/editor.html'))
   if(!page){
     page=await (shared?.contexts()[0]??browser).newPage()
     await page.setViewportSize({width:1100,height:1000})

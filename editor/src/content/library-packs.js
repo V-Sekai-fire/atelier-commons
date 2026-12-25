@@ -60,10 +60,12 @@ const packSchema=Object.fromEntries(packKinds.map(kind=>[kind,z.strictObject({
 })]))
 
 // Entries are remade here, so nothing on a label may name where a reference came from.
-const leak=/charadb|anhao|giaaibusi|taki[_ ]?auto|shisei|gallery|ギア|たき|\bAI\b|\b[A-Z]{3}-[0-9]{4}\b|char_[0-9]+|\bP[0-9]{3}\b|\bO[0-9]{3}\b|https?:/i
+const leak=/charadb|anhao|giaaibusi|taki[_ ]?auto|shisei|gallery|ギア|たき|\b[a-z]{3}-[0-9]{4}\b|char_[0-9]+|\b[po][0-9]{3}\b|https?:/i
+// Ai is also a given name.
+const machine=/\bAI\b/
 export function sourceLeak(pack){
   const texts=[pack.id,...pack.entries.flatMap(entry=>[entry.id,entry.name.en,entry.name.zh??'',...entry.tags,entry.style?.family??''])]
-  return texts.find(text=>leak.test(text))??null
+  return texts.find(text=>leak.test(text)||machine.test(text))??null
 }
 
 export function readPack(kind,input){

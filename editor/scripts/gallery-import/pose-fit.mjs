@@ -49,10 +49,15 @@ export function skeleton({jointNames,parents,joints,rotations}){
 }
 function unitQuaternion(q){const n=Math.hypot(...q);return q.map(v=>v/n)}
 
+const about=([x,y,z],t)=>{const c=Math.cos(t),s=Math.sin(t),d=1-c;return [c+x*x*d,x*y*d-z*s,x*z*d+y*s,y*x*d+z*s,c+y*y*d,y*z*d-x*s,z*x*d-y*s,z*y*d+x*s,c+z*z*d]}
+const degrees=Math.PI/180
+// How far a limb may turn about its own bone from its natural turn.
+export const twistLimit={upperarm:75*degrees,thigh:42*degrees,hand:85*degrees}
+
 // points: {name:[x,y,z]} in any one scale. Needed: thighs, upper arms, lower arms, hands,
 // calves and feet of both sides. Used when present: neck_01, head, nose and ears, knuckles
 // (middle_01, index_01, pinky_01), balls of the feet. A limb without its points keeps rest.
-export function fitPose(star,bones,points,{levelFeet=false,upper=false,noseRest=[0,-.12,1]}={}){
+export function fitPose(star,bones,points,{levelFeet=false,upper=false,noseRest=[0,-.12,1],headTurn=null}={}){
   const has=(...names)=>names.every(n=>points[n])
   const want=(a,b)=>unit(sub(points[b],points[a]))
   const rest=(a,b)=>unit(sub(bones.at(b),bones.at(a)))
@@ -74,7 +79,8 @@ export function fitPose(star,bones,points,{levelFeet=false,upper=false,noseRest=
 
   // Face direction from nose and ears when they were seen, else the neck line alone.
   let head=chest
-  if(has('nose','ear_l','ear_r')){
+  if(headTurn)head=headTurn
+  else if(has('nose','ear_l','ear_r')){
     const across=want('ear_r','ear_l'),ahead=unit(sub(points.nose,middle(points.ear_l,points.ear_r)))
     head=star.match([{to:across,from:[1,0,0]},{to:ahead,from:unit(noseRest)}])
   }else if(has('neck_01','head'))head=follow(chest,[{to:want('neck_01','head'),from:rest('neck_01','head')}])
@@ -82,6 +88,19 @@ export function fitPose(star,bones,points,{levelFeet=false,upper=false,noseRest=
 
   // A limb is two bones and a hinge. The rig's local +Z is the hinge, and both the
   // elbow and the knee fold about -Z. The hinge direction fades out as the limb straightens.
+  // The turn about direction `u` that separates two turns which both carry the bone onto it.
+  function twistAbout(R,u){
+    const frame=star.match([{to:[1,0,0],from:u}])
+    return star.swingTwist(mul(mul(frame,R),transpose(frame)),0).angle
+  }
+  // Carrying a bone to a far direction by the shortest arc twists it at random once the two
+  // are nearly opposite. Shoulders pass through the side of the body, so arms do here.
+  function natural(base,root,hinge,u){
+    const from=turn(base,rest(root,hinge))
+    if(!root.startsWith('upperarm'))return mul(star.match([{to:u,from}]),base)
+    const side=turn(base,[root.endsWith('_l')?1:-1,0,0])
+    return mul(mul(star.match([{to:u,from:side}]),star.match([{to:side,from}])),base)
+  }
   function limb(base,root,hinge,end,adjust){
     let upper=want(root,hinge),lower=want(hinge,end)
     if(adjust)[upper,lower]=adjust(upper,lower)
@@ -89,7 +108,14 @@ export function fitPose(star,bones,points,{levelFeet=false,upper=false,noseRest=
     const normal=cross(upper,lower),bend=Math.min(1,norm(normal)/.35)
     const pair={to:unit(normal).map(v=>-v),from:axis,weight:bend}
     const add=bend>.05?[pair]:[]
-    W[root]=follow(base,[{to:upper,from:rest(root,hinge)},...add])
+    const plain=natural(base,root,hinge,upper)
+    let angle=0
+    if(add.length){
+      const seen=follow(base,[{to:upper,from:rest(root,hinge)},{...pair,weight:.5}]),limit=twistLimit[root.replace(/_[lr]$/,'')]
+      angle=twistAbout(mul(seen,transpose(plain)),upper)*Math.min(1,bend*1.5)
+      angle=Math.max(-limit,Math.min(limit,angle))
+    }
+    W[root]=mul(about(upper,angle),plain)
     W[hinge]=follow(W[root],[{to:lower,from:rest(hinge,end)},...add])
   }
   for(const s of ['_l','_r']){
@@ -104,10 +130,17 @@ export function fitPose(star,bones,points,{levelFeet=false,upper=false,noseRest=
         // The forearm carries a turn of the palm. Take the twist about the bone out of
         // the wrist and give it to the forearm; its direction does not change.
         const along=want('lowerarm'+s,'hand'+s),relative=mul(hand,transpose(W['lowerarm'+s]))
-        const frame=star.match([{to:[1,0,0],from:along}])
-        const {twist}=star.swingTwist(transpose(mul(mul(frame,relative),transpose(frame))),0)
-        W['lowerarm'+s]=mul(mul(mul(transpose(frame),transpose(twist)),frame),W['lowerarm'+s])
-        W['hand'+s]=hand
+        let angle=twistAbout(relative,along),held=hand
+        // A palm read from behind arrives half a turn away. Take the reading an arm can make.
+        if(Math.abs(angle)>105*degrees){
+          const back=want('hand'+s,'middle_01'+s)
+          held=mul(about(back,Math.PI),hand)
+          angle=twistAbout(mul(held,transpose(W['lowerarm'+s])),along)
+        }
+        const kept=Math.max(-twistLimit.hand,Math.min(twistLimit.hand,angle))
+        if(kept!==angle)held=mul(about(along,kept-angle),held)
+        W['lowerarm'+s]=mul(about(along,kept),W['lowerarm'+s])
+        W['hand'+s]=held
       }
     }
   }
@@ -151,7 +184,7 @@ export function fitPose(star,bones,points,{levelFeet=false,upper=false,noseRest=
   measure('upperarm_r','upperarm_l')
   for(const s of ['_l','_r'])for(const [a,b] of [['upperarm','lowerarm'],['lowerarm','hand'],['hand','middle_01'],['thigh','calf'],['calf','foot'],['foot','ball']])measure(a+s,b+s)
   const list=Object.values(errors)
-  return {turns,errors,at:posed.at,chest,mean:list.reduce((s,v)=>s+v,0)/list.length,max:Math.max(...list)}
+  return {turns,errors,at:posed.at,chest,head,world,mean:list.reduce((s,v)=>s+v,0)/list.length,max:Math.max(...list)}
 }
 
 // Points read by hand from a front and a side picture, each in its own pixels. The side

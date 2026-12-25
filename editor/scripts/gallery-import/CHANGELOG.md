@@ -27,6 +27,9 @@ first: where the reference and a believable person disagree, the person wins and
 Where the reading is unsure the entry takes the calmer value, not the more detailed one. If it still looks half right,
 it is `blank`.
 
+A pose may be moved away from its reading to a believable one, where a viewer would not notice the move
+(operator, 2026-12-25). Such a pose is `fit: ground`, and the importer's report gives how far it was moved.
+
 2% is about 3 cm on a person, under half the width of a forearm. It is a choice made here, not a measured
 threshold of perception. An entry over its bar is worked on again, and is `blank` until it passes.
 
@@ -56,3 +59,54 @@ What is wrong, in the order it will be worked on:
 2. heads tip up by a constant amount;
 3. upper-body pictures show no legs, and the model invents them;
 4. the readings scatter by 2 to 3% themselves. The drawings mark each joint with a circle, which can be measured.
+
+Measured on all 233 single-figure poses after levelling (up is the direction square to every camera's right-hand
+axis), a neutral head taken from the median, and no invented legs:
+
+| Line | Poses | Worst joint, median | Mean joint, median | Under the 2% bar |
+| --- | --- | --- | --- | --- |
+| full body, general | 73 | 13.6% | 3.4% | 0 |
+| full body, 18+ | 80 | 11.7% | 3.3% | 0 |
+| upper body | 80 | 4.6% | 2.1% | 4 |
+
+This measure also counts the difference in proportions: the mannequin's limbs are longer than the Atelier body's.
+
+## Pose, iteration 3: perspective
+
+Six camera distances, 13 poses a line at most. Disagreement on the general full-body line fell from 0.103 to 0.091 of the
+radius at a distance of 8 radii; the other two lines moved by less than 0.002. Kept at 8. It is not the main error.
+
+## Pose, iterations 4 to 9
+
+The bar for a joint is moved, and this is the record of it: the error is now measured on the fitted pose drawn with the
+reference's own bone lengths, because the first measure mixed in the two bodies' proportions. A second bar is
+added, the outline: how far the edge of a posed body lies from the edge of the drawn figure.
+
+| Try | Sample | Result | Kept |
+| --- | --- | --- | --- |
+| 4. Move each landmark onto the joint circle drawn near it | 24 poses | worst joint 14.6% with, 13.7% without | no |
+| 5. Rest the figure on the floor by the kind of pose (seat, knees, feet, back) | 24 poses | by eye most standing, kneeling, squatting and bending poses now read as the drawn pose; the joint error rises, as a deliberate move must | yes |
+| 6. Start the fusion from every picture in turn; drop upside-down readings | 24 poses | worst joint before settling 13.7% to 7.2%; disagreement 0.103 to 0.073 | yes |
+| 7. Pose the open Momentum Human Rig until its silhouette covers all pictures | 16 poses | outline misses by 0.94% of height on average | yes |
+| 8. Prefer the pose that is easier to hold; try each solution with near and far exchanged | 16 poses | 3 of 16 changed, all to a lower effort and a smaller outline miss | yes |
+| 9. Give each limb a natural turn, and limit the twist about its bone | 16 poses | twists over 110 degrees: 20 to 4 | yes |
+| 10. Ask the depth map which joint is nearer | 16 poses | outline and joint error tie; one lying figure that floated now lies flat | yes |
+
+The effort is a simple rule on segment weights and lever arms. It has not been checked against a muscle model yet.
+
+All 233 single-figure poses, before hands: the outline misses by 0.92% (general full body) and 0.89% (18+ full body) of
+height, median. The worst edge is under 4% on 93 of these 153.
+
+## Hands
+
+48 hands of 24 upper-body poses. Read as skin on skin: 8. With everything behind the hand painted as dark cloth, found
+by the depth map: 20. Hands that are not read take the editor's relaxed curl; hands that carry weight lie flat.
+
+## Clothing, iteration 1: the term table
+
+2,824 outfits. 1,253 have their main pieces and can be worn, 36 of them with nothing missing or approximate. The rest are
+blank. What is missing, by how many outfits need it: socks 398, sandals 383, heels 320, cardigan 271, jacket 251, camisole
+231, long coat 215, flat shoes 202, one-piece swimwear and bodysuits 197, hats 195, scarves 187, trousers 184. This is the
+order in which parts are to be built.
+
+23 entries are left out of the 18+ set because the costume is school wear or the card describes its adult as youthful.
