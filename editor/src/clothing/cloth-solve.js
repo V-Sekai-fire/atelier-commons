@@ -13,7 +13,8 @@ export const gravity=9.81
 // The flat measures of a sewn mesh. `material` holds u v for every corner of
 // every triangle, because the two sides of a seam lie apart in the flat cloth.
 // fabric: density kg/m2; warp, weft N/m; shear N/m per radian; bend_warp,
-// bend_weft, bend_bias N m, as the KES-F tester defines them.
+// bend_weft, bend_bias N m, as the KES-F tester defines them; loss in seconds,
+// what shearing and bending lose (membrane.js, bend.js).
 export function measure_cloth({count,triangles,material,fabric}){
   const mass=new Float64Array(count),hinges=hinges_of(triangles)
   const area=e=>{
@@ -68,7 +69,7 @@ export function moving_surface({positions,triangles,thickness=.002,reach=.04}){
 
 export function make_cloth({position,triangles,material,fabric,pinned,surface,rest=0,friction=.4,drag=1,iterations=12,memory=0,quantum=1e-12}){
   const count=position.length/3,{mass,hinges,stiffness}=measure_cloth({count,triangles,material,fabric})
-  const terms=[membrane({triangles,material,...fabric}),bend({hinges,rest,stiffness})]
+  const terms=[membrane({triangles,material,...fabric}),bend({hinges,rest,stiffness,loss:fabric.loss})]
   const loose=Array.from({length:count},(_,i)=>i).filter(i=>!pinned[i])
   if(surface)terms.push(contact({vertices:loose,surface,friction}))
   const solver=make_solver({position,mass,pinned,terms,iterations,memory,quantum}),{body}=solver
