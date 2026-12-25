@@ -1,0 +1,8 @@
+# A planted control of spatial_fabric_hub: an action whose reads are always too old is started over for ever.
+[[test]]
+testTitle = 'spatial_fabric_hub_control_endless_runs'
+    [[test.workload]]
+    testName = 'spatial_fabric_gate'
+    suite = 'hub'
+    plant = 'endless_runs'
+    guestElf = 'map_guest.elf'

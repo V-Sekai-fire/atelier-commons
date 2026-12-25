@@ -497,6 +497,11 @@ bytes. A double is its 64 bits, and a single is the 64 bits of the double it wid
 `("msf", "done", …)` is written in the same transaction as the action it records. A commit whose outcome is
 unknown is retried, and the retry finds the row and returns its answer instead of running the action twice.
 
+An action's answer is a snapshot: everything in it is as of one version. FoundationDB serves reads of a version for
+about five seconds, and a run that needs longer is started over at a new version. After five such runs the action
+is answered `{"nResult":-1,"aResultSet":[]}`, so a search under an object that holds too much for one snapshot
+says that it failed, and never gives a part of what it should have found.
+
 ## The overlay
 
 A map with an upstream origin routes each request by one test. The test is the rule of the core contract's
