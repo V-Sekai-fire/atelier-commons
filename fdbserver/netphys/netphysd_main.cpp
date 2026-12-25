@@ -63,6 +63,7 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include <optional>
 #include <pthread.h>
 #include <signal.h>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1464,7 +1465,9 @@ int main(int argc, char** argv) {
 #ifdef NETPHYSD_PLANTED
 	// The build that the live gate must fail, by NETPHYSD_PLANT.
 	const std::string plant = "," + envOr("NETPHYSD_PLANT", "") + ","; // one, or several with commas
-	std::function<bool(const char*)> planted = [&plant](const char* p_name) {
+	std::set<std::string> plantNames = { "" };
+	std::function<bool(const char*)> planted = [&plant, &plantNames](const char* p_name) {
+		plantNames.insert(p_name);
 		return plant.find(std::string(",") + p_name + ",") != std::string::npos;
 	};
 	people.defects.loses = planted("loss_5") ? 5 : 0;
@@ -2070,6 +2073,15 @@ int main(int argc, char** argv) {
 	int64_t deadline = runSeconds > 0 ? now + runSeconds : 0;
 #ifdef NETPHYSD_PLANTED
 	const bool peopleWait = planted("people_wait"); // people are stepped and sent only after their island's commit
+	for (size_t at = 1; at < plant.size();) { // a misspelt one would run as if nothing were planted
+		size_t comma = plant.find(',', at);
+		std::string name = plant.substr(at, comma - at);
+		if (!plantNames.contains(name)) {
+			std::fprintf(stderr, "netphysd: NETPHYSD_PLANT names %s, which this build has not\n", name.c_str());
+			std::_Exit(2);
+		}
+		at = comma + 1;
+	}
 #else
 	const bool peopleWait = false;
 #endif

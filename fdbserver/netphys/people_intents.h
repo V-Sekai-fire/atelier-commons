@@ -38,10 +38,11 @@
 
 namespace netphys::intents {
 
-// How long after a change its state goes again, twice: a burst of loss is seldom as long.
-constexpr uint64_t REPEATED_AFTER_STEPS[] = { 1, 3 };
-constexpr uint32_t REPEATS = 2;
-constexpr uint64_t KEYFRAME_EVERY_STEPS = 32;
+// How long after a change its state goes again: a burst of loss is seldom as long.
+// [players.avatar_repeated_after_ticks]
+constexpr uint64_t REPEATED_AFTER_STEPS[] = { 1, 3, 7 };
+constexpr uint32_t REPEATS = 3;
+constexpr uint64_t KEYFRAME_EVERY_STEPS = 32; // [players.avatar_keyframe_ticks]
 // How long the host goes on telling of somebody who has left: until three keyframes of theirs have gone.
 constexpr uint64_t LEFT_TOLD_STEPS = 3 * KEYFRAME_EVERY_STEPS + REPEATED_AFTER_STEPS[REPEATS - 1];
 constexpr int64_t PART_OFF_MOST_UM = 3000;
@@ -75,6 +76,14 @@ inline player::Avatar believed(State const& p_sent, uint64_t p_tick) {
 	avatar.root = stepped(avatar.root, avatar.velocity, p_tick - avatar.tick);
 	avatar.tick = p_tick;
 	return avatar;
+}
+
+// Whether a keyframe is due. Each goes in two steps running: of who stands still nothing else comes, and at 5 lost in a
+// hundred three single ones in a row are lost too often, after which a receiver takes the person away.
+inline bool keyframe_due(uint64_t p_sent_at, uint64_t p_step, uint32_t p_number) {
+	return sight::turn_since(p_sent_at, p_step, KEYFRAME_EVERY_STEPS, p_number) ||
+	       (p_step > p_sent_at &&
+	        (p_step + KEYFRAME_EVERY_STEPS - p_number % KEYFRAME_EVERY_STEPS) % KEYFRAME_EVERY_STEPS == 1);
 }
 
 // When the state of the last change is to go again.
@@ -115,8 +124,7 @@ public:
 		bool may_again = first || p_step >= repeats.changed_at + sight::RING_EVERY_STEPS[p_ring];
 		bool changed = leaves || other_ring || (may_again && (wrong || unrepeated));
 		bool repeated = !changed && repeats.due(p_step);
-		bool keyframe =
-		    !first && !p_defects.no_keyframes && sight::turn_since(sent_at, p_step, KEYFRAME_EVERY_STEPS, number);
+		bool keyframe = !first && !p_defects.no_keyframes && keyframe_due(sent_at, p_step, number);
 		if (!changed && !repeated && !keyframe && !p_defects.everything) {
 			return false;
 		}
@@ -162,8 +170,7 @@ public:
 			told = true;
 		}
 		bool repeated = !changed && repeats.due(p_step);
-		bool keyframe =
-		    !first && !p_defects.no_keyframes && sight::turn_since(sent_at, p_step, KEYFRAME_EVERY_STEPS, p_now.player);
+		bool keyframe = !first && !p_defects.no_keyframes && keyframe_due(sent_at, p_step, p_now.player);
 		if (!changed && !repeated && !keyframe && !p_defects.everything) {
 			return false;
 		}
