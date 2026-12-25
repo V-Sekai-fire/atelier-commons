@@ -42,7 +42,7 @@ friend, and where a new player starts. Read [verbs](verbs.md) first, then [world
 - Whoever comes back, and whoever is seen from a new server, starts as not told.
 
 Several copies at once were tried in the model and left out. One copy and a smooth curve do the same for less data.
-Whether bad links get a second copy is [an open question](where_the_work_stands.md#bad-links).
+Bad links get no second copy either. A later turn is to help them: see [bad links](where_the_work_stands.md#bad-links).
 
 ### How others are drawn
 

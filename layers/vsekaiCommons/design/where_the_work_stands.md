@@ -13,8 +13,8 @@ from the handovers on the branches.
   control wasn't run, and when the check was a model, or had no window and no graphics card.
 - A branch marked "handover" has a file that says more than this page. Each branch is at the end, under [the
   branches](#the-branches).
-- The rules that were decided are on the pages they belong to. The questions that only the project's owner can
-  answer are under [open questions](#open-questions-for-the-projects-owner).
+- The rules that were decided are on the pages they belong to. What the project's owner answered, and the
+  one question that is left, are under [the owner's answers](#the-owners-answers).
 
 ## The pieces at a glance
 
@@ -51,7 +51,7 @@ step 2 needs it:
 - The map host, its repairs, and accounts. The map host still must not land without its repairs.
 - The timelines and mailboxes, the carried cubes, and the translated guest.
 - The recruited role. Its basic run fails, the cause isn't known, and the answer on
-  [taking an island over](#taking-an-island-over-early) makes it larger.
+  [taking an island over](#taking-an-island-over) makes it larger.
 - The crowd, the legs, the live muscles, Mire and Maro, the hair shapes, and the film.
 
 Work on the documents' tooling, the commands that run the procedures, and the gates stops too, but for what a
@@ -305,8 +305,8 @@ commits to `flake.nix` that stop builds from sharing a compiler server can land 
 2. Test the check of who sees whom with planted misses, and look into the ten situations that weren't judged.
 3. Merge the timelines and mailboxes. 20 files conflict.
 4. Compile, and run the simulation of people at a border with two seeds and nine controls.
-5. Build a planned handover, then an earlier takeover. The takeover waits for [three
-   answers](#open-questions-for-the-projects-owner).
+5. Build a planned handover, then an earlier takeover. The takeover follows
+   [the owner's answer](#taking-an-island-over).
 
 **Branches:** `role-meets-client-integration` (its page `authority.md`) and `roles-rings` (handover, and the
 page `taking_over_early.md`).
@@ -376,15 +376,14 @@ the hands swing on Mire.
 **Known limits.** The pelvis jumps by up to 2.7 cm when somebody starts or steps aside. In a run, an ankle goes
 up to 19 cm in one frame, and whether that's wrong isn't known.
 
-**Decided:** [no blending between clips](client.md#how-people-move), and a hand that nobody tracks swings by the
+**Decided:** the [three easings](client.md#how-people-move) stay, and a hand that nobody tracks swings by the
 feet. A hand taken from the clip jumped 11.4 cm at half of all changes of clip, and 34.6 cm at the worst. By the
 feet, it's off by 1.7 cm at most.
 
 **Next, in order:**
 
 1. Look at the hands on Mire.
-2. Measure the case that is missing in [the question about easing](#the-easing-of-foot-and-pelvis), and the cost
-   on a quiet machine.
+2. Measure the cost on a quiet machine.
 3. Repair the jump of the pelvis, and find out about the ankle.
 4. Run the whole gate, and build from the flake.
 5. Try the newer Mire, and Maro. Film it from the side.
@@ -453,8 +452,8 @@ and one inner lock passes another by up to 6 mm after jogging.
 **Maro** is begun and not finished. She's made from her author's published model, under Apache 2.0, and looks
 whole in pictures. Her springs fail the check: the outer back hair goes 30 mm and more into the upper arms, the
 side locks 27, and the tail 24 into the legs. What's left is the springs, a look at the shoulders, the license
-notice, a build, and the shading beside the original. [Her horns and ears](#maros-horns-and-ears) are a question
-to the owner.
+notice, a build, and the shading beside the original. She gets her horns and ears
+with the tail, as her author made her.
 
 **Branch:** `avbd-in-godot`. The handover is in the client's `README.md`.
 
@@ -590,57 +589,44 @@ content, and the bytes are stored nowhere yet.
 **Branches:** `map-host-and-socket`, `map-host-repairs-try` (its last commit's message is the handover), and
 `accounts-on-map-host` (handover, under "Where it was parked").
 
-## Open questions for the project's owner
+## The owner's answers
 
-Nobody else can answer these. The work around them can go on, except where it says so.
-
-**The owner answered all four on December 25, 2026.** The questions below, and the pages that link to them, are
-as they were asked and aren't rewritten yet. None of the answers starts work: the pieces they belong to are
-[frozen](#what-to-take-up-first).
-
-- Bad links: the delay before a direction takes effect is raised by some ticks. By how many isn't decided.
-- Taking an island over: no gap in time at a takeover, after a crash too, by a standby that is already running.
-  A server that the client is connected to tells it where to go. The page `taking_over_early.md` on
-  `roles-rings` is to be rewritten for this.
-- The easing of foot and pelvis: the rule against blending between clips is withdrawn.
-- Maro gets her horns and ears with the tail.
+The project's owner answered four questions on December 25, 2026. None of the answers starts work by itself: the pieces
+they belong to are [frozen](#what-to-take-up-first).
 
 ### Bad links
 
 On a link with a round trip of 200 ms, or with losses in bursts, fewer than 99.9 of 100 checks are right in the
 model. See [the comparison](moving.md#how-far-back-the-comparison).
 
-- **Accept it?** Then one copy of a packet is on its way at a time, as decided.
-- **Or send a second copy** on such links? That costs more data for each viewer, and hides a single loss.
+**Answered:** a direction takes effect some ticks later, and no second copy is sent. The model was then run for 0 to 4
+ticks:
 
-### Taking an island over early
+- One tick later about reaches the goal at 80 ms, and not at 200 ms.
+- Two ticks later reaches it at 200 ms too when 1 in 100 packets is lost. A person's own body then starts 63 ms later.
+- With 5 in 100 lost at 200 ms, or with bursts, four ticks aren't enough.
 
-When a server dies, its island stands still for an expected 3.5 to 4.5 seconds. That could be shorter. Three
-questions come first:
+**Still open:** one delay for everybody, or one that follows each person's link.
 
-1. May the cluster controller take an island from a server that may still be alive? The rows stay safe either
-   way. The server might only have been cut off.
-2. May people see up to 0.25 s that is then taken back?
-3. Who tells the client where to go: the directory, or another server that it's connected to? Without that, the
-   client waits for 3 seconds of silence, and an earlier takeover gains nothing for a player.
+### Taking an island over
 
-### The easing of foot and pelvis
+When a server dies, its island stands still for an expected 3.5 to 4.5 seconds today.
 
-The rule is no blending between clips. The legs don't blend clips, but they ease three things after a change.
-Does the rule forbid these too? How far each is off its way within three steps after a change, in centimeters
-(median, 95 in 100, most):
+**Answered:** there's no gap in time, after a crash too. A standby steps each island beside its owner and goes on at
+the next tick, so nobody sees anything that is taken back. A server that the client is connected to tells it where to
+go, and not the directory. The page `taking_over_early.md` on `roles-rings` proposes something else, and is to be written
+again.
 
-| | A foot in the air | The pelvis |
-| --- | --- | --- |
-| As it is | 1.3, 5.8, 10.5 | 0.1, 0.6, 1.4 |
-| Without the 0.22 s in which a foot in the air finds its new way | 1.3, 7.5, 42.3 | 0.1, 0.6, 1.4 |
-| Without the 0.07 s in which the pelvis settles under the neck | 1.2, 6.2, 10.5 | 0.1, 2.7, 5.8 |
-| Without the 0.3 s between matched and plain steps | Not measured | Not measured |
+### Foot and pelvis
+
+**Answered:** the rule against blending between clips is withdrawn, and the three easings stay as they are. See [how
+people move](client.md#how-people-move).
 
 ### Maro's horns and ears
 
-In her author's model the horns, the ears, and the tail are one part, a cow set. Only the tail is kept now. Does
-she get the horns and the ears too?
+In her author's model the horns, the ears, and the tail are one part, a cow set.
+
+**Answered:** she gets all of it. The ears then need springs, and the horns need colliders if hair can reach them.
 
 ## The branches
 
