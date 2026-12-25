@@ -1,0 +1,13 @@
+# Planted control for island_relay_late_restore: the holder counts its lease from when it had the rows, and not from its
+# claim. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayLateRestoreControlLeaseInTicks'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    restore_delay_seconds = 4.0
+    restores_to_delay = 1
+    plant_lease_in_ticks = true

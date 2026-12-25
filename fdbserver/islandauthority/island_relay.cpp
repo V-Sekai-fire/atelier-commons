@@ -497,6 +497,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	// It asks for its own zone first, by its id, so that instances that start together spread over the zones.
 	uint32_t first = (uint32_t)(p_shell->owner % ISLAND_ZONE_COUNT);
 	netphys::ClaimResult claim;
+	uint64_t renewed_at = 0; // when the claim was sent: the lease's term counts from then
 	for (;;) {
 		for (uint32_t offset = 0; offset < ISLAND_ZONE_COUNT && !claim.claimed; offset++) {
 			if (planted_defects().standbys_wait) {
@@ -504,8 +505,9 @@ Future<Void> claim_island(IslandShell* p_shell) {
 			}
 			uint32_t zone = (first + offset) % ISLAND_ZONE_COUNT;
 			try {
+				renewed_at = now_milliseconds();
 				Optional<netphys::ClaimResult> answered = co_await within(
-				    netphys::leaseClaim(adapter, zone, p_shell->owner, now_milliseconds(), LEASE_TERM_MILLISECONDS),
+				    netphys::leaseClaim(adapter, zone, p_shell->owner, renewed_at, LEASE_TERM_MILLISECONDS),
 				    RESTORE_TIMEOUT_MILLISECONDS);
 				if (answered.present()) {
 					claim = answered.get();
@@ -530,7 +532,16 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	p_shell->lease_held->zone = p_shell->zone;
 	p_shell->lease_held->epoch = claim.epoch;
 	p_shell->lease_held->held = true;
+	if (observations().recording) {
+		observations().claims.push_back(
+		    Observations::Renewal{ p_shell->zone, p_shell->owner, claim.epoch, (double)renewed_at / 1000.0, now() });
+	}
 
+	int& delays = planted_defects().restores_to_delay;
+	if (delays != 0) {
+		delays -= delays > 0 ? 1 : 0;
+		co_await delay(planted_defects().restore_delay_seconds);
+	}
 	Optional<Event> read;
 	while (!read.present()) {
 		Optional<Event> attempt = co_await within(restore_island(p_shell), RESTORE_TIMEOUT_MILLISECONDS);
@@ -539,6 +550,7 @@ Future<Void> claim_island(IslandShell* p_shell) {
 	Event event = read.get();
 	event.epoch = claim.epoch;
 	event.sequence = claim.tick;
+	event.lease_renewed_at = renewed_at;
 	p_shell->party_seed = event.party_seed;
 	TraceEvent("IslandAuthority_Claimed", p_shell->id)
 	    .detail("Zone", p_shell->zone)

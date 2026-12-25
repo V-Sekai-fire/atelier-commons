@@ -59,7 +59,8 @@ constexpr uint64_t LEASE_TERM_MILLISECONDS = 3000; // [tick.lease.term_ms]
 // With no commit for the term less its margin the holder says nothing that claims authority: a second holder may
 // be near.
 constexpr uint64_t LEASE_MARGIN_MILLISECONDS = 750; // [tick.lease.margin_ms]
-constexpr uint64_t QUIET_AFTER_TICKS = (LEASE_TERM_MILLISECONDS - LEASE_MARGIN_MILLISECONDS) * TICK_HZ / 1000;
+constexpr uint64_t QUIET_AFTER_MILLISECONDS = LEASE_TERM_MILLISECONDS - LEASE_MARGIN_MILLISECONDS;
+constexpr uint64_t DURABILITY_WINDOW_MILLISECONDS = DURABILITY_WINDOW_TICKS * 1000 / TICK_HZ;
 // The concentric halos (presence.md, "What every player sees"). Ring n reaches halo 0's radius times 4^n, and is read
 // every 2 * 4^(n-1) ticks: 16, 4 and 1 a second for rings 1, 2 and 3. Within ring 1 the rows of a neighbouring island
 // say who is near, and what either island has within ring 1 of the other is what the live exchange for halo 0 is
@@ -248,6 +249,10 @@ struct PlantedDefects {
 	bool free_release_refused = false; // a release of a cube that nobody holds is refused
 	bool replies_unidentified = false; // an answer does not repeat its request's identity
 	bool quiet_late = false; // the holder goes quiet a margin late: it delivers on a lease with no margin left
+	bool lease_counted_in_ticks = false; // the lease's age is the timer's firings since it was heard to be renewed
+	double timer_late_seconds = 0; // not a defect: the next firing of a tick timer comes this much late, once
+	double restore_delay_seconds = 0; // not a defect: an island's rows take this much longer to read back
+	int restores_to_delay = 0; // for this many restores; -1 is every one
 	bool commit_delay_within_timeout = false; // not a defect: the delay is the database's, and counts as its time
 	bool commits_stalled = false; // a write-behind commit waits here, as behind a database that has stopped
 	uint64_t stalled_owner = 0; // the instance whose commits wait; 0 is every instance
@@ -446,6 +451,7 @@ struct Observations {
 		double landed_at = 0;
 	};
 	std::vector<Renewal> renewals;
+	std::vector<Renewal> claims; // the same of a claim, and of a renewal before the island's first span
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
 	std::vector<FeedMessage> messages;

@@ -1419,6 +1419,10 @@ struct IslandRelayWorkload : TestWorkload {
 	bool plant_arrival_order;
 	int states_wanted;
 	double phase_seconds;
+	bool plant_lease_in_ticks;
+	double timer_late_seconds;
+	double restore_delay_seconds;
+	int restores_to_delay;
 	bool comes_back;
 	bool plant_connection_by_address;
 	bool late_joiner;
@@ -1519,6 +1523,10 @@ struct IslandRelayWorkload : TestWorkload {
 		wants_across = getOption(options, "wants_across"_sr, ""_sr).toString();
 		states_wanted = getOption(options, "states_wanted"_sr, 64);
 		phase_seconds = getOption(options, "phase_seconds"_sr, 120.0);
+		plant_lease_in_ticks = getOption(options, "plant_lease_in_ticks"_sr, false);
+		timer_late_seconds = getOption(options, "timer_late_seconds"_sr, 0.0);
+		restore_delay_seconds = getOption(options, "restore_delay_seconds"_sr, 0.0);
+		restores_to_delay = getOption(options, "restores_to_delay"_sr, 0);
 		comes_back = getOption(options, "comes_back"_sr, false);
 		plant_connection_by_address = getOption(options, "plant_connection_by_address"_sr, false);
 		late_joiner = getOption(options, "late_joiner"_sr, false);
@@ -3084,6 +3092,10 @@ struct IslandRelayWorkload : TestWorkload {
 		double oldest_renewal = 0;
 		size_t renewal = 0;
 		std::map<std::pair<uint32_t, uint64_t>, double> renewed_at; // by zone and epoch: the newest landed send
+		// An epoch's claim comes before every tick delivered under it.
+		for (island_authority::Observations::Renewal const& claim : observations().claims) {
+			renewed_at[{ claim.zone, claim.epoch }] = claim.sent_at;
+		}
 		for (island_authority::TickPositions const& positions : observations().positions) {
 			while (renewal < observations().renewals.size() &&
 			       observations().renewals[renewal].landed_at <= positions.at) {
@@ -3384,6 +3396,20 @@ struct IslandRelayWorkload : TestWorkload {
 				co_await restart_every_instance(p_database);
 				planted_defects().took_effect("recruitment_off");
 			}
+			if (p_self->timer_late_seconds > 0) {
+				// The holder's own clock stops for longer than its lease lasts, and an instance that stood by takes the
+				// island meanwhile. No process is restarted.
+				size_t mark = b->accepted.size();
+				planted_defects().timer_late_seconds = p_self->timer_late_seconds;
+				deadline = now() + p_self->phase_seconds;
+				while (accepted_from_another(*b, first_owner, mark) < (size_t)p_self->states_wanted) {
+					if (now() > deadline) {
+						co_return p_self->fail("no instance took the island of a holder whose clock had stopped");
+					}
+					co_await delay(0.1);
+				}
+			}
+			planted_defects().restores_to_delay = p_self->restores_to_delay;
 			bool resumed = co_await restart_holder_and_wait(p_self, { 0 }, { b });
 			if (!resumed) {
 				co_return false;
@@ -4082,6 +4108,8 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.build_shown_before_commit = p_self->plant_build_before_commit;
 		defects.like_duplicates_counted = p_self->plant_like_counted_twice;
 		defects.wrong_zone_served = p_self->plant_wrong_zone_served;
+		defects.lease_counted_in_ticks = p_self->plant_lease_in_ticks;
+		defects.restore_delay_seconds = p_self->restore_delay_seconds;
 		defects.connection_by_address = p_self->plant_connection_by_address;
 		defects.identity_not_scoped = p_self->plant_identity_not_scoped;
 		defects.written_player_accepted = p_self->plant_written_player_accepted;
@@ -4148,6 +4176,7 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_build_before_commit, "build_shown_before_commit" },
 		       std::pair<bool, const char*>{ p_self->plant_like_counted_twice, "like_duplicates_counted" },
 		       std::pair<bool, const char*>{ p_self->plant_wrong_zone_served, "wrong_zone_served" },
+		       std::pair<bool, const char*>{ p_self->plant_lease_in_ticks, "lease_counted_in_ticks" },
 		       std::pair<bool, const char*>{ p_self->plant_connection_by_address, "connection_by_address" },
 		       std::pair<bool, const char*>{ p_self->plant_identity_not_scoped, "identity_not_scoped" },
 		       std::pair<bool, const char*>{ p_self->plant_written_player_accepted, "written_player_accepted" },

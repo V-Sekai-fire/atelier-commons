@@ -1,0 +1,12 @@
+# The instance that takes the island reads its rows back for longer than its lease lasts. Another has the island by
+# then, and the first one says nothing.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayLateRestore'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    restore_delay_seconds = 4.0
+    restores_to_delay = 1
