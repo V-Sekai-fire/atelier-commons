@@ -95,6 +95,27 @@ typedef size_t (*fz_datagram_source)(void *p_context, uint64_t p_now_us, uint8_t
 void fz_quic_set_datagram_source(fz_quic *p_quic, fz_datagram_source p_source, void *p_context);
 // Off, each packet carries one of the source's datagrams, and not as many as fit. On unless set.
 void fz_quic_set_bundling(fz_quic *p_quic, int p_on);
+// What became of each datagram that was sent, by its bytes: the peer acknowledged its packet, or the packet is taken to
+// be lost. One that was said to be lost may be said to have arrived later. It is told inside fz_quic_incoming and
+// fz_quic_prepare, and nothing is told of what was under way when the connection ended.
+typedef void (*fz_datagram_fate)(void *p_context, const uint8_t *p_bytes, size_t p_count, int p_arrived);
+void fz_quic_set_datagram_fate(fz_quic *p_quic, fz_datagram_fate p_fate, void *p_context);
+
+// Streams with both directions, on the session. Every piece that comes on one goes to the receiver, in order; p_ended:
+// it was the last, or the peer has given the stream up. With no receiver each is refused.
+typedef void (*fz_stream_receiver)(void *p_context, uint64_t p_stream, const uint8_t *p_bytes, size_t p_count, int p_ended);
+void fz_quic_set_stream_receiver(fz_quic *p_quic, fz_stream_receiver p_receiver, void *p_context);
+// UINT64_MAX when there is no session or the peer allows no more.
+uint64_t fz_quic_open_stream(fz_quic *p_quic);
+// All of it is kept until it can go. Not 0: there is no such stream.
+int fz_quic_send_on_stream(fz_quic *p_quic, uint64_t p_stream, const uint8_t *p_bytes, size_t p_count);
+// Neither end sends anything more on it.
+void fz_quic_end_stream(fz_quic *p_quic, uint64_t p_stream);
+
+// The connection ends when nothing has come for so long; the smaller of what the two ends say counts. Call before the
+// handshake.
+void fz_quic_set_idle_time(fz_quic *p_quic, uint64_t p_milliseconds);
+
 // The source holds a datagram: the connection asks for it, and for the next, as fast as it may send.
 int fz_quic_datagram_ready(fz_quic *p_quic);
 
