@@ -1952,18 +1952,6 @@ def typed_script : List Step :=
 def script : List Step :=
   physical_script ++ celestial_script ++ terrestrial_script ++ settled_script ++ typed_script
 
-/-- The log's operation numbers after the script, worked by hand: `root.md` 2.3, `physical.md` 1.1,
-`celestial.md` 1.4, `terrestrial.md` 0.1. -/
-def rootOperations : List Nat := [16, 16, 1, 3, 17, 16, 16, 16, 12, 12, 14, 12, 14, 13, 13, 14, 14, 14, 12, 16]
-def physicalOperations : List Nat :=
-  [16, 1, 1, 2, 4, 5, 8, 3, 16, 17, 4, 18, 16, 18, 17, 8, 8, 8, 5, 8, 8, 18, 16, 17]
-def celestial_operations : List Nat :=
-  [11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 1, 1, 3, 4, 4, 7, 8, 8, 8, 8, 21, 21, 22, 17, 19, 18, 19, 18, 18, 17, 23,
-   20, 13, 13, 13, 13, 14, 14, 12, 12, 12, 11, 13, 13, 14, 8, 8]
-def terrestrial_operations : List Nat :=
-  [14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 1, 2, 2, 3, 4, 4, 8, 9, 16, 17, 16, 2, 17, 5, 5, 5, 5, 5, 5, 2, 2,
-   16, 15, 15, 15, 5, 14, 14, 14, 14]
-
 /-! ## Planted controls: the model with one defect each. The script must catch every one. -/
 
 /-- The host with one row of a table changed. -/
@@ -2288,18 +2276,9 @@ def goldHeader : String :=
 def main (arguments : List String) : IO UInt32 := do
   let directory := arguments.headD "out"
   let mut failed := false
-  let (faults, finalMap, lines) := replay stock
+  let (faults, _, lines) := replay stock
   for fault in faults do
     IO.eprintln s!"FAIL    {fault}"
-    failed := true
-  if finalMap.rootLog.map (·.operation) != rootOperations || finalMap.physicalLog.map (·.operation) != physicalOperations ||
-      finalMap.celestial_log.map (·.operation) != celestial_operations ||
-      finalMap.terrestrial_log.map (·.operation) != terrestrial_operations then
-    IO.eprintln "FAIL    the log's operations are not the ones worked by hand"
-    IO.eprintln s!"        root {finalMap.rootLog.map (·.operation)}"
-    IO.eprintln s!"        physical {finalMap.physicalLog.map (·.operation)}"
-    IO.eprintln s!"        celestial {finalMap.celestial_log.map (·.operation)}"
-    IO.eprintln s!"        terrestrial {finalMap.terrestrial_log.map (·.operation)}"
     failed := true
   for (name, variant) in planted do
     if (replay variant).1.isEmpty then

@@ -39,7 +39,7 @@ That's 56 actions, with `login` and `logout` beside them.
 
 ## The rules for writing the model from them
 
-These were decided on 2026-12-23.
+These were decided on 2026-12-23, and rule 9 on 2026-12-25.
 
 1. Where the code plainly can't do what it means to, the model does what was meant. Each file lists these
    under "Plainly broken".
@@ -55,6 +55,10 @@ These were decided on 2026-12-23.
    converted: a string sent where a number is wanted is refused, and so is a number sent where a string is
    wanted. This is a decided departure. The stock database converts both (`"2.5"` is the whole number 3, and
    1e21 is the name `1e21`), and the stock service takes the text `"70"` for the class 70.
+9. The four logs of changes, `RMRootLog`, `RMCObjectLog`, `RMTObjectLog` and `RMPObjectLog`, are left out. This is
+   a decided departure. The stock database writes a row to one of them with each change, with the operation, the
+   persona, the object and the caller's address. No action reads them. The map writes no such row, and the model has
+   no log.
 
 > Warning: Rule 2 can make an answer differ from what the stock service sends. The stock browser was written
 > against the service, so each such difference is tested with the browser before it's relied on.

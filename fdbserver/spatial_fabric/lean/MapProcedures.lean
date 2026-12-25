@@ -42,7 +42,7 @@ An action is one transaction: an answer other than success leaves the map as it 
 
 | Rule | What the model does | Where |
 | --- | --- | --- |
-| 1 | `RMPObject:owner` succeeds: owner stored, log row, no event, counter unmoved | `physical.md` 6.5, 8 B1 |
+| 1 | `RMPObject:owner` succeeds: owner stored, no event, counter unmoved | `physical.md` 6.5, 8 B1 |
 | 1 | `RMRoot:owner` the same | `root.md` 6.3, 9 B1 and B2 |
 | 1, 6 | A string is stored as sent: no doubled apostrophe, no added backslash, nothing removed | `physical.md` 8 B2; `service.md` 8 V5 |
 | 1 | A re-parent that cannot advance a parent's counter answers one error row and -2 | `physical.md` 8 B3 |
@@ -80,6 +80,7 @@ An action is one transaction: an answer other than success leaves the map as it 
 | 3 | A celestial open refused for its colour has used the index it would have been given | `celestial.md` 2.2 |
 | 8 | A string given for a number, and a number given for a text, are refused with -1: nothing is converted | `service.md` 4.3; `root.md` 0.3 |
 | 8 | `subscribe` takes the class as a number alone, not as its text | `service.md` 3.2 |
+| 9 | No row is written to a log of changes | `root.md`, `physical.md`, `celestial.md` and `terrestrial.md`, wherever a log is named |
 | 4 | A parcel holding only physical objects, an attachment point holding nothing, a terrestrial type from 0 to 11, finite coordinates: not enforced | `terrestrial.md` D.3 items 10 to 13 |
 
 Rule 2 was not applied where the vendor's pages disagree among themselves and the stock files settle on the
@@ -288,14 +289,6 @@ def Map.counter (map : Map) (objectClass index : Nat) : Option Nat :=
   else if objectClass == classPhysical then (map.physical? index).map (·.eventCounter)
   else none
 
-def Map.logged (map : Map) (objectClass operation : Nat) (persona index : Int) : Map :=
-  if objectClass == classRoot then { map with rootLog := map.rootLog ++ [{ operation, persona, index }] }
-  else if objectClass == classCelestial then
-    { map with celestial_log := map.celestial_log ++ [{ operation, persona, index }] }
-  else if objectClass == classTerrestrial then
-    { map with terrestrial_log := map.terrestrial_log ++ [{ operation, persona, index }] }
-  else { map with physicalLog := map.physicalLog ++ [{ operation, persona, index }] }
-
 /-- `call_<Class>_Event`: the counter an event carries is the one read before the increment. `none` when the
 object is not there. -/
 def advance (variant : Variant) (map : Map) (objectClass index : Nat) : Option (Nat × Map) :=
@@ -464,9 +457,9 @@ def physicalUpdate (variant : Variant) (map : Map) (persona : Int) (data : List 
 /-! ## Attribute setters -/
 
 /-- The six `set_RMPObject_<Attribute>` procedures but for the owner: validate the object, validate the values,
-advance the counter, change the row, log, queue one event built from the arguments. -/
+advance the counter, change the row, queue one event built from the arguments. -/
 def physicalSetter (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
-    (signature : List (String × Kind)) (operation : Nat)
+    (signature : List (String × Kind))
     (failuresOf : Physical → List (String × Value) → List Failure)
     (change : List (String × Value) → Physical → Physical)
     (eventOf : Physical → List (String × Value) → String × List (String × Json)) : Outcome :=
@@ -485,18 +478,18 @@ def physicalSetter (variant : Variant) (map : Map) (persona : Int) (data : List 
         | none => refused variant map [(-1, "Failed to update RMPObject")]
         | some (counter, advanced) =>
           let (type, members) := eventOf object values
-          answered ((advanced.changePhysical object.index (change values)).logged classPhysical operation persona index) []
+          answered (advanced.changePhysical object.index (change values)) []
             [{ type, selfClass := classPhysical, selfIndex := object.index, childClass := 0, childIndex := 0,
                flags := eventFlagsChange, counter, object := members, child := [] }]
 
 def physicalName (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  physicalSetter variant map persona data [("Name_wsRMPObjectId", .text 48)] 1
+  physicalSetter variant map persona data [("Name_wsRMPObjectId", .text 48)]
     (fun _ values => nameFailures "Name_wsRMPObjectId" (textOf values "Name_wsRMPObjectId"))
     (fun values object => { object with name := (textOf values "Name_wsRMPObjectId").getD "" })
     (fun _ values => ("NAME", [("wsName", .string ((textOf values "Name_wsRMPObjectId").getD ""))]))
 
 def physicalType (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  physicalSetter variant map persona data typeSignature 2
+  physicalSetter variant map persona data typeSignature
     (fun object values =>
       typeFailures variant map (object.parentClass, object.parentIndex) (some object.subtype) values)
     (fun values object =>
@@ -508,7 +501,7 @@ def physicalType (variant : Variant) (map : Map) (persona : Int) (data : List (S
 
 /-- The event's form follows the subtype the object already has: an attachment point sends `sAttachment`. -/
 def physicalResource (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  physicalSetter variant map persona data resourceSignature 4
+  physicalSetter variant map persona data resourceSignature
     (fun _ values => resourceFailures values)
     (fun values object =>
       { object with resource := (integerOf values "Resource_qwResource").getD 0,
@@ -519,7 +512,7 @@ def physicalResource (variant : Variant) (map : Map) (persona : Int) (data : Lis
         ((textOf values "Resource_sName").getD "") ((textOf values "Resource_sReference").getD "")))
 
 def physicalTransform (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  physicalSetter variant map persona data transformSignature 5
+  physicalSetter variant map persona data transformSignature
     (fun _ values => transformFailures values)
     (fun values object =>
       { object with position := tripleOf values "Transform_Position_d", rotation := rotationOf values,
@@ -529,25 +522,25 @@ def physicalTransform (variant : Variant) (map : Map) (persona : Int) (data : Li
         (tripleOf values "Transform_Scale_d")))
 
 def physicalBound (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  physicalSetter variant map persona data boundSignature 8
+  physicalSetter variant map persona data boundSignature
     (fun _ values => boundFailures values)
     (fun values object => { object with bound := tripleOf values "Bound_d" })
     (fun _ values => ("BOUND", [("dd3Bound", tripleJson (tripleOf values "Bound_d"))]))
 
 /-- What a change of owner does once it is validated, for either class. As written the stock procedure cannot
-succeed; this is what its text and the vendor's pages mean: the owner is stored and logged, no event is queued
+succeed; this is what its text and the vendor's pages mean: the owner is stored, no event is queued
 and the counter stays. The two variants are the defects a control plants. -/
-def ownerChange (variant : Variant) (map : Map) (persona index : Int) (objectClass : Nat) (owner : Int)
+def ownerChange (variant : Variant) (map : Map) (index : Int) (objectClass : Nat) (owner : Int)
     (stored : Map) : Outcome :=
   if variant.ownerChangeFailsAtPush then refused variant map [(-9, "Failed to push events")]
   else if variant.ownerChangeQueuesEvent then
     match advance variant stored objectClass index.toNat with
     | none => refused variant map [(-1, "Failed to update owner")]
     | some (counter, advanced) =>
-      answered (advanced.logged objectClass 3 persona index) []
+      answered advanced []
         [{ type := "OWNER", selfClass := objectClass, selfIndex := index.toNat, childClass := 0, childIndex := 0,
            flags := eventFlagsChange, counter, object := [("twRPersonaIx", .ofInt owner)], child := [] }]
-  else answered (stored.logged objectClass 3 persona index) [] []
+  else answered stored [] []
 
 def physicalOwner (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
   match call variant data [("twRMPObjectIx", .bigInteger), ("Owner_twRPersonaIx", .bigInteger)] with
@@ -561,7 +554,7 @@ def physicalOwner (variant : Variant) (map : Map) (persona : Int) (data : List (
       if !failures.isEmpty then refused variant map failures
       else
         let owner := (integerOf values "Owner_twRPersonaIx").getD 0
-        ownerChange variant map persona index classPhysical owner
+        ownerChange variant map index classPhysical owner
           (map.changePhysical index.toNat fun object => { object with owner })
 
 def rootName (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
@@ -576,7 +569,7 @@ def rootName (variant : Variant) (map : Map) (persona : Int) (data : List (Strin
       | none, _ => refused variant map [(21, "Name_wsRMRootId is NULL")]
       | some _, none => refused variant map [(-1, "Failed to update RMRoot")]
       | some name, some (counter, advanced) =>
-        answered ((advanced.changeRoot index.toNat fun root => { root with name }).logged classRoot 1 persona index) []
+        answered (advanced.changeRoot index.toNat fun root => { root with name }) []
           [{ type := "NAME", selfClass := classRoot, selfIndex := index.toNat, childClass := 0, childIndex := 0,
              flags := eventFlagsChange, counter, object := [("wsName", .string name)], child := [] }]
 
@@ -592,7 +585,7 @@ def rootOwner (variant : Variant) (map : Map) (persona : Int) (data : List (Stri
       if !failures.isEmpty then refused variant map failures
       else
         let owner := (integerOf values "Owner_twRPersonaIx").getD 0
-        ownerChange variant map persona index classRoot owner (map.changeRoot index.toNat fun root => { root with owner })
+        ownerChange variant map index classRoot owner (map.changeRoot index.toNat fun root => { root with owner })
 
 /-! ## Open and close -/
 
@@ -632,7 +625,7 @@ def physicalOpen (variant : Variant) (map : Map) (persona : Int) (data : List (S
           let inserted :=
             { advanced with physicals := advanced.physicals ++ [object],
                             nextPhysicalIndex := advanced.nextPhysicalIndex + 1 }
-          answered (inserted.logged parentClass 16 persona parent) [[.opened object.index]]
+          answered inserted [[.opened object.index]]
             [{ type := "RMPOBJECT_OPEN", selfClass := parentClass, selfIndex := parent.toNat,
                childClass := classPhysical, childIndex := object.index, flags := variant.openFlags, counter,
                object := [], child := physicalMembers object }]
@@ -689,7 +682,7 @@ def physicalClose (variant : Variant) (map : Map) (persona : Int) (data : List (
             if variant.deletesDescendants then subtree advanced advanced.physicals.length [closed.toNat]
             else [closed.toNat]
           let deleted := { advanced with physicals := advanced.physicals.filter fun object => !doomed.contains object.index }
-          answered (deleted.logged parentClass 17 persona parent) []
+          answered deleted []
             (if variant.queuesCloseEvent then
               [{ type := "RMPOBJECT_CLOSE", selfClass := parentClass, selfIndex := parent.toNat,
                  childClass := classPhysical, childIndex := closed.toNat, flags := eventFlagsClose, counter,
@@ -750,7 +743,7 @@ def physicalParent (variant : Variant) (map : Map) (persona : Int) (data : List 
               { type := "RMPOBJECT_OPEN", selfClass := parentClass.toNat, selfIndex := parentIndex.toNat,
                 childClass := classPhysical, childIndex := object.index, flags := variant.openFlags,
                 counter := openCounter, object := [], child := physicalMembers object }
-            answered (opened.logged classPhysical 18 persona index) []
+            answered opened []
               (if variant.reparentOpensBeforeClosing then [«open», close] else [close, «open»])
       | none, _, _ => refused variant map [(99, "wClass is invalid")]
 
@@ -1007,10 +1000,10 @@ def celestial_search (variant : Variant) (map : Map) (data : List (String × Jso
 /-! ## Celestial objects: attribute setters -/
 
 /-- The thirteen `set_RMCObject_<Attribute>` procedures but for the owner and the type: validate the object,
-validate the values, advance the counter, change the row, log, queue one event read from the row as changed.
+validate the values, advance the counter, change the row, queue one event read from the row as changed.
 `failures_of` gives `none` where the database itself refuses the call. -/
 def celestial_setter (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
-    (signature : List (String × Kind)) (operation : Nat)
+    (signature : List (String × Kind))
     (failures_of : Celestial → List (String × Value) → Option (List Failure))
     (change : List (String × Value) → Celestial → Celestial)
     (event_of : Celestial → String × List (String × Json)) : Outcome :=
@@ -1031,13 +1024,13 @@ def celestial_setter (variant : Variant) (map : Map) (persona : Int) (data : Lis
           | none => refused variant map [(-1, "Failed to update RMCObject")]
           | some (counter, advanced) =>
             let (type, members) := event_of (change values object)
-            answered ((advanced.change_celestial object.index (change values)).logged classCelestial operation persona index)
+            answered (advanced.change_celestial object.index (change values))
               []
               [{ type, selfClass := classCelestial, selfIndex := object.index, childClass := 0, childIndex := 0,
                  flags := eventFlagsChange, counter, object := members, child := [] }]
 
 def celestial_name (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data [("Name_wsRMCObjectId", .text 48)] 1
+  celestial_setter variant map persona data [("Name_wsRMCObjectId", .text 48)]
     (fun _ values =>
       some (nameFailures "Name_wsRMCObjectId" (textOf values "Name_wsRMCObjectId") ++
         failing (variant.refuses_empty_name && textOf values "Name_wsRMCObjectId" == some "") 21
@@ -1047,7 +1040,7 @@ def celestial_name (variant : Variant) (map : Map) (persona : Int) (data : List 
 
 /-- The event's form follows the subtype the object has: an attachment point sends `sAttachment`. -/
 def celestial_resource (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data resourceSignature 4
+  celestial_setter variant map persona data resourceSignature
     (fun _ values => some (resourceFailures values))
     (fun values object =>
       { object with resource := (integerOf values "Resource_qwResource").getD 0,
@@ -1058,7 +1051,7 @@ def celestial_resource (variant : Variant) (map : Map) (persona : Int) (data : L
         object.resource object.resource_name object.resource_reference))
 
 def celestial_bound (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data boundSignature 7
+  celestial_setter variant map persona data boundSignature
     (fun _ values =>
       some (if variant.refuses_negative_bound then boundFailures values else missing_failures boundNames values))
     (fun values object => { object with bound := tripleOf values "Bound_d" })
@@ -1067,7 +1060,7 @@ def celestial_bound (variant : Variant) (map : Map) (persona : Int) (data : List
 /-- The brightness and the reflectivity of an object in orbit are its orbit's axis, and stay. The event carries
 the mass, the gravity, the colour and the whole placement. -/
 def celestial_properties (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data celestial_properties_signature 8
+  celestial_setter variant map persona data celestial_properties_signature
     (fun _ values =>
       let failures := properties_failures values
       if failures.isEmpty && color_whole (real values "Properties_fColor") > color_limit then none else some failures)
@@ -1092,7 +1085,7 @@ def placement_event (variant : Variant) (type : String) (object : Celestial) : S
   (type, celestial_placement_members variant.celestial_text object)
 
 def celestial_position (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data (doubles position_names) 17
+  celestial_setter variant map persona data (doubles position_names)
     (fun object values => some (placement_class_failures object ++ missing_failures position_names values))
     (fun values object =>
       { leaving_orbit variant object with period := 0, origin := 0, orbit_spin_a := Double.zero,
@@ -1102,7 +1095,7 @@ def celestial_position (variant : Variant) (map : Map) (persona : Int) (data : L
 
 def celestial_spin (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
   celestial_setter variant map persona data
-    ([("Spin_dttxPeriod", .bigInteger), ("Spin_dttxOrigin", .bigInteger)] ++ doubles position_names) 19
+    ([("Spin_dttxPeriod", .bigInteger), ("Spin_dttxOrigin", .bigInteger)] ++ doubles position_names)
     (fun object values =>
       let period := integerOf values "Spin_dttxPeriod"
       some (placement_class_failures object ++ period_failures "Spin_dttxPeriod" period ++
@@ -1120,7 +1113,7 @@ and the reflectivity are kept: what those two held is lost. The axis is tested a
 def celestial_orbit (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
   celestial_setter variant map persona data
     ([("Orbit_dttxPeriod", .bigInteger), ("Orbit_dttxOrigin", .bigInteger), ("Orbit_dA", .double),
-      ("Orbit_dB", .double)] ++ doubles orbit_precession_names ++ doubles orbit_axis_names) 18
+      ("Orbit_dB", .double)] ++ doubles orbit_precession_names ++ doubles orbit_axis_names)
     (fun object values =>
       let period := integerOf values "Orbit_dttxPeriod"
       let failures :=
@@ -1144,7 +1137,7 @@ def celestial_orbit (variant : Variant) (map : Map) (persona : Int) (data : List
     (placement_event variant "ORBIT")
 
 def celestial_precession (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data (doubles precession_names) 23
+  celestial_setter variant map persona data (doubles precession_names)
     (fun object values =>
       some ((if object.is_ring then [(21, ring_placement_message)]
              else failing (!object.is_body && variant.precession_requires_body) 21 "The object isn't a body") ++
@@ -1158,7 +1151,7 @@ def celestial_precession (variant : Variant) (map : Map) (persona : Int) (data :
 /-- A ring's outer radius is kept where an orbit's first semi-axis is kept, and its inner radius where the
 second is. -/
 def celestial_ring (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data (doubles ["Ring_dInner", "Ring_dOuter"]) 20
+  celestial_setter variant map persona data (doubles ["Ring_dInner", "Ring_dOuter"])
     (fun object values =>
       let inner := realOf values "Ring_dInner"
       some (failing (!object.is_ring) 21 "The object isn't a ring" ++ positive_failures "Ring_dInner" inner ++
@@ -1174,7 +1167,7 @@ def celestial_ring (variant : Variant) (map : Map) (persona : Int) (data : List 
 
 /-- Any four numbers are a rotation: nothing asks for a length of one. -/
 def celestial_rotation (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data (doubles rotation_names) 21
+  celestial_setter variant map persona data (doubles rotation_names)
     (fun _ values =>
       let missing := missing_failures rotation_names values
       let squares := (rotation_names.map fun name => (real values name).value * (real values name).value).foldl (· + ·) 0
@@ -1187,7 +1180,7 @@ def celestial_rotation (variant : Variant) (map : Map) (persona : Int) (data : L
 
 /-- Any three numbers are a scale: nothing asks for a sign. -/
 def celestial_scale (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  celestial_setter variant map persona data (doubles scale_names) 22
+  celestial_setter variant map persona data (doubles scale_names)
     (fun _ values =>
       some (scale_names.flatMap fun name =>
         match realOf values name with
@@ -1208,7 +1201,7 @@ def celestial_owner (variant : Variant) (map : Map) (persona : Int) (data : List
       if !failures.isEmpty then refused variant map failures
       else
         let owner := (integerOf values "Owner_twRPersonaIx").getD 0
-        ownerChange variant map persona index classCelestial owner
+        ownerChange variant map index classCelestial owner
           (map.change_celestial index.toNat fun object => { object with owner })
 
 /-- `RMCObject:type` always refuses: several columns mean other things for other types, so a new type would
@@ -1222,7 +1215,7 @@ def celestial_type (variant : Variant) (map : Map) (persona : Int) (data : List 
       | some failure => refused variant map [failure]
       | none => refused variant map [(21, "A celestial object's type can't be changed")]
   else
-    celestial_setter variant map persona data celestial_type_signature 2 (fun _ _ => some [])
+    celestial_setter variant map persona data celestial_type_signature (fun _ _ => some [])
       (fun values object =>
         { object with type := natural values "Type_bType", subtype := natural values "Type_bSubtype",
                       fiction := natural values "Type_bFiction" })
@@ -1282,7 +1275,7 @@ def celestial_open (variant : Variant) (map : Map) (persona : Int) (data : List 
           let inserted :=
             { advanced with celestials := advanced.celestials ++ [object],
                             next_celestial_index := advanced.next_celestial_index + 1 }
-          answered (inserted.logged parent_class (if parent_class == classRoot then 12 else 11) persona parent)
+          answered inserted
             [[.columns [("twRMCObjectIx", .ofNat object.index)]]]
             [{ type := "RMCOBJECT_OPEN", selfClass := parent_class, selfIndex := parent.toNat,
                childClass := classCelestial, childIndex := object.index, flags := variant.openFlags, counter,
@@ -1307,7 +1300,7 @@ def terrestrial_subtree (map : Map) : Nat → List Nat → List Nat
     if more.isEmpty then members else terrestrial_subtree map fuel (members ++ more)
 
 /-- The map without these terrestrial objects, the terrestrial objects under them, and every physical object
-under any of those. No event and no log row is made for them. -/
+under any of those. No event is made for them. -/
 def without_terrestrials (variant : Variant) (map : Map) (first : List Nat) : Map :=
   if !variant.deletesDescendants then
     { map with terrestrials := map.terrestrials.filter fun object => !first.contains object.index }
@@ -1351,7 +1344,7 @@ def celestial_close (variant : Variant) (map : Map) (persona : Int) (data : List
           let deleted := without_terrestrials variant
             { advanced with celestials := advanced.celestials.filter fun object => !doomed.contains object.index }
             (if variant.deletesDescendants then under else [])
-          answered (deleted.logged parent_class (if parent_class == classRoot then 14 else 12) persona parent) []
+          answered deleted []
             (if variant.queuesCloseEvent then
               [{ type := "RMCOBJECT_CLOSE", selfClass := parent_class, selfIndex := parent.toNat,
                  childClass := classCelestial, childIndex := closed.toNat, flags := eventFlagsClose, counter,
@@ -1753,7 +1746,7 @@ def terrestrial_open (variant : Variant) (map : Map) (persona : Int) (data : Lis
             let inserted :=
               { advanced with terrestrials := advanced.terrestrials ++ [kept],
                               next_terrestrial_index := advanced.next_terrestrial_index + 1 }
-            some (answered (inserted.logged parent_class (if parent_class == classTerrestrial then 14 else 13) persona parent)
+            some (answered inserted
               [[.columns [("twRMTObjectIx", .ofNat sent.index)]]]
               [{ type := "RMTOBJECT_OPEN", selfClass := parent_class, selfIndex := parent.toNat,
                  childClass := classTerrestrial, childIndex := sent.index, flags := variant.openFlags, counter,
@@ -1781,8 +1774,7 @@ def terrestrial_close (variant : Variant) (map : Map) (persona : Int) (data : Li
       else
         match advance variant map parent_class parent.toNat, map.terrestrial? closed with
         | some (counter, advanced), some _ =>
-          answered ((without_terrestrials variant advanced [closed.toNat]).logged parent_class
-              (if parent_class == classTerrestrial then 15 else 14) persona parent) []
+          answered (without_terrestrials variant advanced [closed.toNat]) []
             (if variant.queuesCloseEvent then
               [{ type := variant.terrestrial_close_event_type, selfClass := parent_class, selfIndex := parent.toNat,
                  childClass := classTerrestrial, childIndex := closed.toNat, flags := eventFlagsClose, counter,
@@ -1994,9 +1986,9 @@ def terrestrial_search (variant : Variant) (map : Map) (data : List (String × J
 /-! ## Terrestrial objects: attribute setters -/
 
 /-- The five `set_RMTObject_<Attribute>` procedures but for the owner and the transform: validate the object,
-validate the values, advance the counter, change the row, log, queue one event built from the arguments. -/
+validate the values, advance the counter, change the row, queue one event built from the arguments. -/
 def terrestrial_setter (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json))
-    (signature : List (String × Kind)) (operation : Nat)
+    (signature : List (String × Kind))
     (failures_of : Terrestrial → List (String × Value) → List Failure)
     (change : List (String × Value) → Terrestrial → Terrestrial)
     (event_of : Terrestrial → List (String × Value) → String × List (String × Json)) : Outcome :=
@@ -2015,20 +2007,19 @@ def terrestrial_setter (variant : Variant) (map : Map) (persona : Int) (data : L
         | none => refused variant map [(-1, "Failed to update RMTObject")]
         | some (counter, advanced) =>
           let (type, members) := event_of object values
-          answered ((advanced.change_terrestrial object.index (change values)).logged classTerrestrial operation persona
-              index) []
+          answered (advanced.change_terrestrial object.index (change values)) []
             [{ type, selfClass := classTerrestrial, selfIndex := object.index, childClass := 0, childIndex := 0,
                flags := eventFlagsChange, counter, object := members, child := [] }]
 
 def terrestrial_name (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  terrestrial_setter variant map persona data [("Name_wsRMTObjectId", .text 48)] 1
+  terrestrial_setter variant map persona data [("Name_wsRMTObjectId", .text 48)]
     (fun _ values => nameFailures "Name_wsRMTObjectId" (textOf values "Name_wsRMTObjectId"))
     (fun values object => { object with name := (textOf values "Name_wsRMTObjectId").getD "" })
     (fun _ values => ("NAME", [("wsName", .string ((textOf values "Name_wsRMTObjectId").getD ""))]))
 
 /-- The new type is held to the object's own parent. What is under the object is not looked at. -/
 def terrestrial_type (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  terrestrial_setter variant map persona data celestial_type_signature 2
+  terrestrial_setter variant map persona data celestial_type_signature
     (fun object values =>
       terrestrial_type_failures variant map (object.parent_class, object.parent_index) (some object.subtype) values)
     (fun values object =>
@@ -2040,7 +2031,7 @@ def terrestrial_type (variant : Variant) (map : Map) (persona : Int) (data : Lis
 
 /-- The event's form follows the subtype the object has: an attachment point sends `sAttachment`. -/
 def terrestrial_resource (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  terrestrial_setter variant map persona data resourceSignature 4
+  terrestrial_setter variant map persona data resourceSignature
     (fun _ values => resourceFailures values)
     (fun values object =>
       { object with resource := (integerOf values "Resource_qwResource").getD 0,
@@ -2052,14 +2043,14 @@ def terrestrial_resource (variant : Variant) (map : Map) (persona : Int) (data :
         ((textOf values "Resource_sReference").getD "")))
 
 def terrestrial_bound (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  terrestrial_setter variant map persona data boundSignature 8
+  terrestrial_setter variant map persona data boundSignature
     (fun _ values =>
       if variant.refuses_negative_bound then boundFailures values else missing_failures boundNames values)
     (fun values object => { object with bound := tripleOf values "Bound_d" })
     (fun _ values => ("BOUND", [("dd3Bound", tripleJson (tripleOf values "Bound_d"))]))
 
 def terrestrial_properties (variant : Variant) (map : Map) (persona : Int) (data : List (String × Json)) : Outcome :=
-  terrestrial_setter variant map persona data (terrestrial_properties_names.map fun name => (name, Kind.tinyInteger)) 9
+  terrestrial_setter variant map persona data (terrestrial_properties_names.map fun name => (name, Kind.tinyInteger))
     (fun _ values => terrestrial_properties_failures variant values)
     (fun values object =>
       { object with lock_to_ground := natural values "Properties_bLockToGround",
@@ -2083,7 +2074,7 @@ def terrestrial_owner (variant : Variant) (map : Map) (persona : Int) (data : Li
       if !failures.isEmpty then refused variant map failures
       else
         let owner := (integerOf values "Owner_twRPersonaIx").getD 0
-        ownerChange variant map persona index classTerrestrial owner
+        ownerChange variant map index classTerrestrial owner
           (map.change_terrestrial index.toNat fun object => { object with owner })
 
 /-- `set_RMTObject_Transform`: the coordinate kind's validator, then the counter, the event with the transform as
@@ -2124,7 +2115,7 @@ def terrestrial_transform (variant : Variant) (map : Map) (persona : Int) (data 
                          coordinate_c := if kind == coordinate_null then Double.zero else real values "dC",
                          matrix := placed.matrix,
                          inverse := if variant.transform_writes_inverse then placed.inverse else row.inverse }
-            some (answered (changed.logged classTerrestrial 5 persona index) []
+            some (answered changed []
               [{ type := "TRANSFORM", selfClass := classTerrestrial, selfIndex := object.index, childClass := 0,
                  childIndex := 0, flags := eventFlagsChange, counter,
                  object := transformMembers shown_position shown_rotation shown_scale, child := [] }])

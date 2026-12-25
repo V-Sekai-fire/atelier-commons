@@ -245,28 +245,16 @@ structure Terrestrial where
   inverse : List Double
   deriving Repr, BEq, Inhabited
 
-/-- A row of `RMRootLog`, `RMCObjectLog`, `RMTObjectLog` or `RMPObjectLog`, without its time and address. No action
-reads the log. -/
-structure LogRow where
-  operation : Nat
-  persona : Int
-  index : Int
-  deriving Repr, BEq, Inhabited
-
 /-- The map. Each list of objects is kept in rising index order, and no index is given out twice. -/
 structure Map where
   roots : List Root
   physicals : List Physical
   nextPhysicalIndex : Nat
   administrators : List Int
-  rootLog : List LogRow
-  physicalLog : List LogRow
   celestials : List Celestial := []
   next_celestial_index : Nat := 1
   terrestrials : List Terrestrial := []
   next_terrestrial_index : Nat := 1
-  celestial_log : List LogRow := []
-  terrestrial_log : List LogRow := []
   deriving Repr, BEq, Inhabited
 
 /-- The parent a root shows. The vendor's schema page gives 0 and 0; the stock seed row holds 52 and 1. -/
@@ -277,7 +265,7 @@ def seedRootParentIndex : Nat := 0
 def seed : Map :=
   { roots := [{ parentClass := seedRootParentClass, parentIndex := seedRootParentIndex, index := 1,
                 eventCounter := 0, flags := flagsFull, name := "Root", owner := 1 }],
-    physicals := [], nextPhysicalIndex := 1, administrators := [1], rootLog := [], physicalLog := [] }
+    physicals := [], nextPhysicalIndex := 1, administrators := [1] }
 
 def Map.root? (map : Map) (index : Int) : Option Root := map.roots.find? fun root => (root.index : Int) == index
 

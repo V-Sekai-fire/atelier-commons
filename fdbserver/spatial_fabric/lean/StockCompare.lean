@@ -123,11 +123,6 @@ def bound_values (bound : Triple) : List (String × Val) :=
 def matrix_names : List String :=
   ["d00", "d01", "d02", "d03", "d10", "d11", "d12", "d13", "d20", "d21", "d22", "d23", "d30", "d31", "d32", "d33"]
 
-def log_rows (name : String) (rows : List Map.LogRow) : List (List (String × Val)) :=
-  rows.zipIdx.map fun (row, place) =>
-    [("dtCreated", .str "CURRENT_TIMESTAMP"), ("twLogIx", .int (place + 1)), ("bOp", .int row.operation),
-     ("dwIPAddress", .bin [127, 0, 0, 1]), ("twRPersonaIx", .int row.persona), (name, .int row.index)]
-
 /-- The rows the model's map stands for, table by table, each row as its columns by name.
 
 `seeded` is how a root's parent is held. The stock seed gives its root the parent class 52, index 1; the model
@@ -140,7 +135,6 @@ def rows_of_map (seeded : Bool) (map : Map.Map) : List (String × List (List (St
         else (root.parentClass, root.parentIndex)
       head_fields parent_class parent_index Map.classRoot root.index root.eventCounter root.flags ++
         [("Name_wsRMRootId", .str root.name), ("Owner_twRPersonaIx", .int root.owner)]),
-   ("RMRootLog", log_rows "twRMRootIx" map.rootLog),
    ("RMPObject", map.physicals.map fun object =>
       head_fields object.parentClass object.parentIndex Map.classPhysical object.index object.eventCounter object.flags ++
         [("Name_wsRMPObjectId", .str object.name), ("Type_bType", .int object.type),
@@ -149,7 +143,6 @@ def rows_of_map (seeded : Bool) (map : Map.Map) : List (String × List (List (St
          ("Resource_qwResource", .int object.resource), ("Resource_sName", .str object.resourceName),
          ("Resource_sReference", .str object.resourceReference)] ++
         transform_values object.position object.rotation object.scale ++ bound_values object.bound),
-   ("RMPObjectLog", log_rows "twRMPObjectIx" map.physicalLog),
    ("RMCObject", map.celestials.map fun object =>
       head_fields object.parent_class object.parent_index Map.classCelestial object.index object.event_counter
           object.flags ++
@@ -164,7 +157,6 @@ def rows_of_map (seeded : Bool) (map : Map.Map) : List (String × List (List (St
         [("Properties_fMass", .real object.mass), ("Properties_fGravity", .real object.gravity),
          ("Properties_fColor", .real object.color), ("Properties_fBrightness", .real object.brightness),
          ("Properties_fReflectivity", .real object.reflectivity)]),
-   ("RMCObjectLog", log_rows "twRMCObjectIx" map.celestial_log),
    ("RMTObject", map.terrestrials.map fun object =>
       head_fields object.parent_class object.parent_index Map.classTerrestrial object.index object.event_counter
           object.flags ++
@@ -175,7 +167,6 @@ def rows_of_map (seeded : Bool) (map : Map.Map) : List (String × List (List (St
         transform_values object.position object.rotation object.scale ++ bound_values object.bound ++
         [("Properties_bLockToGround", .int object.lock_to_ground), ("Properties_bYouth", .int object.youth),
          ("Properties_bAdult", .int object.adult), ("Properties_bAvatar", .int object.avatar)]),
-   ("RMTObjectLog", log_rows "twRMTObjectIx" map.terrestrial_log),
    ("RMTSubsurface", map.terrestrials.map fun object =>
       [("twRMTObjectIx", .int object.index), ("tnGeometry", .int object.coordinate), ("dA", .real object.coordinate_a),
        ("dB", .real object.coordinate_b), ("dC", .real object.coordinate_c)]),
@@ -213,8 +204,9 @@ def database_of_map (seeded : Bool) (map : Map.Map) : Database × List String :=
         next }), missing)
   ({ tables := built.map (·.1) }, (built.flatMap (·.2)).eraseDups)
 
-/-- The columns the correspondence does not compare: when a log row was written, its number, and from where. -/
-def uncompared (name : String) : Bool := name == "dtCreated" || name == "twLogIx" || name == "dwIPAddress"
+/-- The four logs of changes. Stock writes a row to one with each change, no action reads them, and the map keeps
+none (rule 9). -/
+def logs : List String := ["RMRootLog", "RMCObjectLog", "RMTObjectLog", "RMPObjectLog"]
 
 def shown : Val → String
   | .null => "NULL"
@@ -225,20 +217,28 @@ def shown : Val → String
   | .bin bytes => "0x" ++ String.join (bytes.map fun byte => (if byte < 16 then "0" else "") ++ hexadecimal true byte)
 
 /-- Every compared cell of a database, by table, row and column, and the three counters the model keeps. A row
-of a log is named by its place, any other by its key. -/
+without a key is named by its place, any other by its key. The logs are not among them: `logs_empty` holds a side
+to those. -/
 def cells (database : Database) : List (String × String) :=
-  stock_tables.flatMap fun (name, _) =>
+  (stock_tables.filter fun (name, _) => !logs.contains name).flatMap fun (name, _) =>
     match database.table? name with
     | none => []
     | some held =>
-      let keyed := !(primary_key held).isEmpty && !name.endsWith "Log"
+      let keyed := !(primary_key held).isEmpty
       (held.rows.zipIdx.flatMap fun (row, place) =>
         let label : String :=
           if keyed then ",".intercalate ((key_of held row).map shown) else toString (place + 1)
-        (held.columns.zip row).filterMap fun (definition, held_value) =>
-          if uncompared definition.name then none else some (s!"{name}[{label}].{definition.name}", shown held_value)) ++
+        (held.columns.zip row).map fun (definition, held_value) =>
+          (s!"{name}[{label}].{definition.name}", shown held_value)) ++
       (if name == "RMPObject" || name == "RMCObject" || name == "RMTObject" then [(s!"{name}.next", toString held.next)]
        else [])
+
+/-- No row is in a log of changes, as in every map the model gives. -/
+def logs_empty (database : Database) : Bool :=
+  logs.all fun name =>
+    match database.table? name with
+    | some held => held.rows.isEmpty
+    | none => true
 
 /-- Where two databases differ: the cell, what the first holds and what the second holds. -/
 def state_differences (first second : Database) : List (String × String × String) :=
@@ -289,6 +289,8 @@ structure Setup where
   service : Service
   /-- A root's parent is held as the stock seed has it, class 52, index 1. -/
   seeded : Bool
+  /-- The side is held to the logs of changes, which the model's map has none of. -/
+  with_logs : Bool := false
 
 /-- One step on a stock side. -/
 structure Turn where
@@ -382,11 +384,13 @@ def departures : List Departure :=
    { identifier := "typed_arguments", rules := [8],
      reason := "a value is of the type JSON gives it: a string is no number, a number no text, and nothing is converted",
      decided := "README.md rule 8; service.md 3.2, 4.3; measured.md, Measured, and departed from by rule 8",
-     left_out := some fun setup => switched setup fun service => { service with converts_nothing := false } }]
+     left_out := some fun setup => switched setup fun service => { service with converts_nothing := false } },
+   { identifier := "logs", rules := [9], reason := "no row is written to a log of changes",
+     decided := "README.md rule 9", left_out := some fun setup => { setup with with_logs := true } }]
 
 /-- The stock side as shipped, with any routines a planted control puts in place of the transcribed ones. -/
 def shipped (mistaken : List Routine) : Setup :=
-  { service := { world := World.of {} (stock_routines ++ mistaken) }, seeded := true }
+  { service := { world := World.of {} (stock_routines ++ mistaken) }, seeded := true, with_logs := true }
 
 /-- The stock side with every decision of `table` made but the ones named. `search` holds the changes of the
 two entries after it, so its routines go on last. `StockRepairs` also names a collation in both searches
@@ -533,15 +537,22 @@ def held_step (all : Sides) (map : Map.Map) (step : Step) : Judged :=
     | none => []
   let after_seeded := after true
   let after_shown := after false
-  let agrees (setup : Setup) : Bool × Turn :=
+  let agrees_but_for_logs (setup : Setup) : Bool × Turn :=
     let taken := turn setup (if setup.seeded then before_seeded else before_shown) step
     (sends_the_same model taken && model.isSome &&
       cells taken.database == (if setup.seeded then after_seeded else after_shown), taken)
+  let agrees (setup : Setup) : Bool × Turn :=
+    let (agreed, taken) := agrees_but_for_logs setup
+    (agreed && (!setup.with_logs || logs_empty taken.database), taken)
   let (fixed_agrees, fixed) := agrees all.repaired
-  let (stock_agrees, stock) := agrees all.as_shipped
+  let (shipped_agrees, stock) := agrees_but_for_logs all.as_shipped
+  let stock_agrees := shipped_agrees && (!all.as_shipped.with_logs || logs_empty stock.database)
+  let of_logs := all.table.filter (·.identifier == "logs")
   let verdict :=
     if fixed_agrees && stock_agrees then Verdict.equal
     else if !fixed_agrees then Verdict.unexplained (difference all.repaired.seeded model fixed)
+    -- Stock as shipped differs by the rows of its logs and by nothing else, so no other entry is asked.
+    else if shipped_agrees && !of_logs.isEmpty then Verdict.departure of_logs
     else
       let lacking := all.lacking.map fun (name, setup) => (name, Task.spawn fun _ => (agrees setup).1)
       verdict_of all.table fixed_agrees stock_agrees
@@ -980,7 +991,7 @@ def main (arguments : List String) : IO UInt32 := do
     let mut failed := false
     -- The two seeds, and the reach of the correspondence.
     let (encoded, missing) := database_of_map true Map.seed
-    if !(state_differences seed encoded).isEmpty || !missing.isEmpty then
+    if !(state_differences seed encoded).isEmpty || !logs_empty seed || !missing.isEmpty then
       IO.eprintln s!"FAIL    the two seeds do not correspond: {state_differences seed encoded} {missing}"
       failed := true
     for entry in departures do
