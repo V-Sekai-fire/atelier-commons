@@ -109,6 +109,7 @@ class Body extends Node3D:
 	var _hand_from: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
 	var _hand_seconds: Array[float] = [HAND_DOWN_SECONDS, HAND_DOWN_SECONDS]
 	var _hand_was_tracked: Array[bool] = [false, false]
+	var _hand_was_walked: Array[bool] = [false, false] # it hung as the legs' recorded walk has it
 	var _meshes: Array = []
 
 	func foot_places() -> Array:
@@ -163,18 +164,22 @@ class Body extends Node3D:
 		var height := maxf(shown[0].pose.origin.y - root_place.y, 0.3)
 		for arm in 2:
 			var tracked := parts[arm + 1].valid
-			if tracked != _hand_was_tracked[arm]:
+			# Legs that go by a recorded walk may know where that walk has the hands.
+			var walked: Variant = null
+			if not tracked and avatar != null and avatar.legs != null and avatar.legs.has_method(&"hand_of_walk"):
+				walked = avatar.legs.call(&"hand_of_walk", arm)
+				if walked != null:
+					# The legs say it about the body, whose place is this frame's and not the one they last stepped in.
+					var stands := Transform3D(Basis(Vector3.UP, avatar.frame.facing), Vector3(shown[0].pose.origin.x, root_place.y, shown[0].pose.origin.z))
+					walked = stands * (walked as Transform3D)
+			if tracked != _hand_was_tracked[arm] or (walked != null) != _hand_was_walked[arm]:
 				_hand_was_tracked[arm] = tracked
+				_hand_was_walked[arm] = walked != null
 				_hand_seconds[arm] = 0.0 if shown[arm + 1].valid else HAND_DOWN_SECONDS
 			_hand_seconds[arm] += p_delta
 			var side := Vector3(-1.0 if arm == 1 else 1.0, 1.0, 1.0)
 			var down := Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), look.hand_at_side * side * height - Vector3(0.0, 0.0, stepped * SWING_SHARE * (-1.0 if arm == 0 else 1.0)))
-			var toward := parts[arm + 1].pose if tracked else about * down
-			# Legs that go by a recorded walk may know where that walk has the hands.
-			if not tracked and avatar != null and avatar.legs != null and avatar.legs.has_method(&"hand_of_walk"):
-				var walked: Variant = avatar.legs.call(&"hand_of_walk", arm)
-				if walked != null:
-					toward = walked
+			var toward := parts[arm + 1].pose if tracked else about * down if walked == null else walked as Transform3D
 			var along := smoothstep(0.0, 1.0, _hand_seconds[arm] / (_back_seconds() if tracked else HAND_DOWN_SECONDS))
 			if along >= 1.0 or not shown[arm + 1].valid:
 				shown[arm + 1].pose = toward
@@ -214,6 +219,8 @@ class Body extends Node3D:
 
 	func wear(p_avatar: Node3D) -> void:
 		avatar = p_avatar
+		if avatar != null and avatar.legs != null and &"number" in avatar.legs:
+			avatar.legs.number = player # every viewer's legs take this person's steps at the same moments
 		_meshes = []
 		_faded = -1.0
 		if avatar != null:
@@ -476,6 +483,7 @@ func _draw_one(p_people: RefCounted, p_feed: RefCounted, p_body: Body, p_root: V
 			leads[1] = [p_body.parts[0].pose.origin, p_people.shifted(p_body.player, 1)]
 		p_body.avatar.shifted = p_body.unwalked(leads)
 		p_body.avatar.hands_at_rest = [not p_body.parts[1].valid, not p_body.parts[2].valid]
+		p_body.avatar.frame.moment = p_body.shown_tick / Packets.TICK_HZ if p_body.shown_tick >= 0.0 else -1.0
 		p_body.avatar.follow(p_body.shown, p_body.root_place.y, p_body.waited)
 		_set_posed_by_hand(p_body.avatar, every > 1)
 		if every > 1:
