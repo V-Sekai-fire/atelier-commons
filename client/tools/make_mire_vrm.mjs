@@ -12,7 +12,7 @@ import {HUMANOID, expressions, face_ahead, look_at, record, stand_in_t_pose} fro
 const LICENSE = 'https://www.apache.org/licenses/LICENSE-2.0'
 
 // The skirt hangs from here down, in metres over the soles, and goes over from the waistband in this much.
-const DRESS = 'Mire.Mt.Fleure.Dress', WAIST = 1.015, OVER = .04, SLEEVE = .025
+const DRESS = 'Mire.Mt.Fleure.Dress', WAIST = 1.015, OVER = .04
 // Nothing here may bounce or flutter: a person is seen from close by, and calm hair is better than lively hair.
 const HAIR = {drag: .7, lean: 28, parts: ['head']}
 // Most over the thigh, a half each in the middle, less at the sides, hardly any behind.
@@ -68,18 +68,17 @@ export function make(path) {
 	const hung = hang_skirt(file, chains, dress, v => skirt.has(v), {waist: WAIST, over: OVER, keeps: [bones.hips, bones.spine]})
 	bind(file, chains.flatMap(chain => from_root(file, chain)))
 	const pair = (name, how) => ['L', 'R'].map(side => ({...how, name: `${name}.${side}`}))
+	// No hands for the skirt: at rest they are beside it, and would lift it now from outside and now from within.
 	const wanted = [
 		...pair('Hair.Middle', HAIR), ...pair('Hair.Side', HAIR), ...pair('SideBang', {...HAIR, lean: 24, parts: ['head', 'trunk', 'upper_arm']}), ...pair('Ear', {drag: .8, lean: 15, thick: .026, parts: ['head', 'upper_arm', 'forearm']}),
 		{...HAIR, name: 'Hair.Back', parts: ['head', 'trunk', 'upper_arm']}, {...HAIR, name: 'Ahoge'}, {name: 'Tail', drag: .8, lean: 15, parts: ['trunk', 'thigh']},
-		...chains.map(start => ({name: file.json.nodes[start].name, drag: .9, lean: 14, thick: .016, center: bones.hips, parts: ['trunk', 'thigh', 'sleeve']})),
+		...chains.map(start => ({name: file.json.nodes[start].name, drag: .9, lean: 14, thick: .016, center: bones.hips, parts: ['trunk', 'thigh']})),
 	]
 	end_chains(file, wanted.map(({name}) => file.node(name)), [file.node('Hair.Back')]).forEach((line, k) => { wanted[k].line = line })
 	const places = file.places(), skin = file.surfaces().filter(({material}) => !/Hair|Sheep/.test(material)).map(surface => ({places: file.posed(surface, places), bones: surface.bones,
 		weights: surface.weights, indices: surface.material === DRESS ? surface.indices.filter(v => !skirt.has(v)) : surface.indices}))
 	const deep = depth_in(skin), hanging = wanted.flatMap(({line}) => line.slice(1).map(index => places[index].place)).filter(p => deep(p) < -.002)
 	const {shapes, report} = fit(file, bones, skin.map(surface => ({...surface, used: [...new Set(surface.indices)]})), hanging)
-	// A wrist is thinner than the way between two chains of the skirt, and would go in between: for them it is wider.
-	shapes.push(...shapes.filter(({part}) => ['forearm', 'hand'].includes(part)).map(shape => ({...shape, part: 'sleeve', radius: shape.radius + SLEEVE})))
 	// The author's own way of standing: the arms a fifth of a half turn down.
 	const down = ['left', 'right'].map((side, k) => [bones[side + 'UpperArm'], after([0, 0, (k ? 1 : -1) * Math.sin(Math.PI / 10), Math.cos(Math.PI / 10)], file.json.nodes[bones[side + 'UpperArm']].rotation)])
 	const said = hang(file, shapes, wanted, [[], down])

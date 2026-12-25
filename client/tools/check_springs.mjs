@@ -136,21 +136,25 @@ export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = 
 	const kinds = new Map, kind = name => kinds.get(name) ?? kinds.set(name, {depths: [], parts: {}, lean: 0, settle: 0, past: 0, rates: 0}).get(name)
 	const chained = new Map(joints.map(({node, spring}) => [node, kind_of(spring.name)]))
 	// What hangs on the springs, and what is skin; a vertex that lies in the skin at rest belongs there.
-	const surfaces = file.surfaces(), at_rest = surfaces.map(surface => file.posed(surface, rest)), of_vertex = surfaces.map(surface => {
-		const {bones, weights, indices} = surface
+	const surfaces = file.surfaces(), shares = ({bones, weights}, v) => {
+		const share = {}
+		for (let k = 4 * v; k < 4 * v + 4; k++) if (chained.has(bones[k])) share[chained.get(bones[k])] = (share[chained.get(bones[k])] ?? 0) + weights[k]
+		return Object.entries(share).sort((a, b) => b[1] - a[1])
+	}
+	// The kinds that some of the mesh hangs on by more than half; of the others, what hangs on them by a fifth.
+	const hangs = new Set(surfaces.flatMap(surface => [...new Set(surface.indices)].flatMap(v => shares(surface, v).filter(([, share]) => share > .5).map(([name]) => name))))
+	const at_rest = surfaces.map(surface => file.posed(surface, rest)), of_vertex = surfaces.map(surface => {
+		const {indices} = surface
 		const out = new Map, seen = new Set
 		for (const v of new Set(indices)) {
-			const share = {}
-			for (let k = 4 * v; k < 4 * v + 4; k++) if (chained.has(bones[k])) share[chained.get(bones[k])] = (share[chained.get(bones[k])] ?? 0) + weights[k]
-			const [most] = Object.entries(share).sort((a, b) => b[1] - a[1])
+			const [most] = shares(surface, v)
 			// Where two pieces of the texture meet, the same place is in the file more than once.
 			const at = [0, 1, 2].map(c => surface.places[3 * v + c].toFixed(5)).join()
-			if (most?.[1] > .5 && !seen.has(at)) seen.add(at), out.set(v, most[0])
+			if (most && most[1] > (hangs.has(most[0]) ? .5 : .2) && !seen.has(at)) seen.add(at), out.set(v, most[0])
 		}
 		return out
 	})
 	const skin = surfaces.map((surface, s) => hanging.test(surface.material) ? null : surface.indices.filter((_, i) => [0, 1, 2].every(k => !of_vertex[s].has(surface.indices[i - i % 3 + k]))))
-	const skin_at = places => depth_in(surfaces.flatMap((surface, s) => skin[s] ? [{places: file.posed(surface, places), indices: skin[s]}] : []))
 	// The humanoid bone that holds a triangle of the skin.
 	const bone_names = new Map(Object.entries(humanoid).map(([bone, index]) => [index, bone])), holders = surfaces.flatMap((surface, s) => skin[s] ? Array.from({length: skin[s].length / 3}, (_, t) => {
 		const v = skin[s][3 * t], most = [0, 1, 2, 3].reduce((a, k) => surface.weights[4 * v + k] > surface.weights[4 * v + a] ? k : a, 0)
@@ -158,17 +162,32 @@ export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = 
 		while (bone >= 0 && !bone_names.has(bone)) bone = parents[bone]
 		return bone_names.get(bone)
 	}) : [])
+	// Two kinds are held against the body without its arms: a skirt, since hands hang in it and it does not meet them, and
+	// what is mostly fixed to the head in the author's weights, which no spring can take out of the way of a raised arm.
+	const arms = new Set(holders.flatMap((bone, t) => /Arm|Hand|Thumb|Index|Middle|Ring|Little/.test(bone) ? [t] : []))
+	let first = 0
+	const armless = skin.map(indices => {
+		if (!indices) return null
+		const start = first
+		first += indices.length / 3
+		return indices.filter((_, i) => !arms.has(start + Math.floor(i / 3)))
+	})
+	const skin_at = places => {
+		const placed = surfaces.map(surface => file.posed(surface, places)), of = lists => depth_in(lists.flatMap((indices, s) => indices ? [{places: placed[s], indices}] : []))
+		return {placed, whole: of(skin), armless: of(armless)}
+	}
+	const no_arms = kind => kind === 'Skirt' || !hangs.has(kind), against = (deep, kind) => no_arms(kind) ? deep.armless : deep.whole
 	const deep_at_rest = skin_at(rest)
-	of_vertex.forEach((held, s) => held.forEach((_, v) => { if (deep_at_rest([...at_rest[s].subarray(3 * v, 3 * v + 3)]) > -.0005) held.delete(v) }))
+	of_vertex.forEach((held, s) => held.forEach((kind, v) => { if (against(deep_at_rest, kind)([...at_rest[s].subarray(3 * v, 3 * v + 3)]) > -.0005) held.delete(v) }))
 	for (let k = 0; k < SECONDS * LOOKS; k++) {
 		const seconds = k / LOOKS, places = runs[0].at(seconds), deep = skin_at(places), {name} = person_at(seconds)
 		surfaces.forEach((surface, s) => {
 			if (!of_vertex[s].size) return
-			const placed = file.posed(surface, places)
+			const placed = deep.placed[s]
 			of_vertex[s].forEach((of, v) => {
-				const d = Math.max(0, deep([...placed.subarray(3 * v, 3 * v + 3)])), one = kind(of)
+				const d = Math.max(0, against(deep, of)([...placed.subarray(3 * v, 3 * v + 3)])), one = kind(of)
 				one.depths.push(d)
-				const part = d > 0 && `${name}, ${holders[deep.triangle]}`
+				const part = d > 0 && `${name}, ${no_arms(of) ? 'body without arms' : holders[deep.whole.triangle]}`
 				if (part) one.parts[part] = Math.max(one.parts[part] ?? 0, d)
 			})
 		})
@@ -206,7 +225,9 @@ export function judge(replay, path, hanging = /Hair|Sheep/, without_colliders = 
 		const depths = one.depths.sort((a, b) => a - b), in_skin = depths.filter(d => d > 0), p95 = depths[Math.floor(.95 * depths.length)] ?? 0, worst = depths.at(-1) ?? 0, where = Object.entries(one.parts).sort((a, b) => b[1] - a[1]).slice(0, 3)
 		const fails = [p95 > limits.deep && 'deep', worst > limits.deepest && 'deepest', one.lean > limits.lean && 'lean', one.settle > limits.settle && 'settle', one.past > limits.past && 'past', one.rates > limits.rates && 'rates'].filter(Boolean)
 		good &&= !fails.length
-		console.log(`${fails.length ? 'FAIL' : 'ok  '} ${name}: in the skin 95% ${(1e3 * p95).toFixed(1)} mm, worst ${(1e3 * worst).toFixed(1)} (${where.map(([part, d]) => `${part} ${(1e3 * d).toFixed(0)}`).join('; ')}), ${(100 * in_skin.length / Math.max(1, depths.length)).toFixed(1)}% of it; leans ${one.lean.toFixed(0)} degrees; still after ${one.settle.toFixed(2)} s, ${(1e3 * one.past).toFixed(1)} mm past; ${RATES.join(' and ')} a second ${(1e3 * one.rates).toFixed(2)} mm apart${fails.length ? '; over: ' + fails.join(', ') : ''}`)
+		// A chain can carry so little of the mesh that nothing hangs on it by half.
+		if (!depths.length) console.log(`note ${name}: none of the mesh hangs on it by a fifth, no depth was measured; ${fails.length ? 'over: ' + fails.join(', ') : 'the rest is in its limits'}`)
+		else console.log(`${fails.length ? 'FAIL' : 'ok  '} ${name}: in the skin 95% ${(1e3 * p95).toFixed(1)} mm, worst ${(1e3 * worst).toFixed(1)} (${where.map(([part, d]) => `${part} ${(1e3 * d).toFixed(0)}`).join('; ')}), ${(100 * in_skin.length / Math.max(1, depths.length)).toFixed(1)}% of it; leans ${one.lean.toFixed(0)} degrees; still after ${one.settle.toFixed(2)} s, ${(1e3 * one.past).toFixed(1)} mm past; ${RATES.join(' and ')} a second ${(1e3 * one.rates).toFixed(2)} mm apart${fails.length ? '; over: ' + fails.join(', ') : ''}`)
 	}
 	return good
 }
