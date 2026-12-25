@@ -820,8 +820,9 @@
         ];
         hash = "sha256-R0TzSXo0hQJrQlq3vVFaII0XVlBbEnhrvP2FGWbBWmI=";
       };
-      # .#json_schema_validator — a Python with jsonschema, for gates/scripts/check_interactivity_schema.py.
-      jsonSchemaValidator = pkgs.python3.withPackages (python: [ python.jsonschema ]);
+      # .#json_schema_validator — a Python with jsonschema and pyyaml, for gates/scripts/check_interactivity_schema.py
+      # and gates/scripts/wire_contract.py.
+      jsonSchemaValidator = pkgs.python3.withPackages (python: [ python.jsonschema python.pyyaml ]);
 
       # .#thorvg_tools — ThorVG 1.1.4, the reference renderer of the documents' figures, with the two programs
       # gates/documentation.sh runs: tvg-svg2png and tvg-lottie2gif. nixpkgs has no ThorVG. The website plays a
