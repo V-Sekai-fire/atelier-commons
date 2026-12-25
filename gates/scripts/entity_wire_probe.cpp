@@ -77,6 +77,10 @@ template <class Element, size_t Count>
 struct Of<std::array<Element, Count>> {
 	static std::string name() { return type_of_many<Element, Count>(); }
 };
+template <size_t Count>
+struct Of<std::array<player::Direction, Count>> {
+	static std::string name() { return type_of_many<int16_t, 2 * Count>(); }
+};
 template <class Element, size_t Count>
 struct Of<Element[Count]> {
 	static std::string name() { return type_of_many<Element, Count>(); }
@@ -101,6 +105,7 @@ std::string changed(Bytes const& p_one, Bytes const& p_other) {
 template <class Struct>
 class Message {
 public:
+	// p_empty: what each field is set in alone. Where one field says that others are used, it says so here.
 	Message(std::string p_name, Struct p_empty, std::function<Bytes(Struct const&)> p_encode)
 	  : name(std::move(p_name)), empty(p_empty), encode(std::move(p_encode)) {
 		Bytes bytes = encode(empty);
@@ -111,6 +116,13 @@ public:
 			            bytes[52] | bytes[53] << 8 | bytes[54] << 16 | (unsigned)bytes[55] << 24);
 		}
 		std::printf("\n");
+		bytes = encode(Struct{});
+		for (size_t at = 0; at < bytes.size(); at++) {
+			bool says_which = bytes.size() == (size_t)ENTITY_PACKET_BYTES && at >= 51 && at < 56;
+			if (bytes[at] != 0 && !says_which) {
+				std::printf("constant %s %zu %u\n", name.c_str(), at, bytes[at]);
+			}
+		}
 	}
 	template <class Member>
 	Message& field(const char* p_field, Member Struct::* p_member) {
@@ -169,16 +181,24 @@ void packets() {
 	    .field("tick", &IslandHeartbeat::tick)
 	    .field("durable_tick", &IslandHeartbeat::durableTick);
 
-	static_assert(has_members<player::Move, 6>());
-	Message<player::Move>("move", {}, packet(player::encode_move))
+	static_assert(has_members<player::Move, 11>());
+	player::Move move;
+	move.earlier_count = player::MOVE_EARLIER_MOST;
+	move.crossed = 1;
+	Message<player::Move>("move", move, packet(player::encode_move))
 	    .field("zone", &player::Move::zone)
 	    .field("player", &player::Move::player)
 	    .field("tick", &player::Move::tick)
 	    .field("direction_x", &player::Move::direction_x)
 	    .field("direction_z", &player::Move::direction_z)
-	    .field("parts", &player::Move::parts);
+	    .field("parts", &player::Move::parts)
+	    .field("earlier_count", &player::Move::earlier_count)
+	    .field("crossed", &player::Move::crossed)
+	    .field("earlier", &player::Move::earlier)
+	    .field("tick_there", &player::Move::tick_there)
+	    .field("zone_there", &player::Move::zone_there);
 
-	static_assert(has_members<player::Avatar, 8>());
+	static_assert(has_members<player::Avatar, 9>());
 	Message<player::Avatar>("avatar", {}, packet(player::encode_avatar))
 	    .owner(&player::Avatar::player)
 	    .field("pos", &player::Avatar::root)
@@ -187,9 +207,10 @@ void packets() {
 	    .field("tick", &player::Avatar::tick)
 	    .field("zone", &player::Avatar::zone)
 	    .field("parts", &player::Avatar::parts)
-	    .field("input_tick", &player::Avatar::input_tick);
+	    .field("input_tick", &player::Avatar::input_tick)
+	    .field("crossings", &player::Avatar::crossings);
 
-	static_assert(has_members<player::TrackedPart, 8>());
+	static_assert(has_members<player::TrackedPart, 9>());
 	Message<player::TrackedPart>("trackedPart", {}, packet(player::encode_tracked_part))
 	    .owner(&player::TrackedPart::player)
 	    .field("pos", &player::TrackedPart::position)
@@ -198,7 +219,33 @@ void packets() {
 	    .field("sub_index", &player::TrackedPart::part)
 	    .field("rot", &player::TrackedPart::rotation)
 	    .field("tick", &player::TrackedPart::tick)
-	    .field("zone", &player::TrackedPart::zone);
+	    .field("zone", &player::TrackedPart::zone)
+	    .field("turning", &player::TrackedPart::turning);
+
+	// The root lies in two pieces, so each axis is a field.
+	static_assert(has_members<player::ClientPart, 8>());
+	struct Client : player::ClientPart {
+		int64_t root_x = 0, root_y = 0, root_z = 0;
+	};
+	Message<Client>("clientPart",
+	                {},
+	                [](Client const& p_part) {
+		                player::ClientPart part = p_part;
+		                part.root = { p_part.root_x, p_part.root_y, p_part.root_z };
+		                Bytes bytes(ENTITY_PACKET_BYTES);
+		                player::encode_client_part(part, bytes.data());
+		                return bytes;
+	                })
+	    .owner(&Client::player)
+	    .field<player::Place>("pos", &Client::position)
+	    .field<player::Codes>("vel", &Client::velocity)
+	    .field<uint32_t>("sub_index", &Client::part)
+	    .field<player::Codes>("rot", &Client::rotation)
+	    .field<uint64_t>("tick", &Client::tick)
+	    .field<uint32_t>("zone", &Client::zone)
+	    .field("root_x", &Client::root_x)
+	    .field("root_y", &Client::root_y)
+	    .field("root_z", &Client::root_z);
 }
 
 #if HAS_SESSION_WIRE

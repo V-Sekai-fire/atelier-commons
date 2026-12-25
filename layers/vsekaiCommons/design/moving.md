@@ -30,11 +30,11 @@ physics guest nor the database, so neither may hold it up:
 - On the role, a step of the people is an island tick. Known limit: the island stops at
   [the durability window](tick.md#the-durability-window), 8 ticks past the last committed one, and people stop with it.
   So a commit that takes longer than 250 ms holds everybody still.
-- An authority that is late makes up 8 steps at most, at no more than twice the walking speed, and loses the rest.
+- When netphysd is late, it takes all the steps that it owes at once, up to 320, which is ten seconds, and loses the rest.
 
-1. The direction is that of this tick in the person's timeline. After ten seconds with no `MOVE` they leave the world,
-   because their client may have vanished without a word. Their next `MOVE` brings them back to the same place. A person
-   also leaves when their session ends.
+1. The direction is that of this tick in the person's timeline. A person of whom no `MOVE` comes stands still. They leave
+   the world when their session ends, and a `MOVE` of a new session brings them back to the same place. See
+   [when a person is gone](entity_packet.md#when-a-person-is-gone).
 2. If the direction is longer than full, it's shortened. With _n_ = x² + z², when _n_ is over 32767², each of the
    two is multiplied by 32767 and divided by the whole square root of _n_, rounded toward zero.
 3. The velocity code of each axis is the direction times `players.move_speed_code_max` (4096, which is 4.0 m/s),
@@ -99,12 +99,29 @@ database, and here it's for a client and an authority.
   come. With the right tick nobody stops at a border.
 - The client may be wrong about the other island's tick by 4 at most. By as many ticks as it's wrong, the person stands
   or is set back, so a crossing gives nobody time. A timeline that is further off is refused.
-- Decided, not yet built: after a refusal the authority begins a new timeline for the person. It starts at the tick the
-  new island is in, at the newest root they had, not the last sure one. What they said before is gone, and the count of
-  crossings still goes up. The client takes the tick and the root from its own next avatar, as after a new connection,
-  and sets its clock by it. What it had walked meanwhile is corrected. No tick is made up for, so nobody gains time.
+- After a refusal, and when a `MOVE` doesn't say where the person crossed, the authority begins a new timeline for the
+  person. It starts at the tick the new island is in, at the newest root they had, not the last sure one. What they said
+  before is gone, and the count of crossings still goes up. No tick is made up for, so nobody gains time.
+- The client then takes the tick and the root from its own next avatar, as after a new connection, and sets its clock by
+  it. What it had walked meanwhile is corrected. The client doesn't do this yet.
+- Known limit: only netphysd carries a timeline over, and it hasn't run with this yet. The recruited role doesn't.
 - Of two states of one person, the later is the one with more crossings. Only between equal ones is it the one with the
-  higher tick. The holders tell each other the count, and a viewer isn't sent it.
+  higher tick. The count is `crossings` in [the avatar](entity_packet.md#the-payload-of-an-avatar).
+
+### How others are drawn
+
+> The rule and its known answers are fixed. The client doesn't draw by it yet.
+
+Others are drawn a short time back, so that a change is mostly known before it's shown:
+
+- How far back follows how late the words of people come, and no clock. It's 3 ticks at least, and 8 at most. A word that is
+  3 ticks late or more makes it 2 ticks more than that. Each word that comes in time takes 1/396 of a tick off again. What
+  is drawn never goes more than 5 in 100 faster or slower for it.
+- At a tick, a thing is where the newest word that isn't of a later tick says. Between ticks it goes along a smooth curve
+  through those places, a makima, so it has no corners.
+- When a word comes late, nobody jumps. The difference runs out along a curve that begins at the speed that was drawn.
+- The known answers are in `player_vectors.json`: `depths` for how far back, `draws` for the curve, and `motions` for what
+  a word says of a later tick.
 
 Motion matching as a character controller exists as prior art, in a guest and as an engine module. See
 [every guest](prior_art_guests.md#every-guest-in-one-table).

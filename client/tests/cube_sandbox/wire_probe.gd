@@ -43,6 +43,10 @@ func _message(p_name: String, p_bytes: PackedByteArray) -> void:
 	if p_bytes.size() == EntityPacket.SIZE:
 		text += " class %d sub_index 0x%08x" % [p_bytes[51], p_bytes.decode_u32(EntityPacket.OFFSET_SUB_INDEX)]
 	_say(text)
+	for at in p_bytes.size():
+		var says_which := p_bytes.size() == EntityPacket.SIZE and at >= 51 and at < 56
+		if p_bytes[at] != 0 and not says_which:
+			_say("constant %s %d %d" % [p_name, at, p_bytes[at]])
 
 
 ## Each field of p_empty set alone: every number of it to -1, or to 24 bits for a player who is also the owner.
