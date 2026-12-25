@@ -113,7 +113,7 @@
 			"crowd": true,
 			"main_label": "What A sees",
 			"other_label": "What another sees",
-			"title": "32 people walk about, {real} of them real clients",
+			"title": "{real} people walk about, each of them a real client",
 			"map_metres": 110
 		},
 		{
