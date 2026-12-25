@@ -49,7 +49,7 @@ physics guest nor the database, so neither may hold it up:
 - The root's height doesn't change by walking. There's no ground, no wall, and no gravity for a person yet.
 - Walking about a real room moves the parts and not the root, up to `players.part_reach_um` on each axis.
 - Turning with a controller turns the parts about the head. The client does that, and the authority sees only the
-  parts' new offsets.
+  parts' new places in the world.
 
 Motion matching as a character controller exists as prior art, in a guest and as an engine module. See
 [every guest](prior_art_guests.md#every-guest-in-one-table).

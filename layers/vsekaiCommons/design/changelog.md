@@ -6,6 +6,9 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: a [tracked part](entity_packet.md#the-payload-of-a-tracked-part) from a client has its place in the world, and
+  the client's own root of the same tick, in the place of an offset. It names its layout, 1. So the wire has no local
+  frame left. The authority is replaced first, or together with the client.
 - 2026-12-25: [the wire has one frame](entity_packet.md#one-frame), the world's: nothing has a parent, and a receiver never
   moves one entity by another. The one exception, a tracked part from a client, is named and is to be removed.
 - 2026-12-25: the wire of a session is an AsyncAPI document, `asyncapi.yaml`, held in both directions to `core.json` and

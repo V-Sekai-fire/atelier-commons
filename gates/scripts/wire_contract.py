@@ -185,8 +185,11 @@ def expected():
         if name != "prop":  # its codec is of the payload alone
             fields["player"] = (runs(packet["gid"][1][:3] + packet["class_owner"][1][:3]), "u24")
             for field in ("pos", "vel", "accel", "hlc", "rot"):
+                other, kind = layout.get("instead", {}).get(field, (field, packet[field][0]))
+                if size_of(kind) != len(packet[field][1]):
+                    fault(f"{name}: {other} takes {size_of(kind)} bytes, and {field} has {len(packet[field][1])}")
                 if field not in layout.get("zero", []):
-                    fields[field] = (runs(packet[field][1]), packet[field][0])
+                    fields[other] = (runs(packet[field][1]), kind)
             if not isinstance(layout["sub_index"], int):
                 fields["sub_index"] = (runs(packet["sub_index"][1]), packet["sub_index"][0])
         result[name] = (size, numbers["packet_classes"].get(layout["class"]), 0, fields)

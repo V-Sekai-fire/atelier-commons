@@ -60,7 +60,8 @@ command type 3, its `gid` is 0, its `class_owner` is `0x80000000`, and its `sub_
 - The authority drops a `MOVE` whose player isn't its session's player, whose length isn't 22, whose `parts` has
   a bit of no part, or in which any other byte isn't zero.
 - It drops one whose `tick` isn't later than the newest that it took from the same connection. A new connection
-  counts from the start. The same rule holds for each part's packets.
+  counts from the start. The same rule holds for each part's packets, whose `tick` is that of the `MOVE` they
+  belong to.
 - It has no answer. The person's own `avatar` packet shows the result, and its `input_tick` says which `MOVE` it
   includes.
 - A client sends its `tracked_part` packets only after the authority has sent it its own avatar. An authority
