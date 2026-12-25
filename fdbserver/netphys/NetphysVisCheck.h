@@ -36,22 +36,21 @@ struct Peer {
 	bool seenLast;
 };
 
-// |a - b| per axis, saturating past the keep radius so a solar-system-scale separation never overflows the
-// int64 square. A peer whose every axis is within 52 m has a square sum well inside int64.
+// |a - b|, which can be as much as 2^64 - 1 and so has no int64.
+inline uint64_t apartUm(int64_t p_a, int64_t p_b) {
+	return p_a > p_b ? (uint64_t)p_a - (uint64_t)p_b : (uint64_t)p_b - (uint64_t)p_a;
+}
+
+// Once every axis is within the limit, the square sum is well inside int64 for a limit up to a thousand kilometres.
 inline bool withinUm(const Point& p_a, const Point& p_b, int64_t p_limitUm) {
-	int64_t dx = p_a.x > p_b.x ? p_a.x - p_b.x : p_b.x - p_a.x;
-	if (dx > p_limitUm) {
+	uint64_t limit = (uint64_t)p_limitUm;
+	uint64_t dx = apartUm(p_a.x, p_b.x);
+	uint64_t dy = apartUm(p_a.y, p_b.y);
+	uint64_t dz = apartUm(p_a.z, p_b.z);
+	if (dx > limit || dy > limit || dz > limit) {
 		return false;
 	}
-	int64_t dy = p_a.y > p_b.y ? p_a.y - p_b.y : p_b.y - p_a.y;
-	if (dy > p_limitUm) {
-		return false;
-	}
-	int64_t dz = p_a.z > p_b.z ? p_a.z - p_b.z : p_b.z - p_a.z;
-	if (dz > p_limitUm) {
-		return false;
-	}
-	return dx * dx + dy * dy + dz * dz <= p_limitUm * p_limitUm;
+	return dx * dx + dy * dy + dz * dz <= limit * limit;
 }
 
 // Whether the viewer sees this peer this tick. Enter at 50 m; once seen, kept until past 52 m. The

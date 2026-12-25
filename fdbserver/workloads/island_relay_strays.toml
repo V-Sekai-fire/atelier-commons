@@ -1,0 +1,11 @@
+# B, who is welcomed and granted nothing, pushes for a cube that never was in every step it takes, each time another. The
+# island keeps no entry of them, reads nothing for them, and A's actions wait no longer than an action may.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayStrays'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    strays = true

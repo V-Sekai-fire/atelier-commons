@@ -1,0 +1,13 @@
+# Planted control for island_relay_long_restore: the lease is not renewed meanwhile. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayLongRestoreControlUnrenewed'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    restore_delay_seconds = 8.0
+    restores_to_delay = -1
+    wants_same_holder = true
+    plant_restoring_unrenewed = true

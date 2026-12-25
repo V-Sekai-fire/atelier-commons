@@ -1,0 +1,10 @@
+# A span commit of the holder ends in an error that no retry mends. The instance ends, and another takes the island.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayCommitFails'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    commit_fails = true

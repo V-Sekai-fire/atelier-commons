@@ -1,0 +1,11 @@
+# Planted control for island_relay_comes_back: a connection is known by its address. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayComesBackControlByAddress'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    comes_back = true
+    plant_connection_by_address = true
