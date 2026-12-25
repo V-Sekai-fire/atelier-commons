@@ -21,3 +21,6 @@ var yaw := 0.0
 ## 0 stands, 1 crouches: the guest's modes.
 var mode := 0
 var moving := false
+## Written in every drawn frame: the legs are drawn this far, 0 to 1, from the step before the last to the last one. What
+## stands above changes with a step, 64 times a second.
+var step_share := 1.0

@@ -149,9 +149,9 @@ func _process(p_delta: float) -> bool:
 	if legs != null:
 		_label.text = "%s   %5.2f s   clip %s %.2f s%s\nfeet %s %s   pelvis down %3.0f mm" % [_person.part_at(_now), _now, legs.clip_name(),
 				legs.matched.clip_seconds, "  SWITCH" if legs.matched.switched else ("  plain" if legs.plain else ""), "L" if legs.feet[0].planted else "-",
-				"R" if legs.feet[1].planted else "-", legs.pelvis_drop * 1e3]
+				"R" if legs.feet[1].planted else "-", legs.pelvis_lift * 1e3]
 		if _trace != null:
-			var line := [_now, _person.part_at(_now), legs.clip_name(), legs.matched.clip_seconds, int(legs.matched.switched), legs.pelvis_drop, legs.microseconds]
+			var line := [_now, _person.part_at(_now), legs.clip_name(), legs.matched.clip_seconds, int(legs.matched.switched), legs.pelvis_lift, legs.microseconds]
 			for foot in legs.feet:
 				line.append_array([int(foot.planted), foot.place.x, foot.place.y, foot.place.z, foot.sole.x, foot.sole.y, foot.sole.z, foot.turn])
 			line.append_array([head.origin.x, head.origin.z, legs.matched.origin.x, legs.matched.origin.z, legs.matched.yaw])

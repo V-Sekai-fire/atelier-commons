@@ -189,7 +189,7 @@ func _measure() -> void:
 	var part := _person.part_at(_now)
 	var switched: bool = legs.matched.switched and not legs.plain
 	_measure_shoes(place)
-	var line := [_now, part, legs.clip_name(), legs.matched.clip_seconds, int(legs.matched.switched), int(legs.plain), legs.pelvis_drop]
+	var line := [_now, part, legs.clip_name(), legs.matched.clip_seconds, int(legs.matched.switched), int(legs.plain), legs.pelvis_lift]
 	var head := skeleton.find_bone("Head")
 	_head_off = maxf(_head_off, (place * _probe.poses[head].origin).distance_to(place * skeleton.get_bone_global_rest(head).origin))
 	var hips := skeleton.find_bone("Hips")

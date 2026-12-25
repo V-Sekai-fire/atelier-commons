@@ -431,6 +431,9 @@ transparency setting.
   shorter. Someone who stands still, steps aside or is shown a pose that is at fault gets a plain stand and short steps
   instead. The matcher and the clips are not in the tree: `nix run .#client_motion_matching_write` builds them and puts them
   in `motion_matching/built/`, with their licences. Without them the legs hang. The gate `client_legs` holds the limits.
+  The steps lie at the world's own moments, 64 a second, so all who watch somebody from a stand on see the same foot come
+  down in the same step. Who first sees them while they already walk sees other steps, as right by themselves, until that
+  person stops.
 - Two things the solver needs, found the hard way. `TwoBoneIK3D` does nothing for a chain with no pole node, so
   each arm has one. And after the importer has made the skeleton, the skeleton's record of where its bones are
   is out of date (every bone as if it had no rest turn), so a bone posed later is placed from a wrong parent

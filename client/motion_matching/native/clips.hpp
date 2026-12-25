@@ -4,14 +4,12 @@
 // that neither the matcher nor the legs read taken out, and what is left in 16-bit integers. pack_clips.cpp writes the
 // file, motion_matching_extension.cpp reads it. Standard library only, so that a sandbox guest can read it too.
 //
-//   "WALKCLP2", then 32-bit integers: clips, joints
+//   "WALKCLP1", then 32-bit integers: clips, joints
 //   a clip: a 32-byte name, then 32-bit: frames, frames a second (float), loop, height of a planted ankle (float),
-//           height of a planted toe joint (float), length of an arm to the wrist (float); then its frames
+//           height of a planted toe joint (float); then its frames
 //   a frame: the hips' place in the world (3 floats); the head and the hands from the hips, in the hips' frame
 //           (3 x 3 integers of 1/8192 m); for every joint that turns, the first two rows of its rotation from its
-//           parent (6 integers of 1/32767);
-//           for the left arm and the right, from the hips and in their frame: the shoulder joint (3 integers of 1/8192 m), the way
-//           the fingers point and, square to it, the way the thumb does (6 integers of 1/32767). The matcher does not see these.
+//           parent (6 integers of 1/32767)
 //   after the frames, for every leg joint, its place in its parent (3 floats), the same in every frame
 #pragma once
 #include <algorithm>
@@ -30,7 +28,7 @@ inline const char* const joint_names[JOINTS] = {"Hips", "Head", "LeftHand", "Rig
     "RightLeg", "RightShin", "RightFoot", "RightToeBase"};
 constexpr int32_t joint_parents[JOINTS] = {-1, 0, 0, 0, 0, 4, 5, 6, 0, 8, 9, 10};
 constexpr int turning[] = {HIPS, LEFT_LEG, LEFT_SHIN, LEFT_FOOT, LEFT_TOE, RIGHT_LEG, RIGHT_SHIN, RIGHT_FOOT, RIGHT_TOE};
-constexpr size_t frame_bytes = 12 + 3 * 6 + 9 * 12 + 2 * 18;
+constexpr size_t frame_bytes = 12 + 3 * 6 + 9 * 12;
 constexpr float place_unit = 8192.0f, turn_unit = 32767.0f;
 
 struct Clip
@@ -39,8 +37,7 @@ struct Clip
     int32_t frames = 0;
     float rate = 60;
     int32_t loop = 0;
-    float ankle_height = 0, toe_height = 0, arm_length = 0;
-    std::vector<float> arms; // a frame, an arm: the shoulder, the fingers, the thumb; 3 numbers each
+    float ankle_height = 0, toe_height = 0;
     std::vector<float> transforms; // a frame, a joint: the rotation from its parent by rows, then its place in it
 };
 
@@ -73,7 +70,7 @@ inline std::vector<uint8_t> write(const std::vector<Clip>& clips)
         put(&whole, 2);
     };
     const int32_t counts[] = {(int32_t)clips.size(), JOINTS};
-    put("WALKCLP2", 8);
+    put("WALKCLP1", 8);
     put(counts, 8);
     for (const Clip& clip : clips)
     {
@@ -85,7 +82,6 @@ inline std::vector<uint8_t> write(const std::vector<Clip>& clips)
         put(&clip.loop, 4);
         put(&clip.ankle_height, 4);
         put(&clip.toe_height, 4);
-        put(&clip.arm_length, 4);
         for (int frame = 0; frame < clip.frames; frame++)
         {
             const float* joints = &clip.transforms[(size_t)frame * JOINTS * 12];
@@ -96,8 +92,6 @@ inline std::vector<uint8_t> write(const std::vector<Clip>& clips)
             for (const int joint : turning)
                 for (int k = 0; k < 6; k++)
                     put_integer(joints[joint * 12 + k], turn_unit);
-            for (int k = 0; k < 18; k++)
-                put_integer(clip.arms[(size_t)frame * 18 + (size_t)k], k % 9 < 3 ? place_unit : turn_unit);
         }
         for (int joint = LEFT_LEG; joint < JOINTS; joint++)
             put(&clip.transforms[(size_t)joint * 12 + 9], 12);
@@ -123,7 +117,7 @@ inline std::vector<Clip> read(const uint8_t* bytes, size_t size)
     int32_t counts[2] = {};
     get(magic, 8);
     get(counts, 8);
-    if (!whole || std::memcmp(magic, "WALKCLP2", 8) != 0 || counts[1] != JOINTS || counts[0] < 0)
+    if (!whole || std::memcmp(magic, "WALKCLP1", 8) != 0 || counts[1] != JOINTS || counts[0] < 0)
         return {};
     for (int32_t index = 0; index < counts[0] && whole; index++)
     {
@@ -136,21 +130,16 @@ inline std::vector<Clip> read(const uint8_t* bytes, size_t size)
         get(&clip.loop, 4);
         get(&clip.ankle_height, 4);
         get(&clip.toe_height, 4);
-        get(&clip.arm_length, 4);
         if (!whole || clip.frames < 1 || (size_t)clip.frames > (size - at) / frame_bytes)
             return {};
-        clip.arms.assign((size_t)clip.frames * 18, 0.0f);
         clip.transforms.assign((size_t)clip.frames * JOINTS * 12, 0.0f);
         for (int frame = 0; frame < clip.frames; frame++)
         {
             float* joints = &clip.transforms[(size_t)frame * JOINTS * 12];
-            int16_t places[9], turns[54], arms[18];
+            int16_t places[9], turns[54];
             get(joints + 9, 12);
             get(places, sizeof places);
             get(turns, sizeof turns);
-            get(arms, sizeof arms);
-            for (int k = 0; k < 18; k++)
-                clip.arms[(size_t)frame * 18 + (size_t)k] = (float)arms[k] / (k % 9 < 3 ? place_unit : turn_unit);
             for (int joint = HEAD; joint <= RIGHT_HAND; joint++)
             {
                 joints[joint * 12] = joints[joint * 12 + 4] = joints[joint * 12 + 8] = 1.0f;
@@ -213,18 +202,5 @@ inline void pose_at(const Clip& clip, float time, float* world)
     for (int joint = 0; joint < JOINTS; joint++)
         square_rows(local + joint * 12);
     place_joints(local, world);
-}
-
-// The arms between two frames, as Clip::arms has them.
-inline void arms_at(const Clip& clip, float time, float* arms)
-{
-    const float at = std::clamp(time * clip.rate, 0.0f, (float)(clip.frames - 1));
-    const int first = (int)at, second = std::min(first + 1, clip.frames - 1);
-    const float share = at - (float)first;
-    for (int k = 0; k < 18; k++)
-    {
-        const float a = clip.arms[(size_t)first * 18 + (size_t)k], b = clip.arms[(size_t)second * 18 + (size_t)k];
-        arms[k] = a + (b - a) * share;
-    }
 }
 } // namespace walk_clips
