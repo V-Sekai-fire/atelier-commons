@@ -61,7 +61,7 @@ function comb(root,i,style,radius,count=rings){
     if(e>-.2||r<skin)p=p.map(x=>x/r*skin)
   }
   for(let j=0;j<=fine;j++){
-    const t=j/fine,h=.002+lift*smooth(0,.3,t)
+    const t=j/fine,h=.002+lift*smooth(0,.06,t*length)
     on(h)
     const n=unit(p),e=asin(n[1]),angle=abs(atan2(p[0],p[2]))
     if(j>5&&p[1]<cut)break
@@ -86,8 +86,8 @@ function comb(root,i,style,radius,count=rings){
 // It waves on the way, and hair that hangs side by side turns together.
 function sway(q,i,wave){
   const low=smooth(-.07,-.2,q[1]),round=atan2(q[0],q[2]),angle=abs(round),flat=hypot(q[0],q[2])
-  // The chest and the back stand out under it.
-  const r=flat+low*max(0,.1+.28*max(0,-.11-q[1])-flat)
+  // The neck, the chest and the back stand out under it.
+  const r=flat+smooth(-.03,-.15,q[1])*max(0,.1+.28*max(0,-.11-q[1])-flat)
   const to=angle<1.9+.3*sin(i*2.4)?.7+.29*angle:PI-(PI-angle)*.62
   const size=wave*smooth(-.01,-.1,q[1]),phase=2*PI*q[1]/.1+1.3*sin(5*round)+.9*sin(11*round+1)
   const a=sign(round)*(angle+(to-angle)*low)+size*sin(phase)/r,out=r+.6*size*cos(phase)
