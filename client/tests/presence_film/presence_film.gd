@@ -80,6 +80,8 @@ var _shown: FileAccess
 var _holding := {}
 var _facing := {}
 var _mark_planted := 0.0 # metres that the discs are put wrongly: the control of the reading
+var _ticks_planted := 0.0 # that the walker's body is older than the tick it is said to be of: the control of the distances
+var _planted_seen := { due = 0, flagged = 0 }
 var _blank := 0 # pictures of the floor in which nothing was drawn
 var _finished := false
 var _truth: FileAccess # what the server says of the pictures of the floor
@@ -105,6 +107,8 @@ func _initialize() -> void:
 			_truth.store_line("picture\tboard\tviewer_x\tviewer_z\tserver_x\tserver_z\tclient_x\tclient_z")
 		elif argument.begins_with("--mark-planted="):
 			_mark_planted = float(argument.trim_prefix("--mark-planted="))
+		elif argument.begins_with("--ticks-planted="):
+			_ticks_planted = float(argument.trim_prefix("--ticks-planted="))
 		elif argument.begins_with("--still="):
 			_still_directory = argument.trim_prefix("--still=")
 		elif argument.begins_with("--client="):
@@ -112,6 +116,8 @@ func _initialize() -> void:
 		elif argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
 	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{real}", FileAccess.get_file_as_string(run.path_join("real_clients.txt")).strip_edges()).replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
+	if _ticks_planted > 0.0:
+		_film.stamp = "PLANTED FAULT, NOT A RESULT"
 	root.size = Vector2i(1920, 1080)
 	if _feet_directory.is_empty() and FileAccess.file_exists(run.path_join("floor_%s.tsv" % generation)):
 		for line in FileAccess.get_file_as_string(run.path_join("floor_%s.tsv" % generation)).split("\n", false).slice(1):
@@ -119,7 +125,7 @@ func _initialize() -> void:
 			_seconds_read[fields[0]] = [float(fields[1]), float(fields[2])]
 	RenderingServer.set_default_clear_color(FilmPicture.PAPER)
 	_segments = _film.segments.filter(func(p_segment: Dictionary) -> bool: return p_segment.get("client", "new") == generation and (only.is_empty() or p_segment.get("case", "") == only))
-	_shown = FileAccess.open(run.path_join("shown_%s.tsv" % generation), FileAccess.WRITE)
+	_shown = FileAccess.open(run.path_join("shown_%s%s.tsv" % [generation, "_planted" if _ticks_planted > 0.0 else ""]), FileAccess.WRITE)
 	if FileAccess.file_exists(run.path_join("verdicts.tsv")):
 		for line in FileAccess.get_file_as_string(run.path_join("verdicts.tsv")).split("\n", false):
 			_verdicts[line.get_slice("\t", 0)] = line.get_slice("\t", 1).strip_edges()
@@ -380,13 +386,21 @@ func _note_offs(p_segment: Dictionary, p_tape: RefCounted, p_usec: int) -> void:
 		while Vector2(now.x - here.x, now.z - here.z).length() > RINGS[ring][0]:
 			ring += 1
 		var off := { usec = p_usec, limit = RINGS[ring][1], ring = ring, metres = -1.0, drawn_at_all = body != null }
-		var server: Variant = p_tape.place_at(player, tick) if body != null and tick >= 0.0 else null
+		var planted := _ticks_planted if player == int(p_segment.walker) else 0.0
+		var server: Variant = p_tape.place_at(player, tick + planted) if body != null and tick >= 0.0 else null
 		if server != null:
 			off.metres = Vector2(body.root_place.x - server.x, body.root_place.z - server.z).length()
 			off.server = server
 			off.drawn = body.root_place
 			off.late = (_tick_at(p_tape, p_usec) - tick) / 32.0
 		off.wrong = body == null or off.metres > off.limit
+		if planted > 0.0 and server != null:
+			var true_place: Variant = p_tape.place_at(player, tick)
+			# Whoever stood still, or walked less than the limit in those ticks, looks the same as before.
+			if true_place != null and Vector2(server.x - true_place.x, server.z - true_place.z).length() \
+					- Vector2(body.root_place.x - true_place.x, body.root_place.z - true_place.z).length() > off.limit:
+				_planted_seen.due += 1
+				_planted_seen.flagged += int(off.wrong)
 		var log: Array = _worlds[0].offs.get_or_add(player, [])
 		log.append(off)
 		while log[0].usec < p_usec - FilmPicture.STRIP_SECONDS * 1e6:
@@ -795,10 +809,13 @@ func _finish() -> bool:
 	for case: String in _totals:
 		print("FILM the tick on the screen is told by %s" % " and ".join(_ticks_from.keys()))
 		print("FILM case %s: %d looks at a person, %d of them not drawn, %d too far off, the farthest %.1f cm" % [case, _totals[case].looks, _totals[case].missing, _totals[case].over, _totals[case].worst * 100.0])
+	var blind: bool = _ticks_planted > 0.0 and (_planted_seen.due == 0 or _planted_seen.flagged < _planted_seen.due)
+	if _ticks_planted > 0.0:
+		print("FILM planted: a body %.0f ticks older than it says, to be flagged in %d looks, flagged in %d: %s" % [_ticks_planted, _planted_seen.due, _planted_seen.flagged, "NOT CAUGHT" if blind else "CAUGHT"])
 	_shown.close()
 	if _truth != null:
 		_truth.close()
 	print("FILM %d times a picture of the floor was blank" % _blank)
 	_finished = true
-	quit(int(_drawn_differences > 0 or _blank > (BLANK_MOST if _truth != null else 0)))
+	quit(int(blind or _drawn_differences > 0 or _blank > (BLANK_MOST if _truth != null else 0)))
 	return true
