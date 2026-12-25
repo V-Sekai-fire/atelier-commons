@@ -54,8 +54,8 @@ scene() { # height
 	done
 	echo "0 17 60400000 $1 0 1 0 0 0"
 }
-scene 90000 > "$scratch/scene"
-scene 90001 > "$scratch/other"
+scene 100000 > "$scratch/scene"
+scene 100001 > "$scratch/other"
 ROLE_DESK_SCENE="$scratch/scene" "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || {
 	cat "$scratch/start.out"
 	fail "the desk did not start"
