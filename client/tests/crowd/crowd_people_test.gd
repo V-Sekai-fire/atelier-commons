@@ -106,6 +106,7 @@ func _case(p_fault: String, p_people: int, p_nearest := 0.0) -> Dictionary:
 	var steps := PackedInt32Array()
 	var hears := PackedInt32Array()
 	var most_taken := 0
+	var first := 0
 	var advances := PackedInt32Array()
 	var received := 0
 	var packets := 0
@@ -149,6 +150,7 @@ func _case(p_fault: String, p_people: int, p_nearest := 0.0) -> Dictionary:
 		crowd.heard_microseconds = 0
 		bodies.draw(feed, 1, now, camera, FRAME_USEC / 1e6)
 		if timed:
+			first = maxi(first, Time.get_ticks_usec() - advanced)
 			if frame > 144:
 				times.append(Time.get_ticks_usec() - advanced)
 				steps.append(crowd.microseconds)
@@ -190,8 +192,8 @@ func _case(p_fault: String, p_people: int, p_nearest := 0.0) -> Dictionary:
 		steps.sort()
 		advances.sort()
 		hears.sort()
-		print("CROWD_PEOPLE %d people from %.0f m on, %d calm: peer_bodies.draw() takes %.2f ms at the median, %.2f at 95%%, %.2f at most, of a headless run; the crowd's step is %.2f of it and what it hears %.2f, at most %d packets a frame. Besides it, player_feed.gd: advance() %.2f at the median, a packet received %.1f us" % [p_people, p_nearest,
-				bodies.crowd.calm.size(), times[times.size() / 2] / 1e3, times[times.size() * 95 / 100] / 1e3, times[-1] / 1e3, steps[steps.size() / 2] / 1e3, hears[hears.size() / 2] / 1e3, most_taken, advances[advances.size() / 2] / 1e3, received / float(packets)])
+		print("CROWD_PEOPLE %d people from %.0f m on, %d calm: peer_bodies.draw() takes %.2f ms at the median, %.2f at 95%%, %.2f at most, of a headless run; the crowd's step is %.2f of it and what it hears %.2f, at most %d packets a frame; the longest frame of all, with everybody arriving, %.1f. Besides it, player_feed.gd: advance() %.2f at the median, a packet received %.1f us" % [p_people, p_nearest,
+				bodies.crowd.calm.size(), times[times.size() / 2] / 1e3, times[times.size() * 95 / 100] / 1e3, times[-1] / 1e3, steps[steps.size() / 2] / 1e3, hears[hears.size() / 2] / 1e3, most_taken, first / 1e3, advances[advances.size() / 2] / 1e3, received / float(packets)])
 	elif became_near == 0:
 		wrong.near = "nobody who walked up became a whole avatar"
 	camera.free()
