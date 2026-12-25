@@ -107,6 +107,9 @@ def violation (parentClass parent childClass : String) (type subtype : Nat) (fue
 def opened (zone : String) (now : Nat) : Question :=
   { world := "world", predicate := "directory_open", pattern := [some zone, some (padded now 20), none] }
 
+def mayDo (account entry : String) : Question :=
+  { world := "world", predicate := "inventory_may", pattern := [some account, some entry, none] }
+
 def one (world predicate first : String) : Question := { world, predicate, pattern := [some first, none] }
 
 /-- The last column of each answer, sorted: what a question with one unbound argument is asked for. -/
@@ -151,6 +154,10 @@ def worked : List (String × Question × Option (List String)) :=
     ("a zone at the time its announcement ends", opened "7777" 2000, some []),
     ("a zone whose announcement ran out", opened "7778" 1500, some []),
     ("a zone nobody announced", opened "7779" 1, some []),
+    -- An inventory.
+    ("an entry's own account reads it and takes it", mayDo "ada" "chair", some ["read", "take"]),
+    ("another account does neither", mayDo "bob" "chair", some []),
+    ("nor does anyone with an entry that is not there", mayDo "ada" "table", some []),
     -- Searches that are cut short must say so.
     ("too little fuel reports itself", violation "071" planet "071" 13 0 1, none),
     ("a subtree deeper than the depth bound reports itself", one "deep" "msf_descendant" (objectName 73 100), none),
@@ -185,7 +192,11 @@ def planted : List (String × Program × Question × Option (List String)) :=
         if rule.head.predicate == "directory_open" then
           { rule with body := rule.body.filter fun literal => literal.predicate != "lt" }
         else rule }
-  [ ("an announcement that never runs out", undying, opened "7778" 1500, some []),
+  let shared : Program :=
+    { world with rules := world.rules.map fun rule =>
+        if rule.head.predicate == "inventory_may" then { rule with body := [] } else rule }
+  [ ("an inventory whose rule does not ask the owner", shared, mayDo "bob" "chair", some []),
+    ("an announcement that never runs out", undying, opened "7778" 1500, some []),
     ("the first type rule dropped", without "msf_type_violation" 0, violation "071" planet "071" 11 0,
       some [messageTypeBelowParent]),
     ("the comparison's arguments swapped", swapped, violation "071" planet "071" 11 0, some [messageTypeBelowParent]),

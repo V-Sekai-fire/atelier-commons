@@ -3,7 +3,8 @@
 This page covers a person's inventory: their things and their logic. Read [identity](identity.md) first, and
 then [build and party](build_and_party.md), because pulling an entry out is a build.
 
-> Decided, not yet built.
+> Decided. The first slice of the store is built and gated in the simulator: entries as rows on an account, and the
+> rule of who may take them. Nothing shows an inventory to a person yet. See [What is built](#what-is-built).
 
 ## What it holds
 
@@ -17,7 +18,7 @@ then [build and party](build_and_party.md), because pulling an entry out is a bu
 
 ## Owner and attribution
 
-> Decided. Nothing is built.
+> Decided. An entry has its owner. The attribution isn't built.
 
 An entry has an owner and an attribution, and they aren't the same thing. The owner is the account that holds
 the entry. The attribution is the circle and the creator name that the work was published under, and it stays
@@ -60,7 +61,31 @@ The one rules question, what is built of it, and its gap are in [Who may do it](
 Before accounts exist, each session has a fixed starter inventory, shown on the wrist: a few props, one avatar,
 and two example scripts. Keeping things and owning them arrive with accounts.
 
+## What is built
+
+- An entry is a row on the account: a name, a kind (`thing` or `logic`), a content address, where it's fetched
+  from, and the content address of a small picture. The last two may be absent.
+- The map host serves it to whoever is signed in (`fdbserver/spatial_fabric/inventory_service.h`):
+  `GET /api/v1/inventory` lists it, `POST` there adds an entry, and `GET` and `DELETE /api/v1/inventory/<entry>`
+  read one and take one out.
+- The rule `inventory_may` in [`MapRules.lean`](../../../fdbserver/spatial_fabric/lean/MapRules.lean) says who may
+  read an entry and who may take it, and is asked in the transaction that acts on the answer. Today it's the owner
+  and nobody else. Another account is told that the entry isn't there.
+- An entry that was acknowledged is there after the hub and the cluster's machines restart.
+
+Not built:
+
+- The content itself. The host keeps an address and doesn't check that anything has it, since the store for
+  content isn't built. See [storage](storage.md).
+- Giving a copy, terms, the circle and the creator name, and the starter inventory.
+- The wrist, the list in the flat client and the portal, and avatars arriving from a provider.
+- An entry isn't pulled out into the world or put back from it.
+
 ## Gates
+
+The gate `inventory` runs the row about another's inventory in the simulator, and the row about a restart for an
+entry that was added over the map host's routes, not dropped on a wrist. The other rows have no gate yet.
+
 
 | Gate                                                                          | Planted control, which must fail          |
 | ----------------------------------------------------------------------------- | ----------------------------------------- |
