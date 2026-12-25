@@ -1341,6 +1341,32 @@ What the real network showed that the simulator didn't, each as it was found:
   of transactions, and the request's identity all ran as they do under the simulator. No holder was fenced
   and no action ended with its outcome unknown.
 
+### The second step: a desk whose authority is the role
+
+`client/desk/role_desk_start.sh` starts a one-process cluster whose authority is the role, beside the desk whose
+authority is netphysd, with units and ports of its own (FoundationDB on TCP 4695, sessions on UDP 7583, the
+certificate hash on TCP 7584), and `client/desk/role_desk_stop.sh` stops it. What was built for it:
+
+- **The zones are rows.** The row `("island_zone", zone)`, with the zone as ten digits, says that the zone is there to
+  be held, and its value is the zone's place (`fdbserver/netphys/island_zones.h`). An instance reads the rows at each
+  pass of its claim. With no such row the zones are 0 and 1, as before. The neighbours of an island are the zones
+  its claim read, so a zone that is listed later is a neighbour from the next claim on.
+- **The ports follow the place.** The edge of a zone listens on `ISLAND_AUTHORITY_EDGE_PORT` plus the zone's place, and
+  its discovery on `ISLAND_AUTHORITY_DISCOVERY_PORT` plus the place. These are the server's environment and not knobs.
+- **The certificate hash is served as the client reads it.** `GET /cert-hash` and `GET /owner?zone=N` answer in
+  netphysd's bytes, from an actor on FoundationDB's own network (`island_discovery.cpp`), with a bound on how long
+  and how many at once. The certificate's life on a real network is 13 days, since a browser refuses a pinned one of more than 14.
+- **The endpoint row is written once the edge is open** on a real network, as `host:port:discovery port:hash`.
+
+`gates/scripts/island_desk.sh` starts the desk on other ports and checks it: the served hash is the hash of the
+certificate file, the owner of zone 7777 is there with that endpoint, and a granted player's grab is committed.
+Its controls: a player that is granted nothing is refused, and with zone 7778 listed in its place nobody holds zone
+7777 and a client that asks for it is not welcomed. It passed on December 24, 2026, on a development build with the
+authority's sources at `-O1`. `gates/island_edge.sh` runs it and `island_edge_real.sh` on the flake's build, and that
+run has not been made yet.
+
+Not built: renewing the certificate while the server runs, a discovery over TLS, and an address other than the server's own.
+
 ### The socket fault, as it could be reported to FoundationDB
 
 This is written to be sent to the upstream project. It hasn't been sent anywhere.

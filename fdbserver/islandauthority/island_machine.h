@@ -156,6 +156,7 @@ struct IslandMachine {
 		// claimed: the cubes the rows show, and the epoch they were shown under
 		std::vector<CubeState> restored_shown;
 		uint64_t shown_epoch = 0;
+		std::vector<uint32_t> zones; // claimed: every zone there is, in their order
 		std::vector<NeighbourReading> neighbours; // neighbours_read, when its outcome is ANSWER_COMMITTED
 		NeighbourLive live; // neighbour_shown
 		// claimed: the party as the rows have it, and the seed of its schedule
@@ -288,6 +289,7 @@ struct IslandMachine {
 	};
 
 	uint32_t zone = ISLAND_ZONE;
+	std::vector<uint32_t> zones; // every zone there is, as the claim found them
 	uint64_t owner = 0;
 	const PlantedDefects* defects = nullptr;
 
@@ -425,6 +427,7 @@ struct IslandMachine {
 		case EventKind::claimed:
 			state = State::held;
 			zone = p_event.zone;
+			zones = p_event.zones;
 			epoch = p_event.epoch;
 			sequence = p_event.sequence;
 			tick = p_event.committed_tick;
@@ -805,7 +808,7 @@ private:
 			return;
 		}
 		Action action = plain(ActionKind::read_neighbours);
-		for (uint32_t neighbour = 0; neighbour < ISLAND_ZONE_COUNT; neighbour++) {
+		for (uint32_t neighbour : zones) {
 			if (neighbour == zone) {
 				continue;
 			}
