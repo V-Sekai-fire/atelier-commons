@@ -102,10 +102,12 @@ def read_post(picture: np.ndarray) -> list[int]:
 
 
 def mark_of(picture: np.ndarray) -> tuple[float, float] | None:
-    """The middle of the coloured disc on the grey floor, in pixels."""
+    """The middle of the coloured disc on the grey floor, in pixels; None without one, or when the edge cuts it."""
     colour = picture.max(axis=2).astype(float) - picture.min(axis=2)
     colour[colour < MARK_COLOUR] = 0.0
     if (colour > 0).sum() < FEWEST_MARK_PIXELS:
+        return None
+    if colour[[0, -1], :].any() or colour[:, [0, -1]].any():
         return None
     rows, columns = np.indices(colour.shape)
     return float((colour * columns).sum() / colour.sum()), float((colour * rows).sum() / colour.sum())

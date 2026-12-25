@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 K. S. Ernest (iFire) Lee
+# The tapes of the film, on servers and databases of its own, with the client's engine on Windows beside this Linux.
+#
+#   record_tapes.sh prepare    both databases, before the machine is kept quiet
+#   record_tapes.sh window     the tapes walks and crowd on the new server, then old on the old one; all is stopped after
+#   record_tapes.sh rehearse   prepare and record old alone
+#   record_tapes.sh stop       whatever of it still runs
+#
+# SETTINGS (default ~/vis-film/tapes.env) names: NEW_PROGRAM NEW_COMMIT NEW_SHA256 OLD_PROGRAM OLD_COMMIT OLD_SHA256
+# (OLD_LIBRARIES and NEW_LIBRARIES when libfdb_c lies beside them), NEW_CLIENT and OLD_CLIENT (the client/ directories),
+# ENGINE, OUT, RUNNING_SERVER (running_server.py), FDBSERVER FDBCLI SEED GUEST_ELF, and SERVER_CPUS for taskset.
+# A tape is no result when the server on the port is not the one that is named, before or after, or lost more than one
+# step in a hundred, or when the walkers stood still for over 40 ms more than five times. NAME.record says which.
+set -euo pipefail
+# shellcheck disable=SC1090
+. "${SETTINGS:-$HOME/vis-film/tapes.env}"
+state="${STATE:-$HOME/vis-film/tapes}"
+declare -A port=([new]=7983 [old]=8083) fdb_port=([new]=5197 [old]=5297)
+
+unit() { # NAME COMMAND...
+	local name="$1"
+	shift
+	systemctl --user reset-failed "$name.service" 2> /dev/null || true
+	systemd-run --user --quiet --collect --unit="$name" --property=CPUWeight=2000 \
+		--property=StandardOutput="append:$state/$name.out" --property=StandardError="append:$state/$name.out" "$@"
+}
+
+database() { # new|old
+	local which="$1" data cluster
+	if systemctl --user is-active --quiet "vis-film-$which-fdb.service"; then return; fi
+	rm -rf "${state:?}/$which"
+	mkdir -p "$state/$which/logs"
+	mkdir -m 700 "$state/$which/certs"
+	data="$(mktemp -d "/dev/shm/vis_film_$which.XXXXXX")"
+	echo "$data" > "$state/$which/data"
+	cluster="$state/$which/fdb.cluster"
+	echo "film:tape@127.0.0.1:${fdb_port[$which]}" > "$cluster"
+	unit "vis-film-$which-fdb" "$FDBSERVER" -p "127.0.0.1:${fdb_port[$which]}" -C "$cluster" -d "$data" -L "$state/$which/logs"
+	timeout 120 "$FDBCLI" -C "$cluster" --timeout 100 --exec 'configure new single memory'
+	SEED_ZONES=7777 SEED_PLAYERS="201,202,203,$(seq -s , 401 432)" "$SEED" "$cluster" "$GUEST_ELF"
+	(umask 077 && head -c 32 /dev/urandom | base64 -w0 > "$state/$which/certs/ca-seed.b64")
+}
+
+serve() { # new|old
+	local which="$1" program libraries
+	if [ "$which" = new ]; then
+		program="$NEW_PROGRAM" libraries="${NEW_LIBRARIES:-}"
+	else
+		program="$OLD_PROGRAM" libraries="${OLD_LIBRARIES:-}"
+	fi
+	: > "$state/vis-film-$which-netphysd.out"
+	unit "vis-film-$which-netphysd" --setenv=LD_LIBRARY_PATH="$libraries" \
+		--setenv=NETPHYSD_CLUSTER_FILE="$state/$which/fdb.cluster" \
+		--setenv=NETPHYSD_GUEST_SHA="$(sha256sum "$GUEST_ELF" | cut -d' ' -f1)" \
+		--setenv=NETPHYSD_ZONE=7777 --setenv=NETPHYSD_MTLS=0 --setenv=NETPHYSD_PEOPLE=1 \
+		--setenv=NETPHYSD_PORT="${port[$which]}" --setenv=NETPHYSD_HASH_PORT="$((port[$which] + 1))" \
+		--setenv=NETPHYSD_CERT_DIR="$state/$which/certs" --setenv=NETPHYSD_CA_SEED_FILE="$state/$which/certs/ca-seed.b64" \
+		taskset -c "${SERVER_CPUS:-0-$(($(nproc) - 1))}" "$program"
+	for _ in $(seq 120); do
+		if grep -Fqs 'serving WebTransport' "$state/vis-film-$which-netphysd.out"; then return; fi
+		systemctl --user is-active --quiet "vis-film-$which-netphysd.service" || break
+		sleep 0.5
+	done
+	tail -5 "$state/vis-film-$which-netphysd.out"
+	echo "NO RESULT: the $which server does not serve"
+	return 1
+}
+
+tape() { # NAME new|old WALKS WATCHED
+	local name="$1" which="$2" walks="$3" watched="$4"
+	local client commit sha256 log lines hash status=0
+	if [ "$which" = new ]; then
+		client="$NEW_CLIENT" commit="$NEW_COMMIT" sha256="$NEW_SHA256"
+	else
+		client="$OLD_CLIENT" commit="$OLD_COMMIT" sha256="$OLD_SHA256"
+	fi
+	log="$state/vis-film-$which-netphysd.out"
+	lines="$(wc -l < "$log")"
+	hash="$(curl -s -m 5 "http://127.0.0.1:$((port[$which] + 1))/cert-hash" | sed 's/.*"hash":"\([^"]*\)".*/\1/')"
+	cat /proc/loadavg > "$OUT/$name.load"
+	python3 "$RUNNING_SERVER" "${port[$which]}" > "$OUT/$name.before"
+	"$ENGINE" --headless --path "$(wslpath -m "$client")" --script res://tests/presence_film/tape_walkers.gd -- \
+		--gw="https://127.0.0.1:${port[$which]}/zone" --cert="$hash" --zone=7777 \
+		--walks="res://tests/presence_film/$walks" --out="$(wslpath -m "$OUT")/$name" --watch="$watched" \
+		> "$OUT/$name.walkers" 2>&1 < /dev/null || status=$?
+	python3 "$RUNNING_SERVER" "${port[$which]}" > "$OUT/$name.after"
+	cat /proc/loadavg >> "$OUT/$name.load"
+	tail -n "+$((lines + 1))" "$log" > "$OUT/$name.server"
+	python3 - "$OUT/$name" "$commit" "$sha256" "$status" "$(git.exe -C "$(wslpath -m "$client")" rev-parse --short=8 HEAD 2> /dev/null | tr -d "\r" || echo unknown)" << 'P' | tee "$OUT/$name.record"
+import json, re, sys
+prefix, commit, sha256, status, client = sys.argv[1:]
+before, after = (json.load(open(f"{prefix}.{when}")) for when in ("before", "after"))
+steps = [tuple(map(int, found)) for found in re.findall(r"people .*?steps=(\d+) lost=(\d+)", open(prefix + ".server").read())]
+made, lost = sum(step[0] for step in steps), sum(step[1] for step in steps)
+events = [line.split() for line in open(prefix + ".events")]
+still = [int(event[4]) for event in events if event[3] == "stall" and int(event[4]) > 40000]
+print(f"server commit {commit} sha256 {before.get('program')} process {before.get('process')} started {before.get('started')}")
+print(f"client {client}; steps of people {made} made, {lost} lost; the walkers stood still over 40 ms {len(still)} times, {max(still, default=0) // 1000} ms at most")
+wrong = [what for what, bad in (
+    ("the server is another build", before.get("program") != sha256),
+    ("the server changed during the tape", any(before.get(key) != after.get(key) for key in ("program", "process", "started"))),
+    ("the walks did not end", status != "0" or events[-1][3] != "finished"),
+    ("the server counted no steps", made == 0),
+    ("the server lost more than one step in a hundred", lost * 100 > made + lost),
+    ("the walkers stood still too often", len(still) > 5)) if bad]
+print("TAPE NO RESULT: " + "; ".join(wrong) if wrong else "TAPE GOOD")
+P
+}
+
+stop() { # new|old, server|all
+	local which="$1" name
+	for name in netphysd fdb; do
+		if [ "$name" = fdb ] && [ "$2" = server ]; then continue; fi
+		systemctl --user stop "vis-film-$which-$name.service" 2> /dev/null || true
+	done
+	if [ "$2" = all ] && [ -f "$state/$which/data" ]; then
+		data="$(cat "$state/$which/data")"
+		case "$data" in /dev/shm/vis_film_*) rm -rf "$data" ;; esac
+		rm -f "$state/$which/data"
+	fi
+}
+
+mkdir -p "$state" "$OUT"
+case "${1:-}" in
+prepare)
+	database new
+	database old
+	;;
+window)
+	trap 'stop new all; stop old all' EXIT
+	date
+	serve new
+	tape walks new presence_walks.txt 201,202,203
+	tape crowd new presence_crowd.txt 401
+	stop new all
+	serve old
+	tape old old presence_walks_old.txt 201,202
+	date
+	;;
+rehearse)
+	trap 'stop old all' EXIT
+	database old
+	serve old
+	tape old old presence_walks_old.txt 201,202
+	;;
+stop)
+	stop new all
+	stop old all
+	;;
+*)
+	sed -n '4,10p' "$0"
+	exit 2
+	;;
+esac
