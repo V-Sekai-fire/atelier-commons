@@ -340,6 +340,12 @@ target_include_directories(people_on_tick_proof PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(people_on_tick_proof PRIVATE netphys)
 set_target_properties(people_on_tick_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- sight_rings_proof: how often a viewer is sent each thing there is (sight_rings.h) ----------------
+# A seeded world judged by presence.md's words; six planted controls must fail. Header-only.
+add_executable(sight_rings_proof tools/sight_rings_proof.cpp)
+target_include_directories(sight_rings_proof PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(sight_rings_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- vischeck_differential: the halo-0 vis-check (NetphysVisCheck.h) ---------------------------------
 # Named cases plus seeded vectors whose seen-sets hash to one constant, and the no-hysteresis / per-layer
 # controls that must diverge (PRD.md section 6). Header-only.
