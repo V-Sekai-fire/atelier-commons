@@ -24,5 +24,11 @@ for pair in "$@"; do
 	if grep -Fq 'Traceback' "$run/$tape.judge"; then word="NO RESULT"; fi
 	printf '%s\t%s\n' "$tape" "$word" | tee -a "$run/verdicts.tsv"
 	if [ "$word" != PASS ]; then passed=1; fi
+	# A and B, whom the film is about, on their own.
+	if [ "$tape" = walks ]; then
+		pair="no verdict, so no figures"
+		if [ "$word" != "NO RESULT" ]; then pair="$(python3 -B "$(dirname "$0")/pair_checks.py" "$judge" "$run/$tape" 201 202 || echo "not counted")"; fi
+		echo "$pair" | tail -1 | tee "$run/pair.txt"
+	fi
 done
 exit "$passed"

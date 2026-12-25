@@ -125,7 +125,7 @@ func _initialize() -> void:
 			generation = argument.trim_prefix("--client=")
 		elif argument.begins_with("--only="):
 			only = argument.trim_prefix("--only=")
-	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{real}", FileAccess.get_file_as_string(run.path_join("real_clients.txt")).strip_edges()).replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
+	_film = JSON.parse_string(film_text.replace("{run}", run).replace("{real}", FileAccess.get_file_as_string(run.path_join("real_clients.txt")).strip_edges()).replace("{pair}", FileAccess.get_file_as_string(run.path_join("pair.txt")).strip_edges() if FileAccess.file_exists(run.path_join("pair.txt")) else "not counted").replace("{server}", FileAccess.get_file_as_string(run.path_join("server.txt")).strip_edges()))
 	if int(_ticks_planted > 0.0) + int(_age_planted > 0.0) + int(_cut_planted) > 1:
 		push_error("plant one fault at a time")
 		quit(1)
