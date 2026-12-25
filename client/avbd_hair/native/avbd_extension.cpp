@@ -18,7 +18,7 @@
 //
 // SpringChains holds the spring bones of one avatar (spring_chains.hpp), on the calling thread:
 //   set_up(integers, reals)   how many joints, colliders, entries of the joints' lists of colliders, and bones that carry;
-//                             then for each what set_up reads, 32-bit integers and 64-bit reals
+//                             then for each what spring_chains::read takes, 32-bit integers and 64-bit reals
 //   frame(poses, seconds)     the bones as they are now, a turn x y z w and a place x y z each; seconds: one real
 //   turns()                   for every joint its turn against the bone before it, x y z w, as 32-bit floats
 // Every solver has its own memory, so the number of threads cannot change a bit.
@@ -282,42 +282,11 @@ struct Springs
         chains = {};
         std::vector<int> integers((size_t)size_of_bytes(integer_bytes) / sizeof(int));
         std::vector<double> reals((size_t)size_of_bytes(real_bytes) / sizeof(double));
-        if (integers.size() < 4)
+        if (integers.empty() || reals.empty())
             return;
         memcpy(integers.data(), engine.byte_of(integer_bytes, 0), integers.size() * sizeof(int));
-        if (!reals.empty())
-            memcpy(reals.data(), engine.byte_of(real_bytes, 0), reals.size() * sizeof(double));
-        const size_t joints = (size_t)integers[0], colliders = (size_t)integers[1], entries = (size_t)integers[2];
-        const int bones = integers[3];
-        if (integers.size() != 4 + 5 * joints + colliders + entries || reals.size() != 16 * joints + 8 * colliders)
-            return;
-        const int* from = integers.data() + 4;
-        const double* real = reals.data();
-        spring_chains::Chains made;
-        made.bones = bones;
-        const auto known = [&](int bone) { return bone >= 0 && bone < bones; };
-        for (size_t k = 0; k < joints; k++, from += 5, real += 16)
-        {
-            const bool good = from[0] < (int)k && (from[0] >= 0 || known(from[1])) && from[2] < bones && from[3] >= 0 && from[4] >= 0
-                && (size_t)from[3] + (size_t)from[4] <= entries;
-            if (!good)
-                return;
-            made.joints.push_back({from[0], from[1], from[2], from[3], from[4], {real[0], real[1], real[2]}, {real[3], real[4], real[5], real[6]},
-                {real[7], real[8], real[9]}, real[10], real[11], real[12], {real[13], real[14], real[15]}});
-        }
-        for (size_t k = 0; k < colliders; k++, from++, real += 8)
-        {
-            if (!known(*from))
-                return;
-            made.colliders.push_back({*from, {real[0], real[1], real[2]}, {real[3], real[4], real[5]}, real[6], real[7]});
-        }
-        for (size_t k = 0; k < entries; k++, from++)
-        {
-            if (*from < 0 || (size_t)*from >= colliders)
-                return;
-            made.lists.push_back(*from);
-        }
-        chains = std::move(made);
+        memcpy(reals.data(), engine.byte_of(real_bytes, 0), reals.size() * sizeof(double));
+        chains = spring_chains::read(integers, reals);
     }
     void frame(GDExtensionConstTypePtr now, GDExtensionConstTypePtr seconds)
     {
