@@ -15,6 +15,7 @@ Nothing here has ever been drawn by a graphics card in the client. All that pass
 
 The baked and outline tests passed with their controls for Mire (`mire_springs_2.vrm`, sha256 `1ee0cc23…`, 5.0 MB baked,
 48,044 / 18,220 / 10,916 / 7,668 / 2,390 / 549 triangles). That was a bake by script, not the flake's.
+It is a trial only: when she sits, the front of that file's skirt stands up and leaves her uncovered. Do not ship it.
 
 ## Timings
 
@@ -57,15 +58,17 @@ near pictures; everybody in the picture; `crowd_same_person_test`; costs; the fi
 
 1. `people_far_test` on `316ebd88`: `--only=every`, `for_ever`, `hidden`. Without `--only` an older version passes with no case
    run, so look for the case line.
-2. Bring the branch into `client-together`, after avbd-in-godot and the legs. Give `nix/crowd_kinds.nix` its `avatars` from
+2. Wait for the new Mire, whose skirt takes 0.6 of the thighs' movement; it is not built yet and gets a new sha256. Run the
+   baked and outline tests on it again.
+3. Bring the branch into `client-together`, after avbd-in-godot and the legs. Give `nix/crowd_kinds.nix` its `avatars` from
    `mireSprings`, build `.#client-crowd-kinds` once and once with `--rebuild`, and lay the file in `crowd/` beside the client.
    No package does that yet; without the file people are drawn in the old way.
-3. The new correction rule (at most 7.2 m/s, `person_drawing.gd` of people-mailbox) in `step_person()` of `crowd_step.glsl`, held
+4. The new correction rule (at most 7.2 m/s, `person_drawing.gd` of people-mailbox) in `step_person()` of `crowd_step.glsl`, held
    to `player_vectors.json`.
-4. On a free graphics card: feet, level changes, near pictures, everybody, then the costs. Two eyes are one `XRCamera3D` with
+5. On a free graphics card: feet, level changes, near pictures, everybody, then the costs. Two eyes are one `XRCamera3D` with
    `MobileVRInterface` and `tests/two_eyes.cfg` as `override.cfg`; never commit that file, never start OpenXR.
-5. `crowd_same_person_test`. Only when it passes, `person_looks.gd` `tinted` goes to true. No height by player number.
-6. The three open timings above, the crowd's tests in `client_checks.sh`, `nearest()`, the README, the film.
-7. Maro as the second kind when her VRM exists.
+6. `crowd_same_person_test`. Only when it passes, `person_looks.gd` `tinted` goes to true. No height by player number.
+7. The open timings above, the crowd's tests in `client_checks.sh`, `nearest()`, the README, the film.
+8. Maro as the second kind when her VRM exists.
 
 This file goes when the crowd lands.
