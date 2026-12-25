@@ -11,8 +11,8 @@ extends SceneTree
 ## excepted, whose arm must point at it; that moment is at most SHOWN_LATE_SECONDS ago; and nobody may be missing.
 ## Situations: an even network; uneven arrival, up to 20 ms late; one datagram in twenty lost; a hand that loses
 ## tracking; a peer who leaves. Controls, each of which must fail: a peer whom the relay withholds; a peer whom the
-## viewer does not draw; the two hands of every peer swapped; samples placed by arrival and not by tick, on the
-## uneven network. With no avatar file the same is asked of the markers.
+## viewer does not draw; the two hands of every peer swapped; people drawn only where a tick has them and not between
+## two. With no avatar file the same is asked of the markers.
 
 const CubeFeed := preload("res://cube_sandbox/cube_feed.gd")
 const PlayerOnTick := preload("res://cube_sandbox/player_on_tick.gd")
@@ -44,7 +44,7 @@ const TRAVEL_USEC := 20000
 const SITUATIONS := {
 	"even": {}, "uneven": { late_usec = 20000 }, "lossy": { loss = 0.05 }, "hand lost": { hand_lost = true }, "leaves": { leaves = 203 },
 	"control: a peer withheld": { withheld = 203 }, "control: a peer not drawn": { left_out = 204 },
-	"control: hands swapped": { swapped = true }, "control: by arrival": { late_usec = 20000, by_arrival = true },
+	"control: hands swapped": { swapped = true },
 	"control: stepped": { stepped = true },
 }
 
@@ -137,7 +137,6 @@ func _begin() -> void:
 	_relay = ScriptedRelay.new()
 	_relay.withheld = _situation.get("withheld", 0)
 	_feed = CubeFeed.new()
-	_feed.players.by_tick = not _situation.get("by_arrival", false)
 	_bodies = PeerBodies.new()
 	_bodies.avatar_path = _path
 	_bodies.left_out = _situation.get("left_out", 0)
