@@ -24,12 +24,18 @@
 //
 //   people_on_tick_proof layers/vsekaiCommons/design/player_vectors.json
 
+#include "fdbserver/netphys/NetphysDrive.h"
 #include "fdbserver/netphys/people_on_tick.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
+#include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace netphys::people;
@@ -241,7 +247,21 @@ void judge(Defects const& p_defects) {
 	world.step();
 	require(world.root(201) == before, "a step was taken before 1/32 s had passed");
 	world.now_us += 60 * STEP_US;
-	world.step();
+	int64_t farthest = 0;
+	for (int turn = 0; turn < 8; turn++) {
+		int64_t from = world.root(201)[0];
+		world.now_us += turn == 0 ? 0 : 5000 - STEP_US; // step() adds STEP_US: a host that hurries, 5 ms a turn
+		world.step();
+		int64_t went = world.root(201)[0] - from;
+		farthest = std::max(farthest, went);
+		require(went <= 2 * 125004, "a late host moved a person more than two steps in one turn");
+		require(turn == 0 || went <= 160000, "a late host moved a person faster than V_MAX, 32 m/s"); // in 5 ms
+	}
+	require(farthest > 0, "a late host makes up nothing");
+	for (int turn = 0; turn < 16; turn++) {
+		world.now_us += STEP_US / 2;
+		world.step();
+	}
 	// The newest MOVE was taken a step before `before`, so seven of its eight are left.
 	require(world.root(201)[0] == before[0] + 7 * 125004,
 	        "a host that stood still made up another time than the MOVE's own");
@@ -389,6 +409,94 @@ void judge_band(Defects const& p_defects, bool p_change_islands) {
 	require(in_band_seen > 20 && in_band_unseen > 20, "band: the walk did not pass the band both ways");
 }
 
+// Thirty commits, each held back by 200 ms, with a loop that does nothing else: how many times in 32 the people of a
+// zone are shown in each second, and the farthest that anybody goes between two showings.
+struct Commit {
+	struct promise_type {
+		std::optional<int> value;
+		Commit get_return_object() { return Commit{ std::coroutine_handle<promise_type>::from_promise(*this) }; }
+		std::suspend_always initial_suspend() noexcept { return {}; }
+		std::suspend_always final_suspend() noexcept { return {}; }
+		void return_value(int p_value) { value = p_value; }
+		void unhandled_exception() {}
+	};
+	std::coroutine_handle<promise_type> handle;
+	explicit Commit(std::coroutine_handle<promise_type> p_handle) : handle(p_handle) {}
+	Commit(Commit const&) = delete;
+	~Commit() { handle.destroy(); }
+};
+struct HeldBack {
+	netphys::LoopState* loop;
+	std::thread* network;
+	bool await_ready() const { return false; }
+	void await_suspend(std::coroutine_handle<> p_handle) {
+		netphys::LoopState* target = loop;
+		*network = std::thread([target, p_handle] {
+			std::this_thread::sleep_for(std::chrono::milliseconds(200));
+			target->ready.push_back(p_handle);
+			netphys::signalCompletion(*target);
+		});
+	}
+	void await_resume() const {}
+};
+Commit held_back(netphys::LoopState& r_loop, std::thread& r_network) {
+	co_await HeldBack{ &r_loop, &r_network };
+	co_return 1;
+}
+uint64_t steady_us() {
+	return (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(
+	           std::chrono::steady_clock::now().time_since_epoch())
+	    .count();
+}
+bool shown_through_commits(bool p_wait) {
+	netphys::LoopState loop;
+	if (!netphys::openLoopState(loop)) {
+		return false;
+	}
+	SessionPeople people;
+	people.start_points = { { 0, 0, 0 } };
+	uint64_t move_tick = 0;
+	int shown = 0;
+	int64_t last = 0;
+	int64_t farthest = 0;
+	std::function<uint64_t()> serve = [&]() -> uint64_t {
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		encode_move(Move{ ZONE, 201, ++move_tick, 32767, 0, 0 }, bytes);
+		people.take(1, bytes, sizeof bytes, [](uint32_t) { return true; });
+		uint64_t now = steady_us();
+		std::optional<std::vector<PersonSeen>> step = people.step_due(ZONE, move_tick, now);
+		if (step.has_value()) {
+			shown++;
+			farthest = std::max(farthest, step->front().avatar.root[0] - last);
+			last = step->front().avatar.root[0];
+		}
+		return std::max<uint64_t>(people.until_due(now, 15625), 1000);
+	};
+	if (!p_wait) {
+		loop.whileDriving = serve;
+	}
+	uint64_t from = steady_us();
+	bool committed = true;
+	for (int commit = 0; commit < 30; commit++) {
+		std::thread network;
+		Commit task = held_back(loop, network);
+		committed = netphys::runToCompletion(loop, task, 0) == 1 && committed;
+		network.join();
+		serve();
+	}
+	double seconds = (double)(steady_us() - from) / 1e6;
+	netphys::closeLoopState(loop);
+	std::printf("people_on_tick_proof: %s commits of 200 ms: shown %.1f times a second, %.2f m and %.1f ms apart at most, %llu steps lost\n",
+	            p_wait ? "after" : "during",
+	            shown / seconds,
+	            (double)farthest / 1e6,
+	            (double)people.widest_gap_us / 1e3,
+	            (unsigned long long)people.steps_lost);
+	return committed && shown / seconds >= 31 && shown / seconds <= 33 && people.steps_lost == 0 &&
+	       people.widest_gap_us <= 50000;
+}
+
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
@@ -400,6 +508,7 @@ int main(int p_count, char** p_arguments) {
 	judge(Defects{});
 	judge_band(Defects{}, false);
 	judge_band(Defects{}, true);
+	require(shown_through_commits(false), "people do not arrive 32 times a second while commits wait");
 	for (std::string const& problem : problems) {
 		std::printf("people_on_tick_proof: FAIL  %s\n", problem.c_str());
 	}
@@ -418,6 +527,7 @@ int main(int p_count, char** p_arguments) {
 		  &Defects::part_without_sub_index,
 		  "a part of the other person is missing" },
 		{ "distance is not asked", &Defects::avatar_beyond_halo, "a viewer sixty metres off is sent somebody" },
+		{ "a late host pays every step at once", &Defects::owed_at_once, "a late host moved a person more than two steps in one turn" },
 		{ "there is no band", &Defects::no_band, "band: somebody who must be seen is not" },
 		{ "whom a viewer saw is forgotten when they change islands",
 		  &Defects::seen_by_island,
@@ -426,6 +536,12 @@ int main(int p_count, char** p_arguments) {
 		  &Defects::written_player_accepted,
 		  "a packet that names another player moved them" },
 	};
+	if (shown_through_commits(true)) {
+		std::printf("people_on_tick_proof: NOT CAUGHT  people wait for the commit\n");
+		passed = false;
+	} else {
+		std::printf("people_on_tick_proof: caught  people wait for the commit\n");
+	}
 	for (Control const& control : controls) {
 		problems.clear();
 		int effects = 0;

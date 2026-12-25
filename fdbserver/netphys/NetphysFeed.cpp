@@ -136,6 +136,14 @@ std::vector<SessionDatagram> SpaceFeed::takeDatagrams() {
 	return datagrams;
 }
 
+void SpaceFeed::serveDatagrams(std::function<bool(uint64_t, const uint8_t*, size_t)> const& p_take) {
+	std::erase_if(arrivals, [&](Arrival const& p_arrival) {
+		std::map<uint64_t, SpaceSession>::const_iterator found = sessions.find(p_arrival.sessionKey);
+		return found != sessions.end() && fz_quic_session(found->second.quic) == FZ_WT_UP &&
+		       p_take(p_arrival.sessionKey, p_arrival.bytes.data(), p_arrival.bytes.size());
+	});
+}
+
 void SessionOutbox::putState(Entity const& p_entity, const uint8_t* p_bytes, size_t p_count) {
 	for (PendingState& pending : states) {
 		if (pending.entity == p_entity) {
