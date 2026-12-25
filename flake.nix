@@ -772,6 +772,8 @@
       avbdCore = pkgs.callPackage ./editor/nix/avbd_core.nix { };
 
       # .#mire_hair — Mire's own file and, beside it, the hair made from it that moves with that solver.
+      # .#avbd_hair — that solver as an engine extension for the client. gates/avbd_hair.sh holds both.
+      avbdHair = pkgs.callPackage ./client/nix/avbd_hair.nix { inherit avbdCore llvmMingw; };
       mireHair = pkgs.callPackage ./client/nix/mire_hair.nix { };
 
       # .#blake3_known_answers — contrib/blake3/blake3.h against the BLAKE3 reference repository's known answers
@@ -1900,6 +1902,7 @@ EOF
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         avbd_core = avbdCore;
+        avbd_hair = avbdHair;
         mire_hair = mireHair;
         logic_language_diagrams = logicLanguageDiagrams;
         khronos_interactivity_schema = khronosInteractivitySchema;

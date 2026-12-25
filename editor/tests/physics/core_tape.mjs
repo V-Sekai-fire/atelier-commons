@@ -13,6 +13,7 @@ import {neo_hookean} from '../../src/physics/neo_hookean.js'
 import {contact,plane,ellipsoid} from '../../src/physics/contact.js'
 import {pull} from '../../src/physics/pull.js'
 import {stretch} from '../../src/physics/stretch.js'
+import {ball,play} from './hang_tape.mjs'
 
 // A soft block with every kind of term, thrown about: springs, ropes and hard
 // rods, a stiffening skin, welds, a sliding floor and a ball that comes at it.
@@ -75,6 +76,27 @@ export function tape(scene){
   return {input:Buffer.concat(written.map(bytes)),output:Buffer.concat(states.map(bytes)),width:D.length}
 }
 
+// The same of hair on moving bones, whose frames the core divides into steps
+// itself: the first solver of the straight hair of hang_tape.mjs.
+function hair_tape(){
+  const written=[],states=[]
+  let before,before_N,frames=0,width=0
+  play(ball(),(solver,N,D)=>{
+    if(solver)return
+    if(!before){
+      before=D.slice();before_N=N.slice();width=D.length
+      const integers=new Int32Array(N.length+N.length%2);integers.set(N)
+      written.push(D.slice(),integers)
+    }
+    if(!equal(N,before_N))throw Error('The host changed an integer')
+    const at=[],value=[]
+    for(let i=0;i<D.length;i++)if(!Object.is(D[i],before[i])){at.push(i);value.push(D[i])}
+    written.push(Float64Array.of(at.length),Float64Array.from(at),Float64Array.from(value))
+    frames++
+  },(solver,N,D)=>{if(!solver){before.set(D);before_N.set(N);states.push(D.slice())}})
+  return {input:Buffer.concat([Float64Array.of(width,written[1].length,frames),...written].map(bytes)),output:Buffer.concat(states.map(bytes)),width}
+}
+
 // Where two runs first part, or -1.
 export function parting(a,b,width){
   const u=new Float64Array(a.buffer.slice(a.byteOffset,a.byteOffset+a.length)),v=new Float64Array(b.buffer.slice(b.byteOffset,b.byteOffset+b.length))
@@ -84,15 +106,18 @@ export function parting(a,b,width){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const {input,output,width}=tape(thrown_block())
+  const tapes={block:tape(thrown_block()),hair:hair_tape()}
   let planted=false,programs=0,failed=false
   for(const program of process.argv.slice(2)){
     if(program==='same'||program==='different'){planted=program==='different';continue}
-    const run=spawnSync(program,{input,maxBuffer:2**30})
-    if(run.status!==0)throw Error(program+': '+(run.error??run.stderr))
-    const step=parting(output,run.stdout,width),good=(step>=0)===planted
-    console.log(`${good?'PASS':'FAIL'} ${program.split('/').at(-1)} ${step<0?'gives the bits of the page':'parts from the page in step '+step}${planted?' (planted)':''}`)
-    programs++;failed||=!good
+    for(const [name,{input,output,width}] of Object.entries(tapes)){
+      const run=spawnSync(program,{input,maxBuffer:2**30})
+      if(run.status!==0)throw Error(program+': '+(run.error??run.stderr))
+      const step=parting(output,run.stdout,width),good=(step>=0)===planted
+      console.log(`${good?'PASS':'FAIL'} ${name}: ${program.split('/').at(-1)} ${step<0?'gives the bits of the page':'parts from the page in step '+step}${planted?' (planted)':''}`)
+      failed||=!good
+    }
+    programs++
   }
   if(failed||programs<2)process.exit(1)
 }
