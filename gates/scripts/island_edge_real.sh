@@ -182,6 +182,8 @@ while [ -z "$zone" ]; do
 	[ -n "$zone" ] || [ "$tries" -lt 60 ] || fail "no edge opened on UDP port $edge_port or the one after it"
 	[ -n "$zone" ] || sleep 1
 done
+. "$root/gates/scripts/running_program.sh"
+program_is "the server" "$server_pid" "$FDBSERVER"
 zone_port="$((edge_port + zone))"
 echo "the edge of zone $zone is open on UDP port $zone_port"
 cli with "writemode on; $("$scratch/island_rows" grant "$zone" "$player" | paste -sd ';')" > /dev/null
@@ -223,6 +225,7 @@ for event in IslandAuthority_Claimed IslandAuthority_EdgeServing IslandAuthority
 	echo "trace: $(cat "$scratch"/with/logs/*.xml | grep -c "Type=\"$event\"") $event"
 done
 echo "trace: $(cat "$scratch"/with/logs/*.xml | grep -c 'Severity="40"') events of severity 40"
+program_still "the server"
 stop_server
 
 # Control 2: the same cluster's like with the edge's settings left out.
