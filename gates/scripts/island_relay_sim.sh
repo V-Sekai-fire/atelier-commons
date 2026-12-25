@@ -42,6 +42,8 @@ misses="viewer_left_out tick_twice stale_after_newer unheld_cube tick_zero"
 b=island_relay_boundary
 boundary="${b}_inside:31 ${b}_near:32 ${b}_peer_approaches:33 ${b}_peer_leaves:34 ${b}_viewer_crosses:35 ${b}_contend:40 ${b}_peer_killed:37 ${b}_viewer_killed:38 ${b}_feed_lost:39 ${b}_ring_two:47 ${b}_jump:48 ${b}_jump_lost:49"
 kills="island_relay_two_zones_kills:41 island_relay_contend_kills:42 island_relay_kill_each_kills:43 ${b}_near_kills:44 ${b}_peer_approaches_kills:45 ${b}_peer_killed_kills:46"
+# What is run is what is judged: a loop that takes one of these names for its own ends the gate.
+readonly situations more same_role game boundary kills
 # Each miss, and the situations where it can show: a peer that is never near can't be left out, one that is always
 # near can't be kept too long, and only one that goes out is ever in the band between 50 m and 52 m.
 near="near peer_approaches peer_leaves viewer_crosses contend peer_killed viewer_killed feed_lost"
@@ -167,11 +169,11 @@ no_effect() {
 # The planted runs whose defect had no effect, on the next seed of the list. $runs/last has the run each name ends on.
 : > "$runs/last"
 cp "$list" "$runs/round"
-for more in $seeds_more; do
+for further in $seeds_more; do
 	: > "$runs/next_round"
 	while IFS=$'\t' read -r name file seed; do
 		if no_effect "$name"; then
-			next="$(($(awk -F "'" -v name="${name%%@*} " '$1 == name { print $3 }' "$list") + more))"
+			next="$(($(awk -F "'" -v name="${name%%@*} " '$1 == name { print $3 }' "$list") + further))"
 			echo "no effect: ${name%%@*} on seed $seed, so it is run on seed $next"
 			echo "${name%%@*}@$next $file $next" >> "$runs/next_round"
 			echo "${name%%@*} ${name%%@*}@$next" >> "$runs/last"
