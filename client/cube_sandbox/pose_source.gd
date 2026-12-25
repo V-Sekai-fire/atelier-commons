@@ -18,6 +18,10 @@ const ACTION_GRAB := &"grab"
 const ACTION_JOINT_STEP := &"joint_step"
 const ACTION_LIKE := &"like"
 
+## An arm raised this near the eyes is cut open by the near plane. The wearer's own head needs no distance: their eyes
+## do not draw it (avatar.gd).
+const EYE_NEAR_METRES := 0.05
+
 
 class Part extends RefCounted:
 	## In the world. When not valid it is the last valid pose, never the origin.
@@ -30,6 +34,10 @@ class Part extends RefCounted:
 var parts: Array[Part] = [Part.new(), Part.new(), Part.new()]
 ## action -> whether it is down.
 var actions := {}
+## Which way the person walks by a stick or keys, along the world's X and Z, as a share of the authority's full speed.
+var walk := Vector2.ZERO
+## Whether the authority walks them (player_on_tick.gd). Then a source says which way in `walk` and moves nothing.
+var walked_by_authority := false
 ## The haptic pulses asked for, as [part, amplitude, seconds, tick]; a source with a device also plays them.
 var haptics: Array = []
 var _tick := 0
