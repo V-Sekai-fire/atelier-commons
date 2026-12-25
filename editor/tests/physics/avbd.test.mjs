@@ -63,12 +63,10 @@ test('a chain held at both ends settles on the exact discrete catenary',t=>{
   const start=Array.from({length:links+1},(_,i)=>[span*i/links,-.1*Math.sin(Math.PI*i/links),.01*Math.sin(i)*(i%links?1:0)])
   const run=iterations=>settle(chain(start,length,[0,links],{iterations}).solver,exact)
   const few=run(10),many=run(40)
-  // Planted: without the dual update no multiplier holds the length.
-  const {solver,term}=chain(start,length,[0,links],{iterations:40})
-  const broken=make_solver({position:start.flat(),mass:new Array(links+1).fill(.002),pinned:start.map((_,i)=>i%links===0),
-    terms:[{...term,dual(){}}],iterations:40})
-  broken.body.acceleration.set(solver.body.acceleration)
-  const planted=settle(broken,exact)
+  // Planted: springs as stiff as a hard row starts out, with no multiplier.
+  const soft=chain(start,length,[0,links],{iterations:40})
+  soft.term.stiffness.fill(.002/2/(dt*dt))
+  const planted=settle(soft.solver,exact)
   t.diagnostic(JSON.stringify({few,many,planted}))
   assert.ok(many.error<1e-4,'40 sweeps')
   assert.ok(few.error<1e-3&&few.speed<1e-3,'10 sweeps')

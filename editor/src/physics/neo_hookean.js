@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-import {make_rows,stamp} from './row.js'
 
 // Stable Neo-Hookean tetrahedra (Smith, de Goes and Kim 2018, in the form of
 // Macklin and Mueller 2021): with F = Ds Dm^-1 and J = det F,
@@ -39,25 +38,6 @@ export function neo_hookean({position,tetrahedra,mu,bulk}){
       constants.set([w,...face.map(i=>volume[e]*dot(g,corners[ids.indexOf(i)].g))],4*k)
     })
   }
-  function primal(vertex,list,from,to,system,{position:p}){
-    const x=p[3*vertex],y=p[3*vertex+1],z=p[3*vertex+2]
-    let diagonal=0,force_x=0,force_y=0,force_z=0
-    for(let n=from;n<to;n++){
-      const k=list[n],e=k>>2,a=faces[3*k],b=faces[3*k+1],c=faces[3*k+2]
-      const ax=p[a]-x,ay=p[a+1]-y,az=p[a+2]-z
-      const bx=p[b]-x,by=p[b+1]-y,bz=p[b+2]-z
-      const cx=p[c]-x,cy=p[c+1]-y,cz=p[c+2]-z
-      const mu=mus[e],ka=mu*constants[4*k+1],kb=mu*constants[4*k+2],kc=mu*constants[4*k+3]
-      diagonal-=ka+kb+kc
-      force_x+=ka*ax+kb*bx+kc*cx;force_y+=ka*ay+kb*by+kc*cy;force_z+=ka*az+kb*bz+kc*cz
-      const w=constants[4*k],ux=bx-ax,uy=by-ay,uz=bz-az,vx=cx-ax,vy=cy-ay,vz=cz-az
-      const sx=w*(uy*vz-uz*vy),sy=w*(uz*vx-ux*vz),sz=w*(ux*vy-uy*vx)
-      const J=-(sx*ax+sy*ay+sz*az),bulk=bulks[e]*volume[e]
-      stamp(system,sx,sy,sz,bulk,bulk*(J-1)-mu*volume[e])
-    }
-    system[0]+=diagonal;system[2]+=diagonal;system[5]+=diagonal
-    system[6]+=force_x;system[7]+=force_y;system[8]+=force_z
-  }
   function determinant(e,p){
     const k=4*e,[a,b,c]=[0,1,2].map(m=>[0,1,2].map(d=>p[faces[3*k+m]+d]))
     return constants[4*k]*dot(cross(minus(b,a),minus(c,a)),minus([0,1,2].map(d=>p[3*vertices[k]+d]),a))
@@ -75,5 +55,6 @@ export function neo_hookean({position,tetrahedra,mu,bulk}){
     }
     return sum
   }
-  return {arity:4,vertices,rows:make_rows(0),begin(){},primal,dual(){},volume,determinant,energy}
+  return {kind:'neo_hookean',arity:4,vertices,rows_each:0,reals:{mu:mus,bulk:bulks,volume,constants},integers:faces,
+    volume,determinant,energy}
 }
