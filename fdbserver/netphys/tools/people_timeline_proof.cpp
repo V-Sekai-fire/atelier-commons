@@ -107,7 +107,7 @@ void judge_replay(TimelineDefects const& p_defects, int16_t p_changed) {
 		for (std::multimap<uint64_t, uint64_t>::iterator arrival = due.first; arrival != due.second; ++arrival) {
 			uint64_t tick = arrival->second;
 			std::vector<Direction> earlier;
-			for (uint64_t back = 1; back <= EARLIER_MOST && back < tick; back++) {
+			for (uint64_t back = 1; back <= netphys::player::MOVE_EARLIER_MOST && back < tick; back++) {
 				earlier.push_back(heard[tick - back]);
 			}
 			timeline.tell(tick, heard[tick], earlier, p_defects);
@@ -253,7 +253,7 @@ Measured walk(double p_round_trip, Link const& p_link, double p_aim, double p_lo
 		while (!words.empty() && words.begin()->first <= at) {
 			uint64_t tick = words.begin()->second;
 			std::vector<Direction> earlier;
-			for (uint64_t back = 1; back <= EARLIER_MOST && back < tick; back++) {
+			for (uint64_t back = 1; back <= netphys::player::MOVE_EARLIER_MOST && back < tick; back++) {
 				earlier.push_back(told[tick - back]);
 				first_heard.try_emplace(tick - back, at);
 			}
@@ -516,7 +516,7 @@ void judge_crossing(double p_loss, double p_burst_ms) {
 				        "a person can't cross at a tick inside the window");
 			}
 			if (tick >= 21 + late) {
-				for (uint64_t back = 0; back <= EARLIER_MOST; back++) {
+				for (uint64_t back = 0; back <= netphys::player::MOVE_EARLIER_MOST; back++) {
 					person.tell(here + tick - back, directions[tick - back]);
 				}
 			}
@@ -540,7 +540,7 @@ void show_cost() {
 	constexpr int PEOPLE = 2000;
 	Dice dice{ 5 };
 	std::vector<Timeline> people(PEOPLE, Timeline({ 0, 0, 0 }, 0));
-	Direction earlier[EARLIER_MOST] = {};
+	Direction earlier[netphys::player::MOVE_EARLIER_MOST] = {};
 	double seconds[2] = {};
 	for (int all_late : { 0, 1 }) {
 		std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();

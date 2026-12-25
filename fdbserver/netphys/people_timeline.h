@@ -44,13 +44,8 @@ constexpr uint64_t TICKS_BACK = 8; // [players.move_ticks_back]: now - 7 to now
 constexpr uint64_t TICKS_AHEAD = 8; // [players.move_ticks_ahead]
 constexpr size_t WORDS_KEPT = TICKS_BACK + TICKS_AHEAD;
 constexpr uint64_t CLOCKS_OFF_MOST = 4;
-constexpr size_t EARLIER_MOST = 7; // [players.move_earlier_most]
 
-struct Direction {
-	int16_t x = 0;
-	int16_t z = 0;
-	bool operator==(Direction const&) const = default;
-};
+using player::Direction;
 
 // Which of two states of a person is the later one. Two islands count their ticks apart, so the crossings come first.
 struct Order {
@@ -111,7 +106,7 @@ public:
 	          Direction p_direction,
 	          std::span<const Direction> p_earlier,
 	          TimelineDefects const& p_defects = {}) {
-		for (size_t index = std::min(p_earlier.size(), EARLIER_MOST); index > 0; index--) {
+		for (size_t index = std::min(p_earlier.size(), player::MOVE_EARLIER_MOST); index > 0; index--) {
 			if (p_tick > index) {
 				tell(p_tick - index, p_earlier[index - 1], p_defects);
 			}

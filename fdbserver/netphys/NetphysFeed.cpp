@@ -87,7 +87,11 @@ bool SpaceFeed::receive(const uint8_t* p_bytes,
 		fz_quic_set_require_client_cert(session.quic, p_credentials.requireClientCertificate ? 1 : 0);
 		fz_quic_set_bundling(session.quic, bundling ? 1 : 0);
 		fz_quic_set_datagram_receiver(session.quic, &SpaceFeed::collectDatagram, this);
+		fz_quic_set_idle_time(session.quic, SESSION_IDLE_MS);
+		session.feed = this;
+		session.key = key;
 		found = sessions.emplace(key, session).first;
+		fz_quic_set_datagram_fate(found->second.quic, &SpaceFeed::hearFate, &found->second);
 		fz_quic_set_datagram_source(found->second.quic, &SpaceFeed::pullDatagram, &found->second);
 		created = true;
 	}
@@ -124,6 +128,13 @@ size_t SpaceFeed::takeSessionsUp() {
 void SpaceFeed::collectDatagram(void* p_feed, const uint8_t* p_bytes, size_t p_count) {
 	SpaceFeed* feed = static_cast<SpaceFeed*>(p_feed);
 	feed->arrivals.push_back(Arrival{ feed->receivingKey, std::vector<uint8_t>(p_bytes, p_bytes + p_count) });
+}
+
+void SpaceFeed::hearFate(void* p_session, const uint8_t* p_bytes, size_t p_count, int p_arrived) {
+	SpaceSession const& session = *static_cast<SpaceSession*>(p_session);
+	if (session.feed->fate) {
+		session.feed->fate(session.key, p_bytes, p_count, p_arrived != 0);
+	}
 }
 
 std::vector<SessionDatagram> SpaceFeed::takeDatagrams() {
