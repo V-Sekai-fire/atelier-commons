@@ -39,6 +39,7 @@
 #include "fdbserver/netphys/NetphysScene.h"
 #include "fdbserver/netphys/NetphysWire.h"
 #include "fdbserver/netphys/RelEngine.h"
+#include "fdbserver/netphys/people_intents.h"
 #include "fdbserver/spatial_fabric/state_machine.h"
 #include "fdbserver/workloads/NetphysFlowEdge.h"
 #include "fdbserver/workloads/NetphysFlowTxn.h"
@@ -53,15 +54,20 @@
 
 #include <openssl/rand.h>
 
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -352,14 +358,44 @@ struct ShownState {
 		serializer(r_archive, zone, owner, epoch, tick, committed_tick, cubes);
 	}
 };
-struct IslandFeed {
-	constexpr static FileIdentifier file_identifier = 4710341;
-	RequestStream<ShownState> shown;
+// What a holder tells another of its island: each cube as in a ShownState, and each person as their visit and a count
+// of parts, and then their avatar and those parts as the packets that say them.
+struct IslandToldState {
+	constexpr static FileIdentifier file_identifier = 4710342;
+	uint32_t zone = 0;
+	uint64_t owner = 0;
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	bool whole = false;
+	uint64_t clock = 0;
+	uint64_t echo = 0;
+	uint64_t echo_held = 0;
+	std::string cubes;
+	std::string people;
 
 	template <class Ar>
 	void serialize(Ar& r_archive) {
-		serializer(r_archive, shown);
+		serializer(r_archive, zone, owner, epoch, tick, whole, clock, echo, echo_held, cubes, people);
 	}
+};
+struct IslandFeed {
+	constexpr static FileIdentifier file_identifier = 4710341;
+	RequestStream<ShownState> shown;
+	RequestStream<IslandToldState> told;
+
+	template <class Ar>
+	void serialize(Ar& r_archive) {
+		serializer(r_archive, shown, told);
+	}
+};
+
+// What a packet says of a cube but for its tick.
+struct CubeSaid {
+	uint32_t controller = 0;
+	std::array<int64_t, 3> position = {};
+	std::array<int64_t, 3> velocity = {};
+	std::array<int64_t, 3> rotation = {};
+	bool operator==(CubeSaid const&) const = default;
 };
 
 struct IslandShell {
@@ -395,6 +431,17 @@ struct IslandShell {
 	std::map<uint64_t, SeenAcross> seen_across_by_session; // the same, of the neighbouring islands' cubes
 	// The neighbours' states of the last ticks delivered, the newest last, for the planted late one.
 	std::deque<std::vector<IslandMachine::NeighbourLive>> live_before;
+	// What each viewer has been told of, near and far, by its session; and of each person, which island's tick it was.
+	struct Viewer {
+		netphys::sight::Sight<CubeSaid> sight;
+		std::map<uint32_t, netphys::intents::Told> people; // by player
+		std::map<uint32_t, uint64_t> left_at; // by player: the step at which they were found to have left
+		std::set<uint32_t> with_parts; // whose tracked parts it is sent
+	};
+	std::map<std::pair<uint32_t, uint32_t>, netphys::intents::PartTold> parts_told; // by player and part
+	std::set<std::pair<uint32_t, uint32_t>> parts_due; // in this step, to whoever has had them
+	std::map<uint64_t, Viewer> viewers;
+	uint64_t steps = 0; // ticks delivered, which go on when the island's ticks are counted from another holder's
 	IslandFeed feed_in; // where the holders of neighbouring islands send
 	std::map<uint64_t, IslandFeed> feeds; // and where each of them takes it, by its id, as its row has it
 
@@ -1228,6 +1275,8 @@ Future<Event> greet_in_transaction(IslandShell* p_shell, Action p_action) {
 	for (;;) {
 		Error failure;
 		try {
+			uint32_t player = asked.player;
+			uint64_t token = asked.token != 0 ? asked.token : drawn;
 			if (asked.token != 0) {
 				Optional<Value> row = co_await transaction.get(key_of(session_key(asked.token)));
 				std::string bytes = row.present() ? netphys::gate::toByteString(row.get()) : std::string();
@@ -1236,13 +1285,31 @@ Future<Event> greet_in_transaction(IslandShell* p_shell, Action p_action) {
 					event.outcome = netphys::OUT_DENIED;
 					break;
 				}
-				event.session_command.player = (uint32_t)netphys::keys::parseU64(std::string_view(bytes).substr(0, 8));
+				player = (uint32_t)netphys::keys::parseU64(std::string_view(bytes).substr(0, 8));
+				event.session_command.player = player;
+			}
+			Optional<Value> visited = co_await transaction.get(key_of(visit_key(player)));
+			Visit visit = visited.present() ? parse_visit(netphys::gate::toByteString(visited.get())) : Visit{};
+			bool same = visit.count != 0 && visit.zone == p_shell->zone && visit.token == token;
+			event.stood.reset();
+			if (visit.count != 0 && visit.zone != p_shell->zone) {
+				Optional<Value> stood = co_await transaction.get(key_of(person_key(visit.zone, player)));
+				if (stood.present()) {
+					event.stood = parse_person(netphys::gate::toByteString(stood.get()));
+				}
+			}
+			event.visit = visit.count + (same ? 0 : 1);
+			if (same && asked.token != 0) {
 				event.outcome = ANSWER_COMMITTED;
 				break;
 			}
-			event.session_command.token = drawn;
-			std::string row = netphys::keys::valueU64(asked.player) + netphys::keys::valueU64(p_shell->zone);
-			transaction.set(key_of(session_key(drawn)), key_of(row));
+			std::string now_in = visit_value(Visit{ event.visit, p_shell->zone, token });
+			transaction.set(key_of(visit_key(player)), key_of(now_in));
+			if (asked.token == 0) {
+				event.session_command.token = drawn;
+				std::string row = netphys::keys::valueU64(player) + netphys::keys::valueU64(p_shell->zone);
+				transaction.set(key_of(session_key(drawn)), key_of(row));
+			}
 			co_await adapter.commit();
 			event.outcome = ANSWER_COMMITTED;
 			break;
@@ -1946,6 +2013,29 @@ CubeSeen seen_of(IslandMachine::CubeState const& p_cube) {
 	return seen;
 }
 
+CubeSaid said_of(IslandMachine::CubeState const& p_cube) {
+	CubeSaid said;
+	said.controller = p_cube.controller;
+	for (size_t axis = 0; axis < 3; axis++) {
+		said.position[axis] = p_cube.pose.posUm[axis];
+		said.velocity[axis] = p_cube.pose.vel[axis];
+		said.rotation[axis] = p_cube.pose.rot[axis];
+	}
+	return said;
+}
+
+// A cube's packet for one viewer, stamped with a tick of the island it is of.
+void put_cube(netphys::SpaceSession& r_session, netphys::EntityPacket p_packet, uint64_t p_tick) {
+	p_packet.hlc = stamp_of(p_tick, 0);
+	put_u64(p_packet.payload.data() + PROP_TICK_IN_PAYLOAD, p_tick);
+	uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+	netphys::encodeEntityPacket(p_packet, bytes);
+	r_session.outbox.putState(
+	    netphys::SessionOutbox::Entity{ p_packet.classOwner >> 24, p_packet.subIndex, p_packet.gid },
+	    bytes,
+	    sizeof bytes);
+}
+
 // Hands one viewer the cubes of a tick that it is to see, stamped with the tick.
 void deliver_to(IslandShell* p_shell,
                 netphys::SpaceSession& r_session,
@@ -1964,15 +2054,7 @@ void deliver_to(IslandShell* p_shell,
 			if (cube.pose.gid != handed.gid) {
 				continue;
 			}
-			netphys::EntityPacket packet = cube.pose;
-			packet.hlc = stamp_of(p_stamp_tick, 0);
-			put_u64(packet.payload.data() + PROP_TICK_IN_PAYLOAD, p_stamp_tick);
-			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
-			netphys::encodeEntityPacket(packet, bytes);
-			r_session.outbox.putState(
-			    netphys::SessionOutbox::Entity{ packet.classOwner >> 24, packet.subIndex, packet.gid },
-			    bytes,
-			    sizeof bytes);
+			put_cube(r_session, cube.pose, p_stamp_tick);
 		}
 		delivery.cubes.push_back(handed);
 	}
@@ -1987,17 +2069,10 @@ void deliver_to(IslandShell* p_shell,
 					continue;
 				}
 				netphys::EntityPacket packet = cube.pose;
-				packet.hlc = stamp_of(across.tick, 0);
 				for (int axis = 0; axis < 3; axis++) {
 					packet.posUm[axis] = across.cube.position[axis];
 				}
-				put_u64(packet.payload.data() + PROP_TICK_IN_PAYLOAD, across.tick);
-				uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
-				netphys::encodeEntityPacket(packet, bytes);
-				r_session.outbox.putState(
-				    netphys::SessionOutbox::Entity{ packet.classOwner >> 24, packet.subIndex, packet.gid },
-				    bytes,
-				    sizeof bytes);
+				put_cube(r_session, packet, across.tick);
 			}
 		}
 	}
@@ -2078,6 +2153,250 @@ std::vector<CubeAcross> across_for(IslandShell* p_shell,
 	return across;
 }
 
+// The square of how far somebody is from the nearest of these places, when they may be in halo 0 of it.
+std::optional<int64_t> squared_near(std::vector<netphys::vischeck::Point> const& p_places,
+                                    netphys::player::Place const& p_root) {
+	std::optional<int64_t> least;
+	netphys::vischeck::Point point = netphys::people::point_of_root(p_root);
+	for (netphys::vischeck::Point const& place : p_places) {
+		if (netphys::vischeck::withinUm(place, point, netphys::sight::RING_KEEP_UM[0])) {
+			int64_t x = place.x - point.x;
+			int64_t y = place.y - point.y;
+			int64_t z = place.z - point.z;
+			int64_t squared = x * x + y * y + z * z;
+			least = least.has_value() ? std::min(*least, squared) : squared;
+		}
+	}
+	return least;
+}
+
+// Everything else there is, however far, each at the rate of its ring (netphys/sight_rings.h): what is past halo 0 in
+// this island, and in the others the people, near and far, and the cubes that were not handed as near. What was handed
+// already is only noted. A viewer that stands nowhere is sent nothing.
+void hand_the_rest(IslandShell* p_shell,
+                   netphys::SpaceSession& r_session,
+                   Action const& p_tick,
+                   uint32_t p_player,
+                   std::vector<netphys::vischeck::Point> const& p_places,
+                   std::vector<CubeSeen> const& p_handed,
+                   std::vector<CubeAcross> const& p_across,
+                   SightOfTick& r_told) {
+	using netphys::sight::Kind;
+	using netphys::sight::Thing;
+	const PlantedDefects& defects = planted_defects();
+	IslandShell::Viewer& viewer = p_shell->viewers[p_shell->number_of(r_session)];
+	std::set<std::pair<uint32_t, uint32_t>> handed; // by zone and gid
+	for (CubeSeen const& cube : p_handed) {
+		handed.insert({ p_shell->zone, cube.gid });
+	}
+	for (CubeAcross const& cube : p_across) {
+		handed.insert({ cube.zone, cube.cube.gid });
+	}
+	std::set<Thing> there_is;
+	bool sent = false;
+	std::function<bool(uint32_t, uint32_t, uint32_t)> planted_away =
+	    [&defects](uint32_t p_ring, uint32_t p_number, uint32_t p_highest) {
+		    const char* defect = nullptr;
+		    if (defects.far_unseen && p_ring > 0) {
+			    defect = "far_unseen";
+		    } else if (defects.middle_ring_unseen && p_ring == 1) {
+			    defect = "middle_ring_unseen";
+		    } else if (defects.last_numbers_starved && p_ring > 0 && p_number == p_highest) {
+			    defect = "last_numbers_starved";
+		    }
+		    if (defect != nullptr) {
+			    defects.took_effect(defect);
+		    }
+		    return defect != nullptr;
+	    };
+	uint32_t highest_player = 0;
+	for (PersonSeen const& person : p_tick.people) {
+		highest_player = std::max(highest_player, person.avatar.player);
+	}
+	for (std::pair<const uint32_t, IslandMachine::IslandAbroad> const& island : p_tick.abroad) {
+		if (!island.second.people.empty()) {
+			highest_player = std::max(highest_player, island.second.people.rbegin()->first);
+		}
+	}
+	uint64_t now_microseconds = netphys_flow::nowUs();
+	std::function<void(netphys::player::Avatar const&, uint32_t, bool)> put_avatar =
+	    [&](netphys::player::Avatar const& p_avatar, uint32_t p_ring, bool p_left) {
+		    uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		    netphys::player::encode_avatar(p_avatar, bytes);
+		    r_session.outbox.putState(
+		        netphys::SessionOutbox::Entity{ netphys::player::CLASS_AVATAR, p_avatar.zone, p_avatar.player },
+		        bytes,
+		        sizeof bytes,
+		        p_ring == 0   ? netphys::SendRank::person_near
+		        : p_ring == 1 ? netphys::SendRank::person
+		                      : netphys::SendRank::person_far,
+		        now_microseconds);
+		    sent = true;
+		    size_t parts = p_left ? 0 : std::popcount(p_avatar.parts);
+		    r_told.told.push_back(ToldOf{
+		        true, p_avatar.zone, p_avatar.tick, p_avatar.player, p_avatar.root, p_avatar.velocity, parts, p_left });
+	    };
+	std::vector<int64_t> near;
+	std::function<void(PersonSeen const&)> look_how_near = [&](PersonSeen const& p_person) {
+		std::optional<int64_t> squared = squared_near(p_places, p_person.avatar.root);
+		if (p_person.avatar.player != p_player && squared.has_value()) {
+			near.push_back(*squared);
+		}
+	};
+	for (PersonSeen const& person : p_tick.people) {
+		look_how_near(person);
+	}
+	for (std::pair<const uint32_t, IslandMachine::IslandAbroad> const& island : p_tick.abroad) {
+		for (std::pair<const uint32_t, IslandMachine::PersonThere> const& person : island.second.people) {
+			look_how_near(person.second.person);
+		}
+	}
+	std::sort(near.begin(), near.end());
+	constexpr int64_t ANYBODY = std::numeric_limits<int64_t>::max();
+	int64_t gets_parts = near.size() > PARTS_FOR_NEAREST ? near[PARTS_FOR_NEAREST - 1] : ANYBODY;
+	int64_t keeps_parts = near.size() > PARTS_KEPT_FOR_NEAREST ? near[PARTS_KEPT_FOR_NEAREST - 1] : ANYBODY;
+	std::set<uint32_t> people_there;
+	std::function<void(PersonSeen const&, uint64_t)> look_at_person = [&](PersonSeen const& p_person,
+	                                                                      uint64_t p_epoch) {
+		if (p_places.empty()) {
+			return;
+		}
+		netphys::player::Avatar avatar = p_person.avatar;
+		people_there.insert(avatar.player);
+		viewer.left_at.erase(avatar.player);
+		if (avatar.player == p_player) {
+			put_avatar(avatar, 0, false); // always: a client counts the ticks by it, and judges its own steps
+			return;
+		}
+		netphys::intents::Told& told = viewer.people[avatar.player];
+		uint32_t ring = netphys::sight::ring_seen(p_places,
+		                                          netphys::people::point_of_root(avatar.root),
+		                                          told.known() ? std::optional<uint32_t>(told.ring) : std::nullopt);
+		std::optional<int64_t> squared = squared_near(p_places, avatar.root);
+		bool had_parts = viewer.with_parts.contains(avatar.player);
+		bool parts = ring == 0 && squared.has_value() && *squared <= (had_parts ? keeps_parts : gets_parts);
+		if (!parts) {
+			avatar.parts = 0; // a client keeps the last pose of a part that an avatar names, and none come
+		}
+		bool goes = told.look(ring, netphys::intents::State{ avatar, p_epoch }, p_shell->steps) &&
+		            !planted_away(ring, avatar.player, highest_player);
+		if (goes) {
+			put_avatar(avatar, ring, false);
+		}
+		if (!parts) {
+			viewer.with_parts.erase(avatar.player);
+			return;
+		}
+		viewer.with_parts.insert(avatar.player);
+		for (netphys::player::TrackedPart const& part : p_person.parts) {
+			if (had_parts && !goes && !p_shell->parts_due.contains({ part.player, part.part })) {
+				continue;
+			}
+			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+			netphys::player::encode_tracked_part(part, bytes);
+			if (defects.part_without_sub_index) {
+				defects.took_effect("part_without_sub_index");
+			}
+			r_session.outbox.putState(netphys::SessionOutbox::Entity{ netphys::player::CLASS_TRACKED_PART,
+			                                                          part.zone,
+			                                                          part.player,
+			                                                          defects.part_without_sub_index ? 0 : part.part },
+			                          bytes,
+			                          sizeof bytes,
+			                          netphys::SendRank::parts,
+			                          now_microseconds);
+			sent = true;
+		}
+	};
+	// Whoever is in no island now has left. A holder that is gone, or silent, says nothing of the kind: its people are
+	// kept in `abroad`.
+	std::function<void()> say_who_left = [&]() {
+		std::erase_if(viewer.people, [&](std::pair<const uint32_t, netphys::intents::Told>& p_known) {
+			if (people_there.contains(p_known.first)) {
+				return false;
+			}
+			viewer.with_parts.erase(p_known.first);
+			uint64_t left_at = viewer.left_at.emplace(p_known.first, p_shell->steps).first->second;
+			if (p_shell->steps > left_at + netphys::intents::LEFT_TOLD_STEPS) {
+				viewer.left_at.erase(p_known.first);
+				return true;
+			}
+			netphys::intents::State state = p_known.second.last();
+			uint64_t tick = p_tick.tick;
+			if (state.avatar.zone != p_shell->zone) {
+				std::map<uint32_t, IslandMachine::IslandAbroad>::const_iterator island =
+				    p_tick.abroad.find(state.avatar.zone);
+				tick = island == p_tick.abroad.end() ? state.avatar.tick : island->second.newest.second;
+			}
+			state.avatar = netphys::intents::believed(state, std::max(tick, state.avatar.tick));
+			state.avatar.hlc = stamp_of(state.avatar.tick, 0);
+			state.avatar.velocity = {};
+			state.avatar.parts = netphys::player::PARTS_LEFT;
+			if (p_known.second.look(p_known.second.ring, state, p_shell->steps)) {
+				if (defects.leaving_unsaid) {
+					defects.took_effect("leaving_unsaid");
+				} else {
+					put_avatar(state.avatar, p_known.second.ring, true);
+				}
+			}
+			return false;
+		});
+	};
+	std::function<void(IslandMachine::CubeState const&, uint32_t, uint64_t, uint32_t)> look_at_cube =
+	    [&](IslandMachine::CubeState const& p_cube, uint32_t p_zone, uint64_t p_tick_there, uint32_t p_highest) {
+		    Thing thing{ Kind::cube, p_zone, p_cube.pose.gid };
+		    there_is.insert(thing);
+		    std::optional<uint32_t> ring = viewer.sight.look(
+		        p_places,
+		        thing,
+		        netphys::vischeck::Point{ p_cube.pose.posUm[0], p_cube.pose.posUm[1], p_cube.pose.posUm[2] },
+		        said_of(p_cube),
+		        p_shell->steps);
+		    bool near = handed.contains({ p_zone, p_cube.pose.gid });
+		    if (!near && (!ring.has_value() || planted_away(*ring, p_cube.pose.gid, p_highest))) {
+			    return;
+		    }
+		    if (!near) {
+			    put_cube(r_session, p_cube.pose, p_tick_there);
+			    sent = true;
+		    }
+		    r_told.told.push_back(ToldOf{ false,
+		                                  p_zone,
+		                                  p_tick_there,
+		                                  p_cube.pose.gid,
+		                                  { p_cube.pose.posUm[0], p_cube.pose.posUm[1], p_cube.pose.posUm[2] },
+		                                  {},
+		                                  0,
+		                                  false });
+	    };
+	for (PersonSeen const& person : p_tick.people) {
+		look_at_person(person, p_tick.epoch);
+	}
+	uint32_t highest_cube = p_tick.cubes.empty() ? 0 : p_tick.cubes.back().pose.gid;
+	for (IslandMachine::CubeState const& cube : p_tick.cubes) {
+		look_at_cube(cube, p_shell->zone, p_tick.tick, highest_cube);
+	}
+	for (std::pair<const uint32_t, IslandMachine::IslandAbroad> const& island : p_tick.abroad) {
+		for (std::pair<const uint32_t, IslandMachine::PersonThere> const& person : island.second.people) {
+			look_at_person(person.second.person, person.second.epoch);
+		}
+		uint32_t highest = island.second.cubes.empty() ? 0 : island.second.cubes.rbegin()->first;
+		for (std::pair<const uint32_t, IslandMachine::CubeThere> const& cube : island.second.cubes) {
+			look_at_cube(cube.second.cube, island.first, cube.second.tick, highest);
+		}
+	}
+	if (p_places.empty()) {
+		viewer.people.clear();
+		viewer.left_at.clear();
+		viewer.with_parts.clear();
+	}
+	say_who_left();
+	viewer.sight.forget_if([&there_is](Thing const& p_thing) { return !there_is.contains(p_thing); });
+	if (sent) {
+		fz_quic_datagram_ready(r_session.quic);
+	}
+}
+
 void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 	const PlantedDefects& defects = planted_defects();
 	Action p_tick = p_delivered;
@@ -2127,6 +2446,11 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		cubes.push_back(seen_of(cube));
 	}
 	positions.cubes = cubes;
+	for (PersonSeen const& person : p_tick.people) {
+		positions.people.push_back({ person.avatar.player, person.avatar.root });
+	}
+	p_shell->steps++;
+	std::set<uint64_t> sessions_up;
 	for (IslandMachine::NeighbourReading const& neighbour : p_tick.neighbours) {
 		NeighbourStated stated;
 		stated.zone = neighbour.zone;
@@ -2156,6 +2480,29 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 	std::map<uint64_t, SeenAcross> seen_across_now;
 	std::map<uint64_t, std::set<uint32_t>> seen_people_now;
 	PeopleTick people_tick{ now(), p_shell->zone, p_shell->owner, p_tick.epoch, p_tick.tick, p_tick.people, {} };
+	p_shell->parts_due.clear();
+	std::set<std::pair<uint32_t, uint32_t>> parts_there;
+	std::function<void(PersonSeen const&)> look_at_parts = [&](PersonSeen const& p_person) {
+		for (netphys::player::TrackedPart const& part : p_person.parts) {
+			parts_there.insert({ part.player, part.part });
+			if (p_shell->parts_told[{ part.player, part.part }].look(part, p_shell->steps)) {
+				p_shell->parts_due.insert({ part.player, part.part });
+			}
+		}
+	};
+	for (PersonSeen const& person : p_tick.people) {
+		look_at_parts(person);
+	}
+	for (std::pair<const uint32_t, IslandMachine::IslandAbroad> const& island : p_tick.abroad) {
+		for (std::pair<const uint32_t, IslandMachine::PersonThere> const& person : island.second.people) {
+			look_at_parts(person.second.person);
+		}
+	}
+	std::erase_if(
+	    p_shell->parts_told,
+	    [&parts_there](std::pair<const std::pair<uint32_t, uint32_t>, netphys::intents::PartTold> const& p_known) {
+		    return !parts_there.contains(p_known.first);
+	    });
 	int viewer = 0;
 	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
 	     entry != p_shell->feed->end();
@@ -2217,9 +2564,13 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		}
 		deliver_to(
 		    p_shell, entry->second, p_tick, defects.miss_tick_zero && planted_now ? 0 : p_tick.tick, handed, across);
-		if (!handed_people.empty()) {
-			netphys::people::hand_people(entry->second.outbox, player, handed_people, people_defects(defects));
-			fz_quic_datagram_ready(entry->second.quic);
+		sessions_up.insert(session);
+		SightOfTick sight{
+			now(), p_shell->zone, p_shell->owner, p_tick.epoch, p_tick.tick, positions.viewers.back(), player, {}
+		};
+		hand_the_rest(p_shell, entry->second, p_tick, player, places, handed, across, sight);
+		if (observations().recording) {
+			observations().sights.push_back(std::move(sight));
 		}
 		PeopleTick::Viewer viewer_handed{ positions.viewers.back(), player, {} };
 		for (PersonSeen const& person : handed_people) {
@@ -2240,6 +2591,9 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		}
 		p_shell->last_handed[session] = handed;
 	}
+	std::erase_if(p_shell->viewers, [&sessions_up](std::pair<const uint64_t, IslandShell::Viewer> const& p_viewer) {
+		return !sessions_up.contains(p_viewer.first);
+	});
 	p_shell->seen_by_session = seen_now;
 	p_shell->seen_across_by_session = seen_across_now;
 	p_shell->seen_people_by_session = seen_people_now;
@@ -2253,7 +2607,8 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 	p_shell->feed->flush(netphys_flow::nowUs());
 }
 
-Future<Void> send_late(RequestStream<ShownState> p_stream, ShownState p_state, double p_seconds) {
+template <class State>
+Future<Void> send_late(RequestStream<State> p_stream, State p_state, double p_seconds) {
 	co_await delay(p_seconds);
 	p_stream.send(p_state);
 }
@@ -2305,6 +2660,106 @@ void send_shown(IslandShell* p_shell, Action const& p_action) {
 		p_shell->in_flight.add(send_late(stream, state, late));
 	} else {
 		stream.send(state);
+	}
+}
+
+// To another holder, what this island has. The same messages are lost and late as those of send_shown.
+void tell_island(IslandShell* p_shell, Action const& p_action) {
+	const PlantedDefects& defects = planted_defects();
+	IslandMachine::IslandTold const& told = p_action.told;
+	IslandToldState state;
+	state.zone = told.zone;
+	state.owner = told.owner;
+	state.epoch = told.epoch;
+	state.tick = told.tick;
+	state.whole = told.whole;
+	state.clock = told.clock;
+	state.echo = told.echo;
+	state.echo_held = told.echo_held;
+	for (IslandMachine::CubeState const& cube : told.cubes) {
+		state.cubes += netphys::keys::valueU32(cube.pose.gid) + shown_value(cube);
+	}
+	for (IslandMachine::PersonThere const& person : told.people) {
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		netphys::player::encode_avatar(person.person.avatar, bytes);
+		state.people += netphys::keys::valueU64(person.visit) + std::string(1, (char)person.person.parts.size()) +
+		                std::string((const char*)bytes, sizeof bytes);
+		for (netphys::player::TrackedPart const& part : person.person.parts) {
+			netphys::player::encode_tracked_part(part, bytes);
+			state.people += std::string((const char*)bytes, sizeof bytes);
+		}
+	}
+	bool dropped = defects.feed_down || (defects.feed_outages && std::fmod(now(), 4.0) < 0.5);
+	dropped = dropped || (defects.feed_dropped > 0 && deterministicRandom()->random01() < defects.feed_dropped);
+	if (dropped) {
+		return;
+	}
+	RequestStream<IslandToldState> stream = p_shell->feeds.at(p_action.to.lease_owner).told;
+	if (defects.feed_delayed > 0 && deterministicRandom()->random01() < defects.feed_delayed) {
+		double late = TICK_SECONDS * (1.0 + 3.0 * deterministicRandom()->random01());
+		p_shell->in_flight.add(send_late(stream, state, late));
+	} else {
+		stream.send(state);
+	}
+}
+
+// What was told of people, or nothing of any of them when it is not whole.
+std::vector<IslandMachine::PersonThere> people_told(std::string const& p_bytes) {
+	constexpr size_t PACKET_BYTES = netphys::ENTITY_PACKET_BYTES;
+	std::vector<IslandMachine::PersonThere> people;
+	for (size_t at = 0; at < p_bytes.size();) {
+		if (p_bytes.size() - at < 9 + PACKET_BYTES) {
+			return {};
+		}
+		IslandMachine::PersonThere person;
+		person.visit = netphys::keys::parseU64(std::string_view(p_bytes).substr(at, 8));
+		size_t parts = (uint8_t)p_bytes[at + 8];
+		at += 9;
+		const uint8_t* bytes = (const uint8_t*)p_bytes.data();
+		if (p_bytes.size() - at < (1 + parts) * PACKET_BYTES ||
+		    !netphys::player::decode_avatar(bytes + at, PACKET_BYTES, person.person.avatar)) {
+			return {};
+		}
+		at += PACKET_BYTES;
+		for (size_t index = 0; index < parts; index++, at += PACKET_BYTES) {
+			netphys::player::TrackedPart part;
+			if (!netphys::player::decode_tracked_part(bytes + at, PACKET_BYTES, part)) {
+				return {};
+			}
+			person.person.parts.push_back(part);
+		}
+		people.push_back(std::move(person));
+	}
+	return people;
+}
+
+// What other holders tell of their islands, into the machine's mailbox.
+Future<Void> take_told(IslandShell* p_shell) {
+	FutureStream<IslandToldState> states = p_shell->feed_in.told.getFuture();
+	constexpr size_t CUBE_BYTES = 4 + SHOWN_ROW_BYTES;
+	for (;;) {
+		IslandToldState state = co_await states;
+		if (state.cubes.size() % CUBE_BYTES != 0) {
+			continue;
+		}
+		Event event;
+		event.kind = EventKind::island_told;
+		event.told.zone = state.zone;
+		event.told.owner = state.owner;
+		event.told.epoch = state.epoch;
+		event.told.tick = state.tick;
+		event.told.whole = state.whole;
+		event.told.clock = state.clock;
+		event.told.echo = state.echo;
+		event.told.echo_held = state.echo_held;
+		for (size_t at = 0; at < state.cubes.size(); at += CUBE_BYTES) {
+			const uint8_t* bytes = (const uint8_t*)state.cubes.data() + at;
+			IslandMachine::CubeState cube = shown_cube(state.zone, bytes + 4);
+			cube.pose.gid = (uint32_t)netphys::keys::parseU64(std::string_view((const char*)bytes, 4));
+			event.told.cubes.push_back(cube);
+		}
+		event.told.people = people_told(state.people);
+		p_shell->mailbox.send(event);
 	}
 }
 
@@ -2392,6 +2847,9 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 		break;
 	case ActionKind::send_shown:
 		send_shown(this, p_action);
+		break;
+	case ActionKind::tell_island:
+		tell_island(this, p_action);
 		break;
 	case ActionKind::read_neighbours:
 		in_flight.add(read_neighbours(this, p_action));
@@ -2817,7 +3275,7 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	// Outside the simulator there is no edge unless its port and its seed file are set.
 	Future<Void> edge =
 	    g_network->isSimulated() || real_edge().port != 0 ? supervise_edge(&shell) : Future<Void>(Never());
-	Future<Void> neighbours = take_feed(&shell);
+	Future<Void> neighbours = take_feed(&shell) || take_told(&shell);
 	Future<Void> island = spatial_fabric::run_state_machine(&machine, shell.mailbox.getFuture(), &shell);
 	Event start;
 	start.kind = EventKind::start;

@@ -1,0 +1,10 @@
+# Planted control for island_players_border: a person who comes over starts where new players do. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlCrossingForgetsPlace'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'crossing_forgets_place'

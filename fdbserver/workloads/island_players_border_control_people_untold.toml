@@ -1,0 +1,10 @@
+# Planted control for island_players_border: holders do not tell each other of people. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlPeopleUntold'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'people_untold'

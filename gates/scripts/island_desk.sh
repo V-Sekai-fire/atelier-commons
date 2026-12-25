@@ -83,6 +83,11 @@ look() { # look or stand, player, and the cube it holds; what it was handed into
 same_places() { # the scene, and how many of its cubes are to be seen
 	head -n "$2" "$1" | cut -d' ' -f2-5 | cmp -s - <(cut -d' ' -f2-5 "$scratch/seen")
 }
+# The 16 within 50 m on every tick, but for a lost datagram. The one at 60 m rests, so it is told of again only within
+# 8, 16, 32 ticks and so on: more than once, and not on every tick.
+often_enough() {
+	awk '($2 <= 16 && $6 < 0.9 * $7) || $7 < 40 || ($2 == 17 && ($6 < 2 || $6 > 0.5 * $7)) { exit 1 }' "$scratch/seen"
+}
 look look 201
 [ ! -s "$scratch/seen" ] || {
 	cat "$scratch/seen"
@@ -91,24 +96,23 @@ look look 201
 echo "a viewer that stands nowhere is handed nothing"
 look stand 201
 head -3 "$scratch/seen"
-same_places "$scratch/scene" 16 || {
+same_places "$scratch/scene" 17 || {
 	cat "$scratch/seen"
-	fail "a viewer that stands in the world was not handed exactly the 16 cubes within 50 m where they rest"
+	fail "a viewer that stands in the world was not handed all 17 cubes where they rest, the one at 60 m too"
 }
-# A lost datagram is allowed for, a cube that is sent now and then is not.
-awk '$6 < 0.9 * $7 || $7 < 40 { exit 1 }' "$scratch/seen" || {
+often_enough || {
 	cat "$scratch/seen"
-	fail "a cube at rest was not handed on every tick"
+	fail "a cube at rest was not handed as often as its distance asks for"
 }
-same_places "$scratch/other" 16 && fail "control: another scene compared equal"
+same_places "$scratch/other" 17 && fail "control: another scene compared equal"
 [ "$(field "$(ask /cert-hash)" hash)" = "$shown" ] || fail "the hash changed on a desk that renews no certificate now"
-echo "one that stands is handed the 16 cubes near it and not the one 60 m away; control: a scene 1 um higher compares unequal"
+echo "one that stands is handed the 16 cubes near it on every tick, and the one 60 m away less often; control: a scene 1 um higher compares unequal"
 look look 202 1
-same_places "$scratch/scene" 16 || {
+same_places "$scratch/scene" 17 || {
 	cat "$scratch/seen"
-	fail "a viewer at cube 1 was not handed exactly the 16 cubes within 50 m"
+	fail "a viewer at cube 1 was not handed all 17 cubes, the one at 60 m too"
 }
-echo "a viewer that holds cube 1 is handed the 16 cubes near it, and not the one 60 m away"
+echo "a viewer that holds cube 1 is handed the 16 cubes near it, and the one 60 m away"
 
 grab() { # player, cube
 	status=0
@@ -128,10 +132,10 @@ program_still "the desk's server"
 ROLE_DESK_RENEW_SECONDS=1 ROLE_DESK_SCENE="$scratch/other" "$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || fail "the desk with another scene did not start"
 program_is "the second desk's server" "$(desk_pid fdb)" "$FDB_SERVER"
 look stand 201
-same_places "$scratch/scene" 16 && fail "control: a desk with another scene passed for this one"
-[ "$(wc -l < "$scratch/seen")" = 16 ] || fail "control: the desk with another scene shows other cubes than 16"
+same_places "$scratch/scene" 17 && fail "control: a desk with another scene passed for this one"
+[ "$(wc -l < "$scratch/seen")" = 17 ] || fail "control: the desk with another scene shows other cubes than 17"
 echo "control: a desk that started in another scene is caught"
-awk '$6 < 0.9 * $7 || $7 < 40 { exit 1 }' "$scratch/seen" || fail "a session did not go on while the certificates were renewed"
+often_enough || fail "a session did not go on while the certificates were renewed"
 before="$(field "$(ask /cert-hash)" hash)"
 sleep 3
 after="$(field "$(ask /cert-hash)" hash)"
