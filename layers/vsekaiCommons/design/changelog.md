@@ -21,6 +21,10 @@ they name sections and files that no longer exist.
   no row: shapes, content storage, the look, the social layer, and more. A row says when only the
   simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't
   dead-reckon, or that the engine isn't published are corrected.
+- 2026-12-24: the wire of a person on the tick is fixed: `avatar`, `tracked_part`, and [`MOVE`](commands.md#move),
+  with [the step](moving.md#the-step) that the authority takes. Every number of the wire is reserved once, in
+  `wire` of `core.json`, and command type 2 is kept for the build. `gates/interfaces.sh` holds the pages and the
+  code to it. netphysd's packet reader took the retired class 3 as a class, and now drops it.
 - 2026-12-24: the OCI registry and ORAS are left out, because object storage does the same job. Content, with its
   editable source, is kept in object storage. Programs are archives on releases. This replaces the entry below on
   two classes of format. See [storage](storage.md).
