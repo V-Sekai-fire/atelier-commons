@@ -22,9 +22,9 @@
 // seldom. The rule is written in layers/vsekaiCommons/design/presence.md, "What every player sees". No Flow and no
 // clock: the host counts the steps, 32 a second, and may skip some.
 //
-// Ring 0 is halo 0, and what moves there is sent on every step. Ring 1 reaches 200 m and is sent on every 2nd; ring 2 has no outer end
-// and is sent on every 8th. A thing keeps its ring until it is a little past its edge, so one that stands on an edge
-// does not change its rate on every step.
+// Ring 0 is halo 0, and what moves there is sent on every step. Ring 1 reaches 200 m and is sent on every 2nd; ring 2
+// has no outer end and is sent on every 8th. A thing keeps its ring until it is a little past its edge, so one that
+// stands on an edge does not change its rate on every step.
 #ifndef FDBSERVER_NETPHYS_SIGHT_RINGS_H
 #define FDBSERVER_NETPHYS_SIGHT_RINGS_H
 
