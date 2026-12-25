@@ -38,6 +38,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <thread>
 #include <vector>
 
@@ -159,7 +160,8 @@ struct Viewer {
 		TrackedPart part;
 		if (decode_avatar(p_bytes, p_count, avatar)) {
 			Avatar& known = avatars[avatar.player];
-			if (std::pair(avatar.tick, avatar.hlc) >= std::pair(known.tick, known.hlc)) {
+			if (std::tuple(avatar.crossings, avatar.tick, avatar.hlc) >=
+			    std::tuple(known.crossings, known.tick, known.hlc)) {
 				known = avatar;
 			}
 		} else if (decode_tracked_part(p_bytes, p_count, part)) {
@@ -637,6 +639,24 @@ void judge_crossing(Defects const& p_defects) {
 		require(received[2].avatars.size() == 2, "crossing: another number of bodies is there than of people");
 		require(world.root(201)[0] == from[0] + step * A_STEP_UM, "crossing: the walker stood or jumped");
 		require(received[2].avatars[201].root == world.root(201), "crossing: the walker is drawn somewhere else");
+	}
+	// They leave, and come back by another session, once here and once in the island they were in before.
+	for (uint32_t zone : { ZONE, OTHER_ZONE }) {
+		uint64_t session = zone == ZONE ? 5 : 6;
+		world.people.ended(session == 5 ? 1 : 5);
+		std::map<uint64_t, Received> received;
+		for (int step = 0; step < 4; step++) {
+			world.move(2, 202, 0, 0);
+			received = world.step();
+		}
+		require(!received[2].avatars.contains(201), "crossing: the walker has left and is still there");
+		world.sessions[session];
+		for (int step = 0; step < 4; step++) {
+			world.move(session, 201, 0, 0, zone);
+			world.move(2, 202, 0, 0);
+			received = world.step();
+		}
+		require(received[2].avatars.contains(201), "crossing: who crossed and left is not seen when they are back");
 	}
 }
 
@@ -1135,6 +1155,9 @@ int main(int p_count, char** p_arguments) {
 		const char* must_say;
 	};
 	const SilentControl silent_controls[] = {
+		{ "how often somebody crossed is forgotten when they leave",
+		  [](Defects& r_defects) { r_defects.crossings_forgotten = true; },
+		  "crossing: who crossed and left is not seen when they are back" },
 		{ "what was sent counts as known",
 		  [](Defects& r_defects) { r_defects.mail.sent_is_known = true; },
 		  "crowd: somebody is drawn somewhere else for too long" },

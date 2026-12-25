@@ -47,6 +47,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <set>
 #include <vector>
 
@@ -759,7 +760,9 @@ bool judge_stream(netphys::SessionLeaves const& p_leaves, netphys::SessionCreden
 
 } // namespace
 
-int main(int p_count, char**) {
+int main(int p_count, char** p_arguments) {
+	bool survey = p_count > 1 && std::string(p_arguments[1]) == "sizes";
+	bool hosts_alone = p_count > 1 && !survey;
 	fz_set_fixed_time(WALL_SECONDS);
 	fz_entropy_force_host(1);
 	feed_entropy();
@@ -786,14 +789,14 @@ int main(int p_count, char**) {
 		{ "the host as it is", true, WIDE, 1 << 16, true, true },
 		{ "on a slow machine", true, KERNELS_OWN, 1 << 16, true, true, 1024, 24, 20000, 40000, 20 },
 		{ "with 64 people", true, WIDE, 1 << 16, true, true, 1024, 64 },
-		{ "with clients that pause", true, WIDE, 1 << 16, true, true, 1024, 24, 6000, 13000, 6, false, 0, 0, 60000 },
-		{ "with an end to a flush", false, WIDE, 256, false, false, 64 },
+		{ "with clients that pause", true, WIDE, 1 << 16, true, true, 1024, 24, 6000, 13000, 6, false, 0, 0, 0, 60000 },
+		{ "with an end to a flush", false, WIDE, 256, false, false, 8 },
 		{ "slow, one a packet", false, WIDE, 1 << 16, false, true, 1024, 24, 20000, 40000, 20 },
 	};
 	bool passed = p_count > 1 || judge_stream(*leaves, credentials);
-	passed = p_count > 1 || (judge_mailboxes(*leaves, credentials) && passed);
+	passed = hosts_alone || survey || (judge_mailboxes(*leaves, credentials) && passed);
 	std::vector<Host> runs(std::begin(hosts), std::end(hosts));
-	if (p_count > 1) { // a survey, judged by the reader
+	if (survey) { // judged by the reader
 		runs.clear();
 		for (uint32_t people : { 24, 64, 200, 500, 2000 }) {
 			uint32_t viewers = people == 64 ? 64 : 24;
@@ -813,7 +816,7 @@ int main(int p_count, char**) {
 		World world(host, *leaves, credentials);
 		world.run();
 		Outcome outcome = world.judge();
-		if (p_count > 1) {
+		if (survey) {
 			std::printf(
 			    "size: %4u people, %2zu viewers: %6.2f ms a step to write the packets into the outboxes, %6.2f ms to "
 			    "send them (%.2f of it the kernel's), %6.0f kbit/s and %4.0f packets/s a viewer\n",
