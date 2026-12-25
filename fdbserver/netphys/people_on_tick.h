@@ -56,6 +56,7 @@ struct Defects {
 	bool written_player_accepted = false; // a packet acts for the player it writes, not for its session's
 	bool no_band = false; // whom a viewer saw the step before is not remembered
 	bool seen_by_island = false; // it is remembered only while they stay in their island
+	bool owed_at_once = false; // a late host pays every step it owes in one turn
 	std::function<void(const char*)> took_effect = [](const char*) {};
 };
 
@@ -308,8 +309,11 @@ inline void hand_people(SessionOutbox& r_outbox,
 class SessionPeople {
 public:
 	static constexpr uint64_t STEP_US = 31250;
-	// No MOVE is worth more than these, so a host that stood still longer makes no more of them up.
-	static constexpr uint64_t STEPS_AT_ONCE_MOST = player::MOVE_HELD_TICKS;
+	// A late host owes at most the steps that a MOVE is worth, and loses the rest.
+	static constexpr uint64_t STEPS_OWED_MOST = player::MOVE_HELD_TICKS;
+	// It pays them back at twice the walking speed, which is a quarter of V_MAX, and never more than this many in a turn: a
+	// viewer is shown only the last step of a turn, so they are one jump, of a quarter of a metre.
+	static constexpr uint64_t STEPS_AT_ONCE_MOST = 2;
 
 	Defects defects;
 	std::vector<player::Place> start_points;
@@ -318,6 +322,14 @@ public:
 	    [](uint32_t, uint64_t, std::optional<uint64_t>) {};
 	uint64_t steps_made = 0;
 	uint64_t steps_lost = 0; // not made up, because the host stood still
+	uint64_t widest_gap_us = 0; // between two turns that showed an island's people
+
+	// The session has ended: its person leaves now. The host may still hold the session, and calls keep_only later.
+	void ended(uint64_t p_session) {
+		for (std::pair<const uint32_t, IslandOfPeople>& island : islands) {
+			island.second.people.closed(p_session);
+		}
+	}
 
 	// Whether the datagram is of the kinds that belong to people. When it is, it has been taken or dropped, and it is
 	// nothing else to the host. p_hosted: whether this host steps the zone.
@@ -400,6 +412,19 @@ public:
 		return places;
 	}
 
+	// How long until step_due has a step for some island, at most p_most_us.
+	uint64_t until_due(uint64_t p_now_us, uint64_t p_most_us) const {
+		uint64_t until = p_most_us;
+		for (std::pair<const uint32_t, IslandOfPeople> const& island : islands) {
+			if (!island.second.people.people.empty()) {
+				uint64_t at = std::max(island.second.stepped_us + STEP_US,
+				                       island.second.shown_us + STEP_US / STEPS_AT_ONCE_MOST);
+				until = std::min(until, at > p_now_us ? at - p_now_us : 0);
+			}
+		}
+		return until;
+	}
+
 	// The people of the zone after the steps that are due at p_now_us, which are 32 a second whatever the host's own
 	// rate is; nothing when none is due.
 	std::optional<std::vector<PersonSeen>> step_due(uint32_t p_zone, uint64_t p_tick, uint64_t p_now_us) {
@@ -410,22 +435,35 @@ public:
 		IslandOfPeople& island = found->second;
 		if (island.people.people.empty()) {
 			island.stepped_us = 0; // the time with nobody there is no step of anybody
+			island.shown_us = 0;
 			return std::nullopt;
 		}
 		if (island.stepped_us == 0) {
 			island.stepped_us = p_now_us - STEP_US;
 		}
 		uint64_t due = (p_now_us - island.stepped_us) / STEP_US;
-		if (due > STEPS_AT_ONCE_MOST) {
-			steps_lost += due - STEPS_AT_ONCE_MOST;
-			island.stepped_us += (due - STEPS_AT_ONCE_MOST) * STEP_US;
+		if (due > STEPS_OWED_MOST) {
+			steps_lost += due - STEPS_OWED_MOST;
+			island.stepped_us += (due - STEPS_OWED_MOST) * STEP_US;
+			due = STEPS_OWED_MOST;
+		}
+		if (defects.owed_at_once) {
+			if (due > STEPS_AT_ONCE_MOST) {
+				defects.took_effect("owed_at_once");
+			}
+		} else {
+			due = std::min({ due, STEPS_AT_ONCE_MOST, (p_now_us - island.shown_us) * STEPS_AT_ONCE_MOST / STEP_US });
+		}
+		if (due > 0 && island.shown_us != 0) {
+			widest_gap_us = std::max(widest_gap_us, p_now_us - island.shown_us);
 		}
 		std::optional<std::vector<PersonSeen>> shown;
-		while (p_now_us - island.stepped_us >= STEP_US) {
+		for (; due > 0; due--) {
 			island.stepped_us += STEP_US;
 			island.steps++;
 			steps_made++;
 			shown = island.people.step(p_zone, island.steps, p_tick, (p_tick * 1000 / 64) << 16, defects);
+			island.shown_us = p_now_us;
 		}
 		return shown;
 	}
@@ -455,6 +493,7 @@ private:
 		People people;
 		uint64_t steps = 0;
 		uint64_t stepped_us = 0;
+		uint64_t shown_us = 0; // the last turn with a step
 	};
 
 	// Whether the session is this player's. The first MOVE of a session makes it so.

@@ -10,9 +10,12 @@
 #define FDBSERVER_NETPHYS_NETPHYSDRIVE_H
 #pragma once
 
+#include <algorithm>
+#include <chrono>
 #include <coroutine>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #ifdef _WIN32
 #include "fdbserver/netphys/NetphysHost.h"
 #include <vector>
@@ -33,6 +36,9 @@ struct LoopState {
 	std::vector<WSAPOLLFD> loopSet; // the completion socket first, then what watchLoopFd adds
 	bool driveWaitsOnLoopSet = false; // only drive_spin_proof's planted control sets this
 	std::deque<std::coroutine_handle<>> ready;
+	// What must not wait for a transaction. A drive calls it before each wait, and again after at most the microseconds it
+	// returns. It must start no drive of its own.
+	std::function<uint64_t()> whileDriving;
 	uint64_t driveWakeups = 0;
 };
 
@@ -93,6 +99,9 @@ struct LoopState {
 	int loopEpollFd = -1;
 	int driveEpollFd = -1;
 	std::deque<std::coroutine_handle<>> ready;
+	// What must not wait for a transaction. A drive calls it before each wait, and again after at most the microseconds it
+	// returns. It must start no drive of its own.
+	std::function<uint64_t()> whileDriving;
 	uint64_t driveWakeups = 0; // epoll_wait returns inside drives, the spin's measure
 };
 
@@ -155,14 +164,36 @@ inline int waitDrive(LoopState& r_loop, int p_timeoutMs) {
 
 #endif
 
+// Wait for a completion, at most p_timeoutMs, and call whileDriving meanwhile. Above 0: signalled. `ready` belongs to the
+// signalling thread until then.
+inline int waitCompletion(LoopState& r_loop, int p_timeoutMs) {
+	std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + std::chrono::milliseconds(p_timeoutMs);
+	int wait = p_timeoutMs;
+	while (true) {
+		if (r_loop.whileDriving) {
+			wait = (int)std::min<uint64_t>((uint64_t)wait, (r_loop.whileDriving() + 999) / 1000);
+		}
+		int ready = waitDrive(r_loop, wait);
+		if (ready != 0) {
+			return ready;
+		}
+		int64_t left =
+		    std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count();
+		if (left <= 0) {
+			return 0;
+		}
+		wait = (int)left;
+	}
+}
+
 // Drive one root task to completion on the loop thread: resume it, then pump fdb completions until it
-// finishes. UDP is not serviced during a drive; inbound datagrams queue in the socket buffer and the next
-// loop turn drains them. Task is CTask<T> or any coroutine task with the same handle and promise shape.
+// finishes. The drive itself serves no UDP: inbound datagrams queue in the socket buffer until the next loop turn, or
+// until whileDriving takes them. Task is CTask<T> or any coroutine task with the same handle and promise shape.
 template <class T, class Task>
 T runToCompletion(LoopState& r_loop, Task& r_task, T p_onTimeout) {
 	r_task.handle.resume();
 	while (!r_task.handle.done()) {
-		int ready = waitDrive(r_loop, 5000);
+		int ready = waitCompletion(r_loop, 5000);
 		r_loop.driveWakeups++;
 		if (ready <= 0) {
 			return p_onTimeout;
