@@ -146,7 +146,7 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | 80–97 | zero   | 18 bytes | senders write zero                                                              |
 
 - From a client, `pos` is the part's offset from the avatar's root, along the world's axes, in micrometers. It
-  isn't a place in the world. `vel` is the velocity of that offset, and `hlc` is 0.
+  isn't a place in the world. That's the one exception to [the rule of one frame](#one-frame), and it's to be removed. `vel` is the velocity of that offset, and `hlc` is 0.
 - The authority clamps the offset to `players.part_reach_um` on each axis, and the velocity of an axis that it
   clamped is 0. Then it adds the root, and relays the sum: from the authority, `pos` is the part's place in the
   world, and `vel` is the sum of the root's velocity and the part's, held to the range of an Int16.

@@ -21,12 +21,20 @@ info:
     What a client and an island's authority say to each other: people, cubes, the commands, and requests with their
     answers. entity_packet.md and commands.md say what each field means. gates/wire_contract.sh holds this document
     to core.json and to the codecs of the authority and the client, in both directions.
+
+
+    The wire knows no local frame. Every place, velocity, acceleration, and turn is in the frame of the world, the same one
+    on every island. Nothing has a parent, and a receiver steps each packet by itself and never moves one entity by
+    another. One exception exists and is to be removed: trackedPart from a client.
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
   x-status: draft
   x-open:
     - netphysd answers a request for an island that another process holds with the number 5, which is reserved for busy.
+    - >-
+      A client's trackedPart has the offset from the person's root, which is a local frame. It is to be the place and the
+      velocity in the world.
     - Every peer is drawn with the same avatar, because no message says which one a person wears.
   # What this document has and a codec has not yet. The gate names each line that is no longer true. The authority
   # writes a prop in several places and has no functions for it alone, so the gate reads that layout from the client.
@@ -288,8 +296,8 @@ components:
     trackedPart:
       summary: A head, a hand, or the hips of a person.
       description: >-
-        From a client, pos is the offset from the person's root. From the authority it is the place in the world.
-        sub_index is the part. No authority on main takes or sends it.
+        From the authority, pos and vel are in the world. From a client they are of the offset from the person's root,
+        which is the one exception to the rule of one frame, and is to be removed. sub_index is the part. No authority on main takes or sends it.
       contentType: application/octet-stream
       payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
       x-wire:
