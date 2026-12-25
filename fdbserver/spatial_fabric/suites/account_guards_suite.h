@@ -90,6 +90,8 @@ inline Future<Void> run_account_guards_suite(Database database,
 	std::unique_ptr<MapHub> hub = std::make_unique<MapHub>();
 	set_up_accounts_hub(hub.get(), database, prefix, guest, plant);
 	hub->upstream = &origin;
+	const double window_seconds = 120.0;
+	hub->accounts.password_window = static_cast<int64_t>(window_seconds * 1000.0);
 	std::string told; // everything the operator's log would hold
 	hub->observe = [&told](std::string line) { told += line + "\n"; };
 
@@ -202,7 +204,8 @@ inline Future<Void> run_account_guards_suite(Database database,
 		                                         "/api/v1/session",
 		                                         json_headers(),
 		                                         sign_in_body("username", std::string(20000, 'n'), "a guess"));
-		report->control("and a name longer than any key is answered", long_name.status == 401 || long_name.status == 500);
+		report->control("and a name longer than any key is answered",
+		                long_name.status == 401 || long_name.status == 500);
 	}
 
 	// ---- another site's form --------------------------------------------------------------------------------
@@ -233,6 +236,9 @@ inline Future<Void> run_account_guards_suite(Database database,
 		// All at once, half to each of two hubs.
 		MapHub beside;
 		set_up_accounts_hub(&beside, database, prefix, guest, plant);
+		beside.accounts.password_window = hub->accounts.password_window;
+		// From the start of a window, so that the flood is within one.
+		co_await delay(window_seconds + 1.0 - std::fmod(now(), window_seconds));
 		std::vector<Future<HttpAnswer>> burst;
 		for (int index = 0; index < 40; index++) {
 			MapHub* asked = index % 2 == 0 ? hub.get() : &beside;
@@ -253,9 +259,9 @@ inline Future<Void> run_account_guards_suite(Database database,
 		HttpAnswer after =
 		    co_await ask_from(hub.get(), "198.51.100.7", "POST", "/api/v1/session", json_headers(), right);
 		report->control("the address that sent them has no more tries, right or wrong", after.status == 429);
-		co_await delay(901.0 - std::fmod(now(), 900.0));
+		co_await delay(window_seconds + 1.0 - std::fmod(now(), window_seconds));
 		after = co_await ask_from(hub.get(), "198.51.100.7", "POST", "/api/v1/session", json_headers(), right);
-		report->check("until a quarter of an hour is over", after.status == 200);
+		report->check("until the window is over", after.status == 200);
 		KeyValues rows = co_await read_map_keys(database, prefix, account_password_attempt_prefix());
 		report->check("and the counts of the time before are gone", rows.size() <= 2);
 	}
