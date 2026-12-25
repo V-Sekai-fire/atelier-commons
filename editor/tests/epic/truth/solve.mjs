@@ -54,6 +54,12 @@ export function world(cages){
       skin.set(i+' '+j,e)
     }
   }
+  // Damping of volume: critical for the breathing of each element by itself,
+  // whose square rate is 4 bulk sum |g|^2 / density over the shape gradients g.
+  for(const e of elements){
+    const [a,b,c]=e.inverse,g=[a,b,c,a.map((v,k)=>-v-b[k]-c[k])]
+    e.damping=2*e.bulk/Math.sqrt(4*e.bulk*g.reduce((s,r)=>s+dot(r,r),0)/density)
+  }
   const tension=(e,l)=>{const s=Math.max(0,l/e.own-1);return e.width*.0016*(15600*s+1538000*s**5/5)}
   // Force at rest that holds the skin's own tension, turned with the body.
   const held=new Float64Array(3*count),hold_now=new Float64Array(3*count)
@@ -97,11 +103,21 @@ export function world(cages){
       }
     }
   }
+  // dJ/dt of the element whose cofactors are in C.
+  function swelling({ids,inverse}){
+    const o=3*ids[0]
+    let sum=0
+    for(let k=0;k<3;k++){
+      const a=3*ids[k+1],r=inverse[k]
+      for(let i=0;i<3;i++)for(let j=0;j<3;j++)sum+=(v[a+i]-v[o+i])*r[j]*C[3*i+j]
+    }
+    return sum
+  }
   function forces(){
     force.fill(0)
     for(const e of elements){
-      const J=deformation(e)
-      for(let k=0;k<9;k++)P[k]=e.mu*F[k]+(e.bulk*(J-1)-e.mu)*C[k]
+      const J=deformation(e),pressure=e.bulk*(J-1)-e.mu+e.damping*swelling(e)
+      for(let k=0;k<9;k++)P[k]=e.mu*F[k]+pressure*C[k]
       spread(e,P,-1,force)
     }
     for(const e of skin.values()){
