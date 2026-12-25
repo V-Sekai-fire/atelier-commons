@@ -14,6 +14,7 @@ const RoundTrip := preload("round_trip.gd")
 const PartyBeacon := preload("party_beacon.gd")
 const PartySchedule := preload("party_schedule.gd")
 const Likes := preload("likes.gd")
+const LiveMuscles := preload("res://live_muscles/live_muscles.gd")
 const Discovery := preload("cube_sandbox_discovery.gd")
 const Schemes := preload("cube_sandbox_schemes.gd")
 const BodyCubes := preload("body_cubes.gd")
@@ -85,6 +86,8 @@ var joints: Node3D = JointDisplay.new()
 var person: Node3D
 ## The person's avatar (avatar.gd), or null: local, not seen by other participants.
 var avatar: Node3D
+## live_muscles.gd on the wearer's avatar, once they were asked for.
+var muscles: Node3D
 ## Off, a tracked person wears no avatar whatever is named: for checks that are not about avatars, where loading
 ## one only takes time.
 @export var wear_avatar := true
@@ -226,6 +229,8 @@ func set_person(p_source: Node3D) -> bool:
 		if not avatar.setup(avatar_path):
 			avatar.queue_free()
 			avatar = null
+		elif configuration.get("muscles", false):
+			_show_muscles(true)
 	# The wearer's eyes do not draw their own head; every other camera does not draw the headless copy.
 	var eyes: Camera3D = person.eye_camera()
 	if eyes != null:
@@ -439,6 +444,16 @@ func _process(p_delta: float) -> void:
 	_update_interface(p_delta)
 
 
+## The diagram of the wearer's own muscles, on the key M or by `muscles=1`. They are loaded when it is first asked for.
+func _show_muscles(p_shown: bool) -> void:
+	if muscles == null and p_shown and avatar != null:
+		muscles = LiveMuscles.on(avatar)
+		if muscles != null:
+			muscles.simulate = configuration.get("muscles_simulate", false)
+	if muscles != null:
+		muscles.show_view(p_shown)
+
+
 func _unhandled_input(p_event: InputEvent) -> void:
 	var key := p_event as InputEventKey
 	if key != null and key.pressed and not key.echo:
@@ -446,6 +461,8 @@ func _unhandled_input(p_event: InputEvent) -> void:
 			joints.cycle_mode()
 		elif key.keycode == KEY_K:
 			joints.in_front = not joints.in_front
+		elif key.keycode == KEY_M:
+			_show_muscles(muscles == null or muscles.view == null)
 	# The pointer holds a cube under the overview camera, which a tracked person is not looking through: with a
 	# person the hand grabs, and a click is nobody's.
 	if person != null:

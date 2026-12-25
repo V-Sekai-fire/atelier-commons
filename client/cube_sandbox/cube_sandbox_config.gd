@@ -74,6 +74,10 @@ static func from_query(p_search: String, p_server_host: String) -> Dictionary:
 		own_from_feed = parameters.get("own-from-feed", "0") == "1",
 		# smooth=0 draws other players' held cubes at each packet as it comes, with no interpolation.
 		smooth = parameters.get("smooth", "1") != "0",
+		# muscles=1 shows the diagram of the wearer's muscles from the start; the key M shows it and takes it away.
+		muscles = parameters.get("muscles", "0") == "1",
+		# muscles-simulate=1 lets a simulated skeleton move the wearer's avatar: an experiment, and not calm.
+		muscles_simulate = parameters.get("muscles-simulate", "0") == "1",
 	}
 
 
