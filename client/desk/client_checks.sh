@@ -43,6 +43,7 @@ run motion_predict motion_predict_test.gd
 run dead_reckoning dead_reckoning_test.gd
 run jitter_buffer jitter_buffer_test.gd
 run round_trip round_trip_test.gd
+run session_hello session_hello_test.gd
 run party_schedule party_schedule_test.gd ${VECTORS:+--vectors=$VECTORS}
 run party_beacon party_beacon_test.gd
 run featuring featuring_test.gd ${VECTORS:+--vectors=$VECTORS}

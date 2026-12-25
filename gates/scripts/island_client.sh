@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# island_client.sh -- the real client (client/), with no window, against the desk whose authority is the recruited role
+# (client/desk/role_desk_start.sh), started on ports and units of its own and removed at the end.
+#
+#   the gate   a first participant connects through the discovery, must see the bot's cube move in every second, grabs a
+#              cube and carries it; a second one must see the bot's cube and the first one's carried cube move
+#   control 1  with the first participant gone, the same second one must fail, and for the carried cube alone
+#   control 2  with the bot stopped, the same first one must fail, and for the bot's cube alone
+#
+# ENGINE names the Windows editor's console program (.#client-engine-windows), which runs here through WSL.
+# FDB_SERVER, FDB_CLI, SEED, LOADCLIENT and GUEST_ELF name the desk's programs. ISLAND_CLIENT_PORT (UDP, default 24891,
+# and TCP on the port after it) and ISLAND_CLIENT_FDB_PORT (default 4891) are its own.
+set -euo pipefail
+: "${ENGINE:?name the engine in ENGINE}"
+root="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+port="${ISLAND_CLIENT_PORT:-24891}"
+scratch="$(mktemp -d "$HOME/island-client.XXXXXX")"
+export ROLE_DESK_NAME="island-client-$port" ROLE_DESK_PORT="$port" ROLE_DESK_FDB_PORT="${ISLAND_CLIENT_FDB_PORT:-4891}"
+export ROLE_DESK_STATE="$scratch/desk" ROLE_DESK_ENVIRONMENT=/dev/null
+cleanup() {
+	"$root/client/desk/role_desk_stop.sh" > /dev/null 2>&1 || true
+	rm -rf "$scratch"
+}
+trap cleanup EXIT
+fail() {
+	echo "FAIL: $*"
+	exit 1
+}
+
+"$root/client/desk/role_desk_start.sh" > "$scratch/start.out" 2>&1 || {
+	cat "$scratch/start.out"
+	fail "the desk did not start"
+}
+cp -r "$root/client" "$scratch/project"
+# The store keeps the engine as plain files, which Windows runs and WSL does not start.
+mkdir "$scratch/engine"
+cp -L "$(dirname "$ENGINE")"/*editor*.exe "$scratch/engine/"
+chmod u+x "$scratch/engine"/*.exe
+engine="$scratch/engine/$(basename "$ENGINE")"
+project="$(wslpath -w "$scratch/project")"
+timeout 300 "$engine" --headless --path "$project" --import > "$scratch/import.out" 2>&1 < /dev/null || true
+
+participant() { # a name, then its arguments; its verdict in the file of that name
+	local name="$1"
+	shift
+	timeout 120 "$engine" --headless --path "$project" --script res://tests/cube_sandbox/play_through.gd -- \
+		--gw="https://127.0.0.1:$port/zone" --disc="http://127.0.0.1:$((port + 1))/cert-hash" --zone=7777 "$@" \
+		> "$scratch/$name.out" 2>&1 < /dev/null || true
+	grep -ao 'PLAY_THROUGH_.*' "$scratch/$name.out" | tr -d '\r' | tail -1 > "$scratch/$name" || true
+	echo "$name: $(cat "$scratch/$name")"
+	[ -s "$scratch/$name" ] || tail -20 "$scratch/$name.out"
+}
+participant first --player=201 --watch=101:1 --watch-seconds=25 &
+sleep 10
+participant second --player=202 --grab=0 --watch=101:1,201:1 --watch-seconds=8
+wait
+for name in first second; do
+	grep -q '^PLAY_THROUGH_PASS' "$scratch/$name" || {
+		tail -20 "$scratch/$name.out"
+		fail "the $name participant"
+	}
+done
+
+participant alone --player=202 --grab=0 --watch=101:1,201:1 --watch-seconds=4
+grep -q '^PLAY_THROUGH_FAIL player 201: 0 cubes moved' "$scratch/alone" ||
+	fail "control: with the first participant gone, its cube was still seen to move, or something else failed"
+echo "control: with the first participant gone, the second fails for the carried cube"
+"$root/client/desk/role_desk_stop.sh" bot > /dev/null
+sleep 2
+participant quiet --player=203 --watch=101:1 --watch-seconds=4
+grep -q '^PLAY_THROUGH_FAIL player 101: 0 cubes moved' "$scratch/quiet" ||
+	fail "control: with the bot stopped, its cube was still seen to move, or something else failed"
+echo "control: with the bot stopped, the first fails for the bot's cube"
+echo "PASS island_client"
