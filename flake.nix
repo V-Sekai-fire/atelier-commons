@@ -1040,6 +1040,9 @@
       # .#netphys-loadclient — N bot sessions that grab cubes and stream STATE at a set rate; links libnetphys only.
       netphysLoadclientDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphys-loadclient"; target = "netphys_loadclient"; linksFdbC = false; };
 
+      # .#netphysd-planted — netphysd with the defects that NETPHYSD_PLANT names, for the live judge. Never deployed.
+      netphysdPlantedDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphysd-planted"; target = "netphysd_planted"; linksFdbC = true; src = netphysdSource; };
+
       # .#people-recorder — people who walk by a script, and a recording of what each of them is sent.
       peopleRecorderDrv = mkNetphysBinary { pname = "foundationdb-vsekai-people-recorder"; target = "people_recorder"; linksFdbC = false; };
 
@@ -1941,6 +1944,7 @@ EOF
         netphys-wtclient = netphysWtclientDrv;
         netphys-loadclient = netphysLoadclientDrv;
         people-recorder = peopleRecorderDrv;
+        netphysd-planted = netphysdPlantedDrv;
         netphys-tools = netphysToolsDrv;
         spatial_fabric_tools = spatialFabricToolsDrv;
         netphys-gate = netphysGateDrv;
