@@ -100,6 +100,7 @@ struct CubePose {
 namespace world_wire {
 inline constexpr uint32_t OUT_MAGIC = 0x314F504Eu; // 'NPO1'
 inline constexpr uint32_t IN_MAGIC = 0x3149504Eu; // 'NPI1'
+inline constexpr uint32_t IN_MORE_PARTS = 0x80000000u; // in the count of ops: the tick has more of them, in another input
 inline constexpr int OUT_HEADER = 32, POSE_BYTES = 64, IN_HEADER = 8, OP_BYTES = 64;
 inline void putU32(uint8_t* p, uint32_t v) {
 	memcpy(p, &v, 4);
@@ -519,6 +520,13 @@ public:
 			return WorldRun::STOPPED;
 		}
 		FlowRV::RunR result = world->runSlice(io, p_instructions);
+		while (result == FlowRV::R_TICK && inputAt < input.size()) {
+			// A guest that doesn't know of parts has stepped, and says where its cubes are.
+			if (world->tickOutLen != 0 || !handPart()) {
+				return WorldRun::STOPPED;
+			}
+			result = world->runSlice(io, p_instructions);
+		}
 		residentReady = result == FlowRV::R_TICK;
 		if (result == FlowRV::R_BUDGET) {
 			return WorldRun::RUNNING;
@@ -526,13 +534,6 @@ public:
 		return residentReady ? WorldRun::AT_TICK : WorldRun::STOPPED;
 	}
 	uint64_t worldInstructions() const { return world ? world->instrs : 0; }
-	// How many ops one input of the guest holds.
-	size_t worldOpsMost() const {
-		uint64_t capacity = world ? world->tickInCap : 0;
-		uint64_t header = (uint64_t)world_wire::IN_HEADER;
-		return capacity < header ? 0 : (size_t)((capacity - header) / (uint64_t)world_wire::OP_BYTES);
-	}
-
 	// Feed this tick's committed ops (in FDB commit order), resume the guest exactly one tick (it applies
 	// the ops then runs ONE mj_step with contacts), and read back every cube pose + the world digest.
 	// PURE COMPUTE, no Txn: the driver gathers the committed ops from FDB (seam A), calls this, then
@@ -558,19 +559,35 @@ public:
 				return false;
 			}
 		}
-		std::vector<uint8_t> in(IN_HEADER, 0);
-		putU32(&in[0], IN_MAGIC);
-		putU32(&in[4], (uint32_t)p_ops.size());
-		for (WorldOp const& op : p_ops) {
-			size_t off = in.size();
-			in.resize(off + OP_BYTES, 0);
-			putWorldOp(&in[off], op);
-		}
-		if (in.size() > world->tickInCap || !world->writeGuest(world->tickInPtr, in.data(), in.size())) {
+		input = p_ops;
+		inputAt = 0;
+		if (!handPart()) {
 			return false;
 		}
-		world->resumeTick((int64_t)in.size());
 		residentReady = false;
+		return true;
+	}
+
+	// Hands the waiting guest as many of the tick's ops as one of its inputs holds. It takes them all before it steps.
+	bool handPart() {
+		using namespace world_wire;
+		uint64_t room = world->tickInCap < (uint64_t)IN_HEADER ? 0 : (world->tickInCap - IN_HEADER) / OP_BYTES;
+		size_t count = (size_t)std::min<uint64_t>(room, input.size() - inputAt);
+		bool more = inputAt + count < input.size();
+		if (more && count == 0) {
+			return false;
+		}
+		std::vector<uint8_t> part(IN_HEADER + count * OP_BYTES, 0);
+		putU32(&part[0], IN_MAGIC);
+		putU32(&part[4], (uint32_t)count | (more ? IN_MORE_PARTS : 0));
+		for (size_t i = 0; i < count; i++) {
+			putWorldOp(&part[IN_HEADER + i * OP_BYTES], input[inputAt + i]);
+		}
+		if (part.size() > world->tickInCap || !world->writeGuest(world->tickInPtr, part.data(), part.size())) {
+			return false;
+		}
+		inputAt += count;
+		world->resumeTick((int64_t)part.size());
 		return true;
 	}
 
@@ -752,6 +769,8 @@ private:
 
 	ByteString guestName = "mujoco-guest";
 	ByteString guestSha;
+	std::vector<WorldOp> input; // the ops of the tick that runs
+	size_t inputAt = 0; // how many of them the guest has been handed
 	uint64_t guestArenaBytes = uint64_t(256) * 1024 * 1024;
 	uint64_t guestMaxInstrs = 20000000000ull;
 
