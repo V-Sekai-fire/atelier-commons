@@ -55,7 +55,9 @@ function comb(root,i,style,radius,count=rings){
   // At the very middle hair first crosses the crown, so that no skin shows there.
   const middle=1-smooth(.03,.12,Math.acos(min(1,root[1]*crown[1]+root[2]*crown[2])))
   const path=[],on=h=>{
-    const r=hypot(...p),e=asin(p[1]/r),skin=.001*radius(atan2(p[0],p[2]),e)+h
+    // Hair passes over the ear, which stands out from the head.
+    const r=hypot(...p),e=asin(p[1]/r),a=atan2(p[0],p[2]),ear=.006*smooth(.45,.15,abs(abs(a)-1.65))*smooth(.2,-.05,e)
+    const skin=.001*radius(a,e)+h+ear
     if(e>-.2||r<skin)p=p.map(x=>x/r*skin)
   }
   for(let j=0;j<=fine;j++){
