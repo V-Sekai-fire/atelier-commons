@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
 // SPDX-License-Identifier: MIT
-// Soft tissue against the converged motion of its model (truth/README.md).
+// Soft tissue against the recorded exact motion of its model (truth/README.md).
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as live from '../../src/epic/soft-body.js'
@@ -8,7 +8,8 @@ import {makeCage} from '../../src/epic/soft-body.js'
 import {Quaternion,Vector3} from 'three'
 import {tissue,cage_vertices} from '../../src/epic/tissue.js'
 import {scenes,later,threshold,fades,play,fps,motions,chest,hips,settings} from './torso-scenes.mjs'
-import {build,world} from './truth/solve.mjs'
+import {world} from './truth/solve.mjs'
+import {recorded} from './truth/read.mjs'
 
 const length=(f,i,g)=>Math.hypot(f[i]-g[i],f[i+1]-g[i+1],f[i+2]-g[i+2])
 function difference(a,b){
@@ -16,9 +17,9 @@ function difference(a,b){
   a.frames.forEach((f,n)=>{for(let i=0;i<f.length;i+=3)worst=Math.max(worst,length(f,i,b.frames[n]))})
   return worst*1000
 }
-const cached=new Map()
+const truth=recorded('truth.txt'),cached=new Map()
 const answer=s=>{
-  if(!cached.has(s.name))cached.set(s.name,play(build(100),s.make,s.config,s.motion))
+  if(!cached.has(s.name))cached.set(s.name,play(truth.get(s.name),s.make,s.config,s.motion))
   return cached.get(s.name)
 }
 const run=(s,make=s.make)=>play(live,make,s.config,s.motion)
@@ -106,6 +107,10 @@ test('planted: a stiffness 20% off is seen',()=>{
   }
   const mm=difference(answer(s),run(s,stiffer))
   assert.ok(mm>threshold.torso_mm,'only '+mm)
+})
+
+test('a recording that changed is refused',()=>{
+  assert.throws(()=>recorded('record.mjs'),/not the recorded file/)
 })
 
 test('runs repeat bit for bit, and a restored state leaves no trace of a detour',()=>{
