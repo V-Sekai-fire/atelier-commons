@@ -1,0 +1,552 @@
+# This source file is part of the V-Sekai fork of FoundationDB.
+#
+# Copyright (c) 2026 K. S. Ernest (iFire) Lee
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+asyncapi: 3.1.0
+info:
+  title: Island session
+  version: 0.1.0
+  description: >-
+    What a client and an island's authority say to each other: people, cubes, the commands, and requests with their
+    answers. entity_packet.md and commands.md say what each field means. gates/wire_contract.sh holds this document
+    to core.json and to the codecs of the authority and the client, in both directions.
+
+
+    The wire knows no local frame. Every place, velocity, acceleration, and turn is in the frame of the world, the same one
+    on every island. Nothing has a parent, and a receiver steps each packet by itself and never moves one entity by
+    another.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  x-status: draft
+  x-open:
+    - Every peer is drawn with the same avatar, because no message says which one a person wears.
+  # What this document has and a codec has not yet. The gate names each line that is no longer true. The authority
+  # writes a prop in several places and has no functions for it alone, so the gate reads that layout from the client.
+  x-not-in-codec:
+    authority:
+      - message prop
+      - operation reset
+      - answer rests
+      - answer taken
+      - message identifiedRequest
+      - message identifiedAnswer
+    client:
+      - operation take
+      - answer denied
+      - answer conflict
+      - answer error
+      - answer rests
+      - answer taken
+      - message identifiedRequest
+      - message identifiedAnswer
+servers:
+  authority:
+    host: '{name}:{port}'
+    protocol: webtransport
+    description: >-
+      An authority over HTTP/3. The session is an extended CONNECT to the path /zone, and each message is one
+      datagram, but on the stream of requests. A datagram may be lost, may come twice, and may come after a later one.
+    variables:
+      name:
+        default: localhost
+      port:
+        default: '7483'
+channels:
+  sessionIn:
+    address: /zone
+    title: Datagrams from the client
+    servers:
+      - $ref: '#/servers/authority'
+    messages:
+      hello:
+        $ref: '#/components/messages/hello'
+      bye:
+        $ref: '#/components/messages/bye'
+      move:
+        $ref: '#/components/messages/move'
+      clientPart:
+        $ref: '#/components/messages/clientPart'
+      prop:
+        $ref: '#/components/messages/prop'
+      like:
+        $ref: '#/components/messages/like'
+      layer:
+        $ref: '#/components/messages/layer'
+      request:
+        $ref: '#/components/messages/request'
+      identifiedRequest:
+        $ref: '#/components/messages/identifiedRequest'
+  sessionOut:
+    address: /zone
+    title: Datagrams from the authority
+    servers:
+      - $ref: '#/servers/authority'
+    messages:
+      welcome:
+        $ref: '#/components/messages/welcome'
+      redirect:
+        $ref: '#/components/messages/redirect'
+      heartbeat:
+        $ref: '#/components/messages/heartbeat'
+      avatar:
+        $ref: '#/components/messages/avatar'
+      trackedPart:
+        $ref: '#/components/messages/trackedPart'
+      prop:
+        $ref: '#/components/messages/prop'
+      party:
+        $ref: '#/components/messages/party'
+      answer:
+        $ref: '#/components/messages/answer'
+      identifiedAnswer:
+        $ref: '#/components/messages/identifiedAnswer'
+  requestsIn:
+    address: /zone
+    title: The stream of requests, from the client
+    description: >-
+      A client may open one stream with both directions. Each message on it has its length before it, a u16 with the most
+      significant byte first. The identity of a request is its number. netphysd takes it, and the recruited role doesn't.
+    servers:
+      - $ref: '#/servers/authority'
+    messages:
+      identifiedRequest:
+        $ref: '#/components/messages/identifiedRequest'
+  requestsOut:
+    address: /zone
+    title: The stream of requests, from the authority
+    servers:
+      - $ref: '#/servers/authority'
+    messages:
+      identifiedAnswer:
+        $ref: '#/components/messages/identifiedAnswer'
+operations:
+  startSession:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Ask for a session on an island, or go on with one.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/hello'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/welcome'
+        - $ref: '#/channels/sessionOut/messages/redirect'
+        - $ref: '#/channels/sessionOut/messages/answer'
+  endSession:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: End the session.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/bye'
+  walk:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Say which way the person walks in a tick, once a tick. It has no answer; the person's own avatar shows the result.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/move'
+  sendParts:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Send the head and hands, once the authority has sent the person their own avatar.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/clientPart'
+  takePeople:
+    action: receive
+    channel:
+      $ref: '#/channels/sessionOut'
+    summary: Take people and their parts, this person's own avatar among them.
+    messages:
+      - $ref: '#/channels/sessionOut/messages/avatar'
+      - $ref: '#/channels/sessionOut/messages/trackedPart'
+  askAboutCube:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Grab, take over, or release a cube, or put an island's cubes back at their start.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/request'
+      - $ref: '#/channels/sessionIn/messages/identifiedRequest'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+        - $ref: '#/channels/sessionOut/messages/identifiedAnswer'
+  askOnStream:
+    action: send
+    channel:
+      $ref: '#/channels/requestsIn'
+    summary: The same as askAboutCube, where nothing is lost. After a release was committed, rests or taken comes too, once.
+    messages:
+      - $ref: '#/channels/requestsIn/messages/identifiedRequest'
+    reply:
+      channel:
+        $ref: '#/channels/requestsOut'
+      messages:
+        - $ref: '#/channels/requestsOut/messages/identifiedAnswer'
+  pushCube:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Send the pose of a cube that the person holds.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/prop'
+  takeCubes:
+    action: receive
+    channel:
+      $ref: '#/channels/sessionOut'
+    summary: Take the pose of a cube.
+    messages:
+      - $ref: '#/channels/sessionOut/messages/prop'
+  takeHeartbeat:
+    action: receive
+    channel:
+      $ref: '#/channels/sessionOut'
+    summary: Take the island's tick, the last committed one, and who holds the lease.
+    messages:
+      - $ref: '#/channels/sessionOut/messages/heartbeat'
+  takeParty:
+    action: receive
+    channel:
+      $ref: '#/channels/sessionOut'
+    summary: Take where the party is.
+    messages:
+      - $ref: '#/channels/sessionOut/messages/party'
+  giveLike:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Give a Like to a committed build.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/like'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/answer'
+  enterOverlay:
+    action: send
+    channel:
+      $ref: '#/channels/sessionIn'
+    summary: Enter an overlay.
+    messages:
+      - $ref: '#/channels/sessionIn/messages/layer'
+    reply:
+      channel:
+        $ref: '#/channels/sessionOut'
+      messages:
+        - $ref: '#/channels/sessionOut/messages/identifiedAnswer'
+components:
+  # In x-wire, fields lie one after another from the first byte. A field named zero is written as zeros. Instead names a
+  # field of the frame and what lies in its bytes in this message. Constants names the fields of one byte that have
+  # one value, which is also in players of core.json. A frame says
+  # where a message's fields go: in the payload of an entity packet, or in the run of a command, which is bytes 4-39
+  # and then 56-97 of the same 100 bytes.
+  x-frames:
+    entityPacket:
+      byteOrder: little
+      bytes: 100
+      fields:
+        - [gid, u32]
+        - [pos, 3 x Int64]
+        - [vel, 3 x Int16]
+        - [accel, 3 x Int16]
+        - [hlc, u64]
+        - [class_owner, u32]
+        - [sub_index, u32]
+        - [rot, 3 x Int16]
+        - [payload, 36 bytes]
+        - [zero, 2 bytes]
+    command:
+      byteOrder: little
+      bytes: 100
+      run: [[4, 36], [56, 42]]
+  x-numbers:
+    packet_classes: { unset: 0, avatar: 1, tracked_part: 2, prop: 4, camera: 5, light: 6, node: 7, command: 128 }
+    packet_classes_retired: { persona: 3 }
+    tracked_parts: { head: 1, left_hand: 2, right_hand: 3, hips: 4 }
+    command_types:
+      { heartbeat: 1, build: 2, move: 3, party: 4, like: 5, layer: 6, hello: 7, welcome: 8, redirect: 9, bye: 10 }
+    operations: { grab: 0, take: 1, state: 2, release: 3, reset: 4 }
+    answers: { committed: 0, denied: 1, conflict: 2, error: 3, busy: 5, pending: 6, rests: 7, taken: 8 }
+    answers_never_sent: { unknown: 4 }
+  # Numbers with no message: the layout of build is a proposal, and nothing sends the other classes.
+  x-without-message:
+    packet_classes: [unset, camera, light, node]
+    command_types: [build]
+  messages:
+    avatar:
+      summary: Where a person's root is, and at which velocity it moves.
+      description: >-
+        Only the authority sends it. The velocity is stepped by the receiver with the authority's own whole numbers.
+        netphysd sends it when a person departs from what the viewer was told, and again when it was lost. The recruited
+        role sends it on every tick. Bit 15 of parts, alone, says that the person has left. Of two avatars, the later has
+        more crossings, then the higher tick, then the higher hlc.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: entityPacket
+        class: avatar
+        sub_index: 0
+        zero: [accel, rot]
+        fields:
+          - [zero, 6 bytes]
+          - [tick, u64]
+          - [zone, u32]
+          - [parts, u16]
+          - [zero, 2 bytes]
+          - [input_tick, u64]
+          - [crossings, u32]
+          - [zero, 2 bytes]
+        bits:
+          parts: { head: 1, left_hand: 2, right_hand: 3, hips: 4, left: 15 }
+    trackedPart:
+      summary: A head, a hand, or the hips of a person, from the authority.
+      description: >-
+        pos and vel are in the world. sub_index is the part. turning is what each code of rot changes by in a tick, in
+        eighths of a code. Both authorities send it.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: entityPacket
+        class: tracked_part
+        sub_index: part
+        zero: [accel]
+        fields:
+          - [zero, 6 bytes]
+          - [tick, u64]
+          - [zone, u32]
+          - [zero, 2 bytes]
+          - [turning, 3 x Int16]
+          - [zero, 10 bytes]
+    clientPart:
+      summary: A head, a hand, or the hips of the person who sends it.
+      description: >-
+        pos and vel are in the world, at tick, which counts the island's people as in move. The root is where the client
+        has itself after the same tick, in the world too. It has no hlc: root_x is there. part_layout is 1, and a part with another is dropped.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: entityPacket
+        class: tracked_part
+        sub_index: part
+        zero: [accel]
+        instead: { hlc: [root_x, Int64] }
+        constants: { part_layout: 1 }
+        fields:
+          - [zero, 6 bytes]
+          - [tick, u64]
+          - [zone, u32]
+          - [part_layout, u8]
+          - [zero, 1 bytes]
+          - [root_y, Int64]
+          - [root_z, Int64]
+    prop:
+      summary: The pose of a cube, from the authority, or from the client that holds it.
+      description: sub_index is the zone in the packets of today. Both authorities send and take it.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: entityPacket
+        class: prop
+        sub_index: zone
+        fields:
+          - [ang_vel, 3 x Int16]
+          - [tick, u64]
+          - [zero, 22 bytes]
+    heartbeat:
+      summary: The island's lease, its tick, and the last tick committed.
+      description: Both authorities send it.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: heartbeat
+        fields:
+          - [zone, u32]
+          - [owner, u64]
+          - [epoch, u64]
+          - [tick, u64]
+          - [durable_tick, u64]
+    move:
+      summary: Which way a person walks in a tick, and in up to seven before it. It holds no position.
+      description: >-
+        tick is that of the island's people at which the direction takes effect. earlier has seven places of an x and a z,
+        the nearest tick first, and earlier_count says how many are used. After a crossing to another island, crossed
+        is 1 to 8, and tick_there and zone_there are the last tick on the island before. What isn't used is zero.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: move
+        fields:
+          - [zone, u32]
+          - [player, u32]
+          - [tick, u64]
+          - [direction_x, Int16]
+          - [direction_z, Int16]
+          - [parts, u16]
+          - [earlier_count, u8]
+          - [crossed, u8]
+          - [earlier, 14 x Int16]
+          - [tick_there, u64]
+          - [zone_there, u32]
+        bits:
+          parts: { head: 1, left_hand: 2, right_hand: 3, hips: 4 }
+    party:
+      summary: Where the party is, and when it moves.
+      description: The recruited role sends it, and netphysd doesn't.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: party
+        fields:
+          - [zone, u32]
+          - [seed, u64]
+          - [period, u64]
+          - [x, Int64]
+          - [z, Int64]
+          - [radius_millimeters, u32]
+          - [ticks_to_next_move, u32]
+    like:
+      summary: A Like for a committed build.
+      description: The recruited role takes it, and netphysd doesn't.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: like
+        fields:
+          - [zone, u32]
+          - [gid, u32]
+          - [commit_counter, u64]
+          - [player, u32]
+    layer:
+      summary: Enter an overlay.
+      description: The recruited role takes it, and netphysd doesn't.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: layer
+        fields:
+          - [zone, u32]
+          - [player, u32]
+          - [overlay, u32]
+          - [identity, u32]
+    hello:
+      summary: The first message of a connection. Token 0 asks for a new session.
+      description: The recruited role takes it, and netphysd doesn't.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: hello
+        fields:
+          - [zone, u32]
+          - [player, u32]
+          - [token, u64]
+    welcome:
+      summary: The session's player and its token. Token 0 says that the session has ended.
+      description: The recruited role sends it, and netphysd doesn't.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: welcome
+        fields:
+          - [zone, u32]
+          - [player, u32]
+          - [token, u64]
+    redirect:
+      summary: Which authority holds the zone that was asked for, and where it is.
+      description: Both authorities send it.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: redirect
+        fields:
+          - [zone, u32]
+          - [owner, u64]
+          - [address, 16 bytes]
+          - [port, u16]
+          - [discovery_port, u16]
+          - [certificate_hash, 32 bytes]
+    bye:
+      summary: The end of the session.
+      description: The recruited role takes it. netphysd sends it to a connection whose player a later one has.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 100, maxLength: 100 }
+      x-wire:
+        frame: command
+        command: bye
+        fields:
+          - [zone, u32]
+          - [player, u32]
+          - [token, u64]
+    request:
+      summary: A request about one cube.
+      description: Both authorities take it. The operations are in x-numbers.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 13, maxLength: 13 }
+      x-wire:
+        byteOrder: big
+        bytes: 13
+        fields:
+          - [operation, u8]
+          - [zone, u32]
+          - [gid, u32]
+          - [player, u32]
+    identifiedRequest:
+      summary: A request with an identity, which its answer repeats.
+      description: The recruited role takes it in a datagram, and netphysd on the stream.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 17, maxLength: 17 }
+      x-wire:
+        byteOrder: big
+        bytes: 17
+        extends: request
+        fields:
+          - [identity, u32]
+    answer:
+      summary: The answer to a request.
+      description: netphysd sends the first four answers of x-numbers, and the recruited role the first six.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 5, maxLength: 5 }
+      x-wire:
+        byteOrder: big
+        bytes: 5
+        fields:
+          - [answer, u8]
+          - [gid, u32]
+    identifiedAnswer:
+      summary: The answer to a request that had an identity.
+      description: >-
+        The recruited role sends it in a datagram, and netphysd on the stream. Rests and taken are only sent on the stream.
+      contentType: application/octet-stream
+      payload: { type: string, format: binary, minLength: 9, maxLength: 9 }
+      x-wire:
+        byteOrder: big
+        bytes: 9
+        extends: answer
+        fields:
+          - [identity, u32]
