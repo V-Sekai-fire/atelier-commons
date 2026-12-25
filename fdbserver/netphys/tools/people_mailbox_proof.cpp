@@ -859,6 +859,98 @@ void print_tables() {
 	std::printf("\n%zu bytes a mailbox, %zu for the lines of a thing\n", sizeof(Mail), sizeof(Lines));
 }
 
+// How much a larger turn delay gains: the authority tells of a root what it does so many ticks later (t+n), for n from
+// 0 to 4, over the links of the comparison. Each viewer follows the link, or draws 3 ticks behind.
+void print_ahead() {
+	struct Row {
+		double loss;
+		double burst;
+		double round_trip;
+	};
+	const Row rows[] = { { 0.01, 0, 20 },  { 0.01, 0, 80 },    { 0.01, 0, 200 },   { 0.05, 0, 80 },
+		                 { 0.05, 0, 200 }, { 0.01, 100, 80 }, { 0.01, 100, 200 }, { 0.05, 100, 200 } };
+	std::printf("\n64 people, t+n: drawn right in 100, all viewers, worst viewer, worst pair; mean ticks behind\n"
+	            "loss burst round trip follows  n | all, worst viewer, worst pair | behind | 99, worst cm\n");
+	for (bool follows : { true, false }) {
+		for (Row const& row : rows) {
+			for (int ahead = 0; ahead <= 4; ahead++) {
+				Setting setting;
+				setting.people = 64;
+				setting.loss = row.loss;
+				setting.burst_ms = row.burst;
+				setting.round_trip = row.round_trip;
+				setting.follows = follows;
+				setting.behind = 3;
+				setting.ahead = ahead;
+				Result result = run(setting);
+				std::printf("%2.0f %4.0f %4.0f %d %d | %7.3f %7.3f %6.2f | %4.2f | %5.1f %5.1f\n",
+				            row.loss * 100,
+				            row.burst,
+				            row.round_trip,
+				            follows ? 1 : 0,
+				            ahead,
+				            result.drawn,
+				            result.drawn_viewer,
+				            result.drawn_pair,
+				            result.behind,
+				            share(result.off, 0.99),
+				            share(result.off, 1));
+				std::fflush(stdout);
+			}
+		}
+	}
+}
+
+// The same over 8 links, since one link draws one lot: the mean, and the least and most of them.
+void print_ahead_links() {
+	struct Row {
+		double loss;
+		double burst;
+		double round_trip;
+	};
+	const Row rows[] = { { 0.01, 0, 20 },  { 0.01, 0, 80 },    { 0.01, 0, 200 },   { 0.05, 0, 80 },
+		                 { 0.05, 0, 200 }, { 0.01, 100, 80 }, { 0.01, 100, 200 }, { 0.05, 100, 200 } };
+	std::printf("\n64 people, t+n, each viewer follows the link, 8 links: drawn right in 100, mean (least to most); "
+	            "the worst viewer's mean; mean ticks behind\n"
+	            "loss burst round trip n | all | worst viewer | behind\n");
+	for (Row const& row : rows) {
+		for (int ahead = 0; ahead <= 4; ahead++) {
+			double sum = 0;
+			double least = 100;
+			double most = 0;
+			double viewer = 0;
+			double behind = 0;
+			for (uint64_t seed = 1; seed <= 8; seed++) {
+				Setting setting;
+				setting.people = 64;
+				setting.loss = row.loss;
+				setting.burst_ms = row.burst;
+				setting.round_trip = row.round_trip;
+				setting.follows = true;
+				setting.ahead = ahead;
+				setting.link_seed = seed;
+				Result result = run(setting);
+				sum += result.drawn;
+				least = std::min(least, result.drawn);
+				most = std::max(most, result.drawn);
+				viewer += result.drawn_viewer;
+				behind += result.behind;
+			}
+			std::printf("%2.0f %4.0f %4.0f %d | %7.3f (%7.3f to %7.3f) | %7.3f | %4.2f\n",
+			            row.loss * 100,
+			            row.burst,
+			            row.round_trip,
+			            ahead,
+			            sum / 8,
+			            least,
+			            most,
+			            viewer / 8,
+			            behind / 8);
+			std::fflush(stdout);
+		}
+	}
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
@@ -869,6 +961,14 @@ int main(int p_count, char** p_arguments) {
 	}
 	if (wanted == "ways") {
 		print_ways();
+		return 0;
+	}
+	if (wanted == "ahead") {
+		print_ahead();
+		return 0;
+	}
+	if (wanted == "ahead_links") {
+		print_ahead_links();
 		return 0;
 	}
 	if (wanted == "same") {
