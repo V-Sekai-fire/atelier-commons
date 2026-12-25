@@ -42,6 +42,9 @@ All on this desk, in models with a made-up clock, apart from the one line on com
 - `space_feed_proof` with the new feed. The gates `interfaces`, `wire_contract`, `netphys-tools`.
 - The client: codec and drawing pass the vectors (`people-mailbox`, df82dbc0, merged here). Its sender, stream, reconnecting
   and lead (`tick_lead.gd`) are not in this branch.
+- `input_tick` of a held cube (bytes 84 to 91 of a prop): nobody writes it yet.
+- `netphysd-steps-catch-up` (a2591634, proof passed, netphysd not built with it) is not in this branch. It also changes
+  `netphysd_main.cpp`, so bring it in before the build of step 1.
 - The recruited role: branch `people-in-the-role`, 62964201, a merge of `roles-rings` c6908850 and this branch at
   423481ef. It has **not been compiled**. See step 3.
 
