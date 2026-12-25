@@ -1,0 +1,10 @@
+# Planted control for island_players_border: what is near another island is asked of its cubes and not of its people. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlNearByCubesAlone'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'near_by_cubes_alone'

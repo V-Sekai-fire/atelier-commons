@@ -1,0 +1,9 @@
+# Planted control for island_players: a new holder forgets where its people stood. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersControlPlacesNotRestored'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    plant_places_not_restored = true

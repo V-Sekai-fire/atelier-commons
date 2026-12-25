@@ -69,6 +69,7 @@
 #include "contrib/fz/src/casync/casync_index.h"
 
 #include "NetphysFlowTxn.h"
+#include "island_sight_judge.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1330,30 +1331,8 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 			verdict.wrong++; // handed to a viewer the island did not count as up, or for a tick it never had
 		}
 	}
-	// What a participant accepted is something it was handed: that zone, that tick, that cube, that position.
-	// The epoch of a pose is not on the wire, so any epoch's delivery of that tick to this viewer serves.
-	std::map<std::pair<std::string, uint64_t>, std::vector<const TickDelivery*>> by_viewer_tick;
-	for (TickDelivery const& delivery : observed.deliveries) {
-		by_viewer_tick[{ delivery.viewer, delivery.tick }].push_back(&delivery);
-	}
-	for (Participant* participant : p_participants) {
-		for (Accepted const& state : participant->accepted) {
-			bool was_handed = false;
-			std::map<std::pair<std::string, uint64_t>, std::vector<const TickDelivery*>>::iterator found =
-			    by_viewer_tick.find({ state.viewer, island_authority::tick_of_stamp(state.stamp) });
-			if (found != by_viewer_tick.end()) {
-				for (const TickDelivery* delivery : found->second) {
-					for (CubeSeen const& cube : delivery->cubes) {
-						was_handed = was_handed || (delivery->zone == participant->asks_directory_for &&
-						                            cube.gid == state.gid && cube.position[0] == state.position);
-					}
-				}
-			}
-			if (!was_handed) {
-				verdict.unknown++;
-			}
-		}
-	}
+	// What a participant accepted is something it was handed: that zone, that tick, that cube, that position. The epoch
+	// of a pose is not on the wire, so any epoch's delivery of that tick to this viewer serves.
 	// And a neighbour's cube that a participant accepted: by its own island, that island's tick and its place.
 	using AcrossKey = std::tuple<std::string, uint32_t, uint32_t, uint64_t, int64_t>;
 	std::set<AcrossKey> handed_across;
@@ -1366,15 +1345,30 @@ VisVerdict check_visibility(std::vector<Participant*> const& p_participants,
 			handed_across.insert({ delivery.viewer, delivery.zone, cube.gid, delivery.tick, cube.position[0] });
 		}
 	}
+	std::set<AcrossKey> told_of; // and what is past halo 0, or was near by what the island told of itself
+	for (island_authority::SightOfTick const& sight : observed.sights) {
+		for (island_authority::ToldOf const& told : sight.told) {
+			if (!told.person) {
+				told_of.insert({ sight.viewer, told.zone, told.number, told.tick, told.position[0] });
+			}
+		}
+	}
+	for (Participant* participant : p_participants) {
+		for (Accepted const& state : participant->accepted) {
+			AcrossKey key{ state.viewer,
+				           participant->asks_directory_for,
+				           state.gid,
+				           island_authority::tick_of_stamp(state.stamp),
+				           state.position };
+			verdict.unknown += handed_across.contains(key) || told_of.contains(key) ? 0 : 1;
+		}
+	}
 	for (Participant* participant : p_participants) {
 		for (AcceptedAcross const& state : participant->accepted_across) {
-			if (!handed_across.contains({ state.viewer,
-			                              state.zone,
-			                              state.gid,
-			                              island_authority::tick_of_stamp(state.stamp),
-			                              state.position })) {
-				verdict.unknown++;
-			}
+			AcrossKey key{
+				state.viewer, state.zone, state.gid, island_authority::tick_of_stamp(state.stamp), state.position
+			};
+			verdict.unknown += handed_across.contains(key) || told_of.contains(key) ? 0 : 1;
 		}
 	}
 	return verdict;
@@ -1400,6 +1394,7 @@ struct IslandRelayWorkload : TestWorkload {
 	// What the viewer's crossing is to have shown for the run to say anything: "never", "sees", "enters" or
 	// "leaves" another island's cube. Empty asks for nothing.
 	std::string wants_across;
+	bool judges_sight; // whether everything past halo 0 is judged too, which holds where nothing is killed or lost
 	// Both movers jump at one moment, once the run has seen them where they start: each to its place, or nowhere when
 	// both are 0. How many ticks each may then go without the other; and whether the messages of the jump are lost.
 	double jump_viewer_to_metres;
@@ -1510,6 +1505,7 @@ struct IslandRelayWorkload : TestWorkload {
 	IslandRelayWorkload(WorkloadContext const& p_context) : TestWorkload(p_context) {
 		scenario = getOption(options, "scenario"_sr, "relay"_sr).toString();
 		zones = getOption(options, "zones"_sr, 1);
+		judges_sight = getOption(options, "judges_sight"_sr, false);
 		zone_apart_metres = getOption(options, "zone_apart_metres"_sr, (double)ZONE_APART / 1e6);
 		walker = getOption(options, "walker"_sr, ""_sr).toString();
 		walk_from_metres = getOption(options, "walk_from_metres"_sr, 0.0);
@@ -3846,6 +3842,12 @@ struct IslandRelayWorkload : TestWorkload {
 		// What was delivered is folded into the run's Unseed: as many numbers are drawn as its digest says, so a run
 		// that delivered anything else ends on another.
 		std::string delivered;
+		for (island_authority::SightOfTick const& sight : observations().sights) {
+			for (island_authority::ToldOf const& told : sight.told) {
+				delivered += netphys::keys::valueU64(told.tick) + netphys::keys::valueU32(told.number) +
+				             netphys::keys::valueU64((uint64_t)told.position[0]);
+			}
+		}
 		for (TickDelivery const& delivery : observations().deliveries) {
 			delivered += delivery.viewer + netphys::keys::valueU64(delivery.tick);
 			for (CubeAcross const& across : delivery.across) {
@@ -3857,6 +3859,9 @@ struct IslandRelayWorkload : TestWorkload {
 		for (int draws = digest[0] * 256 + digest[1]; draws > 0; draws--) {
 			deterministicRandom()->randomUInt32();
 		}
+		island_sight::Verdict sight = island_sight::judge(observations(), island_sight::Asked{});
+		std::string of = "island_relay " + p_self->scenario;
+		sight.print(of.c_str());
 		if (verdict.misses_within() == 0 && verdict.misses_across() > 0) {
 			co_return p_self->fail("the visibility check, at an island's boundary only: what a viewer was handed of "
 			                       "another island is not what the oracle says it sees");
@@ -3864,6 +3869,9 @@ struct IslandRelayWorkload : TestWorkload {
 		if (verdict.misses() > 0) {
 			co_return p_self->fail(
 			    "the visibility check: what a viewer was handed is not what the oracle says it sees");
+		}
+		if (p_self->judges_sight && !sight.good()) {
+			co_return p_self->fail("a cube was not shown to every viewer, at the rate of its distance");
 		}
 		if ((p_self->wants_across == "never" &&
 		     (verdict.across_seen > 0 || verdict.messages > verdict.jump_messages)) ||

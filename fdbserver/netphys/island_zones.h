@@ -41,8 +41,6 @@ struct IslandZone {
 	bool operator==(IslandZone const&) const = default;
 };
 
-constexpr int ISLAND_ZONES_MOST = 1000;
-
 inline std::string ten_digits(uint32_t p_value) {
 	std::string text = std::to_string(p_value);
 	return std::string(10 - text.size(), '0') + text;

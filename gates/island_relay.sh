@@ -86,6 +86,10 @@ step -a "Each planted miss of the visibility check is found in each of the 8 sit
 bash gates/scripts/island_relay_sim.sh misses
 STEP
 
+step -a "People: everybody is shown to everybody, in one island and across two, and each planted control fails" <<'STEP'
+bash gates/scripts/island_relay_sim.sh people
+STEP
+
 step -a "Each planted miss across islands is found in each situation where it can show" <<'STEP'
 bash gates/scripts/island_relay_sim.sh across
 STEP

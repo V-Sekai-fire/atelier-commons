@@ -1,0 +1,10 @@
+# Planted control for island_players_border: nobody past 52 m is sent. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlFarUnseen'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'far_unseen'
