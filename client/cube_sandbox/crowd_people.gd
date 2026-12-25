@@ -14,7 +14,7 @@ const FOLDER := "crowd"
 const HEAD := 1
 const REST_SECONDS := 0.2 # as in peer_bodies.gd, in which a head that is lost comes to rest
 ## All the calm are looked at once in so long, a few in each frame.
-const LOOKED_AT_SECONDS := 0.25
+const LOOKED_AT_SECONDS := 0.5
 const NAMED_METRES := Nameplate.FAR_GONE_METRES + 2.0
 ## Farther than this a name is placed in every fourth frame.
 const EACH_FRAME_METRES := 9.0
@@ -23,8 +23,14 @@ const WALKS_CODES := 1500 # about 0.2 m/s
 
 var crowd: Node3D
 var calm := {} # player -> true
+## Everybody else, whom peer_bodies.gd goes through in each frame; never all there are.
+var busy := {}
+## Of the calm, whoever is near enough to be thought of for a whole avatar.
+var about := {}
 ## player -> which of the baked files they wear, when there are several
 var kind_of := Callable()
+## Whoever is to be held anew in this very frame, for a packet has just let go of them.
+var due := {}
 var _named := {} # of the calm, whoever is near enough for a name
 var _turn: Array = []
 var _next := 0
@@ -63,6 +69,7 @@ func start(p_parent: Node, p_files: String, p_crowd: Node3D = null) -> bool:
 ## What the authority said since the last frame. p_bodies: player -> Body.
 func take_news(p_people: RefCounted, p_bodies: Dictionary, p_self: int, p_left_out: int) -> void:
 	_frame += 1
+	due.clear()
 	for player: int in p_people.came:
 		var said: Dictionary = p_people.players.get(player, {})
 		if said.is_empty() or player == p_self or player == p_left_out:
@@ -70,9 +77,12 @@ func take_news(p_people: RefCounted, p_bodies: Dictionary, p_self: int, p_left_o
 		if crowd.bakes.size() > 1 and not crowd.is_there(player):
 			crowd.dress(player, kind_of.call(player))
 		crowd.heard(player, said.position_micrometres, said.velocity_codes, said.tick, said.zone)
+		if not calm.has(player):
+			busy[player] = true
 		var body: Node3D = p_bodies.get(player)
 		if said.parts & 1 << HEAD:
 			wake(body, player)
+			due[player] = true
 		elif body != null and calm.has(player) and maxi(absi(said.velocity_codes[0]), absi(said.velocity_codes[2])) > WALKS_CODES:
 			body.heading = atan2(-said.velocity_codes[0], -said.velocity_codes[2])
 	p_people.came.clear()
@@ -81,12 +91,16 @@ func take_news(p_people: RefCounted, p_bodies: Dictionary, p_self: int, p_left_o
 func leave(p_player: int) -> void:
 	crowd.leave(p_player)
 	calm.erase(p_player)
+	busy.erase(p_player)
+	about.erase(p_player)
 	_named.erase(p_player)
 
 
 ## p_body is asked after in each frame again.
 func wake(p_body: Node3D, p_player: int) -> void:
 	_named.erase(p_player)
+	about.erase(p_player)
+	busy[p_player] = true
 	if calm.erase(p_player) and p_body != null:
 		p_body._last_root = Vector3.INF
 
@@ -107,11 +121,12 @@ func draw(p_people: RefCounted, p_body: Node3D, p_whole: bool, p_size: float, p_
 		crowd.heard(player, said.position_micrometres, said.velocity_codes, said.tick, said.zone)
 	elif p_body.avatar == null and p_body.share >= 1.0 and not p_body.ranked_near:
 		calm[player] = true
+		busy.erase(player)
 	return true
 
 
 ## Goes on from what is known: the names, a few of those who may have come near, and then all in one step.
-func step(p_people: RefCounted, p_bodies: Dictionary, p_viewer: Camera3D, p_now_usec: int, p_delta: float) -> void:
+func step(p_people: RefCounted, p_bodies: Dictionary, p_viewer: Camera3D, p_now_usec: int, p_delta: float, p_about_metres: float) -> void:
 	var eyes := p_viewer.global_position if p_viewer != null else Vector3.ZERO
 	var ticks := {}
 	for zone: int in p_people.zones():
@@ -128,6 +143,10 @@ func step(p_people: RefCounted, p_bodies: Dictionary, p_viewer: Camera3D, p_now_
 		if body == null or not calm.has(player):
 			continue
 		body.metres = eyes.distance_to(_place_of(p_people, player, ticks))
+		if body.metres < p_about_metres:
+			about[player] = true
+		else:
+			about.erase(player)
 		if body.metres < NAMED_METRES:
 			_named[player] = true
 		elif _named.erase(player):

@@ -366,12 +366,13 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 	_frame += 1
 	if crowd != null:
 		crowd.take_news(people, bodies, p_self, left_out)
-	for player: int in bodies.keys():
-		if not people.players.has(player) or player == p_self:
+	for player: int in bodies.keys() if crowd == null else people.went.keys() + [p_self]:
+		if bodies.has(player) and (not people.players.has(player) or player == p_self):
 			if crowd != null:
 				crowd.leave(player)
 			leaving.append(bodies[player])
 			bodies.erase(player)
+	people.went.clear()
 	for body: Body in leaving.duplicate():
 		body.fade(body.share - p_delta / LEAVES_SECONDS)
 		body.nameplate.place(body.shown[0].pose.origin, eyes, body.share)
@@ -380,16 +381,15 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 		if body.share <= 0.0 or p_delta <= 0.0:
 			leaving.erase(body)
 			_put_away(body)
-	var calm: Dictionary = crowd.calm if crowd != null else {}
-	for player: int in people.players:
-		if player == p_self or player == left_out or calm.has(player):
+	for player: int in people.players if crowd == null else crowd.busy.keys():
+		if player == p_self or player == left_out or not people.players.has(player):
 			continue
 		var body: Body = bodies.get(player)
 		if body != null:
 			body.waited += p_delta
 			# Told apart by their number, the far ones are not all moved in one frame.
 			if body.avatar == null and body.look.far != null and body.near <= 0.0 and body.share >= 1.0 and (_frame + player) % FAR_FRAMES != 0 \
-					and not body.ranked_near and people.presence(player) >= 1.0 and (crowd == null or body.metres > CALMER_METRES):
+					and not body.ranked_near and people.presence(player) >= 1.0 and (crowd == null or body.metres > CALMER_METRES and not crowd.due.has(player)):
 				continue
 		var root: Variant = people.drawn(p_feed, player, PlayerFeed.ROOT, p_now_usec)
 		if root == null:
@@ -413,7 +413,7 @@ func draw(p_feed: RefCounted, p_self: int, p_now_usec: int, p_viewer: Camera3D =
 		if look.far != null:
 			look.far.show_all()
 	if crowd != null:
-		crowd.step(people, bodies, p_viewer if seen_from else null, p_now_usec, p_delta)
+		crowd.step(people, bodies, p_viewer if seen_from else null, p_now_usec, p_delta, FAR_METRES)
 
 
 func _draw_one(p_people: RefCounted, p_feed: RefCounted, p_body: Body, p_root: Vector3, p_now_usec: int, p_viewer: Camera3D,
@@ -502,8 +502,9 @@ func _put_far(p_body: Body) -> void:
 ## Who is near enough for an avatar: the nearest AVATARS_MOST, and nobody goes back and forth at the edge.
 func _rank() -> void:
 	var by_distance: Array = []
-	for body: Body in bodies.values():
-		if body.ranked_near or body.metres < FAR_METRES:
+	for player: int in bodies if crowd == null else crowd.busy.keys() + crowd.about.keys():
+		var body: Body = bodies.get(player)
+		if body != null and (body.ranked_near or body.metres < FAR_METRES):
 			by_distance.append([body.metres * (NEAR_METRES / FAR_METRES if body.ranked_near else 1.0), body])
 	by_distance.sort_custom(func(p_one: Array, p_other: Array) -> bool: return p_one[0] < p_other[0])
 	for index in by_distance.size():
