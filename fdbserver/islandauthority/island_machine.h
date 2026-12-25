@@ -270,6 +270,8 @@ struct IslandMachine {
 		// deliver: the player each session acts for, which is who the session's viewer is
 		std::vector<std::pair<uint64_t, uint32_t>> players;
 		std::vector<WorldCommand> world_commands; // step_world
+		int world_steps = STEPS_A_TICK; // step_world
+		uint64_t world_steps_lost = 0; // step_world: owed since the last one and not made
 		// beat: counts of this holder, for a check that the next span is never kept back past the bound
 		uint64_t spans_waited = 0;
 		uint64_t idle_at_bound = 0;
@@ -386,6 +388,8 @@ struct IslandMachine {
 	std::optional<WorldTick> world_tick; // of a step that ended and whose tick is not taken yet
 	uint64_t world_digest = 0; // the guest's, of the tick last taken
 	uint64_t world_late = 0; // ticks taken without the world, whose step was still going
+	int world_behind = 0; // of them, those not made up for yet
+	uint64_t world_steps_lost = 0; // steps that were owed and never made
 
 	uint64_t moved = 0;
 	// The party: a point that jumps on the seeded schedule (party_schedule.h) each time the island's tick
@@ -1130,6 +1134,7 @@ private:
 		world_touched = false;
 		world_tick.reset();
 		outside_world.clear();
+		world_behind = 0;
 		if (!has_world) {
 			return;
 		}
@@ -1173,6 +1178,18 @@ private:
 		world_stepping = true;
 		Action action = plain(ActionKind::step_world);
 		action.tick = tick + 1;
+		// The guest's time goes on with the island's, whatever its steps cost: what it is behind is made up with more
+		// steps. A world that is slow for long loses time all the same, and a hand that walks then loses its cube.
+		int owed = STEPS_A_TICK * (1 + world_behind);
+		action.world_steps = std::min(owed, STEPS_A_TICK_MOST);
+		action.world_steps_lost = (uint64_t)(owed - action.world_steps);
+		world_steps_lost += action.world_steps_lost;
+		world_behind = 0;
+		for (WorldCommand& command : world_commands) {
+			if (command.kind == WorldCommand::Kind::hand) {
+				command.pose = hand_as_shown(command.pose, action.world_steps);
+			}
+		}
 		action.world_commands = std::move(world_commands);
 		world_commands.clear();
 		world_touched = false;
@@ -1183,6 +1200,7 @@ private:
 	// when a step takes longer than a period the cubes go slower.
 	void take_tick(std::vector<Action>& r_actions) {
 		world_late += world_stepping ? 1 : 0;
+		world_behind += world_stepping ? 1 : 0;
 		take_world();
 		if (lawless() &&
 		    (lease_age() >= QUIET_AFTER_MILLISECONDS || tick >= committed_tick + DURABILITY_WINDOW_TICKS)) {
@@ -1556,7 +1574,8 @@ private:
 			return;
 		}
 		bool takes = p_event.request.action == netphys::OP_GRAB || p_event.request.action == netphys::OP_TAKE;
-		if (takes && std::find(outside_world.begin(), outside_world.end(), p_event.request.gid) != outside_world.end()) {
+		if (takes &&
+		    std::find(outside_world.begin(), outside_world.end(), p_event.request.gid) != outside_world.end()) {
 			refused++;
 			r_actions.push_back(answer(p_event, ANSWER_ERROR));
 			return;

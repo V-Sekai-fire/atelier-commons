@@ -24,6 +24,7 @@
 #define FDBSERVER_ISLANDAUTHORITY_WORLD_COMMAND_H
 
 #include "fdbserver/netphys/NetphysWire.h"
+#include "fdbserver/netphys/netphys_motion_sample.h"
 
 #include <cstdint>
 #include <vector>
@@ -79,6 +80,23 @@ struct WorldStart {
 constexpr int64_t NOWHERE_MICROMETRES = 1000000000000000;
 constexpr int64_t NOWHERE_APART_MICROMETRES = 10000000;
 constexpr int64_t NOWHERE_HEIGHT_MICROMETRES = 100000;
+
+// The guest's steps in a tick of the island, and the most in one that makes up for ticks the world was late for.
+constexpr int STEPS_A_TICK = 2;
+constexpr int STEPS_A_TICK_MOST = 4;
+
+// Where the hand of a push will be when the tick is shown that the push's steps make, if it goes on as it goes. That is
+// STEPS_A_TICK after the push. The guest takes a hand to be there at the first of p_steps and one step further at each
+// after it, so it is given the hand moved by the difference. Without this a carried cube is shown a step behind its
+// hand: 9 cm at 6 m/s.
+inline netphys::EntityPacket hand_as_shown(netphys::EntityPacket const& p_push, int p_steps) {
+	netphys::EntityPacket hand = p_push;
+	for (int axis = 0; axis < 3; axis++) {
+		double moves = netphys_velocity_um_per_tick_from_code(p_push.vel[axis]);
+		hand.posUm[axis] += (int64_t)(moves * (STEPS_A_TICK - (p_steps - 1)));
+	}
+	return hand;
+}
 
 // The commands of an island's first tick under a new holder, a function of the rows alone: each cube at its committed
 // place, going on with its committed velocity and spin, or in a hand when somebody holds it. The guest numbers its

@@ -1057,6 +1057,8 @@
         "drive_spin_proof"
         "netphysd_steps_differential"
         "role_step_differential"
+        "carried_cube_proof"
+        "island_machine_proof"
         "server_gauges_proof"
       ];
       netphysToolsDrv = fdbTree.overrideAttrs (old: {

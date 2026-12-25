@@ -744,6 +744,14 @@ Future<Void> warm_world(IslandShell* p_shell) {
 Future<Void> step_world(IslandShell* p_shell, Action p_action) {
 	double started = now();
 	uint64_t before = p_shell->world->physics.instructions();
+	if (p_action.world_steps_lost > 0) {
+		TraceEvent(SevWarnAlways, "IslandAuthority_WorldTooSlow", p_shell->id)
+		    .suppressFor(1.0)
+		    .detail("Zone", p_shell->zone)
+		    .detail("Tick", p_action.tick)
+		    .detail("StepsLost", p_action.world_steps_lost)
+		    .detail("LongestSeconds", p_shell->world_seconds_most);
+	}
 	std::vector<WorldCommand> commands = p_action.world_commands;
 	const PlantedDefects& defects = planted_defects();
 	bool planted_now = p_action.tick % 32 == 0;
@@ -758,7 +766,7 @@ Future<Void> step_world(IslandShell* p_shell, Action p_action) {
 		stepped = p_shell->world->physics.result(); // planted: the tick is taken and the world has not moved
 		defects.took_effect("world_step_left_out");
 	} else {
-		Optional<WorldTick> taken = co_await p_shell->world->tick(commands);
+		Optional<WorldTick> taken = co_await p_shell->world->tick(commands, p_action.world_steps);
 		stepped = taken;
 		if (defects.world_step_seconds > 0) {
 			co_await delay(defects.world_step_seconds);
@@ -773,8 +781,13 @@ Future<Void> step_world(IslandShell* p_shell, Action p_action) {
 		TraceEvent(SevWarnAlways, "IslandAuthority_WorldFailed", p_shell->id).detail("Zone", p_shell->zone);
 	}
 	if (observations().recording && stepped.present()) {
-		observations().world_steps.push_back(Observations::WorldStep{
-		    p_shell->zone, p_shell->owner, p_action.epoch, p_action.tick, p_action.world_commands, stepped.get() });
+		observations().world_steps.push_back(Observations::WorldStep{ p_shell->zone,
+		                                                              p_shell->owner,
+		                                                              p_action.epoch,
+		                                                              p_action.tick,
+		                                                              p_action.world_commands,
+		                                                              stepped.get(),
+		                                                              p_action.world_steps });
 	}
 	p_shell->world_ticks++;
 	p_shell->world_seconds += now() - started;
@@ -2936,6 +2949,7 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	    .detail("PushesBehind", machine.pushes_behind)
 	    .detail("AgedOut", machine.aged_out)
 	    .detail("WorldLate", machine.world_late)
+	    .detail("WorldStepsLost", machine.world_steps_lost)
 	    .detail("Sequence", machine.sequence)
 	    .detail("Tick", machine.tick)
 	    .detail("CommittedTick", machine.committed_tick);

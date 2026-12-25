@@ -289,8 +289,9 @@ struct IslandPhysicsWorkload : TestWorkload {
 				return p_self->fail("a holder stepped its world twice for one tick");
 			}
 			last_tick = step.tick;
-			IslandPhysics::Progress progress =
-			    world->begin_tick(step.commands) ? IslandPhysics::Progress::running : IslandPhysics::Progress::failed;
+			IslandPhysics::Progress progress = world->begin_tick(step.commands, step.steps)
+			                                       ? IslandPhysics::Progress::running
+			                                       : IslandPhysics::Progress::failed;
 			while (progress == IslandPhysics::Progress::running) {
 				progress = world->advance(IslandPhysics::RUN_INSTRUCTIONS_MOST);
 			}
