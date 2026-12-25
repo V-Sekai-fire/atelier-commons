@@ -1419,15 +1419,37 @@ int main(int argc, char** argv) {
 	// Each session is fed the cubes in its player's halo 0 (NetphysInterest.h). NETPHYSD_INTEREST=0 feeds every
 	// session every cube, which is the control that the live visibility gate must catch.
 	const bool interestOn = atoi(envOr("NETPHYSD_INTEREST", "1").c_str()) != 0;
-	netphys::InterestTable interest;
 	// People on the tick (people_on_tick.h): NETPHYSD_PEOPLE=1 takes MOVE and tracked parts and sends avatars. Off, those
 	// packets are what they were before it.
 	const bool peopleOn = atoi(envOr("NETPHYSD_PEOPLE", "0").c_str()) != 0;
+	netphys::InterestTable interest(peopleOn);
 	netphys::people::SessionPeople people;
+#ifdef NETPHYSD_PLANTED
+	// The build that the live gate must fail, by NETPHYSD_PLANT.
+	const std::string plant = envOr("NETPHYSD_PLANT", "");
+	people.defects.avatar_beyond_halo = plant == "distance_off";
+	people.defects.no_band = plant == "no_band";
+	people.defects.written_player_accepted = plant == "written_player";
+	people.defects.stale_move_taken = plant == "stale_move";
+	if (plant == "fail_open") {
+		interest = netphys::InterestTable(false);
+	}
+#endif
 	for (int64_t place = 0; place < 8; place++) {
 		// Eight places 1.2 m apart in a row behind the cubes, on the floor.
 		people.start_points.push_back({ (place * 2 - 7) * 600000, 0, 1600000 });
 	}
+	people.on_player = [](uint32_t p_player, uint64_t p_session, std::optional<uint64_t> p_before) {
+		std::fprintf(stderr,
+		             "netphysd: player %u is the session at port %u%s\n",
+		             p_player,
+		             (unsigned)(p_session & 0xffff),
+		             p_before.has_value() ? ", and an earlier session has lost them" : "");
+	};
+	uint64_t peopleLoggedUs = 0;
+	uint64_t peopleMicros = 0;
+	uint64_t peopleMicrosMost = 0;
+	uint64_t peoplePublishes = 0;
 	auto sessionKey = [](netphys::SpaceSession const& p_session) {
 		return ((uint64_t)p_session.ip << 16) | p_session.port; // as SpaceFeed keys them
 	};
@@ -1492,6 +1514,7 @@ int main(int argc, char** argv) {
 		if (!shown.has_value()) {
 			return;
 		}
+		uint64_t startUs = ioDriver.now_us();
 		netphys::PlayerPlaces const places = playerPlaces();
 		bool sent = false;
 		for (std::pair<const uint64_t, netphys::SpaceSession>& entry : peers) {
@@ -1503,13 +1526,33 @@ int main(int argc, char** argv) {
 			if (player == 0 || stands == places.end()) {
 				continue; // stands nowhere, so has no halo, or a later session has its player
 			}
-			if (people.hand(p_island.zone, entry.first, player, stands->second, *shown, entry.second.outbox) > 0) {
+			if (people.hand(entry.first, player, stands->second, *shown, entry.second.outbox) > 0) {
 				fz_quic_datagram_ready(entry.second.quic);
 				sent = true;
 			}
 		}
 		if (sent) {
 			peers.flush(p_nowUs);
+		}
+		uint64_t tookUs = ioDriver.now_us() - startUs;
+		peopleMicros += tookUs;
+		peopleMicrosMost = std::max(peopleMicrosMost, tookUs);
+		peoplePublishes++;
+		if (p_nowUs - peopleLoggedUs >= 10000000) {
+			std::fprintf(stderr,
+			             "netphysd: people zone=%u here=%zu tick=%llu steps=%llu lost=%llu in %.1f s, sent %llu times in %.2f ms "
+			             "each, %.2f ms at most\n",
+			             p_island.zone,
+			             shown->size(),
+			             (unsigned long long)tick,
+			             (unsigned long long)people.steps_made,
+			             (unsigned long long)people.steps_lost,
+			             peopleLoggedUs == 0 ? 0.0 : (p_nowUs - peopleLoggedUs) / 1e6,
+			             (unsigned long long)peoplePublishes,
+			             peopleMicros / 1000.0 / peoplePublishes,
+			             peopleMicrosMost / 1000.0);
+			people.steps_made = people.steps_lost = peopleMicros = peopleMicrosMost = peoplePublishes = 0;
+			peopleLoggedUs = p_nowUs;
 		}
 	};
 
