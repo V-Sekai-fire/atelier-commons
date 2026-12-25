@@ -22,7 +22,7 @@
 // seldom. The rule is written in layers/vsekaiCommons/design/presence.md, "What every player sees". No Flow and no
 // clock: the host counts the steps, 32 a second, and may skip some.
 //
-// Ring 0 is halo 0, and is sent on every step. Ring 1 reaches 200 m and is sent on every 2nd; ring 2 has no outer end
+// Ring 0 is halo 0, and what moves there is sent on every step. Ring 1 reaches 200 m and is sent on every 2nd; ring 2 has no outer end
 // and is sent on every 8th. A thing keeps its ring until it is a little past its edge, so one that stands on an edge
 // does not change its rate on every step.
 #ifndef FDBSERVER_NETPHYS_SIGHT_RINGS_H
@@ -44,7 +44,7 @@ constexpr int64_t RING_ENTER_UM[RING_LAST] = { vischeck::HALO0_ENTER_UM, 2000000
 constexpr int64_t RING_KEEP_UM[RING_LAST] = { vischeck::HALO0_KEEP_UM, 208000000 };
 constexpr uint64_t RING_EVERY_STEPS[RING_LAST + 1] = { 1, 2, 8 };
 
-// A cube past ring 0 that has not changed since it was sent is sent again within this many steps, and then within twice
+// A cube that has not changed since it was sent is sent again within this many steps, and then within twice
 // as many each time, because the datagram that carried it may have been lost.
 constexpr uint64_t RESTING_AGAIN_FIRST_STEPS = 8;
 constexpr uint64_t RESTING_AGAIN_MOST_STEPS = 512;
@@ -110,7 +110,7 @@ public:
 		thing.ring = ring;
 		bool rests = p_thing.kind == Kind::cube && !first && thing.state == p_state;
 		uint64_t every = rests ? thing.again_every : RING_EVERY_STEPS[ring];
-		if (!first && !nearer && ring != 0 && !turn_since(thing.sent_at, p_step, every, p_thing.number)) {
+		if (!first && !nearer && !turn_since(thing.sent_at, p_step, every, p_thing.number)) {
 			return std::nullopt;
 		}
 		thing.again_every =
