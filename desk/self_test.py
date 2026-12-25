@@ -422,6 +422,11 @@ class CommitChecksTest(Repository):
         self.commit("Take it away", text="nothing\n")
         self.only(Error.ERR_INVALID_DATA, "file.txt:1 adds what looks like a token")
 
+    def test_home_folder_of_emscripten(self):
+        home = "/ho" + "me/web_user"
+        self.assertIsNone(land.PRIVATE_PATH.search(f'HOME:"{home}"'))
+        self.assertIsNotNone(land.PRIVATE_PATH.search(f"{home}name/notes"))
+
     def test_private_path(self):
         self.commit("Add a file", text=f"one\ntwo {HOME_PATH}\n")
         self.only(

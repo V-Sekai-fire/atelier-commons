@@ -68,9 +68,10 @@ ATTRIBUTION = re.compile(
     r"^co-authored-by:.*(claude|anthropic|copilot|gpt|gemini)|generated (with|by) .*(claude|copilot|gpt)|^claude-session:",
     re.IGNORECASE | re.MULTILINE,
 )
-# A home folder that names somebody. The placeholders a document uses are not private.
+# A home folder that names somebody. The placeholders a document uses are not private, and neither is web_user, the
+# home that Emscripten makes up in each program it writes.
 PRIVATE_PATH = re.compile(
-    r"(?:/home/|/Users/|[A-Za-z]:\\+Users\\+|/mnt/c/Users/)(?!(?:user|you|name|runner|build|nobody|shared|public|default)\b)[A-Za-z0-9][\w.-]*",
+    r"(?:/home/|/Users/|[A-Za-z]:\\+Users\\+|/mnt/c/Users/)(?!(?:user|web_user|you|name|runner|build|nobody|shared|public|default)\b)[A-Za-z0-9][\w.-]*",
     re.IGNORECASE,
 )
 
