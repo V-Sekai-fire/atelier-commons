@@ -646,7 +646,7 @@ void print_farther_behind() {
 }
 
 // Other ways to have a tick more for the repair, over the same losses.
-void print_ways(bool p_all) {
+void print_ways() {
 	struct Way {
 		const char* name;
 		int ahead;
@@ -668,9 +668,6 @@ void print_ways(bool p_all) {
 		for (Link const& link :
 		     { Link{ 0, 0 }, Link{ 0.01, 0 }, Link{ 0.05, 0 }, Link{ 0.01, 100 }, Link{ 0.05, 100 } }) {
 			for (double round_trip : { 20.0, 80.0, 200.0 }) {
-				if (!p_all && (people != 64 || round_trip == 20)) {
-					continue;
-				}
 				for (Way const& way : ways) {
 					Setting setting;
 					setting.people = people;
@@ -746,31 +743,7 @@ void print_same() {
 	}
 }
 
-void print_quick() {
-
-	judge({}, true);
-	for (std::string const& problem : problems) {
-		std::printf("FAIL  %s\n", problem.c_str());
-	}
-	print_ways(false);
-}
-
-} // namespace
-
-int main(int p_count, char** p_arguments) {
-	if (p_count > 1 && std::string(p_arguments[1]) == "ways") {
-		print_ways(true);
-		return 0;
-	}
-	if (p_count > 1 && std::string(p_arguments[1]) == "same") {
-		print_same();
-		return 0;
-	}
-	if (p_count > 1) {
-		print_quick();
-		return 0;
-	}
-	judge({}, true);
+void print_tables() {
 	std::printf("one copy at a time, drawn 3 ticks behind; past the newest state (b) goes on as the state says, (a) "
 	            "along the curve's end slope\n"
 	            "loss  burst   round trip  people  kbit/s | known within 4 ticks, worst pair, longest gap | (b) drawn "
@@ -884,6 +857,25 @@ int main(int p_count, char** p_arguments) {
 		}
 	}
 	std::printf("\n%zu bytes a mailbox, %zu for the lines of a thing\n", sizeof(Mail), sizeof(Lines));
+}
+
+} // namespace
+
+int main(int p_count, char** p_arguments) {
+	std::string wanted = p_count > 1 ? p_arguments[1] : ""; // tables, which take long and are judged by the reader
+	if (wanted == "tables") {
+		print_tables();
+		return 0;
+	}
+	if (wanted == "ways") {
+		print_ways();
+		return 0;
+	}
+	if (wanted == "same") {
+		print_same();
+		return 0;
+	}
+	judge({}, true);
 	for (std::string const& problem : problems) {
 		std::printf("people_mailbox_proof: FAIL  %s\n", problem.c_str());
 	}
