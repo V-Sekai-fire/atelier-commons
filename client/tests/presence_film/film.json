@@ -16,22 +16,21 @@
 	],
 	"stamp": "",
 	"footer": "{server}",
-	"shown": "{run}/shown.tsv",
 	"segments": [
 		{
 			"card": [
 				[
-					"Everybody is always there",
+					"Everybody is shown, however far",
 					72,
 					"#1b2230"
 				],
 				[
-					"Near people come 32 times a second, with head and hands.",
+					"To 50 m: 32 steps a second, with head and hands. To 200 m: 16. Beyond: 4.",
 					38,
 					"#1b2230"
 				],
 				[
-					"From 50 m on 16 times a second, from 200 m on 4 times.",
+					"The pass mark is 99.9 % of visibility checks, and only the judge may say PASS.",
 					38,
 					"#1b2230"
 				]
@@ -114,7 +113,7 @@
 			"crowd": true,
 			"main_label": "What A sees",
 			"other_label": "What another sees",
-			"title": "32 people walk about",
+			"title": "32 people walk about, {real} of them real clients",
 			"map_metres": 110
 		},
 		{
@@ -138,12 +137,38 @@
 		{
 			"card": [
 				[
-					"A fault, shown on purpose",
+					"What the judge said",
+					72,
+					"#1b2230"
+				],
+				[
+					"The long walk and the passing: {judge walks}",
+					44,
+					"#1b2230"
+				],
+				[
+					"The crowd: {judge crowd}",
+					44,
+					"#1b2230"
+				],
+				[
+					"Measured on the picture. Long walk: {case far}. Crowd: {case crowd}.",
+					30,
+					"#1b2230"
+				]
+			],
+			"seconds": 5
+		},
+		{
+			"client": "old",
+			"card": [
+				[
+					"BEFORE: old server and old client",
 					72,
 					"#c81e1e"
 				],
 				[
-					"The server from before this change stops sending at 52 m.",
+					"What a player really saw: the server stopped sending at 52 m.",
 					38,
 					"#1b2230"
 				]
@@ -169,8 +194,9 @@
 			"planted": true,
 			"main_label": "What A sees",
 			"other_label": "What B sees",
-			"title": "The server from before: B vanishes at 52 m",
-			"footer": "The server from before, commit 2201b3c4, sha256 786367a8"
+			"title": "BEFORE: old server and old client",
+			"footer": "The server from before, commit 2201b3c4, sha256 786367a8",
+			"client": "old"
 		}
 	]
 }

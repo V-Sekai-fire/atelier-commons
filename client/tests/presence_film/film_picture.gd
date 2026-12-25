@@ -51,10 +51,10 @@ func _draw() -> void:
 		_draw_card()
 		return
 	_words(Vector2(16, 66), state.title, 46, WRONG if state.planted else INK)
-	if not state.stamp.is_empty():
-		var width := MEDIUM.get_string_size(state.stamp, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
-		draw_rect(Rect2(1904 - width - 28, 24, width + 28, 46), WRONG)
-		_words(Vector2(1904 - width - 14, 57), state.stamp, 26, Color.WHITE)
+	if not state.stamp[0].is_empty():
+		var width := MEDIUM.get_string_size(state.stamp[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		draw_rect(Rect2(1904 - width - 28, 24, width + 28, 46), state.stamp[1])
+		_words(Vector2(1904 - width - 14, 57), state.stamp[0], 26, Color.WHITE)
 	for box: Rect2 in [MAIN, OTHER, MAP]:
 		draw_rect(box, QUIET, false, 2.0)
 	_label(MAIN, state.main_label)
@@ -175,6 +175,6 @@ func _draw_card() -> void:
 	for line: Array in state.card:
 		_words(Vector2(140, y), line[0], line[1], line[2])
 		y += line[1] * 1.55
-	if not state.stamp.is_empty():
-		_words(Vector2(140, 100), state.stamp, 40, WRONG)
+	if not state.stamp[0].is_empty():
+		_words(Vector2(140, 100), state.stamp[0], 40, state.stamp[1])
 	_words(Vector2(16, 1068), state.footer, 22, QUIET, REGULAR)
