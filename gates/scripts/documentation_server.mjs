@@ -48,7 +48,8 @@ try {
       if (missing.status !== 404 || !missing.body.equals(await file(section + '/404.html'))) missed.push('a missing page under /' + section + '/ is not its 404.html')
     }
     const types = {'/style-guide/Documentation-style-guide.pdf': 'application/pdf', '/style-guide/Documentation-style-guide.epub': 'application/epub+zip',
-      '/documents/design/fonts/IBMPlexSans.ttf': 'font/ttf', '/documents/design/dist/css/tokens.css': 'text/css'}
+      '/documents/design/fonts/IBMPlexSans.ttf': 'font/ttf', '/documents/glossary/index.html': 'text/html; charset=utf-8',
+      '/documents/glossary/V-Sekai-glossary.pdf': 'application/pdf', '/documents/glossary/V-Sekai-glossary.epub': 'application/epub+zip', '/documents/design/dist/css/tokens.css': 'text/css'}
     for (const [path, type] of Object.entries(types)) {
       const answer = await ask(port, path)
       if (answer.status !== 200 || answer.type !== type) missed.push(path + ' is ' + answer.status + ' ' + answer.type + ', not ' + type)

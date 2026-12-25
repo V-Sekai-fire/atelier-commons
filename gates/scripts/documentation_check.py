@@ -1031,15 +1031,20 @@ def check_links(site, mode="local"):
             if site not in resolved.parents and resolved != site:
                 # A set may link to a page of a set that is published beside it. Alone, the set cannot say
                 # whether that page is there: the check of the bundle, which holds the sets together, does.
-                beside = (
-                    resolved.relative_to(site.parent).parts[0]
-                    if site.parent in resolved.parents
-                    else None
-                )
-                if beside in SIBLING_SETS and not (site.parent / beside).exists():
-                    siblings += 1
-                else:
+                parts = os.path.relpath(resolved, site).split(os.sep)
+                steps = [part for part in parts if part != ".."]
+                # The directory that would hold the sets together: as far above this set as the link climbs.
+                home = site.parents[len(parts) - len(steps) - 1]
+                if not steps or steps[0] not in SIBLING_SETS or not text_link:
                     findings.append(f"{page.name}: a link leaves the site: {target}")
+                elif not (home / steps[0]).is_dir():
+                    siblings += 1
+                elif not resolved.is_file():
+                    findings.append(f"{page.name}: a link to nothing in the set beside this one: {target}")
+                elif anchor and anchor not in set(re.findall(r'\bid="([^"]+)"', resolved.read_text(errors="replace"))):
+                    findings.append(f"{page.name}: a link to a missing place in the set beside this one: {target}")
+                else:
+                    siblings += 1
             elif not resolved.exists():
                 findings.append(f"{page.name}: a link to nothing: {target}")
             elif mode == "served" and resolved.is_dir():
@@ -1110,7 +1115,78 @@ SCRIPT_ADDRESSES = {
     "http://fusejs.io": "comment",
 }
 
+# ---- cards -------------------------------------------------------------------------------------------
+
+
+def dump(address, *flags):
+    """The page as the gate's browser leaves it after its scripts have run."""
+    environment = dict(os.environ, DBUS_SESSION_BUS_ADDRESS="/dev/null")
+    answer = subprocess.run(
+        browser_command() + list(flags) + ["--virtual-time-budget=60000", "--dump-dom", address],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+    return answer.stdout
+
+
+def check_cards(site, terms):
+    """The cards of a built index site against its terms file: one card for one term, each with its picture in
+    both schemes, its loop, its How, its Why and its anchor by DOI; and, in the browser, a loop that ThorVG
+    draws in both ranges, a card that its button turns, and no loop for a reader who asks for less motion."""
+    site = Path(site)
+    findings = []
+    wanted = {term["id"] for term in json.loads(Path(terms).read_text(encoding="utf-8"))["terms"]}
+    found, first = {}, None
+    for page in sorted(site.glob("*.html")):
+        body = page.read_text(errors="replace")
+        for card in re.findall(r'<article class="[^"]*term-card[^"]*" id="term-([^"]+)".*?</article>', body, re.S):
+            found[card] = found.get(card, 0) + 1
+        for identifier, card in re.findall(r'<article class="[^"]*term-card[^"]*" id="term-([^"]+)"(.*?)</article>', body, re.S):
+            first = first or page.name
+            for needed, what in (
+                ('class="figure-loop"', "no loop"),
+                ("<dt>How</dt>", "no How"),
+                ("<dt>Why</dt>", "no Why"),
+                ("<dt>Anchor</dt>", "no anchor"),
+                ('href="https://doi.org/', "no DOI"),
+            ):
+                if needed not in card:
+                    findings.append(f"the card {identifier} has {what}")
+    for identifier in sorted(wanted - set(found)):
+        findings.append(f"the term {identifier} has no card")
+    for identifier in sorted(set(found) - wanted):
+        findings.append(f"the card {identifier} is of no term")
+    for identifier, count in sorted(found.items()):
+        if count > 1:
+            findings.append(f"the term {identifier} has {count} cards")
+    drawn = site / "figures-generated.checks"
+    for identifier in sorted(wanted):
+        for form in ("light.svg", "dark.svg", "light.json", "dark.json"):
+            if not (drawn / f"card-{identifier}.{form}").is_file():
+                findings.append(f"the card {identifier} has no figure file {form}")
+    if first:
+        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(site)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address = f"http://127.0.0.1:{server.server_address[1]}/{first}"
+        moving = re.search(r'data-card-test="([^"]*)"', dump(address + "#card-test"))
+        still = re.search(r'data-card-test="([^"]*)"', dump(address + "#card-test-still", "--force-prefers-reduced-motion"))
+        server.shutdown()
+        moving, still = (moving.group(1) if moving else "no answer"), (still.group(1) if still else "no answer")
+        print(f"cards: the browser on {first}: {moving} | {still}")
+        if not moving.startswith("drawn idle and active") or "turned: true; pressed: true" not in moving:
+            findings.append(f"the first card's loop is not drawn in both ranges, or its button does not turn it: {moving}")
+        if not still.startswith("still: 0 loops; turned: true"):
+            findings.append(f"with less motion asked for, a loop runs or the card does not turn: {still}")
+    else:
+        findings.append("the site has no card")
+    print(f"cards: {len(found)} cards for {len(wanted)} terms")
+    fail(findings)
+
+
 CHECKS = {
+    "cards": check_cards,
     "pdf": check_pdf,
     "web": check_web,
     "epub": check_epub,

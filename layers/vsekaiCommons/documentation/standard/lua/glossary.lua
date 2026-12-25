@@ -151,7 +151,9 @@ end
 -- Where a term's contract page is on the website of the contract, which is the set beside this one.
 local function contractTarget(page)
 	local name = page.file:gsub("%.md$", "")
-	local address = "../commons/" .. (name == "CORE" and "index" or name) .. ".html"
+	-- contract-site of _quarto.yml: where the website of the contract is from a page of this set.
+	local site = lib.meta["contract-site"] and pandoc.utils.stringify(lib.meta["contract-site"]) or lib.fail("_quarto.yml has no contract-site")
+	local address = site .. "/" .. (name == "CORE" and "index" or name) .. ".html"
 	if page.heading then
 		address = address .. "#" .. headingIdentifier(page.heading)
 	end

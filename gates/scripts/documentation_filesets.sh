@@ -15,7 +15,8 @@ paths() {
 git -C "$root" worktree add --quiet --detach "$work/pages" HEAD
 git -C "$root" worktree add --quiet --detach "$work/header" HEAD
 trap 'git -C "$root" worktree remove --force "$work/pages"; git -C "$root" worktree remove --force "$work/header"' EXIT
-for page in layers/vsekaiCommons/documentation/guide/index.qmd layers/vsekaiCommons/documentation/standard/lua/source.lua layers/vsekaiCommons/design/CORE.md; do
+for page in layers/vsekaiCommons/documentation/guide/index.qmd layers/vsekaiCommons/documentation/standard/lua/source.lua layers/vsekaiCommons/design/CORE.md \
+	layers/vsekaiCommons/documentation/glossary/terms.json; do
 	echo "" >>"$work/pages/$page"
 done
 echo "// a planted change" >>"$work/header/fdbserver/netphys/NetphysWire.h"
@@ -27,7 +28,7 @@ if [ "$before" != "$pages" ]; then
 	diff <(echo "$before") <(echo "$pages") || true
 	exit 1
 fi
-echo "a change to three documentation files leaves these derivations as they were: $programs"
+echo "a change to four documentation files leaves these derivations as they were: $programs"
 if [ "$before" = "$header" ]; then
 	echo "the planted change to a header changed no program: the comparison sees nothing"
 	exit 1

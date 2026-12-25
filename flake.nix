@@ -916,9 +916,15 @@
         pname = "documentation-commons";
         project = "layers/vsekaiCommons/design";
       };
+      # The glossary: one card for one term of the layers, from layers/vsekaiCommons/documentation/glossary/terms.json.
+      documentationGlossary = documentationSet {
+        pname = "documentation-glossary";
+        project = "layers/vsekaiCommons/documentation/glossary";
+      };
       # .#documentation_site — what the one deploy adds to the web editor's site: the style guide under
-      # style-guide/, the contract under commons/, each with its EPUB and PDF beside it, and a landing page and
-      # the licence files under documents/. Real files only: the editor's server answers no link. The manifest
+      # style-guide/, the contract under commons/, each with its EPUB and PDF beside it, and a landing page, the
+      # glossary and the licence files under documents/. The glossary is under documents/glossary/, so the editor's
+      # server, which lists the three top paths, needs no change. Real files only: the editor's server answers no link. The manifest
       # lists every file with its hash, so gates/documentation.sh can tell a file that was added later.
       documentationSite =
         let
@@ -932,11 +938,12 @@
           };
         in
         pkgs.runCommand "documentation-site" { } ''
-          mkdir -p $out/style-guide $out/commons $out/documents/licences $out/documents/design
+          mkdir -p $out/style-guide $out/commons $out/documents/licences $out/documents/design $out/documents/glossary
           cp -rL --no-preserve=mode ${documentationGuide}/. $out/style-guide/
           cp -rL --no-preserve=mode ${documentationCommons}/. $out/commons/
-          rm -rf $out/style-guide/figures-generated.checks $out/commons/figures-generated.checks
-          rm -rf $out/style-guide/typst-source.checks $out/commons/typst-source.checks
+          cp -rL --no-preserve=mode ${documentationGlossary}/. $out/documents/glossary/
+          rm -rf $out/style-guide/figures-generated.checks $out/commons/figures-generated.checks $out/documents/glossary/figures-generated.checks
+          rm -rf $out/style-guide/typst-source.checks $out/commons/typst-source.checks $out/documents/glossary/typst-source.checks
           vendor=${parts}/standard/vendor
           cp -r --no-preserve=mode $vendor/design/dist $vendor/design/fonts $out/documents/design/
           rm -f $out/documents/design/dist/*.json $out/documents/design/fonts/*.txt
@@ -1920,6 +1927,7 @@ EOF
         documentation_sample = documentationSample;
         documentation_guide = documentationGuide;
         documentation_commons = documentationCommons;
+        documentation_glossary = documentationGlossary;
         documentation_site = documentationSite;
         avbd-guest = avbdGuestDrv;
         libnetphys = libnetphysDrv;

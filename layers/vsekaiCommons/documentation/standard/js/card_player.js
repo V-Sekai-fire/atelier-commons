@@ -193,7 +193,12 @@
     var first = cards[0];
     if (location.hash === '#card-test-still' || still.matches) {
       turn(first, true);
-      root.setAttribute('data-card-test', 'still: ' + running.size + ' loops; turned: ' + first.classList.contains('turned'));
+      // Two frames on, the cards in view have been seen, and a loop would have been opened by now.
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          root.setAttribute('data-card-test', 'still: ' + running.size + ' loops; turned: ' + first.classList.contains('turned'));
+        });
+      });
     } else {
       open(first);
       load().then(function () {
