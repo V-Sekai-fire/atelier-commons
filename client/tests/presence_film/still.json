@@ -1,0 +1,35 @@
+{
+	"tapes": {
+		"still": {
+			"prefix": "{run}/still"
+		}
+	},
+	"maro": "",
+	"fade": [
+		1000000000,
+		2000000000
+	],
+	"stamp": "",
+	"footer": "{server}",
+	"segments": [
+		{
+			"case": "look",
+			"tape": "still",
+			"viewer": 201,
+			"second": 203,
+			"walker": 203,
+			"letters": [
+				201,
+				203
+			],
+			"look": [
+				1,
+				0
+			],
+			"feet": true,
+			"main_label": "What A sees",
+			"other_label": "What B sees",
+			"title": "B near and far"
+		}
+	]
+}

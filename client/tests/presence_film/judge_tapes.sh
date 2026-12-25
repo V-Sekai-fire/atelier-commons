@@ -27,7 +27,7 @@ for pair in "$@"; do
 	# A and B, whom the film is about, on their own.
 	if [ "$tape" = walks ]; then
 		pair="no verdict, so no figures"
-		if [ "$word" != "NO RESULT" ]; then pair="$(python3 -B "$(dirname "$0")/pair_checks.py" "$judge" "$run/$tape" 201 202 || echo "not counted")"; fi
+		if [ "$word" != "NO RESULT" ]; then pair="$(python3 -B "$(dirname "$0")/pair_checks.py" "$judge" "$run/$tape" 201 203 || echo "not counted")"; fi
 		echo "$pair" | tail -1 | tee "$run/pair.txt"
 	fi
 done
