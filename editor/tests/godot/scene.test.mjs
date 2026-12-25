@@ -27,7 +27,7 @@ async function read(blob){
 }
 // Two bones, the child listed first; one triangle that a shape moves and one
 // that it does not; nine influences; a see-through material with colours.
-function character({alphaMode='MASK'}={}){
+function character({alphaMode='MASK',material={}}={}){
   const parts=[],views=[],accessors=[]
   let size=0
   const put=(array,type,componentType,count)=>{
@@ -45,7 +45,7 @@ function character({alphaMode='MASK'}={}){
     skins:[{joints:[1,2],inverseBindMatrices:f('MAT4',2,rep(2,identity))}],
     meshes:[{extras:{targetNames:['JawOpen']},primitives:[{attributes,indices:put(Uint16Array.of(0,1,2,3,4,5),'SCALAR',5123,6),material:0,
       targets:[{POSITION:f('VEC3',6,[0,0,0,0,0,0,0,.1,0,...rep(3,[0,0,0])])}]}]}],
-    materials:[{alphaMode,alphaCutoff:.36,pbrMetallicRoughness:{baseColorTexture:{index:0}}}],textures:[{source:0}],images:[{bufferView:0,mimeType:'image/png'}],
+    materials:[{alphaMode,alphaCutoff:.36,pbrMetallicRoughness:{baseColorTexture:{index:0}},...material}],textures:[{source:0}],images:[{bufferView:0,mimeType:'image/png'}],
     animations:[{samplers:[{input:f('SCALAR',2,[0,1]),output:f('SCALAR',2,[0,1])},{input:0,output:f('VEC4',2,rep(2,[0,0,0,1]))}],
       channels:[{sampler:0,target:{node:3,path:'weights'}},{sampler:1,target:{node:1,path:'rotation'}}]}],accessors,bufferViews:views}
   json.animations[0].samplers[1].input=json.animations[0].samplers[0].input
@@ -56,6 +56,13 @@ function character({alphaMode='MASK'}={}){
 }
 const pixels=async()=>({data:new Uint8ClampedArray(64).fill(200),width:4,height:4})
 const text=call=>new TextDecoder().decode(call.bytes)
+const floats=call=>[...new Float32Array(call.bytes.buffer,4)]
+// What each property of the one material was set to.
+function materialSets(calls){
+  const values=new Map(calls.filter(c=>c.op==='value').map(c=>[c.reg,c])),made=calls.filter(c=>c.type==='StandardMaterial3D')
+  assert.equal(made.length,1)
+  return {values,sets:new Map(calls.filter(c=>c.op==='set'&&c.object===made[0].reg).map(c=>[c.key,c.reg]))}
+}
 
 test('a character with a voice becomes one scene of Godot calls',async()=>{
   const audio={type:'AudioStreamMP3',properties:{data:Uint8Array.of(1,2,3)},duration:1}
@@ -105,6 +112,18 @@ test('blended hair keeps its coverage and is not cut out',async()=>{
   assert.equal(values.get(calls.find(c=>c.method==='basis_texture').args[3]).bytes[4],3)
   assert.deepEqual(calls.filter(c=>c.key==='transparency').map(c=>values.get(c.reg).bytes[4]),[1])
   assert.ok(!calls.some(c=>c.key==='alpha_scissor_threshold'))
+})
+test('a material that glows keeps its emission colour, texture and strength',async()=>{
+  const glow={emissiveFactor:[1,0,0],emissiveTexture:{index:0},extensions:{KHR_materials_emissive_strength:{emissiveStrength:2}}}
+  const calls=await read(await godotCalls(character({alphaMode:'OPAQUE',material:glow}),{pixels}))
+  const {values,sets}=materialSets(calls)
+  assert.deepEqual([...values.get(sets.get('emission_enabled'))?.bytes??[]],[1,0,0,0,1,0,0,0])
+  assert.deepEqual(floats(values.get(sets.get('emission'))),[1,0,0,1])
+  assert.deepEqual(floats(values.get(sets.get('emission_energy_multiplier'))),[2])
+  assert.equal(calls.find(c=>c.reg===sets.get('emission_texture'))?.type,'PortableCompressedTexture2D')
+  assert.deepEqual([...values.get(sets.get('emission_operator')).bytes],[2,0,0,0,1,0,0,0],'glTF multiplies the colour by the texture')
+  const dark=materialSets(await read(await godotCalls(character({alphaMode:'OPAQUE'}),{pixels}))).sets
+  assert.ok(![...dark.keys()].some(key=>key.startsWith('emission')),'a material that does not glow stays dark')
 })
 test('influences keep the strongest eight and still add up to one',()=>{
   const set=(first,...w)=>({joints:Uint16Array.of(first,first+1,first+2,first+3),weights:Float32Array.from(w)})

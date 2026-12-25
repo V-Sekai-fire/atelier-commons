@@ -194,6 +194,13 @@ export async function godotCalls(bytes,{pixels,audio=null,notice='',progress=()=
     }
     if(m.normalTexture)Object.assign(properties,{normal_enabled:true,normal_scale:float(m.normalTexture.scale??1),
       normal_texture:await texture(m.normalTexture.index,'normal')})
+    const glow=m.emissiveFactor||[0,0,0]
+    if(glow.some(Boolean)){
+      Object.assign(properties,{emission_enabled:true,emission:color(...glow.map(srgb),1),
+        emission_energy_multiplier:float(m.extensions?.KHR_materials_emissive_strength?.emissiveStrength??1)})
+      // glTF multiplies the colour by the texture. Godot adds them unless told.
+      if(m.emissiveTexture)Object.assign(properties,{emission_operator:1,emission_texture:await texture(m.emissiveTexture.index,'color')})
+    }
     materials.set(key,calls.resource('StandardMaterial3D',properties))
     return materials.get(key)
   }
