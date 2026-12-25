@@ -19,6 +19,13 @@ const TICKS_BEHIND_MOST := 4
 const STEPS_KEPT := 64
 const BLEND_SECONDS := 0.2
 const BLEND_MOST_METRES := 1.0
+## Everybody else is told of a walk only when it changes, so a hand that trembles on a stick and a head that sways are not
+## to change it: a walk has one of so many directions and speeds, and leaves one for another only when it is this share
+## of a step from it. Under WALK_LEAST it is none.
+const WALK_DIRECTIONS := 64
+const WALK_SPEEDS := 8
+const WALK_LEAVES := 0.75
+const WALK_LEAST := 0.12
 
 ## Whether the authority has sent this person their avatar, and so knows players.
 var up := false
@@ -26,6 +33,7 @@ var tick := 0
 ## MOVE and part packets sent.
 var moves_sent := 0
 var parts_sent := 0
+var _walk := Vector2.ZERO
 var _next_usec := -1
 var _confirmed_tick := 0
 var _root: Array[int] = [0, 0, 0]
@@ -84,6 +92,17 @@ func shown_root(p_now_usec: int) -> Vector3:
 	return _previous.lerp(EntityPacket.position_metres(_root), along) + _correction_left(p_now_usec)
 
 
+## The walk that p_wanted is, for somebody who was walking by p_was: both a share of full speed along X and Z.
+static func steady(p_was: Vector2, p_wanted: Vector2) -> Vector2:
+	var length := minf(p_wanted.length(), 1.0)
+	if length < WALK_LEAST:
+		return Vector2.ZERO
+	if p_was != Vector2.ZERO and absf(length - p_was.length()) * WALK_SPEEDS < WALK_LEAVES \
+			and absf(p_was.angle_to(p_wanted)) * WALK_DIRECTIONS / TAU < WALK_LEAVES:
+		return p_was
+	return Vector2.from_angle(roundf(p_wanted.angle() * WALK_DIRECTIONS / TAU) * TAU / WALK_DIRECTIONS) * maxf(roundf(length * WALK_SPEEDS), 1.0) / WALK_SPEEDS
+
+
 ## The datagrams due at p_now_usec: none between ticks. p_person is the pose source, sampled where p_floor is its floor,
 ## or null when nobody is tracked: a client stands somewhere from its first MOVE, and is sent what is near it.
 func due(p_now_usec: int, p_zone: int, p_player: int, p_person: Node3D, p_floor: Vector3) -> Array[PackedByteArray]:
@@ -94,8 +113,8 @@ func due(p_now_usec: int, p_zone: int, p_player: int, p_person: Node3D, p_floor:
 		return datagrams
 	_next_usec += TICK_USEC
 	tick += 1
-	var walk: Vector2 = Vector2.ZERO if p_person == null else (p_person.walk as Vector2).limit_length(1.0) * Packets.DIRECTION_FULL
-	var direction := Vector2i(roundi(walk.x), roundi(walk.y))
+	_walk = steady(_walk, Vector2.ZERO if p_person == null else p_person.walk)
+	var direction := Vector2i((_walk * Packets.DIRECTION_FULL).round())
 	var parts: Array = [] if p_person == null else p_person.parts
 	var tracked := 0
 	for index in parts.size():

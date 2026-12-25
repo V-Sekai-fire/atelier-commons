@@ -25,6 +25,7 @@ const ArmCalibration := preload("arm_calibration.gd")
 const BodyFrame := preload("body_frame.gd")
 ## What moves the pelvis and the legs: static on(avatar) -> Node3D or null, and step(BodyFrame).
 const Legs := preload("foot_planting.gd")
+const PeerSprings := preload("peer_springs.gd")
 const HANGING_HAIR := "res://avbd_hair/hanging_hair.gd"
 const HEAD_BONE := "Head"
 const HAND_BONES: Array[String] = ["LeftHand", "RightHand"]
@@ -66,6 +67,8 @@ var skeleton: Skeleton3D
 var secondary: Node3D
 ## What the recipe added to the model on loading, or empty.
 var recipe := {}
+## The engine's own stepper of the springs, on other people's avatars (peer_springs.gd), or null.
+var springs: SkeletonModifier3D
 ## Nodes at the tracked hands, which the arms reach for: left, right.
 var hand_targets: Array[Node3D] = []
 ## The person's arm lengths, found as they move (arm_calibration.gd), and whether hands are carried over by them to
@@ -88,6 +91,7 @@ var _head_rest := Vector3.ZERO
 var _size := 0.0
 var _head_turn := Basis.IDENTITY
 var _head_seen := false
+var _stands_anew := false
 
 
 ## The scene of a .vrm file, VRM 0.x or VRM 1.0, or null. p_head_hiding is the addon's vrm_constants.HeadHidingSetting;
@@ -167,7 +171,8 @@ static func use_order_independent_transparency() -> bool:
 
 ## Loads the avatar and rigs it to follow a person. False, with the reason printed, when the file is no humanoid.
 ## p_head_hiding: HEAD_HIDDEN_FROM_WEARER for the avatar the person at this client wears.
-func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
+## p_engine_springs: step the springs by the engine's simulator.
+func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER, p_engine_springs := false) -> bool:
 	model = (_kept[p_path] as PackedScene).instantiate() if p_head_hiding == HEAD_WHOLE and _kept.has(p_path) \
 			else load_model(p_path, p_head_hiding)
 	if model == null:
@@ -206,6 +211,8 @@ func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
 	# Hair of strands, where the client carries it. It goes last, after all that poses the skeleton.
 	if ResourceLoader.exists(HANGING_HAIR):
 		(load(HANGING_HAIR) as GDScript).call("wear", self, p_path, p_head_hiding != HEAD_WHOLE)
+	if p_engine_springs:
+		springs = PeerSprings.on(self)
 	return true
 
 
@@ -299,6 +306,8 @@ func _add_colliders() -> void:
 		groups.append(group)
 	# The add-on builds its colliders again, and with them its skeleton modifier.
 	secondary.set("colliders_changed", true)
+	if springs != null:
+		PeerSprings.collide(self, springs, _size)
 
 
 ## Makes this avatar ready for another person: it is sized to them when their head is first seen.
@@ -312,7 +321,9 @@ func renew() -> void:
 
 ## Steps the model's spring bones, or leaves them where they are.
 func set_springs_enabled(p_enabled: bool) -> void:
-	var stepper: Node = secondary.get("internal_modifier_node") if secondary != null else null
+	var stepper: Node = springs
+	if stepper == null and secondary != null:
+		stepper = secondary.get("internal_modifier_node")
 	if stepper != null:
 		stepper.set("active", p_enabled)
 
@@ -328,6 +339,9 @@ func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 	# The avatar is sized once, to the person: its head at rest is as high as theirs when first seen.
 	if _size == 0.0:
 		_size = clampf((head.pose.origin.y - p_floor_height) / _head_rest.y, 0.25, 4.0)
+		_stands_anew = true
+		if springs != null:
+			PeerSprings.collide(self, springs, _size)
 	# The body stands under the head, turned the way the head faces; the head bone takes the head's whole turn.
 	var facing: Vector3 = -head.pose.basis.z
 	var turn := Basis(Vector3.UP, atan2(-facing.x, -facing.z)) * FACING
@@ -347,6 +361,11 @@ func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 		legs.step(frame)
 	if colliders.is_empty() and calibration.stature > 0.0:
 		_add_colliders()
+		_stands_anew = true
+	# Somebody who is new here, or was moved, stood somewhere else before: the springs do not swing over from there.
+	if springs != null and (_stands_anew or frame.jumped):
+		springs.call("reset")
+	_stands_anew = false
 	for arm in hand_targets.size():
 		if not p_parts[arm + 1].valid:
 			continue

@@ -10,6 +10,8 @@ extends SceneTree
 ## root moves, and their head and both hands move about the root. --still asks no movement of the root. --save looks
 ## at that person from in front, and beside it (NAME_eyes.png) through this person's own eyes. --record writes, a line
 ## a frame, where this person is and where the other is drawn, for gates/scripts/presence_judge.py.
+## A second with fewer than FRAMES_FEWEST frames has no result, neither way; with too few seconds left to judge it says
+## PRESENCE_CLIENT_NO_RESULT and exits 3. Every line carries the server's newest tick, the clock two logs share.
 ## Defects to plant, each of which must fail: --plant=swap-hands draws the other's hands swapped; --plant=swap-names
 ## gives the other this person's name; --stop-after=S closes this client S seconds after the first sight.
 
@@ -22,6 +24,8 @@ const PARTS := ["head", "left hand", "right hand"]
 const ROOT_MOVES_METRES := 0.3
 const PART_MOVES_METRES: Array[float] = [0.01, 0.05, 0.05]
 const PICTURE_AT_SECONDS := 4.0
+const FRAMES_FEWEST := 20
+const JUDGED_SHARE := 0.6
 
 var _scene: Node3D
 var _watched := 0
@@ -35,6 +39,7 @@ var _record: FileAccess
 var _started := 0
 var _seen := 0
 var _second := 0
+var _judged := 0
 var _path: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _last: Array = [null, null, null, null]
 var _nose := Vector3.ZERO
@@ -95,7 +100,7 @@ func _process(_delta: float) -> bool:
 	if _seen == 0:
 		if body != null and body.parts[0].valid:
 			_seen = now
-			print("PRESENCE_CLIENT %d first sees %d after %.1f s, as \"%s\"" % [_scene.player, _watched, (now - _started) / 1e3, body.nameplate.text])
+			print("PRESENCE_CLIENT tick %d: %d first sees %d after %.1f s, as \"%s\"" % [_server_tick(), _scene.player, _watched, (now - _started) / 1e3, body.nameplate.text])
 		elif now - _started > _wait * 1e3:
 			return _end("person %d was never drawn: %d people are on the tick here, this person %s one of them, and %d cubes are drawn" % [
 					_watched, _scene.feed.players.players.size(), "is" if _scene.on_tick.up else "is not", _scene.cube_nodes().size()])
@@ -108,10 +113,14 @@ func _process(_delta: float) -> bool:
 	if (now - _seen) / 1000 > _second:
 		_judge_second()
 	if _stop_after >= 0.0 and now - _seen > _stop_after * 1e3:
-		print("PRESENCE_CLIENT %d stops, as asked" % _scene.player)
+		print("PRESENCE_CLIENT tick %d: %d stops, as asked" % [_server_tick(), _scene.player])
 		quit(0)
 		return true
 	return _end("") if now - _seen > _seconds * 1e3 else false
+
+
+func _server_tick() -> int:
+	return _scene.feed.last_heartbeat.get("tick", 0)
 
 
 func _miss(p_what: String) -> void:
@@ -151,10 +160,14 @@ func _judge_second() -> void:
 	for index in 3:
 		if _path[index + 1] < PART_MOVES_METRES[index]:
 			missing.append("the %s moved %.3f m about the root" % [PARTS[index], _path[index + 1]])
-	print("PRESENCE_CLIENT second %d: root %.2f m, head %.2f m, left hand %.2f m, right hand %.2f m about it, %d frames%s" % [
-			_second, _path[0], _path[1], _path[2], _path[3], _frames, "" if missing.is_empty() else "  <- " + "; ".join(missing)])
-	if not missing.is_empty():
-		_problems.append("second %d: %s" % [_second, "; ".join(missing)])
+	print("PRESENCE_CLIENT second %d, tick %d: root %.2f m, head %.2f m, left hand %.2f m, right hand %.2f m about it, %d frames%s" % [
+			_second, _server_tick(), _path[0], _path[1], _path[2], _path[3], _frames, "" if missing.is_empty() else "  <- " + "; ".join(missing)])
+	if _frames < FRAMES_FEWEST:
+		print("PRESENCE_CLIENT second %d, tick %d: no result, %d frames" % [_second, _server_tick(), _frames])
+	else:
+		_judged += 1
+		if not missing.is_empty():
+			_problems.append("second %d: %s" % [_second, "; ".join(missing)])
 	_path = [0.0, 0.0, 0.0, 0.0]
 	_absent.clear()
 	_frames = 0
@@ -167,8 +180,12 @@ func _end(p_why: String) -> bool:
 		_problems.append("no picture was taken")
 	if _record != null:
 		_record.close()
-	print("PRESENCE_CLIENT_PASS %d saw %d move for %d s" % [_scene.player, _watched, _second] if _problems.is_empty()
-			else "PRESENCE_CLIENT_FAIL %s" % " | ".join(_problems.slice(0, 5)))
+	if _seen > 0 and _judged < JUDGED_SHARE * _second:
+		print("PRESENCE_CLIENT_NO_RESULT tick %d: %d of %d seconds had %d frames or more" % [_server_tick(), _judged, _second, FRAMES_FEWEST])
+		quit(3)
+		return true
+	print("PRESENCE_CLIENT_PASS %d saw %d move for %d s, up to tick %d" % [_scene.player, _watched, _judged, _server_tick()] if _problems.is_empty()
+			else "PRESENCE_CLIENT_FAIL tick %d: %s" % [_server_tick(), " | ".join(_problems.slice(0, 5))])
 	quit(0 if _problems.is_empty() else 1)
 	return true
 
@@ -196,7 +213,7 @@ static func _numbers(p_place: Vector3) -> Array:
 func _write(p_body: Node3D) -> void:
 	if _record == null or _scene.person == null:
 		return
-	var line := { time = Time.get_unix_time_from_system(), player = _scene.player, own = [], tracked = [], up = _scene.on_tick.up }
+	var line := { time = Time.get_unix_time_from_system(), server_tick = _server_tick(), player = _scene.player, own = [], tracked = [], up = _scene.on_tick.up }
 	for index in 3:
 		line.own.append(_numbers(_scene.person.parts[index].pose.origin))
 		line.tracked.append(_scene.person.parts[index].valid)
