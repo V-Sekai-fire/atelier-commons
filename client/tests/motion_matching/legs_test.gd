@@ -159,6 +159,7 @@ func _process(_p_delta: float) -> bool:
 	var body := Transform3D(Basis(Vector3.UP, head.basis.get_euler().y), head.origin)
 	_parts[1].pose = body * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(-0.24, -0.66, -0.06))
 	_parts[2].pose = body * Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0.24, -0.66, -0.06))
+	_avatar.frame.moment = _now
 	_avatar.follow(_parts, RAISED if _control == "floor" else 0.0, _delta)
 	return false
 

@@ -11,6 +11,8 @@ const VELOCITY_SETTLES_SECONDS := 0.12
 const JUMP_METRES := 0.5
 
 var delta := 0.0
+## When this is, in seconds of the world: its tick, with the fraction, over the ticks a second. -1 when it is not known.
+var moment := -1.0
 ## Where the person stands: the floor under the head, in the world, and how fast that goes. Not the authority's root,
 ## which stays where it is when somebody walks about their own room.
 var root := Vector3.ZERO

@@ -41,12 +41,16 @@ class Foot extends RefCounted:
 	var planted := false
 	## The part of the sole it stands on, or would.
 	var sole := Vector3.ZERO
+	## The step in which it last came down or let go, of the 64 a second that are counted from the world's moment 0.
+	var turned_at := 0
 
 
 static var _clip_names := PackedStringArray()
 
 ## Off, the feet are where the pose has them: a control.
 var planting := true
+## The person's number in the world, so that every viewer searches for them in the same steps; -1 when it is not known.
+var number := -1
 ## Called with the MatchedWalk and the BodyFrame, it gives the BodyPose that the avatar takes instead of the clip's own,
 ## or null for the clip's.
 var body := Callable()
@@ -61,6 +65,7 @@ var counts := PackedFloat64Array()
 var microseconds := 0
 ## And how long the bones took.
 var bones_microseconds := 0
+var _hands: Array = [null, null]
 var _avatar: Node3D
 var _matcher: RefCounted
 var _bones := PackedInt32Array()
@@ -218,6 +223,14 @@ func _rig(p_avatar: Node3D, p_rows: Array = []) -> String:
 		ranges[row.joint] = row
 	rest.append_array([ranges.knee_angle.most, ranges.ankle_angle.most, -ranges.ankle_angle.least, ranges.mtp_angle.most])
 	rest.append_array(_soles())
+	for arm in 2:
+		var side: String = ["Left", "Right"][arm]
+		var joints: Array = ["UpperArm", "LowerArm", "Hand"].map(func(p_name: String) -> int: return skeleton.find_bone(side + p_name))
+		if joints.min() < 0:
+			rest.append_array([0.0, 0.0, 0.0, 0.0])
+			continue
+		var at: Array = joints.map(func(p_bone: int) -> Vector3: return skeleton.get_bone_global_rest(p_bone).origin)
+		rest.append_array([at[0].x, at[0].y, at[0].z, at[0].distance_to(at[1]) + at[1].distance_to(at[2])])
 	_matcher = ClassDB.instantiate(&"MotionMatching")
 	var said: String = _matcher.legs_rest(rest)
 	if said != "LEGS":
@@ -243,9 +256,10 @@ func step(p_frame: RefCounted, p_level := NEAR) -> void:
 	var turn := place.basis * (1.0 / size)
 	var head: Vector3 = p_frame.head.origin
 	var shifted: Vector3 = p_frame.shifted if "shifted" in p_frame else Vector3.ZERO
+	var moment: float = p_frame.moment if "moment" in p_frame else -1.0
 	var answer: PackedFloat64Array = _matcher.legs_match(PackedFloat64Array([p_frame.delta, head.x, head.y, head.z, p_frame.facing + PI, p_frame.floor_height, float(p_frame.jumped),
 			turn.x.x, turn.y.x, turn.z.x, turn.x.y, turn.y.y, turn.z.y, turn.x.z, turn.y.z, turn.z.z,
-			place.origin.x, place.origin.y, place.origin.z, size, float(planting), float(p_level), shifted.x, shifted.y, shifted.z]))
+			place.origin.x, place.origin.y, place.origin.z, size, float(planting), float(p_level), shifted.x, shifted.y, shifted.z, moment, float(number)]))
 	if answer.is_empty():
 		return
 	matched.clip = int(answer[0])
@@ -256,7 +270,7 @@ func step(p_frame: RefCounted, p_level := NEAR) -> void:
 	matched.mode = int(answer[20])
 	matched.moving = answer[21] != 0.0
 	var parts := PackedFloat64Array()
-	# The pose is asked for as often as the legs take a step, 60 times a second, and not in every drawn frame.
+	# The pose is asked for as often as the legs take a step, 64 times a second, and not in every drawn frame.
 	if body.is_valid() and answer[22] != 0.0:
 		matched.clip_name = _clip_names[matched.clip]
 		matched.size = answer[12]
@@ -272,11 +286,24 @@ func step(p_frame: RefCounted, p_level := NEAR) -> void:
 		foot.turn = _fitted[at + 3]
 		foot.planted = _fitted[at + 4] != 0.0
 		foot.sole = Vector3(_fitted[at + 5], _fitted[at + 6], _fitted[at + 7])
-		at += 8
+		foot.turned_at = int(_fitted[at + 8])
+		at += 9
+	for arm in 2:
+		_hands[arm] = null if _fitted[at] == 0.0 else Transform3D(Basis(Vector3(_fitted[at + 1], _fitted[at + 4], _fitted[at + 7]),
+				Vector3(_fitted[at + 2], _fitted[at + 5], _fitted[at + 8]), Vector3(_fitted[at + 3], _fitted[at + 6], _fitted[at + 9])),
+				Vector3(_fitted[at + 10], _fitted[at + 11], _fitted[at + 12]))
+		at += 13
 	pelvis_drop = _fitted[at]
 	plain = _fitted[at + 1] != 0.0
 	counts = _fitted.slice(at + 2)
 	microseconds = Time.get_ticks_usec() - started
+
+
+## Where the recorded walk has a hand that nobody tracks, 0 the left and 1 the right: the wrist, as this avatar's own arm
+## reaches it, about the floor under the head, turned as the body faces with -Z ahead. A hand that hangs has its own -Z
+## down and its thumb, +Y, ahead. Null while the person stands, or is far away.
+func hand_of_walk(p_arm: int) -> Variant:
+	return _hands[p_arm]
 
 
 ## The clip's name, for a line of text.

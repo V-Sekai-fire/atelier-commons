@@ -201,6 +201,9 @@ struct Avatar
     bool stiff[2] = {false, false};
     double toes_bend_most(int side) const { return stiff[side] || !bones[LEFT_TOE + 4 * side].there ? 0.0 : toe_most; }
     double ankle_height(int side) const { return ankle_over_sole[side] > 0 ? ankle_over_sole[side] : bones[LEFT_FOOT + 4 * side].place.at.y; }
+    // Each shoulder joint at rest in the skeleton, and how long the arm is to the wrist; 0 is not known.
+    Vector shoulder[2];
+    double arm[2] = {0, 0};
     // Joint ranges, in radians.
     double knee_most = 2.4, ankle_up_most = 0.52, ankle_down_most = 0.68, toe_most = 0.5;
 
@@ -232,6 +235,7 @@ struct Foot
     int quick = 0; // steps for which the clip's foot has gone faster than a standing one
     bool lifted = false; // since it was let go the clip's foot came off the floor, or went on by a part of a step
     Vector let_go_at; // where the clip had its ball then
+    int64_t turned_at = 0; // the step in which it last came down or let go
     double hover = 0; // how far over the floor it is kept while it is in the air
     bool known = false;
 };
@@ -407,10 +411,13 @@ struct Fit
         started = true;
         Place world[BONES];
         settle(avatar, wanted, skeleton, size, across, hips_turn, frame.floor, seconds, fresh, pelvis_drop, world);
-        steps_taken++;
+        for (int side = 0; side < 2; side++)
+            if (feet[side].planted != (started_before && latest.feet[side].planted))
+                feet[side].turned_at = step_now;
+        started_before = true;
         for (int side = 0; told != nullptr && side < 2; side++)
-            if (feet[side].planted != (steps_taken > 1 && latest.feet[side].planted))
-                told->push_back({steps_taken, side, feet[side].planted});
+            if (feet[side].turned_at == step_now)
+                told->push_back({step_now, side, feet[side].planted});
         before = latest;
         latest = {across, hips_turn, {feet[0], feet[1]}};
         if (fresh)
@@ -453,12 +460,13 @@ struct Fit
     // For a test: each plant and lift, with the step it came in.
     struct Told
     {
-        long step;
+        int64_t step;
         int side;
         bool plants;
     };
     std::vector<Told>* told = nullptr;
-    long steps_taken = 0;
+    int64_t step_now = 0;
+    bool started_before = false;
 
     void settle(const Avatar& avatar, const Wanted* wanted, const Place& skeleton, double size, Vector across, const Turn& hips_turn, double floor, double seconds,
         bool fresh, double& pelvis_drop, Place world[BONES])

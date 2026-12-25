@@ -19,7 +19,7 @@ cat "$WORK/matcher/packed.txt"
 grep -c '^TRACE ' "$WORK/traces.txt"
 STEP
 
-step "The same feet stand and go at 72, 90 and 144 frames a second; with a step in every drawn frame they do not" <<'STEP'
+step "The same feet stand and go in the same steps of the world for every viewer; with a step in every drawn frame they do not" <<'STEP'
 "$WORK/matcher/bin/legs_rate_test" "$WORK/matcher/client/walk.clips"
 if "$WORK/matcher/bin/legs_rate_test" "$WORK/matcher/client/walk.clips" --per-frame >"$WORK/per_frame.log"; then
 	echo "NOT CAUGHT  steps at the frame rate"
@@ -57,6 +57,11 @@ if same --shuffled >"$WORK/shuffled.log"; then
 	exit 1
 fi
 echo "caught  shuffled clips: $(grep SAME_CONTROLLER "$WORK/shuffled.log")"
+STEP
+
+step -t 900 "In the engine too every viewer sees the same steps, and one with another clock does not" <<'STEP'
+cd "$(cat "$WORK/copy")/client"
+../engine/godot.windows.editor.double.x86_64.console.exe --headless --path . --script res://tests/motion_matching/same_steps_test.gd
 STEP
 
 # AVATARS: files of avatars to walk, with spaces between; without it the desk's own (client/tools/fetch_mire_avatar.gd).
