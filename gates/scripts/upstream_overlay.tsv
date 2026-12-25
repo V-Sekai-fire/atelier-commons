@@ -29,7 +29,6 @@ content	fdbserver/core/include/fdbserver/core/WorkerInterface.h
 content	fdbserver/worker/CMakeLists.txt
 content	fdbserver/worker/worker.cpp
 content	fdbserver/workloads/CMakeLists.txt
-content	flow/Net2.cpp
 line_ends	packaging/msi/skeleton.conf
 content	packaging/rpm/scripts/postserver.sh
 content	packaging/rpm/scripts/preunserver.sh

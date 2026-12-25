@@ -12,19 +12,19 @@ bash gates/scripts/upstream_overlay.sh "$ROOT" "$upstream" gates/scripts/upstrea
 STEP
 
 step -a "Control: a list that leaves one replaced file out is caught" <<'STEP'
-grep -v 'flow/Net2.cpp' gates/scripts/upstream_overlay.tsv > "$WORK/left_out.tsv"
+grep -v 'fdbserver/worker/worker.cpp' gates/scripts/upstream_overlay.tsv > "$WORK/left_out.tsv"
 if bash gates/scripts/upstream_overlay.sh "$ROOT" "$(cat "$WORK/upstream")" "$WORK/left_out.tsv" > "$WORK/left_out.log"; then
-	echo "control: a list without flow/Net2.cpp passed"
+	echo "control: a list without fdbserver/worker/worker.cpp passed"
 	exit 1
 fi
-grep -F 'flow/Net2.cpp' "$WORK/left_out.log"
+grep -F 'fdbserver/worker/worker.cpp' "$WORK/left_out.log"
 STEP
 
 step -a "Control: a list that calls a changed file the same is caught" <<'STEP'
-sed 's|^content\tflow/Net2.cpp$|same\tflow/Net2.cpp|' gates/scripts/upstream_overlay.tsv > "$WORK/called_same.tsv"
+sed 's|^content\tfdbserver/worker/worker.cpp$|same\tfdbserver/worker/worker.cpp|' gates/scripts/upstream_overlay.tsv > "$WORK/called_same.tsv"
 if bash gates/scripts/upstream_overlay.sh "$ROOT" "$(cat "$WORK/upstream")" "$WORK/called_same.tsv" > "$WORK/called_same.log"; then
-	echo "control: a list that calls flow/Net2.cpp the same passed"
+	echo "control: a list that calls fdbserver/worker/worker.cpp the same passed"
 	exit 1
 fi
-grep -F 'flow/Net2.cpp' "$WORK/called_same.log"
+grep -F 'fdbserver/worker/worker.cpp' "$WORK/called_same.log"
 STEP
