@@ -784,7 +784,9 @@ void judge_returns(Defects const& p_defects) {
 			}
 			require(received[1].parts.size() == 3, "returns: the parts are not there at first");
 			bool viewer = returns != Case::seen && returns != Case::hand;
-			for (int step = 0; step < 330 + more; step++) {
+			// A hand is away for less than a second: a longer time makes a keyframe overdue, and it is sent anyway.
+			int away = returns == Case::hand ? 1 + more : 330 + more;
+			for (int step = 0; step < away; step++) {
 				turn(!viewer, returns != Case::seen, returns != Case::hand);
 			}
 			require(!received.contains(1) == viewer, "returns: nobody went away");
