@@ -44,6 +44,11 @@
 #include <set>
 #include <vector>
 
+#include <arpa/inet.h>
+#include <chrono>
+#include <sys/socket.h>
+#include <unistd.h>
+
 extern "C" void fz_set_fixed_time(int64_t p_when);
 
 namespace {
@@ -95,8 +100,8 @@ struct Host {
 	uint64_t guest_us = 6000;
 	uint64_t commit_us = 13000;
 	uint64_t packet_us = 6; // to read or to send one
-	const char* congestion = "newreno";
-	uint64_t least_window = 0;
+	bool timed = false; // the packets also go to a real socket, and the real clock says what a step costs
+	uint32_t crowd = 0; // people without a viewer, ten metres about the first
 	int loses = 0; // of a hundred packets, each way
 	uint64_t pause_us = 0; // a client stands still for so long, on average once a second
 };
@@ -208,6 +213,12 @@ struct World {
 	  : host(p_host), leaves(p_leaves), credentials(p_credentials),
 	    feed(HOST_IP, HOST_PORT, [this](uint32_t, uint16_t p_port, const uint8_t* p_bytes, size_t p_count) {
 		    packets_sent++;
+		    if (host.timed) {
+			    bytes_sent += p_count;
+			    std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+			    ::sendto(real_socket, p_bytes, p_count, 0, reinterpret_cast<sockaddr*>(&nobody), sizeof nobody);
+			    kernel_seconds += since(from);
+		    }
 		    owed_us += host.packet_us;
 		    if (entropy_word() % 100 < (uint64_t)host.loses) {
 			    return;
@@ -217,11 +228,16 @@ struct World {
 	    }) {
 		socket.most = p_host.buffer_bytes;
 		feed.bundling = p_host.bundling;
-		feed.congestion = p_host.congestion;
-		feed.leastWindow = p_host.least_window;
 		feed.packetsAFlush = p_host.packets_a_flush;
+		people.defects.intents.everything = !p_host.timed; // the most there can be: everybody changes in every step
 		people.start_points = { { 0, 0, 0 }, { 1200000, 0, 0 }, { 2400000, 0, 0 }, { 3600000, 0, 0 } };
 		clients.resize(host.people);
+		if (host.timed) {
+			real_socket = ::socket(AF_INET, SOCK_DGRAM, 0);
+			nobody.sin_family = AF_INET;
+			nobody.sin_port = htons(9); // the discard port
+			nobody.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		}
 		for (uint32_t index = 0; index < host.people; index++) {
 			Client& client = clients[index];
 			client.player = FIRST_PLAYER + index;
@@ -234,12 +250,46 @@ struct World {
 			fz_quic_connect(client.quic, HOST_IP, HOST_PORT, netphys::SESSION_SERVER_NAME, now_us);
 		}
 	}
+	// Those of the crowd say where they go once a second, and have their head and hands.
+	void crowd_moves() {
+		uint64_t steps = (now_us - start_us) / PEOPLE_STEP_US;
+		if (host.crowd == 0 || steps < crowd_moved_at + 32) {
+			return;
+		}
+		crowd_moved_at = steps;
+		std::function<bool(uint32_t)> hosted = [](uint32_t) { return true; };
+		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
+		for (uint32_t index = 0; index < host.crowd; index++) {
+			uint32_t player = 100000 + index;
+			netphys::player::encode_move(Move{ ZONE, player, steps, 0, 0, 0b1110 }, bytes);
+			people.take(1ull << 60 | index, bytes, sizeof bytes, hosted);
+			for (uint32_t part = 1; part <= 3; part++) {
+				netphys::player::encode_tracked_part(
+				    TrackedPart{ ZONE, player, part, { 0, 1000000, 0 }, {}, {}, 0, steps }, bytes);
+				people.take(1ull << 60 | index, bytes, sizeof bytes, hosted);
+			}
+		}
+	}
+	uint64_t crowd_moved_at = 0;
+
 	~World() {
+		if (real_socket >= 0) {
+			::close(real_socket);
+		}
 		for (Client& client : clients) {
 			fz_quic_free(client.quic);
 		}
 	}
 
+	static double since(std::chrono::steady_clock::time_point p_from) {
+		return std::chrono::duration<double>(std::chrono::steady_clock::now() - p_from).count();
+	}
+	int real_socket = -1;
+	sockaddr_in nobody = {};
+	uint64_t bytes_sent = 0;
+	double hand_seconds = 0;
+	double send_seconds = 0;
+	double kernel_seconds = 0;
 	uint64_t owed_us = 0; // what sending has cost and the clock has not had
 
 	static void took(void* p_client, const uint8_t* p_bytes, size_t p_count) {
@@ -344,20 +394,26 @@ struct World {
 		feed.serveDatagrams([this](uint64_t p_session, const uint8_t* p_bytes, size_t p_count) {
 			return people.take(p_session, p_bytes, p_count, [](uint32_t p_zone) { return p_zone == ZONE; });
 		});
+		crowd_moves();
+		std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
 		std::optional<std::vector<PersonSeen>> now_shown = people.step_due(ZONE, now_us);
 		if (now_shown.has_value()) {
 			shown += settled ? 1 : 0;
 			std::map<uint32_t, netphys::vischeck::Point> stand = people.stand();
+			std::vector<netphys::people::PersonPackets> packets = people.packets(ZONE, *now_shown, now_us);
 			for (std::pair<const uint64_t, netphys::SpaceSession>& session : feed) {
 				uint32_t player = people.player_of_session(session.first).value_or(0);
 				if (fz_quic_session(session.second.quic) != FZ_WT_UP || !stand.contains(player)) {
 					continue;
 				}
-				people.hand(session.first, player, { stand[player] }, *now_shown, session.second.outbox);
+				people.hand(session.first, player, { stand[player] }, packets, now_us, session.second.outbox);
 				fz_quic_datagram_ready(session.second.quic);
 			}
+			hand_seconds += since(from);
+			from = std::chrono::steady_clock::now();
 		}
 		feed.flush(now_us);
+		send_seconds += now_shown.has_value() ? since(from) : 0;
 	}
 
 	void run() {
@@ -368,7 +424,8 @@ struct World {
 				settled = true;
 				people.steps_lost = 0;
 				socket.drops = 0;
-				packets_sent = 0;
+				packets_sent = bytes_sent = 0;
+				hand_seconds = send_seconds = kernel_seconds = 0;
 				for (Client& client : clients) {
 					client.socket.drops = 0;
 				}
@@ -415,8 +472,7 @@ struct World {
 			outcome.wrongly_lost += limits.wrongly_lost;
 			outcome.replaced += session.second.outbox.avatars.replaced;
 		}
-		// Against the ticks that were due, and not those the host managed.
-		double due = (double)(END_US - SETTLED_US) / PEOPLE_STEP_US;
+		double due = (double)shown;
 		for (Client& client : clients) {
 			outcome.drops_out += client.socket.drops;
 			outcome.up += client.came.empty() ? 0 : 1;
@@ -467,6 +523,7 @@ int main(int p_count, char**) {
 		{ "the host as it is", true, WIDE, 1 << 16, true, true },
 		{ "on a slow machine", true, KERNELS_OWN, 1 << 16, true, true, 1024, 24, 20000, 40000, 20 },
 		{ "with 64 people", true, WIDE, 1 << 16, true, true, 1024, 64 },
+		{ "with clients that pause", true, WIDE, 1 << 16, true, true, 1024, 24, 6000, 13000, 6, false, 0, 0, 60000 },
 		{ "with an end to a flush", false, WIDE, 256, false, false, 64 },
 		{ "slow, one a packet", false, WIDE, 1 << 16, false, true, 1024, 24, 20000, 40000, 20 },
 	};
@@ -474,14 +531,11 @@ int main(int p_count, char**) {
 	std::vector<Host> runs(std::begin(hosts), std::end(hosts));
 	if (p_count > 1) { // a survey, judged by the reader
 		runs.clear();
-		for (int loses : { 0, 1, 5 }) {
-			for (uint64_t pause : { 60000, 100000 }) {
-				for (uint64_t least : { 0, 15360 }) {
-					for (const char* congestion : { "newreno", "cubic", "bbr", "c4" }) {
-						runs.push_back(Host{ congestion, true, WIDE, 1 << 16, true, true, 1024, 24, 6000, 13000, 6, congestion, least, loses, pause });
-					}
-				}
-			}
+		for (uint32_t people : { 24, 64, 200, 500, 2000 }) {
+			uint32_t viewers = people == 64 ? 64 : 24;
+			runs.push_back(Host{ "size", true, WIDE, 1 << 16, true, true, 1024, viewers, 0, 0, 0 });
+			runs.back().crowd = people - viewers;
+			runs.back().timed = true;
 		}
 	}
 	for (Host const& host : runs) {
@@ -490,10 +544,16 @@ int main(int p_count, char**) {
 		world.run();
 		Outcome outcome = world.judge();
 		if (p_count > 1) {
-			std::printf("survey %-8s least %5llu loses %d pause %3llu ms: average %5.1f%% worst viewer %5.1f%% longest gap %llu, lost %llu of %llu, replaced %llu, window now %llu\n",
-			            host.congestion, (unsigned long long)host.least_window, host.loses, (unsigned long long)host.pause_us / 1000,
-			            outcome.average * 100, outcome.least_viewer * 100, (unsigned long long)outcome.longest_gap, (unsigned long long)outcome.lost,
-			            (unsigned long long)outcome.sent, (unsigned long long)outcome.replaced, (unsigned long long)outcome.least_window);
+			std::printf(
+			    "size: %4u people, %2zu viewers: %6.2f ms a step to write the packets into the outboxes, %6.2f ms to "
+			    "send them (%.2f of it the kernel's), %6.0f kbit/s and %4.0f packets/s a viewer\n",
+			    host.people + host.crowd,
+			    outcome.up,
+			    world.hand_seconds * 1000 / (double)outcome.due,
+			    world.send_seconds * 1000 / (double)outcome.due,
+			    world.kernel_seconds * 1000 / (double)outcome.due,
+			    world.bytes_sent * 8.0 / 1000 / ((END_US - SETTLED_US) / 1e6) / host.people,
+			    outcome.packets_a_second / host.people);
 			std::fflush(stdout);
 			continue;
 		}
@@ -520,7 +580,9 @@ int main(int p_count, char**) {
 		    outcome.packets_a_second,
 		    (unsigned long long)outcome.steps_lost,
 		    (unsigned long long)outcome.due);
-		bool everybody = outcome.up == host.people && outcome.least_person >= 0.95 && outcome.longest_gap <= 2;
+		// Of the 160 steps that were due the host showed nearly all, and what it showed has come.
+		bool everybody = outcome.up == host.people && outcome.due >= 155 && outcome.least_viewer >= 0.99 &&
+		                 outcome.least_person >= 0.95 && outcome.longest_gap <= 2;
 		std::printf("people_delivery_proof: %s  %s\n",
 		            host.must_pass ? (everybody ? "PASS" : "FAIL") : (everybody ? "NOT CAUGHT" : "caught"),
 		            host.name);
