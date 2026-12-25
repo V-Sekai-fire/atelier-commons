@@ -3,8 +3,8 @@
 extends SceneTree
 ## Avatars put strand hair on (hanging_hair.gd `wear`). TAPE is made as for parity_test.gd:
 ##   godot --headless --path . --script res://tests/avbd_hair/wear_test.gd -- TAPE
-## Required: the avatar's own hair surface and hair springs go, and only those; of six other people the four nearest
-## within four metres have moving hair and the rest have it at rest; hair begins to move when its wearer comes near;
+## Required: the avatar's own hair surface and hair springs go, and only those; of six other people as many
+## as fit in the solver's time have moving hair, the nearest, and the rest have it at rest; hair begins to move when its wearer comes near;
 ## one's own hair is only for others to see. Control: an avatar with no hairstyle beside its file is left as it was.
 
 const HangingHair := preload("res://avbd_hair/hanging_hair.gd")
@@ -81,7 +81,10 @@ func _process(_delta: float) -> bool:
 		print("AVBD_HAIR_SKIPPED the solver's library is not built (avbd_hair/native)")
 		return true
 	_frame += 1
+	# Four of them fit.
+	HangingHair._typical = 1.0
 	if _frame == 1:
+		ProjectSettings.set_setting(HangingHair.BUDGET_SETTING, 4.5)
 		Engine.max_fps = 90
 		if OS.get_cmdline_user_args().size() != 1 or DirAccess.copy_absolute(OS.get_cmdline_user_args()[0],
 				ProjectSettings.globalize_path(PATH.get_basename() + ".strands")) != OK:
@@ -97,6 +100,9 @@ func _process(_delta: float) -> bool:
 			HangingHair.wear(person, PATH if person != _bare else "user://nobody.vrm", person == _own)
 		_check(_own.mesh.mesh.get_surface_count() == 2, "the avatar keeps its own hair until the new is ready")
 	for person: Person in [_own] + _others:
+		if person.hair() != null and person != _own:
+			# So that a busy machine does not change how many fit.
+			person.hair().fixed_time = 1.0 / 90.0
 		person.skeleton.set_bone_pose_rotation(0, Quaternion(Vector3.UP, sin(_frame * 0.1)))
 	if _frame == 180:
 		_check(_own.mesh.mesh.get_surface_count() == 1 and _own.mesh.mesh.surface_get_material(0).resource_name == "Horns"

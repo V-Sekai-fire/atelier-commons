@@ -65,6 +65,7 @@ static func look_of(p_file: RefCounted) -> Dictionary:
 		material.set_shader_parameter(colour, _vector(settings[colour]))
 	material.set_shader_parameter("finish", Vector4(settings.finish[0], settings.finish[1], settings.finish[2], settings.finish[3]))
 	material.set_shader_parameter("power", settings.power)
+	material.set_shader_parameter("lower", settings.get("lower", 0.32))
 
 	var strand_mesh := MultiMesh.new()
 	strand_mesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -91,12 +92,16 @@ func setup(p_look: Dictionary) -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
+## Takes the last frame of an AvbdSolvers.
+func take(p_solvers: RefCounted) -> void:
+	move(p_solvers.moved())
+
+
 ## p_moved: for each guide's knot how far it is from its rest, x y z and an unused fourth.
 func move(p_moved: PackedByteArray) -> void:
 	moved = p_moved
 	_motion_image.set_data(KNOTS, guides, false, Image.FORMAT_RGBAF, p_moved)
 	_motion.update(_motion_image)
-	show_motion(1.0)
 
 
 ## How much of the motion is shown, from 0, the hair at rest, to 1.

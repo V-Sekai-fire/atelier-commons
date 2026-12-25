@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends SkeletonModifier3D
-## A hairstyle of the editor on an avatar: moved by the editor's solver (native/, one Slang source for both) and drawn
-## as strands. The file holds the hairstyle and the solver's own memory, so nothing here is a number of the hair.
+## A hairstyle on an avatar, moved by the editor's solver (native/, one Slang source for both) and drawn as strands
+## (strands.gd) or as the avatar's own hair mesh (shell.gd), as the file has it. The file holds the hairstyle and the solver's own memory, so nothing here is a number of the hair.
 ##
 ## The solver works in the space of the avatar at rest, in the file's own metre: `motion.metre` of the skeleton's. Each
 ## bone it knows is handed over as far as it has turned and gone from its rest. The solver steps when the skeleton's
@@ -15,12 +15,14 @@ extends SkeletonModifier3D
 
 const ArrayFile := preload("array_file.gd")
 const Strands := preload("strands.gd")
+const Shell := preload("shell.gd")
 ## In a folder the editor does not look into, so that a checkout without the built library loads without an error.
 const LIBRARY := "res://avbd_hair/native/avbd.gdextension"
-## Other people's hair: solved with fewer knots and one step a frame (the file's `far` memory), only for the MOST_OTHERS
-## nearest within OTHERS_METRES of the viewer, and at rest for everybody else. Going to rest and back takes FADE_SECONDS.
-const OTHERS_METRES := 4.0
-const MOST_OTHERS := 4
+## Other people's hair is solved with fewer knots and one step a frame (the file's `far` memory). Nearest first, it moves
+## for as many as fit in this many milliseconds of solving a frame, by what theirs has taken; the rest have it at rest.
+## Going to rest and back takes FADE_SECONDS.
+const BUDGET_SETTING := "hidama/hair_solver_milliseconds"
+const BUDGET_MILLISECONDS := 3.0
 const FADE_SECONDS := 0.3
 ## Somebody whose hair moves counts as this much nearer, so that two people at one distance do not take turns.
 const KEEP_METRES := 0.5
@@ -31,7 +33,8 @@ var push := Vector3.ZERO
 ## A frame of this length whatever the clock says, for a run that must repeat: such a run does wait for the solver.
 ## 0 is the clock's.
 var fixed_time := 0.0
-var strands: MultiMeshInstance3D
+## What draws it: strands.gd or shell.gd.
+var strands: GeometryInstance3D
 ## Milliseconds from when the solver was asked until its last thread was done; how long this node held up the frame;
 ## how many frames found the solver not done.
 var solved_in := 0.0
@@ -43,6 +46,8 @@ var avatar: Node
 var _solvers: RefCounted
 var _share := 1.0
 static var _others: Array[SkeletonModifier3D] = []
+## What one of them takes, in milliseconds, slowly following what is measured.
+static var _typical := 0.3
 ## By path: { file, look }, and the tasks that are making one.
 static var _styles := {}
 static var _tasks := {}
@@ -58,7 +63,7 @@ var _asked := false
 var _timing: Array = []
 
 
-## Gives an avatar that has just been set up the strand hair made for it, if there is any: the file beside the avatar's
+## Gives an avatar that has just been set up the moving hair made for it, if there is any: the file beside the avatar's
 ## own with the ending .strands. Whatever is missing, the avatar keeps the hair and the springs it has. The file is read
 ## on another thread, once however many wear it, and the hair changes over when that is done.
 static func wear(p_avatar: Node3D, p_path: String, p_own_body: bool) -> void:
@@ -77,8 +82,12 @@ static func wear(p_avatar: Node3D, p_path: String, p_own_body: bool) -> void:
 
 static func _read(p_path: String) -> void:
 	var file: RefCounted = ArrayFile.open(p_path)
-	var style := { file = file, look = Strands.look_of(file) if file != null and file.settings.has("motion") else {} }
+	var style := _style_of(file)
 	(func() -> void: _styles[p_path] = style).call_deferred()
+
+
+static func _style_of(p_file: RefCounted) -> Dictionary:
+	return { file = p_file, look = Strands.look_of(p_file) if p_file != null and p_file.has("fibers") else {} }
 
 
 func _put_on(p_path: String) -> void:
@@ -93,7 +102,7 @@ func _put_on(p_path: String) -> void:
 		return
 	var replaces: Dictionary = _styles[p_path].file.settings.get("replaces", {})
 	for instance: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
-		if instance.mesh is ArrayMesh:
+		if instance != strands and instance.mesh is ArrayMesh:
 			_take_off(instance, replaces)
 	var secondary: Node = avatar.get("secondary")
 	if secondary != null and secondary.get("spring_bones") != null:
@@ -103,14 +112,13 @@ func _put_on(p_path: String) -> void:
 			if kept[index].joint_nodes.size() > 0 and kept[index].joint_nodes[0] in replaces.get("chains", []):
 				kept.remove_at(index)
 		secondary.spring_bones = kept
-	if own_body:
+	if own_body and strands is Strands:
 		# Not in front of the wearer's own eyes, as the rest of the head.
 		strands.layers = avatar.THIRD_PERSON_LAYERS
 
 
-## Takes the surfaces of p_replaces.materials off, but for the triangles that lie, in the texture, in the box
-## [u, v, u, v] that p_replaces.keep gives for the material: what is drawn on a hair material and is not hair.
-## Bodies share their meshes, so the mesh without hair is another one, made once for each.
+## Takes the surfaces of p_replaces.materials off. Bodies share their meshes, so the mesh without hair is another one,
+## made once for each.
 static func _take_off(p_instance: MeshInstance3D, p_replaces: Dictionary) -> void:
 	var from: ArrayMesh = p_instance.mesh
 	if not _shorn.has(from):
@@ -131,22 +139,10 @@ static func _without(p_mesh: ArrayMesh, p_replaces: Dictionary) -> ArrayMesh:
 	var changed := false
 	for surface in p_mesh.get_surface_count():
 		var material := p_mesh.surface_get_material(surface)
+		if material != null and material.resource_name in p_replaces.get("materials", []):
+			changed = true
+			continue
 		var arrays := p_mesh.surface_get_arrays(surface)
-		var hair: bool = material != null and material.resource_name in p_replaces.get("materials", [])
-		changed = changed or hair
-		if hair:
-			var box: Array = p_replaces.get("keep", {}).get(material.resource_name, [])
-			var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-			var kept := PackedInt32Array()
-			if box.size() == 4:
-				var place := Rect2(box[0], box[1], box[2] - box[0], box[3] - box[1])
-				for at in range(0, indices.size(), 3):
-					if place.has_point(uv[indices[at]]) and place.has_point(uv[indices[at + 1]]) and place.has_point(uv[indices[at + 2]]):
-						kept.append_array(indices.slice(at, at + 3))
-			if kept.is_empty():
-				continue
-			arrays[Mesh.ARRAY_INDEX] = kept
 		without.add_surface_from_arrays(p_mesh.surface_get_primitive_type(surface), arrays, [], {}, p_mesh.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		var index := without.get_surface_count() - 1
 		without.surface_set_name(index, p_mesh.surface_get_name(surface))
@@ -173,21 +169,21 @@ func _is_near() -> bool:
 	if own_body:
 		return true
 	var here := _metres() - (KEEP_METRES if _share > 0.0 else 0.0)
-	var nearer := 0
+	var with_nearer := _typical
 	for other in _others:
 		var there: float = other._metres() - (KEEP_METRES if other._share > 0.0 else 0.0)
 		if other != self and (there < here or (there == here and other.get_instance_id() < get_instance_id())):
-			nearer += 1
-	return here <= OTHERS_METRES and nearer < MOST_OTHERS
+			with_nearer += _typical
+	return with_nearer <= ProjectSettings.get_setting(BUDGET_SETTING, BUDGET_MILLISECONDS)
 
 
 ## False, with the reason printed, when the file has no motion, the skeleton lacks a bone or the library is not built.
 func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
 	if not _styles.has(p_path):
 		var read: RefCounted = ArrayFile.open(p_path)
-		_styles[p_path] = { file = read, look = Strands.look_of(read) if read != null and read.settings.has("motion") else {} }
+		_styles[p_path] = _style_of(read)
 	var file: RefCounted = _styles[p_path].file
-	if _styles[p_path].look.is_empty():
+	if file == null or not file.settings.has("motion"):
 		print("hair: %s holds no hair that moves" % p_path)
 		return false
 	if not load_library():
@@ -215,12 +211,28 @@ func setup(p_path: String, p_skeleton: Skeleton3D) -> bool:
 		var size := Vector2i(sizes[2 * solver] * 4, sizes[2 * solver + 1] * 8)
 		solvers.add(integers.slice(at.x, at.x + size.x), reals.slice(at.y, at.y + size.y))
 		at += size
-	strands = Strands.new()
-	strands.setup(_styles[p_path].look)
+	if file.has("fibers"):
+		strands = Strands.new()
+		strands.setup(_styles[p_path].look)
+	else:
+		strands = Shell.new()
+		if not _dress(file, solvers):
+			print("hair: %s was made for another mesh" % p_path)
+			strands.free()
+			return false
 	strands.top_level = true
 	add_child(strands)
 	_solvers = solvers
 	return true
+
+
+func _dress(p_file: RefCounted, p_solvers: RefCounted) -> bool:
+	for instance: MeshInstance3D in avatar.find_children("*", "MeshInstance3D", true, false):
+		for surface in instance.mesh.get_surface_count():
+			var material := instance.mesh.surface_get_material(surface)
+			if material != null and material.resource_name in p_file.settings.replaces.materials:
+				return strands.setup(p_file, instance, surface, p_solvers)
+	return false
 
 
 static func load_library() -> bool:
@@ -257,11 +269,16 @@ func _process_modification_with_delta(p_delta: float) -> void:
 		# Its time is not counted, and after so long a time the solver begins from rest.
 		_share = maxf(_share - p_delta / FADE_SECONDS, 0.0)
 		_time = INF
+		if _solvers.finished():
+			strands.show_motion(_share)
 	elif fixed_time > 0.0 or _solvers.finished():
 		_share = 1.0 if own_body else minf(_share + p_delta / FADE_SECONDS, 1.0)
 		if _asked:
-			strands.move(_solvers.moved())
+			strands.take(_solvers)
+			strands.show_motion(_share)
 			solved_in = _solvers.milliseconds()
+			if not own_body and fixed_time <= 0.0:
+				_typical = lerpf(_typical, solved_in, 0.02)
 		var down := GRAVITY / size
 		var sideways := push / size
 		_solvers.begin(bones, PackedFloat64Array([_time, _timing[0], _timing[1], _timing[2],
@@ -270,6 +287,6 @@ func _process_modification_with_delta(p_delta: float) -> void:
 		_time = 0.0
 	else:
 		late += 1
-	strands.show_motion(_share)
 	strands.global_transform = Transform3D(hair.basis * size, hair.origin * size)
 	held_up = (Time.get_ticks_usec() - began) / 1000.0
+
