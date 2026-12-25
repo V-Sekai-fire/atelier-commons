@@ -1161,6 +1161,10 @@
       # engine extension for Windows and Linux with its clips. gates/client_legs.sh holds it.
       clientMotionMatching = pkgs.callPackage ./client/nix/motion_matching.nix { inherit llvmMingw; };
 
+      # .#client_live_muscles: what computes the wearer's muscles (client/nix/live_muscles.nix), for Windows and Linux.
+      # gates/live_muscles.sh holds it.
+      clientLiveMuscles = pkgs.callPackage ./client/nix/live_muscles.nix { inherit llvmMingw; };
+
       # A content-addressed copy of the cross toolchain file, so editing unrelated tracked files does
       # not change its store path and force the cross deps (boost/openssl/…) to rebuild.
       winToolchainFile = ./cmake/llvm-mingw.cmake;
@@ -1894,6 +1898,7 @@ EOF
         client-engine-custom-windows = customEngineWindows;
         client-engine-custom-build = import ./desk/engine.nix { inherit pkgs; };
         client_motion_matching = clientMotionMatching;
+        client_live_muscles = clientLiveMuscles;
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
         logic_language_diagrams = logicLanguageDiagrams;
@@ -1956,6 +1961,22 @@ EOF
       };
 
       apps.${system} = {
+        # Puts the muscles' library where the client loads it from: run it in the repository.
+        client_live_muscles_write = {
+          type = "app";
+          program = "${pkgs.writeShellApplication {
+            name = "client_live_muscles_write";
+            text = ''
+              to="$(git rev-parse --show-toplevel)/client/live_muscles/built"
+              mkdir -p "$to"
+              cp -rL --no-preserve=mode ${clientLiveMuscles}/client/. "$to/"
+              echo "written: $to"
+              for data in body.mjb muscle_motions.bin; do
+                [ -f "$to/$data" ] || echo "missing, and not built here: $to/$data"
+              done
+            '';
+          }}/bin/client_live_muscles_write";
+        };
         gates = {
           type = "app";
           program = "${gatesProgram}/bin/gates";
