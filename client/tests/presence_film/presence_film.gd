@@ -131,6 +131,8 @@ func _initialize() -> void:
 		quit(1)
 	if _ticks_planted > 0.0 or _age_planted > 0.0 or _cut_planted:
 		_film.stamp = "PLANTED FAULT, NOT A RESULT"
+	if FileAccess.file_exists(run.path_join("TRIAL")) and String(_film.stamp).is_empty():
+		_film.stamp = "TRIAL, NOT A RESULT"
 	root.size = Vector2i(1920, 1080)
 	if _feet_directory.is_empty() and FileAccess.file_exists(run.path_join("floor_%s.tsv" % generation)):
 		for line in FileAccess.get_file_as_string(run.path_join("floor_%s.tsv" % generation)).split("\n", false).slice(1):
