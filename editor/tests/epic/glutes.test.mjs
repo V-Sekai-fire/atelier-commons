@@ -10,6 +10,7 @@ import petiteRaw from '../../src/survey/petite.raw.json' with {type:'json'}
 import {normalizeProject,bundle,readProject} from '../../src/app/storage.js'
 import {gluteControls} from '../../src/epic/glutes.js'
 import {softBodyMotion} from '../../src/epic/soft-body.js'
+import {threshold} from './torso-scenes.mjs'
 import {loadClip} from '../../src/motion/clip.js'
 import {animateIdentity} from '../../src/motion/frame.js'
 import {exportBodyDNA,importBodyDNA} from '../../src/dna/index.js'
@@ -138,7 +139,7 @@ test('Both regions stay stable across Idle and reset on a seek',async t=>{
     }
   }
   t.diagnostic(JSON.stringify({frames:clip.frames,minJ,worst}))
-  assert.ok(minJ>.45&&worst<.001)
+  assert.ok(minJ>.45&&worst<threshold.volume)
   const cut=player.pose(14.5,true).positions.slice()
   assert.deepEqual(cut,animateIdentity(b,m,s,clip).pose(14.5).positions)
 })

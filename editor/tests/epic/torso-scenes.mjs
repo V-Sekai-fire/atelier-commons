@@ -47,6 +47,10 @@ export function hips({firmness,damping,support},positions=[],rings=5){
   return {cages,positions,joint:new Vector3(0,.98,0)}
 }
 
+// How long a swing of this size takes to fade below a limit: under a drag of c
+// a second it shrinks as exp(-c t / 2).
+export const fades=(size,limit,drag)=>2*Math.log(size/limit)/drag
+
 // Each motion gives the joint's offset in metres and its turn at a time in
 // seconds. All of them stop, so that the settling is seen too.
 const ease=(t,end)=>Math.min(1,t*3)*clamp((end-t)*3,0,1)
@@ -97,7 +101,9 @@ export const threshold={
   closest_mm:pixel(.11),              // 0.039 mm: a pixel at the closest zoom
   torso_mm:pixel(1.13/(2*Math.tan(10*Math.PI/180))),  // 1.13 mm: torso view
   speed:.05,                          // of the scene's largest speed
-  frames:2                            // phase and settling, at 60 Hz
+  frames:2,                           // phase and settling, at 60 Hz
+  // 1% of a volume is 0.3% of a length, a quarter of a millimetre on a chest.
+  volume:.01
 }
 
 // Play one motion through a build of soft-body.js; gives every visible
