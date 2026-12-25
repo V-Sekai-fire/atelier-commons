@@ -14,7 +14,8 @@ The deck is a small code for a large subject. It is made the way a residual quan
 level says roughly where a thing is, each level after it says what the level before left out, and what the
 last level leaves out is in the contract. One card has one code, and one code has one card.
 
-A code has four levels, written with full stops between them:
+A code has four levels. The first three are written with full stops between them, and a hyphen comes before
+the place of the card:
 
 | Level | What it holds | How many |
 |----|--------|----|

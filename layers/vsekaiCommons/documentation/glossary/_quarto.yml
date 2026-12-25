@@ -31,6 +31,10 @@ filters:
 # the files that sources.json lists.
 source-project: layers/vsekaiCommons/documentation/glossary
 
+# Where the website of the contract is from a page of this set. The two are published together, this set
+# under documents/glossary and the contract under commons, and a card links to the page that has its full text.
+contract-site: ../../commons
+
 format:
   docs-standard-html: default
   docs-standard-epub: default

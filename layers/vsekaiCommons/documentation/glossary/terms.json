@@ -2255,8 +2255,8 @@
         "file": "tick.md",
         "heading": "The rate"
       },
-      "rarity": "rare",
-      "rarity_ground": "innovations_physics_and_scale.md, The physics guest, Evidence: 'The gated file is the pinned release, not a build of this source. The instruction count against another engine is 0.58 to 0.70, as recorded on December 6, 2026.' The same page records it 'better on a fall and a tower, worse on a slide and a throw' against two other engines.",
+      "rarity": "foil",
+      "rarity_ground": "The project's author, who knows the games, judged this foil on December 25, 2026. innovations_physics_and_scale.md, The physics guest, Evidence: 'The gated file is the pinned release, not a build of this source. The instruction count against another engine is 0.58 to 0.70, as recorded on December 6, 2026.' The same page records it 'better on a fall and a tower, worse on a slide and a throw' against two other engines.",
       "figure": {
         "template": "stack",
         "labels": [
@@ -2645,8 +2645,8 @@
         "file": "presence.md",
         "heading": "What every player sees"
       },
-      "rarity": "rare",
-      "rarity_ground": "innovations_authority.md, The visibility check: 'the Lean specification reproduces the fingerprint, and proves that switching off the band, or counting distance for each layer, changes it'; its Evidence line limits this: 'The Lean function agrees on the corpus vectors, not for all inputs'. presence.md: 'The vis-check is the correctness property of a social world, and the whole of the promise that nothing is localized.' No file names another game.",
+      "rarity": "foil",
+      "rarity_ground": "The project's author, who knows the games, judged this foil on December 25, 2026. innovations_authority.md, The visibility check: 'the Lean specification reproduces the fingerprint, and proves that switching off the band, or counting distance for each layer, changes it'; its Evidence line limits this: 'The Lean function agrees on the corpus vectors, not for all inputs'. presence.md: 'The vis-check is the correctness property of a social world, and the whole of the promise that nothing is localized.' No file names another game.",
       "figure": {
         "template": "rings",
         "labels": [
@@ -2682,8 +2682,8 @@
         "file": "tick.md",
         "heading": "Motion and actions"
       },
-      "rarity": "rare",
-      "rarity_ground": "innovations_authority.md, Motion samples and the position predictor: 'Dead reckoning in whole numbers ... predicts the position some ticks ahead, the same on every machine', gated 'against vectors printed by `Predict.lean`'. Its Evidence line limits it: 'Rotation is held, not predicted; the header says an integer spherical form is to come.' No file names another game.",
+      "rarity": "foil",
+      "rarity_ground": "The project's author, who knows the games, judged this foil on December 25, 2026. innovations_authority.md, Motion samples and the position predictor: 'Dead reckoning in whole numbers ... predicts the position some ticks ahead, the same on every machine', gated 'against vectors printed by `Predict.lean`'. Its Evidence line limits it: 'Rotation is held, not predicted; the header says an integer spherical form is to come.' No file names another game.",
       "figure": {
         "template": "flow",
         "labels": [
@@ -3682,8 +3682,8 @@
         "file": "world.md",
         "heading": "The world"
       },
-      "rarity": "rare",
-      "rarity_ground": "innovations_physics_and_scale.md, The proved Morton code: 'specified in Lean, proved to round-trip and to be injective for all 16-bit coordinates, and printed as C'; Evidence: 'The same facts are proved again in `TickLanes.lean`.' The same entry says the gate 'has no planted control'. The code itself is old (Morton, 1966); the proof is what the files give as unusual. No file names another game.",
+      "rarity": "foil",
+      "rarity_ground": "The project's author, who knows the games, judged this foil on December 25, 2026. innovations_physics_and_scale.md, The proved Morton code: 'specified in Lean, proved to round-trip and to be injective for all 16-bit coordinates, and printed as C'; Evidence: 'The same facts are proved again in `TickLanes.lean`.' The same entry says the gate 'has no planted control'. The code itself is old (Morton, 1966); the proof is what the files give as unusual. No file names another game.",
       "figure": {
         "template": "flow",
         "labels": [
@@ -5422,15 +5422,15 @@
       "title": "Immediate-mode user interface",
       "group": "not-here",
       "summary": "An immediate-mode user interface redraws every control each frame from the program's own state, keeping no tree of controls; this project decided against it.",
-      "how": "No page says what stands in its place.",
-      "why": "No reason is recorded: the decision is written in this glossary only.",
+      "how": "The engine's retained controls stand in its place.",
+      "why": "The client is a native export of the engine, and its interface is built from the engine's own retained scene of controls. Nothing is redrawn from the program's state each frame.",
       "state": "rejected",
       "where": [],
       "page": {
         "file": "client.md",
         "heading": "The approach"
       },
-      "reason": "No reason is recorded.",
+      "reason": "The client is a native export of the engine, and its interface is built from the engine's own retained scene of controls.",
       "recorded": {
         "file": null,
         "heading": "this glossary only"
@@ -5440,7 +5440,8 @@
       "figure": {
         "template": "absent",
         "labels": [
-          "IMMEDIATE MODE"
+          "IMMEDIATE MODE",
+          "ENGINE CONTROLS"
         ]
       },
       "anchor": "Past, present, and future of user interface software tools",
