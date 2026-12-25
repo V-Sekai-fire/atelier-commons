@@ -265,6 +265,7 @@ struct PlantedDefects {
 	bool miss_viewer_left_out = false; // one viewer is delivered nothing
 	bool miss_tick_twice = false; // a tick is delivered a second time
 	bool miss_stale_after_newer = false; // the tick before is delivered after a tick
+	bool world_unseen = false; // the world steps, and its cubes are shown where they were
 	bool miss_resting_cube = false; // a cube nobody holds is not delivered
 	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0
 	bool miss_beyond_kept = false; // a viewer is handed every held cube, however far
