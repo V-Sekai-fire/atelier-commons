@@ -317,8 +317,32 @@ struct IslandShell {
 	// Last, so that the transactions in flight stop before what they post to is gone.
 	ActorCollection in_flight{ false };
 	std::set<uint64_t> redirecting; // the connections whose redirect is being read
-	std::map<uint64_t, fz_quic*>
-	    connection_of; // which connection each address was, to tell a new one at an old address
+	// The connection at each address: its engine, which session of that engine it is, and the number it is known by
+	// here. A number is given once. So what was asked by a connection that is gone, or is still on its way to it, is
+	// never another's that has its address since.
+	struct Connection {
+		fz_quic* quic = nullptr;
+		uint64_t opened = 0;
+		uint64_t number = 0;
+	};
+	std::map<uint64_t, Connection> connections; // by address
+	uint64_t connections_numbered = 0;
+
+	uint64_t number_of(netphys::SpaceSession const& p_session) const {
+		std::map<uint64_t, Connection>::const_iterator known = connections.find(address_of(p_session));
+		return known == connections.end() ? 0 : known->second.number;
+	}
+	netphys::SpaceSession* session_numbered(uint64_t p_number) {
+		for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end(); ++entry) {
+			if (p_number != 0 && number_of(entry->second) == p_number) {
+				return &entry->second;
+			}
+		}
+		return nullptr;
+	}
+	static uint64_t address_of(netphys::SpaceSession const& p_session) {
+		return ((uint64_t)p_session.ip << 16) | p_session.port;
+	}
 
 	Future<Void> perform(const Action& p_action, std::vector<Event>& r_next);
 };
@@ -1081,12 +1105,9 @@ Future<Void> redirect_session(IslandShell* p_shell, uint64_t p_session, uint32_t
 	}
 	uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 	encode_redirect(redirect, bytes);
-	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
-	     entry != p_shell->feed->end();
-	     ++entry) {
-		if ((((uint64_t)entry->second.ip << 16) | entry->second.port) == p_session) {
-			p_shell->feed->sendTo(entry->second, bytes, sizeof bytes, netphys_flow::nowUs());
-		}
+	netphys::SpaceSession* session = p_shell->session_numbered(p_session);
+	if (session != nullptr) {
+		p_shell->feed->sendTo(*session, bytes, sizeof bytes, netphys_flow::nowUs());
 	}
 }
 
@@ -1804,7 +1825,7 @@ void deliver_tick(IslandShell* p_shell, Action const& p_delivered) {
 		if (fz_quic_session(entry->second.quic) != FZ_WT_UP) {
 			continue;
 		}
-		uint64_t session = ((uint64_t)entry->second.ip << 16) | entry->second.port;
+		uint64_t session = p_shell->number_of(entry->second);
 		std::map<uint64_t, uint32_t>::iterator acts_for = players.find(session);
 		if (acts_for == players.end()) {
 			continue; // not welcomed: it is handed nothing
@@ -1992,11 +2013,9 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 		if (feed != nullptr) {
 			uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
 			encode_session(COMMAND_WELCOME, p_action.session_command, bytes);
-			for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end();
-			     ++entry) {
-				if ((((uint64_t)entry->second.ip << 16) | entry->second.port) == p_action.session) {
-					feed->sendTo(entry->second, bytes, sizeof bytes, now_microseconds);
-				}
+			netphys::SpaceSession* session = session_numbered(p_action.session);
+			if (session != nullptr) {
+				feed->sendTo(*session, bytes, sizeof bytes, now_microseconds);
 			}
 		}
 		break;
@@ -2022,23 +2041,20 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 			put_identity(p_action.request_identity, bytes + netphys::WIRE_REPLY_BYTES);
 			bool identified = p_action.identified && !planted_defects().replies_unidentified;
 			size_t size = identified ? IDENTIFIED_REPLY_BYTES : (size_t)netphys::WIRE_REPLY_BYTES;
-			for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end();
-			     ++entry) {
-				uint64_t session = ((uint64_t)entry->second.ip << 16) | entry->second.port;
-				if (session == p_action.session) {
-					feed->sendTo(entry->second, bytes, size, now_microseconds);
-					if (identified != p_action.identified) {
-						planted_defects().took_effect("replies_unidentified");
-					}
-					if (observations().recording) {
-						observations().answers.push_back(Observations::Answer{
-						    edge->peer_names.address(entry->second.ip, entry->second.port).toString(),
-						    p_action.gid,
-						    p_action.answers,
-						    p_action.outcome,
-						    identified,
-						    p_action.request_identity });
-					}
+			netphys::SpaceSession* session = session_numbered(p_action.session);
+			if (session != nullptr) {
+				feed->sendTo(*session, bytes, size, now_microseconds);
+				if (identified != p_action.identified) {
+					planted_defects().took_effect("replies_unidentified");
+				}
+				if (observations().recording) {
+					observations().answers.push_back(
+					    Observations::Answer{ edge->peer_names.address(session->ip, session->port).toString(),
+					                          p_action.gid,
+					                          p_action.answers,
+					                          p_action.outcome,
+					                          identified,
+					                          p_action.request_identity });
 				}
 			}
 		}
@@ -2108,38 +2124,67 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 	return Void();
 }
 
+void forget_connection(IslandShell* p_shell, uint64_t p_number) {
+	Event reset;
+	reset.kind = EventKind::session_reset;
+	reset.session = p_number;
+	p_shell->mailbox.send(reset);
+}
+
+// Gives each new connection its number, and tells the machine of those that are gone. A new connection has said no
+// HELLO, and what another at its address was welcomed as is not its.
+void number_connections(IslandShell* p_shell) {
+	const PlantedDefects& defects = planted_defects();
+	std::map<uint64_t, IslandShell::Connection> present;
+	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = p_shell->feed->begin();
+	     entry != p_shell->feed->end();
+	     ++entry) {
+		uint64_t address = IslandShell::address_of(entry->second);
+		IslandShell::Connection now_there{ entry->second.quic, fz_quic_sessions_opened(entry->second.quic), 0 };
+		std::map<uint64_t, IslandShell::Connection>::const_iterator known = p_shell->connections.find(address);
+		bool same_engine = known != p_shell->connections.end() && known->second.quic == now_there.quic;
+		// The first session of an engine is of the connection that was numbered when the engine was made.
+		bool same = same_engine && (known->second.opened == now_there.opened || known->second.opened == 0);
+		if (same_engine && !same && defects.connection_by_address) {
+			defects.took_effect("connection_by_address");
+			same = true;
+		}
+		if (same) {
+			now_there.number = known->second.number;
+		} else {
+			now_there.number = ++p_shell->connections_numbered;
+			entry->second.outbox = netphys::SessionOutbox{}; // what waited there was for the one before
+		}
+		present[address] = now_there;
+	}
+	for (std::pair<const uint64_t, IslandShell::Connection> const& known : p_shell->connections) {
+		std::map<uint64_t, IslandShell::Connection>::const_iterator still = present.find(known.first);
+		if (still == present.end() || still->second.number != known.second.number) {
+			forget_connection(p_shell, known.second.number);
+		}
+	}
+	p_shell->connections = present;
+}
+
 // What a turn of the edge does after a datagram or a timer: the sessions' packets out, the closed sessions
 // freed, and each datagram a session received into the machine's mailbox as a request or a push.
 void service_edge(IslandShell* p_shell) {
 	netphys::SpaceFeed* feed = p_shell->feed.get();
+	number_connections(p_shell);
 	feed->flush(netphys_flow::nowUs());
-	feed->reapClosed();
+	if (feed->reapClosed() > 0) {
+		number_connections(p_shell);
+	}
 	size_t came_up = feed->takeSessionsUp();
 	if (came_up > 0) {
 		TraceEvent("IslandAuthority_SessionsUp", p_shell->id)
 		    .detail("CameUp", came_up)
 		    .detail("Sessions", feed->size());
 	}
-	// A session is its source address here, so a new connection at an address is told from the one before it by
-	// the connection itself: it has said no HELLO, and what the old one was welcomed as is not its.
-	std::map<uint64_t, fz_quic*> present;
-	for (std::map<uint64_t, netphys::SpaceSession>::iterator entry = feed->begin(); entry != feed->end(); ++entry) {
-		present[((uint64_t)entry->second.ip << 16) | entry->second.port] = entry->second.quic;
-	}
-	for (std::pair<const uint64_t, fz_quic*> const& known : p_shell->connection_of) {
-		std::map<uint64_t, fz_quic*>::const_iterator still = present.find(known.first);
-		if (still == present.end() || still->second != known.second) {
-			Event reset;
-			reset.kind = EventKind::session_reset;
-			reset.session = known.first;
-			p_shell->mailbox.send(reset);
-		}
-	}
-	p_shell->connection_of = present;
 	std::vector<netphys::SessionDatagram> datagrams = feed->takeDatagrams();
 	for (netphys::SessionDatagram const& datagram : datagrams) {
 		Event event;
-		event.session = ((uint64_t)datagram.session->ip << 16) | datagram.session->port;
+		event.session = p_shell->number_of(*datagram.session);
 		if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_BUILD) {
 			if (!decode_build(datagram.bytes.data(), datagram.bytes.size(), event.build_command)) {
 				continue;
@@ -2271,6 +2316,7 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 	p_shell->edge->socket = socket;
 	p_shell->edge->socket->bind(address);
 	p_shell->feed = netphys_flow::openSpaceFeed(p_shell->edge, EDGE_LOCAL_NAME, address.port);
+	number_connections(p_shell); // an edge that was started again has none of those before
 	TraceEvent("IslandAuthority_EdgeServing", p_shell->id).detail("Address", address.toString());
 
 	ActorCollection loops(false);

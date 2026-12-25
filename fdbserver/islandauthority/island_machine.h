@@ -139,7 +139,7 @@ struct IslandMachine {
 	};
 	struct Event {
 		EventKind kind = EventKind::tick_due;
-		uint64_t session = 0;
+		uint64_t session = 0; // the connection's number, which no other connection of this instance ever has
 		netphys::WireRequest request;
 		netphys::EntityPacket packet;
 		int outcome = 0; // applied: the authority's answer. committed: a netphys LEASE_ outcome.
@@ -366,6 +366,8 @@ struct IslandMachine {
 		std::map<uint32_t, uint64_t> newest_push; // each cube it moved: the newest of its ticks taken for that cube
 	};
 	std::map<uint64_t, Bound> bound;
+	// The connection whose HELLO is in its transaction. One that closes meanwhile is not welcomed.
+	std::optional<uint64_t> greeting;
 	uint64_t ticks_since_sweep = 0;
 
 	bool stopped() const { return state == State::stopped; }
@@ -546,7 +548,15 @@ struct IslandMachine {
 			}
 			break;
 		case EventKind::session_reset:
+			// Nothing that waits for a connection is begun once it has closed: there is nobody to answer, and what was
+			// asked under its session would be begun under none. Its client asks again. A BYE names its session itself.
 			bound.erase(p_event.session);
+			if (greeting == p_event.session) {
+				greeting.reset();
+			}
+			std::erase_if(pending_actions, [&p_event](PendingAction const& p_pending) {
+				return !p_pending.is_part && p_pending.session == p_event.session;
+			});
 			break;
 		case EventKind::greeted:
 			in_flight = false;
@@ -554,6 +564,10 @@ struct IslandMachine {
 				stop(actions);
 				break;
 			}
+			if (greeting != p_event.session) {
+				break;
+			}
+			greeting.reset();
 			if (p_event.outcome == ANSWER_COMMITTED) {
 				// The same session welcomed again keeps the order of its pushes. Another one counts from its own start.
 				Bound& welcomed = bound[p_event.session];
@@ -1486,6 +1500,9 @@ private:
 				}
 			}
 			applying = action.kind == ActionKind::apply;
+			if (front.is_greet) {
+				greeting = front.session;
+			}
 			action.build_command = pending_actions.front().build_command;
 			oldest_begun = std::max(oldest_begun, timer_ticks - pending_actions.front().waits_since);
 			action.tick = tick;
