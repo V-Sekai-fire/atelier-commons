@@ -57,6 +57,7 @@
 #include "fdbserver/islandauthority/island_commands.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/islandauthority/party_schedule.h"
+#include "fdbserver/islandauthority/world_command.h"
 #include "fdbserver/netphys/NetphysLease.h"
 #include "fdbserver/netphys/NetphysVisCheck.h"
 #include "fdbserver/netphys/NetphysWire.h"
@@ -82,7 +83,6 @@ constexpr int ANSWER_UNKNOWN = 4;
 
 // The guest's input holds 256 commands, and the first world of an island takes a reset and a place for each cube.
 constexpr uint32_t WORLD_CUBES_MOST = 200;
-constexpr int64_t NOWHERE_MICROMETRES = 1000000000000;
 
 struct IslandMachine {
 	enum class State { claiming, held, stopped };
@@ -114,25 +114,6 @@ struct IslandMachine {
 		uint64_t arrived_at = 0; // the count of timer ticks when it came
 		std::vector<CubeState> cubes;
 		const char* kept_by = nullptr; // planted: the defect without which it would not be here
-	};
-
-	// What the island's world is told before it steps. `reset` starts a new world of `gid` cubes, and `place` puts a
-	// cube of it at rest. `take` starts a hand at the cube, `hand` is where the holder's last push has it, and `let_go`
-	// leaves the cube to the world at the hand's velocity.
-	struct WorldCommand {
-		enum class Kind { reset, place, take, hand, let_go };
-		Kind kind = Kind::reset;
-		uint32_t gid = 0;
-		netphys::EntityPacket pose;
-	};
-	// A cube as the world has it after a tick.
-	struct WorldCube {
-		uint32_t gid = 0;
-		bool asleep = false;
-		int64_t position[3] = { 0, 0, 0 };
-		int16_t velocity[3] = { 0, 0, 0 };
-		int16_t rotation[3] = { 0, 0, 0 };
-		int16_t angular_velocity[3] = { 0, 0, 0 };
 	};
 
 	enum class EventKind {
@@ -180,7 +161,7 @@ struct IslandMachine {
 		// claimed: they are the start world, of an island that has committed no span, and no row has them yet
 		bool started = false;
 		bool has_world = false; // claimed: the island's cubes are bodies of a world that steps
-		std::vector<WorldCube> world_cubes; // world_stepped, when its outcome is ANSWER_COMMITTED
+		WorldTick world_tick; // world_stepped, when its outcome is ANSWER_COMMITTED
 		// claimed: the cubes the rows show, and the epoch they were shown under
 		std::vector<CubeState> restored_shown;
 		uint64_t shown_epoch = 0;
@@ -245,6 +226,7 @@ struct IslandMachine {
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses; // commit: the newest pose of each cube that changed
 		std::vector<ShownChange> shown_changes; // commit
+		std::optional<uint64_t> world_digest; // commit: the guest's digest of the span's last tick, of a stepped world
 		// deliver: each neighbour's newest reading, and its live state when there is one, by zone
 		std::vector<NeighbourReading> neighbours;
 		std::vector<NeighbourLive> live;
@@ -313,6 +295,7 @@ struct IslandMachine {
 		CommittedSpan span;
 		std::vector<netphys::EntityPacket> poses;
 		std::vector<ShownChange> shown_changes;
+		std::optional<uint64_t> world_digest;
 		bool sent = false;
 		bool party_moved = false;
 		uint64_t party_period = 0;
@@ -376,7 +359,8 @@ struct IslandMachine {
 	bool has_world = false;
 	bool world_stepping = false;
 	std::vector<WorldCommand> world_commands; // for the next step
-	std::optional<std::vector<WorldCube>> world_cubes; // of a step that ended while the island could not tick
+	std::optional<WorldTick> world_tick; // of a step that ended and whose tick is not taken yet
+	uint64_t world_digest = 0; // the guest's, of the tick last taken
 	uint64_t world_late = 0; // tick periods in which the step before was still going
 
 	uint64_t moved = 0;
@@ -527,7 +511,7 @@ struct IslandMachine {
 			stepped = false;
 			stood = false;
 			// A quiet holder's time stands still, as it does at the bound: a tick that is not delivered is not taken.
-			if (!at_bound() && !quiet() && has_world && !world_cubes.has_value()) {
+			if (!at_bound() && !quiet() && has_world && !world_tick.has_value()) {
 				step_world(actions);
 			} else if (!at_bound() && !quiet()) {
 				take_world();
@@ -797,13 +781,14 @@ struct IslandMachine {
 			if (p_event.outcome != ANSWER_COMMITTED) {
 				// The guest failed. The island goes on with no world, as one that never had it.
 				has_world = false;
+				world_digest = 0;
 				world_commands.clear();
 				for (std::pair<const uint32_t, Cube>& entry : cubes) {
 					entry.second.in_world = false;
 				}
 				break;
 			}
-			world_cubes = p_event.world_cubes;
+			world_tick = p_event.world_tick;
 			if (!at_bound() && !quiet()) {
 				take_world();
 				tick++;
@@ -1050,44 +1035,24 @@ private:
 	// hand.
 	void make_world() {
 		world_commands.clear();
-		world_cubes.reset();
+		world_tick.reset();
 		if (!has_world) {
 			return;
 		}
-		WorldCommand reset;
-		reset.kind = WorldCommand::Kind::reset;
-		std::vector<WorldCommand> takes;
+		std::vector<WorldStart> start;
 		for (std::pair<const uint32_t, Cube>& entry : cubes) {
 			Cube& cube = entry.second;
 			cube.in_world = cube.posed && !cube.built && entry.first >= 1 && entry.first <= WORLD_CUBES_MOST;
-			if (cube.in_world) {
-				reset.gid = entry.first;
+			if (!cube.in_world) {
+				continue;
+			}
+			start.push_back(WorldStart{ entry.first, cube.controller, cube.pose });
+			for (int axis = 0; axis < 3 && cube.controller != 0; axis++) {
+				cube.hand_velocity[axis] = cube.pose.vel[axis];
 			}
 		}
-		has_world = reset.gid != 0;
-		if (!has_world) {
-			return;
-		}
-		world_commands.push_back(reset);
-		for (uint32_t gid = 1; gid <= reset.gid; gid++) {
-			std::map<uint32_t, Cube>::const_iterator cube = cubes.find(gid);
-			WorldCommand place;
-			place.kind = WorldCommand::Kind::place;
-			place.gid = gid;
-			if (cube != cubes.end() && cube->second.in_world) {
-				place.pose = cube->second.pose;
-				if (cube->second.controller != 0) {
-					takes.push_back(place);
-					takes.back().kind = WorldCommand::Kind::take;
-				}
-			} else {
-				// The guest numbers its cubes from 1 with none left out: one the island doesn't have stands far away.
-				place.pose.posUm[0] = NOWHERE_MICROMETRES + (int64_t)gid * 10000000;
-				place.pose.posUm[1] = 90000;
-			}
-			world_commands.push_back(place);
-		}
-		world_commands.insert(world_commands.end(), takes.begin(), takes.end());
+		has_world = !start.empty();
+		world_commands = commands_of_new_world(start);
 	}
 	void step_world(std::vector<Action>& r_actions) {
 		if (world_stepping) {
@@ -1096,17 +1061,29 @@ private:
 		}
 		world_stepping = true;
 		Action action = plain(ActionKind::step_world);
+		action.tick = tick + 1;
 		action.world_commands = std::move(world_commands);
 		world_commands.clear();
 		r_actions.push_back(std::move(action));
 	}
+	// Whether two poses would make the same cube of a new holder's world.
+	static bool moves_alike(netphys::EntityPacket const& p_one, netphys::EntityPacket const& p_other) {
+		for (int axis = 0; axis < 3; axis++) {
+			if (p_one.posUm[axis] != p_other.posUm[axis] || p_one.vel[axis] != p_other.vel[axis] ||
+			    p_one.rot[axis] != p_other.rot[axis] || spin_of(p_one, axis) != spin_of(p_other, axis)) {
+				return false;
+			}
+		}
+		return true;
+	}
 	// The cubes as the world's last step left them. A cube whose release is in its transaction stays at the place that
 	// the release names.
 	void take_world() {
-		if (!world_cubes.has_value()) {
+		if (!world_tick.has_value()) {
 			return;
 		}
-		for (WorldCube const& moved_cube : *world_cubes) {
+		world_digest = world_tick->digest;
+		for (WorldCube const& moved_cube : world_tick->cubes) {
 			std::map<uint32_t, Cube>::iterator found = cubes.find(moved_cube.gid);
 			if (found == cubes.end() || !found->second.in_world || found->second.releasing) {
 				continue;
@@ -1126,14 +1103,12 @@ private:
 				pose.vel[axis] = cube.controller != 0 ? cube.hand_velocity[axis]
 				                 : moved_cube.asleep  ? (int16_t)0
 				                                      : moved_cube.velocity[axis];
-				uint16_t turning = moved_cube.asleep ? 0 : (uint16_t)moved_cube.angular_velocity[axis];
-				pose.payload[(size_t)axis * 2] = (uint8_t)turning;
-				pose.payload[(size_t)axis * 2 + 1] = (uint8_t)(turning >> 8);
+				set_spin(pose, axis, moved_cube.asleep ? (int16_t)0 : moved_cube.angular_velocity[axis]);
 			}
-			cube.dirty = cube.dirty || pose.posUm != cube.pose.posUm || pose.rot != cube.pose.rot;
+			cube.dirty = cube.dirty || !moves_alike(pose, cube.pose);
 			cube.pose = pose;
 		}
-		world_cubes.reset();
+		world_tick.reset();
 	}
 	// Who controls a cube, as a transaction of this holder has just reported, and what the world is told of it.
 	void hand_over(Cube& r_cube, uint32_t p_gid, uint32_t p_controller) {
@@ -1606,6 +1581,9 @@ private:
 						made.poses.push_back(entry.second.pose);
 					}
 				}
+				if (has_world && world_digest != 0) {
+					made.world_digest = world_digest;
+				}
 				attempt = std::move(made);
 			}
 			Action action;
@@ -1616,6 +1594,7 @@ private:
 			action.span = attempt->span;
 			action.poses = attempt->poses;
 			action.shown_changes = attempt->shown_changes;
+			action.world_digest = attempt->world_digest;
 			action.party_moved = attempt->party_moved;
 			action.party_period = attempt->party_period;
 			action.party_point = attempt->party_point;

@@ -23,6 +23,7 @@
 #ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_RELAY_H
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_RELAY_H
 
+#include "fdbserver/islandauthority/world_command.h"
 #include "fdbserver/netphys/NetphysKeys.h"
 #include "flow/network.h"
 
@@ -197,6 +198,11 @@ constexpr size_t POSE_BYTES = 36;
 inline std::string pose_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::keys::authKey(POSE_TAG, p_zone, p_gid);
 }
+// The guest's digest of the span's last tick, where netphysd keeps its own (NetphysCore.h WORLD_SNAPSHOT_TAG).
+constexpr uint8_t WORLD_DIGEST_TAG = 11;
+inline std::string world_digest_key(uint32_t p_zone) {
+	return netphys::keys::authKey(WORLD_DIGEST_TAG, p_zone, 0);
+}
 constexpr uint8_t CONTROLLER_TAG = 4;
 inline std::string controller_key(uint32_t p_zone, uint32_t p_gid) {
 	return netphys::keys::authKey(CONTROLLER_TAG, p_zone, p_gid);
@@ -266,6 +272,9 @@ struct PlantedDefects {
 	bool miss_tick_twice = false; // a tick is delivered a second time
 	bool miss_stale_after_newer = false; // the tick before is delivered after a tick
 	bool world_unseen = false; // the world steps, and its cubes are shown where they were
+	// Planted between the island and its world, each on every 32nd tick.
+	bool world_input_changed = false; // the guest is told something that the island did not decide
+	bool world_step_left_out = false; // a tick is taken, and the world has not stepped
 	bool miss_resting_cube = false; // a cube nobody holds is not delivered
 	bool miss_tick_zero = false; // a tick is delivered stamped with tick 0
 	bool miss_beyond_kept = false; // a viewer is handed every held cube, however far
@@ -448,6 +457,16 @@ struct Observations {
 		double landed_at = 0;
 	};
 	std::vector<Renewal> renewals;
+	// A step of an island's world: the tick it was for, what the island told it, and what came back.
+	struct WorldStep {
+		uint32_t zone = 0;
+		uint64_t owner = 0;
+		uint64_t epoch = 0;
+		uint64_t tick = 0;
+		std::vector<WorldCommand> commands;
+		WorldTick stepped;
+	};
+	std::vector<WorldStep> world_steps;
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
 	std::vector<FeedMessage> messages;

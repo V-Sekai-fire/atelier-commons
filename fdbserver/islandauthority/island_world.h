@@ -18,23 +18,19 @@
  * limitations under the License.
  */
 
-// The physics world of one island: the guest that netphysd runs (guests/avbd), on the role's run loop. The guest is
-// data: the row ("island_guest") names it by the SHA-256 of its bytes, which are the asset rows that seed writes. With
-// no such row an island has no world, and a cube is where its holder's last push put it.
-//
-// A step of the world is a coroutine that gives the run loop back every SLICE_INSTRUCTIONS guest instructions. The
-// number is of instructions and not of time, so a run in the simulator is the same run each time.
+// The physics world of one island on the role's run loop: island_physics.h, a slice at a time, with everything else the
+// process has to do between the slices. The guest is data: the row ("island_guest") names it by the SHA-256 of its
+// bytes, which are the asset rows that seed writes. With no such row an island has no world, and a cube is where its
+// holder's last push put it.
 #ifndef FDBSERVER_ISLANDAUTHORITY_ISLAND_WORLD_H
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_WORLD_H
 
 #include "fdbclient/NativeAPI.h"
-#include "fdbserver/islandauthority/island_machine.h"
-#include "fdbserver/netphys/FlowRV.h"
-#include "fdbserver/netphys/NetphysCore.h"
+#include "fdbserver/islandauthority/island_physics.h"
+#include "fdbserver/islandauthority/world_command.h"
 #include "fdbserver/netphys/RelEngine.h"
 #include "flow/flow.h"
 
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -45,31 +41,17 @@ inline std::string guest_key() {
 }
 
 struct IslandWorld {
-	static constexpr uint64_t SLICE_INSTRUCTIONS = 1000000;
-	static constexpr uint64_t STEP_INSTRUCTIONS_MOST = 8000000000;
-	// The guest's step is 1/64 s, and the island's tick is 1/32 s.
-	static constexpr int STEPS_A_TICK = 2;
+	IslandPhysics physics;
 
-	netphys::FlowRV machine;
-	std::vector<netphys::CubePose> poses; // by gid, as of the last step
-	std::vector<netphys::CubePose> poses_before; // and of the one before it
-	uint64_t steps = 0;
-
-	// Loads the guest and runs it to where it waits for its first input. False when it does not get there.
-	Future<bool> begin(std::vector<uint8_t> p_program);
-	// One tick: a new world when the commands begin with one, then two steps, of which the first takes the commands.
-	// The cubes as they are after it, or nothing when the guest failed.
-	Future<Optional<std::vector<IslandMachine::WorldCube>>> tick(std::vector<IslandMachine::WorldCommand> p_commands);
+	// Reads the guest that the pointer row names, a page to a transaction, and runs it to where it waits for its first
+	// input. False when no row names one, when its bytes are not the ones named, or when it does not get there.
+	Future<bool> begin(Database p_database);
+	// One tick of the island, or nothing when the guest failed. One tick at a time: the last must have ended.
+	Future<Optional<WorldTick>> tick(std::vector<WorldCommand> p_commands);
 
 private:
 	Future<bool> run();
-	Future<bool> feed(std::vector<netphys::WorldOp> p_operations);
-	bool read_poses();
 };
-
-// The guest that the pointer row names, read a page to a transaction, or nothing when no row names one or the bytes
-// are not the ones it names.
-Future<std::vector<uint8_t>> read_guest(Database p_database);
 
 } // namespace island_authority
 
