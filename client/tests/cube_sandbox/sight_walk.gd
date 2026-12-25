@@ -16,7 +16,7 @@ const SECONDS := 14.0
 const OFFSETS := { 1: [0, 1_600_000, 0] as Array[int], 2: [-250_000, 1_000_000, -200_000] as Array[int], 3: [250_000, 1_000_000, -200_000] as Array[int] }
 ## The other walk: out of sight for this long only, so that they are back while they fade.
 const EARLY_FROM_SECONDS := 3.0
-const EARLY_TO_SECONDS := 4.3
+const EARLY_TO_SECONDS := 3.75
 
 
 static func _distance(p_seconds: float) -> float:

@@ -103,7 +103,7 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 | Bytes | Field        | Type    | Meaning                                                              |
 | ----- | ------------ | ------- | -------------------------------------------------------------------- |
 | 62–67 | zero         | 6 bytes | senders write zero                                                   |
-| 68–75 | `tick`       | u64     | the island tick that this pose is of, a count, as in the heartbeat   |
+| 68–75 | `tick`       | u64     | the step of the island's people that this pose is of, 32 a second    |
 | 76–79 | `zone`       | u32     | the island                                                           |
 | 80–81 | `parts`      | u16     | the parts that are tracked now                                       |
 | 82–83 | zero         | 2 bytes | senders write zero                                                   |
@@ -112,18 +112,37 @@ Only the authority sends an `avatar`. One that a client sends is dropped, becaus
 
 - `pos` is the root, and `vel` is the velocity code of [the step](moving.md#the-step) that reached it.
 - An `avatar` whose `sub_index` isn't 0, or whose `parts` has a bit of no part, is dropped.
+- `tick` counts [the steps](moving.md#the-step) of the people of one island, and starts again with a new holder of it.
+  It isn't the heartbeat's `tick`, and the two aren't compared: the heartbeat's can stand still while people walk.
 - `rot` is zero. The root doesn't turn: which way a person faces is read from their head.
 - A part that isn't in `parts` has lost tracking, or was never tracked. The receiver doesn't draw it at its last
   place, and needs no timeout to know.
 - A session is sent its own avatar too, and not its own parts. From `input_tick`, a client knows which of its own
   steps the authority hasn't taken yet.
 
+#### When a person is gone
+
+No packet says that a person has left, or is out of sight. A client compares the avatars of an island with one another:
+
+- The clock is the ticks of which an `avatar` of anybody in the island came, the viewer's own included. A person who
+  isn't in 16 of them begins to fade. At `players.avatar_gone_after_ticks` (32, which is one second when none is lost)
+  their body has been removed. One who is heard from in between fades back. A tick of which nothing came counts for
+  nobody, because a burst of lost packets isn't a leave.
+- A viewer who has no avatar yet stands nowhere, and is sent nobody. So the client shows nobody.
+- When every avatar stops at once, the clock stops too, and this rule removes nobody. When the heartbeats have stopped
+  too, for 1.5 s, or the connection is lost, everybody goes.
+- A session that ends properly is sent to nobody 0.25 s later, and whoever saw the person sees them gone within 1.5 s.
+  A client that vanishes without a word leaves after ten seconds of silence.
+- A client that removed people by the heartbeat's `tick` would show nobody. A check of two people fails when one is sent
+  the other's avatar and doesn't draw them.
+- On the role the two ticks are equal, and that's no sign of an older authority.
+
 #### The payload of a tracked part
 
 | Bytes | Field  | Type     | Meaning                                                                         |
 | ----- | ------ | -------- | ------------------------------------------------------------------------------- |
 | 62–67 | zero   | 6 bytes  | senders write zero                                                              |
-| 68–75 | `tick` | u64      | from the authority, the island tick; from a client, the client's own tick       |
+| 68–75 | `tick` | u64      | from the authority, as in the `avatar`; from a client, the client's own tick    |
 | 76–79 | `zone` | u32      | the island                                                                      |
 | 80–97 | zero   | 18 bytes | senders write zero                                                              |
 

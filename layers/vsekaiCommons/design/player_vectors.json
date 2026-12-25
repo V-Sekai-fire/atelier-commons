@@ -1,5 +1,5 @@
 {
-  "_comment": "Written by gates/scripts/player_vectors.py; don't edit. packets: each decodes to its fields and encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. parts: a client's part as the authority relays it.",
+  "_comment": "Written by gates/scripts/player_vectors.py; don't edit. packets: each decodes to its fields and encodes back. refused: a receiver drops each, given who sent it. steps: moving.md, The step. The tick of an avatar and of a part from the authority counts those steps, not the heartbeat's tick. parts: a client's part as the authority relays it.",
   "packets": [
     {"name": "standing", "kind": "move", "from": "client", "zone": 7777, "player": 201, "tick": "1", "direction": [0, 0], "parts": 14, "hex": "00000000611e0000c90000000100000000000000000000000e000000000000000000000000000000000000000000000000000080030016000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},
     {"name": "ahead at full", "kind": "move", "from": "client", "zone": 7777, "player": 201, "tick": "2", "direction": [0, -32767], "parts": 14, "hex": "00000000611e0000c90000000200000000000000000001800e000000000000000000000000000000000000000000000000000080030016000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},
