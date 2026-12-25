@@ -678,7 +678,7 @@ struct IslandMachine {
 			if (released_unposed.erase(p_event.gid) != 0 && p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
 				defects->took_effect("release_without_pose");
 			}
-			if (cubes[p_event.gid].releasing) {
+			if (cubes.contains(p_event.gid) && cubes[p_event.gid].releasing) {
 				cubes[p_event.gid].releasing = false;
 				if (p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
 					cubes[p_event.gid].dirty = false;
@@ -713,6 +713,7 @@ struct IslandMachine {
 				Cube& cube = cubes[p_event.gid];
 				cube.known = true;
 				cube.controller = p_event.controller;
+				forget_if_no_rows(p_event.gid);
 			}
 			actions.push_back(answer(p_event, p_event.outcome));
 			break;
@@ -722,6 +723,7 @@ struct IslandMachine {
 			cube.known = true;
 			cube.loading = false;
 			cube.controller = p_event.controller;
+			forget_if_no_rows(p_event.gid);
 			break;
 		}
 		case EventKind::committed:
@@ -784,6 +786,15 @@ struct IslandMachine {
 	}
 
 private:
+	// A cube that nobody holds and that has no pose has no rows either.
+	void forget_if_no_rows(uint32_t p_gid) {
+		std::map<uint32_t, Cube>::const_iterator found = cubes.find(p_gid);
+		bool kept = defects != nullptr && defects->unknown_cubes_read;
+		if (found != cubes.end() && !found->second.posed && !found->second.built && !found->second.loading &&
+		    found->second.controller == 0 && !kept) {
+			cubes.erase(found);
+		}
+	}
 	static Action plain(ActionKind p_kind) {
 		Action action;
 		action.kind = p_kind;
@@ -1368,16 +1379,24 @@ private:
 			held_back++;
 			return;
 		}
-		Cube& cube = cubes[pushed.gid];
+		// The holder has every cube the rows have, from when it took the island. A cube it does not have has no rows
+		// and nobody holds it: a push for it makes no entry and asks nothing of the database.
+		std::map<uint32_t, Cube>::iterator found = cubes.find(pushed.gid);
+		if (found == cubes.end()) {
+			refused++;
+			if (defects != nullptr && defects->unknown_cubes_read) {
+				defects->took_effect("unknown_cubes_read");
+				cubes[pushed.gid].loading = true;
+				pending_loads.push_back(pushed.gid);
+			}
+			return;
+		}
+		Cube& cube = found->second;
 		if (cube.releasing) {
 			return; // the release in flight names the place
 		}
 		if (!cube.known) {
-			if (!cube.loading) {
-				cube.loading = true;
-				pending_loads.push_back(pushed.gid);
-			}
-			return;
+			return; // what became of its action is being read
 		}
 		uint32_t player = pushed.classOwner & 0xffffff;
 		bool unchecked = defects != nullptr && defects->holder_unchecked;
@@ -1479,8 +1498,9 @@ private:
 			return;
 		}
 		committed_last = false;
-		// The read of a cube goes before an action. There is at most one for each cube nobody here knows yet, and
-		// until it is done every push for that cube is dropped; a stream of requests must not keep it waiting.
+		// The read of a cube goes before an action. Only an action that ended unknown asks for one, so there are never
+		// more reads than actions; until it is done every push for that cube is dropped, and a stream of requests must
+		// not keep it waiting.
 		if (!pending_loads.empty()) {
 			Action action;
 			action.kind = ActionKind::load;
@@ -1510,7 +1530,9 @@ private:
 			action.identified = pending_actions.front().identified;
 			action.request_identity = pending_actions.front().request_identity;
 			if (action.kind == ActionKind::apply && action.request.action == netphys::OP_RELEASE) {
-				Cube& cube = cubes[action.request.gid];
+				std::map<uint32_t, Cube>::iterator found = cubes.find(action.request.gid);
+				Cube unknown;
+				Cube& cube = found == cubes.end() ? unknown : found->second;
 				bool planted = defects != nullptr && defects->release_without_pose;
 				if (cube.known && cube.posed && cube.controller == action.request.player && !planted) {
 					cube.releasing = true;

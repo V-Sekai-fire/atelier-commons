@@ -256,6 +256,7 @@ struct PlantedDefects {
 	bool lease_counted_in_ticks = false; // the lease's age is the timer's firings since it was heard to be renewed
 	double timer_late_seconds = 0; // not a defect: the next firing of a tick timer comes this much late, once
 	double restore_delay_seconds = 0; // not a defect: an island's rows take this much longer to read back
+	bool unknown_cubes_read = false; // a push for a cube that has no rows makes an entry and has the rows read
 	bool restoring_unrenewed = false; // the lease is not renewed while an island's rows are read back
 	bool first_page_only = false; // of an island's rows only the first page is read
 	int rows_page_bytes = 0; // not a defect: a test's smaller page, so that a run reads several
@@ -441,6 +442,7 @@ struct Observations {
 		double commit_seconds = 0;
 		double action_seconds = 0;
 		double read_seconds = 0;
+		uint64_t cubes_read = 0; // cubes whose rows were read back one by one
 		uint64_t spans_waited = 0; // spans kept back for the bound after a slow commit
 		uint64_t idle_at_bound = 0; // tick periods at the bound with nothing in the island's lane
 		uint64_t most_waiting = 0; // the most actions that waited at once
