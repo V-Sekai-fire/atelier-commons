@@ -26,7 +26,7 @@ const SETTLE_USEC := 700000
 const LIMIT_MILLISECONDS := 0.35
 const VIEW_SIZE := Vector2i(4128, 2208)
 const MODIFIERS := {
-	"springs": ["VRM_internal_skeleton_modifier", "PeerSprings"], "legs": ["Pelvis", "Legs", "Soles"], "arms": ["Arms"],
+	"hair": ["HangingHair"], "springs": ["VRM_internal_skeleton_modifier", "PeerSprings"], "legs": ["Pelvis", "Legs", "Soles"], "arms": ["Arms"],
 	"every modifier": ["VRM_internal_skeleton_modifier", "PeerSprings", "Pelvis", "Legs", "Soles", "Arms", "PersonPose"],
 }
 
