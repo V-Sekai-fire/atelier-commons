@@ -112,6 +112,8 @@
           # hold every derivation hash — and so its Cachix entry — steady.
           ./packaging/nix-docker
           ./packaging/fdb-runtime
+          # The repairs of Apple's tree: mkFdbSource applies them, by path.
+          ./packaging/foundationdb
           ./packaging/fdbserver-lib
           ./packaging/netphys-flow
           # The Windows port, its installer and its toolchain file: only the Windows outputs read them, by path.
@@ -152,12 +154,22 @@
         fileset = fdbFileset;
       };
 
+      # Repairs of upstream files that this repository doesn't otherwise change: a patch each, not a copy of the
+      # file. They go on after the overlay, so an overlay copy of the same file can't silently undo one, and
+      # --fuzz=0 stops every build if an upstream bump moves the lines.
+      upstreamRepairs = [
+        ./packaging/foundationdb/udp-read-endpoint.patch
+      ];
+
       mkFdbSource = overlay:
         pkgs.runCommand "fdb-source" { } ''
           cp -a ${upstreamFdbSource} "$out"
           chmod -R u+w "$out"
           cp -a ${overlay}/. "$out"/
           chmod -R u+w "$out"
+          for repair in ${pkgs.lib.escapeShellArgs upstreamRepairs}; do
+            patch -p1 --fuzz=0 --no-backup-if-mismatch -d "$out" < "$repair"
+          done
         '';
 
       fdbSource = mkFdbSource overlaySource;

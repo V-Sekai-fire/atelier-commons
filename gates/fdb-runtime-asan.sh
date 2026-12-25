@@ -17,3 +17,7 @@ if timeout 60 result-asan-probe/bin/fdb_runtime_probe --touch-freed-memory 2> "$
 fi
 grep -m1 'ERROR: AddressSanitizer: heap-use-after-free' "$WORK/asan.log"
 STEP
+
+step "A UDP read keeps the sender's address until the datagram arrives" <<'STEP'
+timeout 60 result-asan-probe/bin/fdb_runtime_probe --receive-datagram
+STEP
