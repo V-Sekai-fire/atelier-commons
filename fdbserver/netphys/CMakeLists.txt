@@ -96,6 +96,12 @@ target_include_directories(netphys_loadclient PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(netphys_loadclient PRIVATE netphys)
 set_target_properties(netphys_loadclient PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- build_loop: bots that go round the game loop on a live netphysd, and the judge of the turn --------
+add_executable(build_loop tools/build_loop.cpp)
+target_include_directories(build_loop PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(build_loop PRIVATE netphys)
+set_target_properties(build_loop PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- resident_proof: the standalone determinism/physics proof harness (a test driver, NOT deployed) ----
 # It drives the real content-addressed guest ELF through the real carved FlowRV interpreter over the per-
 # tick NETPHYS_TICK protocol -- no FDB, no network -- so a double-run with a different entropy/clock seed
@@ -353,6 +359,12 @@ set_target_properties(visgate_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 add_executable(scene_rows_proof tools/scene_rows_proof.cpp)
 target_include_directories(scene_rows_proof PRIVATE ${CMAKE_SOURCE_DIR})
 set_target_properties(scene_rows_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- build_proof: a piece from its bytes to its row and back (NetphysBuild.h) ---------------------------
+add_executable(build_proof tools/build_proof.cpp NetphysWire.cpp)
+target_include_directories(build_proof PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/contrib/fz/src/ca
+                                               ${CMAKE_SOURCE_DIR}/contrib/fz/src/transport)
+set_target_properties(build_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # ---- silent_island_proof: when a sleeping island goes silent (NetphysSilent.h) -------------------------
 add_executable(silent_island_proof tools/silent_island_proof.cpp)

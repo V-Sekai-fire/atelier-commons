@@ -6,7 +6,7 @@
  * requests for that cube, only the newest is served, in its own arrival place. Requests are never dropped
  * and keep their order. A request for a cube closes the run of pushes for it, so a push sent before a
  * RELEASE is served before it. A RESET, or any request decodeRequest does not accept, closes every run of
- * its session.
+ * its session. A command (NetphysBuild.h) is an action, not a push: each is served, and it closes no run.
  */
 #ifndef FDBSERVER_NETPHYS_NETPHYSINCOMING_H
 #define FDBSERVER_NETPHYS_NETPHYSINCOMING_H
@@ -32,6 +32,9 @@ inline std::vector<SessionDatagram> coalescePushes(std::vector<SessionDatagram> 
 	for (size_t index = 0; index < p_arrivals.size(); index++) {
 		SessionDatagram const& arrival = p_arrivals[index];
 		if (arrival.bytes.size() >= (size_t)ENTITY_PACKET_BYTES) {
+			if (arrival.bytes[51] == CLASS_COMMAND) {
+				continue; // two builds in one pass are two builds
+			}
 			EntityPacket push;
 			if (!decodeEntityPacket(arrival.bytes.data(), push)) {
 				continue; // netphysd drops it
