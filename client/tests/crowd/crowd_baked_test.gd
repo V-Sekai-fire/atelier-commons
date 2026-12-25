@@ -14,7 +14,7 @@ extends SceneTree
 ## Prints CROWD_BAKED_TEST_PASS or _FAIL.
 
 const Bake := preload("res://crowd/crowd_bake.gd")
-const NEAR_METRES: Array[float] = [0.0, 0.02, 0.025, 0.03, 0.045]
+const NEAR_METRES: Array[float] = [0.0, 0.02, 0.025, 0.03, 0.045, 0.07]
 const WHOLE_SHARE := 0.005
 const COLOUR_SHARE := 0.01
 const FACE_SHARE := 0.03
@@ -43,16 +43,16 @@ func _run() -> void:
 		if not problem.is_empty():
 			continue
 		var pictures: Array[Image] = bake.images
-		var first := _points(bake, 0, pictures, false, false)
-		for level in range(1, 5):
+		var first := _points(bake, 0, pictures, 0.0, false)
+		for level in range(1, Bake.LEVELS):
 			var near := NEAR_METRES[level]
 			var cells := _cells(first, near)
 			var seen := _seen(first, 4)
 			var face := _seen(first, 1, _tall(first[0]) * 0.86, 0)
 			for control: bool in [false, true]:
-				var lost := _far_from(seen[0], _cells(_points(bake, level, pictures, control, false), near), near)
-				var mixed := _points(bake, level, pictures, false, control)
-				var looks := _points(bake, level, pictures, false, false)
+				var lost := _far_from(seen[0], _cells(_points(bake, level, pictures, (0.05 + near) if control else 0.0, false), near), near)
+				var mixed := _points(bake, level, pictures, 0.0, control)
+				var looks := _points(bake, level, pictures, 0.0, false)
 				if control:
 					for index in looks[0].size():
 						if looks[0][index].x > 0.0 and looks[2][index] == 0:
@@ -63,7 +63,9 @@ func _run() -> void:
 				var whole := "%.2f%% of the avatar is more than %.0f mm from it (limit %.1f%%)" % [lost * 100.0, near * 1e3, WHOLE_SHARE * 100.0]
 				var strange := "%.2f%% of it has a colour that is not there (limit %.0f%%)" % [off * 100.0, COLOUR_SHARE * 100.0]
 				var features := "%.2f%% of the face has lost its colour (limit %.0f%%)" % [plain * 100.0, FACE_SHARE * 100.0]
-				_require((plain > FACE_SHARE) == control, ("control, one eye painted over, " if control else "") + of + features)
+				# In the last mesh an eye is smaller than a pixel.
+				if level < Bake.LEVELS - 1:
+					_require((plain > FACE_SHARE) == control, ("control, one eye painted over, " if control else "") + of + features)
 				if control:
 					_require(lost > WHOLE_SHARE, "control, no ankles, " + of + whole)
 					_require(off > COLOUR_SHARE, "control, colours of others, " + of + strange)
@@ -80,7 +82,8 @@ func _require(p_is: bool, p_what: String) -> void:
 
 
 ## Points all over a mesh, and their colours.
-static func _points(p_bake: RefCounted, p_level: int, p_pictures: Array[Image], p_holes: bool, p_mixed: bool) -> Array:
+## With none within p_hole of the ankles' height.
+static func _points(p_bake: RefCounted, p_level: int, p_pictures: Array[Image], p_hole: float, p_mixed: bool) -> Array:
 	var arrays: Array = (p_bake.meshes[p_level] as ArrayMesh).surface_get_arrays(0)
 	var places: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var corners: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -92,7 +95,8 @@ static func _points(p_bake: RefCounted, p_level: int, p_pictures: Array[Image], 
 	var colours := PackedColorArray()
 	var kinds := PackedByteArray()
 	for at in range(0, corners.size(), 3):
-		if p_holes and absf((places[corners[at]].y + places[corners[at + 1]].y + places[corners[at + 2]].y) / 3.0 - 0.17) < 0.08:
+		var heights := Vector3(places[corners[at]].y, places[corners[at + 1]].y, places[corners[at + 2]].y)
+		if heights[heights.min_axis_index()] < 0.17 + p_hole and heights[heights.max_axis_index()] > 0.17 - p_hole and p_hole > 0.0:
 			continue
 		var one := corners[at]
 		var two := corners[at + 1]

@@ -242,7 +242,8 @@ func _everybody() -> void:
 
 
 func _near() -> void:
-	for least: Vector4 in [Crowd.LEAST_METRES, Vector4.ZERO]:
+	var none: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0]
+	for least: Array[float] in [Crowd.LEAST_METRES, none]:
 		await _clear()
 		crowd.least = least
 		for index in 60:
@@ -260,7 +261,7 @@ func _near() -> void:
 				# A level is kept a little beyond its edge, so that nobody goes back and forth.
 				too_coarse += int(level > finer and metres < Crowd.LEAST_METRES[finer] * 0.95)
 		var what := "%d of 60 packed people have a coarser mesh than they are close enough for; levels %s" % [too_coarse, state.counts]
-		if least == Vector4.ZERO:
+		if least == none:
 			_require(too_coarse > 0, "control, no least reach: " + what)
 		else:
 			_require(too_coarse == 0, "near: " + what)
@@ -464,13 +465,14 @@ func _follow_soles(p_picture: Image, p_camera: Camera3D, p_about: PackedVector3A
 
 func _levels() -> void:
 	var pixels_a_radian := TwoEyes.EYE_PIXELS.y / 2.0 / tan(deg_to_rad(TwoEyes.FIELD_DEGREES / 2.0))
+	var reaches := Crowd.reaches_of(TwoEyes.EYE_PIXELS.y, [])
 	for fault: int in [Crowd.Fault.NONE, Crowd.Fault.AT_ONCE]:
 		var worst := 0.0
 		var each := PackedStringArray()
 		var changes_seen := 0
 		for kind in crowd.bakes.size():
 			for level in Crowd.LEVELS - 1:
-				var metres: float = Crowd.FARTHEST_METRES[level]
+				var metres: float = reaches[level]
 				# As many pixels as an eye has for a person there, and only the walk moves in the picture.
 				var made := _flat_view(Vector2i(roundi(1.2 / metres * pixels_a_radian), roundi(2.0 / metres * pixels_a_radian)), 2.0)
 				var view: SubViewport = made[0]
@@ -488,7 +490,8 @@ func _levels() -> void:
 					made[1].position = person + Vector3(0.6, 0.0, 0.8) * metres + Vector3.UP * 0.9
 					made[1].look_at(person + Vector3.UP * 0.9)
 					var far := metres * (1.4 if frame < 200 else 0.6)
-					for other in 4:
+					crowd.farthest = reaches.duplicate()
+					for other in Crowd.LEVELS - 1:
 						crowd.farthest[other] = far if other == level else metres * (0.1 if other < level else 4.0)
 					crowd.least = crowd.farthest
 					crowd.step(made[1].position, now, FRAME_SECONDS)
@@ -517,7 +520,7 @@ func _levels() -> void:
 				var share := during[-1] / before[int(before.size() * 0.95)]
 				worst = maxf(worst, share)
 				each.append("%.2f" % share)
-		crowd.farthest = Crowd.FARTHEST_METRES
+		crowd.farthest = []
 		crowd.least = Crowd.LEAST_METRES
 		var what := "%d changes of mesh, a frame changes at most %.2f times as much as a frame before (limit %.1f): %s" % [changes_seen, worst, CHANGE_MOST, " ".join(each)]
 		var all: bool = changes_seen == crowd.bakes.size() * (Crowd.LEVELS - 1)
