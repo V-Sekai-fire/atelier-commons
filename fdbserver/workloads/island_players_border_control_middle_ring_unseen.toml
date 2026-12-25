@@ -1,0 +1,10 @@
+# Planted control for island_players_border: whoever is in ring 1 is not sent. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPlayersBorderControlMiddleRingUnseen'
+    [[test.workload]]
+    testName = 'IslandPlayers'
+    scenario = 'border'
+    plant_border = 'middle_ring_unseen'

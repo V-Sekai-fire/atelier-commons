@@ -48,6 +48,25 @@
 // and a slow neighbour's cubes move at its pace. A holder whose tick waits sends the state it has again, so slow is
 // told from silent.
 //
+// Everything else is told between holders too: on every tick the cubes near anybody or anything of the other island,
+// and on every 8th tick all of them. A person is told of when the receiver, who steps them on as they last went, would
+// be wrong about them (people_intents.h), however far they are. What has been heard of another island is kept in
+// `abroad`.
+//
+// Leaving is said, and silence is not leaving. The people of an island whose holder is not heard walk on for as long as
+// a MOVE is held, and then stand, until the next holder speaks of them, or for SILENT_ISLAND_KEPT_TICKS.
+//
+// A person is in one island. Their HELLO counts their visits, across all islands (island_commands.h), and the holder
+// with the higher count speaks for them. The holder they were with speaks until it hears from the other that they are
+// there, and then takes them out, in the tick in which it has the other's word of them to hand on. The one they come to
+// starts them where the last word of them, stepped on to now, has them.
+//
+// The ticks of two islands are counted apart. What a holder tells carries the count of its timer, and gives back the
+// other's count that it heard last and how long ago, so the receiver has the length of a round trip in its own ticks. A
+// state is half of the shortest one old when it is taken. Both ways take up to a tick to be taken, at the next timer,
+// so this is right to within one tick, and to half of what the network's two ways differ by: an eighth of a metre at a
+// walk.
+//
 // The tick never passes the last committed tick by more than DURABILITY_WINDOW_TICKS. What the machine holds of
 // a cube is what its own transactions reported, and it is only read while the island is held: a fenced machine
 // stops, and its memory goes with it.
@@ -58,6 +77,8 @@
 #include "fdbserver/islandauthority/island_players.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/islandauthority/party_schedule.h"
+#include "fdbserver/netphys/people_intents.h"
+#include "fdbserver/netphys/sight_rings.h"
 #include "fdbserver/netphys/NetphysLease.h"
 #include "fdbserver/netphys/NetphysVisCheck.h"
 #include "fdbserver/netphys/NetphysWire.h"
@@ -65,6 +86,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -80,7 +102,7 @@ constexpr int ANSWER_COMMITTED = 0;
 constexpr int ANSWER_CONFLICT = 2;
 constexpr int ANSWER_ERROR = 3;
 constexpr int ANSWER_UNKNOWN = 4;
-constexpr int ANSWER_BUSY = netphys::ANSWER_BUSY; // nothing of the action was taken, and nothing of it can land
+constexpr int ANSWER_BUSY = netphys::ANSWER_BUSY; // nothing more of it can land, and it may have been done before
 constexpr int ANSWER_PENDING = netphys::ANSWER_PENDING; // it may have landed
 
 struct IslandMachine {
@@ -115,6 +137,62 @@ struct IslandMachine {
 		const char* kept_by = nullptr; // planted: the defect without which it would not be here
 	};
 
+	static constexpr uint64_t NOT_MEASURED = std::numeric_limits<uint64_t>::max();
+	// What a holder sends of its island: all of it when `whole`, or what is near the other island.
+	struct PersonThere {
+		PersonSeen person;
+		uint64_t visit = 0; // of the person's visits to islands, which one this is
+		uint64_t epoch = 0; // the island's lease and tick at which they were so
+		uint64_t tick = 0;
+		uint64_t heard_at = 0; // the count of timer ticks when it was heard
+	};
+	struct IslandTold {
+		uint32_t zone = 0;
+		uint64_t owner = 0;
+		uint64_t epoch = 0;
+		uint64_t tick = 0;
+		bool whole = false;
+		uint64_t clock = 0; // the count of its timer
+		uint64_t echo = 0; // the receiver's count as it was last heard, and how many of its own ticks ago
+		uint64_t echo_held = 0;
+		std::vector<CubeState> cubes; // by gid
+		std::vector<PersonThere> people; // by player
+	};
+	struct CubeThere {
+		CubeState cube;
+		uint64_t epoch = 0;
+		uint64_t tick = 0;
+	};
+	struct IslandAbroad {
+		std::pair<uint64_t, uint64_t> whole = { 0, 0 }; // the epoch and tick of the newest whole one
+		std::map<uint32_t, CubeThere> cubes; // by gid
+		std::map<uint32_t, PersonThere> people; // by player
+		std::map<uint32_t, std::pair<uint64_t, uint64_t>> left; // by player: the epoch and tick they left at
+		std::pair<uint64_t, uint64_t> newest = { 0, 0 }; // the epoch and tick its holder last told of anything at
+		uint64_t heard_at = 0; // the count of timer ticks then
+		uint64_t clock = 0; // and its holder's
+		uint64_t round_trip = NOT_MEASURED; // the shortest, in timer ticks, under this epoch
+		// By how much this holder's timer is ahead of theirs, with the quickest message on its way: the least of the last
+		// CLOCKS_HEARD messages, and of those since then. The two timers drift apart, so an old one says nothing.
+		std::optional<int64_t> timer_ahead;
+		std::optional<int64_t> timer_ahead_lately;
+		uint64_t clocks_heard = 0;
+		// The last of their ticks that people were shown at, and which of this island's ticks that was called.
+		std::pair<uint64_t, uint64_t> shown_at = { 0, 0 };
+	};
+	static constexpr uint64_t CLOCKS_HEARD = 64;
+
+	// What another island's holder has been told of the people of this one.
+	struct HolderTold {
+		std::pair<uint64_t, uint64_t> lease = { 0, 0 }; // the holder, and the epoch it holds its island under
+		struct Person {
+			netphys::intents::Told told;
+			uint64_t visit = 0;
+			std::optional<uint64_t> left_at; // the count of timer ticks
+		};
+		std::map<uint32_t, Person> people; // by player
+	};
+
 	enum class EventKind {
 		start,
 		claimed,
@@ -140,6 +218,7 @@ struct IslandMachine {
 		committed,
 		neighbours_read,
 		neighbour_shown,
+		island_told,
 		halt
 	};
 	struct Event {
@@ -169,6 +248,9 @@ struct IslandMachine {
 		std::vector<uint32_t> zones; // claimed: every zone there is, in their order
 		std::vector<NeighbourReading> neighbours; // neighbours_read, when its outcome is ANSWER_COMMITTED
 		NeighbourLive live; // neighbour_shown
+		IslandTold told; // island_told
+		uint64_t visit = 0; // greeted: which of the player's visits this is
+		std::optional<netphys::player::Place> stood; // greeted: where they stood in the island they come from
 		// claimed: the party as the rows have it, and the seed of its schedule
 		uint64_t party_seed = 0;
 		uint64_t party_period = 0;
@@ -210,6 +292,7 @@ struct IslandMachine {
 		load,
 		read_neighbours,
 		send_shown,
+		tell_island,
 		commit,
 		reply,
 		deliver,
@@ -239,6 +322,8 @@ struct IslandMachine {
 		// send_shown: whom to, the reading by which its cubes are near, and the state to send
 		NeighbourReading to;
 		NeighbourLive state;
+		IslandTold told; // tell_island, to the holder `to` names
+		std::map<uint32_t, IslandAbroad> abroad; // deliver: by zone, with nobody that is here or in two of them
 		// commit, when the party moved in the span: its period and point, to be written with the span. announce:
 		// the party now, and the tick of its next move.
 		bool party_moved = false;
@@ -292,6 +377,26 @@ struct IslandMachine {
 		bool is_greet = false;
 		bool is_part = false;
 		SessionCommand session_command;
+
+		// Whether both ask for the same thing, whichever connection each came on.
+		bool same_as(PendingAction const& p_other) const {
+			if (is_build || p_other.is_build) {
+				return is_build == p_other.is_build && build_command == p_other.build_command;
+			}
+			if (is_like || p_other.is_like) {
+				return is_like == p_other.is_like && like_command == p_other.like_command;
+			}
+			if (is_enter || p_other.is_enter) {
+				return is_enter == p_other.is_enter && enter_command == p_other.enter_command;
+			}
+			if (is_greet || is_part || p_other.is_greet || p_other.is_part) {
+				return is_greet == p_other.is_greet && is_part == p_other.is_part &&
+				       session_command == p_other.session_command;
+			}
+			return request.action == p_other.request.action && request.zone == p_other.request.zone &&
+			       request.gid == p_other.request.gid && request.player == p_other.request.player &&
+			       identified == p_other.identified && request_identity == p_other.request_identity;
+		}
 	};
 	struct Attempt {
 		CommittedSpan span;
@@ -351,6 +456,10 @@ struct IslandMachine {
 	std::map<uint32_t, uint64_t> jumped_at; // by gid: the tick a shown cube jumped, or was first shown, at
 	std::vector<NeighbourLive> arrived; // since the timer last fired
 	std::map<uint32_t, NeighbourLive> live; // by zone
+	std::vector<IslandTold> arrived_told; // since the timer last fired
+	std::map<uint32_t, IslandAbroad> abroad; // by zone
+	std::map<uint32_t, HolderTold> holders_told; // by zone
+	std::map<uint32_t, std::pair<uint64_t, uint64_t>> whole_told; // by zone: which owner was sent the whole, and when
 	std::map<uint32_t, std::pair<uint64_t, uint64_t>> live_newest; // epoch and tick of the newest ever taken
 	std::deque<PendingAction> pending_actions;
 	std::deque<uint32_t> pending_loads;
@@ -358,6 +467,11 @@ struct IslandMachine {
 	// writes: once a span commits, that transaction can no longer land, and the cube's row is read again.
 	std::vector<uint32_t> loads_after_commit;
 	std::vector<uint32_t> loads_after_next_commit;
+	// The action in its transaction, and, for as long as such a cube waits, those that ended unknown: a copy of one
+	// that is asked for again may be the one that lands.
+	std::optional<PendingAction> begun;
+	std::vector<PendingAction> unknown_until_commit;
+	std::vector<PendingAction> unknown_until_next_commit;
 
 	uint64_t moved = 0;
 	// The party: a point that jumps on the seeded schedule (party_schedule.h) each time the island's tick
@@ -384,6 +498,7 @@ struct IslandMachine {
 	struct Bound {
 		uint64_t token = 0;
 		uint32_t player = 0;
+		uint64_t visit = 0; // of the player's visits to islands
 		std::map<uint32_t, uint64_t> newest_push; // each cube it moved: the newest of its ticks taken for that cube
 	};
 	std::map<uint64_t, Bound> bound;
@@ -491,8 +606,16 @@ struct IslandMachine {
 			shown_epoch = p_event.shown_epoch;
 			players.places.clear();
 			players.start_points = p_event.start_points;
-			players.places.insert(p_event.restored_places.begin(), p_event.restored_places.end());
+			if (defects == nullptr || !defects->places_not_restored) {
+				players.places.insert(p_event.restored_places.begin(), p_event.restored_places.end());
+			} else if (!p_event.restored_places.empty()) {
+				defects->took_effect("places_not_restored");
+			}
 			arrived.clear();
+			arrived_told.clear();
+			abroad.clear();
+			whole_told.clear();
+			holders_told.clear();
 			jumped_at.clear();
 			read_neighbours(actions);
 			actions.push_back(plain(ActionKind::set_tick_timer));
@@ -522,6 +645,8 @@ struct IslandMachine {
 			ticks_since_sweep++;
 			actions.push_back(plain(ActionKind::set_tick_timer));
 			take_arrived();
+			take_told();
+			hand_over();
 			note_rings(); // before the island's own cubes move or go
 			stepped = false;
 			stood = false;
@@ -541,7 +666,13 @@ struct IslandMachine {
 				tick++;
 				move_party();
 				show();
-				people_now = players.step(zone, tick, tick, stamp_of(tick, 0), people_defects(*defects));
+				people_now = players.step(zone, tick, stamp_of(tick, 0), people_defects(*defects));
+				for (PersonSeen& person : people_now) {
+					person.avatar.crossings = (uint32_t)visit_of(person.avatar.player);
+				}
+				for (std::pair<const uint32_t, IslandAbroad>& island : abroad) {
+					show_at(island.second);
+				}
 				actions.push_back(deliver());
 			}
 			if (!quiet()) {
@@ -549,6 +680,7 @@ struct IslandMachine {
 				actions.push_back(announce());
 			}
 			send_shown(actions);
+			tell_islands(actions);
 			read_neighbours(actions);
 			stands = at_bound() && !stepped;
 			missed_in_stand = missed_in_stand && stands;
@@ -623,6 +755,10 @@ struct IslandMachine {
 				}
 				welcomed.token = p_event.session_command.token;
 				welcomed.player = p_event.session_command.player;
+				welcomed.visit = p_event.visit;
+				if (p_event.stood.has_value()) {
+					stand_at(welcomed.player, *p_event.stood);
+				}
 				Action action = plain(ActionKind::welcome);
 				action.session = p_event.session;
 				action.session_command = p_event.session_command;
@@ -662,6 +798,7 @@ struct IslandMachine {
 			break;
 		case EventKind::entered:
 			in_flight = false;
+			ended(p_event);
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
 				break;
@@ -672,6 +809,7 @@ struct IslandMachine {
 			break;
 		case EventKind::liked:
 			in_flight = false;
+			ended(p_event);
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
 				break;
@@ -684,6 +822,7 @@ struct IslandMachine {
 			break;
 		case EventKind::built:
 			in_flight = false;
+			ended(p_event);
 			built_early.erase(p_event.build_command.gid);
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
@@ -707,6 +846,7 @@ struct IslandMachine {
 			break;
 		case EventKind::move:
 			if (may_act(p_event.session, p_event.move.zone, p_event.move.player)) {
+				enter_from_abroad(p_event.move.player);
 				players.take_move(p_event.move, tick);
 			}
 			break;
@@ -718,6 +858,7 @@ struct IslandMachine {
 		case EventKind::applied:
 			in_flight = false;
 			applying = false;
+			ended(p_event);
 			if (released_unposed.erase(p_event.gid) != 0 && p_event.outcome == ANSWER_COMMITTED && !p_event.repeated) {
 				defects->took_effect("release_without_pose");
 			}
@@ -793,6 +934,8 @@ struct IslandMachine {
 				}
 				loads_after_next_commit = loads_after_commit;
 				loads_after_commit.clear();
+				unknown_until_next_commit = unknown_until_commit;
+				unknown_until_commit.clear();
 				actions.push_back(beat());
 			} else {
 				attempt->sent = true;
@@ -811,6 +954,11 @@ struct IslandMachine {
 					} else {
 						neighbours.insert(known, read);
 					}
+					if (read.tick != 0) {
+						IslandTold rows{ read.zone, read.lease_owner, read.epoch, read.tick, true, 0, 0,
+							             0,         read.cubes,       {} };
+						keep(rows);
+					}
 				}
 			}
 			nearest_since_read.clear();
@@ -819,6 +967,9 @@ struct IslandMachine {
 		case EventKind::neighbour_shown:
 			arrived.push_back(p_event.live);
 			arrived.back().arrived_at = timer_ticks;
+			break;
+		case EventKind::island_told:
+			arrived_told.push_back(p_event.told);
 			break;
 		case EventKind::halt:
 			state = State::stopped;
@@ -939,7 +1090,8 @@ private:
 						defects->took_effect("ring_forgotten");
 					}
 					due = timer_ticks >= read_asked_at[neighbour] + ring_every_ticks(ring) ||
-					      (sent != live.end() && sent->second.epoch > reading.lease_epoch);
+					      (sent != live.end() && sent->second.epoch > reading.lease_epoch) ||
+					      abroad[neighbour].whole.first > reading.lease_epoch;
 					if (due && defects != nullptr && defects->reading_missed_standing && at_bound() && !stepped &&
 					    !missed_in_stand) {
 						defects->took_effect("reading_missed_standing");
@@ -1064,6 +1216,368 @@ private:
 			r_actions.push_back(std::move(action));
 		}
 	}
+	// Newer states of what another island has. A whole one also says which cubes it no longer has.
+	void keep(IslandTold const& p_told) {
+		IslandAbroad& there = abroad[p_told.zone];
+		std::pair<uint64_t, uint64_t> at{ p_told.epoch, p_told.tick };
+		if (at < there.whole) {
+			return;
+		}
+		for (CubeState const& cube : p_told.cubes) {
+			CubeThere& known = there.cubes[cube.pose.gid];
+			if (std::pair(known.epoch, known.tick) <= at) {
+				known = CubeThere{ cube, p_told.epoch, p_told.tick };
+			}
+		}
+		for (PersonThere const& person : p_told.people) {
+			uint32_t player = person.person.avatar.player;
+			std::map<uint32_t, std::pair<uint64_t, uint64_t>>::iterator left = there.left.find(player);
+			if (left != there.left.end() && at <= left->second) {
+				continue;
+			}
+			if (person.person.avatar.parts == netphys::player::PARTS_LEFT) {
+				std::map<uint32_t, PersonThere>::iterator goes = there.people.find(player);
+				if (goes != there.people.end() && std::pair(goes->second.epoch, goes->second.tick) <= at) {
+					there.people.erase(goes);
+				}
+				there.left[player] = at;
+				continue;
+			}
+			there.left.erase(player);
+			PersonThere& known = there.people[player];
+			if (std::pair(known.epoch, known.tick) <= at) {
+				known = person;
+				known.epoch = p_told.epoch;
+				known.tick = p_told.tick;
+				known.heard_at = timer_ticks;
+			}
+		}
+		if (p_told.whole) {
+			there.whole = at;
+			std::erase_if(there.cubes, [&at](std::pair<const uint32_t, CubeThere> const& p_known) {
+				return std::pair(p_known.second.epoch, p_known.second.tick) < at;
+			});
+		}
+	}
+	// What came of other islands since the timer last fired, in the order of zone, epoch and tick and not of arrival.
+	void take_told() {
+		std::stable_sort(
+		    arrived_told.begin(), arrived_told.end(), [](IslandTold const& p_one, IslandTold const& p_other) {
+			    return std::tie(p_one.zone, p_one.epoch, p_one.tick) <
+			           std::tie(p_other.zone, p_other.epoch, p_other.tick);
+		    });
+		for (IslandTold const& told : arrived_told) {
+			bool lost = std::any_of(neighbours.begin(), neighbours.end(), [&told](NeighbourReading const& p_reading) {
+				return p_reading.zone == told.zone && told.epoch < p_reading.lease_epoch;
+			});
+			if (!lost) {
+				hear(told);
+				keep(told);
+			}
+		}
+		arrived_told.clear();
+		for (std::pair<const uint32_t, NeighbourLive> const& entry : live) {
+			NeighbourLive const& state = entry.second;
+			keep(IslandTold{ state.zone, state.owner, state.epoch, state.tick, false, 0, 0, 0, state.cubes, {} });
+		}
+		for (std::pair<const uint32_t, IslandAbroad>& island : abroad) {
+			bool silent = timer_ticks > island.second.heard_at + SILENT_ISLAND_KEPT_TICKS;
+			uint64_t spoke_at = island.second.heard_at;
+			if (defects != nullptr && defects->silent_cubes_dropped && !island.second.cubes.empty() &&
+			    timer_ticks > spoke_at + NEIGHBOUR_HELD_TICKS) {
+				defects->took_effect("silent_cubes_dropped");
+				island.second.cubes.clear();
+			}
+			std::erase_if(island.second.people,
+			              [silent, spoke_at](std::pair<const uint32_t, PersonThere> const& p_known) {
+				              return silent || spoke_at > p_known.second.heard_at + PERSON_ABROAD_KEPT_TICKS;
+			              });
+		}
+	}
+	// When an island's holder was last heard, and how far its clock is from here.
+	void hear(IslandTold const& p_told) {
+		IslandAbroad& there = abroad[p_told.zone];
+		std::pair<uint64_t, uint64_t> at{ p_told.epoch, p_told.tick };
+		if (at <= there.newest) {
+			return;
+		}
+		if (there.newest.first != p_told.epoch) {
+			there.round_trip = NOT_MEASURED;
+			there.timer_ahead.reset();
+			there.timer_ahead_lately.reset();
+			there.clocks_heard = 0;
+			there.shown_at = { 0, there.shown_at.second };
+			there.left.clear();
+			for (std::pair<const uint32_t, PersonThere>& person : there.people) {
+				person.second = standing(there, person.second); // until the new holder speaks of them
+			}
+		}
+		there.newest = at;
+		there.heard_at = timer_ticks;
+		there.clock = p_told.clock;
+		if (p_told.echo != 0 && p_told.echo + p_told.echo_held <= timer_ticks) {
+			there.round_trip = std::min(there.round_trip, timer_ticks - p_told.echo - p_told.echo_held);
+		}
+		if (p_told.clock != 0) {
+			int64_t ahead = (int64_t)(timer_ticks - p_told.clock);
+			there.timer_ahead_lately = std::min(there.timer_ahead_lately.value_or(ahead), ahead);
+			there.timer_ahead = std::min(there.timer_ahead.value_or(ahead), ahead);
+			if (++there.clocks_heard % CLOCKS_HEARD == 0) {
+				there.timer_ahead = there.timer_ahead_lately;
+				there.timer_ahead_lately.reset();
+			}
+		}
+	}
+	// Which tick of this island the newest one heard of another was: the viewers here are told of its people in ticks of
+	// this island, and never of a tick that is still to come. A later tick there is a later one here.
+	void show_at(IslandAbroad& r_there) const {
+		if (r_there.newest.second == r_there.shown_at.first || r_there.clock == 0) {
+			return;
+		}
+		int64_t way = r_there.round_trip == NOT_MEASURED ? 0 : (int64_t)(r_there.round_trip / 2);
+		int64_t ago = (int64_t)(timer_ticks - r_there.clock) - r_there.timer_ahead.value_or(0) + way;
+		uint64_t here = tick - std::min<uint64_t>(tick, (uint64_t)std::max<int64_t>(ago, 0));
+		r_there.shown_at = { r_there.newest.second, std::min(tick, std::max(here, r_there.shown_at.second + 1)) };
+	}
+	// Somebody of another island as this one's viewers are told of them.
+	static PersonThere in_ticks_of_here(IslandAbroad const& p_there, PersonThere p_person, uint64_t p_tick) {
+		int64_t later = (int64_t)(p_person.person.avatar.tick - p_there.shown_at.first);
+		uint64_t here = std::min(p_tick, (uint64_t)std::max<int64_t>((int64_t)p_there.shown_at.second + later, 1));
+		netphys::player::Avatar& avatar = p_person.person.avatar;
+		avatar.tick = here;
+		avatar.hlc = stamp_of(here, 0);
+		avatar.crossings = (uint32_t)p_person.visit;
+		for (netphys::player::TrackedPart& part : p_person.person.parts) {
+			part.tick = here;
+			part.hlc = avatar.hlc;
+		}
+		return p_person;
+	}
+	// Somebody of another island as they are p_ahead ticks after its holder last spoke: as they were last told to go.
+	static PersonThere stepped_on(IslandAbroad const& p_there, PersonThere p_person, uint64_t p_ahead) {
+		netphys::player::Avatar& avatar = p_person.person.avatar;
+		uint64_t to = p_there.newest.second + p_ahead;
+		if (p_person.epoch != p_there.newest.first) {
+			return p_person;
+		}
+		if (avatar.tick < to) {
+			avatar.root = netphys::intents::stepped(avatar.root, avatar.velocity, to - avatar.tick);
+			avatar.tick = to;
+			avatar.hlc = stamp_of(to, 0);
+		}
+		p_person.tick = avatar.tick;
+		return p_person;
+	}
+	// Somebody whose island is silent: they went on for as long as a MOVE is held.
+	static PersonThere standing(IslandAbroad const& p_there, PersonThere const& p_person) {
+		PersonThere person = stepped_on(p_there, p_person, netphys::player::MOVE_HELD_TICKS);
+		person.person.avatar.velocity = {};
+		person.person.avatar.parts = 0;
+		person.person.parts.clear();
+		return person;
+	}
+	// A person as the newest of their visits to another island has them.
+	PersonThere const* person_abroad(uint32_t p_player) const {
+		PersonThere const* newest = nullptr;
+		for (std::pair<const uint32_t, IslandAbroad> const& island : abroad) {
+			std::map<uint32_t, PersonThere>::const_iterator there = island.second.people.find(p_player);
+			if (there != island.second.people.end() && (newest == nullptr || newest->visit < there->second.visit)) {
+				newest = &there->second;
+			}
+		}
+		return newest;
+	}
+	uint64_t visit_of(uint32_t p_player) const {
+		uint64_t visit = 0;
+		for (std::pair<const uint64_t, Bound> const& entry : bound) {
+			visit = entry.second.player == p_player ? std::max(visit, entry.second.visit) : visit;
+		}
+		return visit;
+	}
+	// Whoever has gone on to another island is spoken for by its holder from here on.
+	void hand_over() {
+		if (state != State::held) {
+			return;
+		}
+		for (std::map<uint64_t, Bound>::iterator entry = bound.begin(); entry != bound.end();) {
+			PersonThere const* there = person_abroad(entry->second.player);
+			if (there == nullptr || there->visit <= entry->second.visit) {
+				++entry;
+				continue;
+			}
+			if (defects != nullptr && defects->handed_over_never) {
+				defects->took_effect("handed_over_never");
+				++entry;
+				continue;
+			}
+			players.closed(entry->first);
+			entry = bound.erase(entry);
+		}
+	}
+	void stand_at(uint32_t p_player, netphys::player::Place const& p_place) {
+		std::map<uint32_t, netphys::people::People::Person>::iterator person = players.people.find(p_player);
+		if (person == players.people.end()) {
+			players.places[p_player] = p_place;
+		} else {
+			person->second.line = netphys::people::Timeline(p_place, person->second.line.tick());
+		}
+		players.moved.insert(p_player);
+	}
+	// Somebody whose first MOVE here has come goes on from where the other island had them last.
+	void enter_from_abroad(uint32_t p_player) {
+		PersonThere const* there = players.people.contains(p_player) ? nullptr : person_abroad(p_player);
+		if (there == nullptr || there->visit >= visit_of(p_player)) {
+			return;
+		}
+		if (defects != nullptr && defects->crossing_forgets_place) {
+			defects->took_effect("crossing_forgets_place");
+			players.places.erase(p_player);
+			return;
+		}
+		IslandAbroad const& island = abroad.at(there->person.avatar.zone);
+		uint64_t since = std::min(timer_ticks - island.heard_at, netphys::player::MOVE_HELD_TICKS);
+		uint64_t way = island.round_trip == NOT_MEASURED ? 0 : island.round_trip / 2;
+		stand_at(
+		    p_player,
+		    stepped_on(island, *there, since + std::min(way, netphys::player::MOVE_HELD_TICKS)).person.avatar.root);
+	}
+	// What another holder is to be told of this island's people now.
+	std::vector<PersonThere> people_to_tell(NeighbourReading const& p_to,
+	                                        std::vector<PersonThere> const& p_here,
+	                                        std::vector<netphys::vischeck::Point> const& p_theirs) {
+		HolderTold& holder = holders_told[p_to.zone];
+		std::pair<uint64_t, uint64_t> lease{ p_to.lease_owner, p_to.lease_epoch };
+		if (holder.lease != lease) {
+			holder = HolderTold{ lease, {} };
+		}
+		std::vector<PersonThere> told;
+		std::set<uint32_t> here;
+		for (PersonThere const& person : p_here) {
+			netphys::player::Avatar const& avatar = person.person.avatar;
+			here.insert(avatar.player);
+			HolderTold::Person& known = holder.people[avatar.player];
+			known.visit = person.visit;
+			known.left_at.reset();
+			bool wrong = known.told.look(0, netphys::intents::State{ avatar, epoch }, timer_ticks);
+			if (wrong || (!person.person.parts.empty() &&
+			              near_any(p_theirs, netphys::people::point_of_root(avatar.root), PARTS_TOLD_MICROMETRES))) {
+				told.push_back(person);
+			}
+		}
+		std::erase_if(holder.people, [&](std::pair<const uint32_t, HolderTold::Person>& p_known) {
+			if (here.contains(p_known.first)) {
+				return false;
+			}
+			HolderTold::Person& known = p_known.second;
+			PersonThere const* there = person_abroad(p_known.first);
+			if (there != nullptr && there->visit > known.visit) {
+				return true; // in another island, whose holder speaks for them
+			}
+			if (!known.left_at.has_value()) {
+				known.left_at = timer_ticks;
+			}
+			if (timer_ticks > *known.left_at + netphys::intents::LEFT_TOLD_STEPS) {
+				return true;
+			}
+			netphys::intents::State state = known.told.last();
+			state.avatar.velocity = {};
+			state.avatar.parts = netphys::player::PARTS_LEFT;
+			state.avatar.tick = tick;
+			state.avatar.hlc = stamp_of(tick, 0);
+			if (known.told.look(0, state, timer_ticks)) {
+				if (defects != nullptr && defects->leaving_unsaid) {
+					defects->took_effect("leaving_unsaid");
+				} else {
+					told.push_back(PersonThere{ PersonSeen{ state.avatar, {} }, known.visit, epoch, tick, 0 });
+				}
+			}
+			return false;
+		});
+		return told;
+	}
+	// What this island has, to the holder of every other: on each tick the cubes near anybody or anything of theirs,
+	// and all of them by turns, and at once to a holder that has never had them; and of people what it does not know.
+	void tell_islands(std::vector<Action>& r_actions) {
+		if (!stepped || shown_epoch != epoch) {
+			return;
+		}
+		std::vector<PersonThere> here;
+		for (PersonSeen const& person : people_now) {
+			here.push_back(PersonThere{ person, visit_of(person.avatar.player), epoch, tick, 0 });
+		}
+		for (NeighbourReading const& reading : neighbours) {
+			if (reading.lease_owner == 0 || reading.lease_owner == owner) {
+				continue;
+			}
+			std::pair<uint64_t, uint64_t>& last = whole_told[reading.zone];
+			Action action = plain(ActionKind::tell_island);
+			action.to = reading;
+			IslandTold& told = action.told;
+			told = IslandTold{ zone, owner, epoch, tick, false, timer_ticks, 0, 0, {}, {} };
+			std::map<uint32_t, IslandAbroad>::const_iterator heard = abroad.find(reading.zone);
+			if (heard != abroad.end() && heard->second.clock != 0) {
+				told.echo = heard->second.clock;
+				told.echo_held = timer_ticks - heard->second.heard_at;
+			}
+			told.whole = last.first != reading.lease_owner ||
+			             netphys::sight::turn_since(last.second, tick, WHOLE_ISLAND_EVERY_TICKS, reading.zone);
+			if (told.whole) {
+				last = { reading.lease_owner, tick };
+			}
+			std::vector<netphys::vischeck::Point> theirs = places_abroad(reading.zone);
+			std::set<uint32_t> sent_already; // with the state of this tick that send_shown sends
+			for (Action const& other : r_actions) {
+				if (other.kind == ActionKind::send_shown && other.to.zone == reading.zone) {
+					for (CubeState const& cube : other.state.cubes) {
+						sent_already.insert(cube.pose.gid);
+					}
+				}
+			}
+			for (std::pair<const uint32_t, CubeState> const& entry : shown) {
+				if (told.whole || (!sent_already.contains(entry.first) &&
+				                   near_any(theirs, place_of(entry.second), TOLD_EVERY_TICK_MICROMETRES))) {
+					told.cubes.push_back(entry.second);
+				}
+			}
+			if (defects != nullptr && defects->people_untold) {
+				if (!here.empty()) {
+					defects->took_effect("people_untold");
+				}
+			} else {
+				told.people = people_to_tell(reading, here, theirs);
+			}
+			r_actions.push_back(std::move(action)); // with nothing in it, it still says that the island goes on
+		}
+	}
+	// Where everybody and everything of another island is, as far as it was heard.
+	std::vector<netphys::vischeck::Point> places_abroad(uint32_t p_zone) const {
+		std::vector<netphys::vischeck::Point> places;
+		std::map<uint32_t, IslandAbroad>::const_iterator island = abroad.find(p_zone);
+		if (island == abroad.end()) {
+			return places;
+		}
+		for (std::pair<const uint32_t, CubeThere> const& cube : island->second.cubes) {
+			places.push_back(place_of(cube.second.cube));
+		}
+		if (defects != nullptr && defects->near_by_cubes_alone) {
+			if (!island->second.people.empty()) {
+				defects->took_effect("near_by_cubes_alone");
+			}
+			return places;
+		}
+		for (std::pair<const uint32_t, PersonThere> const& person : island->second.people) {
+			places.push_back(
+			    netphys::people::point_of_root(stepped_on(island->second, person.second, 0).person.avatar.root));
+		}
+		return places;
+	}
+	static bool near_any(std::vector<netphys::vischeck::Point> const& p_places,
+	                     netphys::vischeck::Point const& p_place,
+	                     int64_t p_micrometres) {
+		return std::any_of(p_places.begin(), p_places.end(), [&](netphys::vischeck::Point const& p_other) {
+			return netphys::vischeck::withinUm(p_other, p_place, p_micrometres);
+		});
+	}
 	static netphys::vischeck::Point place_of(CubeState const& p_cube) {
 		return netphys::vischeck::Point{ p_cube.pose.posUm[0], p_cube.pose.posUm[1], p_cube.pose.posUm[2] };
 	}
@@ -1173,6 +1687,24 @@ private:
 		for (std::pair<const uint32_t, NeighbourLive> const& entry : live) {
 			action.live.push_back(entry.second);
 		}
+		action.abroad = abroad;
+		for (std::pair<const uint32_t, IslandAbroad>& island : action.abroad) {
+			std::erase_if(island.second.people, [this](std::pair<const uint32_t, PersonThere> const& p_known) {
+				if (defects != nullptr && defects->handed_over_never) {
+					return false; // planted: whoever speaks of them is handed on
+				}
+				bool here = std::any_of(people_now.begin(), people_now.end(), [&p_known](PersonSeen const& p_person) {
+					return p_person.avatar.player == p_known.first;
+				});
+				return here || person_abroad(p_known.first)->visit != p_known.second.visit;
+			});
+			bool silent = timer_ticks > island.second.heard_at + netphys::player::MOVE_HELD_TICKS;
+			for (std::pair<const uint32_t, PersonThere>& person : island.second.people) {
+				person.second =
+				    silent ? standing(island.second, person.second) : stepped_on(island.second, person.second, 0);
+				person.second = in_ticks_of_here(island.second, person.second, tick);
+			}
+		}
 		return action;
 	}
 	void stop(std::vector<Action>& r_actions) {
@@ -1182,8 +1714,13 @@ private:
 		pending_loads.clear();
 		bound.clear();
 		players = netphys::people::People{};
+		abroad.clear();
+		arrived_told.clear();
 		loads_after_commit.clear();
 		loads_after_next_commit.clear();
+		begun.reset();
+		unknown_until_commit.clear();
+		unknown_until_next_commit.clear();
 		r_actions.push_back(plain(ActionKind::fenced));
 	}
 
@@ -1202,13 +1739,45 @@ private:
 		}
 	}
 
+	void ended(const Event& p_event) {
+		if (p_event.outcome == ANSWER_UNKNOWN && begun.has_value()) {
+			unknown_until_commit.push_back(*begun);
+		}
+		begun.reset();
+	}
+
+	// What an action is told that is not taken now. "Busy" says that nothing of it can land, so it is not said while
+	// an earlier copy waits, is in its transaction, or ended with nothing known.
+	int not_taken(PendingAction const& p_asked) const {
+		if (begun.has_value() && begun->same_as(p_asked)) {
+			return ANSWER_PENDING;
+		}
+		for (PendingAction const& waiting : pending_actions) {
+			if (waiting.same_as(p_asked)) {
+				return ANSWER_PENDING;
+			}
+		}
+		for (std::vector<PendingAction> const* unknown : { &unknown_until_commit, &unknown_until_next_commit }) {
+			for (PendingAction const& earlier : *unknown) {
+				if (earlier.same_as(p_asked)) {
+					return ANSWER_PENDING;
+				}
+			}
+		}
+		return ANSWER_BUSY;
+	}
+
 	void take_build(const Event& p_event, std::vector<Action>& r_actions) {
 		if (p_event.build_command.zone != zone || !of_its_session(p_event.session, p_event.build_command.player)) {
 			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.build_command.gid));
 			return;
 		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_build = true;
+		pending.build_command = p_event.build_command;
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, p_event.build_command.gid));
+			r_actions.push_back(reply(p_event.session, not_taken(pending), p_event.build_command.gid));
 			return;
 		}
 		if (defects != nullptr && defects->build_shown_before_commit) {
@@ -1223,10 +1792,6 @@ private:
 				return;
 			}
 		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.is_build = true;
-		pending.build_command = p_event.build_command;
 		wait_in_line(pending);
 	}
 
@@ -1255,19 +1820,19 @@ private:
 			r_actions.push_back(action);
 			return;
 		}
-		if (quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, 0)); // not now: it says HELLO again
-			return;
-		}
-		for (PendingAction const& pending : pending_actions) {
-			if (pending.is_greet && pending.session == p_event.session) {
-				return;
-			}
-		}
 		PendingAction pending;
 		pending.session = p_event.session;
 		pending.is_greet = true;
 		pending.session_command = p_event.session_command;
+		if (quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
+			r_actions.push_back(reply(p_event.session, not_taken(pending), 0)); // not now: it says HELLO again
+			return;
+		}
+		for (PendingAction const& waiting : pending_actions) {
+			if (waiting.is_greet && waiting.session == p_event.session) {
+				return;
+			}
+		}
 		wait_in_line(pending);
 	}
 
@@ -1312,8 +1877,12 @@ private:
 			r_actions.push_back(enter_answer(p_event, ANSWER_ERROR));
 			return;
 		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_enter = true;
+		pending.enter_command = p_event.enter_command;
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(enter_answer(p_event, ANSWER_BUSY));
+			r_actions.push_back(enter_answer(p_event, not_taken(pending)));
 			return;
 		}
 		for (PendingAction const& waiting : pending_actions) {
@@ -1322,10 +1891,6 @@ private:
 				return;
 			}
 		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.is_enter = true;
-		pending.enter_command = p_event.enter_command;
 		wait_in_line(pending);
 	}
 
@@ -1334,8 +1899,12 @@ private:
 			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.like_command.gid));
 			return;
 		}
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.is_like = true;
+		pending.like_command = p_event.like_command;
 		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, ANSWER_BUSY, p_event.like_command.gid));
+			r_actions.push_back(reply(p_event.session, not_taken(pending), p_event.like_command.gid));
 			return;
 		}
 		if (defects != nullptr && defects->like_acknowledged_before_commit) {
@@ -1348,10 +1917,6 @@ private:
 				return;
 			}
 		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.is_like = true;
-		pending.like_command = p_event.like_command;
 		wait_in_line(pending);
 	}
 
@@ -1362,8 +1927,13 @@ private:
 		}
 		bool full = pending_actions.size() >= PENDING_ACTIONS_MOST ||
 		            (defects != nullptr && defects->actions_to_hold > 0 && applying);
+		PendingAction pending;
+		pending.session = p_event.session;
+		pending.request = p_event.request;
+		pending.identified = p_event.identified;
+		pending.request_identity = p_event.request_identity;
 		if (state != State::held || quiet() || full) {
-			not_settled(p_event, ANSWER_BUSY, r_actions);
+			not_settled(p_event, not_taken(pending), r_actions);
 			return;
 		}
 		// A request that is already waiting in the lane isn't queued again: the one that waits will be answered,
@@ -1376,11 +1946,6 @@ private:
 				return;
 			}
 		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.request = p_event.request;
-		pending.identified = p_event.identified;
-		pending.request_identity = p_event.request_identity;
 		wait_in_line(pending);
 	}
 
@@ -1609,6 +2174,7 @@ private:
 			oldest_begun = std::max(oldest_begun, timer_ticks - pending_actions.front().waits_since);
 			action.tick = tick;
 			action.epoch = epoch;
+			begun = front;
 			pending_actions.pop_front();
 			in_flight = true;
 			r_actions.push_back(std::move(action));

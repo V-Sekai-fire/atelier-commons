@@ -8,6 +8,7 @@ island_authority_enabled = true
 testTitle = 'IslandRelayBoundaryPeerApproaches'
     [[test.workload]]
     testName = 'IslandRelay'
+    judges_sight = true
     scenario = 'two_zones'
     wants_across = 'enters'
     zone_apart_metres = 230.0

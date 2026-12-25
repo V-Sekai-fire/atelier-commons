@@ -41,6 +41,11 @@ inline netphys::people::Defects people_defects(PlantedDefects const& p_defects) 
 	defects.stale_move_taken = p_defects.stale_move_taken;
 	defects.part_without_sub_index = p_defects.part_without_sub_index;
 	defects.avatar_beyond_halo = p_defects.avatar_beyond_halo;
+	defects.cut_at_52 = p_defects.far_unseen;
+	defects.ring_left_out = p_defects.middle_ring_unseen;
+	defects.one_never_sent = p_defects.last_numbers_starved;
+	defects.gone_never_said = p_defects.leaving_unsaid;
+	defects.losses_unheard = p_defects.losses_unheard;
 	defects.took_effect = [&p_defects](const char* p_name) { p_defects.took_effect(p_name); };
 	return defects;
 }

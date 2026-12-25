@@ -9,6 +9,7 @@ island_authority_enabled = true
 testTitle = 'IslandRelayBoundaryRingTwo'
     [[test.workload]]
     testName = 'IslandRelay'
+    judges_sight = true
     scenario = 'two_zones'
     wants_across = 'never'
     zone_apart_metres = 500.0

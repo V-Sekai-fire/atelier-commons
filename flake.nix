@@ -251,7 +251,8 @@
           export SCCACHE_IGNORE_SERVER_IO_ERROR=1
           export SCCACHE_C_CUSTOM_CACHE_BUSTER="$(env | grep -E '^NIX_(CFLAGS|CXX|HARDENING|CC_WRAPPER|ENFORCE)' \
             | sed -E 's/-frandom-seed=[^ ]*//g' | LC_ALL=C sort | sha256sum | cut -c1-64)"
-          export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}.sock"
+          # The server compiles in its own mount namespace, so a tree bound to a path of its own needs its own server.
+          export SCCACHE_SERVER_UDS="''${XDG_RUNTIME_DIR:-$TMPDIR}/sccache-''${SCCACHE_C_CUSTOM_CACHE_BUSTER:0:16}-$(readlink /proc/self/ns/mnt | tr -cd 0-9).sock"
         fi
       '';
       # .#sccache-store: the store, run by one service on the machine. It speaks sccache's Redis protocol and keeps

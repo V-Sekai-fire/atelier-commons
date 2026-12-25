@@ -154,6 +154,29 @@ inline std::string feed_key(uint64_t p_owner) {
 inline std::string session_key(uint64_t p_token) {
 	return netphys::releng::encodeTuple({ "session", twenty_digits(p_token) });
 }
+// Which island a player is in: the tuple ("visit", player) -> count u64 | zone u64 | token u64, big-endian. Every
+// session of theirs that is welcomed where they were not adds one to the count, in the transaction that greets it. So
+// of two holders that each have the player, the one with the higher count has them now.
+struct Visit {
+	uint64_t count = 0;
+	uint32_t zone = 0;
+	uint64_t token = 0;
+};
+inline std::string visit_key(uint32_t p_player) {
+	return netphys::releng::encodeTuple({ "visit", ten_digits(p_player) });
+}
+inline std::string visit_value(Visit const& p_visit) {
+	return netphys::keys::valueU64(p_visit.count) + netphys::keys::valueU64(p_visit.zone) +
+	       netphys::keys::valueU64(p_visit.token);
+}
+inline Visit parse_visit(std::string_view p_value) {
+	if (p_value.size() != 24) {
+		return Visit{};
+	}
+	return Visit{ netphys::keys::parseU64(p_value.substr(0, 8)),
+		          (uint32_t)netphys::keys::parseU64(p_value.substr(8, 8)),
+		          netphys::keys::parseU64(p_value.substr(16, 8)) };
+}
 // The row a request that carried an identity leaves, under the session that sent it: the tuple ("request", token,
 // identity) -> state u8 | when, in the holder's milliseconds, u64 big-endian. COMMITTED is written in the action's
 // own transaction: the same request sent again finds it and is answered as committed, and is not applied again.

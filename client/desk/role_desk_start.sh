@@ -90,7 +90,7 @@ if [ -n "${ROLE_DESK_SCENE:-}" ]; then
 	cp "$ROLE_DESK_SCENE" "$state/scene" # a line for each cube: 0, gid, x, y, z in micrometres, and the turn w x y z
 else
 	for gid in $(seq 1 16); do
-		echo "0 $gid $((((gid - 1) % 4) * 350000 - 525000)) 90000 $((525000 - ((gid - 1) / 4) * 350000)) 1 0 0 0"
+		echo "0 $gid $((((gid - 1) % 4) * 350000 - 525000)) 100000 $((525000 - ((gid - 1) / 4) * 350000)) 1 0 0 0"
 	done > "$state/scene"
 fi
 SEED_ZONES="$zone" SEED_PLAYERS="$players" SEED_SCENE="$state/scene" "$SEED" "$cluster" "$GUEST_ELF"

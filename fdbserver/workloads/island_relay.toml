@@ -9,4 +9,5 @@ island_authority_enabled = true
 testTitle = 'IslandRelay'
     [[test.workload]]
     testName = 'IslandRelay'
+    judges_sight = true
     scenario = 'relay'
