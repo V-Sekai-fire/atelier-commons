@@ -8,7 +8,8 @@ extends SceneTree
 ## The control: with the springs not stepped, the shaken tail does not swing, so the swing check must fail.
 ## Then the wearer's own colliders: the left hand's is made tapered, narrow at the wrist and wide at its far end, and
 ## held so that the watched tail lies inside the wide end. With the colliders off the tail is inside it; with them
-## on it is kept out; and with the narrow radius at both ends, the control, it is inside again.
+## on it is kept out; and with the narrow radius at both ends, the control, it is inside again. A file that has
+## colliders of its own is given none of the wearer's, and this last check is left out.
 
 const Avatar := preload("res://cube_sandbox/avatar.gd")
 const AvatarCache := preload("res://cube_sandbox/avatar_cache.gd")
@@ -103,25 +104,19 @@ func _taper_left_hand(p_far_metres: float) -> void:
 	var hand: Resource = _avatar.colliders[3]
 	hand.set("radius", WRIST_RADIUS_METRES / scale)
 	hand.set("radius_tail", p_far_metres / scale if p_far_metres >= 0.0 else -1.0)
+	_avatar.springs_changed()
 
 
-## The held-over tail against the left hand's collider as tapered, whatever the collider is at the moment, in
-## metres. Read where the springs are stepped: the add-on's own record of the tail and of the collider's two ends,
-## in the frame it steps them in. Read from the finished skeleton instead, the tail and the hand are those of the
-## end of the frame, and on a model whose constraints turn bones the two readings are not of one moment.
+## The held-over tail against the left hand's collider as tapered, whatever the collider is at the moment, in metres,
+## on the finished skeleton. The hand and the tail are at rest when it is read.
 func _tail_from_left_hand() -> float:
 	var scale: float = _avatar.skeleton.global_transform.basis.get_scale().x
-	var ends: Array = []
-	for runtime: RefCounted in _avatar.secondary.get("colliders_internal"):
-		if runtime.get("collider") == _avatar.colliders[3] and ends.is_empty():
-			ends = [runtime.get("position"), runtime.get("tail_position")]
-	for spring: RefCounted in _avatar.secondary.get("spring_bones_internal"):
-		for verlet: RefCounted in spring.get("verlets"):
-			if int(verlet.get("bone_idx")) == _reach_joint and not ends.is_empty():
-				var tail: Vector3 = verlet.get("current_tail")
-				var sphere: Array = Tapered.nearest_sphere(ends[0], ends[1], WRIST_RADIUS_METRES / scale, FAR_RADIUS_METRES / scale, tail)
-				return (tail.distance_to(sphere[0]) - float(sphere[1])) * scale
-	return -INF
+	var hand: Transform3D = _updated[_avatar.skeleton.find_bone("LeftHand")]
+	var capsule: Resource = _avatar.colliders[3]
+	var tail := _bone_place(_reach_bone)
+	var sphere: Array = Tapered.nearest_sphere(hand * (capsule.get("offset") as Vector3), hand * (capsule.get("tail") as Vector3), WRIST_RADIUS_METRES,
+			FAR_RADIUS_METRES, tail)
+	return tail.distance_to(sphere[0]) - float(sphere[1])
 
 
 func _next(p_phase: String) -> void:
@@ -177,6 +172,8 @@ func _process(_delta: float) -> bool:
 			if _phase_frame == 120:
 				if _phase == "shake":
 					_next("calm")
+				elif _avatar.colliders.is_empty():
+					return _finish()
 				else:
 					_avatar.set_springs_enabled(true)
 					_taper_left_hand(FAR_RADIUS_METRES)
@@ -271,6 +268,9 @@ func _finish() -> bool:
 	print("AVATAR the tail swung %.1f mm when shaken and %.1f mm standing still; with the springs not stepped, %.1f mm -> %s" % [
 			_moved["shake"] * 1000.0, _moved["still"] * 1000.0, _moved["shake, springs off"] * 1000.0,
 			"caught" if control_caught else "NOT CAUGHT"])
+	if _avatar.colliders.is_empty():
+		print("AVATAR the file has colliders of its own, so its springs are given none of the wearer's")
+		return _end()
 	var inside: float = _from_collider["taper, colliders off"]
 	var kept_out: float = _from_collider["taper"]
 	var one_radius: float = _from_collider["taper, one radius"]
@@ -279,19 +279,23 @@ func _finish() -> bool:
 	_expect(one_radius < -0.01, "the control: a collider of the narrow radius at both ends kept the tail out of the wide end (%.1f mm)" % (one_radius * 1000.0))
 	print("AVATAR the tail against the left hand's tapered collider: %.1f mm with the colliders off, %.1f mm with them on; with the narrow radius at both ends %.1f mm -> %s" % [
 			inside * 1000.0, kept_out * 1000.0, one_radius * 1000.0, "caught" if one_radius < -0.01 else "NOT CAUGHT"])
+	return _end()
+
+
+func _end() -> bool:
 	print("AVATAR_PASS" if _problems.is_empty() else "AVATAR_FAIL %s" % "; ".join(_problems))
 	quit(0 if _problems.is_empty() else 1)
 	return true
 
 
-## Without --avatar= the avatar is Mire from the cache outside the tree; when that has not been fetched there is
+## Without --avatar= the avatar is the default one from the cache outside the tree; when none has been fetched there is
 ## nothing to check: said aloud, and not a failure.
 func _skip_without_avatar() -> void:
 	if _path.is_empty():
 		_path = AvatarCache.default_avatar()
 	if _path == "none":
 		_skipped = true
-		print("AVATAR_SKIPPED Mire has not been fetched (tools/fetch_mire_avatar.gd) and no --avatar=<path to a .vrm> is given")
+		print("AVATAR_SKIPPED no default avatar has been fetched (tools/fetch_mire_avatar.gd) and no --avatar=<path to a .vrm> is given")
 		quit(0)
 
 

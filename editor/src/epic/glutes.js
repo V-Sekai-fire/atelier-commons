@@ -3,7 +3,7 @@
 import {Vector3} from 'three'
 import {clamp,smooth} from '../math/mesh.js'
 import {regionSettings} from './breasts.js'
-import {makeCage,settleCages} from './soft-body.js'
+import {makeCage} from './soft-body.js'
 
 export const gluteControls=[
   ['size','Size',-30,40,'%','Add depth and breadth around the existing centers.'],
@@ -43,7 +43,7 @@ function patches(body){
       const base=rear*smooth(crease-30,crease+60,y)*smooth(1060,911,y)
       const edge=base*smooth(0,58,x)*smooth(crease,crease+57,y)
       const u=(x-93)/89,h=(y-865)/110
-      if(edge>0)mobile.push({i,edge,u,h})
+      if(edge>0)mobile.push({i,edge})
       const d=u*u+h*h+((z+105)/90)**2
       if(d<best){best=d;center=i}
       const outer=side*smooth(640,785,y)*smooth(990,840,y)
@@ -76,12 +76,12 @@ function gluteCage(p,base,{sign,side,center,mobile},settings,bindings){
   const tangent=new Vector3(-normal.z*sign,0,.22).normalize()
   const scale=clamp(Math.abs(base[center])/.08,.8,1.24)
   const growth=base[center+2]-apex.z
-  return makeCage({apex,normal,tangent,points:mobile,sign,
+  return makeCage({apex,normal,tangent,points:mobile,positions:p,sign,
     width:clamp(.076*scale+(edit.width||0)*.0005+(edit.size||0)*.00023,.05,.1),
     height:.095*scale,depth:clamp(.062*scale+growth,.036,.107),
-    preload:clamp(.65-7*growth,.32,.8),lowerSupport:1550,limit:.023,
+    lowerSupport:1550,
     mu:1550*Math.pow(5,(cfg.firmness-50)/50),damping:8+.38*cfg.damping,
-    support:cfg.support*.01,gravity:9.81*(1+.008*(edit.gravity||0))},bindings)
+    support:cfg.support*.01},bindings)
 }
 
 export function shapeGlutes(body,rest,input,bindings){
@@ -99,12 +99,12 @@ export function shapeGlutes(body,rest,input,bindings){
       // Leave clearance across the medial plane on narrower skeletons.
       const room=Math.max(0,sign*p[i]*1000-4)
       p[i]+=sign*.001*(lateral-Math.min(room*.75,pt.adductor*adductor))
-      p[i+1]+=.001*base*(lift-(physics?0:.09*gravity))
+      p[i+1]+=.001*base*(lift-.09*gravity)
       const shift=pt.lateral*(.11*spread*core+.092*turn*pt.lower)
       const depth=base*((.51*size+projection)*core+roundness*pt.roundness+shift+.15*upper*pt.upper+.13*lower*pt.lower)
       p[i+2]-=.001*(42*Math.tanh(depth/42)-.065*fold*pt.fold)
     }
   }
-  const gluteCages=physics?settleCages(p,regions.map(r=>gluteCage(p,rest.positions,r,settings,bindings))):null
+  const gluteCages=physics?regions.map(r=>gluteCage(p,rest.positions,r,settings,bindings)):null
   return {...rest,positions:p,gluteCages}
 }

@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "avbd_extension_begin"
+compatibility_minimum = "4.8"
+
+[libraries]
+
+windows.x86_64 = "avbd.windows.x86_64.dll"
+linux.x86_64 = "avbd.linux.x86_64.so"

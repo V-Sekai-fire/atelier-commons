@@ -9,7 +9,7 @@ import {shapeGlutes} from './glutes.js'
 import {Quaternion} from 'three'
 
 // One measurement gesture changes the body underneath a fixed sculpt and
-// pose. Keep the settled displacements relative to the first sample. Never
+// pose. Keep the displacements relative to the first sample. Never
 // accumulate them on top of a previous preview or mutate the solver buffers.
 export function displacement(before,after){
   const delta=new Float32Array(before.length)
@@ -58,7 +58,7 @@ export function shapeTorso(body,rest,breasts,glutes,native,preview){
 }
 
 // The two sculpts have disjoint patches and attachment joints. During a
-// drag only the edited region needs to be shaped and settled. Preserve
+// drag only the edited region needs to be shaped. Preserve
 // bilateral contact, the chosen physics settings and the existing pose.
 export function torsoPreview(body,model,displayed,region,start){
   const chest=region==='breasts'
@@ -71,7 +71,7 @@ export function torsoPreview(body,model,displayed,region,start){
   // local to this gesture so the final solve always uses the new dimensions.
   const bindings=new Map()
   const initial=shape(body,base,start,bindings)
-  // The upright sculpt has already settled under gravity. For a nearly
+  // The sculpt is at rest while upright. For a nearly
   // upright joint keep its small pose correction from the displayed body.
   // A bent pose needs the second equilibrium throughout the gesture.
   const index=4*body.jointNames.indexOf(joint)
