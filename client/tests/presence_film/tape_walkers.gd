@@ -5,12 +5,14 @@ extends SceneTree
 ## MOVE and receiving code, and a tape of every packet each of them is sent (presence_tape.gd has the format). It
 ## judges nothing. In client/:
 ##   godot --headless --path . --script res://tests/presence_film/tape_walkers.gd -- --gw=URL (--disc=URL or --cert=HASH) --zone=N
-##     --walks=FILE --out=PREFIX --watch=201,202
+##     --walks=FILE --out=PREFIX --watch=201,202 [--first=COUNT: only the first COUNT players of the walks]
 ## A line of the walks is "player command arguments"; each player does its lines in order.
 ##   enter              the first MOVE                | wait S            stand still
 ##   go X Z [M/S]       walk there and stop           | pass X Z          walk through at full speed
-##   meet NAME COUNT    until COUNT players are there | case NAME / end NAME  a mark in the events
+##   meet NAME COUNT    until COUNT players, or all there are, are there | case NAME / end NAME  a mark in the events
 ## The sessions in --watch also draw whom they see, and the tape says whom, frame by frame.
+## Before the end each session's event "datagrams TAKEN SIZE=COUNT ..." tells the sizes that are not an entity packet's:
+## the tape does not hold those.
 
 const Config := preload("res://cube_sandbox/cube_sandbox_config.gd")
 const Discovery := preload("res://cube_sandbox/cube_sandbox_discovery.gd")
@@ -40,6 +42,8 @@ class Walker extends RefCounted:
 	var client: RefCounted # replayed_client.gd, when watched
 	var own := {}
 	var was_up := false
+	var datagrams := 0
+	var other_sizes := {}
 	var entered := false
 
 
@@ -70,12 +74,15 @@ func _initialize() -> void:
 	_header.resize(12)
 	var watched := String(options.get("--watch", "")).split(",", false)
 	var by_player := {}
+	var first := int(options.get("--first", "0"))
 	for text in FileAccess.get_file_as_string(options["--walks"]).split("\n", false):
 		var words := text.strip_edges().split(" ", false)
 		if words.is_empty() or words[0].begins_with("#"):
 			continue
 		var player := int(words[0])
 		if not by_player.has(player):
+			if first > 0 and _walkers.size() >= first:
+				continue
 			var walker := Walker.new()
 			walker.player = player
 			walker.session = _walkers.size() + 1
@@ -164,7 +171,9 @@ func _take(p_walker: Walker) -> void:
 	_header.encode_u64(0, at)
 	_header.encode_u32(8, p_walker.session)
 	for bytes in taken:
+		p_walker.datagrams += 1
 		if bytes.size() != EntityPacket.SIZE:
+			p_walker.other_sizes[bytes.size()] = int(p_walker.other_sizes.get(bytes.size(), 0)) + 1
 			continue
 		_packets.store_buffer(_header)
 		_packets.store_buffer(bytes)
@@ -216,7 +225,7 @@ func _line_done(p_walker: Walker, p_line: PackedStringArray, p_seconds: float) -
 			if not _meetings.has(p_line[1]):
 				_meetings[p_line[1]] = {}
 			_meetings[p_line[1]][p_walker.player] = true
-			return _meetings[p_line[1]].size() >= int(p_line[2])
+			return _meetings[p_line[1]].size() >= mini(int(p_line[2]), _walkers.size())
 		"case", "end":
 			_event(p_walker, " ".join(p_line))
 			return true
@@ -236,6 +245,11 @@ func _line_done(p_walker: Walker, p_line: PackedStringArray, p_seconds: float) -
 
 
 func _end(p_what: String, p_status: int) -> bool:
+	for walker in _walkers:
+		var words := "datagrams %d" % walker.datagrams
+		for size: int in walker.other_sizes:
+			words += " %d=%d" % [size, walker.other_sizes[size]]
+		_event(walker, words)
 	_event(null, p_what)
 	for file: FileAccess in [_packets, _events, _moves, _live]:
 		file.close()

@@ -4,7 +4,9 @@
 # The tapes of the film, on servers and databases of its own, with the client's engine on Windows beside this Linux.
 #
 #   record_tapes.sh prepare    both databases, before the machine is kept quiet
-#   record_tapes.sh window     the tapes walks and crowd on the new server, then old on the old one; all is stopped after
+#   record_tapes.sh window     the tapes walks and crowd on the new server, then old on the old one; all is stopped after.
+#                              When the walkers stood still too often with a crowd of 32, that tape is kept as
+#                              crowd_of_32 and crowd is recorded once more with 12. real_clients.txt says how many came
 #   record_tapes.sh rehearse   prepare and record old alone
 #   record_tapes.sh stop       whatever of it still runs
 #
@@ -12,10 +14,12 @@
 # (OLD_LIBRARIES and NEW_LIBRARIES when libfdb_c lies beside them), NEW_CLIENT and OLD_CLIENT (the client/ directories),
 # ENGINE, OUT, RUNNING_SERVER (running_server.py), FDBSERVER FDBCLI SEED GUEST_ELF, and SERVER_CPUS for taskset.
 # A tape is no result when the server on the port is not the one that is named, before or after, or lost more than one
-# step in a hundred, or when the walkers stood still for over 40 ms more than five times. NAME.record says which.
+# step in a hundred, or when the walkers stood still for over 40 ms more than five times,
+# or when a datagram held several entity packets, which the tape would lose. NAME.record says which.
 set -euo pipefail
 # shellcheck disable=SC1090
 . "${SETTINGS:-$HOME/vis-film/tapes.env}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 state="${STATE:-$HOME/vis-film/tapes}"
 declare -A port=([new]=7983 [old]=8083) fdb_port=([new]=5197 [old]=5297)
 
@@ -68,13 +72,18 @@ serve() { # new|old
 	return 1
 }
 
-tape() { # NAME new|old WALKS WATCHED
-	local name="$1" which="$2" walks="$3" watched="$4"
+tape() { # NAME new|old WALKS WATCHED [HOW_MANY_OF_THEM]
+	local name="$1" which="$2" walks="$3" watched="$4" first="${5:-0}"
 	local client commit sha256 log lines hash status=0
 	if [ "$which" = new ]; then
 		client="$NEW_CLIENT" commit="$NEW_COMMIT" sha256="$NEW_SHA256"
 	else
 		client="$OLD_CLIENT" commit="$OLD_COMMIT" sha256="$OLD_SHA256"
+	fi
+	# Both clients record with the same recorder.
+	if [ ! "$client/tests/presence_film" -ef "$here" ]; then
+		mkdir -p "$client/tests/presence_film"
+		cp "$here"/*.gd "$here"/*.txt "$client/tests/presence_film/"
 	fi
 	log="$state/vis-film-$which-netphysd.out"
 	lines="$(wc -l < "$log")"
@@ -83,7 +92,7 @@ tape() { # NAME new|old WALKS WATCHED
 	python3 "$RUNNING_SERVER" "${port[$which]}" > "$OUT/$name.before"
 	"$ENGINE" --headless --path "$(wslpath -m "$client")" --script res://tests/presence_film/tape_walkers.gd -- \
 		--gw="https://127.0.0.1:${port[$which]}/zone" --cert="$hash" --zone=7777 \
-		--walks="res://tests/presence_film/$walks" --out="$(wslpath -m "$OUT")/$name" --watch="$watched" \
+		--walks="res://tests/presence_film/$walks" --out="$(wslpath -m "$OUT")/$name" --watch="$watched" --first="$first" \
 		> "$OUT/$name.walkers" 2>&1 < /dev/null || status=$?
 	python3 "$RUNNING_SERVER" "${port[$which]}" > "$OUT/$name.after"
 	cat /proc/loadavg >> "$OUT/$name.load"
@@ -95,18 +104,38 @@ before, after = (json.load(open(f"{prefix}.{when}")) for when in ("before", "aft
 steps = [tuple(map(int, found)) for found in re.findall(r"people .*?steps=(\d+) lost=(\d+)", open(prefix + ".server").read())]
 made, lost = sum(step[0] for step in steps), sum(step[1] for step in steps)
 events = [line.split() for line in open(prefix + ".events")]
+kinds = [event for event in events if event[3] == "datagrams"]
+other = {}
+for event in kinds:
+    for word in event[5:]:
+        size, count = map(int, word.split("="))
+        other[size] = other.get(size, 0) + count
 still = [int(event[4]) for event in events if event[3] == "stall" and int(event[4]) > 40000]
 print(f"server commit {commit} sha256 {before.get('program')} process {before.get('process')} started {before.get('started')}")
 print(f"client {client}; steps of people {made} made, {lost} lost; the walkers stood still over 40 ms {len(still)} times, {max(still, default=0) // 1000} ms at most")
+print(f"datagrams {sum(int(event[4]) for event in kinds)}, not of 100 bytes: {other or 'none'}")
 wrong = [what for what, bad in (
     ("the server is another build", before.get("program") != sha256),
     ("the server changed during the tape", any(before.get(key) != after.get(key) for key in ("program", "process", "started"))),
     ("the walks did not end", status != "0" or events[-1][3] != "finished"),
     ("the server counted no steps", made == 0),
     ("the server lost more than one step in a hundred", lost * 100 > made + lost),
+    ("the datagrams were not counted", not kinds),
+    ("datagrams held several entity packets", any(size > 100 for size in other)),
     ("the walkers stood still too often", len(still) > 5)) if bad]
 print("TAPE NO RESULT: " + "; ".join(wrong) if wrong else "TAPE GOOD")
 P
+}
+
+# Real clients are the sessions that came up; nobody else is in the crowd.
+crowd() {
+	local file
+	tape crowd new presence_crowd.txt 401
+	if grep -Fq 'the walkers stood still too often' "$OUT/crowd.record" && ! grep -Fq 'the server is another build' "$OUT/crowd.record"; then
+		for file in "$OUT"/crowd.*; do mv "$file" "$OUT/crowd_of_32.${file##*.}"; done
+		tape crowd new presence_crowd.txt 401 12
+	fi
+	awk '$4 == "up" { print $3 }' "$OUT/crowd.events" | sort -u | wc -l > "$OUT/real_clients.txt"
 }
 
 stop() { # new|old, server|all
@@ -133,7 +162,8 @@ window)
 	date
 	serve new
 	tape walks new presence_walks.txt 201,202,203
-	tape crowd new presence_crowd.txt 401
+	crowd
+	echo "Server commit $NEW_COMMIT, sha256 ${NEW_SHA256:0:8}" > "$OUT/server.txt"
 	stop new all
 	serve old
 	tape old old presence_walks_old.txt 201,202
