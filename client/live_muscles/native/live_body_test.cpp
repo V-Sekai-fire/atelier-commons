@@ -254,10 +254,11 @@ int main(int count, char** arguments) {
 	for (const char* name : { "walk", "idle", "stop_walk", "turn_left", "walk_back", "crouch_walk" }) {
 		expect(right(compute(files, name), name), true, name);
 	}
-	for (const char* name : { "deep_crouch_walk", "crouch_walk_left" }) {
-		if (!right(compute(files, name), name)) {
-			std::printf("KNOWN FAILURE: %s asks more help for the pelvis than the limit\n", name);
-		}
+	if (!right(compute(files, "deep_crouch_walk"), "deep_crouch_walk")) {
+		std::printf("STEP BACK: deep_crouch_walk was within the limits on the motions before these (pelvis 19%%), and is not now\n");
+	}
+	if (!right(compute(files, "crouch_walk_left"), "crouch_walk_left")) {
+		std::printf("KNOWN FAILURE: crouch_walk_left asks more help for the pelvis than the limit\n");
 	}
 	expect(compute(files, "walk").digest == compute(files, "walk").digest, true, "the same clip gave two sets of activations");
 	expect(right(compute(files, "walk", "silence"), "control: no activation"), false, "no activation passes");
@@ -278,6 +279,6 @@ int main(int count, char** arguments) {
 	expect(walks(play(files, "walk", WALK_SECONDS, silence), "control: no activation"), false, "it walks without muscles");
 	expect(calm(play(files, "idle", 4.0, silence), "control: no activation, standing"), false, "it stands without muscles");
 	expect(walks(play(files, "walk", WALK_SECONDS, swapped), "control: left and right swapped"), false, "it walks on swapped muscles");
-	std::printf("%s\n", passed ? "PASS, but for the known failures above" : "FAIL");
+	std::printf("%s\n", passed ? "PASS, but for the known failures and the step back above" : "FAIL");
 	return passed ? 0 : 1;
 }
