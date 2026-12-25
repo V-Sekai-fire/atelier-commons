@@ -398,15 +398,13 @@ wobble toward its neighbour; a locked target stays when the hand aims at another
 
 A tracked person can wear one VRM, loaded from a file when the client runs (`cube_sandbox/avatar.gd`):
 `--avatar=<path to a .vrm>`, or `--avatar=none`. **No avatar file is in the tree.** Without the argument the
-avatar is the VRM consortium's twist sample (`VRM1_Constraint_Twist_Sample.vrm`), from a cache outside the tree, when
-it has been fetched; Mire where only she has been; and none (the three cubes) otherwise:
+avatar is Mire, from a cache outside the tree: with springs and colliders in her file when that has been made, her
+author's file when only that has been fetched, and none (the three cubes) otherwise:
 
-    godot --headless --path . --script res://tools/fetch_vrm1_samples.gd
     godot --headless --path . --script res://tools/fetch_mire_avatar.gd
+    node tools/make_mire_vrm.mjs <avatars>/VRM_mire.vrm <avatars>/mire_springs.vrm
 
-The twist sample brings springs, colliders and twist constraints of its own, and the client uses them with the
-file's numbers and adds none. `tools/VRM1_SAMPLES_NOTICE.txt` says whose it is and under what terms;
-`nix build .#twist_sample` packs it, unchanged, with that notice.
+`nix build .#mire_springs` makes the second file too, with its notice and licence, and checks it.
 
 **The springs' steps.** The format has a spring's drag act once a step and not by the second, so a stepper that steps
 once a frame, as the addon's does, hangs the same file looser at 144 frames a second than at 72. The hair library
@@ -414,15 +412,47 @@ once a frame, as the addon's does, hangs the same file looser at 144 frames a se
 rate and shows the turn between the last two steps. The arms are posed first, then the constraints are evaluated,
 then the springs are stepped. Without the library the addon's stepper stays at work.
 
-The second line fetches `VRM_mire.vrm` (52 MB) from `chibifire-stages/character-mire` at
+The first line fetches `VRM_mire.vrm` (52 MB) from `chibifire-stages/character-mire` at
 `cc9e4fb76fc523aaa5d26a09facb485f4833c24f`, checks its sha256, and puts it, unchanged, in the user's data
 directory (`%APPDATA%\atelier-client\avatars\` on Windows). `tools/MIRE_NOTICE.txt` gives the model's own credit
 and licence, as its metadata carries them. Nothing published or deployed from this tree includes it.
 
-Mire's file has a humanoid skeleton of 118 bones and bone chains for the hair, ears, tail and skirt, but no
-spring bones. When the client loads it, in memory only, it puts a spring on each of the 18 chains
-(`cube_sandbox/avatar_recipe.gd`). The springs are in the scene the file became and nowhere else: no changed
-copy of the file is written. Mire's file is VRM 0.x. **Mire's hair is opaque by design**: every one of her ten materials is opaque, and 0.0% of the
+**Springs and colliders in the file.** Her author's file is VRM 0.x, with bone chains for hair, ears, tail and skirt and
+no spring bones. `tools/make_mire_vrm.mjs` makes a VRM 1.0 from it, with both by the standard (`VRMC_springBone`), so
+that every program that reads the format moves her alike. Its parts serve any avatar: `vrm_one.mjs` (VRM 0 to 1, T-pose),
+`body_colliders.mjs` and `hang_springs.mjs`. How stiff a chain is follows from how far it may lean in all: the leans of
+its joints add up, so a long chain must be stiffer than a short one. Where the client loads the author's file itself, it
+adds springs in memory only (`cube_sandbox/avatar_recipe.gd`).
+
+The colliders follow a human skeleton, MS-Human-700 (LNS Group, MuJoCo Menagerie, Apache-2.0): which segments there are and
+where each is thick. No number of it is in the program; places and radii are fitted to the avatar's own skin at rest.
+
+- *Joints.* Its hip joints are 0.155 m apart and hers 0.200; its thigh is 0.404 m and hers 0.410, shin 0.400 and 0.451,
+  upper arm 0.291 and 0.289, forearm 0.244 and 0.240. Its shoulders are 0.341 m apart and hers 0.190, so that her shoulder
+  joint lies inside the chest and the arm needs a shape of its own for the ball of the shoulder. She has one bone each for
+  waist and chest where it has 17 vertebrae, and no upper chest.
+- *Bending.* From straight to a right angle, its muscles at the front of the hip go from 22 to 38 mm off the joint and at
+  the back from 57 to 46; behind the knee from 40 to 57, before it from 50 to 30; at the shoulder they hardly change. The
+  front of a sitting person's hip is where a skirt goes through, then the shoulder with the arms up, then the chin.
+- *More than one shape.* The thigh is thick above and thin below, the shin has its calf in the upper half: two capsules each.
+  The pelvis is wider than high with the seat on both sides behind: four shapes. Ribs, breast and shoulder girdle are six,
+  the girdle on the shoulder bones. The hand is flat: two capsules side by side. 39 in all, and for the
+  skirt alone a wider set for forearms and hands, since a wrist is thinner than the way between two chains.
+
+A raised thigh pushes the chains of a skirt off to both of its sides, and the cloth between them goes through it, however
+many joints they have. So what carries each chain turns by a share of either thigh's turn (`VRMC_node_constraint`), and
+colliders do the rest; there are 14 chains of four joints where the author has seven of two.
+
+`tools/check_springs.mjs` plays 25 seconds of a scripted person (walking at 1.5 m/s, ahead and backwards, sideways, stops, a
+half turn, the head turned and nodded, arms up, sitting down) through the client's own stepper with no engine, and
+measures the visible mesh, not the joints. Allowed: 5 mm in the skin at 95% and 15 at worst, 35 degrees of lean, 0.6 s to
+stand still, 10 mm past the place, 3 mm between 144 and 72 frames a second. On her: 0.0 mm at 95% for every kind of chain;
+at worst 10.6 for the side bangs, 10.5 for the skirt (a forearm against the hem), 9.3 for the ears (arms straight up) and 0
+for the rest; the skirt leans 33 degrees, hair 27 at most; 6.0 mm past; 0.6 mm between the rates. Its control, the same file
+without colliders, fails with 30 mm. Counted is what hangs on the springs by more than half: the upper back hair goes with
+the head in the author's weights, and an arm held straight up goes through it.
+
+**Mire's hair is opaque by design**: every one of her ten materials is opaque, and 0.0% of the
 hair texture's sampled texels are soft alpha, so the client leaves it opaque and this avatar does not exercise the
 transparency setting.
 
