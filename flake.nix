@@ -939,6 +939,7 @@
         "route_differential"
         "proximity_differential"
         "interest_differential"
+        "people_on_tick_proof"
         "vischeck_differential"
         "scaling_differential"
         "visgate_differential"

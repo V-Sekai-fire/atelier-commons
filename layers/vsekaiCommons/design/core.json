@@ -125,6 +125,40 @@
     "source": "V-Sekai-fire/contract-entity-packet EntityPacket/Codec.lean",
     "verify": "golden CSV + VERIFY.md"
   },
+  "wire": {
+    "_comment": "Every number of the wire that is reserved, each once; gates/interfaces.sh holds the pages and the code to these. Append-only: a retired number stays listed and is never used again. packet_classes is the top byte of class_owner (entity_packet.md -> Classes); tracked_parts is the sub_index of a tracked_part (entity_packet.md -> The parts of a body); command_types is the low 16 bits of a command's sub_index (commands.md -> The command types). build is kept for the build command, whose layout is still a proposal. The types from 0x7f01 are the authority's proposals and aren't reserved.",
+    "packet_classes": {
+      "unset": 0,
+      "avatar": 1,
+      "tracked_part": 2,
+      "prop": 4,
+      "camera": 5,
+      "light": 6,
+      "node": 7,
+      "command": 128
+    },
+    "packet_classes_retired": {
+      "persona": 3
+    },
+    "tracked_parts": {
+      "head": 1,
+      "left_hand": 2,
+      "right_hand": 3,
+      "hips": 4
+    },
+    "command_types": {
+      "heartbeat": 1,
+      "build": 2,
+      "move": 3
+    }
+  },
+  "players": {
+    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many island ticks, a person stands still. part_reach_um: a part's offset from the avatar's root is clamped to this on each axis. avatar_gone_after_ticks: a peer whose avatar hasn't come for this many island ticks is no longer drawn.",
+    "move_speed_code_max": 4096,
+    "move_held_ticks": 8,
+    "part_reach_um": 3000000,
+    "avatar_gone_after_ticks": 32
+  },
   "geometry": {
     "_comment": "Pointer to the geometric IR (geometry_codes.md -> Geometry codes). One op algebra plus one factored primitive over a closed, append-only basis set; point clouds, Gaussian splats and behaviour (the logic basis) are bases, not new primitives. Bakes to glTF 2.0.",
     "ir": "op algebra (CSG/SDF/Slug/transform) + one factored primitive loop x keyframes x basis",

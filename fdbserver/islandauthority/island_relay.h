@@ -24,6 +24,7 @@
 #define FDBSERVER_ISLANDAUTHORITY_ISLAND_RELAY_H
 
 #include "fdbserver/netphys/NetphysKeys.h"
+#include "fdbserver/netphys/people_on_tick.h"
 #include "flow/network.h"
 
 #include <cmath>
@@ -229,6 +230,9 @@ struct PlantedDefects {
 	bool wrong_zone_served = false; // a connection that asks for another zone is welcomed and served here
 	bool identity_not_scoped = false; // a request's row is under its player and not under its session
 	bool written_player_accepted = false; // a request is taken as the player it writes, not as its session's
+	bool stale_move_taken = false; // a MOVE moves its player however long ago it was taken
+	bool part_without_sub_index = false; // a person's parts replace each other in the outbox
+	bool avatar_beyond_halo = false; // a viewer is handed everybody, however far
 	bool refusal_not_written = false; // an action that ran out of time is answered busy with no row to stop it
 	bool conflict_unsettled = false; // a request is answered as not done though a copy of it may still land
 	int actions_to_hold = 0; // not a defect: an action's transaction starts a second late, and its lane is full then
@@ -393,6 +397,22 @@ struct TickDelivery {
 	std::vector<CubeSeen> cubes;
 	std::vector<CubeAcross> across; // by zone and gid
 };
+using PersonSeen = netphys::people::PersonSeen;
+// The people of a tick, and which of them each viewer was handed.
+struct PeopleTick {
+	struct Viewer {
+		std::string viewer;
+		uint32_t player = 0;
+		std::vector<uint32_t> handed; // by player
+	};
+	double at = 0;
+	uint32_t zone = 0;
+	uint64_t owner = 0;
+	uint64_t epoch = 0;
+	uint64_t tick = 0;
+	std::vector<PersonSeen> people;
+	std::vector<Viewer> viewers;
+};
 // When a build's transaction was known to have committed, by the run loop's time.
 struct BuildCommitted {
 	uint32_t zone = 0;
@@ -449,6 +469,7 @@ struct Observations {
 	std::vector<Renewal> renewals;
 	std::vector<TickPositions> positions;
 	std::vector<TickDelivery> deliveries;
+	std::vector<PeopleTick> people; // the ticks that had anybody
 	std::vector<FeedMessage> messages;
 	std::vector<FeedArrival> arrivals;
 	std::vector<RingReading> readings;
