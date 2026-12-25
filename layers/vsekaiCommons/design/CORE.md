@@ -107,8 +107,8 @@ three parts:
   STATE, and RELEASE. People are on the tick beside them: both authorities take `MOVE` and tracked parts, step each
   person's root, and send `avatar` and `tracked_part`. netphysd sends everybody in the island to everybody, when a
   viewer's own steps would be wrong and once a second. It does so only with `NETPHYSD_PEOPLE=1`, which the client's
-  live desk sets. Without it, a participant is the cubes it holds. The role sends the people within 50 m, on every
-  tick.
+  live desk sets. Without it, a participant is the cubes it holds. The role sends everybody too, across islands, the
+  farther the more seldom.
 - Without people on the tick, netphysd sends each session only the cubes in its player's halo 0. With them, it sends
   every cube, the farther the more seldom. The feed gate and the visibility gate run on a live
   netphysd and pass on `main`.
@@ -173,8 +173,8 @@ What separates that from the goal, in order:
 
 1. The recruited role steps no physics, so a cube that's let go stays where it is. `role_physics` is being built, and is
    the large part. Until it lands, netphysd stays the authority that people use.
-2. The role shows people only within 50 m. netphysd shows everybody, to scripted viewers so far. No second person has
-   tried either.
+2. Everybody is sent to everybody, and only scripted viewers have looked. The client draws a far person as a whole
+   avatar. No second person has tried it.
 3. No person has been in a real headset. That needs a person.
 4. Nobody can sign in. Accounts are being built, against scripted providers only.
 5. Nobody can build a shape. No program here reads, evaluates, or bakes the [geometric IR](geometric_ir.md), so

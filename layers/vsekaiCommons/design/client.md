@@ -107,9 +107,9 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
 - Between two packets the client steps each person by the authority's own rule, so an authority needs to send one only
   when their walk changes, and now and then. A person goes when the authority says so, not when a few datagrams are
   lost.
-- Everybody who is sent is drawn, however far they are, and as a whole avatar. netphysd sends everybody in the island
-  when people are on, and the role those within 50 m. Being built: everybody from the role, and less detail with
-  distance. See [Seeing everyone nearby](social.md#seeing-everyone-nearby).
+- Everybody who is sent is drawn, however far they are, and as a whole avatar. The role sends everybody, and so does
+  netphysd when people are on. Being built: less detail with distance. See
+  [Seeing everyone nearby](social.md#seeing-everyone-nearby).
 - The client's goal is 144 frames a second in a headset, 6.9 ms a frame, with 500 people on the screen. It's a goal,
   and not measured with a crowd.
 - There's no shader of the look, no meshing pen, no sign-in, and no voice. The party, the Like, and what is featured

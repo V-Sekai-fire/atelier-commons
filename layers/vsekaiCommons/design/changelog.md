@@ -17,6 +17,8 @@ they name sections and files that no longer exist.
   [everybody is shown](presence.md#everybody-is-shown); 144 frames a second and no blending between clips, on
   [client](client.md#the-frame-rate); and the catch-up of [carried
   cubes](tick.md#carried-cubes-and-the-translated-guest).
+- 2026-12-25: the recruited role sends everybody to everybody, across islands too, at the rate of the ring they are in.
+  [The plan](CORE.md#the-plan) and [client](client.md) say so, and that only the simulator has tested it.
 - 2026-12-25: the recruited role relays cubes and people, and is on `main`, with [a page of its own](authority.md).
   [The plan](CORE.md#the-plan) says what of it only the simulator has tested, and that it steps no physics.
 - 2026-12-24: a person is sent when the viewer's own steps would be wrong, and once a second, and no longer in every tick.
