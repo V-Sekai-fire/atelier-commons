@@ -124,6 +124,8 @@ func _on_the_file() -> void:
 	var model := Avatar.load_model(_path)
 	root.add_child(model)
 	var skeleton := model.find_child("GeneralSkeleton", true, false) as Skeleton3D
+	# The add-on leaves the bones as the file has them against rests that it has turned.
+	skeleton.reset_bone_poses()
 	var applier: Node = null
 	for node: Node in model.find_children("*", "", true, false):
 		if node.get("constraints") != null:
