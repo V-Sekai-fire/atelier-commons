@@ -527,7 +527,7 @@ export function children(base,styled,s,count=s.density){
   const {src,fibers,links}=base,n=src.length/stride
   const authored=base.strandOnly
   const follow=!authored&&fibers&&s.fit?.follow,combed=!authored&&fibers&&s.fit?.comb
-  const layer=follow?fillLayer(fibers,!!base.widths):null
+  const layer=follow?fillLayer(fibers,!!base.widths,!!s.fit.facial):null
   const paths=layer?.out??fibers
   const widths=(layer||authored)&&base.widths?new Uint8Array(count*N):undefined
   let inner=layer||widths?new Uint8Array(count):null
@@ -680,15 +680,16 @@ function limitFill(out,inner,source){
 // shape. Reuse them for brush strokes and density changes. Sample original
 // IDs so a strand keeps its layer when the preview count changes.
 const importedLayers=new WeakMap()
-function fillLayer(fibers,surface){
+function fillLayer(fibers,surface,facial){
   let layer=importedLayers.get(fibers)
-  if(!layer||layer.surface!==surface){
+  if(!layer||layer.surface!==surface||layer.facial!==facial){
     // The scalp solver already allocated a second layer at uncovered
     // roots. A second lateral spread would move stubble over the ears.
-    const out=surface?fibers:fibers.slice()
-    const inner=surface?new Uint8Array(fibers.length/stride):spreadUndercoat(out,true)
+    // On the short hair of a beard it would make curls.
+    const out=surface||facial?fibers:fibers.slice()
+    const inner=surface||facial?new Uint8Array(fibers.length/stride):spreadUndercoat(out,true)
     if(surface)inner.fill(1,surfaceCount(inner.length))
-    else{
+    else if(!facial){
       balance(out,inner)
       limitFill(out,inner,fibers)
       alignFlow(out,N,inner)
@@ -704,7 +705,7 @@ function fillLayer(fibers,surface){
       rng()
       shade[i]=(.58+rng()*.9)*(fly[i]>1?1.23:1)
     }
-    layer={out,inner,phase,fly,shade,surface}
+    layer={out,inner,phase,fly,shade,surface,facial}
     importedLayers.set(fibers,layer)
   }
   return layer
