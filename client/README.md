@@ -474,6 +474,35 @@ What it does not do:
 - The front and side hair is all but fixed to the head in those weights (no vertex goes with its chains by a fifth), so its
   springs hardly show.
 
+**Where Mire and Maro stand** (24 December 2026, work stopped here).
+
+*Mire* is `mire_springs.vrm`, sha256 `1ee0cc23ead6b995d0d68c3bd735f88112283692a1d3baf9778d1f4212ba90fe`.
+
+- Proved: `tools/check_springs.mjs` passes with both of its controls, at a stroll, at 4 m/s and on the client's own walk.
+- Not proved: the client's own engine has not loaded this file. It loaded the one before (`a3898007...`), with its springs and
+  constraints; nixpkgs' Godot 4.7.2 has loaded this one. `cube_sandbox/twist_constraints.gd` and the stepper that goes by
+  time (e5867faa) had not run in any engine when this was written. No film has been drawn; there are pictures drawn by the
+  processor, without the client's shaders.
+- Seen in those pictures, and in no number: when she sits, the front of the skirt stands up and leaves her uncovered. With
+  .6 instead of .85 in `RIDE` (tools/make_mire_vrm.mjs) it lies on her thighs; the crease at the hip is then 20.6 mm deep
+  when she crouches, over the limit of 15. In a deep crouch, seen from above, her shorts and thighs show through the skirt
+  at both hips with either number. Giving the cloth there a share of the thigh's weight did not help.
+- The other weak places are above: back hair, hands and forearms through the hem, an arm held straight up.
+
+*Maro* (Marocchino by Mohka Noir, Apache-2.0) is begun and not finished. `tools/make_maro_vrm.mjs` makes a VRM 1.0 of her from
+the author's FBX and pictures, which `tools/maro_sources.json` names with commit and sha256: `Marocchino.fbx` is
+`52a645cd20990e354eb06b1a6560465bf13b05d6505423c2bce01e2809d5d288` in `chibifire-stages/character-marocchino` at
+`dcd38ff7f6f2ea10a584dca383a6b7c3fab27d36`. She has the humanoid map, the T-pose, expressions, sweater, stockings and shoes,
+MToon materials, springs and colliders, and looks whole in pictures drawn by the processor. Left to do:
+
+1. Springs: the check fails. The outer locks of the back hair go 30 mm and more into the upper arms (1 to 2% of them) when
+   she goes backwards or turns her head, the side locks 27 into raised arms, the tail 24 into hips and thighs.
+2. The proof that with the arms as the author has them no vertex is off by more than 0.1 mm, and a look at the shoulders.
+3. To decide: horns, ears and tail are one mesh, the cow set. Only the tail is kept now. Of the bikini the lower part is.
+4. A notice like tools/MIRE_NOTICE.txt with the author's licence beside it, a build in the flake with the sum, and the client's
+   constants for her.
+5. MToon by eye beside the author's pictures, then the engine.
+
 **Mire's hair is opaque by design**: every one of her ten materials is opaque, and 0.0% of the
 hair texture's sampled texels are soft alpha, so the client leaves it opaque and this avatar does not exercise the
 transparency setting.
