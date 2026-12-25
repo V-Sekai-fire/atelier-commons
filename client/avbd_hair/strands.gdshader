@@ -31,7 +31,9 @@ uniform vec3 accent;
 uniform vec3 sun;
 uniform float power = 1.0;
 // The editor lays strands over each other in display values and the engine in linear ones, where a dark strand
-// covers less. The coverage is changed so that over skin of this display value both give the same.
+// covers less. The coverage is changed so that both give the same over what is behind it, which a shader cannot
+// know: 0.75 is assumed, the display brightness of fair skin in light. Over anything darker the hair covers a little
+// more or less than in the editor.
 uniform float background = 0.75;
 
 varying vec4 fiber_color;
