@@ -72,6 +72,8 @@ struct Defects {
 	bool gone_never_said = false; // that somebody has left is not told
 	intents::Defects intents;
 	uint32_t loses = 0; // of a hundred packets about somebody else, on their way
+	bool away_keeps_told = false; // what a viewer was told is kept while they stand nowhere
+	bool untracked_keeps_told = false; // and what was told of a part while it is not tracked
 	bool replaced_not_told = false; // a session that has lost its player to a later one is not told
 	std::function<void(const char*)> took_effect = [](const char*) {};
 };
@@ -561,11 +563,13 @@ public:
 		island.shown.clear();
 		std::vector<PersonPackets> written;
 		written.reserve(p_shown.size());
+		std::set<std::pair<uint32_t, uint32_t>> tracked;
 		for (PersonSeen const& person : p_shown) {
 			before.erase(person.avatar.player);
 			island.shown[person.avatar.player] = person.avatar;
 			written.push_back(packets_of(person.avatar));
 			for (player::TrackedPart const& part : person.parts) {
+				tracked.insert({ part.player, part.part });
 				PersonPackets::Part packet;
 				packet.part = part.part;
 				packet.due =
@@ -574,11 +578,17 @@ public:
 				written.back().parts.push_back(packet);
 			}
 		}
+		// A client takes away a part that is not there, and is sent it anew when it is back.
+		std::erase_if(island.parts_told,
+		              [&](std::pair<const std::pair<uint32_t, uint32_t>, intents::PartTold> const& part) {
+			              bool there = tracked.contains(part.first);
+			              if (!there && defects.untracked_keeps_told && island.shown.contains(part.first.first)) {
+				              defects.took_effect("untracked_keeps_told");
+				              return false;
+			              }
+			              return !there;
+		              });
 		for (std::pair<const uint32_t, player::Avatar> const& gone : before) {
-			std::erase_if(island.parts_told,
-			              [&](std::pair<const std::pair<uint32_t, uint32_t>, intents::PartTold> const& part) {
-				              return part.first.first == gone.first;
-			              });
 			if (in_world(gone.first)) {
 				continue; // in another island of this host, which speaks for them
 			}
@@ -606,6 +616,26 @@ public:
 			return p_one.state.avatar.player < p_other.state.avatar.player;
 		});
 		return written;
+	}
+
+	// hand() for a session's player wherever they stand. Who stands nowhere is sent nobody, and their client takes
+	// everybody away, so that they are to be told of all when they are back.
+	size_t hand_to(uint64_t p_session,
+	               uint32_t p_viewer_player,
+	               std::map<uint32_t, std::vector<vischeck::Point>> const& p_places,
+	               std::vector<PersonPackets> const& p_people,
+	               uint64_t p_now_us,
+	               SessionOutbox& r_outbox) {
+		std::map<uint32_t, std::vector<vischeck::Point>>::const_iterator stands = p_places.find(p_viewer_player);
+		if (p_viewer_player != 0 && stands != p_places.end()) {
+			return hand(p_session, p_viewer_player, stands->second, p_people, p_now_us, r_outbox);
+		}
+		if (!defects.away_keeps_told) {
+			seen.erase(p_session);
+		} else if (seen.contains(p_session)) {
+			defects.took_effect("away_keeps_told");
+		}
+		return 0;
 	}
 
 	// The people of an island into the outbox of a session whose player stands at p_stands: how many. Everybody there
