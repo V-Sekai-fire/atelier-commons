@@ -346,6 +346,19 @@ add_executable(people_delivery_proof tools/people_delivery_proof.cpp)
 target_include_directories(people_delivery_proof PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(people_delivery_proof PRIVATE netphys)
 set_target_properties(people_delivery_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- people_timeline_proof: a direction holds from the tick that it names (people_timeline.h) -------------
+add_executable(people_timeline_proof tools/people_timeline_proof.cpp)
+target_include_directories(people_timeline_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(people_timeline_proof PRIVATE netphys)
+set_target_properties(people_timeline_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- people_mailbox_proof: what a viewer knows and draws over a link that loses (people_mailbox.h, people_drawing.h) --
+add_executable(people_mailbox_proof tools/people_mailbox_proof.cpp)
+target_include_directories(people_mailbox_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(people_mailbox_proof PRIVATE netphys)
+set_target_properties(people_mailbox_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- sight_rings_proof: how often a viewer is sent each thing there is (sight_rings.h) ----------------
 # A seeded world judged by presence.md's words; six planted controls must fail. Header-only.
 add_executable(sight_rings_proof tools/sight_rings_proof.cpp)
