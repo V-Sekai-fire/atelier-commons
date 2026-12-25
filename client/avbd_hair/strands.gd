@@ -14,6 +14,8 @@ const TRANSPARENCY_SETTING := "rendering/oit/enabled"
 var guides := 0
 ## Each guide's knots at rest, x y z.
 var guide_rest: PackedFloat32Array
+## What `move` was last given.
+var moved: PackedByteArray
 var _motion_image: Image
 var _motion: ImageTexture
 static var _worn := 0
@@ -115,6 +117,7 @@ func setup(p_file: RefCounted) -> void:
 
 ## p_moved: for each guide's knot how far it is from its rest, x y z and an unused fourth.
 func move(p_moved: PackedByteArray) -> void:
+	moved = p_moved
 	_motion_image.set_data(KNOTS, guides, false, Image.FORMAT_RGBAF, p_moved)
 	_motion.update(_motion_image)
 	(material_override as ShaderMaterial).set_shader_parameter("moving", true)
