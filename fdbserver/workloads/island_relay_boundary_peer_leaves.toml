@@ -1,0 +1,16 @@
+# island_relay_boundary: two islands whose participants stand near each other. The viewer is zone 0's mover and the
+# peer is zone 1's; the oracle says what each sees of the other in world space, across the islands.
+# Situation 4: the peer walks from 10 m to 100 m of the viewer, out past the 52 m line.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayBoundaryPeerLeaves'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'two_zones'
+    zone_apart_metres = 10.0
+    walker = 'peer'
+    walk_from_metres = 10.0
+    walk_to_metres = 100.0
+    linger_seconds = 30.0
