@@ -30,8 +30,7 @@ func begin() -> bool:
 		return false
 	name = "Person"
 	add_child(camera)
-	# Near enough to see the hands, far enough that the avatar's own head is not in the view.
-	camera.near = 0.15
+	camera.near = EYE_NEAR_METRES
 	camera.current = true
 	return true
 
@@ -47,6 +46,7 @@ func sample(p_delta: float, p_tick: int) -> void:
 	for part in PART_NAMES.size():
 		var pose: Variant = poses.get(PART_NAMES[part])
 		_set_part(part, pose if pose != null else Transform3D.IDENTITY, pose != null)
+	walk = poses.get("walk", Vector2.ZERO)
 	var held: Dictionary = poses.get("actions", {})
 	for action: StringName in [ACTION_GRAB, ACTION_JOINT_STEP]:
 		_set_action(action, held.get(action, false))

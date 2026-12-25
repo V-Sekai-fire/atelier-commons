@@ -4,8 +4,8 @@ extends Node3D
 ## One VRM on the person, loaded from a file when the client runs (V-Sekai-fire/godot-vrm, addons/vrm, with its
 ## MToon shaders at addons/Godot-MToon-Shader, whose path the materials name). The avatar is sized to the person,
 ## stands under their head and turns its head with theirs, and the model's spring bones are stepped by the addon.
-## Each arm reaches for its tracked hand through the engine's two-bone solver. It is local: other participants do
-## not see it.
+## Each arm reaches for its tracked hand through the engine's two-bone solver, and the feet stay on the floor
+## (motion_matching/avatar_legs.gd). It is made here from the parts tracked: nothing about it is sent.
 
 ## The add-on's readers: of VRM 0.x, and of VRM 1.0 in the order the add-on's own editor plugin registers them. The
 ## client only reads VRM. The scene a file becomes is where everything the client adds lives (springs, the wearer's
@@ -22,6 +22,9 @@ const IMPORT_USE_NAMED_SKIN_BINDS := 16
 const AvatarCache := preload("avatar_cache.gd")
 const AvatarRecipe := preload("avatar_recipe.gd")
 const ArmCalibration := preload("arm_calibration.gd")
+const BodyFrame := preload("body_frame.gd")
+## What moves the pelvis and the legs: static on(avatar) -> Node3D or null, and step(BodyFrame).
+const Legs := preload("res://motion_matching/avatar_legs.gd")
 const HEAD_BONE := "Head"
 const HAND_BONES: Array[String] = ["LeftHand", "RightHand"]
 const ARM_BONES: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand"], ["RightUpperArm", "RightLowerArm", "RightHand"]]
@@ -72,6 +75,11 @@ var calibrate_arms := true
 ## The colliders the model's springs meet on the wearer's own head and arms, as the add-on's collider resources:
 ## the head, then the upper arm, the forearm and the hand of the left arm and of the right.
 var colliders: Array[Resource] = []
+## How far the one who looks at this avatar is, or 0 for the wearer's own: set by whoever draws it, before follow().
+var viewer_metres := 0.0
+## The pelvis and the legs, or null for a model without legs.
+var legs: Node3D
+var frame := BodyFrame.new()
 var _followed_usec := 0
 ## Where each tracked hand really is, as of the last follow; null while it is not tracked.
 var _real_hands: Array = [null, null]
@@ -162,6 +170,8 @@ func setup(p_path: String, p_head_hiding := HEAD_HIDDEN_FROM_WEARER) -> bool:
 	skeleton.add_child(poser)
 	skeleton.move_child(poser, 0)
 	_reach_with_arms()
+	frame.skeleton = skeleton
+	legs = Legs.on(self)
 	return true
 
 
@@ -265,8 +275,8 @@ func set_springs_enabled(p_enabled: bool) -> void:
 
 
 ## Puts the avatar on the person: p_parts are the head, the left hand and the right hand (pose_source.gd Part), and
-## p_floor_height is where the person's floor is.
-func follow(p_parts: Array, p_floor_height := 0.0) -> void:
+## p_floor_height is where the person's floor is. p_delta: the seconds since the last time, or by the clock.
+func follow(p_parts: Array, p_floor_height := 0.0, p_delta := -1.0) -> void:
 	if model == null:
 		return
 	var head: RefCounted = p_parts[0]
@@ -286,8 +296,12 @@ func follow(p_parts: Array, p_floor_height := 0.0) -> void:
 	for arm in 2:
 		if p_parts[arm + 1].valid:
 			hands[arm] = (p_parts[arm + 1].pose as Transform3D).origin
-	calibration.update(0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6, head.pose, hands, p_floor_height)
+	var passed := p_delta if p_delta >= 0.0 else (0.0 if _followed_usec == 0 else (now - _followed_usec) / 1e6)
+	calibration.update(passed, head.pose, hands, p_floor_height)
 	_followed_usec = now
+	frame.advance(passed, Vector3(head.pose.origin.x, p_floor_height, head.pose.origin.z), head.pose)
+	if legs != null:
+		legs.step(frame)
 	if colliders.is_empty() and calibration.stature > 0.0:
 		_add_colliders()
 	for arm in hand_targets.size():

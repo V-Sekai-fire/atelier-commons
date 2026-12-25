@@ -1,0 +1,12 @@
+[workspace]
+name = "presence_film"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "3.12.*"
+
+[pypi-dependencies]
+calib-targets = "==0.18.0"
+opencv-python-headless = ">=4.10,<5"
+numpy = ">=2,<3"

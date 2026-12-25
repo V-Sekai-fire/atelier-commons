@@ -347,6 +347,9 @@ camera at the head. A flat participant on `desktop` has a body like anyone.
 
     GODOT=<the editor binary> GOLDEN=<the golden vectors> client/desk/client_checks.sh --live
 
+`nix run .#gates -- client` runs the same without `--live` and with planted controls, on the pinned engine, from WSL.
+It needs Windows interop, because the engine is built for Windows only.
+
 It runs the drawing oracle, the checks of the kernel, the delay, the resend wait, the party and featuring, the joint display check, the avatar check, the pointing check, the desktop source check (keys through the engine's input,
 mouse moves through the source's own handler) and the upstream tests, and with `--live`, against the desk,
 the flat play-through, the visibility walk, placing, Liking, and `tests/cube_sandbox/person_session.gd`. It fails if any check
@@ -423,6 +426,11 @@ transparency setting.
   model's spring bones. The joint display draws its skeleton, springs included.
 - Each arm reaches for its tracked hand through the engine's `TwoBoneIK3D`, from the upper arm to the hand, with
   the elbow drawn down and back. The hands keep the model's rest turn; the tracked hand's turn is not applied yet.
+- The hips and legs are not tracked. A motion matcher chooses a clip and a time in it from the way the head goes, and
+  `motion_matching/avatar_legs.gd` puts that pose under the head: feet planted by their own shoes' mesh, no bone longer or
+  shorter. Someone who stands still, steps aside or is shown a pose that is at fault gets a plain stand and short steps
+  instead. The matcher and the clips are not in the tree: `nix run .#client_motion_matching_write` builds them and puts them
+  in `motion_matching/built/`, with their licences. Without them the legs hang. The gate `client_legs` holds the limits.
 - Two things the solver needs, found the hard way. `TwoBoneIK3D` does nothing for a chain with no pole node, so
   each arm has one. And after the importer has made the skeleton, the skeleton's record of where its bones are
   is out of date (every bone as if it had no rest turn), so a bone posed later is placed from a wrong parent
@@ -448,12 +456,6 @@ Maro (`chibifire-stages/character-marocchino`) has no VRM: she is there as `.ble
 and USD, and is not used yet. The author's licence files for both characters are in
 `chibifire-stages/character-marocchino` and `chibifire-stages/character-mille-mire-feuille`.
 
-**Other participants do not see the avatar.** It is local. What another participant sees of a person is still
-three held cubes. For others to see an avatar the wire needs, per player: which avatar, as the content address
-of its file, so a client can fetch it and know it has the same one; and the tracked parts as parts of a person
-(head, left hand, right hand: pose, whether tracked, and the tick), in place of three cubes that only happen to be
-held.
-
 `tests/cube_sandbox/avatar_test.gd` and `tests/cube_sandbox/avatar_arms_test.gd` run on Mire from the cache, or on
 `-- --avatar=<path>` (`client_checks.sh` passes the path in `AVATAR`). When Mire has not been fetched and no path
 is given they print `AVATAR_SKIPPED` and pass. Measured on Mire on 23 December 2026: the head bone is 0.0 mm from
@@ -472,6 +474,82 @@ the wearer's cull mask draws 0 triangles above the head bone and 37,578 of the b
 head triangles; the shadow-only mesh holds the same 11,036; and every skinned mesh, the headless copies
 included, follows the avatar's one skeleton, so the springs move them all. Its controls, both caught: the avatar
 loaded whole shows the wearer 11,036 head triangles, and so does a camera whose cull mask is not set.
+
+## The wearer's muscles, shown
+
+The key M (or `muscles=1`) shows a diagram beside the wearer's avatar: the 700 muscles of MS-Human-700, each as a spindle
+on one ramp of colour from calm to active. How much each muscle works is computed a hundred times a second, on a thread
+of its own, for the clip that the motion matcher plays. **The muscles do not move the avatar.** She has the pose of the
+clip, and a line over the diagram says so. While she stands or steps plainly nothing is known of the muscles, and they
+fade to calm. Nothing runs while the diagram is off.
+
+`nix run .#client_live_muscles_write` builds the library, the skeleton and its motions from public sources and puts them in
+`live_muscles/built/`, with their licences. Without them the key M shows a sentence that says so.
+
+How good it is. Two numbers for each clip, on all 26 clips of the walk: the torque that the muscles leave over, of what
+the motion needs (the limit is 10 percent), and the help that the pelvis gets from nowhere in the worst hundredth of the
+time, of the body's weight (the limit is 30 percent). A real body gets no such help.
+
+| Clips | Torque left over | Help for the pelvis | |
+| --- | --- | --- | --- |
+| Standing, walking, turning (13 clips) | 0.2 to 8.3 % | 0 to 15 % | within the limits |
+| `crouch_idle`, `crouch_walk`, `crouch_walk_right` | 0.0 to 2.7 % | 0 to 22 % | within the limits |
+| `walk_1`, `walk_stop_turn_1` | 10.3 and 10.5 % | 9 and 7 % | just over; 12.7 and 10.4 % before |
+| `deep_crouch_walk` | 2.1 % | 31 % | **a step back**: 19 % before, within the limit |
+| `crouch_walk_left` | 3.6 % | 64 % | not good enough; 53 % before |
+| `jog`, `jog_right`, `start_run`, `stop_run`, `walk_to_run`, `run_to_walk` | 3.8 to 7.6 % | 52 to 165 % | **not good enough** |
+
+- "Before" is the set of motions that this one took the place of, with the same settings and limits. Most clips got better
+  in torque, and most need more help for the pelvis.
+- Of someone who runs, the muscles shown are only a hint. Do not read them as what a runner's muscles do.
+- The gate `live_muscles` holds six of the clips to the limits, with controls that must fail. It prints `deep_crouch_walk`
+  and `crouch_walk_left` each time, and it does not run the running clips.
+- `muscles-simulate=1` lets the muscles move the avatar. It is an experiment and is not calm: she trembles. It stays off.
+
+Parked on 24 December 2026, on the branch `live-muscles`:
+
+- Passed: the gate `live_muscles`, 4 steps, on commit `39a9e1e1` over the legs' commit `e4253cdd`, with the step back and the
+  failures of the table. On a busy computer (load 24) a tick took 1.4 to 2.2 ms on average, of the 10 ms between two.
+- Only a hint: the muscles of someone who runs or walks crouched to the left; deeply crouched they are just over the limit.
+- Never run in the engine: the figure turned the way she walks, fitted to the avatar, loaded beside the frames and drawn
+  between two steps of the legs; the sentence on the key M; the tests `tests/live_muscles/muscles_test.gd` (its ankles
+  against hers) and `muscles_cost.gd`. The earlier films had the figure walking backwards.
+  No package has been made with the muscles; they add 21.4 MB to the Windows one before packing.
+- Not measured: the cost of a frame, a tick on a quiet computer, how many bodies fit.
+- Next: (1) Move onto the legs' commit after `ca76341d`, the one that has `matched.step_share`. Its steps are 1/64 s, so
+  in `live_muscles.gd` draw the place as before + (latest - before) * `step_share`, and take out `STEP_SECONDS`,
+  `_since_step` and `_stepped`. Take the scripts, `clips.hpp` and `walk.clips` from that one commit. (2) Run the gate again.
+  (3) `nix run .#client_live_muscles_write`, then the two tests, the key M with and without `built/`, and a film of ten
+  seconds. (4) Only then new settings of the solver, for `deep_crouch_walk` first.
+
+## Other people
+
+A person is on the tick when the authority says so. While a session is up the client sends MOVE 32 times a second
+(`cube_sandbox/player_on_tick.gd`): which way the person walks, never where they are. When the authority sends them
+their own `avatar` packet, the client lets go of the three body cubes and sends the head and hands as `tracked_part`
+packets, each an offset from the root that the authority moves. An authority that knows no players, as netphysd does
+not, drops MOVE, and the person stays three held cubes. The person's own view steps their root at once by the
+authority's rule and corrects it when the authority's answer differs.
+
+`cube_sandbox/player_feed.gd` takes the packets of others. They are drawn by the interpolation and dead reckoning of
+`cube_feed.gd`, with a delay of their own from `jitter_buffer.gd`; a sample is placed at its island tick and not at
+its arrival. `cube_sandbox/peer_bodies.gd` draws each as a VRM (`avatar.gd`): the head and hands from the packets, the
+arms solved and the springs stepped here. With no avatar file a peer is a box at each tracked part.
+
+**Not built.** No message says which avatar a person wears, so every peer wears the default one (`--peer-avatar=`
+names another). The hips are never sent. No authority on `main` relays people: all of this is checked against
+`tests/cube_sandbox/scripted_relay.gd`, which speaks the contract's bytes, and against no server.
+
+- `tests/cube_sandbox/player_packets_test.gd`: the packets and the step give the contract's known answers.
+- `tests/cube_sandbox/peer_bodies_test.gd`: three scripted people, seen through a scripted network and clock. Every
+  peer's drawn head and hand bones are within 20 mm of the script at the moment shown, which is at most 0.3 s old; a
+  hand beyond the avatar's reach is judged by where the arm points, to 5 degrees. On Mire on 24 December 2026: 0.6 mm
+  on an even network, 0.5 mm with arrivals up to 20 ms late, 17.9 mm with one datagram in twenty lost, 167 to 217 ms
+  behind the script. About a quarter of the hands were beyond reach. Controls, all caught: a peer the relay withholds,
+  a peer not drawn, hands swapped (750 mm), and samples placed by arrival (28 mm).
+- `tests/cube_sandbox/people_session_test.gd`: two whole clients and the relay in one process. They become people,
+  see each other, walk, and become cubes again when the authority stops knowing players; with an authority that never
+  did, they are cubes from the start. The holders' labels are over the cubes in the person's own view.
 
 ## At a distance: dead reckoning
 
@@ -672,9 +750,10 @@ another program from that statement, for the authority's side to agree with.
 wrist (low in front of the camera without a tracked person) a level arrow toward it, the distance and the seconds
 to the next move, marked "local preview". It follows the island's heartbeat, at two of this authority's ticks to
 one of the contract's. `tests/cube_sandbox/party_beacon_test.gd` checks the point, the arrow from either side of
-the party, the countdown and the words. `cube_sandbox/provisional_commands.gd` lays out a party command and a
-Like command as `commands.md` lays a command out, with numbers that are not reserved; the client reads them and
-sends neither, since today's authority would take any 100 bytes it does not know for a pushed pose.
+the party, the countdown and the words. `cube_sandbox/command_packets.gd` reads and writes the party's command, the Like, LAYER and
+the session's commands as `commands.md` has them, and `tests/cube_sandbox/command_packets_test.gd` holds it to
+`command_vectors.json`. The client sends none of them, since today's authority would take any 100 bytes it does not
+know for a pushed pose. Of the answers it takes "pending" as no answer yet, and asks again after "busy".
 
 **The Like.** A tracked person points at a build and gives it a Like (`L` on the desktop source; the right
 controller's lower button in a headset, which has not been tried on one). It is give-only: once a person a
