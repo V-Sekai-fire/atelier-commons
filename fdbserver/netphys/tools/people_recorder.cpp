@@ -372,6 +372,10 @@ struct Walker {
 				push.posUm[axis] = session->own->root[(size_t)axis] + (int64_t)std::llround(hand[axis] * 1e6);
 				push.vel[axis] = session->own->velocity[(size_t)axis];
 			}
+			write_event(session->number,
+			            player,
+			            "hand_at " + std::to_string(push.posUm[0]) + " " + std::to_string(push.posUm[1]) + " " +
+			                std::to_string(push.posUm[2]));
 			push.hlc = move_tick;
 			push.classOwner = CLASS_PROP_BITS | player;
 			push.subIndex = zone;

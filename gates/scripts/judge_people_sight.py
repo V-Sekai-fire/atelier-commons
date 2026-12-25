@@ -16,7 +16,10 @@ PRESENT   whoever comes is known within ENTER_TICKS, and nobody is ever missing 
 GONE      whoever leaves is taken away in the same time. Bit 15 of `parts` says so; without the word a client waits
           SILENT_TICKS
 PLACE     every packet of a person is of their true place at its tick, and each part is about its root
-CUBES     each cube rests where it does, and a held one is where its holder has it
+CUBES     each cube rests where it does; a held one is within HAND_OFF_UM of a hand that its holder pushed in the last
+          HAND_WITHIN_US, and comes as often as the ring of its own distance asks. So a cube that is that much late passes,
+          0.4 m at 4 m a second. HAND_GOAL_UM at the same tick is the goal, and is told and not judged yet: a packet of a
+          cube doesn't say of which hand it is, so it is held to the hand of one delay for all, the best for that cube
 DETAIL    the parts of the nearest people within 50 m, drawn like the people, to PART_OFF_UM and half a degree
 CLOCK     the ticks of the people came at 32 a second and evenly, and each viewer had their own avatar of each
 CONNECTED sessions were welcomed within two seconds, and stayed
@@ -30,7 +33,7 @@ sent. A tick is over when the first packet of it, or of a later one, has come to
 
 A result is about one build. running_server.py says who answers on the port before the walks and after them. When that
 is nobody, another program or other settings than were asked for, or when it was started again meanwhile, the answer is
-NO RESULT, with exit status 3. VIS passes when both people and cubes do; exit status 4 is a failure of CUBES alone. So it is when the recorder itself lost packets or stood still too often. When the host gave
+NO RESULT, with exit status 3. VIS passes when both people and cubes do; exit status 4 says that people passed and CUBES did not. So it is when the recorder itself lost packets or stood still too often. When the host gave
 up more than STEPS_LOST_MOST of its steps, it had no processor time: a failure of anything but PLACE and STRANGERS is then
 told and is NO RESULT.
 """
@@ -62,6 +65,14 @@ LEAST, PAIR_LEAST = 0.999, 0.995
 PAIR_FREE = 5  # so many failed checks are no share of a pair that met for a moment
 CHECKS_LEAST = 100_000
 CUBE_LEAST = 0.98  # of the moments; this mark is the judge's own, for the challenge names none for things
+HAND_OFF_UM = 250_000  # a cube's width and a bit; this mark is the judge's own too
+RING_UNSURE_M = 2.0  # what a viewer and a cube may go before the ring follows
+HAND_WITHIN_US = (
+    100_000  # for the packet, the step of the physics, the commit and the way back
+)
+HAND_GOAL_UM = 50_000
+HAND_MOVES_UM = 50_000  # in 50 ms: 1 m a second
+LIFTED_US = 2_000_000  # so long a cube may take from the floor to the hand
 CHANGES_LEAST = 100  # a viewer who was due fewer has too few for a share
 JITTER_US = {95: 50_000, 99: 100_000}
 MISSED_MOST, CONNECTED_LEAST, WELCOME_US, WELCOMED_LEAST = 0.005, 0.99, 2_000_000, 0.999
@@ -377,6 +388,15 @@ class Truth:
                 part, move, *pose = map(int, what.split()[1:])
                 self.sent[(player, part)][0].append(move)
                 self.sent[(player, part)][1].append(tuple(pose))
+        # Where each held their hand, as they pushed it.
+        self.hands: dict[int, tuple[list[int], list[Place]]] = defaultdict(
+            lambda: ([], [])
+        )
+        for at, _, player, what in recording.events:
+            if what.startswith("hand_at "):
+                x, y, z = map(int, what.split()[1:])
+                self.hands[player][0].append(at)
+                self.hands[player][1].append((x, y, z))
         self.turning = {player for player, _ in self.sent}
         self.parts_within = ENTER_TICKS  # after two came together
         self.sessions: dict[int, tuple[int, int]] = (
@@ -572,6 +592,8 @@ class Verdict:
             Counter()
         )  # of a viewer in the same session, by what the person seen did
         self.lowest_pair = (1.0, "nobody", 0)
+        self.in_hand: list[str] = []  # by held cube, for information
+        self.hands_unknown = False
 
 
 def judge_pair(
@@ -946,6 +968,87 @@ def judge_gone(truth: Truth, verdict: Verdict) -> None:
                 )
 
 
+def hand_at(ats: list[int], hands: list[Place], at: int) -> Place:
+    """The hand between two pushes."""
+    after = min(max(bisect.bisect_right(ats, at), 1), len(ats) - 1)
+    span = max(ats[after] - ats[after - 1], 1)
+    share = min(max((at - ats[after - 1]) / span, 0), 1)
+    return tuple(a + (b - a) * share for a, b in zip(hands[after - 1], hands[after]))
+
+
+def behind_the_hand(
+    ats: list[int], hands: list[Place], moments: list[tuple[int, Place]]
+) -> str:
+    """The delay with which a cube follows a hand that moves, and how far off it is even so."""
+    moving = [
+        (at, place)
+        for at, place in moments
+        if math.dist(hand_at(ats, hands, at), hand_at(ats, hands, at - 50_000))
+        >= HAND_MOVES_UM
+    ]
+    if len(ats) < 2 or not moving:
+        return "the hand did not move"
+    some = moving[:: max(len(moving) // 500, 1)]
+
+    def offs(delay: int, of: list[tuple[int, Place]]) -> list[float]:
+        return sorted(
+            math.dist(place, hand_at(ats, hands, at - delay)) for at, place in of
+        )
+
+    delay = min(
+        range(0, 300_001, 5_000), key=lambda each: offs(each, some)[len(some) // 2]
+    )
+    apart = offs(delay, moving)
+    share = 100 * bisect.bisect_right(apart, HAND_GOAL_UM) / len(apart)
+    return (
+        f"while the hand moved, it was nearest to the hand of {delay // 1000} ms before, delivery included: {share:.1f} in"
+        f" 100 of {len(apart)} moments within {HAND_GOAL_UM / 1e6:.2f} m of that, {apart[len(apart) // 2] / 1e6:.3f} m in"
+        f" the middle, {apart[-1] / 1e6:.3f} m at most"
+    )
+
+
+def judge_in_hand(
+    truth: Truth, verdict: Verdict, gid: int, stamps: list[tuple[int, int]]
+) -> None:
+    """How far a held cube is from the hand: a cube that comes often may still be anywhere."""
+    player, since, until = truth.holds[gid]
+    ats, hands = truth.hands[player]
+    if not ats:
+        verdict.hands_unknown = True
+        return
+    places = truth.recording.cube_places
+    moments = [
+        (at, places[(gid, stamp)])
+        for at, stamp in stamps
+        if since + LIFTED_US <= at < until
+    ]
+    # By the clock and not by packet: a cube that nobody is told of any more isn't in a hand that walks on.
+    offs = []
+    for at in range(since + LIFTED_US, until, 125_000):
+        pushed = hands[
+            bisect.bisect_left(ats, at - HAND_WITHIN_US) : bisect.bisect_right(ats, at)
+        ]
+        newest = bisect.bisect_right(stamps, (at, 2**63)) - 1
+        if pushed and newest >= 0:
+            place = places[(gid, stamps[newest][1])]
+            offs.append(min(math.dist(place, hand) for hand in pushed))
+    if not offs:
+        verdict.faults["CUBES"].append(
+            f"cube {gid}, held by {player}, was sent to nobody"
+        )
+        return
+    offs.sort()
+    right = bisect.bisect_right(offs, HAND_OFF_UM)
+    middle, most = offs[len(offs) // 2] / 1e6, offs[-1] / 1e6
+    said = (
+        f"cube {gid} was in the hand of {player} at {right} of {len(offs)} moments, {middle:.2f} m off in the middle and"
+        f" {most:.2f} m at most"
+    )
+    verdict.in_hand += [said, "    " + behind_the_hand(ats, hands, moments)]
+    if right < CUBE_LEAST * len(offs):
+        verdict.faults["CUBES"].append(said)
+
+
 def judge_cubes(truth: Truth, verdict: Verdict) -> None:
     """A held cube: what a viewer has of it is what its newest word said a ring's time ago, or within a centimetre."""
     recording = truth.recording
@@ -959,8 +1062,10 @@ def judge_cubes(truth: Truth, verdict: Verdict) -> None:
     for (gid, stamp), at in seen.items():
         pooled[gid].append((at, stamp))
     newest = {gid: max(stamp for _, stamp in stamps) for gid, stamps in pooled.items()}
-    for stamps in pooled.values():
+    for gid, stamps in pooled.items():
         stamps.sort()
+        if gid in truth.holds:
+            judge_in_hand(truth, verdict, gid, stamps)
     for session, (since, until) in truth.sessions.items():
         viewer = recording.player[session]
         for gid, stamps in pooled.items():
@@ -977,9 +1082,15 @@ def judge_cubes(truth: Truth, verdict: Verdict) -> None:
                 ]
                 for start, end in spans:
                     for at in range(start + 1_000_000, end - 500_000, 125_000):
-                        ring = truth.ring(
-                            zone, viewer, hold[0], recording.tick_at(zone, at)
-                        )[0]
+                        now = bisect.bisect_right(stamps, (at, 2**63)) - 1
+                        if now < 0:
+                            continue
+                        cube = recording.cube_places[(gid, stamps[now][1])]
+                        own = truth.ways[(zone, viewer)].place(
+                            recording.tick_at(zone, at)
+                        )
+                        far = metres(cube, own) + RING_UNSURE_M
+                        ring = 0 if far <= NEAR_M[0] else 1 if far <= NEAR_M[1] else 2
                         index = bisect.bisect_right(stream.at, at) - 1
                         then = (
                             bisect.bisect_right(stamps, (at - CUBE_GAP_US[ring], 2**63))
@@ -1400,6 +1511,8 @@ PLANTS = {
     "parts_missed_on_return": "DETAIL",
     "parts_missed_when_tracked": "DETAIL",
     "cubes_four_a_second": "CUBES",
+    "cubes_left_behind": "CUBES",
+    "cubes_not_sent_on": "CUBES",
     "two_of_three_ticks": "CONNECTED",
     "stranger_served": "STRANGERS",
     "two_in_a_thousand": "CHECKS",
@@ -1413,6 +1526,7 @@ def controls(truth: Truth, options: argparse.Namespace, clean: Verdict) -> bool:
     for name, kind in PLANTS.items():
         avatars, parts, player = recording.avatars, recording.parts, recording.player
         rotations, cubes = recording.rotations, recording.cubes
+        places = recording.cube_places
         if name == "swapped":
             people = sorted(person for _, person in truth.ways)
             after = Verdict()
@@ -1437,6 +1551,28 @@ def controls(truth: Truth, options: argparse.Namespace, clean: Verdict) -> bool:
                     for (session, gid), stream in cubes.items()
                 }
                 what = "to whoever holds them"
+            elif name == "cubes_not_sent_on":
+                recording.cubes = {
+                    (session, gid): (
+                        stream.kept(
+                            lambda at, stamp: at < truth.holds[gid][1] + 5_000_000
+                        )
+                        if gid in truth.holds
+                        else stream
+                    )
+                    for (session, gid), stream in cubes.items()
+                }
+                what = "from five seconds after the grab"
+            elif name == "cubes_left_behind":
+                recording.cube_places = {
+                    (gid, stamp): (
+                        (place[0] - 1_000_000, *place[1:])
+                        if gid in truth.holds
+                        else place
+                    )
+                    for (gid, stamp), place in places.items()
+                }
+                what = "a metre from the hand"
             elif name == "parts_do_not_turn":
                 recording.rotations = dict.fromkeys(rotations, (0, 0, 0))
                 what = f"of {sorted(truth.turning)}"
@@ -1491,7 +1627,7 @@ def controls(truth: Truth, options: argparse.Namespace, clean: Verdict) -> bool:
             after = judge(truth, None, 0.002 if name == "two_in_a_thousand" else 0.0)
             recording.avatars, recording.parts = avatars, parts
             recording.player, recording.rotations = player, rotations
-            recording.cubes = cubes
+            recording.cubes, recording.cube_places = cubes, places
         fresh = sorted(set(after.faults[kind]) - set(clean.faults[kind]))
         caught = len(after.faults[kind]) > len(clean.faults[kind])
         print(
@@ -1775,6 +1911,8 @@ def main() -> int:
         print(
             f"a viewer was sent {middle[0]:.0f} kbit/s in the middle and {most[0]:.0f} at most ({most[1]}), in packets of 100 bytes"
         )
+    for said in verdict.in_hand:
+        print(said)
     for name in VERDICTS:
         faults = verdict.faults[name]
         starved = not kept_up and name not in WITHOUT_PROCESSOR and faults
@@ -1814,9 +1952,15 @@ def main() -> int:
         )
         return 0 if caught else 1
     print(f"PEOPLE: {'FAIL' if failed else 'PASS'}")
-    print(f"CUBES: {'FAIL' if cubes_failed else 'PASS'}")
-    print(f"VIS: {'FAIL' if failed or cubes_failed else 'PASS'}")
-    return 1 if failed else ONLY_CUBES_FAILED if cubes_failed else 0
+    unjudged = verdict.hands_unknown and not cubes_failed
+    print(f"CUBES: {'FAIL' if cubes_failed else 'NOT JUDGED' if unjudged else 'PASS'}")
+    if unjudged and not failed:
+        print(
+            "VIS: NOT JUDGED, the recording doesn't say where the hands with cubes were"
+        )
+    else:
+        print(f"VIS: {'FAIL' if failed or cubes_failed else 'PASS'}")
+    return 1 if failed else ONLY_CUBES_FAILED if cubes_failed or unjudged else 0
 
 
 if __name__ == "__main__":
