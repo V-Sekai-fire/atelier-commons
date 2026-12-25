@@ -19,7 +19,7 @@ stdenvNoCC.mkDerivation {
     root = ../..;
     fileset = lib.fileset.unions [
       ../project.godot ../addons ../cube_sandbox ../crowd ../tools/bake_crowd_kinds.gd ../tools/MIRE_NOTICE.txt
-      ../tests/crowd/crowd_baked_test.gd ../../editor/LICENSES/Apache-2.0.txt
+      ../tests/crowd/crowd_baked_test.gd ../tests/crowd/crowd_outline_test.gd ../../editor/LICENSES/Apache-2.0.txt
     ];
   };
   nativeBuildInputs = [ godot ];
@@ -37,10 +37,12 @@ stdenvNoCC.mkDerivation {
   doCheck = true;
   checkPhase = ''
     timeout 1200 "$engine" --headless --path client --script res://tests/crowd/crowd_baked_test.gd -- --baked=${lib.concatMapStringsSep "," (name: "$PWD/baked/${name}.crowd") names} | tee check.log
+    timeout 1200 "$engine" --headless --path client --script res://tests/crowd/crowd_outline_test.gd -- --baked=${lib.concatMapStringsSep "," (name: "$PWD/baked/${name}.crowd") names} | tee outline.log
     grep -x CROWD_BAKED_TEST_PASS check.log
+    grep -x CROWD_OUTLINE_TEST_PASS outline.log
   '';
   installPhase = ''
-    install -Dm644 -t $out baked/*.crowd client/tools/MIRE_NOTICE.txt check.log
+    install -Dm644 -t $out baked/*.crowd client/tools/MIRE_NOTICE.txt check.log outline.log
     install -Dm644 editor/LICENSES/Apache-2.0.txt $out/LICENSE.txt
   '';
 }
