@@ -25,13 +25,13 @@ each step and a final PASS or FAIL.
 
 | Check | What it looks at |
 |----|--------|
-| `pdf` | The place of every piece of text on every page: margins, code boxes, orphans, widows, headings |
-| `web` | Every page in a browser at three widths |
+| `pdf` | The place of every piece of text on every page: margins, code boxes, text on other text, orphans, widows, headings |
+| `web` | Every page in a browser at three widths: sideways scroll, and text wider than its box |
 | `epub` | The package, the stylesheet, alternative text, and `epubcheck` |
 | `figures` | Each SVG against the subset, and each SVG and Lottie in ThorVG |
 | `names` | Every output for a listed name, an address, a token or a path outside the repository |
 | `same` | Each source place of the website in the EPUB and the PDF |
-| `links` | Every local link and picture, and any address outside the site |
+| `links` | Every local link and picture, and every address outside the site against the list of those a text may link to |
 
 A browser that the gate starts is headless, has its own profile directory, and cannot reach a keyring.
 

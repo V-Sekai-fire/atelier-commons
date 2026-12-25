@@ -2,7 +2,23 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Edit and Reuse a Hairstyle
 
-Open **Hair → Hairstyle → Library** and choose a style. **Edit hairstyle** opens the strand controls. If the hair covers the screen while you work, hold <kbd>Alt</kbd> and drag to orbit.
+Open **Hair → Hairstyle**. A new character starts on **Hair mesh**, which makes a style from a 3D model. **Library** holds finished styles and **Generate** makes one from a photo or a wig. **Edit hairstyle** opens the strand controls for any of them. If the hair covers the screen while you work, hold <kbd>Alt</kbd> and drag to orbit.
+
+## Make Hair from a Mesh
+
+[AnyHair](https://github.com/baitouwuya/any-hair) turns a mesh of the hair into strands. It runs in the browser and sends nothing away.
+
+1. Choose **Open a hair mesh** and pick a GLB or OBJ file of the hair alone, without the head. Locks modelled as closed shapes work best. Flat hair cards do not have the volume it needs.
+2. With no mesh, choose a starting shape: **Short**, **Bob**, **Long waves** or **Beard**. Each is fitted to the head of your character. If you change the face much afterwards, make the hair again.
+3. Line the mesh up with the head. Set the up axis if it lies on its side, then **Size**, **Lift** and the other fit controls.
+4. Choose **Approve shape & grow hair**. This takes from a few seconds to a few minutes, depending on the mesh and the computer.
+5. Review the strands from several sides and choose **Apply hairstyle**. From here you edit them like any other style.
+
+The editor cannot make the mesh from a picture. Model it, or use a mesh you have the right to use.
+
+For a beard or moustache, set **Hair for** to **Beard or moustache** before growing the strands. A single open sheet over the skin works better than a closed shell. Leave a hole in the sheet for the mouth, and the solver keeps the lips clear. A beard moves with the jaw and the cheeks and has no swing of its own. A character wears one hairstyle, so a beard takes the place of the hair on the head.
+
+Older projects keep their hair and open on **Library**.
 
 ## Match a Front and Side Photo
 
@@ -60,5 +76,16 @@ In **Motion**, choose a section and run **Shake test**. If short strands slip ac
 The local editor reads **Projects/Hairstyles**. Reopen the library after adding the first file. In the web editor, go to **Hair → Hairstyle → Library → Workspace hairstyles** and select **Choose Projects folder**. Select the folder that holds your projects, one level above **Hairstyles**. If the browser remembers the folder but needs permission, select **Allow access**. Use **Refresh workspace hairstyles** after adding files, even if the connected folder was empty.
 
 A standalone `.hair` also works. Its optional JPEG must be at most 512,000 bytes. The editor loads each archive when you select it. Editing the character or saving a browser copy leaves the workspace file untouched. Styles carry the hair settings. The receiving project retains its own lights and camera.
+
+## Export to Other Programs
+
+These are under **Bake → Other formats**.
+
+| Export | What it holds |
+| --- | --- |
+| Unreal groom · ABC | Guides and strands, with your edits. |
+| Maya XGen · ZIP | The same curves, a scalp to bind them to, and a script that loads both in Maya 2020 or later. Choose **Classic guides** or **Interactive groom** first. |
+| Hair cards · GLB | Static cards made from the edited strands. |
+| Textured hair cards · beta | Cards that AnyHair makes from the source mesh, with color, normal and depth textures. Cuts, brush strokes and other strand edits are not in them. Head hair made from a mesh only. |
 
 Use a current editor for files with saved groups and newer brush operations. Keep private or restricted hairstyles and thumbnails in your own workspace and follow the terms of the source assets.

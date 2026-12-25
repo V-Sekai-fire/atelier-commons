@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee -->
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Hair panel on a synthetic mannequin</title>
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="/src/app/licenses.css">
+<link rel="stylesheet" href="/src/app/nixie/widgets.css">
+<style>
+body{margin:0;display:flex;height:100vh;background:#1c1a18;color:#eee}
+#view{flex:1;min-width:0}
+#view canvas{display:block}
+#panel{width:340px;overflow:auto;padding:8px;box-sizing:border-box}
+#toast{position:fixed;left:8px;bottom:8px}
+</style>
+<div id="view"></div>
+<div id="panel"></div>
+<div id="toast" role="alert"></div>
+<script type="module" src="./page.js"></script>
+</html>

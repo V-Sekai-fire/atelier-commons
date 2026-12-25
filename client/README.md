@@ -347,6 +347,9 @@ camera at the head. A flat participant on `desktop` has a body like anyone.
 
     GODOT=<the editor binary> GOLDEN=<the golden vectors> client/desk/client_checks.sh --live
 
+`nix run .#gates -- client` runs the same without `--live` and with planted controls, on the pinned engine, from WSL.
+It needs Windows interop, because the engine is built for Windows only.
+
 It runs the drawing oracle, the checks of the kernel, the delay, the resend wait, the party and featuring, the joint display check, the avatar check, the pointing check, the desktop source check (keys through the engine's input,
 mouse moves through the source's own handler) and the upstream tests, and with `--live`, against the desk,
 the flat play-through, the visibility walk, placing, Liking, and `tests/cube_sandbox/person_session.gd`. It fails if any check
@@ -448,12 +451,6 @@ Maro (`chibifire-stages/character-marocchino`) has no VRM: she is there as `.ble
 and USD, and is not used yet. The author's licence files for both characters are in
 `chibifire-stages/character-marocchino` and `chibifire-stages/character-mille-mire-feuille`.
 
-**Other participants do not see the avatar.** It is local. What another participant sees of a person is still
-three held cubes. For others to see an avatar the wire needs, per player: which avatar, as the content address
-of its file, so a client can fetch it and know it has the same one; and the tracked parts as parts of a person
-(head, left hand, right hand: pose, whether tracked, and the tick), in place of three cubes that only happen to be
-held.
-
 `tests/cube_sandbox/avatar_test.gd` and `tests/cube_sandbox/avatar_arms_test.gd` run on Mire from the cache, or on
 `-- --avatar=<path>` (`client_checks.sh` passes the path in `AVATAR`). When Mire has not been fetched and no path
 is given they print `AVATAR_SKIPPED` and pass. Measured on Mire on 23 December 2026: the head bone is 0.0 mm from
@@ -472,6 +469,35 @@ the wearer's cull mask draws 0 triangles above the head bone and 37,578 of the b
 head triangles; the shadow-only mesh holds the same 11,036; and every skinned mesh, the headless copies
 included, follows the avatar's one skeleton, so the springs move them all. Its controls, both caught: the avatar
 loaded whole shows the wearer 11,036 head triangles, and so does a camera whose cull mask is not set.
+
+## Other people
+
+A person is on the tick when the authority says so. While a session is up the client sends MOVE 32 times a second
+(`cube_sandbox/player_on_tick.gd`): which way the person walks, never where they are. When the authority sends them
+their own `avatar` packet, the client lets go of the three body cubes and sends the head and hands as `tracked_part`
+packets, each an offset from the root that the authority moves. An authority that knows no players, as netphysd does
+not, drops MOVE, and the person stays three held cubes. The person's own view steps their root at once by the
+authority's rule and corrects it when the authority's answer differs.
+
+`cube_sandbox/player_feed.gd` takes the packets of others. They are drawn by the interpolation and dead reckoning of
+`cube_feed.gd`, with a delay of their own from `jitter_buffer.gd`; a sample is placed at its island tick and not at
+its arrival. `cube_sandbox/peer_bodies.gd` draws each as a VRM (`avatar.gd`): the head and hands from the packets, the
+arms solved and the springs stepped here. With no avatar file a peer is a box at each tracked part.
+
+**Not built.** No message says which avatar a person wears, so every peer wears the default one (`--peer-avatar=`
+names another). The hips are never sent. No authority on `main` relays people: all of this is checked against
+`tests/cube_sandbox/scripted_relay.gd`, which speaks the contract's bytes, and against no server.
+
+- `tests/cube_sandbox/player_packets_test.gd`: the packets and the step give the contract's known answers.
+- `tests/cube_sandbox/peer_bodies_test.gd`: three scripted people, seen through a scripted network and clock. Every
+  peer's drawn head and hand bones are within 20 mm of the script at the moment shown, which is at most 0.3 s old; a
+  hand beyond the avatar's reach is judged by where the arm points, to 5 degrees. On Mire on 24 December 2026: 0.6 mm
+  on an even network, 0.5 mm with arrivals up to 20 ms late, 17.9 mm with one datagram in twenty lost, 167 to 217 ms
+  behind the script. About a quarter of the hands were beyond reach. Controls, all caught: a peer the relay withholds,
+  a peer not drawn, hands swapped (750 mm), and samples placed by arrival (28 mm).
+- `tests/cube_sandbox/people_session_test.gd`: two whole clients and the relay in one process. They become people,
+  see each other, walk, and become cubes again when the authority stops knowing players; with an authority that never
+  did, they are cubes from the start. The holders' labels are over the cubes in the person's own view.
 
 ## At a distance: dead reckoning
 
@@ -672,9 +698,10 @@ another program from that statement, for the authority's side to agree with.
 wrist (low in front of the camera without a tracked person) a level arrow toward it, the distance and the seconds
 to the next move, marked "local preview". It follows the island's heartbeat, at two of this authority's ticks to
 one of the contract's. `tests/cube_sandbox/party_beacon_test.gd` checks the point, the arrow from either side of
-the party, the countdown and the words. `cube_sandbox/provisional_commands.gd` lays out a party command and a
-Like command as `commands.md` lays a command out, with numbers that are not reserved; the client reads them and
-sends neither, since today's authority would take any 100 bytes it does not know for a pushed pose.
+the party, the countdown and the words. `cube_sandbox/command_packets.gd` reads and writes the party's command, the Like, LAYER and
+the session's commands as `commands.md` has them, and `tests/cube_sandbox/command_packets_test.gd` holds it to
+`command_vectors.json`. The client sends none of them, since today's authority would take any 100 bytes it does not
+know for a pushed pose. Of the answers it takes "pending" as no answer yet, and asks again after "busy".
 
 **The Like.** A tracked person points at a build and gives it a Like (`L` on the desktop source; the right
 controller's lower button in a headset, which has not been tried on one). It is give-only: once a person a

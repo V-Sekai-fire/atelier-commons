@@ -97,7 +97,7 @@ function page(file, title, intro, orgs) {
 			if (c.curated) where = `described in [${c.page.replace(/^prior_art_|\.md$/g, "").replace(/_/g, " ")}](${c.page})`;
 			else if (c.area === "unrelated") where = `unrelated: ${c.note}`;
 			else where = `${areaName}: ${r.fork ? "a fork, " : ""}${c.note}`;
-			body.push(`| \`${org}/${r.name}\` | ${state} | ${licence(r.licence)} | ${where} |`);
+			body.push(`| [\`${org}/${r.name}\`](https://github.com/${org}/${r.name}) | ${state} | ${licence(r.licence)} | ${where} |`);
 		}
 		out.push(`${count.total} public repositories: ${count.entries} described on an area page, ${count.placed} placed in an area by this list alone, ${count.unrelated} marked unrelated.`, "");
 		out.push("| Repository | Kind of repository, state, last push | License the host reports | Area |", "|---|---|---|---|", ...body, "");

@@ -1,0 +1,711 @@
+# Where a reader can open what the inventory and the prior-art pages name. Written by
+# documentation_links.py resolve, which reads the network; gates/documentation.sh reads this file and
+# doesn't. Don't change a line by hand. The columns: key, kind, address, blob or tree identifier at that
+# address, and for a line of a file the text of that line.
+commit 0a185a0	absent
+commit 0a66cd4	absent
+commit 0aae916	absent
+commit 0fa2dbd	absent
+commit 19fba69	absent
+commit 1f5b1ae	absent
+commit 36dae8e	absent
+commit 3b49437	absent
+commit 411ac80	absent
+commit 49ce9db	absent
+commit 553b3b3	absent
+commit 56469ef	commit	https://github.com/V-Sekai-fire/datasource-commons/commit/56469efc036196a98f62051cb1a3f2821f621568
+commit 5b56400	commit	https://github.com/V-Sekai-fire/datasource-commons/commit/5b564002f3dec12cc82f7793dd031e1d3b2e235d
+commit 5e57fb3	absent
+commit 6604f9b	absent
+commit 6625464	absent
+commit 682b5b8	absent
+commit 6e11885	absent
+commit 6e55bff	absent
+commit 7487182	absent
+commit 77348c0	absent
+commit 780382cd0c1f1ab873a8af5a150882c0aba754ee	absent
+commit 78624ac	absent
+commit 7ded934	absent
+commit 8937ea5	absent
+commit 8a35992	absent
+commit 8b2d82d	absent
+commit 8bfa922	absent
+commit 8e5e8c6	absent
+commit 8e7766e	absent
+commit 8f1abb2	absent
+commit 97e2963	absent
+commit a2ae189	absent
+commit a5c81b1	absent
+commit afc5974	absent
+commit badc734	absent
+commit be5ce48	absent
+commit ce00e54	absent
+commit d2158a0	absent
+commit d6847ef	absent
+commit db56794	absent
+commit db894b2	absent
+commit dc8729a	absent
+commit de02bed	absent
+commit e7df626	absent
+commit ef3f6f4	absent
+commit f42fed0	commit	https://github.com/V-Sekai-fire/datasource-commons/commit/f42fed0b7eed44664753b1ba07288c42befd4127
+commit fc28584	absent
+commit fd6685b	absent
+path CHANGELOG.md	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/CHANGELOG.md	1c4679a4ea72e0a1dd437cf516aa850b36dd3b8d
+path client	absent
+path client/README.md	absent
+path client/addons/Godot-MToon-Shader	carried	https://github.com/V-Sekai-fire/godot-vrm/tree/dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2/addons/Godot-MToon-Shader	4b215684704acec4bb292893ccab354e37bd5fc5
+path client/addons/vrm	absent
+path client/addons/vrm/vrm_utils.gd	carried	https://github.com/V-Sekai-fire/godot-vrm/blob/dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2/addons/vrm/vrm_utils.gd	169c6c6df4f335a400ae4daaf576a2067b86d868
+path client/cube_sandbox/avatar.gd	absent
+path client/cube_sandbox/avatar_cache.gd	absent
+path client/cube_sandbox/avatar_pose_modifier.gd	absent
+path client/cube_sandbox/avatar_recipe.gd	absent
+path client/cube_sandbox/body_cubes.gd	absent
+path client/cube_sandbox/cube_feed.gd	absent
+path client/cube_sandbox/cube_hold.gd	absent
+path client/cube_sandbox/cube_sandbox.gd	absent
+path client/cube_sandbox/cube_sandbox_transport.gd	absent
+path client/cube_sandbox/entity_packet.gd	absent
+path client/cube_sandbox/joint_display.gd	absent
+path client/cube_sandbox/pointing.gd	absent
+path client/cube_sandbox/pose_generators.gd	absent
+path client/cube_sandbox/pose_source.gd	absent
+path client/cube_sandbox/pose_source_desktop.gd	absent
+path client/cube_sandbox/pose_source_openxr.gd	absent
+path client/cube_sandbox/pose_source_scripted.gd	absent
+path client/cube_sandbox/pose_track.gd	absent
+path client/cube_sandbox/skeleton_probe.gd	absent
+path client/cube_sandbox/xr_rig.gd	absent
+path client/desk/client_checks.sh	absent
+path client/desk/headset_session.ps1	absent
+path client/desk/live_desk_start.sh	absent
+path client/desk/live_desk_stop.sh	absent
+path client/desk/poses/head_turn_and_hands.poses	absent
+path client/desk/xr_pilot_resident.ps1	absent
+path client/project.godot	absent
+path client/tests/cube_sandbox/avatar_head_test.gd	absent
+path client/tests/cube_sandbox/drawing_oracle_test.gd	absent
+path client/tests/cube_sandbox/joint_display_test.gd	absent
+path client/tests/cube_sandbox/person_session.gd	absent
+path client/tests/cube_sandbox/pilot_poses.gd	absent
+path client/tests/cube_sandbox/pointing_test.gd	absent
+path client/tests/cube_sandbox/smoothness.gd	absent
+path client/tests/cube_sandbox/visibility_walk.gd	absent
+path client/tools/MIRE_NOTICE.txt	absent
+path client/tools/fetch_mire_avatar.gd	absent
+path cmake	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/cmake	fc0ee2cbd856f7bb2184f3736e209f45c3be77bd
+path cmake/llvm-mingw.cmake	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/cmake/llvm-mingw.cmake	fd1db365fed36157049c1ede045d7ec7e624a1a4
+path contrib	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib	86110f174dbbe7918bdb5efb999854420180e2c8
+path contrib/blake3/README.md	absent
+path contrib/blake3/blake3.h	absent
+path contrib/fz	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz	5fd56af040dac5107959f1bc0871df4f5d358be7
+path contrib/fz/cmake/fz_mbedtls.cmake	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/cmake/fz_mbedtls.cmake	799b4533bd77e90f2f8982c4e28f9c0312663d40
+path contrib/fz/cmake/fz_picoquic.cmake	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/cmake/fz_picoquic.cmake	90f2976f18bb2f67c37f628497905368a9151079
+path contrib/fz/src/ca	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/ca	2597835d648429ba42ec5a6a6c26d58e55a97203
+path contrib/fz/src/casync/buzhash_table.inc	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/casync/buzhash_table.inc	58453c8521553aa24bfba0621ac0004c64a770d0
+path contrib/fz/src/casync/casync.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/casync/casync.cpp	a300bba5a38047fb2a5be3ba80618c9b0dce26fc
+path contrib/fz/src/casync/casync.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/casync/casync.h	6654e2bbd5b618d64d310f8fe4bd0af7ca3c1fa3
+path contrib/fz/src/casync/casync_fdb.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/casync/casync_fdb.h	ea6f87067513911eb16bf1d6d2b763bb67f3edce
+path contrib/fz/src/casync/casync_index.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/casync/casync_index.h	c8160f53870ae70493199a29ae122cd39b924ba4
+path contrib/fz/src/casync/casync_test.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/casync/casync_test.cpp	4ccab4b86da01fb3a3f20ea5c0b506db14e89a8d
+path contrib/fz/src/mbedtls_config	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/mbedtls_config	75e79b6500726cb14cc6d82e099576f8474d9e41
+path contrib/fz/src/transport/frame_transport.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/transport/frame_transport.h	a29b68216331457b8e30e9d98e98313088595cb4
+path contrib/fz/src/transport/fz_quic.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/transport/fz_quic.cpp	bd12282875fad890306240029382d75199538ae3
+path contrib/fz/src/transport/fz_quic.h	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/src/transport/fz_quic.h	dfc129160866e36d52dfde6058da13551223fd93
+path contrib/fz/thirdparty/mbedtls	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/mbedtls	8bb05b237d77365f0c184ba4408fb305b98e24e9
+path contrib/fz/thirdparty/picoquic	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/picoquic	f30018ff9ebef54ce012a8c186a4b53724d715fe
+path contrib/fz/thirdparty/picotls	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/contrib/fz/thirdparty/picotls	d7cdbb79909276262030a65d2217b1e68c106390
+path editor	absent
+path editor/AGENTS.md	absent
+path editor/FOSS-SWAP.md	absent
+path editor/companion	absent
+path editor/deploy/web.mjs	absent
+path editor/docs	absent
+path editor/docs/companion.md	absent
+path editor/editor.html	absent
+path editor/scripts/audio	absent
+path editor/scripts/bake-library.mjs	absent
+path editor/scripts/cloth-bake	absent
+path editor/scripts/hair-studio	absent
+path editor/scripts/image	absent
+path editor/scripts/package-audit.mjs	absent
+path editor/scripts/speech	absent
+path editor/services	absent
+path editor/services/package-catalog.mjs	absent
+path editor/services/scene.mjs	absent
+path editor/src	absent
+path editor/src/godot	absent
+path editor/tests/godot	absent
+path fdbserver/islandauthority	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/islandauthority	74d2f2e59a695d626eabc6d6acf3eb7d18339173
+path fdbserver/islandauthority/IslandAuthority.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/islandauthority/IslandAuthority.cpp	60382180fe9fa20b0fc9a9de2a293c9b0c446f2c
+path fdbserver/netphys	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys	fc8cf324e94568b7d6d1a72dad69bc9ce93991a0
+path fdbserver/netphys/CARVE_MAP.md	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/CARVE_MAP.md	365e75e42a59fc6007e38744a4575404fd318326
+path fdbserver/netphys/FlowRV.h	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/FlowRV.h	fe0c239e4b6ab6ac656646a83f2b2de8c37be240
+path fdbserver/netphys/FlowRVKanren.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/FlowRVKanren.h	1d1f62bb28fdc230f239403997b8d2b7966c2716
+path fdbserver/netphys/IIoDriver.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/IIoDriver.h	8f750a81be5fe79bb6e7d760cb53336fd15636aa
+path fdbserver/netphys/INetphysTxn.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/INetphysTxn.h	6637d9675aa94758284a1f77600ece64da9c49ea
+path fdbserver/netphys/NetphysCore.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h	325f3b0b733d19afa22fc3064b0cc51cbf2c7424
+path fdbserver/netphys/NetphysDrive.h	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysDrive.h	ee3bd113ccd574d1644b47fc194854d694b484a1
+path fdbserver/netphys/NetphysFeed.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysFeed.cpp	e1d8113949278ee9bced3f8aff6f3e6a39720281
+path fdbserver/netphys/NetphysFeed.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysFeed.h	53d25e0f39cc3901e4b7ed4c913dcaa0338a332c
+path fdbserver/netphys/NetphysHold.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysHold.h	2493cb6df2f30e5e13ab1fea11efd06cc139cae4
+path fdbserver/netphys/NetphysHost.h	absent
+path fdbserver/netphys/NetphysIncoming.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysIncoming.h	1f33e2854b5ea2c22bf554a2fa5ec6ab665f004c
+path fdbserver/netphys/NetphysInterest.h	absent
+path fdbserver/netphys/NetphysKeys.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysKeys.h	cb92b4d9e0b37571ee7409e49cb6526cd82f73fb
+path fdbserver/netphys/NetphysLease.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysLease.h	0463ce995b7215c8bf15908febdddaa8695e4bcc
+path fdbserver/netphys/NetphysLeaves.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysLeaves.h	6de0a6484a2dc149aa55a0ec455341ae9e3d579e
+path fdbserver/netphys/NetphysMerge.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysMerge.h	818c1c7875e0013bb0bafdba88484b6a31ee3248
+path fdbserver/netphys/NetphysMetricsPost.h	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysMetricsPost.h	8e7e6e60ba6a1ce66d64311dc5403225f3852c35
+path fdbserver/netphys/NetphysMetricsSink.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysMetricsSink.h	c1237410eff1df6e6205231d603c0d27675d0609
+path fdbserver/netphys/NetphysMorton.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysMorton.h	588f353c9a9b4c0758b12434ac92599b475d4037
+path fdbserver/netphys/NetphysNodeId.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysNodeId.h	4ccaa89daa0ed571a11131aaeb267d6d7afad14c
+path fdbserver/netphys/NetphysProximity.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysProximity.h	b9f72133c92a2b847d71e4c0e039ae2a95f85b1e
+path fdbserver/netphys/NetphysRoute.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysRoute.h	5b1e3d2c0556a6d07e7a49441f31f7a2cac55216
+path fdbserver/netphys/NetphysScene.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysScene.h	f43bd74e6191f811655ff78e59fa8ef276baee9e
+path fdbserver/netphys/NetphysServerGauges.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysServerGauges.h	3aa362a18011643eda6a1cfd3f4ca34e55c6e138
+path fdbserver/netphys/NetphysSilent.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysSilent.h	c3252c8a1fca665b7674cdca7453b2d3bb2ea71e
+path fdbserver/netphys/NetphysSnapshot.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysSnapshot.h	fefd2f63c05e1579537223899f80db14581999a7
+path fdbserver/netphys/NetphysVisCheck.h	absent
+path fdbserver/netphys/NetphysVisGate.h	absent
+path fdbserver/netphys/NetphysWire.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysWire.cpp	150551f9a9a26c03542f4fe1e40cab0d1aa10cc3
+path fdbserver/netphys/NetphysWire.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysWire.h	41e86c331a44a8b14736ceb64aea873872b385c0
+path fdbserver/netphys/RelEngine.h	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/RelEngine.h	913d8a12ed59a86e3ead4a8cb306407f37f53a4c
+path fdbserver/netphys/Sha256.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/Sha256.h	fc4a0b64c3222ea91ea35dad2d2649e869554320
+path fdbserver/netphys/StoreCatalog.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/StoreCatalog.h	af074d865574f28feca764f12900948dc42542c7
+path fdbserver/netphys/StoreTuple.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/StoreTuple.h	53d1435b4bd9d26679b9cc8bee7a65d8cff017ff
+path fdbserver/netphys/bug-a-fdb-stall-uaf.md	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/bug-a-fdb-stall-uaf.md	b5168147d2c68763ee20094a87edcd32eff3aa8b
+path fdbserver/netphys/key_inventory.md	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/key_inventory.md	caa3b085dbb3a1afe1a3be1968630dbbec8c9743
+path fdbserver/netphys/key_inventory.tsv	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/key_inventory.tsv	c6db9d6dabd6a807d3e9d86bd4d9900b9db7f0d7
+path fdbserver/netphys/netphys_hand_track.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphys_hand_track.h	726f86f6fc39e6194925adf0680b5f02febaffc4
+path fdbserver/netphys/netphys_motion_sample.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphys_motion_sample.h	6c6650231fbf10175fe0d594432e932b60493b93
+path fdbserver/netphys/netphys_rotation_codes.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphys_rotation_codes.h	9dc5713a72e1cb77a85786d065a471dc7cba4b0f
+path fdbserver/netphys/netphys_wtclient.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphys_wtclient.cpp	f80da9cff22839041d63b16388f0b33d4bbb40cc
+path fdbserver/netphys/netphysd_main.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/netphysd_main.cpp	b258356b4c9dbc0cd69db73476c1f3c4c661904d
+path fdbserver/netphys/run_feed_gate.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/run_feed_gate.sh	91495203d15e3264756ee9418ea07e5c9a0e6bbd
+path fdbserver/netphys/run_local.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/run_local.sh	556de378d683a09ce81b1ace8999d59c0dc3bb6d
+path fdbserver/netphys/run_routing_gate.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/run_routing_gate.sh	bc91e744ee3673e1ddb213539b08ce44fa8c78d3
+path fdbserver/netphys/tools/FlowRVReference.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/FlowRVReference.h	cc2f08468a0508d1eeaa097a276e1d30c61b9adc
+path fdbserver/netphys/tools/IslandLeaseReference.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/IslandLeaseReference.h	94e3499c0c591553aa9994e895152ba90e1900d0
+path fdbserver/netphys/tools/MemTxn.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/MemTxn.h	0a740c1c034ecf144989505b6a1f5cbb99a3267f
+path fdbserver/netphys/tools/casync_programs_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/casync_programs_differential.cpp	e2db96da86b3d9e4bc9ee9bc8fae59ffc69e9423
+path fdbserver/netphys/tools/conflict_probe.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/conflict_probe.cpp	3ad2c8d9612aa7cbe8f54626ab7c7c48f61cc49c
+path fdbserver/netphys/tools/drive_spin_proof.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/drive_spin_proof.cpp	f911d6d373ad387bc4d339ec263ee84cba678f59
+path fdbserver/netphys/tools/flowrv_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/flowrv_differential.cpp	d9f007602ff026dd5f82ed8578aff3fdf63c5c11
+path fdbserver/netphys/tools/flowrv_kanren_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/flowrv_kanren_differential.cpp	c5f66992e65871b2294fcfd18bc9fd821a1b2912
+path fdbserver/netphys/tools/ghost_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/ghost_differential.cpp	4acdb17814a0bd30d637603d6d8d90764c018b89
+path fdbserver/netphys/tools/ghost_replay_proof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/ghost_replay_proof.cpp	c7824dbc735980af4a61a68b7770468bec9cd1d0
+path fdbserver/netphys/tools/heartbeat_golden.csv	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/heartbeat_golden.csv	11563e1155f4eba34adad68d662b382cae21aa41
+path fdbserver/netphys/tools/hold_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/hold_differential.cpp	316a99b048dcb26b29800f1ff9a2e65e2dac3671
+path fdbserver/netphys/tools/interest_differential.cpp	absent
+path fdbserver/netphys/tools/lease_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/lease_differential.cpp	40f0839df8b25024fd1ce357177e6ca3225a7630
+path fdbserver/netphys/tools/merge_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/merge_differential.cpp	2b187cf3e63354bd99a463df801fec233a7f8229
+path fdbserver/netphys/tools/netphys_loadclient.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/netphys_loadclient.cpp	5af6a413ee74206745561a908a78eaf5fe4b2271
+path fdbserver/netphys/tools/physics_toss_test.py	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/physics_toss_test.py	0b61ebc8dbb24bb514146774fb37a994618bb716
+path fdbserver/netphys/tools/predict_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/predict_differential.cpp	adaddfcec0d1b633b99f84a363239c292b8aa6ec
+path fdbserver/netphys/tools/predict_golden.csv	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/predict_golden.csv	7c5fef8a06046203685847a927b094fbd8598736
+path fdbserver/netphys/tools/proximity_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/proximity_differential.cpp	85bd94bbc544d96e68972277aa087569513cf0db
+path fdbserver/netphys/tools/rebac_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/rebac_differential.cpp	8e6686a7cf7a9e4f405e5cd5598b801f57eceb3a
+path fdbserver/netphys/tools/rebac_property.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/rebac_property.cpp	eeac3c927910fde7ddf215e1543c64d4fe78fafb
+path fdbserver/netphys/tools/resident_proof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/resident_proof.cpp	ead45cac817bfcf49c19405af5eecf126eb33bc7
+path fdbserver/netphys/tools/route_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/route_differential.cpp	8872b701f450dc972a595313e5d606fd89e85735
+path fdbserver/netphys/tools/scaling_differential.cpp	absent
+path fdbserver/netphys/tools/scene_rows_proof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/scene_rows_proof.cpp	836e1c8d6f4e78cb08972a5bbf1f37a8a290d439
+path fdbserver/netphys/tools/seed.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/seed.cpp	796484413ecb058461c34850383536e946c49f62
+path fdbserver/netphys/tools/server_gauges_proof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/server_gauges_proof.cpp	ed137a8e39b959da56bed7cacf92ab33900d9f41
+path fdbserver/netphys/tools/silent_island_proof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/silent_island_proof.cpp	1c081df622939ee330613a97005bb7608c0906f4
+path fdbserver/netphys/tools/space_feed_proof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/space_feed_proof.cpp	72b6b8aac9a2aba7919ee1175363e8fe657949d2
+path fdbserver/netphys/tools/store-programs-v1.txt	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store-programs-v1.txt	48b3caf02c78347b2fde9565f5a95fd9bde547fd
+path fdbserver/netphys/tools/store-rows-v1.txt	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store-rows-v1.txt	5cea159889d84d640842af7eec4a47f6f26fdbb5
+path fdbserver/netphys/tools/store-tuple-v1.txt	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store-tuple-v1.txt	c528ed3250425307bb6209bb11202e82add3e1ac
+path fdbserver/netphys/tools/store_catalog_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store_catalog_differential.cpp	2fa456c5a3a8f2936d2ff7faae186fcb833e1357
+path fdbserver/netphys/tools/store_tuple_differential.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/store_tuple_differential.cpp	1f7951fa8707de3046e2a5fa44c1143a40bcf434
+path fdbserver/netphys/tools/throw_across_proof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/throw_across_proof.cpp	ab6b5828d238d3b9c513772613c3ca08a341c03e
+path fdbserver/netphys/tools/vischeck_differential.cpp	absent
+path fdbserver/netphys/tools/visgate_differential.cpp	absent
+path fdbserver/spatial_fabric/byte_text.h	absent
+path fdbserver/spatial_fabric/corpus	absent
+path fdbserver/spatial_fabric/corpus/rules_gold.txt	absent
+path fdbserver/spatial_fabric/datagram_carrier.h	absent
+path fdbserver/spatial_fabric/datagram_fragment.h	absent
+path fdbserver/spatial_fabric/design/CORE.md	absent
+path fdbserver/spatial_fabric/design/PROTOCOL.md	absent
+path fdbserver/spatial_fabric/design/asyncapi.yaml	absent
+path fdbserver/spatial_fabric/engine_io.h	absent
+path fdbserver/spatial_fabric/fabric_document.h	absent
+path fdbserver/spatial_fabric/gdscript	absent
+path fdbserver/spatial_fabric/gdscript/deep.gd	absent
+path fdbserver/spatial_fabric/gdscript/map_rules.gd	absent
+path fdbserver/spatial_fabric/gdscript/questions.txt	absent
+path fdbserver/spatial_fabric/gdscript/world.gd	absent
+path fdbserver/spatial_fabric/guest/map_guest.c	absent
+path fdbserver/spatial_fabric/http_request.h	absent
+path fdbserver/spatial_fabric/lean/Emit.lean	absent
+path fdbserver/spatial_fabric/lean/LogicLanguage.lean	absent
+path fdbserver/spatial_fabric/lean/MapRules.lean	absent
+path fdbserver/spatial_fabric/map_client.h	absent
+path fdbserver/spatial_fabric/map_connection.h	absent
+path fdbserver/spatial_fabric/map_dispatch.h	absent
+path fdbserver/spatial_fabric/map_host.h	absent
+path fdbserver/spatial_fabric/map_listener.h	absent
+path fdbserver/spatial_fabric/map_rules_gen.h	absent
+path fdbserver/spatial_fabric/object_json.h	absent
+path fdbserver/spatial_fabric/session.h	absent
+path fdbserver/spatial_fabric/signed_fabric.h	absent
+path fdbserver/spatial_fabric/socket_io.h	absent
+path fdbserver/spatial_fabric/socket_io_client.h	absent
+path fdbserver/spatial_fabric/state_machine.h	absent
+path fdbserver/spatial_fabric/suites/carrier_suite.h	absent
+path fdbserver/spatial_fabric/suites/guest_suite.h	absent
+path fdbserver/spatial_fabric/suites/order_suite.h	absent
+path fdbserver/spatial_fabric/suites/overlay_suite.h	absent
+path fdbserver/spatial_fabric/upstream_origin.h	absent
+path fdbserver/spatial_fabric/web_socket_carrier.h	absent
+path fdbserver/spatial_fabric/web_socket_frame.h	absent
+path fdbserver/workloads	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads	37ba73bf185d311e4a73c70d01e11ea79bb15212
+path fdbserver/workloads/FlowRVStore-netphys.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStore-netphys.toml	a0455a7b721c079c46e09685cb83f29ba59242f2
+path fdbserver/workloads/FlowRVStore.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStore.cpp	f9eaf94bfd8a0e07f3510d8280a09b38b09f7e27
+path fdbserver/workloads/FlowRVStoreByteSmoke.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreByteSmoke.toml	305a96321f3475c29d0afafe0a94ffb3ab8f2355
+path fdbserver/workloads/FlowRVStoreCtype.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreCtype.toml	737ca510c2f63d5151c2bd951dfd506274b9b8df
+path fdbserver/workloads/FlowRVStoreElf.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreElf.toml	373543133ae11539638eeb1c4381a5f8a9b9d576
+path fdbserver/workloads/FlowRVStoreFloat.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreFloat.toml	c6f88f716454b4ea06afac7bf107e8a077a18743
+path fdbserver/workloads/FlowRVStoreGodotMainLoop-control.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreGodotMainLoop-control.toml	037a45bab625c2a0cf54b0fe27b06e8ebbb3e0c2
+path fdbserver/workloads/FlowRVStoreGodotMainLoop.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreGodotMainLoop.toml	f256146e970475df8f64fbf646dba4bc8bf1292f
+path fdbserver/workloads/FlowRVStoreQuery.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreQuery.toml	cfbdf46367231c582753469e34b1d1c6e6487ad1
+path fdbserver/workloads/FlowRVStoreRebac.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreRebac.toml	ba1eda4a6a2ac62d25c6c0a0484fbbc2950b4733
+path fdbserver/workloads/IslandAuthorityGate-control.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/IslandAuthorityGate-control.toml	4532fabf0828699a9725dda001a362f4f1cf40af
+path fdbserver/workloads/IslandAuthorityGate.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/IslandAuthorityGate.cpp	c6e94379b70ee1fc0b87fe6bc9033e593740a032
+path fdbserver/workloads/IslandAuthorityGate.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/IslandAuthorityGate.toml	d9b89df5d3b7da054b5f0ed5e86f1d4720bf0c4c
+path fdbserver/workloads/NetphysFlowTxn.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/NetphysFlowTxn.h	672520fe7b7ec3810f84cabe3acad842480f9dc6
+path fdbserver/workloads/NetphysServer.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/NetphysServer.cpp	0efa940e88a7fef42c127190647447d74eaf2311
+path fdbserver/workloads/NetphysServer.toml	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/NetphysServer.toml	52e65f03aeb11e6fe27c33d120f21bace54ba22c
+path fdbserver/workloads/RelEngine.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/RelEngine.cpp	e7c102cdedeab2fabc44cf8c44aae92a07feb31c
+path fdbserver/workloads/RelEngine.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/RelEngine.h	b2db3ba6fa948d6862388a1191a7bfca315f912a
+path fdbserver/workloads/flowrvstore_guest.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/flowrvstore_guest.h	96ba381a9615301876c1e0e680f78ba36e5b8081
+path fdbserver/workloads/guests	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/guests	c9302d526c24161836272e860da0c07f849cb127
+path fdbserver/workloads/guests/float_smoke_guest.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/guests/float_smoke_guest.c	a46e347dbe3fd5f364f9e2ddd99bc32ecc1e2f96
+path fdbserver/workloads/guests/godot_mainloop_guest.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/guests/godot_mainloop_guest.c	0610d48bd92f564d859223536253906242e9315d
+path fdbserver/workloads/guests/netphys_authority_core.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/guests/netphys_authority_core.h	91ae181842a247594b11c2a6bb6422720fa5f55b
+path fdbserver/workloads/guests/netphys_authority_guest.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/guests/netphys_authority_guest.c	02f16ab112b3db26a92e0750afe636525c9b3365
+path fdbserver/workloads/guests/netphys_guest_mock_test.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/guests/netphys_guest_mock_test.c	813eda02d2b66ef0af92490f6753121b8ad94000
+path fdbserver/workloads/guests/rebac_check_guest.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/guests/rebac_check_guest.c	f79d803070a8eb5029b80219b5a401adc196e7bf
+path fdbserver/workloads/spatial_fabric_gate.cpp	absent
+path fdbserver/workloads/spatial_fabric_listen.cpp	absent
+path fdbserver/workloads/spatial_fabric_listen.toml	absent
+path flake.nix	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/flake.nix	52323abd48e13b756c7e7a3cac9c5775f80ea78d
+path gates	absent
+path gates/clang-format.sh	absent
+path gates/clang-tidy.sh	absent
+path gates/documentation.sh	absent
+path gates/editor-sources.sh	absent
+path gates/editor.sh	absent
+path gates/fdb-runtime-asan.sh	absent
+path gates/fdb-runtime.sh	absent
+path gates/fdb-sidecar.sh	absent
+path gates/fdbserver-lib.sh	absent
+path gates/feed-gate.sh	absent
+path gates/four_forms.sh	absent
+path gates/guestrv.sh	absent
+path gates/layers.sh	absent
+path gates/lib.sh	absent
+path gates/morton-regen.sh	absent
+path gates/netphys-tools.sh	absent
+path gates/netphysd-flow-asan.sh	absent
+path gates/netphysd-flow-sim.sh	absent
+path gates/netphysd-flow.sh	absent
+path gates/netphysd-seal.sh	absent
+path gates/no_fnv.sh	absent
+path gates/no_fnv_allowlist.tsv	absent
+path gates/one_order.sh	absent
+path gates/reverse_proxy_overlay.sh	absent
+path gates/run.py	absent
+path gates/scripts/check_layers_are_fdb.py	absent
+path gates/scripts/check_library_leaves_out_hidama.py	absent
+path gates/scripts/check_netphys_key_inventory.py	absent
+path gates/scripts/check_netphys_vendor_names.py	absent
+path gates/scripts/check_no_fnv.py	absent
+path gates/scripts/check_vis_verdict.py	absent
+path gates/scripts/documentation_bundle.sh	absent
+path gates/scripts/documentation_check.py	absent
+path gates/scripts/documentation_checks.sh	absent
+path gates/scripts/documentation_controls.py	absent
+path gates/scripts/documentation_names.txt	absent
+path gates/scripts/documentation_server.mjs	absent
+path gates/scripts/spatial_fabric_contract.sh	absent
+path gates/scripts/spatial_fabric_logic.sh	absent
+path gates/spatial_fabric.sh	absent
+path gates/spatial_fabric_model.sh	absent
+path gates/tick-lanes.sh	absent
+path gates/tidepool.sh	absent
+path gates/vis-gate.sh	absent
+path gates/web_socket.sh	absent
+path gates/web_transport_unreliable.sh	absent
+path gates/windows-cross.sh	absent
+path guests	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests	b20f73392147b1a29997e5f1e3e2b5f6cd5a71fb
+path guests/README.md	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/README.md	26bd28e8d95d67767347f5186b29a0345656f8fb
+path guests/avbd	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd	2df045f1094af96a455394e298e41832bfc00e18
+path guests/avbd/frontier.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/frontier.sh	1dfab90a03481ca25ff22e38dd9d12d9d967a26c
+path guests/avbd/guest	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/guest	73fae074ba5d6706a46a3a90e3d224ef7d6bdae9
+path guests/avbd/guest/build-wasm.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/guest/build-wasm.sh	b8f517836ad0223f413c8167b8cb2cad93e451bb
+path guests/avbd/guest/page_main.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/guest/page_main.c	49b9e6b20180f6649e1cf3b3cb1a9845941767d9
+path guests/avbd/lean/Cube/Bodies.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/lean/Cube/Bodies.lean	044d9d6b451bdbbc152bff0bb87ad7e429372c2e
+path guests/avbd/lean/Cube/DragLaunch.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/lean/Cube/DragLaunch.lean	1e3b247ab86b3b2ceead4e5546aff57166454a53
+path guests/avbd/lean/Cube/Engine.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/lean/Cube/Engine.lean	fc35ecf59771185b380985168e9ec990d6320735
+path guests/avbd/lean/Cube/Gate.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/lean/Cube/Gate.lean	29e821dda8bed4fef0dc6b4ec93f8ea0973f4daa
+path guests/avbd/lean/Cube/Guest.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/lean/Cube/Guest.lean	63d2fb1be4cba3d58f94f5f5b0cfed70154db347
+path guests/avbd/lean/Cube/Page.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/lean/Cube/Page.lean	4272f6e0106258033fc998fb548ff794677dcca6
+path guests/avbd/lean/Cube/Uses.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/lean/Cube/Uses.lean	9c83dbaf4bbb515dcc503347d427caa05e48b800
+path guests/avbd/lean/Cube/Weld.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/lean/Cube/Weld.lean	38572e3d8acd3fdd9d1af85d128f50d0be4ad462
+path guests/avbd/slang	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/slang	c71e0797ef59879a441315955f08478c58840105
+path guests/avbd/spike	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike	dcfeb6f08834d4c84e1e470b67be61add1be367f
+path guests/avbd/spike/avbd-bodies/PLAN.md	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/avbd-bodies/PLAN.md	95988be2d6944846b3d7906320919ed01b0224cf
+path guests/avbd/spike/avbd-bodies/README.md	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/avbd-bodies/README.md	5c1c4cf50addb828597452b86507d53838443725
+path guests/avbd/spike/coloured-cores	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/coloured-cores	5e5946f06700f680fccf37144b3cce97f2f80624
+path guests/avbd/spike/cpk-sleep	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/cpk-sleep	fa6eb5c9d0d921d3caefdf17a7de11e1d2a1da19
+path guests/avbd/spike/cpk-sleep/README.md	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/cpk-sleep/README.md	1fa23f435eb4e367a10c0961a88e6cc374382419
+path guests/avbd/spike/differential	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/differential	adbfe1ef92d36a10e82ca981119d3972f5d2c04a
+path guests/avbd/spike/drag-launch	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/drag-launch	085fd9456b2955876c6e655b76a502afc03445c0
+path guests/avbd/spike/drag-launch/README.md	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/drag-launch/README.md	94ba1e0057785dc333c653b21b5d9aa1dd064cb7
+path guests/avbd/spike/global-solve	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/global-solve	b01a0a810dd961fd2fb4cb54f4bd1bb6ff3595a9
+path guests/avbd/spike/ground-uses	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/ground-uses	54c49558c125e6d879a7eca967f12683ef466510
+path guests/avbd/spike/ground-uses/README.md	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/ground-uses/README.md	4ebeab6c4ec377bc5e52b3dad211287c3b9a7f09
+path guests/avbd/spike/industry-par	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/industry-par	596661e8f8d93565907249c24542df410751847f
+path guests/avbd/spike/mujoco-oracle	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/mujoco-oracle	1a2e566923d67c69067a56959d0daa1908e48755
+path guests/avbd/spike/preserve	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/preserve	07796cb3bf61ec7afaf6b508cff1c64a280cfb7c
+path guests/avbd/spike/solver-acceleration	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/solver-acceleration	1cbde9feac107781da4e97d95bacc74993ffe2a9
+path guests/avbd/spike/weld-hold	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/spike/weld-hold	df1e1d132b5d7bc5f29abaabd7ec4d346d1baf77
+path guests/avbd/tools/gate.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/tools/gate.sh	f472958144365d33a0b4e8a9cd034b4df080b23b
+path guests/avbd/translation.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/avbd/translation.sh	33c7a011a9de24e4b7e2cc26d4306d3aff1eea4b
+path guests/lean	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests/lean	b8f0baf5720adbc3d6bc5237b82c513ed0f1930d
+path guests/microcKernel/ACCELERATOR.md	absent
+path guests/microcKernel/CHANGELOG.md	absent
+path guests/microcKernel/CORE_FLOOR.md	absent
+path guests/microcKernel/FLOW_LANES.md	absent
+path guests/microcKernel/frontend/onnx_to_stablehlo.py	absent
+path guests/microcKernel/guestrv_frontier.sh	absent
+path guests/microcKernel/guestrv_proof.sh	absent
+path guests/microcKernel/host	absent
+path guests/microcKernel/lean/Emit.lean	absent
+path guests/microcKernel/lean/GuestRV.lean	absent
+path guests/microcKernel/lean/GuestRVEmit.lean	absent
+path guests/microcKernel/lean/MicroCKernel.lean	absent
+path guests/microcKernel/lean/TickLanes.lean	absent
+path guests/microcKernel/lean/TickLanesEmit.lean	absent
+path guests/microcKernel/lean/VisCheck.lean	absent
+path guests/microcKernel/run_proof.sh	absent
+path guests/microcKernel/run_tick_lanes_proof.sh	absent
+path layers	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers	2ee87f483cc9ca7d652db38da1a02344c5c8e8cd
+path layers/vsekaiCommons/design	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/design	0bcd9aa703cc58ff46b148dbd5f5f98f41b8e13d
+path layers/vsekaiCommons/design/CITATION.cff	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/design/CITATION.cff	f22cec085cc95ec268efc4eb4797e1e12ec325df
+path layers/vsekaiCommons/design/adoption.json	absent
+path layers/vsekaiCommons/design/core.json	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/design/core.json	fc0d0ee80e28a6bb670cb7a4df50b702becfb65f
+path layers/vsekaiCommons/design/prepare.sh	absent
+path layers/vsekaiCommons/design/sources.json	absent
+path layers/vsekaiCommons/design/sources_and_licences.qmd	absent
+path layers/vsekaiCommons/design/tick.md	absent
+path layers/vsekaiCommons/documentation	absent
+path layers/vsekaiCommons/documentation/guide	absent
+path layers/vsekaiCommons/documentation/sample	absent
+path layers/vsekaiCommons/documentation/site/index.html	absent
+path layers/vsekaiCommons/documentation/standard	absent
+path layers/vsekaiCommons/documentation/standard/js/figure_player.js	absent
+path layers/vsekaiCommons/documentation/standard/lua/figure.lua	absent
+path layers/vsekaiCommons/documentation/standard/lua/figure_lib.lua	absent
+path layers/vsekaiCommons/documentation/standard/render.sh	absent
+path layers/vsekaiCommons/documentation/standard/settings.json	absent
+path layers/vsekaiCommons/documentation/standard/vendor/thorvg	absent
+path layers/vsekaiCommons/fdb/fdb_layer.hpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/fdb/fdb_layer.hpp	8eb830351da78e37982bf35d0f7eaf4985371258
+path layers/vsekaiCommons/fdb/fdb_layer_fdb.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/fdb/fdb_layer_fdb.cpp	afb48069bf547a6bbb2f64a18d777800c930131d
+path layers/vsekaiCommons/game	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game	1943a4c62bce29dae2c449c0a641160fa814a159
+path layers/vsekaiCommons/game/bot/tidepool_bot.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/bot/tidepool_bot.cpp	9ddfdc4e6fa7a39e52eb197be9b946690f87897b
+path layers/vsekaiCommons/game/data/core.json	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/data/core.json	eb2441eed36214bed51daa68cfdcc9ac3f55796d
+path layers/vsekaiCommons/game/server/decode_xy_test.cpp	absent
+path layers/vsekaiCommons/game/server/fabric.hpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/server/fabric.hpp	27847021ddb5212e3d2a6ade66143fcc6740809b
+path layers/vsekaiCommons/game/server/fabric_test.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/server/fabric_test.cpp	2ddcc2a01084665de6659c2114eec28abcc6679f
+path layers/vsekaiCommons/game/server/sim_row.hpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/server/sim_row.hpp	e146cb9ab623e50d9335695596b8da3d16a2ddcd
+path layers/vsekaiCommons/game/server/sim_row_test.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/server/sim_row_test.cpp	33b358c915d74fde6826bcb56190bf0191dfed48
+path layers/vsekaiCommons/game/server/world.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/server/world.cpp	0d4cde816bc85ad0158c6f770861d40d1f141b06
+path layers/vsekaiCommons/game/server/world.hpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/server/world.hpp	dbb0091134a9613391253f9c2077f3ff104c8bf2
+path layers/vsekaiCommons/game/tool/tide_mako.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/tool/tide_mako.cpp	b54d2fc286fc4281e87f299a1d044d86fb444ef8
+path layers/vsekaiCommons/game/web/run_isolated_cores_sweep.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/web/run_isolated_cores_sweep.sh	3bb293a9f3ad9fc0d5f4ef5a24a220222bd13c79
+path layers/vsekaiCommons/game/web/run_relay_gate.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/web/run_relay_gate.sh	ecded4bdbb2e3f9151af2396b44cd6fd1e1420f7
+path layers/vsekaiCommons/game/web/run_tide_mako_gate.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/web/run_tide_mako_gate.sh	8e5b8ef05ccc4f41f59cc79f26e130e5824405a8
+path layers/vsekaiCommons/game/web/run_two_copy_gate.sh	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/web/run_two_copy_gate.sh	045c9460c041c6fde9a3b0366af9867ab01057c5
+path layers/vsekaiCommons/game/web/ws_bridge.cpp	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game/web/ws_bridge.cpp	0fefc2e65591c2c2cc2b2b9d47930b13fdedd8ad
+path layers/vsekaiCommons/logic	absent
+path layers/vsekaiCommons/logic/questions.txt	absent
+path layers/vsekaiCommons/logic/toggle.gd	absent
+path layers/vsekaiCommons/logic/toggle.gdrel	absent
+path layers/vsekaiCommons/logic/toggle.gltf	absent
+path layers/vsekaiCommons/logic/toggle.shrubbery	absent
+path layers/vsekaiCommons/morton	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton	1d21ca815a6c60d98fd72e6705ef2cbc8522a44c
+path layers/vsekaiCommons/morton/lean/Export.lean	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/lean/Export.lean	f1a39a75abb96cf84d0dead1ad516be5215c9122
+path layers/vsekaiCommons/morton/lean/GarrisonBits.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/lean/GarrisonBits.lean	c60e1306ea7859083f1be4e326a872ae22f8c09c
+path layers/vsekaiCommons/morton/lean/GarrisonMorton.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/lean/GarrisonMorton.lean	fd4e34a85cebcc7215bf018366ce7d6074029fd7
+path layers/vsekaiCommons/morton/lean/GarrisonRow.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/lean/GarrisonRow.lean	843b8068d9f83ee105ee574fc846384cb0f8d093
+path layers/vsekaiCommons/morton/lean/GarrisonScan.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/lean/GarrisonScan.lean	bedef3525ae409bdae4712ec4f903a28e824237c
+path layers/vsekaiCommons/morton/lean/RebacLanded.lean	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/lean/RebacLanded.lean	39a601510a22e2d880f73e710cda3e9a0285bc61
+path layers/vsekaiCommons/morton/morton2d_gen.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/morton2d_gen.c	6bf14744a03c505b3733d863aa32012939c11899
+path layers/vsekaiCommons/morton/morton2d_gen.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/morton2d_gen.h	793ed788ead5056b061ef0c94aabdfdf7e8247ef
+path layers/vsekaiCommons/morton/morton_tree.hpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/morton_tree.hpp	f42281289f759d4aaaeb72e0b244975759f9cb78
+path layers/vsekaiCommons/morton/row_gen.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/row_gen.c	985b8a22a04b650061a21812b6954835c1b76707
+path layers/vsekaiCommons/morton/scan_run_gen.c	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/scan_run_gen.c	2462236a0cd9914acf6937ffede7a41aaa24b3c7
+path netphys-flow-proof.cluster	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/netphys-flow-proof.cluster	242e9b88deaa56a4fe6cc085f969eec758c39431
+path nix-dev.md	earlier	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/nix-dev.md	7b056167c851fcb03f9d22401f2c685c91d23a2f
+path packaging	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging	fa23569ed4efda19ae254d972567451852b87018
+path packaging/fdb-runtime	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/fdb-runtime	8f286716910e548bb1f4af148e7a20725738cabd
+path packaging/fdbserver-lib	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/fdbserver-lib	60be223c42dd05527d9549110dcc28db7065a209
+path packaging/fly/sjc-leader-min	absent
+path packaging/fly/vsekai-commons-bench	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/fly/vsekai-commons-bench	c3e760937fd6d705c36403c580c3b6e24822c286
+path packaging/netphys-flow/NetphysFlowEdge.h	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowEdge.h	53fa12fe5e31d016320655c558486f30b2759cdd
+path packaging/netphys-flow/NetphysFlowEdgeProof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowEdgeProof.cpp	3a1c26bdcad880af5b088332bad33b2ce84d97d7
+path packaging/netphys-flow/NetphysFlowProof.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysFlowProof.cpp	b0d8a71b6c87a6381f1c8d660d662716bc5baff4
+path packaging/netphys-flow/NetphysdFlow.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/NetphysdFlow.cpp	dd615b462a1ceb918d49e2f81adf910fbeb7d6fa
+path packaging/netphys-flow/sim/NetphysFlow.cpp	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/netphys-flow/sim/NetphysFlow.cpp	a5d137b51a49bb048bad4a8f231b2d366d4b4aba
+path packaging/nix-docker	same	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/nix-docker	0bc36afe37b09d7a9ce590fe33b95378ac482cb6
+path packaging/windows	earlier	https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/packaging/windows	c41ae943a034c364ea5fa2a33da048734b6305f2
+place V-Sekai-archive/casync contrib/fz/	absent
+place V-Sekai-archive/entities-godot-3dgs dev/splat-webgpu-varyings	branch	https://github.com/V-Sekai-archive/entities-godot-3dgs/tree/1ccf1ac9a4b35d18b8fd6686df8dc17aedd7418c
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/lasso	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/4cb5eb7b1a5d91778dd0585bd1c9d4c6c04d77d3
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/module-http3	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/8d1b36e4a4d04d37ad25dc54d6e8fa295c84882a
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/module-openvr	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/92ae009b711335ee4eec4fbba784c22d69337c99
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/predictive-bvh	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/0c08b81d43e846e874b93b5a50fb0fb7beafb5c3
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/spatial-audio	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/9d0f77914b480a1273304f7388fa88ad8312eac8
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/spatial-audio-server	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/3da546bddd1f03ae715f9b5c5715d0c5fe45f7c7
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/speech	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/5f640a082a720e202c697859828a8f85ec23d897
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/tapered-capsule-shape	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/6d88ebde3a9a4429a648f7ddbad41eb5bbf62544
+place V-Sekai-archive/multiplayer-fabric-godot-archived archived/vulkan-video	branch	https://github.com/V-Sekai-archive/multiplayer-fabric-godot-archived/tree/245a9e49cb38df9a17014b1c31c11e38bc2f5f51
+place V-Sekai-archive/webtransportd dev/http3	absent
+place V-Sekai-fire/anime-atelier editor/	absent
+place V-Sekai-fire/contract-spatial-oracle layers/morton/	absent
+place V-Sekai-fire/contract-zone-backend archive/	absent
+place V-Sekai-fire/contract-zone-backend v0.3.0-dev.1	release	https://github.com/V-Sekai-fire/contract-zone-backend/releases/tag/v0.3.0-dev.1
+place V-Sekai-fire/entities-cassie-flow-project dev/cassie	absent
+place V-Sekai-fire/entities-cassie-flow-project dev/csg	absent
+place V-Sekai-fire/entities-cassie-flow-project dev/csg-vertex-attributes	absent
+place V-Sekai-fire/entities-godot archived/	absent
+place V-Sekai-fire/entities-godot archived/cineform	branch	https://github.com/V-Sekai-fire/entities-godot/tree/c826a87b79d3613cf8dff42133cc5d830c6485cc
+place V-Sekai-fire/entities-godot archived/cineform-movie-writer	branch	https://github.com/V-Sekai-fire/entities-godot/tree/b0a3d6d1a38a1506a19fc8a2a96005693e0b3273
+place V-Sekai-fire/entities-godot archived/composable-ik-primitive	branch	https://github.com/V-Sekai-fire/entities-godot/tree/1b0a69eeddc9dc08a57cd0bf94f1700e29e937fb
+place V-Sekai-fire/entities-godot archived/double-precision-mobile	branch	https://github.com/V-Sekai-fire/entities-godot/tree/c00ee8e36c4c4eb68929f1afd593a861bddd6692
+place V-Sekai-fire/entities-godot archived/engine-fabric-core	branch	https://github.com/V-Sekai-fire/entities-godot/tree/ae9f51a5b93ee5e5b2218b6d336960fe02fa3757
+place V-Sekai-fire/entities-godot archived/entity-packet-integral	branch	https://github.com/V-Sekai-fire/entities-godot/tree/ee25e38b3f1ee943e9d38e12c3cf75644e971f07
+place V-Sekai-fire/entities-godot archived/fabric-0.1.0	branch	https://github.com/V-Sekai-fire/entities-godot/tree/af5dc1898d84c6920a6cff6c183710ee0d69be6c
+place V-Sekai-fire/entities-godot archived/fabric-0.2.4	branch	https://github.com/V-Sekai-fire/entities-godot/tree/2aa2f29ddfaf5fb4d05174172faa2aab97e2bb3a
+place V-Sekai-fire/entities-godot archived/game	branch	https://github.com/V-Sekai-fire/entities-godot/tree/20bfebcb304dc491b4de73a4798110d4f66b943f
+place V-Sekai-fire/entities-godot archived/ggml	branch	https://github.com/V-Sekai-fire/entities-godot/tree/c0a055f3047dc7c51a791c0d6bc1d6fbeeb7044d
+place V-Sekai-fire/entities-godot archived/joint-limitation	branch	https://github.com/V-Sekai-fire/entities-godot/tree/9e498f10d43fcf694ad14aec80cf685b71277247
+place V-Sekai-fire/entities-godot archived/kimodo	branch	https://github.com/V-Sekai-fire/entities-godot/tree/ffa08d6314abb7cfdd304269d43ff26d0487d4c9
+place V-Sekai-fire/entities-godot archived/language-model	branch	https://github.com/V-Sekai-fire/entities-godot/tree/9b6f468325756fbdda11ef9915f12581230fa3f4
+place V-Sekai-fire/entities-godot archived/lasso	branch	https://github.com/V-Sekai-fire/entities-godot/tree/f7bf876a183ecd45e8c8869a7e26dd3892f2e140
+place V-Sekai-fire/entities-godot archived/limitations-4.8	branch	https://github.com/V-Sekai-fire/entities-godot/tree/7588b35b4edd016436c1c763dd0b9ccff829fe14
+place V-Sekai-fire/entities-godot archived/mobile-double-view-precision-97dab7a6	branch	https://github.com/V-Sekai-fire/entities-godot/tree/01796fe1a704d45c6dec110dddbbdd2376a773e7
+place V-Sekai-fire/entities-godot archived/module-game	branch	https://github.com/V-Sekai-fire/entities-godot/tree/d5492729e20ceb087f946e1f1734a783f56ce3c8
+place V-Sekai-fire/entities-godot archived/module-pixel-stream	branch	https://github.com/V-Sekai-fire/entities-godot/tree/142545c52d4189b021ae76bc624ba08863f843fc
+place V-Sekai-fire/entities-godot archived/module-resonance-audio	branch	https://github.com/V-Sekai-fire/entities-godot/tree/fb80ac8c3788cafa9d3b3b4ce8e98f5903a11191
+place V-Sekai-fire/entities-godot archived/module-sandbox	branch	https://github.com/V-Sekai-fire/entities-godot/tree/88a36ed8794b64ff2f68f2fa24131e75c68d3ac6
+place V-Sekai-fire/entities-godot archived/motion-bricks	branch	https://github.com/V-Sekai-fire/entities-godot/tree/c5939056b672314447fdde70f5adb56327f3110c
+place V-Sekai-fire/entities-godot archived/movie-writer-async-readback	branch	https://github.com/V-Sekai-fire/entities-godot/tree/d37eac92cbb1051c9bbe9dbda71ebb50fc357c60
+place V-Sekai-fire/entities-godot archived/multiplayer-fabric	branch	https://github.com/V-Sekai-fire/entities-godot/tree/b165a61728960df0f7437ff78e8595d4c3baa1ce
+place V-Sekai-fire/entities-godot archived/multiplayer-fabric-asset	branch	https://github.com/V-Sekai-fire/entities-godot/tree/a4d7a35965239bf927d7c54f601e97608ad78e5a
+place V-Sekai-fire/entities-godot archived/native-media-web	branch	https://github.com/V-Sekai-fire/entities-godot/tree/a49bf881288688d49bb637cb4bf4514093a07756
+place V-Sekai-fire/entities-godot archived/openxr-face-minimal-build	branch	https://github.com/V-Sekai-fire/entities-godot/tree/6661e760a6a9edb0e85c0c7d1c6b19af1626736a
+place V-Sekai-fire/entities-godot archived/openxr-face-tracking	branch	https://github.com/V-Sekai-fire/entities-godot/tree/e02866e59e9d4ac0beeb4db0bac511921d48f87a
+place V-Sekai-fire/entities-godot archived/pixal3d	branch	https://github.com/V-Sekai-fire/entities-godot/tree/f2e59ad0f28f5b3b5da8fd86980d5a2e063db980
+place V-Sekai-fire/entities-godot archived/predictive-bvh	branch	https://github.com/V-Sekai-fire/entities-godot/tree/025c9000d66d4be7bf8b2b64cc9c24ecc9ebc45d
+place V-Sekai-fire/entities-godot archived/resonance-audio	branch	https://github.com/V-Sekai-fire/entities-godot/tree/b80101007a8d82a243b17a20672446fe65c214fc
+place V-Sekai-fire/entities-godot archived/rf-detr	branch	https://github.com/V-Sekai-fire/entities-godot/tree/1fa7dcd9d2353379c44161fc20db8de2b2e66426
+place V-Sekai-fire/entities-godot archived/sandbox	branch	https://github.com/V-Sekai-fire/entities-godot/tree/34225c63f3c015d01c2abba71caccca3f13834ae
+place V-Sekai-fire/entities-godot archived/sandbox-before-upgrade	branch	https://github.com/V-Sekai-fire/entities-godot/tree/ecee46407c6074f8e0b77c2d869190f756321953
+place V-Sekai-fire/entities-godot archived/skin-tokens	branch	https://github.com/V-Sekai-fire/entities-godot/tree/a29f6f6bfaff5796924d0275894c8e6d3ac9d798
+place V-Sekai-fire/entities-godot archived/vision-model	branch	https://github.com/V-Sekai-fire/entities-godot/tree/a5a65c39dd861897468c9c9438193cc88152eae9
+place V-Sekai-fire/entities-godot archived/vsk-sandbox-4.7	branch	https://github.com/V-Sekai-fire/entities-godot/tree/8f6a95c30c9a20b85f3cc9e4d804dacca169e5a8
+place V-Sekai-fire/entities-godot v0.0.0-20261208040009-1437b1cd6e5a	release	https://github.com/V-Sekai-fire/entities-godot/releases/tag/v0.0.0-20261208040009-1437b1cd6e5a
+place V-Sekai-fire/entities-multiplayer-fabric-rx addons/xr_rig_calibrator	place	https://github.com/V-Sekai-fire/entities-multiplayer-fabric-rx/tree/c4717871c2533bb685c3468885078a698355e3de/addons/xr_rig_calibrator	6760c0011b8026370b4f19d272a71d3b031a32b5
+place V-Sekai-fire/entities-order-independent-transparency dev/order-independent-transparency	absent
+place V-Sekai-fire/godot-4-8-stable 780382cd0c1f	commit	https://github.com/V-Sekai-fire/godot-4-8-stable/commit/780382cd0c1f1ab873a8af5a150882c0aba754ee
+place V-Sekai-fire/godot-4-8-stable archived/	absent
+place V-Sekai-fire/godot-4-8-stable dev/4-8-main	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/7d1b2084bae98d5b0cd208d15b0ce2c24ca9c1f4
+place V-Sekai-fire/godot-4-8-stable dev/assets	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/358a0f746fd2a65cf7f62b4ab496b4c771987cd2
+place V-Sekai-fire/godot-4-8-stable dev/blocklist-avx	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/8120ed2579695230ee36b15b6cb51a3a65a35623
+place V-Sekai-fire/godot-4-8-stable dev/build-scripts	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/1c4a028b32683504634474a4b4a27b8b60e7200a
+place V-Sekai-fire/godot-4-8-stable dev/call-gui-input	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/3cb6c81c4d090491d0e54d61449a4df5a0aa0422
+place V-Sekai-fire/godot-4-8-stable dev/cassie	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/44cc2cf6748dc833521eaab74139f14fb3b49656
+place V-Sekai-fire/godot-4-8-stable dev/ci-ar-response-file	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/142fca0bddd9b478cd5f671e28bbd94ec72b9610
+place V-Sekai-fire/godot-4-8-stable dev/ci-fixes	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/3a1f7ba664cda744aaf5e0091a4eb38773a50276
+place V-Sekai-fire/godot-4-8-stable dev/citation	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/7593b7fa3408157b6915d86bb639da5c43eab667
+place V-Sekai-fire/godot-4-8-stable dev/core-extension	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/f08b5d6058a20493df93bd1521d0a0a6d7a01ef9
+place V-Sekai-fire/godot-4-8-stable dev/core-primitives	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/f827fa43cac43bca62beb775fb8866fc9c133192
+place V-Sekai-fire/godot-4-8-stable dev/csg	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/8b812174fb4cc1a12b7d379fcc7ef8f7be186869
+place V-Sekai-fire/godot-4-8-stable dev/csg-vertex-attributes	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/cc4595843c90bccc1812db2145b62269d4d2490d
+place V-Sekai-fire/godot-4-8-stable dev/d3d12-download-retry	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/9418706f56b788880355765a4339c0ab8587824c
+place V-Sekai-fire/godot-4-8-stable dev/double-release	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/4422d1fc7077757717b4574c04c7e8044d654a06
+place V-Sekai-fire/godot-4-8-stable dev/double-release-no-fdb-link-gate	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/2125a176574b4ed0b16eb6aaa447e579bf439ad5
+place V-Sekai-fire/godot-4-8-stable dev/eigen	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/07b7900fe127dcaf5dfc54ff2e42be3e54f0be49
+place V-Sekai-fire/godot-4-8-stable dev/glslang	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/a59bfead6008f44001534d6a434e5f374b6a7e52
+place V-Sekai-fire/godot-4-8-stable dev/gltf-parallel-image-decode	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/c7efc9ed6e7a886e884f9ee7ed0f0f53ac63e37a
+place V-Sekai-fire/godot-4-8-stable dev/http3	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/7c4f4ab40c8ebdc9a8442706820baaf52bdb7b2e
+place V-Sekai-fire/godot-4-8-stable dev/http3-native-parity	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/8e3b2802d24942337d54d3f18357fe71a8a4e795
+place V-Sekai-fire/godot-4-8-stable dev/keychain	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/9aa7c33780274a2fa177f77ccc8862a51fc6a04c
+place V-Sekai-fire/godot-4-8-stable dev/language-model	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/282277bb23c6587f8f97290d8255522c251d9df7
+place V-Sekai-fire/godot-4-8-stable dev/libriscv-madvise-guard	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/fa0a83b7613f4ea16ed27204d391e3a47e0b8b97
+place V-Sekai-fire/godot-4-8-stable dev/lint-cleanup	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/42464bea768959f091f3122cb969a837b4910d39
+place V-Sekai-fire/godot-4-8-stable dev/lint-config	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/9aa71778cb9dbfde79467184bef2423bc582d6a1
+place V-Sekai-fire/godot-4-8-stable dev/lottie	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/decf8314e85ac14998ffeadb4f7f471db232096f
+place V-Sekai-fire/godot-4-8-stable dev/mcp	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/4cab85dbcda6fa1727138361c12affdec92b1b8e
+place V-Sekai-fire/godot-4-8-stable dev/metal-cpp	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/a59bfead6008f44001534d6a434e5f374b6a7e52
+place V-Sekai-fire/godot-4-8-stable dev/movie-writer-ffmpeg-nut	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/6ba74256a410590270e43f27628a3c32690b4a93
+place V-Sekai-fire/godot-4-8-stable dev/movie-writer-readback	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/fea2d17bc12425676b5783d03825c07894de0c7d
+place V-Sekai-fire/godot-4-8-stable dev/native-media	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/6882bca686e8c3a3a7b0dfaa62bdd6e39a3fb3f2
+place V-Sekai-fire/godot-4-8-stable dev/nix	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/86cb386fdcf52e98f947533304002499e54a4c07
+place V-Sekai-fire/godot-4-8-stable dev/nix-http3	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/e9d52e8f8266c4a4648a70b4d1df482ec6781199
+place V-Sekai-fire/godot-4-8-stable dev/no-boot-logo	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/2cb3aa756dc2f4286419b53afe3ae28009968468
+place V-Sekai-fire/godot-4-8-stable dev/oit-compat	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/9eb2cc3bd21506d1f7d80c3b61b884b9dbe9bfc7
+place V-Sekai-fire/godot-4-8-stable dev/open-telemetry	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/a13b0329f3c859abfa84e67a9ec17642c8697290
+place V-Sekai-fire/godot-4-8-stable dev/order-independent-transparency	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/fcd657dca191e8ea060d417efa9fa868381f88c8
+place V-Sekai-fire/godot-4-8-stable dev/physics-3d	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/2b90c64a9a175053beabeb92d943cfd68c4fb7d8
+place V-Sekai-fire/godot-4-8-stable dev/platform-macos	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/bfa79ffe7bcff1cb0c8a8e0709890a3ca5bfb633
+place V-Sekai-fire/godot-4-8-stable dev/platform-web	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/844f4b099e7a89a90720a7589bafc931ba77ace0
+place V-Sekai-fire/godot-4-8-stable dev/resource-loading	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/869f32734eea9c36b83840f63fb6bb7df8676d08
+place V-Sekai-fire/godot-4-8-stable dev/resource-whitelist	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/78c19dcdf57432dd28c3c051ea37eeab521abf73
+place V-Sekai-fire/godot-4-8-stable dev/sandbox	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/3ced78d99d053d1b5b12acd1c8e685c581b2576b
+place V-Sekai-fire/godot-4-8-stable dev/scene-misc	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/941f48e6eb1e5c7a68272e73a401e633e5d1f7d5
+place V-Sekai-fire/godot-4-8-stable dev/server-rendering	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/5154c3f2f8b10461d6c342a5eba44219e731e6ba
+place V-Sekai-fire/godot-4-8-stable dev/shader-templates	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/d44c1ed09d36de934fa85bfa5373da9a059b1978
+place V-Sekai-fire/godot-4-8-stable dev/shader-templates-oit	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/f7b096472bd6226f9eb7804f33a089394061120d
+place V-Sekai-fire/godot-4-8-stable dev/spatial-audio	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/8bd7c05733bf5e97402bf18b3e9374a98579b813
+place V-Sekai-fire/godot-4-8-stable dev/speech	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/2adfe24488252c7e37c4f0f13635bf46445cc25d
+place V-Sekai-fire/godot-4-8-stable dev/sqlite	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/0d79fa0f94d303004a1d06fde4d0730f69ebbe8c
+place V-Sekai-fire/godot-4-8-stable dev/tapered-capsules	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/381d8b7410b0648a713b8d9b6ba8e37f5c0552a1
+place V-Sekai-fire/godot-4-8-stable dev/tests	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/dd3ff7125b05d84f928f15ced7f1d07df2131ead
+place V-Sekai-fire/godot-4-8-stable dev/variants-resume	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/621ca52490d37489d8c72bd9d2f93e03540af53d
+place V-Sekai-fire/godot-4-8-stable dev/web-template-flake	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/ef9ee9fd84945409c9c014d786563d8821b59087
+place V-Sekai-fire/godot-4-8-stable dev/web-template-flake-build	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/e274f0a646833d82f086cf20a903162b8b98fb2b
+place V-Sekai-fire/godot-4-8-stable dev/webgpu	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/e2c725f8706a43b21620812370e5744bf55f4685
+place V-Sekai-fire/godot-4-8-stable dev/witness-cpp	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/4bff92312f50b2b9db6878e060b6274f499e39d9
+place V-Sekai-fire/godot-4-8-stable dev/xatlas-true-rotation	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/5febe7d99c93b6b0caffc626b03144245910a569
+place V-Sekai-fire/godot-4-8-stable dev/xr-grid	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/52479da6debcb7d3dbb42e2f807ae7a0ccc94fd2
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/74e07582f18d7cd0cc4e1373a500aa8a831d4ac4
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso-first	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/74e07582f18d7cd0cc4e1373a500aa8a831d4ac4
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso-transparency	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/329bf53e1417332430849cda9688ef0fb6ac2562
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso-transparency-bilinear	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/bd75c7a74a111ff213dae9572d1e65e4b9f41144
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso-transparency-capsules	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/2fbc8e51a4f4a6d52740d23bcce8754d703bb6f8
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso-transparency-capsules-2	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/2f0795f5b226e00af2a628bffcea62cbd31bbb42
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso-transparency-capsules-paper	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/4902139275ef48a334c84a17eccf11df8165c6e6
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso-transparency-capsules-smooth-lookup	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/1c17af5a180301839e3eeea4abb6a70d507f4860
+place V-Sekai-fire/godot-4-8-stable engine/transport-speech-lasso-transparency-raster-only	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/2a100d05699afb80bc53b01eeb03b099764e12e3
+place V-Sekai-fire/godot-4-8-stable pins/assembled-25471dd2	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/780382cd0c1f1ab873a8af5a150882c0aba754ee
+place V-Sekai-fire/godot-4-8-stable thirdparty/	place	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/6b1d9928daae3867beddb1110a99468b4b09cf34/thirdparty	4bdfc40d5e9e427017bbcdc4069dfde3e460090f
+place V-Sekai-fire/godot-4-8-stable wip/mcp-cpp-migration	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/7f7f1b3e6d855371ab3aaa44bfc6e1fd278c8b2f
+place V-Sekai-fire/godot-4-8-stable work/engine-tools	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/0f99dd66cf4ecd6b2f26841cd576e6714e2227fd
+place V-Sekai-fire/godot-4-8-stable work/hddagi-port	branch	https://github.com/V-Sekai-fire/godot-4-8-stable/tree/7cf2e61de061a577cf32629504dfb3a2fa261178
+place V-Sekai-fire/godot-sandbox dev/engine-module	branch	https://github.com/V-Sekai-fire/godot-sandbox/tree/8a61ddd47ed93bc0d098bbc22dd6ae67f1dfa031
+place V-Sekai-fire/godot-sandbox dev/packed-array-calls	branch	https://github.com/V-Sekai-fire/godot-sandbox/tree/1b77592075e32794d8677a48d58e8b2a46696d8e
+place V-Sekai-fire/godot-sandbox dev/web-jspi	branch	https://github.com/V-Sekai-fire/godot-sandbox/tree/9bd2bbcf59179594611247432e45b050171a2a25
+place V-Sekai-fire/godot-vrm .vrm	absent
+place V-Sekai-fire/godot-vrm addons/	place	https://github.com/V-Sekai-fire/godot-vrm/tree/dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2/addons	5c7ae91dac60fe91479fdd368115509f25c374c5
+place V-Sekai-fire/godot-vrm addons/vrm/vrm_utils.gd	place	https://github.com/V-Sekai-fire/godot-vrm/blob/dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2/addons/vrm/vrm_utils.gd	169c6c6df4f335a400ae4daaf576a2067b86d868
+place V-Sekai-fire/godot-vrm dfadba0dfb11	commit	https://github.com/V-Sekai-fire/godot-vrm/commit/dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2
+place V-Sekai-fire/godot-vrm v2.1.1	release	https://github.com/V-Sekai-fire/godot-vrm/releases/tag/v2.1.1
+place V-Sekai-fire/godot-vrm vrm_samples/	place	https://github.com/V-Sekai-fire/godot-vrm/tree/dfadba0dfb11ea39d53f667d7613bc8c7aa9bcd2/vrm_samples	49e13fa80a3ea18d7c726bc8ce13114281f23d28
+place V-Sekai-fire/hidama-cube-sandbox 30719286df21	commit	https://github.com/V-Sekai-fire/hidama-cube-sandbox/commit/30719286df215f2f45e8722365afcc257b71f075
+place V-Sekai-fire/hidama-cube-sandbox client/store-publish	branch	https://github.com/V-Sekai-fire/hidama-cube-sandbox/tree/daa3c88301be009702ae195064e25ffcd82746a8
+place V-Sekai-fire/hidama-cube-sandbox client/toon-shader	branch	https://github.com/V-Sekai-fire/hidama-cube-sandbox/tree/710feb3b5894e9b8c690bba3c31d3e0d8d176d19
+place V-Sekai-fire/hidama-cube-sandbox client/xr-rig	branch	https://github.com/V-Sekai-fire/hidama-cube-sandbox/tree/cd1e8423267f3091294508d44f5b5d4658a02ef4
+place V-Sekai-fire/hidama-cube-sandbox dev/morton-proximity	branch	https://github.com/V-Sekai-fire/hidama-cube-sandbox/tree/adeb9ebe4d279a5ba46cdac74b31835dacdf7c92
+place V-Sekai-fire/hidama-cube-sandbox spike/wasm-engine	branch	https://github.com/V-Sekai-fire/hidama-cube-sandbox/tree/de5dfe75626fa8d995b72b310632ab0f1f78c78d
+place V-Sekai-fire/hidama-cube-sandbox wip/renderers-and-grab	branch	https://github.com/V-Sekai-fire/hidama-cube-sandbox/tree/0cb5f132cdb60e7b43c00555bae2aee12cda619e
+place V-Sekai-fire/hidama-fdb hidama-fdb/	absent
+place V-Sekai-fire/hidama-logic-language archive/gltf-interactivity-relations	release	https://github.com/V-Sekai-fire/hidama-logic-language/releases/tag/archive/gltf-interactivity-relations
+place V-Sekai-fire/hidama-logic-language dev/conde-select	branch	https://github.com/V-Sekai-fire/hidama-logic-language/tree/2f038b7b04fca044121e8f9d83b0198f0f6616ea
+place V-Sekai-fire/hidama-logic-language e54717f71784	commit	https://github.com/V-Sekai-fire/hidama-logic-language/commit/e54717f71784169fad272a09ed5a27f752d31e90
+place V-Sekai-fire/hidama-logic-language kernel/ground-share	branch	https://github.com/V-Sekai-fire/hidama-logic-language/tree/6189f6d6d43cbe7a84b5dda9094d5a996e982543
+place V-Sekai-fire/hidama-logic-language notes/proved-kernel	branch	https://github.com/V-Sekai-fire/hidama-logic-language/tree/4d61f8c5457dcf6470fac132e7548c71ed18caf9
+place V-Sekai-fire/hidama-logic-language spike/relation-solver-vulkan	branch	https://github.com/V-Sekai-fire/hidama-logic-language/tree/4871306c342703e1d666b3cfac981a02c7579af2
+place V-Sekai-fire/hidama-netphysd CARVE_MAP.md	absent
+place V-Sekai-fire/hidama-netphysd hidama-fdb/	place	https://github.com/V-Sekai-fire/hidama-netphysd/tree/5fa779cd3090ffc042f7ffe25689b84860a49b7e/hidama-fdb	1ec3e17be7cd587f4467a5487ccb83462295b84c
+place V-Sekai-fire/hidama-netphysd hidama-fdb/docs/compliance/	place	https://github.com/V-Sekai-fire/hidama-netphysd/tree/5fa779cd3090ffc042f7ffe25689b84860a49b7e/hidama-fdb/docs/compliance	a057a9f74645e5fffd77623d9b7e305524f10b7d
+place V-Sekai-fire/hidama-netphysd hidama-fdb/docs/rfd/	place	https://github.com/V-Sekai-fire/hidama-netphysd/tree/5fa779cd3090ffc042f7ffe25689b84860a49b7e/hidama-fdb/docs/rfd	33758eba411107b438d3577c481f2e8ef36cce33
+place V-Sekai-fire/hidama-netphysd hidama-fdb/docs/rfd/SERIALS.md	place	https://github.com/V-Sekai-fire/hidama-netphysd/blob/5fa779cd3090ffc042f7ffe25689b84860a49b7e/hidama-fdb/docs/rfd/SERIALS.md	263ffc78501be87aff2a6862ae0edf83fc8e5fdf
+place V-Sekai-fire/hidama-netphysd spec/morton-proximity	branch	https://github.com/V-Sekai-fire/hidama-netphysd/tree/4a66afb45c9667778f4d0577deea590eb621c47b
+place V-Sekai-fire/hidama-netphysd spike/5036-flowrv-kanren	branch	https://github.com/V-Sekai-fire/hidama-netphysd/tree/db82cd6df65f4c482a072cc570b3c26bec7de7de
+place V-Sekai-fire/interactor-avbd-guest guests/avbd	absent
+place V-Sekai-fire/interactor-cage-guest editor/	absent
+place V-Sekai-fire/interactor-cloth-fit-guest editor/	absent
+place V-Sekai-fire/interactor-drape-guest editor/	absent
+place V-Sekai-fire/interactor-garment-fit-guest editor/	absent
+place V-Sekai-fire/interactor-jolt-guest dev/tapered-capsules	absent
+place V-Sekai-fire/interactor-sketch-mesh-guest dev/cassie	absent
+place V-Sekai-fire/interactor-sketch-mesh-guest dev/csg	absent
+place V-Sekai-fire/interactor-sketch-mesh-guest dev/csg-vertex-attributes	absent
+place V-Sekai-fire/interactor-voice-guest dev/speech	absent
+place V-Sekai-fire/interactor-voice-guest v0.0.0-20261125171646-35420490ead0	release	https://github.com/V-Sekai-fire/interactor-voice-guest/releases/tag/v0.0.0-20261125171646-35420490ead0
+place V-Sekai-fire/transport-zone-relay dev/http3	absent
+place V-Sekai-fire/transport-zone-relay dev/speech	absent
+place V-Sekai/datasource-cassie dev/cassie	absent
+place V-Sekai/datasource-cassie dev/csg	absent
+place V-Sekai/datasource-cassie dev/csg-vertex-attributes	absent
+place V-Sekai/godot-speech dev/spatial-audio	absent
+place V-Sekai/godot-speech dev/speech	absent
+place V-Sekai/interactor-cassie dev/cassie	absent
+place V-Sekai/interactor-cassie dev/csg	absent
+place V-Sekai/interactor-cassie dev/csg-vertex-attributes	absent
+place V-Sekai/interactor-sketch dev/cassie	absent
+place V-Sekai/interactor-sketch dev/csg	absent
+place V-Sekai/interactor-sketch dev/csg-vertex-attributes	absent
+place V-Sekai/transport-xr-grid dev/xr-grid	absent
+place V-Sekai/unidot_importer v1.2.0-assetlib	release	https://github.com/V-Sekai/unidot_importer/releases/tag/v1.2.0-assetlib
+place chibifire-stages/character-marocchino readme/	place	https://github.com/chibifire-stages/character-marocchino/tree/dcd38ff7f6f2ea10a584dca383a6b7c3fab27d36/readme	fec59ce641a3f827c2b2b281164ad009a4810a8c
+place chibifire-stages/character-mille-mire-feuille VRM_mire.vrm	absent
+place chibifire-stages/character-mille-mire-feuille client/tools/MIRE_NOTICE.txt	absent
+place chibifire-stages/character-mille-mire-feuille editor/	absent
+place chibifire-stages/character-mire VRM_mire.vrm	absent
+place chibifire-stages/character-mire cc9e4fb76fc5	commit	https://github.com/chibifire-stages/character-mire/commit/cc9e4fb76fc523aaa5d26a09facb485f4833c24f
+place chibifire-stages/character-mire editor/	absent
+place chibifire-stages/character-mire-cafemohka VRM_mire.vrm	absent
+place chibifire-stages/character-mire-cafemohka client/tools/MIRE_NOTICE.txt	absent
+place chibifire-stages/character-mire-cafemohka editor/	absent
+symbol contrib/fz/cmake/fz_picoquic.cmake stepEdge	absent
+symbol contrib/fz/src/transport/fz_quic.cpp stepEdge	absent
+symbol contrib/fz/src/transport/fz_quic.h stepEdge	absent
+symbol fdbserver/netphys/FlowRV.h FlowRVStoreFloat	absent
+symbol fdbserver/netphys/FlowRV.h Unseed	absent
+symbol fdbserver/netphys/NetphysCore.h FlowRVStoreElf	absent
+symbol fdbserver/netphys/NetphysCore.h doGuardedCommit	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h#L400	325f3b0b733d19afa22fc3064b0cc51cbf2c7424	typename Txn::template Result<int> doGuardedCommit(Txn& p_txn,
+symbol fdbserver/netphys/NetphysCore.h loadGuestElf	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h#L465	325f3b0b733d19afa22fc3064b0cc51cbf2c7424	typename Txn::template Result<Unit> loadGuestElf(Txn& p_txn, std::vector<uint8_t>& r_elf) {
+symbol fdbserver/netphys/NetphysCore.h rebacApply	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h#L263	325f3b0b733d19afa22fc3064b0cc51cbf2c7424	typename Txn::template Result<int> rebacApply(Txn& p_txn,
+symbol fdbserver/netphys/NetphysCore.h rebac_property_plant_blind	absent
+symbol fdbserver/netphys/NetphysCore.h rebac_property_plant_noguard	absent
+symbol fdbserver/netphys/NetphysCore.h stepEdge	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/NetphysCore.h#L629	325f3b0b733d19afa22fc3064b0cc51cbf2c7424	uint64_t stepEdge(uint64_t p_now) {
+symbol fdbserver/netphys/RelEngine.h FlowRVStoreElf	absent
+symbol fdbserver/netphys/RelEngine.h queryComplete	absent
+symbol fdbserver/netphys/Sha256.h FlowRVStoreElf	absent
+symbol fdbserver/netphys/tools/FlowRVReference.h Unseed	absent
+symbol fdbserver/netphys/tools/rebac_differential.cpp rebac_property_plant_blind	absent
+symbol fdbserver/netphys/tools/rebac_differential.cpp rebac_property_plant_noguard	absent
+symbol fdbserver/netphys/tools/rebac_property.cpp compressedColumn	absent
+symbol fdbserver/netphys/tools/rebac_property.cpp rebac_property_plant_blind	absent
+symbol fdbserver/netphys/tools/rebac_property.cpp rebac_property_plant_noguard	absent
+symbol fdbserver/workloads/FlowRVStore-netphys.toml rebacApply	absent
+symbol fdbserver/workloads/FlowRVStore.cpp FlowRVStoreFloat	absent
+symbol fdbserver/workloads/FlowRVStore.cpp Unseed	absent
+symbol fdbserver/workloads/FlowRVStoreElf.toml FlowRVStoreElf	absent
+symbol fdbserver/workloads/FlowRVStoreFloat.toml FlowRVStoreFloat	same	https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads/FlowRVStoreFloat.toml#L7	c6f88f716454b4ea06afac7bf107e8a077a18743	testTitle = 'FlowRVStoreFloat'
+symbol fdbserver/workloads/FlowRVStoreRebac.toml Unseed	absent
+symbol fdbserver/workloads/NetphysServer.cpp Unseed	absent
+symbol fdbserver/workloads/NetphysServer.toml Unseed	absent
+symbol fdbserver/workloads/RelEngine.cpp Unseed	absent
+symbol fdbserver/workloads/RelEngine.cpp queryComplete	absent
+symbol fdbserver/workloads/RelEngine.h queryComplete	absent
+symbol fdbserver/workloads/guests/netphys_authority_core.h rebacApply	absent
+symbol fdbserver/workloads/guests/netphys_authority_guest.c rebacApply	absent
+symbol fdbserver/workloads/guests/netphys_guest_mock_test.c rebacApply	absent
+symbol fdbserver/workloads/guests/rebac_check_guest.c Unseed	absent
+symbol flake.nix fdbFileset	absent
+symbol flake.nix lib.hidamaPaths	absent
+symbol flake.nix lib.publishedOutputs	absent
+symbol flake.nix mkFdbSource	absent
+symbol flake.nix nixosModules.atelier	absent
+symbol flake.nix upstreamFdbSource	absent
+symbol layers/vsekaiCommons/morton/lean/RebacLanded.lean compressedColumn	absent

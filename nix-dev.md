@@ -104,6 +104,32 @@ its `sim/` twin read those two from the environment when no `-D` flag names them
 | `nix develop .#tidy` | clang-tidy 21 over the compile database `tidy.yml` builds |
 | `nix develop .#morton-lean` | regenerate the committed Morton C from `layers/vsekaiCommons/morton/lean` |
 
+## The compiler cache of the hermetic build
+
+`nix build` compiles FoundationDB's tree through sccache when a store answers on `/var/cache/sccache-nix/store.sock`,
+so a change recompiles only what it touches. The store is one small service that every build user can reach. Set it
+up once, or again when its program changes:
+
+```bash
+nix run .#desk -- setup --check   # what is missing
+nix run .#desk -- setup           # put it there, and prove that two build users share it
+```
+
+`nix develop` uses the same store when your own account may open it; without that, sccache keeps a cache of its own in
+your home folder. Allow it once:
+
+```bash
+setfacl=$(nix build nixpkgs#acl.bin --no-link --print-out-paths)/bin/setfacl
+sudo $setfacl -m u:$USER:x,d:u::rw,d:g::rw,d:u:$USER:rw,d:o::- /var/cache/sccache-nix   # the folder, kept over restarts
+sudo $setfacl -m u:$USER:rw /var/cache/sccache-nix/store.sock                           # the socket there now
+```
+
+Don't add yourself to the group `nixbld` for this: Nix builds as the members of that group. An account that may open
+the store can also put objects in it that later builds use, so allow only one that Nix trusts already.
+
+It keeps up to 80 GB on disk, each entry for 60 days. The end of a build's log shows the hits. Without the store a build
+runs uncached and says so. Boost isn't compiled through it: it's a package of its own, built once.
+
 ## Dev shell vs. the gate — keep them separate
 
 | | Use | Command |

@@ -13,6 +13,8 @@
 #   RENDERED=1                                                  and the check of what the wearer's eyes are drawn, in a
 #                                                               window kept off the screen (it needs a renderer)
 #
+#   ONLY=NAME                                                   that check alone
+#
 # A check fails when its script does, and the whole run fails when any line of any log names OpenXR: none of these
 # may touch it. The one look through OpenXR is client/desk/headset_session.ps1, and it is not part of this.
 set -uo pipefail
@@ -29,6 +31,7 @@ window=(--headless)
 run() { # name, script, then its arguments
 	local name="$1" script="$2"
 	shift 2
+	[ -z "${ONLY:-}" ] || [ "$ONLY" = "$name" ] || return 0
 	if (cd "$client" && timeout 900 "$GODOT" "${window[@]}" --path . --script "res://tests/cube_sandbox/$script" -- "$@") \
 		> "$logs/$name.log" 2>&1; then
 		printf 'ok    %-18s %s\n' "$name" "$(grep -aE '_PASS|_SKIPPED|checks, 0 problems' "$logs/$name.log" | tail -1 | cut -c1-110)"
@@ -53,8 +56,14 @@ run tapered_capsule tapered_capsule_test.gd
 run joint_display joint_display_test.gd
 run desktop_source desktop_source_test.gd
 run pointing pointing_test.gd
+run player_packets player_packets_test.gd ${VECTORS:+--vectors=$VECTORS}
+run command_packets command_packets_test.gd ${VECTORS:+--vectors=$VECTORS}
+run people_session people_session_test.gd
+run peer_markers peer_bodies_test.gd --avatar=none
 # The avatar checks need a .vrm, and none is in the tree: name one in AVATAR, or they say they are skipped.
 run avatar avatar_test.gd ${AVATAR:+--avatar=$AVATAR}
+run peer_bodies peer_bodies_test.gd ${AVATAR:+--avatar=$AVATAR}
+run people_in_sight people_in_sight_test.gd --avatar="${AVATAR:-none}"
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_head avatar_head_test.gd ${AVATAR:+--avatar=$AVATAR}
 run held_in_hand held_in_hand_test.gd ${AVATAR:+--avatar=$AVATAR}

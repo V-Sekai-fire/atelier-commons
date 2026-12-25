@@ -163,7 +163,7 @@ local function sources(args, kwargs, meta)
 		aligns[index] = pandoc.AlignDefault
 	end
 	local simple = pandoc.SimpleTable({}, aligns, widths, headerCells, rows)
-	return pandoc.Div({ pandoc.utils.from_simple_table(simple) }, pandoc.Attr("", { "source-list" }))
+	return present.finish(pandoc.Div({ pandoc.utils.from_simple_table(simple) }, pandoc.Attr("", { "source-list" })))
 end
 
 -- The full text of each licence file that the sources name, quoted from the file.

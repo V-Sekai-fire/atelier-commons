@@ -9,6 +9,11 @@ beside it, and from the history of `main`. It covers this repository only. Nothi
 quoted from the file that records it and marked "as recorded". It has 173 entries on eight pages. It is a snapshot, so
 when a task lands, change its entry in the same commit.
 
+What a name links to: this repository isn't public yet, but an earlier state of it is, in
+[`V-Sekai-fire/datasource-commons`]. A file, a folder, a function or a commit is a link where a reader can open it, at
+one fixed commit there. With nothing beside it, the file there is byte for byte the one here. "(earlier version)"
+beside it says that the one here has changed since. A name in code letters with no link isn't public yet.
+
 ## How to read an entry
 
 Every entry has the same seven lines:
@@ -59,34 +64,34 @@ named is the one that should say it. Nothing here was changed in those pages.
 
 - Relationship-based access control. The check of who may grab, take, push and release is built, property-tested and
   has planted builds. No page uses the words, and the plan's rows for players and inventory don't name it. It belongs
-  in [verbs](verbs.md), in "Who may do what" of [inventory](inventory.md), and in the row `players_on_tick`. See [the
+  in [verbs](verbs.md), in "Who may do what" of [inventory](inventory.md), and in the row [`players_on_tick`][plan]. See [the
   entry](innovations_authority.md#relationship-based-access-control).
 - Dead reckoning. A motion sample's velocity codes and the whole-number position predictor are ported and gated here,
   and the authority tracks a hand so that pushes can be thinned. [tick](tick.md#motion-and-actions) and
-  [client](client.md) don't say so, and the row `smoothness` describes only the client's buffer. See [motion
+  [client](client.md) don't say so, and the row [`smoothness`][plan] describes only the client's buffer. See [motion
   samples](innovations_authority.md#motion-samples-and-the-position-predictor) and [hand
   tracking](innovations_authority.md#hand-tracking).
 - The kinetic-certificate argument for why the 2 m band and dead reckoning make a quiet pair cost nothing. It belongs
   in "Why rings and not one radius" of [presence](presence.md). See [the
   entry](innovations_physics_and_scale.md#the-kinetic-certificate).
 - Hiding the wearer's own head. The avatar add-on on `main` can do it, and a local branch uses it. [avatars and
-  props](avatars_and_props.md) and the row `vrm_local` don't mention it. See [the
+  props](avatars_and_props.md) and the row [`vrm_local`][plan] don't mention it. See [the
   entry](innovations_client_and_editor.md#hiding-the-wearers-own-head).
-- The avatar itself. [client](client.md#what-exists-today) says there is no VRM on `main`, and the row `vrm_local`
+- The avatar itself. [client](client.md#what-exists-today) says there is no VRM on `main`, and the row [`vrm_local`][plan]
   says arms don't work. An avatar loads on `main`, its arms are solved, and springs are added at load. See [the avatar
   and its arms](innovations_client_and_editor.md#the-avatar-and-its-arms).
 - Tapered capsules. The primitive and its wire code are in [geometric IR](geometric_ir.md) and [geometry
-  codes](geometry_codes.md); [avatars and props](avatars_and_props.md) and the row `tapered_capsule_collider` don't
+  codes](geometry_codes.md); [avatars and props](avatars_and_props.md) and the row [`tapered_capsule_collider`][plan] don't
   point at them. See [the entry](innovations_client_and_editor.md#tapered-capsules).
 - State machines with mailboxes. The plan names the manner and not the header that defines it. It belongs in the
   plan's countermeasures and in "The machines" of [identity](identity.md). See [the
   entry](innovations_map_host.md#state-machines-with-mailboxes).
-- One order across several processes, by version stamp. The row `roles_together` should point at it. See [the
+- One order across several processes, by version stamp. The row [`roles_together`][plan] should point at it. See [the
   entry](innovations_map_host.md#one-order-across-hubs).
-- The contract gate of a wire document. The row `wire_contract_gate` is "ready" as if new; the map host's gate already
+- The contract gate of a wire document. The row [`wire_contract_gate`][plan] is "ready" as if new; the map host's gate already
   holds a document to its code in both directions. [bots and players](bots_and_players.md#gates) should say so. See
   [the entry](innovations_map_host.md#the-wire-as-an-asyncapi-document).
-- Several instances of the role. The row `roles_together` says "Not built"; a branch records them built and run. See
+- Several instances of the role. The row [`roles_together`][plan] says "Not built"; a branch records them built and run. See
   [the entry](innovations_authority.md#several-instances-of-the-role).
 - The chunk store of the content format. [content format](content_format.md) names the chunker's header and says
   chunks are stored in the store; it doesn't say that the chunker has a gate and that the store is switched off and
@@ -130,8 +135,8 @@ named is the one that should say it. Nothing here was changed in those pages.
 
 Each line names two or more things that do one job, and which one stands.
 
-- The relational engine has two copies. The one in `fdbserver/netphys/RelEngine.h` stands: the map host, the scene
-  rows and the metrics grant read it. The one in `fdbserver/workloads/` serves only the interpreter workloads.
+- The relational engine has two copies. The one in [`fdbserver/netphys/RelEngine.h`] (earlier version) stands: the map host, the scene
+  rows and the metrics grant read it. The one in [`fdbserver/workloads/`] (earlier version) serves only the interpreter workloads.
 - The FlowRV step function has three copies: the layer's, the workload's and a reference. The layer's stands. The
   reference is kept apart on purpose, for the differential.
 - There are two RISC-V interpreters. FlowRV stands, because it is what runs. The one written in Lean is meant to
@@ -178,19 +183,19 @@ Each line names two or more things that do one job, and which one stands.
 
 Each line is something this inventory was asked to find and didn't, with where it was looked for.
 
-- A generator of tapered capsules. Searched by name in `client/`, `guests/`, `layers/` and `editor/`. This tree has
+- A generator of tapered capsules. Searched by name in `client/`, [`guests/`] (earlier version), [`layers/`] (earlier version) and `editor/`. This tree has
   the primitive's definition, its wire code and the plan's row only. The shape is in the custom engine build, and the
   generator is elsewhere in the organisation's work.
 - The Lean model of the authority that the access check is modelled on.
-  `layers/vsekaiCommons/morton/lean/RebacLanded.lean` and `fdbserver/netphys/tools/rebac_property.cpp` cite it; the
+  [`layers/vsekaiCommons/morton/lean/RebacLanded.lean`] and [`fdbserver/netphys/tools/rebac_property.cpp`] cite it; the
   model itself is in the specification's repository, not here.
 - `Predict.lean`. Only its C port and its printed vectors are here; the source is in
-  `V-Sekai-fire/contract-entity-packet`.
+  [`V-Sekai-fire/contract-entity-packet`].
 - The model of the redesigned tick on `main`. It is on the orphan branch `handover/desk-notes` only.
 - The harness that replayed the map's script on a real database. It was never committed on any branch.
 - The layer directories `tidecaller`, `fdblayer`, `containers`, `pubsub`, `taskbucket`, `compressedColumn` and
-  `bulkload`. `layers/` holds `documentation/` and `vsekaiCommons/` only; `tidepool`, `tidecore`, `tickpool`, `udp`,
-  `wire` and `json` are under `layers/vsekaiCommons/game/`.
+  `bulkload`. [`layers/`] (earlier version) holds `documentation/` and `vsekaiCommons/` only; `tidepool`, `tidecore`, `tickpool`, `udp`,
+  `wire` and `json` are under [`layers/vsekaiCommons/game/`] (earlier version).
 - Additions by the fork to a root `design/` directory. The directory isn't in the tree; it was upstream's and went
   with the overlay.
 - Pins of the engine's speech, lasso, transparency and capsule builds on `main`. They are on a local branch only. For
@@ -205,3 +210,14 @@ Each line is something this inventory was asked to find and didn't, with where i
   commit subjects. That draft 45 is the Quarto rewrite branch is an inference.
 - The last result of any gate. The runner writes its table outside the repository, so the tree records what each gate
   proves and not whether it last passed.
+
+[`fdbserver/netphys/RelEngine.h`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/RelEngine.h
+[`fdbserver/netphys/tools/rebac_property.cpp`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/netphys/tools/rebac_property.cpp
+[`fdbserver/workloads/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/fdbserver/workloads
+[`guests/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/guests
+[`layers/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers
+[`layers/vsekaiCommons/game/`]: https://github.com/V-Sekai-fire/datasource-commons/tree/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/game
+[`layers/vsekaiCommons/morton/lean/RebacLanded.lean`]: https://github.com/V-Sekai-fire/datasource-commons/blob/80647fbf7c9b8402b6f74e88bd03b4a83fa6d514/layers/vsekaiCommons/morton/lean/RebacLanded.lean
+[`V-Sekai-fire/contract-entity-packet`]: https://github.com/V-Sekai-fire/contract-entity-packet
+[`V-Sekai-fire/datasource-commons`]: https://github.com/V-Sekai-fire/datasource-commons
+[plan]: CORE.md#countermeasures-and-plan

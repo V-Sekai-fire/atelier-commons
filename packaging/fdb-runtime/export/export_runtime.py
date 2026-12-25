@@ -45,6 +45,9 @@ def ninja_command(output):
         words.pop(0)
     if "&&" in words:
         words = words[: words.index("&&")]
+    # The compiler cache runs the compiler, and is no part of the contract.
+    if words and pathlib.PurePath(words[0]).name == "sccache":
+        words.pop(0)
     return words
 
 

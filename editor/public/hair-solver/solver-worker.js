@@ -1,409 +1,223 @@
-// Anime Atelier modification: use one worker where memory cannot be shared
-// between threads (e.g. the web editor with Companion pairing).
-const WASM_BUILD_TAG = 'v101_20261211_0001-h2';
+// AnyHair by DSH Studio. Copyright 2026 baitouwuya. Apache License 2.0, see LICENSE.
+// Anime Atelier modification of web/src/solver.worker.ts: plain JavaScript,
+// one worker where memory cannot be shared between threads, and no packing
+// for upstream's own viewport and motion. The solver calls are unchanged.
+const BUILD = 'v1_4_0_20261223-h1';
+const EXPECTED_ABI = 101; // MTG_ABI_VERSION in mesh_to_groom_c_api.h
+const CARDS_LAYOUT = 2;
 const singleThread = !self.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined';
 
-let modulePromise = null;
-let useWasm64 = false;
+let modulePromise;
 
 function detectMemory64Shared() {
   try {
-    new WebAssembly.Memory({ initial: 1n, maximum: 2n, index: 'i64', shared: true });
+    new WebAssembly.Memory({ initial: 1n, maximum: 2n, address: 'i64', shared: true });
     return true;
   } catch {
     return false;
   }
 }
 
-function nullPtr() {
-  return useWasm64 ? 0n : 0;
-}
-
-function ptrByte(ptr) {
-  return typeof ptr === 'bigint' ? Number(ptr) : (ptr >>> 0);
-}
-
-function ptrWord(ptr) {
-  return Math.floor(ptrByte(ptr) / 4);
-}
-
-// Notify main thread immediately upon worker script execution
-self.postMessage({ type: 'boot', tag: WASM_BUILD_TAG });
-
-async function loadWasmScript(id, fileName) {
-  const jsUrl = new URL(`./${fileName}?v=${WASM_BUILD_TAG}`, import.meta.url).href;
-  const initPromise = import(jsUrl).then((m) => {
-    self.postMessage({
-      id,
-      type: 'progress',
-      stage: 'wasm_init',
-      percent: 12,
-      message: useWasm64 ? '初始化 64 位多线程线程池与内存 (16GB)...' : '初始化多线程线程池与内存...',
+async function load(name) {
+  const url = file => new URL(`./${file}?v=${BUILD}`, import.meta.url).href;
+  const script = url(`${name}.js`);
+  let timer;
+  const start = import(script)
+    .then(m => m.default({ singleThread, mainScriptUrlOrBlob: script, locateFile: url }))
+    .then(mod => {
+      const version = mod._mtg_wasm_abi_version();
+      if (version !== EXPECTED_ABI) throw new Error(`The hair solver reports ABI ${version}, expected ${EXPECTED_ABI}.`);
+      return mod;
     });
-    return m.default({
-      singleThread,
-      mainScriptUrlOrBlob: jsUrl,
-      locateFile: (file) => new URL(`./${file}?v=${WASM_BUILD_TAG}`, import.meta.url).href,
-    });
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The hair solver did not start in 25 seconds. Reload the editor and try again.')), 25000);
   });
-  const timeoutPromise = new Promise((_, reject) => {
-    setTimeout(() => {
-      reject(
-        new Error(
-          'The hair solver did not start in 25 seconds. Reload the editor and try again.',
-        ),
-      );
-    }, 25000);
-  });
-  return Promise.race([initPromise, timeoutPromise]);
-}
-
-async function getModule(id) {
-  if (!modulePromise) {
-    self.postMessage({ id, type: 'progress', stage: 'wasm_load', percent: 6, message: '加载 WASM 引擎脚本...' });
-    modulePromise = (async () => {
-      if (!singleThread && detectMemory64Shared()) {
-        useWasm64 = true;
-        try {
-          return await loadWasmScript(id, 'mesh_to_groom_64.js');
-        } catch {
-          useWasm64 = false;
-        }
-      }
-      useWasm64 = false;
-      return await loadWasmScript(id, 'mesh_to_groom.js');
-    })().catch((err) => {
-      modulePromise = null;
-      throw err;
-    });
-  }
-  return modulePromise;
-}
-
-function allocAndCopyF32(mod, arr, allocs) {
-  if (!arr || arr.length === 0) return nullPtr();
-  const ptr = mod._mtg_wasm_alloc(arr.byteLength);
-  allocs.push(ptr);
-  mod.HEAPF32.set(arr, ptrWord(ptr));
-  return ptr;
-}
-
-function allocAndCopyI32(mod, arr, allocs) {
-  if (!arr || arr.length === 0) return nullPtr();
-  const ptr = mod._mtg_wasm_alloc(arr.byteLength);
-  allocs.push(ptr);
-  mod.HEAP32.set(arr, ptrWord(ptr));
-  return ptr;
-}
-
-function allocAndCopyU8(mod, arr, allocs) {
-  if (!arr || arr.length === 0) return nullPtr();
-  const ptr = mod._mtg_wasm_alloc(arr.byteLength);
-  allocs.push(ptr);
-  mod.HEAPU8.set(arr, ptrByte(ptr));
-  return ptr;
-}
-
-function sliceF32(mod, ptr, start, count) {
-  const base = ptrWord(ptr) + start;
-  return new Float32Array(mod.HEAPF32.subarray(base, base + count));
-}
-
-function sliceI32(mod, ptr, start, count) {
-  const base = ptrWord(ptr) + start;
-  return new Int32Array(mod.HEAP32.subarray(base, base + count));
-}
-
-function sliceU32(mod, ptr, start, count) {
-  const base = ptrWord(ptr) + start;
-  return new Uint32Array(mod.HEAPU32.subarray(base, base + count));
-}
-
-self.onmessage = async (ev) => {
-  const payload = ev.data;
-  if (!payload || payload.type === 'ping') {
-    self.postMessage({ type: 'pong', tag: WASM_BUILD_TAG });
-    return;
-  }
-  const { id, mesh, headMesh, params } = payload;
   try {
-    self.postMessage({ id, type: 'progress', stage: 'init', percent: 4, message: '加载多线程 WASM 解算引擎...' });
-    const mod = await getModule(id);
-    if (mod._mtg_wasm_gpu_physics_layout?.() !== 1) {
-      throw new Error('WebGPU groom packing mismatch. Rebuild the WASM module with python build_wasm.py.');
-    }
+    return await Promise.race([start, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-    const hw = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 4;
-    let threadCount = 1;
-    if (!singleThread && params.threadMode !== 'single') {
-      if (params.threadMode === 'max') {
-        threadCount = Math.max(1, Math.min(hw, 32));
-      } else if (params.threadMode === 'half') {
-        threadCount = Math.max(1, Math.min(16, Math.floor(hw / 2)));
-      } else {
-        threadCount = Math.max(1, Math.min(hw, 24));
+function getModule() {
+  return modulePromise ??= (async () => {
+    if (!singleThread && detectMemory64Shared()) {
+      try {
+        return await load('mesh_to_groom_64');
+      } catch (err) {
+        console.warn('The 64-bit hair solver did not start. Using the 32-bit one.', err);
       }
     }
+    return load('mesh_to_groom');
+  })();
+}
 
-    self.postMessage({
-      id,
-      type: 'progress',
-      stage: 'solving',
-      percent: 16,
-      threadCount,
-      strandCount: params.strandCount,
-      triangleCount: mesh.triangleCount,
-      message: `正在并行求解 ${params.strandCount.toLocaleString()} 根立体发丝 (${threadCount}T)...`,
-    });
+function byteOffset(ptr) {
+  // Raw wasm32 exports return signed i32 values.
+  const offset = typeof ptr === 'number' && ptr < 0 ? ptr + 0x100000000 : Number(ptr);
+  if (!Number.isSafeInteger(offset) || offset <= 0) throw new RangeError(`Invalid solver address ${ptr}.`);
+  return offset;
+}
 
-    const allocs = [];
-    let session = 0;
-    try {
-      const pPos = allocAndCopyF32(mod, mesh.positions, allocs);
-      const pIdx = allocAndCopyI32(mod, mesh.indices, allocs);
-      const pUv = allocAndCopyF32(mod, mesh.triangleUv, allocs);
-      const pCol = allocAndCopyF32(mod, mesh.vertexColors, allocs);
-      const pBTex = allocAndCopyU8(mod, mesh.baseColorTex?.rgba8 ?? null, allocs);
-      const pNTex = allocAndCopyU8(mod, mesh.normalTex?.rgba8 ?? null, allocs);
-      const pHPos = allocAndCopyF32(mod, headMesh?.positions ?? null, allocs);
-      const pHIdx = allocAndCopyI32(mod, headMesh?.indices ?? null, allocs);
+function slice(heap, ptr, start, count) {
+  if (!count) return heap.slice(0, 0);
+  const first = byteOffset(ptr) / heap.BYTES_PER_ELEMENT + start;
+  const end = first + count;
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(count) || start < 0 || count < 0 || end > heap.length) {
+    throw new RangeError('The hair solver returned an invalid memory range.');
+  }
+  // Copy out of memory that may be shared, so the result can be transferred.
+  return new heap.constructor(heap.subarray(first, end));
+}
 
-      session = mod._mtg_wasm_solve(
-        mesh.vertexCount,
-        mesh.triangleCount,
-        pPos,
-        pIdx,
-        pUv,
-        pCol,
-        mesh.vertexColors ? 1 : 0,
-        mesh.baseColorTex?.width ?? 0,
-        mesh.baseColorTex?.height ?? 0,
-        pBTex,
-        mesh.normalTex?.width ?? 0,
-        mesh.normalTex?.height ?? 0,
-        pNTex,
-        mesh.baseColorLinear[0],
-        mesh.baseColorLinear[1],
-        mesh.baseColorLinear[2],
-        headMesh?.vertexCount ?? 0,
-        headMesh?.triangleCount ?? 0,
-        pHPos,
-        pHIdx,
-        params.frontAxis,
-        params.partingMode,
-        params.seed,
-        params.strandCount,
-        params.pointsPerCurve,
-        params.flowPrecision,
-        threadCount,
-        params.rootRadiusMm,
-        params.tipRadiusMm,
-        params.volumeLoft,
-        params.headClearanceMm,
-      );
+const decoder = new TextDecoder();
+function text(mod, ptr, length) {
+  if (!ptr) return '';
+  const first = byteOffset(ptr);
+  const bytes = new Uint8Array(mod.HEAPU8.subarray(first, first + (length ?? 16384)));
+  const nul = bytes.indexOf(0);
+  return decoder.decode(bytes.subarray(0, nul < 0 ? bytes.length : nul));
+}
 
-      for (const ptr of allocs) mod._mtg_wasm_free_buf(ptr);
-      allocs.length = 0;
+/** Copies inputs into solver memory. `free` retires them all. */
+function inputs(mod) {
+  const held = [];
+  const nil = typeof mod._mtg_wasm_last_error() === 'bigint' ? 0n : 0;
+  function copy(arr) {
+    if (!arr?.length) return nil;
+    const ptr = mod._mtg_wasm_alloc(arr.byteLength);
+    if (!ptr) throw new Error('Not enough memory for this mesh. Try a simpler one.');
+    held.push(ptr);
+    // The allocation may grow memory and replace HEAPU8. Read it afterwards.
+    mod.HEAPU8.set(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength), byteOffset(ptr));
+    return ptr;
+  }
+  return {
+    source(mesh) {
+      const base = mesh.baseColorTex, normal = mesh.normalTex;
+      return [mesh.vertexCount, mesh.triangleCount, copy(mesh.positions), copy(mesh.indices), copy(mesh.triangleUv),
+        copy(mesh.vertexColors), mesh.vertexColors ? 1 : 0, base?.width ?? 0, base?.height ?? 0, copy(base?.rgba8),
+        normal?.width ?? 0, normal?.height ?? 0, copy(normal?.rgba8), ...mesh.baseColorLinear];
+    },
+    surface: mesh => [mesh?.vertexCount ?? 0, mesh?.triangleCount ?? 0, copy(mesh?.positions), copy(mesh?.indices)],
+    copy,
+    free() {
+      while (held.length) mod._mtg_wasm_free_buf(held.pop());
+    },
+  };
+}
 
-      if (!session) {
-        const err = mod.UTF8ToString(ptrByte(mod._mtg_wasm_last_error())) || 'WASM solve failed';
-        throw new Error(err);
-      }
+function threads(mode) {
+  // Keep the caller and its helpers within the prestarted pool.
+  const cores = navigator.hardwareConcurrency || 4;
+  if (singleThread || mode === 'single') return 1;
+  if (mode === 'max') return Math.max(1, Math.min(cores, 32));
+  if (mode === 'half') return Math.max(1, Math.min(16, Math.floor(cores / 2)));
+  return Math.max(1, Math.min(cores, 24));
+}
 
-      const stats = JSON.parse(
-        mod.UTF8ToString(
-          ptrByte(mod._mtg_wasm_stats_json_ptr(session)),
-          mod._mtg_wasm_stats_json_len(session),
-        ),
-      );
-      const frontAxis = mod._mtg_wasm_frame_front_axis(session);
-      const fittedCenter = stats.cranial_center_world;
-      const headCenter =
-        Array.isArray(fittedCenter) && fittedCenter.length === 3 && fittedCenter.every(Number.isFinite)
-          ? [fittedCenter[0], fittedCenter[1], fittedCenter[2]]
-          : [
-              mod._mtg_wasm_frame_origin_x(session),
-              mod._mtg_wasm_frame_origin_y(session),
-              mod._mtg_wasm_frame_origin_z(session),
-            ];
-      const frameScale = mod._mtg_wasm_frame_scale(session);
-      const headRadius =
-        typeof stats.skull_radius_world === 'number' && stats.skull_radius_world > 0
-          ? stats.skull_radius_world
-          : 0.095 * frameScale;
-      const mm = stats.groom_mm_world;
-      const worldUnitsPerMeter = typeof mm === 'number' && Number.isFinite(mm) && mm > 0 ? 1000 * mm : 1;
-
-      self.postMessage({
-        id,
-        type: 'progress',
-        stage: 'pack_gpu',
-        percent: 90,
-        message: 'C++ SIMD 打包 WebGPU 缓冲区与发束导发...',
-      });
-      mod._mtg_wasm_pack_gpu(
-        session,
-        params.tipRadiusMm,
-        params.maxLosslessPts || 1_800_000,
-        worldUnitsPerMeter,
-        headRadius,
-      );
-      self.postMessage({
-        id,
-        type: 'progress',
-        stage: 'transfer',
-        percent: 96,
-        message: '正在上传至 WebGPU 显存...',
-      });
-
-      const gpuPtCount = mod._mtg_wasm_gpu_point_count(session);
-      const gpuCurveCount = mod._mtg_wasm_gpu_curve_count(session);
-      const stripIndexCount = mod._mtg_wasm_gpu_strip_index_count(session);
-      const guideLineFloats = mod._mtg_wasm_gpu_guide_line_floats(session);
-      const xpbdGuideCount = mod._mtg_wasm_gpu_xpbd_guide_count(session);
-
-      const gpu = {
-        pointCount: gpuPtCount,
-        curveCount: gpuCurveCount,
-        stripIndexCount,
-        parentPts: sliceF32(mod, mod._mtg_wasm_gpu_parent_pts(session), 0, gpuPtCount * 16),
-        shadePts: sliceF32(mod, mod._mtg_wasm_gpu_shade_pts(session), 0, gpuPtCount * 12),
-        links: sliceU32(mod, mod._mtg_wasm_gpu_links(session), 0, gpuPtCount * 4),
-        curvesMeta: sliceF32(mod, mod._mtg_wasm_gpu_curves_meta(session), 0, gpuCurveCount * 4),
-        stripIndices: sliceU32(mod, mod._mtg_wasm_gpu_strip_indices(session), 0, stripIndexCount),
-        densityIndexCounts: sliceU32(mod, mod._mtg_wasm_gpu_density_counts(session), 0, 101),
-        guideLines: sliceF32(mod, mod._mtg_wasm_gpu_guide_lines(session), 0, guideLineFloats),
-        xpbdGuideCount,
-        xpbdGuides: sliceF32(mod, mod._mtg_wasm_gpu_xpbd_guides(session), 0, xpbdGuideCount * 16 * 8),
-        xpbdMacroCount: 0,
-        xpbdMacroGuides: new Float32Array(0),
-        xpbdMacroBinds: new Float32Array(0),
-        xpbdSkinBinds: sliceF32(mod, mod._mtg_wasm_gpu_xpbd_skin_binds(session), 0, gpuPtCount * 8),
-      };
-
-      const totalCurves = mod._mtg_wasm_curve_count(session);
-      const guideCount = mod._mtg_wasm_guide_count(session);
-      const renderCount = mod._mtg_wasm_render_count(session);
-      const rawOffsets = sliceI32(mod, mod._mtg_wasm_curve_offsets(session), 0, totalCurves + 1);
-
-      const guidePtStart = rawOffsets[0];
-      const guidePtStop = rawOffsets[guideCount];
-      const guidePointCount = guidePtStop - guidePtStart;
-
-      const renderPtStart = rawOffsets[guideCount];
-      const renderPtStop = rawOffsets[totalCurves];
-      const renderPointCount = renderPtStop - renderPtStart;
-
-      const guideOffsets = new Int32Array(guideCount + 1);
-      for (let i = 0; i <= guideCount; i++) guideOffsets[i] = rawOffsets[i] - guidePtStart;
-
-      const renderOffsets = new Int32Array(renderCount + 1);
-      for (let i = 0; i <= renderCount; i++) renderOffsets[i] = rawOffsets[guideCount + i] - renderPtStart;
-
-      const pPosOut = mod._mtg_wasm_point_positions_xyz(session);
-      const pRadOut = mod._mtg_wasm_point_radius(session);
-      const pColOut = mod._mtg_wasm_point_source_color_rgba(session);
-
-      const renderPositions = sliceF32(mod, pPosOut, renderPtStart * 3, renderPointCount * 3);
-      const renderRadius = sliceF32(mod, pRadOut, renderPtStart, renderPointCount);
-      const renderColor = sliceF32(mod, pColOut, renderPtStart * 4, renderPointCount * 4);
-      const renderRootUv = sliceF32(mod, mod._mtg_wasm_curve_root_uv(session), guideCount * 2, renderCount * 2);
-      const renderLockId = sliceI32(mod, mod._mtg_wasm_curve_lock_id(session), guideCount, renderCount);
-
-      const guidePositions = sliceF32(mod, pPosOut, guidePtStart * 3, guidePointCount * 3);
-      const guideRadius = sliceF32(mod, pRadOut, guidePtStart, guidePointCount);
-      const guideColor = sliceF32(mod, pColOut, guidePtStart * 4, guidePointCount * 4);
-      const guideRootUv = sliceF32(mod, mod._mtg_wasm_curve_root_uv(session), 0, guideCount * 2);
-      const guideLockId = sliceI32(mod, mod._mtg_wasm_curve_lock_id(session), 0, guideCount);
-
-      const scalpVertexCount = mod._mtg_wasm_scalp_vertex_count(session);
-      const scalpTriangleCount = mod._mtg_wasm_scalp_triangle_count(session);
-      const scalpPositions = sliceF32(mod, mod._mtg_wasm_scalp_positions_xyz(session), 0, scalpVertexCount * 3);
-      const scalpIndices = sliceI32(mod, mod._mtg_wasm_scalp_triangle_indices(session), 0, scalpTriangleCount * 3);
-      const scalpUv = sliceF32(mod, mod._mtg_wasm_scalp_vertex_uv(session), 0, scalpVertexCount * 2);
-
-      const elapsedMs = mod._mtg_wasm_elapsed_ms(session);
-      const referenceColor = [
-        mod._mtg_wasm_gpu_ref_r(session),
-        mod._mtg_wasm_gpu_ref_g(session),
-        mod._mtg_wasm_gpu_ref_b(session),
-      ];
-      const tipRadiusWorld = mod._mtg_wasm_gpu_tip_radius_world(session);
-
-      mod._mtg_wasm_destroy(session);
-      session = 0;
-
-      const groom = {
-        guideCount,
-        renderCount,
-        gpu,
-        renderOffsets,
-        renderPointCount,
-        renderPositions,
-        renderRadius,
-        renderColor,
-        renderRootUv,
-        renderLockId,
-        guideOffsets,
-        guidePointCount,
-        guidePositions,
-        guideRadius,
-        guideColor,
-        guideRootUv,
-        guideLockId,
-        scalpVertexCount,
-        scalpTriangleCount,
-        scalpPositions,
-        scalpIndices,
-        scalpUv,
-        frontAxis,
-        headCenter,
-        headRadius,
-        frameScale,
-        referenceColor,
-        tipRadiusWorld,
-        elapsedMs,
-        threadsUsed: threadCount,
-        stats,
-      };
-
-      const transfer = [
-        gpu.parentPts.buffer,
-        gpu.shadePts.buffer,
-        gpu.links.buffer,
-        gpu.curvesMeta.buffer,
-        gpu.stripIndices.buffer,
-        gpu.densityIndexCounts.buffer,
-        gpu.guideLines.buffer,
-        gpu.xpbdGuides.buffer,
-        gpu.xpbdSkinBinds.buffer,
-        renderOffsets.buffer,
-        renderPositions.buffer,
-        renderRadius.buffer,
-        renderColor.buffer,
-        renderRootUv.buffer,
-        renderLockId.buffer,
-        guideOffsets.buffer,
-        guidePositions.buffer,
-        guideRadius.buffer,
-        guideColor.buffer,
-        guideRootUv.buffer,
-        guideLockId.buffer,
-        scalpPositions.buffer,
-        scalpIndices.buffer,
-        scalpUv.buffer,
-      ];
-
-      self.postMessage({ id, type: 'done', groom }, transfer);
-    } finally {
-      for (const ptr of allocs) mod._mtg_wasm_free_buf(ptr);
-      if (session) mod._mtg_wasm_destroy(session);
+function solveGroom(mod, { mesh, headMesh, baseMesh, params: p }) {
+  const input = inputs(mod);
+  let session;
+  try {
+    const source = input.source(mesh), collider = input.surface(headMesh), f = p.facial;
+    if (f) {
+      const base = input.surface(baseMesh), baseUv = input.copy(baseMesh?.triangleUv);
+      session = mod._mtg_wasm_solve_facial(...source, ...base, baseUv, ...collider,
+        f.preset, f.flags, f.guideCount, p.strandCount, p.pointsPerCurve, p.seed, p.frontAxis, f.upAxis,
+        Number(f.autoScaleNormalize), threads(p.threadMode), f.lengthScale, f.densityScale, f.widthScale,
+        f.launchAngleDeg, f.clumpStrength, f.frizzStrength, f.curlStrength, f.edgeFeather, f.mouthSetback, f.manualScaleMult);
+    } else {
+      session = mod._mtg_wasm_solve(...source, ...collider, p.frontAxis, p.partingMode, p.seed, p.strandCount,
+        p.pointsPerCurve, p.flowPrecision, threads(p.threadMode), p.rootRadiusMm, p.tipRadiusMm, p.volumeLoft, p.headClearanceMm);
     }
+    input.free();
+    if (!session) {
+      throw new Error(mod._mtg_wasm_solve_out_of_memory() ? 'Not enough memory for this mesh. Try a simpler one.' :
+        text(mod, mod._mtg_wasm_last_error()) || 'The hair solver found no strands.');
+    }
+    self.postMessage({ type: 'progress', stage: 'transfer', percent: 96 });
+    const guideCount = mod._mtg_wasm_guide_count(session), renderCount = mod._mtg_wasm_render_count(session);
+    const total = mod._mtg_wasm_curve_count(session);
+    const offsets = slice(mod.HEAP32, mod._mtg_wasm_curve_offsets(session), 0, total + 1);
+    const groom = {
+      facial: !!f,
+      guideCount, renderCount,
+      stats: JSON.parse(text(mod, mod._mtg_wasm_stats_json_ptr(session), mod._mtg_wasm_stats_json_len(session))),
+      threadsUsed: threads(p.threadMode),
+    };
+    // Guides come first in every stream.
+    for (const [name, first, count] of [['guide', 0, guideCount], ['render', guideCount, renderCount]]) {
+      const start = offsets[first], points = offsets[first + count] - start;
+      groom[name + 'Offsets'] = offsets.slice(first, first + count + 1).map(x => x - start);
+      groom[name + 'PointCount'] = points;
+      groom[name + 'Positions'] = slice(mod.HEAPF32, mod._mtg_wasm_point_positions_xyz(session), start * 3, points * 3);
+      groom[name + 'Radius'] = slice(mod.HEAPF32, mod._mtg_wasm_point_radius(session), start, points);
+      groom[name + 'Color'] = slice(mod.HEAPF32, mod._mtg_wasm_point_source_color_rgba(session), start * 4, points * 4);
+      groom[name + 'RootUv'] = slice(mod.HEAPF32, mod._mtg_wasm_curve_root_uv(session), first * 2, count * 2);
+      groom[name + 'LockId'] = slice(mod.HEAP32, mod._mtg_wasm_curve_lock_id(session), first, count);
+    }
+    return groom;
+  } finally {
+    if (session) mod._mtg_wasm_destroy(session);
+    input.free();
+  }
+}
+
+function solveCards(mod, { mesh, headMesh, params: p }) {
+  if (mod._mtg_wasm_cards_layout() !== CARDS_LAYOUT) throw new Error('The hair card solver does not match this editor.');
+  const input = inputs(mod);
+  let session;
+  try {
+    session = mod._mtg_wasm_solve_cards_v2(...input.source(mesh), ...input.surface(headMesh), p.frontAxis, p.partingMode,
+      p.seed, p.flowPrecision, threads(p.threadMode), p.volumeLoft, p.headClearanceMm, p.styleMode, p.materialMode,
+      p.triangleBudget, p.atlasWidth, p.atlasHeight, p.tileCount, p.cardFlags);
+    // Retire the inputs before copying the large atlas.
+    input.free();
+    if (!session) {
+      throw new Error(mod._mtg_wasm_cards_out_of_memory() ? 'Not enough memory for these hair cards. Try fewer triangles.' :
+        text(mod, mod._mtg_wasm_cards_last_error()) || 'The hair card solver found no locks.');
+    }
+    const scalar = name => mod[`_mtg_wasm_cards_${name}`](session);
+    const plane = (name, i) => mod[`_mtg_wasm_cards_plane_${name}`](session, i);
+    const vertexCount = scalar('vertex_count'), indexCount = scalar('index_count');
+    const floats = (name, width) => slice(mod.HEAPF32, scalar(name), 0, vertexCount * width);
+    const atlasPlanes = [];
+    const planeCount = scalar('plane_count');
+    if (planeCount > 3) throw new Error('Invalid hair card textures.');
+    for (let i = 0; i < planeCount; i++) {
+      const width = plane('width', i), height = plane('height', i), byteCount = plane('byte_count', i);
+      if (plane('row_order', i) !== 0 || width > 4096 || height > 4096 || byteCount !== width * height * 4) {
+        throw new Error('Invalid hair card textures.');
+      }
+      atlasPlanes.push({ semantic: plane('semantic', i), width, height, rowOrder: 0,
+        rgba8: slice(mod.HEAPU8, plane('pixels_ptr', i), 0, byteCount) });
+    }
+    return {
+      positions: floats('positions', 3), normals: floats('normals', 3), tangents: floats('tangents', 4),
+      uvs: floats('uvs', 2), colors: floats('colors', 4),
+      indices: slice(mod.HEAPU32, scalar('indices'), 0, indexCount), atlasPlanes,
+      stats: { vertexCount, indexCount, cardCount: scalar('card_count'), triangleBudget: scalar('triangle_budget'),
+        styleMode: scalar('style_mode'), materialMode: scalar('material_mode') },
+    };
+  } finally {
+    if (session) mod._mtg_wasm_free_cards_v2(session);
+    input.free();
+  }
+}
+
+const buffers = value => ArrayBuffer.isView(value) ? [value.buffer] :
+  Array.isArray(value) ? value.flatMap(buffers) : value && typeof value === 'object' ? Object.values(value).flatMap(buffers) : [];
+
+self.onmessage = async ({ data }) => {
+  try {
+    self.postMessage({ type: 'progress', stage: 'init', percent: 4 });
+    const mod = await getModule();
+    self.postMessage({ type: 'progress', stage: 'solving', percent: 16 });
+    const cards = data.type === 'solveCards';
+    const result = cards ? solveCards(mod, data) : solveGroom(mod, data);
+    self.postMessage(cards ? { type: 'cardsDone', cards: result } : { type: 'done', groom: result }, buffers(result));
   } catch (err) {
-    self.postMessage({
-      id,
-      type: 'error',
-      error: err instanceof Error ? err.message : String(err),
-    });
+    self.postMessage({ type: 'error', error: err instanceof Error ? err.message : String(err) });
   }
 };

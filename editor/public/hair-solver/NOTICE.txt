@@ -1,5 +1,7 @@
-AnyHair by DSH Studio. Copyright 2026 DSH Studio.
-https://github.com/baitouwuya/any-hair/tree/cd15edd88e174b45b95415b825800dbc7daa8569
-Apache License 2.0, included in LICENSE. Solver code and WASM from web/public/wasm.
-Anime Atelier modified solver-worker.js and mesh_to_groom.js for single-worker execution in non-isolated browsers. The WASM and mesh_to_groom_64.js are unmodified.
-The application also uses the same revision's web/src/alembicExport.ts and types.ts.
+AnyHair by DSH Studio, version 1.4.0. Copyright 2026 baitouwuya.
+https://github.com/baitouwuya/any-hair/tree/3483fbb25f91f70ebbc82a3a422db4c617d6c27f
+Apache License 2.0, included in LICENSE. That text is AnyHair's own copy, shipped as it is. Its wording differs slightly from the Apache Software Foundation's text in sections 4(d), 6, 7 and 9.
+Solver code and WASM from web/public/wasm. solver-worker.js follows web/src/solver.worker.ts.
+Anime Atelier modified solver-worker.js and mesh_to_groom.js for single-worker execution in non-isolated browsers. solver-worker.js is also plain JavaScript and leaves out the buffers for AnyHair's own viewport and motion. The WASM and mesh_to_groom_64.js are unmodified.
+The application also uses web/src/alembicExport.ts and types.ts from revision cd15edd88e174b45b95415b825800dbc7daa8569, Copyright 2026 DSH Studio. Anime Atelier reduced types.ts to the fields that its exporters read.
+The application also uses web/src/cardsGltfExport.ts and xgenExport.ts from version 1.4.0, Copyright 2026 baitouwuya, and the cards fields of types.ts from that version. cardsGltfExport.ts is unmodified. In xgenExport.ts one import names its file extension. AnyHair ported xgenExport.ts from its own Blender add-on, under the same license; Anime Atelier does not include or run that add-on.
