@@ -285,21 +285,22 @@ struct FdbCTxn {
 		const netphys::ByteString end(endKey);
 		fdb_bool_t more = 1;
 		for (int part = 1; more && (int)out.size() < limit; part++) {
-			FDBFuture* future = fdb_transaction_get_range(transaction,
-			                                              (const uint8_t*)begin.data(),
-			                                              (int)begin.size(),
-			                                              part > 1, // after the last key read, and at the first part from it
-			                                              1,
-			                                              (const uint8_t*)end.data(),
-			                                              (int)end.size(),
-			                                              0,
-			                                              1, // end: firstGreaterOrEqual
-			                                              limit - (int)out.size(),
-			                                              0,
-			                                              FDB_STREAMING_MODE_WANT_ALL,
-			                                              part,
-			                                              0,
-			                                              0);
+			FDBFuture* future =
+			    fdb_transaction_get_range(transaction,
+			                              (const uint8_t*)begin.data(),
+			                              (int)begin.size(),
+			                              part > 1, // after the last key read, and at the first part from it
+			                              1,
+			                              (const uint8_t*)end.data(),
+			                              (int)end.size(),
+			                              0,
+			                              1, // end: firstGreaterOrEqual
+			                              limit - (int)out.size(),
+			                              0,
+			                              FDB_STREAMING_MODE_WANT_ALL,
+			                              part,
+			                              0,
+			                              0);
 			co_await FutureAwaiter{ future };
 			throwIfError(fdb_future_get_error(future));
 			const FDBKeyValue* rows = nullptr;
