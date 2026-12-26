@@ -69,9 +69,20 @@ static void grant(Store& r_store, uint32_t p_player) {
 	r_store[grantKey(p_player, ZONE)] = "";
 }
 
-static Answer builds(Store& r_store, Piece const& p_piece, Fence p_fence = {}, MemFaults* p_faults = nullptr) {
+// r_standing is the piece that netphysd tells everyone of; when the answer is COMMITTED and there is none, it tells
+// them that the piece is gone.
+static Answer builds(Store& r_store,
+                     Piece const& p_piece,
+                     Fence p_fence,
+                     MemFaults* p_faults,
+                     std::optional<Piece>& r_standing) {
 	MemTxn txn(&r_store, {}, p_faults);
-	return valueOr(applyBuild(txn, p_piece, MIDDLE, p_fence), Answer{});
+	return valueOr(applyBuild(txn, p_piece, MIDDLE, p_fence, r_standing), Answer{});
+}
+
+static Answer builds(Store& r_store, Piece const& p_piece, Fence p_fence = {}, MemFaults* p_faults = nullptr) {
+	std::optional<Piece> ignored;
+	return builds(r_store, p_piece, p_fence, p_faults, ignored);
 }
 
 static Answer removes(Store& r_store, Removal const& p_removal, Fence p_fence = {}, MemFaults* p_faults = nullptr) {
@@ -314,6 +325,57 @@ int main(int p_count, char** p_arguments) {
 		check("a place that was freed is given again, under a new gid",
 		      removes(store, { ZONE, 201, 5, 1 }).code == ANSWER_COMMITTED &&
 		          builds(store, ball(202, 1)).gid == PIECES_MOST_IN_ZONE + 1);
+	}
+
+	// ---- the store fails while it is read
+	{
+		Store store;
+		grant(store, 201);
+		Piece expected = ball(201, 1);
+		expected.number = 1;
+		// Each read in turn fails, for a moment or for good, in a build and in its repeat.
+		int failed = 0, toldGone = 0, wrong = 0;
+		for (int code : { netphys::TXN_FUTURE_VERSION, netphys::TXN_TIMED_OUT }) {
+			for (size_t read = 0; read < 8; read++) {
+				for (bool repeat : { false, true }) {
+					store.clear();
+					grant(store, 201);
+					if (repeat) {
+						builds(store, ball(201, 1));
+					}
+					MemFaults faults;
+					faults.armedReads.assign(read, 0);
+					faults.armedReads.push_back(code);
+					std::optional<Piece> piece;
+					const Answer answer = builds(store, ball(201, 1), {}, &faults, piece);
+					const bool reached = faults.armedReads.empty();
+					failed += reached;
+					toldGone += answer.code == ANSWER_COMMITTED && !piece.has_value();
+					const bool good = code == netphys::TXN_FUTURE_VERSION || !reached;
+					wrong += good ? piece != expected : answer.code != ANSWER_ERROR;
+				}
+			}
+		}
+		check("whichever read fails, nobody is told that a piece that stands is gone (" + std::to_string(failed) +
+		          " reads failed)",
+		      failed >= 12 && toldGone == 0 && wrong == 0);
+		std::optional<Piece> piece;
+		removes(store, { ZONE, 201, 1, 1 });
+		check("control: a repeat of a build that was taken away finds that it is gone",
+		      builds(store, ball(201, 1), {}, nullptr, piece).code == ANSWER_COMMITTED && !piece.has_value());
+	}
+	{
+		Store store;
+		grant(store, 201);
+		builds(store, ball(201, 1));
+		MemFaults faults;
+		faults.armedReads = { netphys::TXN_FUTURE_VERSION, netphys::TXN_TRANSACTION_TOO_OLD };
+		MemTxn txn(&store, {}, &faults);
+		check("a zone whose read fails for a moment comes up with its pieces",
+		      valueOr(readPieces(txn, ZONE), Pieces{}).size() == 1 && faults.armedReads.empty());
+		faults.armedReads = { netphys::TXN_TIMED_OUT };
+		MemTxn failing(&store, {}, &faults);
+		check("a zone that can't be read is not an empty zone", readPieces(failing, ZONE).failed());
 	}
 
 	// ---- taking a piece away

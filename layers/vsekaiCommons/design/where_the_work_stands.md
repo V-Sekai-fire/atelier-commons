@@ -20,7 +20,7 @@ from the handovers on the branches.
 
 | Piece | For a player | State |
 | --- | --- | --- |
-| [The build loop](#the-build-loop) | You make a thing, others see it, and build on it | It goes around on a live server. No gate has run on it |
+| [The build loop](#the-build-loop) | You make a thing, others see it, and build on it | It goes around on a live server. No second person has tried it |
 | [People in the right place](#people-in-the-right-place) | You see people, and not three cubes | Checked without a window. One of its checks is red |
 | [Timelines and mailboxes](#timelines-and-mailboxes) | People stand where they really are on a bad link too | Proved in models. No server has been built with it |
 | [Carried cubes](#carried-cubes) | A cube stays in the hand of someone who walks | Its proof passes. No server has been built with it |
@@ -82,23 +82,23 @@ person keeps it and builds a changed one from it. Both are there after the serve
 
 **Proved,** each with planted faults that were caught:
 
-- `build_proof`: the bytes, the commit, the mailbox, and the names.
+- `build_proof`: the bytes, the commit, the mailbox, the names, and a store that fails while it's read.
 - Eleven levels of bots on a live netphysd, 8 of 8 on each: up to 32 people, 1,000 pieces, and 10 in 100 packets lost, with
   the server killed in the middle. The numbers are in `fdbserver/netphys/tools/BUILD_LOOP_CHANGELOG.md`.
 - Two flat clients driven by the mouse, on film, through a restart. `client_checks.sh` passes.
 
-**Never run:** any gate, on the whole branch. The scan for FNV, the key inventory, and clang-format were run by hand, before the
-last commits. No second person and no headset has tried it.
+**Never run:** a second person and a headset. The bots' levels and the film weren't repeated after the last repair of the
+server, which the proof covers: a store that fails for a moment no longer makes a piece vanish.
 
 **Known limits:** cubes pass through pieces; anyone can give any name; a kept piece stays on one computer; the party
 doesn't follow the building.
 
 **Next, in order:**
 
-1. Run the gates `clang-format`, `no_fnv`, `desk`, `documentation`, `layers`, `netphys-tools`, `netphysd-seal`, `clang-tidy`,
-   `feed-gate`, `netphysd-flow`, `web_socket`, `web_transport_unreliable`, and `windows-cross`. The QUIC layer and netphysd's
-   range read changed, so the last ones matter.
-2. Land it, when the owner says so.
+1. Land it, when the owner says so, with the gates `clang-format`, `no_fnv`, `desk`, `documentation`, `layers`, `netphys-tools`,
+   `netphysd-seal`, `clang-tidy`, `feed-gate`, `vis-gate`, `netphysd-flow`, `web_socket`, `web_transport_unreliable`, and
+   `windows-cross`. The QUIC layer and netphysd's range read changed, so the last ones matter.
+2. Run the bots' levels again, with a store that fails.
 3. Let a second person go around with nobody helping, and write down what they did.
 
 **Branch:** `build-loop`. It takes the hook that tells the fate of a datagram from `people-mailbox`, so the two join later.

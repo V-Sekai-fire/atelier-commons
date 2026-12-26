@@ -67,6 +67,18 @@ What the levels found:
   got -1, 0, or 1. The second build would have been answered with the first one's piece. Found by `build_test.gd`, by luck
   first; it now draws a thousand.
 
+## Found by reading, after the levels
+
+No level makes a read of the store fail, and the store of `build_proof` never failed one. Two faults hid behind that:
+
+- **A piece that stands was said to be gone.** After a commit netphysd read the row again to tell everyone of it, and took a read
+  that failed, or took more than 5 seconds, for a row that isn't there. The commit now hands on the piece that it wrote.
+- **A zone that couldn't be read came up empty,** and a newcomer was told that this was all. The read is now tried again, and
+  nobody is told anything of a zone until it has been read.
+
+`build_proof` now fails each read of a build in turn, for a moment and for good. With either fault put back it fails. No level has been
+run again since, and none has a store that fails, so that is the next attribute to change.
+
 ## What people see, in a lane of its own
 
 Two flat clients, driven by the mouse alone, went once around on film (`client/tests/cube_sandbox/build_session.gd`): every step

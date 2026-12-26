@@ -611,13 +611,28 @@ typename Txn::template Result<std::vector<int64_t>> readIntegers(Txn& p_txn, Byt
 	co_return out;
 }
 
+// One piece as it stands, or none.
+template <class Txn>
+typename Txn::template Result<std::optional<Piece>> readPiece(Txn& p_txn, uint32_t p_zone, uint32_t p_gid) {
+	const ByteString key = pieceKey(p_zone, p_gid);
+	std::optional<ByteString> raw = co_await p_txn.get(ByteView(key));
+	std::optional<Piece> piece;
+	if (raw.has_value()) {
+		std::optional<store::Row> row = store::decodeRow(catalog(), bytesOf(key), bytesOf(*raw));
+		piece = row.has_value() ? pieceOf(*row) : std::nullopt;
+	}
+	co_return piece;
+}
+
 // Commits p_asked, whose number is the builder's own, and answers with the gid it stands under. The replay of an
 // unknown result needs nothing special: it finds the row of the attempt that landed, as a repeat from the wire does.
+// r_standing is the piece as it stands with that answer, or none when it was taken away before a repeat.
 template <class Txn>
 typename Txn::template Result<Answer> applyBuild(Txn& p_txn,
                                                  Piece p_asked,
                                                  std::array<int64_t, 3> p_islandMicrometres,
-                                                 Fence p_fence) {
+                                                 Fence p_fence,
+                                                 std::optional<Piece>& r_standing) {
 	Answer answer{ p_asked.zone, p_asked.player, p_asked.number, 0, ANSWER_NOT_A_PIECE };
 	if (!isPiece(p_asked, p_islandMicrometres.data())) {
 		co_return answer;
@@ -639,6 +654,7 @@ typename Txn::template Result<Answer> applyBuild(Txn& p_txn,
 			}
 			std::vector<int64_t> asked = co_await readIntegers(p_txn, askedKey);
 			if (!asked.empty()) {
+				r_standing = co_await readPiece(p_txn, p_asked.zone, (uint32_t)asked[0]);
 				answer.gid = (uint32_t)asked[0];
 				answer.code = ANSWER_COMMITTED;
 				co_return answer;
@@ -659,6 +675,7 @@ typename Txn::template Result<Answer> applyBuild(Txn& p_txn,
 				p_txn.set(store::rowKey(row), store::rowValue(row));
 			}
 			co_await p_txn.commit();
+			r_standing = piece;
 			answer.gid = piece.number;
 			answer.code = ANSWER_COMMITTED;
 			co_return answer;
@@ -746,13 +763,28 @@ typename Txn::template Result<Answer> applyRemoval(Txn& p_txn, Removal p_removal
 	}
 }
 
+// A range of a zone's rows, whole. It fails when it can't be read, for no rows would mean that nothing stands.
+template <class Txn>
+typename Txn::template Result<RangeResult> readZone(Txn& p_txn, std::string p_prefix, int p_limit) {
+	for (;;) {
+		int transient = 0;
+		try {
+			co_return co_await p_txn.getRange(ByteView(p_prefix), ByteView(releng::strinc(p_prefix)), p_limit);
+		} catch (typename Txn::Error& error) {
+			transient = Txn::code(error);
+			if (transient == TXN_OPERATION_CANCELLED) {
+				throw;
+			}
+		}
+		co_await p_txn.onError(transient);
+	}
+}
+
 // The pieces standing in a zone, by gid. A row that does not conform is left out.
 template <class Txn>
 typename Txn::template Result<std::map<uint32_t, Piece>> readPieces(Txn& p_txn, uint32_t p_zone) {
 	std::map<uint32_t, Piece> pieces;
-	const std::string prefix = zonePrefix(PIECE_RELATION, p_zone);
-	RangeResult rows =
-	    co_await p_txn.getRange(ByteView(prefix), ByteView(releng::strinc(prefix)), (int)PIECES_MOST_IN_ZONE + 1);
+	RangeResult rows = co_await readZone(p_txn, zonePrefix(PIECE_RELATION, p_zone), (int)PIECES_MOST_IN_ZONE + 1);
 	for (KeyValue const& entry : rows) {
 		std::optional<store::Row> row = store::decodeRow(catalog(), bytesOf(entry.key), bytesOf(entry.value));
 		std::optional<Piece> piece = row.has_value() ? pieceOf(*row) : std::nullopt;
@@ -767,8 +799,7 @@ typename Txn::template Result<std::map<uint32_t, Piece>> readPieces(Txn& p_txn, 
 template <class Txn>
 typename Txn::template Result<std::map<uint32_t, Maker>> readMakers(Txn& p_txn, uint32_t p_zone) {
 	std::map<uint32_t, Maker> makers;
-	const std::string prefix = zonePrefix(MAKER_RELATION, p_zone);
-	RangeResult rows = co_await p_txn.getRange(ByteView(prefix), ByteView(releng::strinc(prefix)), 10'000);
+	RangeResult rows = co_await readZone(p_txn, zonePrefix(MAKER_RELATION, p_zone), 10'000);
 	for (KeyValue const& entry : rows) {
 		std::optional<store::Row> row = store::decodeRow(catalog(), bytesOf(entry.key), bytesOf(entry.value));
 		if (row.has_value()) {
@@ -779,19 +810,6 @@ typename Txn::template Result<std::map<uint32_t, Maker>> readMakers(Txn& p_txn, 
 		}
 	}
 	co_return makers;
-}
-
-// One piece as it stands, or none.
-template <class Txn>
-typename Txn::template Result<std::optional<Piece>> readPiece(Txn& p_txn, uint32_t p_zone, uint32_t p_gid) {
-	const ByteString key = pieceKey(p_zone, p_gid);
-	std::optional<ByteString> raw = co_await p_txn.get(ByteView(key));
-	std::optional<Piece> piece;
-	if (raw.has_value()) {
-		std::optional<store::Row> row = store::decodeRow(catalog(), bytesOf(key), bytesOf(*raw));
-		piece = row.has_value() ? pieceOf(*row) : std::nullopt;
-	}
-	co_return piece;
 }
 
 // ---- telling viewers ---------------------------------------------------------------------------------
