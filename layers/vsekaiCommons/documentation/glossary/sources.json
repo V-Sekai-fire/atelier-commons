@@ -1,0 +1,14 @@
+{
+  "terms": "layers/vsekaiCommons/documentation/glossary/terms.json",
+  "references": "layers/vsekaiCommons/documentation/glossary/references.json",
+  "citation": "layers/vsekaiCommons/documentation/glossary/CITATION.cff",
+  "settings": "layers/vsekaiCommons/documentation/standard/settings.json",
+  "light": "layers/vsekaiCommons/documentation/standard/vendor/design/dist/tokens.paper-and-ink.flat.json",
+  "dark": "layers/vsekaiCommons/documentation/standard/vendor/design/dist/tokens.observatory.flat.json",
+  "library": "layers/vsekaiCommons/documentation/standard/lua/source_lib.lua",
+  "figurelib": "layers/vsekaiCommons/documentation/standard/lua/figure_lib.lua",
+  "cards": "layers/vsekaiCommons/documentation/standard/lua/glossary.lua",
+  "stylesheet": "layers/vsekaiCommons/documentation/standard/theme/docs.css",
+  "bookstyle": "layers/vsekaiCommons/documentation/standard/theme/epub.css",
+  "player": "layers/vsekaiCommons/documentation/standard/js/card_player.js"
+}

@@ -1,0 +1,3 @@
+# Where it is kept {#page-where_kept}
+
+{{< cards group=where-kept >}}

@@ -6,7 +6,7 @@ nobody proposes to build again what exists. Read it before proposing to build so
 
 State of this inventory: written on December 24, 2026 from the tree at commit `ef3f6f4`, from the branches present
 beside it, and from the history of `main`. It covers this repository only. Nothing was run to write it: a result is
-quoted from the file that records it and marked "as recorded". It has 173 entries on eight pages. It is a snapshot, so
+quoted from the file that records it and marked "as recorded". It has 174 entries on eight pages. It is a snapshot, so
 when a task lands, change its entry in the same commit.
 
 What a name links to: this repository isn't public yet, but an earlier state of it is, in
@@ -51,11 +51,11 @@ An entry that is on a branch keeps the state it has there, and its "Where" names
 | [transport, content addressing and hashing](innovations_transport_and_hashing.md) | The QUIC stack and the WebTransport edge, certificates, the chunker, BLAKE3 and the FNV scan | 11 |
 | [physics, kernels and scale](innovations_physics_and_scale.md) | The physics guest and its experiments, kernels in Lean, the accelerator design, proved spatial codes, the reference game | 27 |
 | [the client, the engine and the editor](innovations_client_and_editor.md) | The native client, the engine pins, the web editor and its companion | 22 |
-| [gates, builds and documentation tooling](innovations_tooling.md) | Every gate and what it proves, the gate runner, the build outputs, the documents' tooling | 18 |
+| [gates, builds and documentation tooling](innovations_tooling.md) | Every gate and what it proves, the gate runner, the build outputs, the documents' tooling | 19 |
 | [removed, reversed and parked](innovations_removed.md) | What was taken out, what was reversed, and the branches | 13 |
 
-By state: 94 built and gated, 31 built and ungated, 18 experiments with a recorded result, 9 models or proofs only, 9
-parked, 8 removed, and 4 decided not built. Of the 94, 11 are gated only on a branch that isn't merged.
+By state: 95 built and gated, 31 built and ungated, 18 experiments with a recorded result, 9 models or proofs only, 9
+parked, 8 removed, and 4 decided not built. Of the 95, 11 are gated only on a branch that isn't merged.
 
 ## Forgotten in the last revision
 

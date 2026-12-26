@@ -5,6 +5,9 @@
   "vendor/design/dist/css/icons.css": "vendor/design/icons/LICENSE",
   "vendor/design/fonts/IBMPlexSans.ttf": "vendor/design/fonts/OFL-IBM-Plex.txt",
   "vendor/design/fonts/JetBrainsMono-Regular.ttf": "vendor/design/fonts/OFL-JetBrains-Mono.txt",
+  "vendor/mascot/mascot.character.json": "vendor/mascot/LICENSE",
+  "vendor/mascot/fox.json": "vendor/mascot/LICENSE",
+  "vendor/mascot/fox.svg": "vendor/mascot/LICENSE",
   "vendor/thorvg/webcanvas.js": "vendor/thorvg/LICENSE",
   "vendor/thorvg/thorvg.wasm": "vendor/thorvg/LICENSE"
 }

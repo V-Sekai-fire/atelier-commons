@@ -27,10 +27,11 @@ On top of upstream the fork carries only **additive** content:
   `vsekaiCommons/game/` the reference game: `tidepool/`, `tidecore/`, `udp/`, `tickpool/`, `wire/`, `json/`.
 - `layers/vsekaiCommons/documentation/` — the documentation standard, Apache-2.0: `standard/` (the Lua that takes a page's
   values, listings and figures from source with path, line and attribution, the design system's styles, the Typst
-  template, `render.sh`), `guide/` (the style guide: the rules and the check that enforces each), `sample/` (the
-  pages the gate plants its controls in) and `site/` (the landing page of the published documents). A document
+  template, `render.sh`), `guide/` (the style guide: the rules and the check that enforces each), `glossary/` (one
+  card for one term of the layers, drawn from `terms.json`, each with an anchor by DOI from `CITATION.cff`),
+  `sample/` (the pages the gate plants its controls in) and `site/` (the landing page of the published documents). A document
   set is a Quarto project that lists the files it may read in `sources.json` and is built as a website, an EPUB
-  and a PDF: `nix build .#documentation_guide`, `.#documentation_sample`, `.#documentation_commons` (the contract's
+  and a PDF: `nix build .#documentation_guide`, `.#documentation_glossary`, `.#documentation_sample`, `.#documentation_commons` (the contract's
   Markdown pages as they are, made a book by `layers/vsekaiCommons/design/prepare.sh`; `adoption.json` there says
   which pages only report a block typed by hand) and `.#documentation_site` (what a deploy ships). The gate
   `documentation` builds them in the sandbox and runs their checks and planted controls. None of these outputs
@@ -51,8 +52,8 @@ On top of upstream the fork carries only **additive** content:
   editor and deploys it to anime-atelier.fly.dev; with no Fly token in the environment it reads the desk's deploy-only
   token from the local Bao (`bao-fly-token --app anime-atelier`). The same command ships the documents in the same
   deployment, beside the editor and under their own paths: the style guide at `/style-guide/index.html`, the
-  contract at `/commons/index.html`, and their landing page at `/documents/index.html`, each set with its EPUB and
-  PDF; it is the only command that deploys to that app, and it runs on x86_64-linux, where the documents are built.
+  contract at `/commons/index.html`, the glossary at `/documents/glossary/index.html`, and their landing page at
+  `/documents/index.html`, each set with its EPUB and PDF; it is the only command that deploys to that app, and it runs on x86_64-linux, where the documents are built.
   Run `nix run .#gates -- documentation` first. Nothing deploys on a push. A pull request that touches
   `editor/` merges only after `nix run .#gates -- editor` passes on its head, with the table in the pull request;
   that gate runs the pre-commit hooks of `editor/.pre-commit-config.yaml` on every file.

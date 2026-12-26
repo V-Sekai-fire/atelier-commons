@@ -43,6 +43,9 @@ DATA = Path(os.environ.get("DOCUMENTATION_LINKS") or HERE / "documentation_links
 CONTINUED_FILES = HERE / "documentation_links_continued.tsv"
 HOMES = HERE / "documentation_third_party_homes.tsv"
 PUBLIC = HERE / "documentation_public_repositories.txt"
+REFERENCES = Path(
+    os.environ.get("GLOSSARY_REFERENCES") or HERE / "glossary_references.tsv"
+)
 
 HOST = "https://github.com/"
 CONTINUED = "V-Sekai-fire/datasource-commons"
@@ -883,7 +886,23 @@ def allowed_addresses():
         if DATA.exists()
         else set()
     )
-    return known | {row.split("\t")[1] for row in lines_of(HOMES)}
+    return (
+        known | {row.split("\t")[1] for row in lines_of(HOMES)} | reference_addresses()
+    )
+
+
+def reference_addresses():
+    """The addresses of the glossary's references that glossary_references.py has on record as checked: a
+    DOI as its address at doi.org, and an address as it is."""
+    out = set()
+    if REFERENCES.exists():
+        for row in lines_of(REFERENCES):
+            kind, _, value = row.split("\t")[0].partition(":")
+            if kind == "doi":
+                out.add("https://doi.org/" + value)
+            elif kind == "uri":
+                out.add(value)
+    return out
 
 
 def shape(url, public):

@@ -2,7 +2,7 @@
 
 ## Page types {#sec-pages-page-types}
 
-A page is one of five types. Each type opens in its own way.
+A page is one of six types. Each type opens in its own way.
 
 | Type | What it holds | How it opens |
 |----|--------|--------|
@@ -11,10 +11,14 @@ A page is one of five types. Each type opens in its own way.
 | Guide | The steps to do one thing | The result the reader will have, then the steps in order |
 | Limitations | What the system does not do | One sentence, then design limits and current limits apart |
 | Roadmap | Work that is planned or not done | A note that says the page is a roadmap and not part of the contract |
+| Index | One card for each term of a subject, drawn from a file of terms | One paragraph that says what the index covers and who it is for |
 
 - A page opens with what it covers and who it is for. It does not open with history. *By review.*
 - After the opening, a page lists its related pages under "For related information, see:". *By review.*
 - Status, dates and plans are only on a roadmap page. A reference page has none. *By review.*
+- An index page states nothing itself. A card takes its words, its state and its figure from the file of
+  terms, and names the line it came from. The rules of a card are in [Figures](figures.qmd#sec-figures-cards).
+  *The check `same`; the check `cards`.*
 - A place where the system differs from its contract is on a limitations page or in a limitations section.
   *By review.*
 

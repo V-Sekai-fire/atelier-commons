@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+# SPDX-License-Identifier: Apache-2.0
+project:
+  type: book
+  output-dir: _book
+
+book:
+  title: "V-Sekai glossary"
+  subtitle: "Every term of the V-Sekai layers on one card: what it is, how, why, and where its code is"
+  chapters:
+    - index.qmd
+    - see_and_do.qmd
+    - make.qmd
+    - who_is_here.qmd
+    - who_decides.qmd
+    - how_it_travels.qmd
+    - runs_your_logic.qmd
+    - where_kept.qmd
+    - how_we_know.qmd
+    - not_here.qmd
+    - a_to_z.qmd
+    - references.qmd
+    - licences.qmd
+
+# The shared documentation standard (layers/vsekaiCommons/documentation/standard). The build copies it to
+# _extensions/docs-standard; it is not kept here.
+filters:
+  - docs-standard
+
+# Where this project is, from the repository root. The pages read their sources from that root, and only
+# the files that sources.json lists.
+source-project: layers/vsekaiCommons/documentation/glossary
+
+# Where the website of the contract is from a page of this set. The two are published together, this set
+# under documents/glossary and the contract under commons, and a card links to the page that has its full text.
+contract-site: ../../commons
+
+format:
+  docs-standard-html: default
+  docs-standard-epub: default
+  docs-standard-typst: default

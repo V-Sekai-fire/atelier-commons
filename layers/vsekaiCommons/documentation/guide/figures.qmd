@@ -40,7 +40,7 @@ source above the arrow. On the website a reader can play the steps or go through
 A figure that does not move is SVG. A figure with steps is also Lottie. ThorVG is the reference renderer: a
 figure is valid only if ThorVG draws it.
 
-- A figure is made of straight paths only. Its SVG uses the elements `svg`, `title`, `desc`, `rect` and
+- A figure of a page is made of straight paths only. Its SVG uses the elements `svg`, `title`, `desc`, `rect` and
   `path` with presentation attributes, and nothing else. *The check `figures` fails on any other element or
   attribute; planted control "an SVG outside the subset ThorVG is asked to draw".*
 - Lettering is drawn as strokes, in upper case, so a figure needs no font in any renderer. *By construction.*
@@ -61,6 +61,58 @@ figure is valid only if ThorVG draws it.
 - In the EPUB and the PDF, a stepped figure is its static SVG. *By construction of the figure shortcodes.*
 
 {{< quote player from="// figure_player.js" to="// who asks for less motion gets none." lang=javascript >}}
+
+## Cards {#sec-figures-cards}
+
+A card is the part of an index page that holds one term. It has a picture side and a word side, and its
+figure is small and moves in a loop. The rules of motion above are for the figures of a page. A card has
+its own rules, and they are these.
+
+- Every card has a figure. *The render stops on a card without one. The check `cards` fails on a card with no
+  figure file; planted control "a card with no loop file".*
+- A card figure is one of five drawings, chosen by name. A label that is too wide is lettered smaller, down
+  to a floor. Under the floor the render stops and names the label, and its owner shortens it. A card is
+  never left without a figure. *By construction of the card figures.*
+
+{{< quote figurelib from="-- A card figure is one of five small drawings" to="local CARD_WIDTH" lang=lua >}}
+
+- A card figure is drawn as a sticker, in the manner of the project's fox mascot: flat fills, one thick warm
+  outline with round joins, and a light rim behind each shape. Its colours are the mascot's, and they are the
+  same on a light and on a dark ground. Its paths may be curves. *By construction of the card figures.*
+- The block that leads a card figure wears the mascot's ears and her closed eyes. What crosses a figure is
+  her ball of light. *By construction of the card figures.*
+
+{{< quote figurelib from="-- They are drawn as stickers" to="local OUTLINE" lang=lua >}}
+
+- A card figure is a loop of two ranges. Every part is at rest where a range starts and where it ends, so a
+  range repeats with no jump. *The check `figures`; planted control "a loop that is not at rest where it
+  ends".*
+- A part that is seen at rest moves only a little, turns only a little, grows only a little and does not flash. A token, which is
+  not seen at rest, may cross an arrow. Lettering does not move. *The check `figures` holds the bounds;
+  planted control "a part of a loop that moves too far". The figure library refuses a motion of the
+  lettering.*
+
+{{< quote figurelib from="-- A card figure is a loop: every part is at rest" to="F.loop = { rate" lang=lua >}}
+
+- A loop uses shape layers only. It uses no expression, image, text layer or precomposition. *The check
+  `figures` reads each loop and plays it with ThorVG.*
+- The loop of a card runs only while the card is in view, and only a few loops run at once. *By construction
+  of the player.*
+- A reader who asks for less motion gets none: no loop, no lean of the card, and a turn with no flip. *The
+  check `cards` opens a page so; planted control "a player that moves for a reader who asked for less
+  motion".*
+- A card says its state and its face in words. The look of a face repeats the word and never replaces it.
+  A card that is not here is drawn in the muted ink at full opacity, so it reads. *By review.*
+- A button turns a card over, and both sides are in the text of the page from the start. Without the
+  player's script a card shows both sides, the picture first. In the EPUB and the PDF both sides are
+  printed. *The check `cards` turns the first card by its button; the shortcodes print both sides.*
+- One term has one card, and one card has one code. *The check `cards` counts them; the check of the terms
+  file fails on a code that two cards have.*
+- A card has an anchor: one published work that is found by its DOI. The DOI is asked for its record, and
+  the record's title is compared with the title on the card. *The check of the references; planted control
+  "a DOI that was never checked".*
+
+{{< quote cardplayer from="// card_player.js" to="one under the other." lang=javascript >}}
 
 ## What is not solved {#sec-figures-not-solved}
 

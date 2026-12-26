@@ -34,6 +34,10 @@ NOT_SCANNED = {
     "fdbserver/spatial_fabric/corpus/**": "recorded answers of a stock deployment, kept byte for byte",
     "contrib/blake3/test/test_vectors.json": "the BLAKE3 reference repository's known answers, kept byte for byte",
     "layers/vsekaiCommons/design/**": "the design pages, which state this rule and name what it bans",
+    "layers/vsekaiCommons/documentation/glossary/terms.json": "the glossary's cards: one says what this scan is",
+    "layers/vsekaiCommons/documentation/glossary/CITATION.cff": "the glossary's references: one is the RFC of FNV",
+    "layers/vsekaiCommons/documentation/glossary/references.json": "the same references, as a card shows them",
+    "gates/scripts/glossary_references.tsv": "the record that each of those references was checked",
     "gates/scripts/check_no_fnv.py": "this scan",
     "gates/no_fnv.sh": "this scan's gate",
     ALLOWLIST: "this scan's allowlist",
@@ -59,6 +63,7 @@ PLANTED_CAUGHT = {
     "planted/name_in_camel_case.cpp": "uint64_t fingerprint = hashFnv(words, count);",
     "planted/mistyped_basis.c": "uint64_t h = 1469598103934665603ull;",
     "planted/basis_32.ts": "let h = 0x811c9dc5;",
+    "layers/vsekaiCommons/documentation/glossary/beside_the_cards.lua": "local digest = fnv1a(words)",
 }
 PLANTED_PASSED = {
     "planted/base64.nix": 'npmDepsHash = "sha256-4DMLFPhPg60904QdVtFNvKWh/3BBeHHEJ9G14HUrW7A=";',
@@ -71,12 +76,18 @@ PLANTED_PASSED = {
 
 
 def git(root: Path, *arguments: str) -> str:
-    return subprocess.run(["git", "-C", str(root), *arguments], check=True, capture_output=True).stdout.decode()
+    return subprocess.run(
+        ["git", "-C", str(root), *arguments], check=True, capture_output=True
+    ).stdout.decode()
 
 
 def scanned_files(root: Path) -> list[str]:
     excluded = [f":(exclude,glob){pattern}" for pattern in NOT_SCANNED]
-    return [name for name in git(root, "ls-files", "-z", "--", ".", *excluded).split("\0") if name]
+    return [
+        name
+        for name in git(root, "ls-files", "-z", "--", ".", *excluded).split("\0")
+        if name
+    ]
 
 
 def counted_lines(root: Path) -> dict[str, list[tuple[int, str]]]:
@@ -87,7 +98,11 @@ def counted_lines(root: Path) -> dict[str, list[tuple[int, str]]]:
             lines = (root / name).read_text(encoding="utf-8").splitlines()
         except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
             continue
-        hits = [(number, line) for number, line in enumerate(lines, 1) if FNV_PATTERN.search(line)]
+        hits = [
+            (number, line)
+            for number, line in enumerate(lines, 1)
+            if FNV_PATTERN.search(line)
+        ]
         if hits:
             found[name] = hits
     return found
@@ -116,21 +131,31 @@ def check(root: Path, show_lines: bool) -> int:
             for number, line in hits:
                 print(f"{name}:{number}: {line.strip()[:150]}")
         if listed == 0:
-            failures.append(f"{name}: {len(hits)} lines of FNV in a file the allowlist does not carry")
+            failures.append(
+                f"{name}: {len(hits)} lines of FNV in a file the allowlist does not carry"
+            )
         elif len(hits) > listed:
-            failures.append(f"{name}: {len(hits)} lines of FNV, and the allowlist carries {listed}")
+            failures.append(
+                f"{name}: {len(hits)} lines of FNV, and the allowlist carries {listed}"
+            )
     for name, listed in sorted(allowed.items()):
         have = len(found.get(name, []))
         if have < listed:
-            failures.append(f"{name}: {have} lines of FNV, fewer than the {listed} listed: lower its line in {ALLOWLIST}")
+            failures.append(
+                f"{name}: {have} lines of FNV, fewer than the {listed} listed: lower its line in {ALLOWLIST}"
+            )
     for pattern, reason in NOT_SCANNED.items():
         print(f"not scanned: {pattern} ({reason})")
     for failure in failures:
         print(f"FAIL    {failure}")
     remaining = sum(len(hits) for hits in found.values())
-    print(f"no_fnv: {remaining} lines of FNV remain in {len(found)} files; the allowlist carries {sum(allowed.values())}")
+    print(
+        f"no_fnv: {remaining} lines of FNV remain in {len(found)} files; the allowlist carries {sum(allowed.values())}"
+    )
     if failures:
-        print("Hash with BLAKE3 (contrib/blake3/blake3.h). The allowlist only shrinks: do not add to it.")
+        print(
+            "Hash with BLAKE3 (contrib/blake3/blake3.h). The allowlist only shrinks: do not add to it."
+        )
         return 1
     return 0
 
@@ -151,11 +176,15 @@ def self_test() -> int:
                 failures.append(f"a planted use was not caught: {name}")
         for name in PLANTED_PASSED:
             if name in found:
-                failures.append(f"a line that is not ours or not FNV was counted: {name}")
+                failures.append(
+                    f"a line that is not ours or not FNV was counted: {name}"
+                )
 
         def result(allowlist: dict[str, int]) -> int:
             (root / ALLOWLIST).parent.mkdir(parents=True, exist_ok=True)
-            (root / ALLOWLIST).write_text("".join(f"{count}\t{name}\n" for name, count in allowlist.items()))
+            (root / ALLOWLIST).write_text(
+                "".join(f"{count}\t{name}\n" for name, count in allowlist.items())
+            )
             with open(root / "check.log", "w") as log:
                 saved = sys.stdout
                 sys.stdout = log
@@ -177,7 +206,9 @@ def self_test() -> int:
             failures.append("the check passes when a listed file's count rises")
         (root / first).write_text("int nothing;\n", encoding="utf-8")
         if result(exact) == 0:
-            failures.append("the check passes when a site is gone and its line is still listed")
+            failures.append(
+                "the check passes when a site is gone and its line is still listed"
+            )
     for failure in failures:
         print(f"self-test: {failure}")
     if failures:
@@ -192,7 +223,9 @@ def self_test() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--self-test", action="store_true", help="check the scan on planted uses")
+    parser.add_argument(
+        "--self-test", action="store_true", help="check the scan on planted uses"
+    )
     parser.add_argument("--list", action="store_true", help="print every counted line")
     arguments = parser.parse_args()
     if arguments.self_test:

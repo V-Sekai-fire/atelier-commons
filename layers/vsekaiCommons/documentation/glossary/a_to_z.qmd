@@ -1,0 +1,6 @@
+# A to Z {#page-a_to_z}
+
+Every term in the order of the alphabet, with its state, its face and its one sentence. The name of a term
+goes to its card.
+
+{{< term-list >}}

@@ -123,3 +123,63 @@ main.content pre.docs-code > code { display: block; }
 main.content pre.docs-code .line { display: block; position: relative; min-height: 1.5em; padding-left: 4ch; text-indent: -4ch; }
 main.content pre.docs-code .line::before { content: "\00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A \00BB\A "; white-space: pre; position: absolute; left: 0; top: 1.5em; height: calc(100% - 1.5em); overflow: hidden; text-indent: 0; line-height: 1.5; color: var(--color-mute); user-select: none; }
 .source-quoted > .source-caption + pre.docs-code { border-top-left-radius: 0; border-top-right-radius: 0; }
+
+/* The cards of an index page. A card is a trading card: a picture side and a word side. Without the
+   player's script a card shows both sides, the picture first. */
+.term-deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--space-gap); margin: var(--space-gap) 0; align-items: start; }
+.term-card { flex: none; display: flex; flex-direction: column; padding: 0; background: none; border: 0; min-width: 0; --face: var(--color-card); --edge: var(--color-rule); --words: var(--color-ink); }
+.term-sides { display: flex; flex-direction: column; gap: var(--space-row); flex: 1; }
+.term-side { position: relative; overflow: hidden; background: var(--face); color: var(--words); border: var(--border-width) solid var(--edge); border-radius: var(--radius-card); padding: var(--space-card-y) var(--space-card-x); }
+.term-card .term-picture { margin: 0 0 var(--space-row); }
+main.content .term-card p, main.content .term-card dd, main.content .term-card dt { max-width: none; font-size: var(--font-size-text); line-height: var(--font-leading-text); margin: 0; color: inherit; }
+main.content .term-card .term-title { font-family: var(--font-family-heading); font-weight: var(--font-weight-heading); font-size: var(--font-size-card-heading); color: var(--color-heading); margin: 0 0 var(--space-row); opacity: 1; }
+main.content .term-card .term-summary { margin-top: var(--space-row); }
+.term-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-row); }
+.term-marks .chip { font-family: var(--font-family-mono); font-size: var(--font-size-label); border: var(--border-width) solid var(--color-line); border-radius: var(--radius-control); padding: 0 var(--space-row); color: var(--color-ink); background: var(--color-card); }
+.term-rows { margin: 0; }
+.term-rows dt { font-family: var(--font-family-mono); font-size: var(--font-size-label); color: var(--color-mute); margin-top: var(--space-row); }
+.term-rows dd { margin: 0; }
+.term-turn { display: none; margin: var(--space-row) 0 0; }
+.term-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* The four faces. The word on the card says the face; the look repeats it.
+   Blank: nothing is built to rate. The muted ink and a dashed edge, at full opacity, so it reads. */
+.term-card.face-blank { --face: var(--color-sunken); --edge: var(--color-line); --words: var(--color-ink-2); }
+.term-card.face-blank .term-side { border-style: dashed; }
+.term-card.face-blank .term-title { color: var(--color-ink-2); }
+.term-card.term-absent .term-state { border-style: dashed; color: var(--color-ink-2); }
+/* Rare: an edge in the accent and one quiet band of light. Foil: an edge and a sheet of shifting colour. */
+.term-card.face-rare { --edge: var(--color-lit); }
+.term-card.face-foil { --edge: var(--color-lit-hi); }
+.term-card.face-rare .term-face, .term-card.face-foil .term-face { border-color: var(--color-lit); color: var(--color-lit); }
+.term-card.face-rare .term-front::after, .term-card.face-foil .term-front::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; }
+.term-card.face-rare .term-front::after { background: linear-gradient(115deg, transparent 35%, color-mix(in srgb, var(--color-lit) 22%, transparent) 50%, transparent 65%); background-size: 250% 250%; background-position: var(--shine-x, 30%) var(--shine-y, 30%); mix-blend-mode: multiply; }
+.term-card.face-foil .term-front::after { background: linear-gradient(115deg, transparent 20%, color-mix(in srgb, var(--color-lit) 30%, transparent) 36%, color-mix(in srgb, var(--color-good) 30%, transparent) 46%, color-mix(in srgb, var(--color-warn) 30%, transparent) 56%, color-mix(in srgb, var(--color-note) 30%, transparent) 66%, transparent 80%), repeating-linear-gradient(0deg, color-mix(in srgb, var(--color-lit) 7%, transparent) 0 2px, transparent 2px 5px); background-size: 300% 300%, auto; background-position: var(--shine-x, 30%) var(--shine-y, 30%), 0 0; mix-blend-mode: multiply; }
+:root[data-theme="observatory"] .term-card .term-front::after, :root[data-theme="dark"] .term-card .term-front::after { mix-blend-mode: screen; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .term-card .term-front::after { mix-blend-mode: screen; } }
+
+/* With the player: the two sides lie on each other, back to back, and the card turns and leans. */
+.cards-live .term-card { perspective: 1200px; }
+.cards-live .term-sides { display: block; position: relative; transform-style: preserve-3d; transform: rotateX(var(--lean-x, 0deg)) rotateY(calc(var(--lean-y, 0deg) + var(--turn, 0deg))); }
+.cards-live .term-side { backface-visibility: hidden; -webkit-backface-visibility: hidden; min-height: 100%; }
+.cards-live .term-back { transform: rotateY(180deg); }
+/* The card is as tall as the side that shows; the other side lies behind it and adds no height. */
+.cards-live .term-card:not(.turned) .term-back, .cards-live .term-card.turned .term-front { position: absolute; inset: 0; min-height: 0; }
+.cards-live .term-card.turned { --turn: 180deg; }
+.cards-live .term-turn { display: block; }
+.cards-live .term-sides { cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) {
+  .cards-live .term-sides { transition: transform 0.5s ease; }
+  .cards-live .term-card:hover .term-sides { transition: transform 0.12s ease-out; }
+  .cards-live .term-card.turned .term-sides, .cards-live .term-card:not(.turned) .term-sides { transition-duration: 0.5s; }
+  .cards-live .term-card:hover:not(:active) .term-sides { transition-duration: 0.12s; }
+  .term-card.face-rare .term-front::after, .term-card.face-foil .term-front::after { animation: term-shine 14s ease-in-out infinite alternate; }
+  .term-card.face-foil .term-front::after { animation-duration: 9s; }
+  .term-card:hover .term-front::after { animation: none; }
+}
+@keyframes term-shine { from { background-position: 15% 20%, 0 0; } to { background-position: 85% 80%, 0 0; } }
+@media print {
+  .term-turn { display: none !important; }
+  .cards-live .term-sides { display: flex; transform: none; }
+  .cards-live .term-back { transform: none; }
+}

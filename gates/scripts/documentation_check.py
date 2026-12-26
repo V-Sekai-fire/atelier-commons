@@ -35,7 +35,7 @@ import threading
 import xml.etree.ElementTree as ElementTree
 import zipfile
 from collections import Counter
-from functools import partial
+from functools import lru_cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -524,6 +524,79 @@ def check_epub(path, epubcheck=None):
 # ---- figures -----------------------------------------------------------------------------------------
 
 
+# A card figure is a loop of two ranges, "idle" and "active". What a loop may do:
+LOOP_RANGES = {"idle", "active"}
+LOOP_DRIFT = (
+    0.04  # the share of the figure's width that a part which is seen at rest may move
+)
+LOOP_GROWTH = 8  # the percent that a part may grow about its point
+LOOP_TURN = 20  # the degrees that a part may turn about its point
+LOOP_DIMMEST = 20  # the lowest opacity, in percent, of a part that is seen at rest
+
+
+def loop_findings(name, data):
+    """What is wrong with a card figure's loop, or nothing. Every part is at rest where a range starts and
+    ends, so either range repeats with no jump; a part that is seen at rest moves only a little; and the loop
+    uses shape layers alone, with no expression, image, text or precomposition."""
+    findings = []
+    ends = sorted(
+        {0}
+        | {marker["tm"] + marker["dr"] for marker in data["markers"]}
+        | {marker["tm"] for marker in data["markers"]}
+    )
+    if data.get("assets"):
+        findings.append(f"{name}: a loop carries no image and no precomposition")
+    if '"x":"' in json.dumps(data, separators=(",", ":")):
+        findings.append(f"{name}: a loop uses no expression")
+    for layer in data["layers"]:
+        who = f"{name}: the part '{layer.get('nm')}'"
+        if layer.get("ty") != 4:
+            findings.append(f"{who} is not a shape layer")
+            continue
+        animated = {
+            key: value["k"] for key, value in layer["ks"].items() if value.get("a") == 1
+        }
+        rest_seen = True
+        for key, keys in animated.items():
+            at = {frame["t"]: frame["s"] for frame in keys}
+            values = [at.get(end) for end in ends]
+            if None in values:
+                findings.append(f"{who} has no key where a range starts or ends")
+                continue
+            if any(value != values[0] for value in values):
+                findings.append(
+                    f"{who} is not at rest where a range starts and ends: the loop jumps"
+                )
+            if key == "o" and values[0] == [0]:
+                rest_seen = False
+        for key, keys in animated.items():
+            rest = keys[0]["s"]
+            far = max(
+                max(abs(a - b) for a, b in zip(frame["s"], rest)) for frame in keys
+            )
+            if key == "p" and rest_seen and far > LOOP_DRIFT * data["w"]:
+                findings.append(
+                    f"{who} moves {far:g} units; a part that is seen at rest moves at most {LOOP_DRIFT * data['w']:g}"
+                )
+            if key == "r" and far > LOOP_TURN:
+                findings.append(
+                    f"{who} turns {far:g} degrees; a part turns at most {LOOP_TURN}"
+                )
+            if key == "s" and far > LOOP_GROWTH:
+                findings.append(
+                    f"{who} grows {far:g} percent; a part grows at most {LOOP_GROWTH}"
+                )
+            if (
+                key == "o"
+                and rest_seen
+                and min(frame["s"][0] for frame in keys) < LOOP_DIMMEST
+            ):
+                findings.append(
+                    f"{who} goes under {LOOP_DIMMEST} percent opacity: a part that is seen does not flash"
+                )
+    return findings
+
+
 def check_figures(directory, svg2png, lottie2gif):
     directory = Path(directory)
     findings = []
@@ -551,17 +624,29 @@ def check_figures(directory, svg2png, lottie2gif):
             run([svg2png, str(copy)])
             if not copy.with_suffix(".png").exists():
                 findings.append(f"{svg.name}: ThorVG did not draw it")
+        loops = 0
         for lottie in lotties:
+            size = []
             try:
                 data = json.loads(lottie.read_text())
                 if not data.get("markers"):
                     findings.append(f"{lottie.name}: no marker for each step")
+                elif {marker.get("cm") for marker in data["markers"]} == LOOP_RANGES:
+                    loops += 1
+                    findings += loop_findings(lottie.name, data)
+                    # A loop is small and there are many: ThorVG plays each at half its size and at its own rate.
+                    size = [
+                        "-r",
+                        f"{data['w'] // 2}x{data['h'] // 2}",
+                        "-f",
+                        str(data["fr"]),
+                    ]
             except json.JSONDecodeError as error:
                 findings.append(f"{lottie.name}: not JSON: {error}")
             copy = Path(scratch, lottie.name)
             copy.write_bytes(lottie.read_bytes())
             answer = subprocess.run(
-                [lottie2gif, copy.name],
+                [lottie2gif, copy.name] + size,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -572,7 +657,7 @@ def check_figures(directory, svg2png, lottie2gif):
                 or "Failed" in answer.stdout + answer.stderr
             ):
                 findings.append(f"{lottie.name}: ThorVG did not play it")
-    print(f"figures: {len(svgs)} SVG, {len(lotties)} Lottie")
+    print(f"figures: {len(svgs)} SVG, {len(lotties)} Lottie, of which {loops} loops")
     if not svgs:
         findings.append("no figure to check")
     fail(findings)
@@ -632,7 +717,7 @@ def pdf_source(document):
         sources = sorted((place / "typst-source.checks").glob("*.typ"))
         if sources and twin.is_file() and twin.read_bytes() == document.read_bytes():
             text = "\n".join(source.read_text(errors="replace") for source in sources)
-            return re.sub(r"\\([^\w\s])", r"\1", text.replace("\u200b", ""))
+            return re.sub(r"\\([^\w\s]|_)", r"\1", text.replace("\u200b", ""))
     return None
 
 
@@ -898,11 +983,17 @@ def refused_address(address, public, allowed):
     return ""
 
 
+@lru_cache(maxsize=None)
+def identifiers_of(page):
+    """The identifiers of a built page. Thousands of links land on a few pages, so each page is read once."""
+    return frozenset(re.findall(r'\bid="([^"]+)"', page.read_text(errors="replace")))
+
+
 def check_links(site, mode="local"):
     """mode "served": the site is answered by a server that gives a file for a path and nothing for a
     directory, so a link to a directory is a link to nothing."""
     site = Path(site).resolve()
-    findings, count, outside = [], 0, 0
+    findings, count, outside, siblings = [], 0, 0, 0
     public, allowed = set(Links().public), allowed_addresses()
     # The links of an EPUB, and those of a PDF, which are read in the source Typst made it from.
     bound = []
@@ -976,7 +1067,26 @@ def check_links(site, mode="local"):
                 continue
             resolved = (page.parent / path).resolve() if path else page
             if site not in resolved.parents and resolved != site:
-                findings.append(f"{page.name}: a link leaves the site: {target}")
+                # A set may link to a page of a set that is published beside it. Alone, the set cannot say
+                # whether that page is there: the check of the bundle, which holds the sets together, does.
+                parts = os.path.relpath(resolved, site).split(os.sep)
+                steps = [part for part in parts if part != ".."]
+                # The directory that would hold the sets together: as far above this set as the link climbs.
+                home = site.parents[len(parts) - len(steps) - 1]
+                if not steps or steps[0] not in SIBLING_SETS or not text_link:
+                    findings.append(f"{page.name}: a link leaves the site: {target}")
+                elif not (home / steps[0]).is_dir():
+                    siblings += 1
+                elif not resolved.is_file():
+                    findings.append(
+                        f"{page.name}: a link to nothing in the set beside this one: {target}"
+                    )
+                elif anchor and anchor not in identifiers_of(resolved):
+                    findings.append(
+                        f"{page.name}: a link to a missing place in the set beside this one: {target}"
+                    )
+                else:
+                    siblings += 1
             elif not resolved.exists():
                 findings.append(f"{page.name}: a link to nothing: {target}")
             elif mode == "served" and resolved.is_dir():
@@ -984,15 +1094,7 @@ def check_links(site, mode="local"):
                     f"{page.name}: a link to a directory, which the server does not answer: {target}"
                 )
             elif anchor and resolved.suffix == ".html":
-                known = (
-                    identifiers
-                    if resolved == page
-                    else set(
-                        re.findall(
-                            r'\bid="([^"]+)"', resolved.read_text(errors="replace")
-                        )
-                    )
-                )
+                known = identifiers if resolved == page else identifiers_of(resolved)
                 if anchor not in known:
                     findings.append(f"{page.name}: a link to a missing place: {target}")
     # A bundled script may name an address only if it is on this list, each with why it is harmless.
@@ -1012,10 +1114,13 @@ def check_links(site, mode="local"):
                     f"{script.name}: a script names an address outside the site: {address[:70]}"
                 )
     print(
-        f"links: {count} local links, {outside} links out, {scripts} scripts, {len(SCRIPT_ADDRESSES)} allowed addresses in scripts"
+        f"links: {count} local links, {siblings} links to a set beside this one, {outside} links out, {scripts} scripts, {len(SCRIPT_ADDRESSES)} allowed addresses in scripts"
     )
     fail(findings)
 
+
+# The directories of the sets that are published together, each beside the others.
+SIBLING_SETS = {"commons", "style-guide", "glossary", "documents"}
 
 # The addresses that the scripts of a built site carry. None is asked for by a page of the standard.
 SCRIPT_ADDRESSES = {
@@ -1044,7 +1149,109 @@ SCRIPT_ADDRESSES = {
     "http://fusejs.io": "comment",
 }
 
+# ---- cards -------------------------------------------------------------------------------------------
+
+
+def dump(address, *flags):
+    """The page as the gate's browser leaves it after its scripts have run."""
+    environment = dict(os.environ, DBUS_SESSION_BUS_ADDRESS="/dev/null")
+    answer = subprocess.run(
+        browser_command()
+        + list(flags)
+        + ["--virtual-time-budget=60000", "--dump-dom", address],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+    return answer.stdout
+
+
+def check_cards(site, terms):
+    """The cards of a built index site against its terms file: one card for one term, each with its picture in
+    both schemes, its loop, its How, its Why and its anchor by DOI; and, in the browser, a loop that ThorVG
+    draws in both ranges, a card that its button turns, and no loop for a reader who asks for less motion."""
+    site = Path(site)
+    findings = []
+    wanted = {
+        term["id"]
+        for term in json.loads(Path(terms).read_text(encoding="utf-8"))["terms"]
+    }
+    found, first = {}, None
+    for page in sorted(site.glob("*.html")):
+        body = page.read_text(errors="replace")
+        for card in re.findall(
+            r'<article class="[^"]*term-card[^"]*" id="term-([^"]+)".*?</article>',
+            body,
+            re.S,
+        ):
+            found[card] = found.get(card, 0) + 1
+        for identifier, card in re.findall(
+            r'<article class="[^"]*term-card[^"]*" id="term-([^"]+)"(.*?)</article>',
+            body,
+            re.S,
+        ):
+            first = first or page.name
+            for needed, what in (
+                ('class="figure-loop"', "no loop"),
+                ("<dt>How</dt>", "no How"),
+                ("<dt>Why</dt>", "no Why"),
+                ("<dt>Anchor</dt>", "no anchor"),
+                ('href="https://doi.org/', "no DOI"),
+            ):
+                if needed not in card:
+                    findings.append(f"the card {identifier} has {what}")
+    for identifier in sorted(wanted - set(found)):
+        findings.append(f"the term {identifier} has no card")
+    for identifier in sorted(set(found) - wanted):
+        findings.append(f"the card {identifier} is of no term")
+    for identifier, count in sorted(found.items()):
+        if count > 1:
+            findings.append(f"the term {identifier} has {count} cards")
+    drawn = site / "figures-generated.checks"
+    for identifier in sorted(wanted):
+        for form in ("light.svg", "dark.svg", "light.json", "dark.json"):
+            if not (drawn / f"card-{identifier}.{form}").is_file():
+                findings.append(f"the card {identifier} has no figure file {form}")
+    if first:
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), partial(QuietHandler, directory=str(site))
+        )
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address = f"http://127.0.0.1:{server.server_address[1]}/{first}"
+        # A dense screen shows a loop that is drawn at the size of its pixels and not at that of its picture.
+        moving = re.search(
+            r'data-card-test="([^"]*)"',
+            dump(address + "#card-test", "--force-device-scale-factor=2"),
+        )
+        still = re.search(
+            r'data-card-test="([^"]*)"',
+            dump(address + "#card-test-still", "--force-prefers-reduced-motion"),
+        )
+        server.shutdown()
+        moving, still = (moving.group(1) if moving else "no answer"), (
+            still.group(1) if still else "no answer"
+        )
+        print(f"cards: the browser on {first}: {moving} | {still}")
+        if (
+            not moving.startswith("whole; drawn idle and active")
+            or "turned: true; pressed: true" not in moving
+        ):
+            findings.append(
+                f"the first card's loop is not drawn in both ranges, or its button does not turn it: {moving}"
+            )
+        if not still.startswith("still: 0 loops; turned: true"):
+            findings.append(
+                f"with less motion asked for, a loop runs or the card does not turn: {still}"
+            )
+    else:
+        findings.append("the site has no card")
+    print(f"cards: {len(found)} cards for {len(wanted)} terms")
+    fail(findings)
+
+
 CHECKS = {
+    "cards": check_cards,
     "pdf": check_pdf,
     "web": check_web,
     "epub": check_epub,

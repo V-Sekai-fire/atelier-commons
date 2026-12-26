@@ -8,6 +8,7 @@ contributes:
   shortcodes:
     - lua/source.lua
     - lua/figure.lua
+    - lua/glossary.lua
   filters:
     - lua/source_check.lua
   formats:

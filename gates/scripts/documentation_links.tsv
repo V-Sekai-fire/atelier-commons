@@ -323,6 +323,7 @@ path gates/no_fnv_allowlist.tsv	absent
 path gates/one_order.sh	absent
 path gates/reverse_proxy_overlay.sh	absent
 path gates/run.py	absent
+path gates/scripts/check_glossary.py	absent
 path gates/scripts/check_layers_are_fdb.py	absent
 path gates/scripts/check_library_leaves_out_hidama.py	absent
 path gates/scripts/check_netphys_key_inventory.py	absent
@@ -335,6 +336,7 @@ path gates/scripts/documentation_checks.sh	absent
 path gates/scripts/documentation_controls.py	absent
 path gates/scripts/documentation_names.txt	absent
 path gates/scripts/documentation_server.mjs	absent
+path gates/scripts/glossary_references.py	absent
 path gates/scripts/spatial_fabric_contract.sh	absent
 path gates/scripts/spatial_fabric_logic.sh	absent
 path gates/spatial_fabric.sh	absent
@@ -408,13 +410,18 @@ path layers/vsekaiCommons/design/sources.json	absent
 path layers/vsekaiCommons/design/sources_and_licences.qmd	absent
 path layers/vsekaiCommons/design/tick.md	absent
 path layers/vsekaiCommons/documentation	absent
+path layers/vsekaiCommons/documentation/glossary	absent
+path layers/vsekaiCommons/documentation/glossary/CITATION.cff	absent
+path layers/vsekaiCommons/documentation/glossary/terms.json	absent
 path layers/vsekaiCommons/documentation/guide	absent
 path layers/vsekaiCommons/documentation/sample	absent
 path layers/vsekaiCommons/documentation/site/index.html	absent
 path layers/vsekaiCommons/documentation/standard	absent
+path layers/vsekaiCommons/documentation/standard/js/card_player.js	absent
 path layers/vsekaiCommons/documentation/standard/js/figure_player.js	absent
 path layers/vsekaiCommons/documentation/standard/lua/figure.lua	absent
 path layers/vsekaiCommons/documentation/standard/lua/figure_lib.lua	absent
+path layers/vsekaiCommons/documentation/standard/lua/glossary.lua	absent
 path layers/vsekaiCommons/documentation/standard/render.sh	absent
 path layers/vsekaiCommons/documentation/standard/settings.json	absent
 path layers/vsekaiCommons/documentation/standard/vendor/thorvg	absent

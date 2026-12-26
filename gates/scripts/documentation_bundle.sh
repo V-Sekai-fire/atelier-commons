@@ -40,13 +40,14 @@ inspect() {
 		failed=1
 	fi
 	for licence in documents/licences/Apache-2.0.txt documents/licences/design-system-MIT.txt documents/licences/OFL-IBM-Plex.txt \
-		documents/licences/OFL-JetBrains-Mono.txt documents/licences/icons-ISC.txt documents/licences/thorvg-MIT.txt documents/licences/index.html; do
+		documents/licences/OFL-JetBrains-Mono.txt documents/licences/icons-ISC.txt documents/licences/thorvg-MIT.txt documents/licences/mascot-MIT.txt documents/licences/index.html \
+		documents/mascot/fox.json documents/mascot/fox.svg; do
 		if [ ! -s "$site/$licence" ]; then
-			echo "a licence file is missing: $licence"
+			echo "a licence file or the mascot is missing: $licence"
 			failed=1
 		fi
 	done
-	for page in style-guide/index.html commons/index.html documents/index.html; do
+	for page in style-guide/index.html commons/index.html documents/index.html documents/glossary/index.html; do
 		if ! grep -q "Edition of [0-9-]*" "$site/$page"; then
 			echo "no edition line in $page"
 			failed=1
@@ -59,6 +60,8 @@ inspect() {
 	# Each document set keeps to its own path; the landing page may link across them.
 	"${check[@]}" links "$site/style-guide" served || failed=1
 	"${check[@]}" links "$site/commons" served || failed=1
+	# The glossary is under documents/ and may link to a page of the contract, which is there to be found.
+	"${check[@]}" links "$site/documents/glossary" served || failed=1
 	"${check[@]}" links "$site" served || failed=1
 	for page in documents/index.html style-guide/404.html commons/404.html documents/404.html; do
 		if [ ! -s "$site/$page" ]; then
@@ -74,19 +77,19 @@ echo "== the bundle"
 inspect "$bundle"
 status=$?
 
-control() {
-	local name="$1"
+. "$here/side_by_side.sh"
+control() { beside controlled "$@"; }
+controlled() {
+	local name="$1" log="$OWN/log"
 	shift
-	rm -rf "$work/bundle-control"
-	cp -rL "$bundle" "$work/bundle-control"
-	chmod -R u+w "$work/bundle-control"
-	(cd "$work/bundle-control" && "$@")
-	if inspect "$work/bundle-control" >"$work/bundle-control.log" 2>&1; then
+	cp -rL "$bundle" "$OWN/copy"
+	chmod -R u+w "$OWN/copy"
+	(cd "$OWN/copy" && "$@")
+	if inspect "$OWN/copy" >"$log" 2>&1; then
 		echo "NOT CAUGHT  $name"
-		status=1
-	else
-		echo "caught  $name: $(grep -v '^[a-z]*: [0-9]\|finding(s)\|^==' "$work/bundle-control.log" | head -1 | cut -c1-120)"
+		return 1
 	fi
+	echo "caught  $name: $(grep -v '^[a-z]*: [0-9]\|finding(s)\|^==' "$log" | head -1 | cut -c1-120)"
 }
 echo "== planted controls"
 control "a file of the private tree added to the bundle" bash -c 'echo "int secret = 1;" > commons/NetphysCore.h'
@@ -95,5 +98,7 @@ control "a link of the guide that leaves its path" bash -c 'sed -i "s#</body>#<a
 control "a link to the front of the site from a page of a set" bash -c 'sed -i "s#</body>#<a href=\"/\">front</a></body>#" style-guide/pages.html && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
 control "a repository in a page that is not on the list of public ones" bash -c 'sed -i "s#</body>#<p>See V-Sekai/planted_private_thing.</p></body>#" commons/world.html && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
 control "a link to a directory, which the server does not answer" bash -c 'sed -i "s#</body>#<a href=\"../commons/\">dir</a></body>#" documents/index.html && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
+control "a card of the glossary that links to a heading the contract does not have" bash -c 'page=$(grep -l "term-card" documents/glossary/*.html | head -1) && sed -i "0,/commons\/[a-z_]*\.html#[a-z0-9-]*/s//commons\/world.html#a-planted-heading/" "$page" && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
 control "a licence file removed" bash -c 'rm documents/licences/OFL-IBM-Plex.txt && (find . -type f ! -path ./documents/manifest.txt | sort | xargs sha256sum > documents/manifest.txt)'
+together || status=1
 exit $status
