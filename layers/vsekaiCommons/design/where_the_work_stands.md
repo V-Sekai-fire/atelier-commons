@@ -39,14 +39,16 @@ Decided on December 25, 2026: the work goes on at a few hours a week, on one bra
 that people use. So what comes first is two people who see each other as people. A map and a sign-in give a
 person nothing while there's nobody to see.
 
-1. Bring a second person into the flat client as it is on `main`, against the live desk. This needs no code.
-   Write down what that person did, asked for, and couldn't do. That list decides what follows step 2.
-2. Bring people in the right place to green, judge it on a live server, and land it. See
+1. Land the first turn of [the build loop](build_and_party.md#the-build-loop), on the branch `build-loop`. This was put first
+   later the same day, because the loop is what a person comes back for.
+2. Bring a second person into the flat client, against the live desk, and let them go around the loop with nobody
+   helping. Write down what that person did, asked for, and couldn't do. That list decides what follows step 3.
+3. Bring people in the right place to green, judge it on a live server, and land it. See
    [its steps](#people-in-the-right-place). Then run the session through the stand-in headset, and bring the
    second person in again, to see bodies and not cubes.
 
 Every other piece on this page is frozen. It keeps its branch and its handover, and it's taken up only when
-step 2 needs it:
+step 3 needs it:
 
 - The map host, its repairs, and accounts. The map host still must not land without its repairs.
 - The timelines and mailboxes, the carried cubes, and the translated guest.

@@ -96,6 +96,8 @@ struct SpaceSession {
 	uint32_t ip = 0;
 	uint16_t port = 0;
 	SessionOutbox outbox;
+	uint64_t key = 0;
+	class SpaceFeed* feed = nullptr;
 };
 
 // A datagram a session that is up received, for the host to serve.
@@ -173,6 +175,10 @@ public:
 	// Pull mode: the next packet of the sessions, taken in turn, into r_out: its length, or 0 when none has one.
 	size_t prepare(uint64_t p_nowUs, uint8_t* r_out, size_t p_capacity, uint32_t* r_toIp, uint16_t* r_toPort);
 
+	// What became of a datagram that the session sent, by its bytes. Called inside receive, flush and prepare, so it
+	// may not free a session.
+	std::function<void(uint64_t p_session, const uint8_t* p_bytes, size_t p_count, bool p_arrived)> fate;
+
 	// Microseconds until the earliest session timer, at most p_capUs.
 	uint64_t untilNextWakeUs(uint64_t p_nowUs, uint64_t p_capUs);
 
@@ -189,6 +195,7 @@ private:
 
 	// fz's receiver: every datagram the session in receive() takes, appended in arrival order.
 	static void collectDatagram(void* p_feed, const uint8_t* p_bytes, size_t p_count);
+	static void hearFate(void* p_session, const uint8_t* p_bytes, size_t p_count, int p_arrived);
 	// An entity's state, into the outbox of every session that is up.
 	void publishState(SessionOutbox::Entity const& p_entity, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
 	// The session's outbox has a datagram for its connection.

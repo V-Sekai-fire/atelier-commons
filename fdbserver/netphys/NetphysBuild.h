@@ -1,4 +1,24 @@
 /*
+ * NetphysBuild.h
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
  * NetphysBuild.h — a piece a person builds: its commands, its rows and its commit (flow-free).
  *
  * A piece is one term of the geometric IR: a primitive, its sizes, a colour, a place and a turn. It fits the run
@@ -20,13 +40,17 @@
 #include "fdbserver/netphys/RelEngine.h"
 #include "fdbserver/netphys/StoreCatalog.h"
 
+#include <algorithm>
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace netphys {
@@ -38,11 +62,16 @@ inline constexpr uint16_t COMMAND_BUILD = 2; // up: make this piece
 inline constexpr uint16_t COMMAND_BUILT = 3; // down: this piece is in the world
 inline constexpr uint16_t COMMAND_REMOVE = 4; // up: take my piece away
 inline constexpr uint16_t COMMAND_BUILD_ANSWER = 5; // down, to the person who asked, after the commit
+inline constexpr uint16_t COMMAND_STANDING = 6; // down: a newcomer has now been told of all that stands in the zone
+inline constexpr uint16_t COMMAND_MAKER = 7; // up: this is my name; down: this is that maker's name
 
 inline constexpr size_t RUN_BYTES = 78;
 inline constexpr size_t PIECE_BYTES = 74;
 inline constexpr size_t REMOVE_BYTES = 16;
 inline constexpr size_t ANSWER_BYTES = 20;
+inline constexpr size_t STANDING_BYTES = 4;
+inline constexpr size_t MAKER_BYTES = 78;
+inline constexpr size_t NAME_BYTES = 35; // of each name, UTF-8, the rest of the field zero
 
 // The primitives of design/geometry_codes.md that a piece may be, by their codes.
 enum PieceOp : uint8_t { PIECE_SPHERE = 0x01, PIECE_BOX = 0x02, PIECE_CAPSULE = 0x04, PIECE_TORUS = 0x07 };
@@ -72,6 +101,16 @@ struct Removal {
 	uint32_t gid = 0;
 	uint32_t number = 0; // the builder's own number for the request, as of a build
 	bool operator==(Removal const&) const = default;
+};
+
+// What is shown on a player's pieces: the circle they are published under, which may be empty, and the name of the one
+// who made them.
+struct Maker {
+	uint32_t zone = 0;
+	uint32_t player = 0;
+	std::string circle;
+	std::string creatorName;
+	bool operator==(Maker const&) const = default;
 };
 
 enum AnswerCode : uint32_t {
@@ -239,6 +278,76 @@ inline std::optional<Answer> decodeAnswer(const uint8_t* p_bytes, size_t p_count
 		           getLittle<uint32_t>(*run, 16) };
 }
 
+inline PacketBytes encodeStanding(uint32_t p_zone) {
+	Run run{};
+	putLittle(run, 0, p_zone);
+	return commandPacket(COMMAND_STANDING, STANDING_BYTES, run);
+}
+
+inline std::optional<uint32_t> decodeStanding(const uint8_t* p_bytes, size_t p_count) {
+	std::optional<Run> run = commandRun(p_bytes, p_count, COMMAND_STANDING, STANDING_BYTES);
+	return run.has_value() ? std::optional<uint32_t>(getLittle<uint32_t>(*run, 0)) : std::nullopt;
+}
+
+// Whether a name may be shown to others: UTF-8 that fits, with no control character and none
+// that turns the direction of the text around it.
+inline bool isName(std::string const& p_name) {
+	if (p_name.size() > NAME_BYTES || !store::validUtf8(std::vector<uint8_t>(p_name.begin(), p_name.end()))) {
+		return false;
+	}
+	uint32_t letter = 0;
+	for (size_t at = 0; at < p_name.size(); at++) {
+		const uint8_t byte = (uint8_t)p_name[at];
+		letter = byte < 0x80   ? byte
+		         : byte < 0xC0 ? letter << 6 | (byte & 0x3F)
+		                       : byte & (byte < 0xE0   ? 0x1F
+		                                 : byte < 0xF0 ? 0x0F
+		                                               : 0x07);
+		if (at + 1 < p_name.size() && ((uint8_t)p_name[at + 1] >> 6) == 0x02) {
+			continue; // the letter goes on
+		}
+		if (letter < 0x20 || (letter >= 0x7F && letter <= 0x9F) || (letter >= 0x200E && letter <= 0x200F) ||
+		    (letter >= 0x2028 && letter <= 0x202E) || (letter >= 0x2066 && letter <= 0x2069)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+inline PacketBytes encodeMaker(Maker const& p_maker) {
+	Run run{};
+	putLittle(run, 0, p_maker.zone);
+	putLittle(run, 4, p_maker.player);
+	for (size_t index = 0; index < NAME_BYTES; index++) {
+		run[8 + index] = index < p_maker.circle.size() ? (uint8_t)p_maker.circle[index] : 0;
+		run[8 + NAME_BYTES + index] = index < p_maker.creatorName.size() ? (uint8_t)p_maker.creatorName[index] : 0;
+	}
+	return commandPacket(COMMAND_MAKER, MAKER_BYTES, run);
+}
+
+inline std::optional<Maker> decodeMaker(const uint8_t* p_bytes, size_t p_count) {
+	std::optional<Run> run = commandRun(p_bytes, p_count, COMMAND_MAKER, MAKER_BYTES);
+	if (!run.has_value()) {
+		return {};
+	}
+	Maker maker;
+	maker.zone = getLittle<uint32_t>(*run, 0);
+	maker.player = getLittle<uint32_t>(*run, 4);
+	for (size_t index = 0; index < NAME_BYTES && (*run)[8 + index] != 0; index++) {
+		maker.circle.push_back((char)(*run)[8 + index]);
+	}
+	for (size_t index = 0; index < NAME_BYTES && (*run)[8 + NAME_BYTES + index] != 0; index++) {
+		maker.creatorName.push_back((char)(*run)[8 + NAME_BYTES + index]);
+	}
+	// Nothing may follow the zero that ends a name, and a maker has one.
+	const PacketBytes again = encodeMaker(maker);
+	if (std::memcmp(again.data(), p_bytes, again.size()) != 0 || maker.creatorName.empty() || !isName(maker.circle) ||
+	    !isName(maker.creatorName)) {
+		return {};
+	}
+	return maker;
+}
+
 // ---- what a piece may be -----------------------------------------------------------------------------
 
 inline constexpr uint32_t SIZE_LEAST_MICROMETRES = 10'000;
@@ -289,6 +398,7 @@ inline constexpr uint64_t SPACE = 1; // the cube sandbox, as NetphysScene.h
 inline constexpr store::StoreInteger PIECE_RELATION = 2;
 inline constexpr store::StoreInteger ASKED_RELATION = 3; // (zone, player, number) -> the gid that build made
 inline constexpr store::StoreInteger COUNT_RELATION = 4; // zone -> the newest gid given, and the pieces standing
+inline constexpr store::StoreInteger MAKER_RELATION = 5; // (zone, player) -> the names shown on their pieces
 
 inline store::Element integer(int64_t p_value) {
 	return store::Element::makeInteger((store::StoreInteger)p_value);
@@ -309,12 +419,26 @@ inline store::Layout integerLayout(const char* p_name,
 }
 
 inline store::Layout const& pieceLayout() {
-	static const store::Layout layout =
-	    integerLayout("build_piece",
-	                  { "zone", "gid" },
-	                  { "player",  "circle",  "creator", "op",      "red",     "green",   "blue",     "size_a_um",
-	                    "size_b_um", "size_c_um", "x_um",    "y_um",    "z_um",    "swing_x", "swing_z", "twist",
-	                    "from_zone", "from_gid" });
+	static const store::Layout layout = integerLayout("build_piece",
+	                                                  { "zone", "gid" },
+	                                                  { "player",
+	                                                    "circle",
+	                                                    "creator",
+	                                                    "op",
+	                                                    "red",
+	                                                    "green",
+	                                                    "blue",
+	                                                    "size_a_um",
+	                                                    "size_b_um",
+	                                                    "size_c_um",
+	                                                    "x_um",
+	                                                    "y_um",
+	                                                    "z_um",
+	                                                    "swing_x",
+	                                                    "swing_z",
+	                                                    "twist",
+	                                                    "from_zone",
+	                                                    "from_gid" });
 	return layout;
 }
 
@@ -328,12 +452,23 @@ inline store::Layout const& countLayout() {
 	return layout;
 }
 
+inline store::Layout const& makerLayout() {
+	static const store::Layout layout = [] {
+		store::Layout out = integerLayout("build_maker", { "zone", "player" }, {});
+		out.valueColumns = { { store::utf8Of("circle"), store::TypeFamily::String },
+			                 { store::utf8Of("creator_name"), store::TypeFamily::String } };
+		return out;
+	}();
+	return layout;
+}
+
 inline std::vector<store::Row> schemaRows() {
 	std::vector<store::Row> rows;
 	for (std::pair<store::StoreInteger, store::Layout const*> each :
 	     { std::pair<store::StoreInteger, store::Layout const*>{ PIECE_RELATION, &pieceLayout() },
 	       { ASKED_RELATION, &askedLayout() },
-	       { COUNT_RELATION, &countLayout() } }) {
+	       { COUNT_RELATION, &countLayout() },
+	       { MAKER_RELATION, &makerLayout() } }) {
 		store::Row row;
 		row.space = SPACE;
 		row.relation = store::SCHEMA_RELATION;
@@ -378,11 +513,24 @@ inline store::Row rowOf(store::StoreInteger p_relation,
 inline store::Row pieceRow(Piece const& p_piece) {
 	return rowOf(PIECE_RELATION,
 	             { p_piece.zone, p_piece.number },
-	             { p_piece.player,         p_piece.circle,         p_piece.creator,        p_piece.op,
-	               p_piece.colour[0],      p_piece.colour[1],      p_piece.colour[2],      p_piece.sizes[0],
-	               p_piece.sizes[1],       p_piece.sizes[2],       p_piece.micrometres[0], p_piece.micrometres[1],
-	               p_piece.micrometres[2], p_piece.turn[0],        p_piece.turn[1],        p_piece.turn[2],
-	               p_piece.fromZone,       p_piece.fromGid });
+	             { p_piece.player,
+	               p_piece.circle,
+	               p_piece.creator,
+	               p_piece.op,
+	               p_piece.colour[0],
+	               p_piece.colour[1],
+	               p_piece.colour[2],
+	               p_piece.sizes[0],
+	               p_piece.sizes[1],
+	               p_piece.sizes[2],
+	               p_piece.micrometres[0],
+	               p_piece.micrometres[1],
+	               p_piece.micrometres[2],
+	               p_piece.turn[0],
+	               p_piece.turn[1],
+	               p_piece.turn[2],
+	               p_piece.fromZone,
+	               p_piece.fromGid });
 }
 
 inline std::optional<Piece> pieceOf(store::Row const& p_row) {
@@ -413,8 +561,15 @@ inline ByteString pieceKey(uint32_t p_zone, uint32_t p_gid) {
 	return store::rowKey(pieceRow(piece));
 }
 
-inline std::string zonePrefix(uint32_t p_zone) {
-	return store::packElements({ integer((int64_t)SPACE), store::Element::makeInteger(PIECE_RELATION), integer(p_zone) });
+inline store::Row makerRow(Maker const& p_maker) {
+	store::Row row = rowOf(MAKER_RELATION, { p_maker.zone, p_maker.player }, {});
+	row.value = { store::Element::makeString(store::utf8Of(p_maker.circle.c_str())),
+		          store::Element::makeString(store::utf8Of(p_maker.creatorName.c_str())) };
+	return row;
+}
+
+inline std::string zonePrefix(store::StoreInteger p_relation, uint32_t p_zone) {
+	return store::packElements({ integer((int64_t)SPACE), store::Element::makeInteger(p_relation), integer(p_zone) });
 }
 
 // The fact that lets a player build in a zone, beside the grants the seed writes.
@@ -497,11 +652,10 @@ typename Txn::template Result<Answer> applyBuild(Txn& p_txn,
 			}
 			Piece piece = p_asked;
 			piece.number = (uint32_t)(newest + 1);
-			for (store::Row const& row : { pieceRow(piece),
-			                               rowOf(ASKED_RELATION,
-			                                     { p_asked.zone, p_asked.player, p_asked.number },
-			                                     { piece.number }),
-			                               rowOf(COUNT_RELATION, { p_asked.zone }, { newest + 1, standing + 1 }) }) {
+			for (store::Row const& row :
+			     { pieceRow(piece),
+			       rowOf(ASKED_RELATION, { p_asked.zone, p_asked.player, p_asked.number }, { piece.number }),
+			       rowOf(COUNT_RELATION, { p_asked.zone }, { newest + 1, standing + 1 }) }) {
 				p_txn.set(store::rowKey(row), store::rowValue(row));
 			}
 			co_await p_txn.commit();
@@ -515,6 +669,38 @@ typename Txn::template Result<Answer> applyBuild(Txn& p_txn,
 			}
 		}
 		// A conflict is two builds at once. Both are wanted, so it is replayed like any other transient.
+		co_await p_txn.onError(transient);
+	}
+}
+
+// Commits a player's names for a zone they may build in. The answer has no number: a name is a state, and the newest
+// one stands.
+template <class Txn>
+typename Txn::template Result<Answer> applyMaker(Txn& p_txn, Maker p_maker, Fence p_fence) {
+	Answer answer{ p_maker.zone, p_maker.player, 0, 0, ANSWER_ERROR };
+	const store::Row row = makerRow(p_maker);
+	for (;;) {
+		int transient = 0;
+		try {
+			if (!co_await stillOurs(p_txn, p_maker.zone, p_fence)) {
+				answer.code = ANSWER_FENCED;
+				co_return answer;
+			}
+			std::optional<ByteString> grant = co_await p_txn.get(ByteView(grantKey(p_maker.player, p_maker.zone)));
+			if (!grant.has_value()) {
+				answer.code = ANSWER_DENIED;
+				co_return answer;
+			}
+			p_txn.set(store::rowKey(row), store::rowValue(row));
+			co_await p_txn.commit();
+			answer.code = ANSWER_COMMITTED;
+			co_return answer;
+		} catch (typename Txn::Error& error) {
+			transient = Txn::code(error);
+			if (transient == TXN_OPERATION_CANCELLED) {
+				throw;
+			}
+		}
 		co_await p_txn.onError(transient);
 	}
 }
@@ -564,7 +750,7 @@ typename Txn::template Result<Answer> applyRemoval(Txn& p_txn, Removal p_removal
 template <class Txn>
 typename Txn::template Result<std::map<uint32_t, Piece>> readPieces(Txn& p_txn, uint32_t p_zone) {
 	std::map<uint32_t, Piece> pieces;
-	const std::string prefix = zonePrefix(p_zone);
+	const std::string prefix = zonePrefix(PIECE_RELATION, p_zone);
 	RangeResult rows =
 	    co_await p_txn.getRange(ByteView(prefix), ByteView(releng::strinc(prefix)), (int)PIECES_MOST_IN_ZONE + 1);
 	for (KeyValue const& entry : rows) {
@@ -575,6 +761,24 @@ typename Txn::template Result<std::map<uint32_t, Piece>> readPieces(Txn& p_txn, 
 		}
 	}
 	co_return pieces;
+}
+
+// The names of a zone's makers, by player.
+template <class Txn>
+typename Txn::template Result<std::map<uint32_t, Maker>> readMakers(Txn& p_txn, uint32_t p_zone) {
+	std::map<uint32_t, Maker> makers;
+	const std::string prefix = zonePrefix(MAKER_RELATION, p_zone);
+	RangeResult rows = co_await p_txn.getRange(ByteView(prefix), ByteView(releng::strinc(prefix)), 10'000);
+	for (KeyValue const& entry : rows) {
+		std::optional<store::Row> row = store::decodeRow(catalog(), bytesOf(entry.key), bytesOf(entry.value));
+		if (row.has_value()) {
+			Maker maker{ p_zone, (uint32_t)row->key[1].integer, {}, {} };
+			maker.circle.assign(row->value[0].bytes.begin(), row->value[0].bytes.end());
+			maker.creatorName.assign(row->value[1].bytes.begin(), row->value[1].bytes.end());
+			makers[maker.player] = maker;
+		}
+	}
+	co_return makers;
 }
 
 // One piece as it stands, or none.
@@ -592,38 +796,123 @@ typename Txn::template Result<std::optional<Piece>> readPiece(Txn& p_txn, uint32
 
 // ---- telling viewers ---------------------------------------------------------------------------------
 
-inline constexpr uint64_t PIECE_REPEAT_US = 1'000'000;
-inline constexpr uint64_t PIECE_FORGET_US = 5'000'000;
+// What a letter is about. A newer one about the same thing takes its place.
+struct Subject {
+	uint16_t topic = 0; // COMMAND_BUILT for a piece, standing or gone
+	uint32_t zone = 0;
+	uint32_t id = 0;
+	auto operator<=>(Subject const&) const = default;
+};
 
-// Which pieces are due to be told again, in even steps, so that every piece goes out once in PIECE_REPEAT_US.
-class PieceRepeater {
+inline std::optional<Subject> subjectOf(const uint8_t* p_bytes, size_t p_count) {
+	if (std::optional<Piece> piece = decodePiece(COMMAND_BUILT, p_bytes, p_count)) {
+		return Subject{ COMMAND_BUILT, piece->zone, piece->number };
+	}
+	if (std::optional<Removal> removal = decodeRemoval(p_bytes, p_count)) {
+		return Subject{ COMMAND_BUILT, removal->zone, removal->gid };
+	}
+	if (std::optional<Maker> maker = decodeMaker(p_bytes, p_count)) {
+		return Subject{ COMMAND_MAKER, maker->zone, maker->player };
+	}
+	if (std::optional<uint32_t> zone = decodeStanding(p_bytes, p_count)) {
+		return Subject{ COMMAND_STANDING, *zone, 0 };
+	}
+	return {};
+}
+
+// Planted in a test only.
+struct MailDefects {
+	bool sentIsKnown = false; // a letter that was sent counts as arrived
+	bool anyArrivalCounts = false; // what arrived of an older letter counts for the newest
+	bool newestAtOnce = false; // a newer letter goes while an older one is under way, and may overtake it
+};
+
+// What one viewer was told, one letter a subject and at most one of them under way. It moves on events alone:
+// something changed, a letter arrived, a letter was lost. Silence means nothing, and nothing here is due after a time.
+class PieceMail {
 public:
-	std::vector<uint32_t> due(std::map<uint32_t, Piece> const& p_pieces, uint64_t p_nowUs) {
-		std::vector<uint32_t> out;
-		if (lastUs == 0 || p_nowUs < lastUs) {
-			lastUs = p_nowUs;
+	MailDefects defects;
+
+	void tell(PacketBytes const& p_packet) {
+		const Subject subject = subjectOf(p_packet.data(), p_packet.size()).value();
+		std::pair<std::map<Subject, Letter>::iterator, bool> put = letters.try_emplace(subject);
+		Letter& letter = put.first->second;
+		if (put.second || letter.known) {
+			unknown[subject.zone]++;
 		}
-		owed += (double)(p_nowUs - lastUs) * (double)p_pieces.size() / (double)PIECE_REPEAT_US;
-		lastUs = p_nowUs;
-		if (owed > (double)p_pieces.size()) {
-			owed = (double)p_pieces.size(); // after a stall, once round is enough
+		letter.packet = p_packet;
+		letter.known = false;
+		if (!letter.underWay || defects.newestAtOnce) {
+			send(letter);
 		}
-		while (owed >= 1.0 && !p_pieces.empty()) {
-			std::map<uint32_t, Piece>::const_iterator next = p_pieces.upper_bound(newestTold);
-			if (next == p_pieces.end()) {
-				next = p_pieces.begin();
-			}
-			newestTold = next->first;
-			out.push_back(newestTold);
-			owed -= 1.0;
+		if (defects.sentIsKnown) {
+			know(put.first);
 		}
-		return out;
+	}
+
+	// Tell a newcomer to a zone all that stands there; once all of it has arrived they are told that it was all.
+	void introduce(uint32_t p_zone, std::vector<PacketBytes> const& p_packets) {
+		introducing.insert(p_zone);
+		for (PacketBytes const& packet : p_packets) {
+			tell(packet);
+		}
+		finishIntroduction(p_zone);
+	}
+
+	void heard(const uint8_t* p_bytes, size_t p_count, bool p_arrived) {
+		std::optional<Subject> subject = subjectOf(p_bytes, p_count);
+		std::map<Subject, Letter>::iterator letter = subject.has_value() ? letters.find(*subject) : letters.end();
+		if (letter == letters.end() || !letter->second.underWay ||
+		    std::memcmp(letter->second.sent.data(), p_bytes, p_count) != 0) {
+			return; // settled already
+		}
+		letter->second.underWay = false;
+		if (p_arrived && (letter->second.sent == letter->second.packet || defects.anyArrivalCounts)) {
+			know(letter);
+		} else {
+			send(letter->second);
+		}
+	}
+
+	std::vector<PacketBytes> take() { return std::exchange(outgoing, {}); }
+	bool hasOutgoing() const { return !outgoing.empty(); }
+	bool allKnown() const {
+		return std::all_of(unknown.begin(), unknown.end(), [](std::pair<const uint32_t, size_t> const& p_zone) {
+			return p_zone.second == 0;
+		});
 	}
 
 private:
-	uint64_t lastUs = 0;
-	uint32_t newestTold = 0;
-	double owed = 0.0;
+	struct Letter {
+		PacketBytes packet{}; // the newest
+		PacketBytes sent{}; // the one under way
+		bool underWay = false;
+		bool known = false;
+	};
+
+	void send(Letter& r_letter) {
+		r_letter.sent = r_letter.packet;
+		r_letter.underWay = !defects.sentIsKnown;
+		outgoing.push_back(r_letter.packet);
+	}
+
+	void know(std::map<Subject, Letter>::iterator p_letter) {
+		const uint32_t zone = p_letter->first.zone;
+		p_letter->second.known = true;
+		unknown[zone]--;
+		finishIntroduction(zone);
+	}
+
+	void finishIntroduction(uint32_t p_zone) {
+		if (unknown[p_zone] == 0 && introducing.erase(p_zone) != 0) {
+			tell(encodeStanding(p_zone));
+		}
+	}
+
+	std::map<Subject, Letter> letters;
+	std::map<uint32_t, size_t> unknown; // zone -> letters not known to have arrived
+	std::set<uint32_t> introducing;
+	std::vector<PacketBytes> outgoing;
 };
 
 } // namespace build

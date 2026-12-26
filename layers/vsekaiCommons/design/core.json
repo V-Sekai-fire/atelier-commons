@@ -89,7 +89,7 @@
     "commit_op": 32,
     "lease": "owner-key",
     "deterministic": true,
-    "confirm": "same-tick"
+    "confirm": "after-commit"
   },
   "abi": {
     "_comment": "GuestRV ECALL op numbers (guest_calls.md -> The GuestRV ECALL ABI). The ops are fixed; the guest logic is not.",
@@ -124,6 +124,16 @@
     "classes": "closed, append-only",
     "source": "V-Sekai-fire/contract-entity-packet EntityPacket/Codec.lean",
     "verify": "golden CSV + VERIFY.md"
+  },
+  "commands": {
+    "_comment": "The types of the command class (commands.md). Append-only, and a number is never given twice. The build commands are held to fdbserver/netphys/tools/build_golden.csv.",
+    "island_heartbeat": 1,
+    "build": 2,
+    "built": 3,
+    "remove": 4,
+    "build_answer": 5,
+    "standing": 6,
+    "maker": 7
   },
   "geometry": {
     "_comment": "Pointer to the geometric IR (geometry_codes.md -> Geometry codes). One op algebra plus one factored primitive over a closed, append-only basis set; point clouds, Gaussian splats and behaviour (the logic basis) are bases, not new primitives. Bakes to glTF 2.0.",

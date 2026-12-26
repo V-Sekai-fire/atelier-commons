@@ -36,5 +36,14 @@ for piece in pieces:
         print(name, " ".join(map(str, piece)), packet(kind, struct.pack(PIECE, *piece)), sep=",")
 for removal in [(7777, 201, 12, 3), (4_294_967_295, 0xFFFFFF, 1024, 4_294_967_295)]:
     print("remove", " ".join(map(str, removal)), packet(4, struct.pack("<4I", *removal)), sep=",")
+for zone in (7777, 4_294_967_295):
+    print("standing", zone, packet(6, struct.pack("<I", zone)), sep=",")
+# The names are in hex here, a minus sign for an empty one, so that a row has no space of its own.
+for zone, player, circle, name in [
+    (7777, 201, "Lantern Circle", "Maker of Lanterns"),
+    (4_294_967_295, 0xFFFFFF, "", "灯" * 11),
+]:
+    run = struct.pack("<2I35s35s", zone, player, circle.encode(), name.encode())
+    print("maker", f"{zone} {player} {circle.encode().hex() or '-'} {name.encode().hex()}", packet(7, run), sep=",")
 for answer in [(7777, 201, 1, 1, 0), (7777, 202, 4_294_967_295, 0, 1), (1, 2, 3, 4, 6)]:
     print("answer", " ".join(map(str, answer)), packet(5, struct.pack("<5I", *answer)), sep=",")

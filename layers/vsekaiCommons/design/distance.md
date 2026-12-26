@@ -578,7 +578,7 @@ Nothing here has changed the file. These are the changes the proposals would mak
 These touch the pages and not the file:
 
 - [tick](tick.md#what-32-costs): "about a tenth of a second late" is true in one room. At distance it's (a).
-- `sculpt.confirm` is "same-tick". That's the authority's tick. The person who built sees it `rt` + 13 ms
+- `sculpt.confirm` is "after-commit". That's at the authority. The person who built sees it `rt` + 13 ms
   later.
 - A catch across an ocean isn't promised.
 - The step count in each motion datagram, and the client tick in the heartbeat, are wire fields. They belong
