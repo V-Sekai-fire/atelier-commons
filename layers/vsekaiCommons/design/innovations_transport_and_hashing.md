@@ -28,7 +28,7 @@ entry. Nothing was run for it.
 - **What it is:** The third-party sources the edge is built from: a QUIC and HTTP/3 library ([picoquic][picoquic], MIT), its
   TLS library ([picotls][picotls], MIT) and a second TLS library ([Mbed TLS][Mbed TLS], Apache-2.0), each with its
   licence and a citation file.
-- **Where:** [`contrib/fz/thirdparty/picoquic/`], [`contrib/fz/thirdparty/picotls/`], [`contrib/fz/thirdparty/mbedtls/`].
+- **Where:** [`contrib/fz/thirdparty/picoquic/`] (earlier version), [`contrib/fz/thirdparty/picotls/`], [`contrib/fz/thirdparty/mbedtls/`].
 - **State:** [built and gated][states], through the edge.
 - **Evidence:** Each tree is in the repository twice, one copy nested in the other; the build uses the outer copy
   only. The vendored load-balancing code is an old draft and unused.
@@ -40,7 +40,7 @@ entry. Nothing was run for it.
 
 - **What it is:** A small certificate authority that mints a short-lived root, a server leaf and a client leaf for a
   session, with validity capped at 13 days, and a fixed clock for the simulator.
-- **Where:** [`contrib/fz/src/ca/`], [`fdbserver/netphys/NetphysLeaves.h`], [`fdbserver/netphys/NetphysFeed.h`].
+- **Where:** [`contrib/fz/src/ca/`], [`fdbserver/netphys/NetphysLeaves.h`], [`fdbserver/netphys/NetphysFeed.h`] (earlier version).
 - **State:** [built and ungated][states]. No gate of its own; [`netphysd-flow`][gates] keeps the path tested where the authority seeds
   itself from the system.
 - **Evidence:** The root has the same short life as its leaf and rotation is off by default, as [the

@@ -203,7 +203,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A node's lease owner id comes from an explicit number or, failing that, from a hash of a stable
   machine id.
-- **Where:** [`fdbserver/netphys/NetphysNodeId.h`].
+- **Where:** [`fdbserver/netphys/NetphysNodeId.h`] (earlier version).
 - **State:** [built and gated][states]. Gate [`netphysd-seal`][gates], step "netphysd takes its node id from NETPHYSD_MACHINE_ID", with
   the control that neither variable set must fail.
 - **Evidence:** The hash is BLAKE3. [hashing](hashing.md#what-has-been-replaced) says what changed with it.
@@ -333,7 +333,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **What it is:** The stream of entity packets a session receives: each cube's state, a full state when a session
   comes up, a pacer that keeps what it has not sent, and a heartbeat command for each island carrying owner, epoch,
   tick and durable tick.
-- **Where:** [`fdbserver/netphys/NetphysFeed.h`], [`fdbserver/netphys/NetphysFeed.cpp`],
+- **Where:** [`fdbserver/netphys/NetphysFeed.h`] (earlier version), [`fdbserver/netphys/NetphysFeed.cpp`] (earlier version),
   [`fdbserver/netphys/tools/space_feed_proof.cpp`], [`fdbserver/netphys/tools/heartbeat_golden.csv`].
 - **State:** [built and gated][states]. Gates [`netphys-tools`][gates] (step [`space_feed_proof`]) and [`feed-gate`][gates].
 - **Evidence:** The proof's header records the defect it was written for: a joining client must get all 16 cubes of
@@ -358,7 +358,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 ### Coalescing of pushes
 
 - **What it is:** Of several state pushes for one cube from one session in one tick, only the newest is applied.
-- **Where:** [`fdbserver/netphys/NetphysIncoming.h`].
+- **Where:** [`fdbserver/netphys/NetphysIncoming.h`] (earlier version).
 - **State:** [built and ungated][states]. No tool names it; it is exercised through [`resident_proof`] and [`space_feed_proof`].
 - **Evidence:** None recorded.
 - **Used by:** [tick](tick.md#write-behind-commits); the task [`write_behind`][plan].
