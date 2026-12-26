@@ -206,8 +206,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 - **Where:** [`fdbserver/netphys/NetphysNodeId.h`].
 - **State:** [built and gated][states]. Gate [`netphysd-seal`][gates], step "netphysd takes its node id from NETPHYSD_MACHINE_ID", with
   the control that neither variable set must fail.
-- **Evidence:** The hash is FNV. [hashing](hashing.md#the-fnv-that-is-left) lists it as changing every owner id once
-  when replaced.
+- **Evidence:** The hash is BLAKE3. [hashing](hashing.md#what-has-been-replaced) says what changed with it.
 - **Used by:** [tick](tick.md#the-lease-under-a-stall).
 - **Easy to forget because:** Not applicable.
 - **Related:** [island leases and fencing](#island-leases-and-fencing).
