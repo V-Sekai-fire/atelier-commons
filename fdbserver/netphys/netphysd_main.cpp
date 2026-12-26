@@ -278,36 +278,44 @@ struct FdbCTxn {
 		co_return result;
 	}
 
+	// To the end of the range or to p_limit rows: the database answers a large range in several parts.
 	CTask<netphys::RangeResult> getRange(netphys::ByteView beginKey, netphys::ByteView endKey, int limit) {
-		FDBFuture* future = fdb_transaction_get_range(transaction,
-		                                              (const uint8_t*)beginKey.data(),
-		                                              (int)beginKey.size(),
-		                                              0,
-		                                              1, // begin: firstGreaterOrEqual
-		                                              (const uint8_t*)endKey.data(),
-		                                              (int)endKey.size(),
-		                                              0,
-		                                              1, // end: firstGreaterOrEqual
-		                                              limit,
-		                                              0,
-		                                              FDB_STREAMING_MODE_WANT_ALL,
-		                                              0,
-		                                              0,
-		                                              0);
-		co_await FutureAwaiter{ future };
-		throwIfError(fdb_future_get_error(future));
-		const FDBKeyValue* rows = nullptr;
-		int rowCount = 0;
-		fdb_bool_t more = 0;
-		throwIfError(fdb_future_get_keyvalue_array(future, &rows, &rowCount, &more));
 		netphys::RangeResult out;
-		out.reserve((size_t)rowCount);
-		for (int rowIndex = 0; rowIndex < rowCount; rowIndex++) {
-			out.push_back(netphys::KeyValue{
-			    netphys::ByteString((const char*)rows[rowIndex].key, (size_t)rows[rowIndex].key_length),
-			    netphys::ByteString((const char*)rows[rowIndex].value, (size_t)rows[rowIndex].value_length) });
+		netphys::ByteString begin(beginKey);
+		const netphys::ByteString end(endKey);
+		fdb_bool_t more = 1;
+		for (int part = 1; more && (int)out.size() < limit; part++) {
+			FDBFuture* future = fdb_transaction_get_range(transaction,
+			                                              (const uint8_t*)begin.data(),
+			                                              (int)begin.size(),
+			                                              part > 1, // after the last key read, and at the first part from it
+			                                              1,
+			                                              (const uint8_t*)end.data(),
+			                                              (int)end.size(),
+			                                              0,
+			                                              1, // end: firstGreaterOrEqual
+			                                              limit - (int)out.size(),
+			                                              0,
+			                                              FDB_STREAMING_MODE_WANT_ALL,
+			                                              part,
+			                                              0,
+			                                              0);
+			co_await FutureAwaiter{ future };
+			throwIfError(fdb_future_get_error(future));
+			const FDBKeyValue* rows = nullptr;
+			int rowCount = 0;
+			throwIfError(fdb_future_get_keyvalue_array(future, &rows, &rowCount, &more));
+			for (int rowIndex = 0; rowIndex < rowCount; rowIndex++) {
+				out.push_back(netphys::KeyValue{
+				    netphys::ByteString((const char*)rows[rowIndex].key, (size_t)rows[rowIndex].key_length),
+				    netphys::ByteString((const char*)rows[rowIndex].value, (size_t)rows[rowIndex].value_length) });
+			}
+			fdb_future_destroy(future);
+			if (rowCount == 0) {
+				break;
+			}
+			begin = out.back().key;
 		}
-		fdb_future_destroy(future);
 		co_return out;
 	}
 

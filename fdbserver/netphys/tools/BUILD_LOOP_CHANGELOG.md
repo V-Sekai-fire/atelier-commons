@@ -23,3 +23,56 @@ from two people, the same request sent twice, the near bound, the largest and sm
 built from the piece, and a half turn. Regret is 1 when any of the eight succeeds, less the share that does.
 
 A level counts only when each planted fault is caught on all eight.
+
+## Iteration 1: how a viewer is told
+
+Two players. **Repeat** tells every piece to everyone, in turn, once a second, and a client forgets a piece that it has not
+heard of for 5 seconds. **Mailbox** keeps the newest word about each piece for each viewer, one copy on its way, sent again when
+the connection reports a loss; it says so when a newcomer has been told of all.
+
+| Level (people, pieces standing, packets lost in 100) | Repeat | Mailbox | A newcomer has everything, mailbox |
+| --- | --- | --- | --- |
+| 2, 0, 0 | 8 of 8 | 8 of 8 | 12 ms |
+| 8, 0, 0 | 8 of 8 | 8 of 8 | 6 ms |
+| 32, 0, 0 | 8 of 8 | 8 of 8 | 1 ms |
+| 2, 64, 0 | 8 of 8 | 8 of 8 | 7 ms |
+| 2, 1000, 0 | 0 of 8 | 2 of 8, then 8 of 8 after the repair below | 72 ms |
+| 2, 0, 2 | 5 of 8 | 8 of 8 | 1 ms |
+| 2, 0, 10 | 3 of 8 | 8 of 8 | 48 ms |
+| 2, 1000, 10 | not run | 8 of 8, after the repair | 80 ms |
+| 32, 1000, 2 | not run | 8 of 8, after the repair | 75 ms |
+| 2, 0, 0, the store on the disk | 8 of 8 | 8 of 8 | 6 ms |
+| 2, 0, 0, under a lease | not measured: the run gave the node no id | 8 of 8 | 5 ms |
+
+The time is the worst of the eight turns, on one computer. No level is left with a regret above 0, so the next one has to be
+harder: a real distance, or the restart at another moment.
+
+In the hardest turn a viewer was told 116 ms after the answer, where 125 are allowed (32 people, 1,000 pieces, 2 in 100 lost).
+An answer itself took up to 0.6 s with 10 in 100 lost, and up to 1.4 s for sixteen builds sent together: a request that is
+lost waits for two beats of the island. No bar was set for that.
+
+Kept: the mailbox. It wins on both levels with loss and loses on none. With the repeat a lost packet was made good up to
+a second later, and a newcomer waited about 930 ms.
+
+The bots of the two columns are not quite the same. Between them the bot learnt to say its name, to ask again on the island's
+heartbeat instead of a timer, and to take several datagrams from one packet, and the judge got two more planted faults, ten in all.
+Every fault was caught in every turn that succeeded.
+
+What the levels found:
+
+- **Pieces were lost at a restart.** `getRange` in `netphysd_main.cpp` took the first part of a range and ignored the flag that says
+  that there is more, so a zone with many pieces came back with some of them missing. It now reads to the end. Every other
+  range that netphysd reads had the same fault. `build_proof` cannot see it, because its store in memory answers in one part.
+- **Two requests could have one number.** The client drew the number with a function that takes 32-bit bounds with a sign, and
+  got -1, 0, or 1. The second build would have been answered with the first one's piece. Found by `build_test.gd`, by luck
+  first; it now draws a thousand.
+
+## What people see, in a lane of its own
+
+Two flat clients, driven by the mouse alone, went once around on film (`client/tests/cube_sandbox/build_session.gd`): every step
+passed. The first film was of a session that also passed, and had visible faults: the panel hung off the top of the screen, with its
+buttons out of reach; pieces floated without shadows; the ghost stayed when the server was gone; a maker was a number. They
+are repaired, and the test now asks whether a control can be reached before it presses it. The colours that looked too bright were
+the test's own fault: the two people shared one 3D world, and so two suns.
+
+Not judged yet: a second person, a headset, and any computer but this one.
