@@ -32,8 +32,8 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
   entropy, datagrams in and out). The same code runs over the simulator, over the client library, and over an
   in-memory transaction with planted faults.
 - **Where:** [`fdbserver/netphys/INetphysTxn.h`], [`fdbserver/netphys/IIoDriver.h`], [`fdbserver/netphys/CARVE_MAP.md`],
-  [`fdbserver/netphys/tools/MemTxn.h`], [`fdbserver/workloads/NetphysFlowTxn.h`].
-- **State:** [built and gated][states]. [`netphysd-seal`][gates] proves the boundary; [`netphys-tools`][gates] runs the layer over [`MemTxn.h`].
+  [`fdbserver/netphys/tools/MemTxn.h`] (earlier version), [`fdbserver/workloads/NetphysFlowTxn.h`].
+- **State:** [built and gated][states]. [`netphysd-seal`][gates] proves the boundary; [`netphys-tools`][gates] runs the layer over [`MemTxn.h`] (earlier version).
 - **Evidence:** [`CARVE_MAP.md`] lists what moved and what stays in the workload. It still describes the carve as a plan
   in places.
 - **Used by:** [tick](tick.md); the task [`authority_on_role`][plan].
