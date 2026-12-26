@@ -78,6 +78,12 @@ step "scene_rows_proof" <<'STEP'
 result-tools/bin/scene_rows_proof
 STEP
 
+# The golden table is a second program's work: write it again and compare before the proof reads it.
+step "build_proof" <<'STEP'
+python3 fdbserver/netphys/tools/build_golden.py | diff - fdbserver/netphys/tools/build_golden.csv
+result-tools/bin/build_proof fdbserver/netphys/tools/build_golden.csv
+STEP
+
 step "silent_island_proof" <<'STEP'
 result-tools/bin/silent_island_proof
 STEP

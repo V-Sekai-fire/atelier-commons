@@ -20,6 +20,7 @@ from the handovers on the branches.
 
 | Piece | For a player | State |
 | --- | --- | --- |
+| [The build loop](#the-build-loop) | You make a thing, others see it, and build on it | It goes around on a live server. No second person has tried it |
 | [People in the right place](#people-in-the-right-place) | You see people, and not three cubes | Checked without a window. One of its checks is red |
 | [Timelines and mailboxes](#timelines-and-mailboxes) | People stand where they really are on a bad link too | Proved in models. No server has been built with it |
 | [Carried cubes](#carried-cubes) | A cube stays in the hand of someone who walks | Its proof passes. No server has been built with it |
@@ -39,14 +40,16 @@ Decided on December 25, 2026: the work goes on at a few hours a week, on one bra
 that people use. So what comes first is two people who see each other as people. A map and a sign-in give a
 person nothing while there's nobody to see.
 
-1. Bring a second person into the flat client as it is on `main`, against the live desk. This needs no code.
-   Write down what that person did, asked for, and couldn't do. That list decides what follows step 2.
-2. Bring people in the right place to green, judge it on a live server, and land it. See
+1. Land the first turn of [the build loop](build_and_party.md#the-build-loop), on the branch `build-loop`. This was put first
+   later the same day, because the loop is what a person comes back for.
+2. Bring a second person into the flat client, against the live desk, and let them go around the loop with nobody
+   helping. Write down what that person did, asked for, and couldn't do. That list decides what follows step 3.
+3. Bring people in the right place to green, judge it on a live server, and land it. See
    [its steps](#people-in-the-right-place). Then run the session through the stand-in headset, and bring the
    second person in again, to see bodies and not cubes.
 
 Every other piece on this page is frozen. It keeps its branch and its handover, and it's taken up only when
-step 2 needs it:
+step 3 needs it:
 
 - The map host, its repairs, and accounts. The map host still must not land without its repairs.
 - The timelines and mailboxes, the carried cubes, and the translated guest.
@@ -69,6 +72,40 @@ The client's pieces join in this order: people in the right place, Mire and her 
 muscles. They change the same three files, `avatar.gd`, `peer_bodies.gd`, and the client's `README.md`. An
 attempt to join them is on `client-together-unfinished`. Two of its checks fail, and the cause of neither is
 known: Mire's tail comes to rest 35 mm off, where 15 are allowed, and one lock of her hair doesn't swing.
+
+## The build loop
+
+**For a player.** You make a box, ball, pill, or ring with a size, a color, and a turn. Everyone sees it with your name. Another
+person keeps it and builds a changed one from it. Both are there after the server restarts.
+
+**How it works.** See [the build commands](commands.md#the-build-commands).
+
+**Proved,** each with planted faults that were caught:
+
+- `build_proof`: the bytes, the commit, the mailbox, the names, and a store that fails while it's read.
+- Eleven levels of bots on a live netphysd, 8 of 8 on each: up to 32 people, 1,000 pieces, and 10 in 100 packets lost, with
+  the server killed in the middle. The numbers are in `fdbserver/netphys/tools/BUILD_LOOP_CHANGELOG.md`.
+- Two flat clients driven by the mouse, on film, through a restart. `client_checks.sh` passes.
+
+- Seven more levels, 8 of 8 on each: a store that answers late or is silent for 3 seconds, a server killed just before or just after
+  a commit, and somebody who connects during a build.
+
+**Known to be wrong:** a store that is silent for more than 5 seconds crashes netphysd. `main` has the same fault, and it ends with the
+move to FoundationDB's own runtime. See `fdbserver/netphys/bug-a-fdb-stall-uaf.md`.
+
+**Never run:** a second person and a headset.
+
+**Known limits:** cubes pass through pieces; anyone can give any name; a kept piece stays on one computer; the party
+doesn't follow the building.
+
+**Next, in order:**
+
+1. Land it, when the owner says so, with the gates `clang-format`, `no_fnv`, `desk`, `documentation`, `layers`, `netphys-tools`,
+   `netphysd-seal`, `clang-tidy`, `feed-gate`, `vis-gate`, `netphysd-flow`, `web_socket`, `web_transport_unreliable`, and
+   `windows-cross`. The QUIC layer and netphysd's range read changed, so the last ones matter.
+2. Let a second person go around with nobody helping, and write down what they did.
+
+**Branch:** `build-loop`. It takes the hook that tells the fate of a datagram from `people-mailbox`, so the two join later.
 
 ## People in the right place
 
@@ -648,6 +685,7 @@ A commit is named so that a reader knows which state this page describes. A bran
 
 | Branch | Commit | Handover |
 | --- | --- | --- |
+| `build-loop` | `0d77a785` | `fdbserver/netphys/tools/BUILD_LOOP_CHANGELOG.md` |
 | `people-viewer-returns` | `003e7d4b` | |
 | `people-on-the-tick` | `709bd130` | `client/PEOPLE_HANDOVER.md` |
 | `people-timeline` | `fe69ec58` | `HANDOVER.md` |

@@ -55,6 +55,8 @@ struct fz_quic {
 	fz_datagram_source source;
 	void *source_context;
 	int source_has_more;
+	fz_datagram_fate fate;
+	void *fate_context;
 	// Set once the connection is gone. A server's connection is deleted by picoquic, so cnx is dropped too.
 	int closed;
 	uint64_t close_error;
@@ -147,6 +149,12 @@ int on_session_event(picoquic_cnx_t *p_cnx, uint8_t *p_bytes, size_t p_length, p
 				memcpy(self->incoming, p_bytes, p_length);
 				self->incoming_count = p_length;
 				self->received += 1;
+			}
+			return 0;
+		case picohttp_callback_datagram_arrived:
+		case picohttp_callback_datagram_lost:
+			if (p_cnx == self->cnx && self->fate != nullptr) {
+				self->fate(self->fate_context, p_bytes, p_length, p_event == picohttp_callback_datagram_arrived);
 			}
 			return 0;
 		case picohttp_callback_deregister:
@@ -267,7 +275,7 @@ extern "C" fz_quic *fz_quic_new(int p_is_server, const char *p_cert_pem, const c
 	if (!tls_ready()) {
 		return nullptr;
 	}
-	fz_quic *self = new fz_quic;
+	fz_quic *self = new fz_quic(); // every field zero, those that are not named below too
 	self->now_us = p_now_us;
 	self->cnx = nullptr;
 	self->is_server = p_is_server;
@@ -451,6 +459,11 @@ extern "C" void fz_quic_set_datagram_receiver(fz_quic *p_quic, fz_datagram_recei
 extern "C" void fz_quic_set_datagram_source(fz_quic *p_quic, fz_datagram_source p_source, void *p_context) {
 	p_quic->source = p_source;
 	p_quic->source_context = p_context;
+}
+
+extern "C" void fz_quic_set_datagram_fate(fz_quic *p_quic, fz_datagram_fate p_fate, void *p_context) {
+	p_quic->fate = p_fate;
+	p_quic->fate_context = p_context;
 }
 
 extern "C" int fz_quic_datagram_ready(fz_quic *p_quic) {

@@ -18,8 +18,7 @@ looks like is the product's. That it's committed, shared, and durable is the cor
 
 This section used to say that the commit and the sight of it happen "in the same tick". The tick redesign
 changed that: a build is an action, acknowledged after its commit and seen from the next tick. See
-[Motion and actions](tick.md#motion-and-actions). The key `sculpt.confirm` in [`core.json`](core.json) still
-reads `same-tick` and is stale.
+[Motion and actions](tick.md#motion-and-actions).
 
 SCULPT is deterministic, unlike a random roll for loot. The gate checks that a change replays to a
 bit-identical `Unseed`, not that a distribution of outcomes holds, so there's no table of weighted outcomes. If
@@ -45,9 +44,11 @@ one world, and really is seen by everyone. The look that carries it is on [clien
 
 ## The build loop
 
-> Decided, not yet built. Today a person can grab a cube and move it, the move is committed, and the people
-> near it see it. No authority on `main` has a build command, and there's no inventory. In the client, placing a
-> piece moves a cube that exists.
+> The first turn is built, in the flat client and netphysd: a person makes one primitive with a size, a color, and a
+> turn; everyone in the space sees it; another person keeps it, and builds a changed one from it; and both stand
+> after the server is killed and started again, each with its maker's name. Two scripted people went around, on film.
+> No second person has done it yet. The rest of this section is decided and not built: operation trees, shaping with the hands,
+> behavior, content, and the outer halos. See [the build commands](commands.md#the-build-commands).
 
 ```
 SCULPT → COMMIT to the one world → SEEN by everyone → SAVE AND SHARE
@@ -56,7 +57,7 @@ SCULPT → COMMIT to the one world → SEEN by everyone → SAVE AND SHARE
 1. Sculpt. A person places and shapes a term of the geometric IR with their hands: an operation tree, or a
    `loop × keyframes × basis` expansion. See [geometry codes](geometry_codes.md).
    - A piece is placed within arm's reach in a headset, or along a cursor ray in the flat client. The authority
-     clamps where a piece may land.
+     refuses a piece that's out of range.
    - The operation tree is integer and quantized, so one build bakes to the same bits on every node.
    - A build can carry behavior as well as shape. Behavior is the `logic` basis of the same primitive, written
      in any of the four forms of [the logic language](logic.md). It's part of SCULPT, not a seventh verb.

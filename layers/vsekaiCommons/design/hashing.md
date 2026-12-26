@@ -28,6 +28,9 @@ the organisation's common guest contract, and `contrib/blake3/README.md` names t
 - A switch, `BLAKE3_FREESTANDING`, for a freestanding `rv64imac` guest written in C++. The guest supplies
   `memcpy`.
 
+The client has its own in GDScript, `client/cube_sandbox/blake3.gd`, for at most 1,024 bytes. It names the pieces that a
+person keeps, and `client/tests/cube_sandbox/build_test.gd` holds it to the reference answers.
+
 A guest written in C can't include the header. A C port isn't in the tree yet. A Lean model that must print the
 same digest needs a BLAKE3 in Lean, which isn't in the tree either.
 
@@ -87,9 +90,13 @@ in memory, is BLAKE3. Nothing stored and nothing pinned moved with it.
 The world digest in `fdbserver/netphys/tools/ghost_replay_proof.cpp`, which one test tool compares in memory, is
 BLAKE3 too.
 
+A machine's text becomes its lease owner id through BLAKE3, in `fdbserver/netphys/NetphysNodeId.h`. Every such id changes
+once, at the upgrade: a lease held under the old id lapses and is taken again. An id that `NETPHYSD_NODE_ID` gives
+doesn't change.
+
 ## The FNV that is left
 
-The scan counts 82 lines in 24 files. The table is in the order they should be replaced: first what moves
+The scan counts 78 lines in 22 files. The table is in the order they should be replaced: first what moves
 nothing, last what moves stored data.
 
 | Site | What the hash is | What replacing it changes |
@@ -99,7 +106,6 @@ nothing, last what moves stored data.
 | `fdbserver/netphys/tools/proximity_differential.cpp` | The pinned fingerprint of the proximity vectors | One pinned constant, and the same fingerprint in a page kept in another repository |
 | `fdbserver/netphys/tools/vischeck_differential.cpp`, `scaling_differential.cpp`, and `guests/microcKernel/lean/VisCheck.lean` | The pinned fingerprints of the visibility vectors and the scaling fold | Three pinned constants and their Lean mirror. Needs BLAKE3 in Lean |
 | `guests/microcKernel/host/common.h`, its five callers, and four Lean files | The hash of the kernel's output, which the Lean model prints as gold | The C hash, its Lean definition and every gold value the model prints. Needs BLAKE3 in C and in Lean |
-| `fdbserver/netphys/NetphysNodeId.h` and its call in `netphysd_main.cpp` | A machine's text hashed to a lease owner id | Every owner id changes once, at the upgrade. A lease held under the old id lapses and is taken again |
 | The cube digest: `guests/avbd/guest/avbd_contacts_host.cpp`, `guests/avbd/lean/Cube/Engine.lean`, and `fdbserver/netphys/tools/physics_toss_test.py` | The state digest in every frame the guest writes, kept in each world snapshot and compared between owner and ghost | Every stored digest changes, and the guest is rebuilt. The frame's shape stays if the digest stays 64 bits. Needs BLAKE3 in the guest and in Lean |
 
 Three files under `editor/` also use FNV: a cache key, a cache file's signature, and a content key in an

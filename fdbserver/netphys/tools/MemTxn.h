@@ -85,6 +85,7 @@ struct MemFaults {
 		MemWrites reads; // what the attempt read from the store (nullopt == absent)
 	};
 	std::vector<InFlight> inFlight;
+	std::vector<int> armedReads; // the error codes of the next reads, taken one per read in order; 0 lets one through
 };
 
 inline void applyWrites(std::map<std::string, std::string>& r_store, MemWrites const& p_writes) {
@@ -134,7 +135,17 @@ struct MemTxn {
 	using Error = netphys::TxnError;
 	static int code(netphys::TxnError const& p_error) { return p_error.code; }
 
+	void failIfArmed() {
+		if (faults != nullptr && !faults->armedReads.empty()) {
+			int code = faults->armedReads.front();
+			faults->armedReads.erase(faults->armedReads.begin());
+			if (code != 0) {
+				throw netphys::TxnError{ code };
+			}
+		}
+	}
 	Sync<std::optional<netphys::ByteString>> get(netphys::ByteView p_key) {
+		failIfArmed();
 		std::string key(p_key);
 		auto own = buffered.find(key);
 		if (own != buffered.end()) {
@@ -149,6 +160,7 @@ struct MemTxn {
 	}
 	// Stored rows only: no caller reads a range it wrote in the same attempt.
 	Sync<netphys::RangeResult> getRange(netphys::ByteView p_begin, netphys::ByteView p_end, int p_limit) {
+		failIfArmed();
 		netphys::RangeResult rows;
 		for (auto row = store->lower_bound(std::string(p_begin));
 		     row != store->end() && row->first < p_end && (int)rows.size() < p_limit;

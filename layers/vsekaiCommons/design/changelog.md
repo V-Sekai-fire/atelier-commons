@@ -6,6 +6,9 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: [the build commands](commands.md#the-build-commands) are numbered, 2 to 7, and replace the proposal that
+  had a content address and no shape. `sculpt.confirm` is `after-commit`. The build loop comes
+  [first](where_the_work_stands.md#what-to-take-up-first), before people in the right place.
 - 2026-12-25: the library that computes the [live muscles](where_the_work_stands.md#live-muscles) is on `main`, with its
   gate and the study behind it. No part of the client loads it yet: the figure on the key M waits for the legs.
 - 2026-12-25: [what to take up first](where_the_work_stands.md#what-to-take-up-first) is decided again, for a few

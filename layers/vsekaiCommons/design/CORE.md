@@ -23,9 +23,10 @@ Read on in this order: the game loop, then the plan on one sheet, then one line 
 
 ## The game loop
 
-> Decided, not yet built. Today a person can grab a cube and move it, the move is committed, and the people
-> near it see it. No authority has a build command, a party announcer, a Like, a feed, or an inventory. The
-> client shows the party and the Like as previews of its own. The loop is the product on top of the core, not a
+> The first turn is built: a person makes a box, ball, pill, or ring, everyone sees it with its maker's name, and another
+> person keeps it and builds a changed one from it. It isn't built with the hands, and no second person has tried it. No
+> authority has a party announcer, a Like, a feed, or an inventory. The client shows the party and the Like as
+> previews of its own. The loop is the product on top of the core, not a
 > rule that the core imposes.
 
 Two loops make the game. A person goes around the first one, and the party is at the top of it. The authority
@@ -172,13 +173,13 @@ What separates that from the goal, in order:
 2. Other participants are three cubes: `players_on_tick`, then `body_on_tick`.
 3. No person has been in a real headset. That needs a person.
 4. Nobody can sign in. Accounts are being built, against scripted providers only.
-5. Nobody can build a shape. No program here reads, evaluates, or bakes the [geometric IR](geometric_ir.md), so
-   a piece is a cube.
+5. A piece is one primitive. No program here evaluates, joins, or bakes a larger term of the
+   [geometric IR](geometric_ir.md).
 6. Nobody hears anybody. There's no speech actor and no spatial audio.
 
-What is taken up, at a few hours a week and one branch at a time: a second person in the flat client as it is,
-and then people on netphysd (`players_on_tick`), judged live and landed. Everything else is frozen on its
-branch, `map_merge` and `accounts` too: a map and a sign-in give a person nothing while there's nobody to see.
+What is taken up, at a few hours a week and one branch at a time: the first turn of the build loop
+(`build_and_party`), and then a second person who goes around it unaided. People on netphysd (`players_on_tick`) pause
+until then. Everything else is frozen on its branch, `map_merge` and `accounts` too: a map and a sign-in give a person nothing while there's nobody to see.
 `authority_on_role` waits as before: the branch that joins the role with the client links, and its basic run
 fails. See [what to take up first](where_the_work_stands.md#what-to-take-up-first).
 
@@ -258,7 +259,7 @@ The table is the queue. A state is one of landed, being built, ready, not starte
 | `documents_rewrite` | The pages in Quarto, with figures, checks, and a style guide | Every page renders as web, EPUB, and PDF, and the name scan is clean | A planted person's name is reported | Landed as tooling, a style guide, and a gate (`gates/documentation.sh`). The contract pages are built as a book as they are |
 | `body_on_tick` | The VRM body seen by the bot and by a second participant | Each peer's feed holds the avatar and its parts within the stated distance of the oracle | A planted miss | Being built: bodies at every distance, legs, and hair, each on a branch of its own and checked without a window. Joined, two checks fail. Mire's newest file must not ship; after `players_on_tick`, `vrm_local`. See [legs](where_the_work_stands.md#legs) and [Mire and Maro](where_the_work_stands.md#mire-and-maro) |
 | `voice_heard` | A participant hears another, placed at the speaker's head | The frame is heard by the oracle's listeners within the stated delay | With interest off, a far listener hears | Not started; after `speech_actor`, `engine_build`, `players_on_tick` |
-| `build_and_party` | A build committed in its tick; the party follows the building | The build is in every halo-0 feed in its tick; the party's next point is where building happened | With the commit dropped, no feed shows the build | Being built. On the authority a build is a cube at a place, with no shape, tested in the simulator only. On `main`: placing, and local previews of the party, the Like, and what is featured |
+| `build_and_party` | A build committed in its tick; the party follows the building | The build is in every halo-0 feed in its tick; the party's next point is where building happened | With the commit dropped, no feed shows the build | Being built. The [build commands](commands.md#the-build-commands) go around on a live netphysd, by bots and by two flat clients on film: one primitive to a piece, with its maker's name. The party doesn't follow the building yet. On `main`: local previews of the party, the Like, and what is featured |
 | `shape_ir` | A shape as its operations: a program that evaluates a term of the [geometric IR](geometric_ir.md), meshes it, and bakes it to glTF | One term gives the same mesh, bit for bit, on two machines, and the file validates | A changed parameter gives the same bytes | Not started. The codes are fixed on a page and no program reads them. A build with a shape, the outer halos, and `build` content wait for it |
 | `meshing_pen` | The tool in the hand that places and shapes a term | A piece shaped by the scripted hand is the term that was asked for | With the pen's tracking unbound, a piece still appears | Not started; after `shape_ir`, `build_and_party` |
 | `outer_halos` | Halo 1 and beyond: a far crowd as a bounded number of impostors | Each ring is sent at its own rate and inside its budget, and halo 0 doesn't change | With aggregation off, a crowd exceeds the budget | Being built for people and cubes: beyond halo 0 each is sent by itself at the rate of its ring, so nobody disappears with distance. On `main` nothing beyond halo 0 is sent. A client that draws 2,000 people is checked without a graphics card, and misses its limit of time when some are near. See [the crowd](where_the_work_stands.md#the-crowd). The bounded number of impostors for a very large crowd isn't started; after `shape_ir` |
