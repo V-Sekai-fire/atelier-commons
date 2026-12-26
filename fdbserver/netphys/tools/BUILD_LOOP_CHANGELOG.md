@@ -83,6 +83,28 @@ The gate `web_transport_unreliable` found a third. The hook that tells the fate 
 connection, so a program that doesn't use the hook called whatever was in memory. netphysd uses it, and so no level could see
 that; the map host crashed at its first acknowledged datagram.
 
+## Iteration 2: a store that is late, and the moment of the kill
+
+The bars, written before the first run. Those of iteration 1 stand, and these are added:
+
+| Bar | Value |
+| --- | --- |
+| The server is killed a second after the last answer, and not as it arrives | as before |
+| The server is killed with a build on its way, before its commit | nobody was told of the piece, and the new server doesn't have it. Asked again, it's one piece |
+| The server is killed between the commit and telling of it | nobody was told of the piece, and the new server has it. Asked again, it's the same piece, and there is one |
+| Each answer of the store is 50 ms late, or 200 | as before, from the answer to the builder |
+| Somebody connects while a build is on its way, with 1,000 pieces standing | they have that piece and every other one |
+| The store says nothing for 7 seconds, with a build on its way; the server waits 5 | the request, asked again under its number, makes one piece, and everyone is told of it |
+
+A kill that fell at another moment than the level names fails the turn. Which side of the commit it fell on is read from what the
+new server holds.
+
+`tools/late_store.py` stands between everyone and the store, and holds back what the store says. Requests pass at once. So a
+commit is durable one lateness before the server hears of it, and that's the gap the kill is aimed at. A build asks the store
+several things in turn, and each answer is late.
+
+The judge has one more planted fault, eleven in all: a build that was asked again and made two.
+
 ## What people see, in a lane of its own
 
 Two flat clients, driven by the mouse alone, went once around on film (`client/tests/cube_sandbox/build_session.gd`): every step
