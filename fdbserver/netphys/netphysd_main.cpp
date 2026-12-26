@@ -2114,6 +2114,7 @@ int main(int argc, char** argv) {
 			size_t n = datagram.bytes.size();
 			if (netphys::build::commandType(got, n) != 0) {
 				serveBuildCommand(p, got, n, t);
+				deliverBuildMail(ioDriver.now_us()); // before the next command waits for its commit
 				continue;
 			}
 			if (n >= (size_t)netphys::WIRE_REQUEST_BYTES && n < (size_t)netphys::ENTITY_PACKET_BYTES) {
