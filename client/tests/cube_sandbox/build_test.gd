@@ -7,6 +7,7 @@ extends SceneTree
 ## program writes); what the client shows of pieces it was told of; what the tool sends; and what is kept.
 ## A line with "control" is a planted fault, which must be caught.
 
+const Blake3 := preload("res://cube_sandbox/blake3.gd")
 const BuildCommand := preload("res://cube_sandbox/build_command.gd")
 const BuildPieces := preload("res://cube_sandbox/build_pieces.gd")
 const BuildTool := preload("res://cube_sandbox/build_tool.gd")
@@ -238,6 +239,27 @@ static func _lowest_corner(p_piece: Dictionary) -> float:
 	return lowest
 
 
+## The reference answers: the input of length n is the bytes 0, 1, ... 250, 0, 1, ...
+func _hashed() -> void:
+	var vectors: Array = JSON.parse_string(FileAccess.get_file_as_string(
+			ProjectSettings.globalize_path("res://").path_join("../contrib/blake3/test/test_vectors.json"))).cases
+	var right := 0
+	var asked := 0
+	var changed := 0
+	for vector: Dictionary in vectors:
+		if int(vector.input_len) > Blake3.BYTES_MOST:
+			continue
+		var bytes := PackedByteArray()
+		for index in int(vector.input_len):
+			bytes.append(index % 251)
+		asked += 1
+		right += int(Blake3.hex(bytes) == (vector.hash as String).left(64))
+		bytes.append(0)
+		changed += int(Blake3.hex(bytes) != (vector.hash as String).left(64))
+	_check("BLAKE3 gives the reference answers (%d inputs, up to one chunk)" % asked, asked >= 15 and right == asked)
+	_check("control: with one byte more, none of them", changed == asked)
+
+
 func _kept() -> void:
 	var inventory := BuildInventory.new()
 	inventory.directory = "user://build_test_%d" % Time.get_ticks_usec()
@@ -270,6 +292,7 @@ func _process(_delta: float) -> bool:
 	_golden()
 	_told()
 	_drawn()
+	_hashed()
 	_kept()
 	print("BUILD_%s %d checks, %d problems" % ["PASS" if _problems == 0 else "FAIL", _checks, _problems])
 	quit(0 if _problems == 0 else 1)

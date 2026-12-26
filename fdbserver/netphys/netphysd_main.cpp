@@ -743,7 +743,7 @@ int main(int argc, char** argv) {
 	g_positionalKeys = atoi(envOr("NETPHYS_POSITIONAL_KEYS", "0").c_str()) != 0;
 	// The owner id is the island-lease owner AND the anti-affinity key: one netphysd == one machine, so a
 	// distinct node id is a distinct machine. NETPHYSD_NODE_ID is authoritative; when it is unset we hash
-	// NETPHYSD_MACHINE_ID (FNV-1a) into a stable per-machine id so a deploy never needs to assign one by
+	// NETPHYSD_MACHINE_ID (BLAKE3) into a stable per-machine id so a deploy never needs to assign one by
 	// hand and two machines never collide -- this is the owner-and-ghost-on-different-machines guarantee.
 	const netphys::ResolvedNodeId resolvedNodeId =
 	    netphys::resolveNodeId(envOr("NETPHYSD_NODE_ID", ""), envOr("NETPHYSD_MACHINE_ID", ""));

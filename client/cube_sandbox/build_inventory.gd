@@ -2,10 +2,11 @@
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
 ## The pieces this person kept, on this computer: one file each, holding the piece's own BUILT command as it came from
-## the authority, and after it the MAKER command if there was one, so its maker and what it was made from are kept with it. A file is named by the SHA-256 of
+## the authority, and after it the MAKER command if there was one, so its maker and what it was made from are kept with it. A file is named by the BLAKE3 of
 ## that, and one whose contents are not what its name says is left out. This is local: no account and no server
 ## holds it, and it is not the content address of the contract (layers/vsekaiCommons/design/hashing.md).
 
+const Blake3 := preload("blake3.gd")
 const BuildCommand := preload("build_command.gd")
 const EntityPacket := preload("entity_packet.gd")
 const NAME_FILE := "my_name.txt"
@@ -14,10 +15,7 @@ var directory := "user://kept_pieces"
 
 
 static func _name_of(p_command: PackedByteArray) -> String:
-	var hashing := HashingContext.new()
-	hashing.start(HashingContext.HASH_SHA256)
-	hashing.update(p_command)
-	return hashing.finish().hex_encode() + ".piece"
+	return Blake3.hex(p_command) + ".piece"
 
 
 ## Keeps a piece, with its maker's name if p_maker is not {}. False when it cannot be written.
