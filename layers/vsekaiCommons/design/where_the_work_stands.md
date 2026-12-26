@@ -83,7 +83,7 @@ person keeps it and builds a changed one from it. Both are there after the serve
 **Proved,** each with planted faults that were caught:
 
 - `build_proof`: the bytes, the commit, the mailbox, and the names.
-- Twelve levels of bots on a live netphysd, 8 of 8 on each: up to 32 people, 1,000 pieces, and 10 in 100 packets lost, with
+- Eleven levels of bots on a live netphysd, 8 of 8 on each: up to 32 people, 1,000 pieces, and 10 in 100 packets lost, with
   the server killed in the middle. The numbers are in `fdbserver/netphys/tools/BUILD_LOOP_CHANGELOG.md`.
 - Two flat clients driven by the mouse, on film, through a restart. `client_checks.sh` passes.
 
