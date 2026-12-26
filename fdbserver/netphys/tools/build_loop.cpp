@@ -22,13 +22,12 @@
 //
 //   build_loop --cert-dir DIR --port N --zone Z --situation 0..7 [--people N] [--pieces N] [--loss PERCENT]
 //              [--restart COMMAND] [--first-number N] [--kill answered|idle|asked|committed] [--store-late MS]
-//              [--arrival after|during] [--silence COMMAND]
+//              [--arrival after|during] [--orders FILE] [--silent MS]
 //
 // A and B build, everyone watches, and COMMAND kills and starts the server. --kill says when: as the last answer
 // arrives, a second after it, or while a build is on its way, before or after its commit. The last two need a store
-// whose every answer is MS late (tools/late_store.py), because that is what holds the moment open. --arrival during
-// has somebody connect while a build is on its way. --silence makes the store say nothing for a while, with a build on
-// its way. The bars are in BUILD_LOOP_CHANGELOG.md. The judge then reads the same turn again with each fault planted
+// whose every answer is MS late (tools/late_store.py, which reads FILE), because that is what holds the moment open. --arrival during
+// has somebody connect while a build is on its way. --silent makes the store say nothing for MS, with a build on its way. The bars are in BUILD_LOOP_CHANGELOG.md. The judge then reads the same turn again with each fault planted
 // in what was seen, and must find every one. It prints one JSON line and exits 0 when the turn succeeded.
 extern "C" {
 #include "fz_ca.h"
@@ -126,7 +125,8 @@ struct Options {
 	std::string kill = "answered";
 	uint64_t storeLateUs = 0;
 	std::string arrival = "after";
-	std::string silence;
+	std::string orders; // what late_store.py does next
+	int silentMs = 0;
 };
 
 struct World {
@@ -140,7 +140,6 @@ struct World {
 	uint64_t worstSeenUs = 0;
 	uint64_t worstArrivalUs = 0;
 	uint64_t worstAnswerUs = 0;
-	uint64_t lastAnswerUs = 0; // from the last request to its answer
 	uint32_t faultsCaught = 0;
 
 	bool lost() { return options.loss > 0 && (int)(chance() % 100) < options.loss; }
@@ -338,7 +337,6 @@ std::vector<Answer> ask(World& r_world, Bot& r_bot, std::vector<std::pair<uint32
 		out.push_back(r_bot.answers[request.first]);
 		if (answered) {
 			r_world.worstAnswerUs = std::max(r_world.worstAnswerUs, r_bot.answeredUs[request.first] - start);
-			r_world.lastAnswerUs = r_bot.answeredUs[request.first] - start;
 		}
 	}
 	return out;
@@ -589,20 +587,45 @@ Bot* comeBack(World& r_world) {
 	return a;
 }
 
+// Tell late_store.py what to do from now on, and let it read that.
+void order(World& r_world, std::string const& p_order) {
+	std::FILE* file = std::fopen(r_world.options.orders.c_str(), "w");
+	if (file == nullptr) {
+		r_world.fail("the store takes no orders");
+		return;
+	}
+	std::fprintf(file, "%s\n", p_order.c_str());
+	std::fclose(file);
+	serve(r_world, nowUs() + 50'000, [] { return false; });
+}
+
 // A asks for a piece, and the server dies before the answer: before the commit, or between the commit and telling of
-// it. Nobody may have been told; asked again under the same number it is one piece. The moment is taken from the last
-// answer: a commit is the last thing the store is asked, so it is durable one lateness before the answer. What the
+// it. Nobody may have been told; asked again under the same number it is one piece. late_store.py says when the
+// commit with the piece's row goes by: it is durable at once, and the server hears of it one lateness later. What the
 // new server holds says on which side of the commit the kill fell, and on the wrong side the turn does not count.
 void dieBeforeTheAnswer(World& r_world, Bot& r_bot, Piece const& p_piece) {
 	const bool committed = r_world.options.kill == "committed";
 	const uint64_t late = r_world.options.storeLateUs;
-	if (late == 0 || r_world.lastAnswerUs < 2 * late) {
-		r_world.fail("the store is not late enough to time the kill");
+	if (late == 0) {
+		r_world.fail("the store is not late, so the kill cannot be timed");
 		return;
 	}
-	const uint64_t wait = committed ? r_world.lastAnswerUs - late / 2 : r_world.lastAnswerUs / 3;
+	const std::string seen = r_world.options.orders + ".seen";
+	if (committed) {
+		std::string row;
+		for (const unsigned char byte : netphys::store::rowValue(pieceRow(p_piece))) {
+			char digits[3];
+			std::snprintf(digits, sizeof digits, "%02x", byte);
+			row += digits;
+		}
+		order(r_world, "watch " + row);
+	}
 	send(r_world, r_bot, encodePiece(COMMAND_BUILD, p_piece));
-	serve(r_world, nowUs() + wait, [] { return false; });
+	if (committed && !serve(r_world, nowUs() + GIVE_UP_US, [&] { return access(seen.c_str(), F_OK) == 0; })) {
+		r_world.fail("the commit was not seen to go by");
+		return;
+	}
+	serve(r_world, nowUs() + late / 2, [] { return false; });
 	const uint32_t number = p_piece.number;
 	for (std::unique_ptr<Bot> const& bot : r_world.bots) {
 		if (bot->answers.contains(number) && bot->player == r_bot.player) {
@@ -631,10 +654,7 @@ void dieBeforeTheAnswer(World& r_world, Bot& r_bot, Piece const& p_piece) {
 // The store says nothing for longer than the server waits. Whatever the answer is, the same request asked again makes
 // one piece, and everyone is told of it.
 void buildThroughSilence(World& r_world, Bot& r_bot, Piece const& p_piece) {
-	if (std::system(r_world.options.silence.c_str()) != 0) {
-		r_world.fail("the store was not silenced");
-		return;
-	}
+	order(r_world, "silent " + std::to_string(r_world.options.silentMs));
 	const uint64_t until = nowUs() + 30'000'000;
 	send(r_world, r_bot, encodePiece(COMMAND_BUILD, p_piece));
 	while (nowUs() < until) {
@@ -711,7 +731,7 @@ void turn(World& r_world) {
 		return;
 	}
 	buildAll(r_world, *b, { second }, true);
-	if (!options.silence.empty()) {
+	if (options.silentMs != 0) {
 		buildThroughSilence(r_world, *a, pieceOfSituation(r_world, A, number++));
 	}
 	if (options.situation == 6) {
@@ -780,7 +800,8 @@ int main(int p_count, char** p_arguments) {
 		{ "--kill", [&](std::string const& v) { options.kill = v; } },
 		{ "--store-late", [&](std::string const& v) { options.storeLateUs = std::stoull(v) * 1000; } },
 		{ "--arrival", [&](std::string const& v) { options.arrival = v; } },
-		{ "--silence", [&](std::string const& v) { options.silence = v; } },
+		{ "--orders", [&](std::string const& v) { options.orders = v; } },
+		{ "--silent", [&](std::string const& v) { options.silentMs = std::stoi(v); } },
 		{ "--first-number", [&](std::string const& v) { options.firstNumber = (uint32_t)std::stoul(v); } }
 	};
 	for (int index = 1; index + 1 < p_count; index += 2) {

@@ -76,8 +76,8 @@ No level makes a read of the store fail, and the store of `build_proof` never fa
 - **A zone that couldn't be read came up empty,** and a newcomer was told that this was all. The read is now tried again, and
   nobody is told anything of a zone until it has been read.
 
-`build_proof` now fails each read of a build in turn, for a moment and for good. With either fault put back it fails. No level has been
-run again since, and none has a store that fails, so that is the next attribute to change.
+`build_proof` now fails each read of a build in turn, for a moment and for good. With either fault put back it fails. Iteration 2 has
+a store that is late or silent.
 
 The gate `web_transport_unreliable` found a third. The hook that tells the fate of a datagram was never set to nothing in a new
 connection, so a program that doesn't use the hook called whatever was in memory. netphysd uses it, and so no level could see
@@ -104,6 +104,34 @@ commit is durable one lateness before the server hears of it, and that's the gap
 several things in turn, and each answer is late.
 
 The judge has one more planted fault, eleven in all: a build that was asked again and made two.
+
+Two people, nothing lost, and no pieces standing unless the row says so:
+
+| Level | First run | After the repairs below |
+| --- | --- | --- |
+| Killed a second after the last answer | 8 of 8 | 8 of 8 |
+| Somebody connects during a build, 1,000 pieces | 8 of 8 | 8 of 8 |
+| The store 50 ms late | 6 of 8 | 8 of 8 |
+| The store 200 ms late | 6 of 8 | 8 of 8 |
+| Killed before the commit, the store 200 ms late | 6 of 8 | 8 of 8 |
+| Killed between the commit and telling of it, the store 200 ms late | 0 of 8, by the test's own fault | 8 of 8 |
+| The store silent for 7 seconds | not counted: the run was cut off | 0 of 8, by bug A below |
+| The store silent for 3 seconds, a level that was added after the first run | not run | 8 of 8 |
+
+What they found:
+
+- **A viewer was told late when two requests came together.** netphysd answered the first, committed the second, and only then told
+  anyone of the first: up to 1.0 s after its answer with the store 200 ms late. It now tells everyone after each commit.
+- **The kill was timed by a guess, and always fell before the commit.** The test took the moment from the answer before. The proxy now
+  says when the commit goes by.
+- **A store that is silent for more than 5 seconds kills netphysd.** This is [bug A](../bug-a-fdb-stall-uaf.md), which is on `main`
+  too: the server stops waiting, and the late answer wakes a task that was freed. It isn't repaired here, because the decision is to
+  move netphysd onto FoundationDB's runtime. Until then this level fails.
+
+An answer waits for the store about seven times, so it takes 1.4 s when the store is 200 ms late. No bar was set for that. netphysd serves nobody
+else in that time.
+
+The eleven levels of iteration 1 were run again on this server, by mailbox: 8 of 8 on each.
 
 ## What people see, in a lane of its own
 

@@ -6,6 +6,7 @@
 Passes every connection on 127.0.0.1:PORT to 127.0.0.1:STORE_PORT, where an fdbserver listens that gives PORT as its
 address (`-p 127.0.0.1:PORT -l 127.0.0.1:STORE_PORT`). The file ORDERS changes what happens to the store's answers from
 then on: `late MS` holds each one back so long, and `silent MS` holds back everything until that time is over.
+`watch HEX` makes the file ORDERS.seen when a request with those bytes has gone by, which is how a commit is known.
 Requests always pass at once, so what the store commits is durable before anyone hears of it.
 """
 
@@ -16,11 +17,14 @@ import time
 
 late = 0.0
 silent_until = 0.0
+watched = b""
+seen_file = ""
 
 
 async def follow(orders):
-    global late, silent_until
+    global late, silent_until, watched, seen_file
     seen = None
+    seen_file = orders + ".seen"
     while True:
         try:
             stamp = os.stat(orders).st_mtime_ns
@@ -32,6 +36,8 @@ async def follow(orders):
                         late = float(words[1]) / 1000
                     elif words[0] == "silent":
                         silent_until = time.monotonic() + float(words[1]) / 1000
+                    elif words[0] == "watch":
+                        watched = bytes.fromhex(words[1])
                     print(*words, flush=True)
         except FileNotFoundError:
             pass
@@ -39,9 +45,15 @@ async def follow(orders):
 
 
 async def requests(reader, writer):
+    global watched
+    tail = b""
     while data := await reader.read(1 << 16):
         writer.write(data)
         await writer.drain()
+        tail = tail[-512:] + data  # the bytes may lie across two reads
+        if watched and watched in tail:
+            watched = b""
+            open(seen_file, "w").close()
 
 
 async def answers(reader, writer):
@@ -52,8 +64,11 @@ async def answers(reader, writer):
             due, data = item
             while (wait := max(due, silent_until) - time.monotonic()) > 0:
                 await asyncio.sleep(wait)
-            writer.write(data)
-            await writer.drain()
+            try:
+                writer.write(data)
+                await writer.drain()
+            except ConnectionError:
+                return  # whoever asked has gone
 
     releasing = asyncio.create_task(release())
     while data := await reader.read(1 << 16):

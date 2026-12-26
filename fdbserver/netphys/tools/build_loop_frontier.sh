@@ -20,6 +20,7 @@ if [ "${1:-}" = serve ]; then # serve DIR PORT: kill the netphysd of this world 
 		kill -9 "$(cat "$world/netphysd.pid")" 2>/dev/null
 		while kill -0 "$(cat "$world/netphysd.pid")" 2>/dev/null; do sleep 0.02; done
 	fi
+	cat "$world/netphysd.out" >> "$world/netphysd.before" 2> /dev/null # what the killed one said
 	: > "$world/netphysd.out"
 	# shellcheck disable=SC2046
 	env NETPHYSD_CLUSTER_FILE="$world/fdb.cluster" NETPHYSD_GUEST_SHA="$(sha256sum "$GUEST_ELF" | cut -d' ' -f1)" \
@@ -57,11 +58,9 @@ if [ "${1:-}" = turn ]; then # turn SITUATION PEOPLE PIECES LOSS [name=value...]
 	(umask 077 && head -c 32 /dev/urandom | base64 -w0 > "$world/certs/ca-seed.b64")
 	bash "$0" serve "$world" "$port" || { echo "{\"situation\": $situation, \"success\": false, \"wrong\": [\"no server\"]}"; exit 0; }
 	[ -z "${LATE:-}" ] || echo "late $LATE" > "$world/late"
-	silence=()
-	[ -z "${SILENT:-}" ] || silence=(--silence "echo 'silent $SILENT' > '$world/late'")
 	timeout 100 "$BUILD_LOOP" --cert-dir "$world/certs" --port "$port" --zone 7801 --situation "$situation" \
 		--people "$people" --pieces "$pieces" --loss "$loss" --kill "${KILL:-answered}" --store-late "${LATE:-0}" \
-		--arrival "${ARRIVAL:-after}" "${silence[@]}" --restart "bash '$0' serve '$world' $port" ||
+		--arrival "${ARRIVAL:-after}" --orders "$world/late" --silent "${SILENT:-0}" --restart "bash '$0' serve '$world' $port" ||
 		[ $? -ne 124 ] || echo "{\"situation\": $situation, \"success\": false, \"wrong\": [\"did not end\"]}"
 	exit 0
 fi
