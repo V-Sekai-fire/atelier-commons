@@ -21,10 +21,14 @@
 // build_loop.cpp — bots that go once round the game loop on a live netphysd, and the judge of the turn.
 //
 //   build_loop --cert-dir DIR --port N --zone Z --situation 0..7 [--people N] [--pieces N] [--loss PERCENT]
-//              [--restart COMMAND] [--first-number N]
+//              [--restart COMMAND] [--first-number N] [--kill answered|idle|asked|committed] [--store-late MS]
+//              [--arrival after|during] [--silence COMMAND]
 //
-// A and B build, everyone watches, and COMMAND kills and starts the server once every build is answered. The bars
-// are in BUILD_LOOP_CHANGELOG.md. The judge then reads the same turn again with each fault planted
+// A and B build, everyone watches, and COMMAND kills and starts the server. --kill says when: as the last answer
+// arrives, a second after it, or while a build is on its way, before or after its commit. The last two need a store
+// whose every answer is MS late (tools/late_store.py), because that is what holds the moment open. --arrival during
+// has somebody connect while a build is on its way. --silence makes the store say nothing for a while, with a build on
+// its way. The bars are in BUILD_LOOP_CHANGELOG.md. The judge then reads the same turn again with each fault planted
 // in what was seen, and must find every one. It prints one JSON line and exits 0 when the turn succeeded.
 extern "C" {
 #include "fz_ca.h"
@@ -49,6 +53,7 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include <netinet/in.h>
 #include <poll.h>
 #include <random>
+#include <set>
 #include <string>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -118,6 +123,10 @@ struct Options {
 	int loss = 0;
 	std::string restart;
 	uint32_t firstNumber = 1;
+	std::string kill = "answered";
+	uint64_t storeLateUs = 0;
+	std::string arrival = "after";
+	std::string silence;
 };
 
 struct World {
@@ -131,6 +140,7 @@ struct World {
 	uint64_t worstSeenUs = 0;
 	uint64_t worstArrivalUs = 0;
 	uint64_t worstAnswerUs = 0;
+	uint64_t lastAnswerUs = 0; // from the last request to its answer
 	uint32_t faultsCaught = 0;
 
 	bool lost() { return options.loss > 0 && (int)(chance() % 100) < options.loss; }
@@ -166,7 +176,7 @@ void hear(Bot& r_bot, const uint8_t* p_bytes, size_t p_count) {
 	const uint64_t now = nowUs();
 	netphys::IslandHeartbeat heartbeat;
 	if (std::optional<Piece> piece = decodePiece(COMMAND_BUILT, p_bytes, p_count)) {
-		if (r_bot.gone.count(piece->number) != 0) {
+		if (r_bot.gone.contains(piece->number)) {
 			return; // a gid is never given twice, so this is an older packet that came late
 		}
 		std::pair<std::map<uint32_t, Seen>::iterator, bool> put =
@@ -242,6 +252,7 @@ bool serve(World& r_world, uint64_t p_untilUs, std::function<bool()> const& p_do
 			return false;
 		}
 		std::vector<struct pollfd> waiting;
+		waiting.reserve(r_world.bots.size());
 		for (std::unique_ptr<Bot>& bot : r_world.bots) {
 			waiting.push_back({ bot->descriptor, POLLIN, 0 });
 		}
@@ -307,7 +318,7 @@ std::vector<Answer> ask(World& r_world, Bot& r_bot, std::vector<std::pair<uint32
 		size_t open = 0;
 		const bool due = r_bot.beats - asked >= ASK_AGAIN_BEATS;
 		for (std::pair<uint32_t, PacketBytes> const& request : p_requests) {
-			if (r_bot.answers.count(request.first) == 0) {
+			if (!r_bot.answers.contains(request.first)) {
 				open++;
 				if (due) {
 					send(r_world, r_bot, request.second);
@@ -327,6 +338,7 @@ std::vector<Answer> ask(World& r_world, Bot& r_bot, std::vector<std::pair<uint32
 		out.push_back(r_bot.answers[request.first]);
 		if (answered) {
 			r_world.worstAnswerUs = std::max(r_world.worstAnswerUs, r_bot.answeredUs[request.first] - start);
+			r_world.lastAnswerUs = r_bot.answeredUs[request.first] - start;
 		}
 	}
 	return out;
@@ -377,6 +389,7 @@ Piece pieceOfSituation(World const& p_world, uint32_t p_player, uint32_t p_numbe
 // Build, and hold every session to having each piece in time. The pieces that were made, by gid.
 std::vector<Piece> buildAll(World& r_world, Bot& r_bot, std::vector<Piece> p_pieces, bool p_timed) {
 	std::vector<std::pair<uint32_t, PacketBytes>> requests;
+	requests.reserve(p_pieces.size());
 	for (Piece const& piece : p_pieces) {
 		requests.emplace_back(piece.number, encodePiece(COMMAND_BUILD, piece));
 	}
@@ -400,11 +413,11 @@ std::vector<Piece> buildAll(World& r_world, Bot& r_bot, std::vector<Piece> p_pie
 		const uint64_t answered = r_bot.answeredUs[number];
 		serve(r_world, answered + 3'000'000, [&] {
 			return std::all_of(r_world.bots.begin(), r_world.bots.end(), [&](std::unique_ptr<Bot> const& p_bot) {
-				return p_bot->pieces.count(piece.number) != 0;
+				return p_bot->pieces.contains(piece.number);
 			});
 		});
 		for (std::unique_ptr<Bot> const& bot : r_world.bots) {
-			std::map<uint32_t, Seen>::const_iterator seen = bot->pieces.find(piece.number);
+			const auto seen = bot->pieces.find(piece.number);
 			if (seen == bot->pieces.end()) {
 				r_world.fail("a viewer was not told of a build");
 				continue;
@@ -442,7 +455,7 @@ std::string judge(std::vector<View> const& p_views,
 			return "a piece changed";
 		}
 		for (std::pair<const uint32_t, Piece> const& piece : p_standing) {
-			std::map<uint32_t, Piece>::const_iterator seen = view.pieces.find(piece.first);
+			const auto seen = view.pieces.find(piece.first);
 			if (seen == view.pieces.end()) {
 				return "a piece is missing";
 			}
@@ -468,11 +481,11 @@ void removeOne(World& r_world, Bot& r_bot, uint32_t p_gid, uint32_t p_number) {
 	const uint64_t answered = r_bot.answeredUs[p_number];
 	serve(r_world, answered + 6'000'000, [&] {
 		return std::none_of(r_world.bots.begin(), r_world.bots.end(), [&](std::unique_ptr<Bot> const& p_bot) {
-			return p_bot->pieces.count(p_gid) != 0;
+			return p_bot->pieces.contains(p_gid);
 		});
 	});
 	for (std::unique_ptr<Bot> const& bot : r_world.bots) {
-		std::map<uint32_t, uint64_t>::const_iterator told = bot->gone.find(p_gid);
+		const auto told = bot->gone.find(p_gid);
 		if (told == bot->gone.end() || told->second > answered + SEEN_WITHIN_US) {
 			r_world.fail("a viewer was told of a removal late");
 		}
@@ -522,6 +535,14 @@ const std::vector<std::pair<std::string, std::function<void(std::vector<View>&, 
 	             } },
 	           { "never told that it is all",
 	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) { r_views.front().all = false; } },
+	           { "a build that was asked again made two",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>& r_standing) {
+	                 Piece piece = r_standing.rbegin()->second;
+	                 piece.number++;
+	                 for (View& view : r_views) {
+	                     view.pieces[piece.number] = piece;
+	                 }
+	             } },
 	           { "a piece that changed on the way",
 	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) { r_views.back().changes++; } } };
 
@@ -556,6 +577,78 @@ void judgeWorld(World& r_world) {
 	}
 }
 
+// Everyone comes back after the server was killed.
+Bot* comeBack(World& r_world) {
+	if (std::system(r_world.options.restart.c_str()) != 0) {
+		r_world.fail("the server did not come back");
+		return nullptr;
+	}
+	r_world.bots.clear();
+	Bot* a = arrive(r_world, A);
+	arrive(r_world, B);
+	return a;
+}
+
+// A asks for a piece, and the server dies before the answer: before the commit, or between the commit and telling of
+// it. Nobody may have been told; asked again under the same number it is one piece. The moment is taken from the last
+// answer: a commit is the last thing the store is asked, so it is durable one lateness before the answer. What the
+// new server holds says on which side of the commit the kill fell, and on the wrong side the turn does not count.
+void dieBeforeTheAnswer(World& r_world, Bot& r_bot, Piece const& p_piece) {
+	const bool committed = r_world.options.kill == "committed";
+	const uint64_t late = r_world.options.storeLateUs;
+	if (late == 0 || r_world.lastAnswerUs < 2 * late) {
+		r_world.fail("the store is not late enough to time the kill");
+		return;
+	}
+	const uint64_t wait = committed ? r_world.lastAnswerUs - late / 2 : r_world.lastAnswerUs / 3;
+	send(r_world, r_bot, encodePiece(COMMAND_BUILD, p_piece));
+	serve(r_world, nowUs() + wait, [] { return false; });
+	const uint32_t number = p_piece.number;
+	for (std::unique_ptr<Bot> const& bot : r_world.bots) {
+		if (bot->answers.contains(number) && bot->player == r_bot.player) {
+			r_world.fail("the kill missed its moment: it was answered");
+			return;
+		}
+		if (bot->pieces.size() != r_world.standing.size()) {
+			r_world.fail("somebody was told of a piece before its answer was due");
+			return;
+		}
+	}
+	Bot* a = comeBack(r_world);
+	if (a == nullptr) {
+		return;
+	}
+	serve(r_world, nowUs() + 4'000'000, [&] { return a->allUs != 0; });
+	const size_t expected = r_world.standing.size() + (committed ? 1 : 0);
+	if (a->pieces.size() != expected) {
+		r_world.fail(committed ? "the kill missed its moment: nothing was committed"
+		                       : "the kill missed its moment: it was committed");
+		return;
+	}
+	buildAll(r_world, *a, { p_piece }, false);
+}
+
+// The store says nothing for longer than the server waits. Whatever the answer is, the same request asked again makes
+// one piece, and everyone is told of it.
+void buildThroughSilence(World& r_world, Bot& r_bot, Piece const& p_piece) {
+	if (std::system(r_world.options.silence.c_str()) != 0) {
+		r_world.fail("the store was not silenced");
+		return;
+	}
+	const uint64_t until = nowUs() + 30'000'000;
+	send(r_world, r_bot, encodePiece(COMMAND_BUILD, p_piece));
+	while (nowUs() < until) {
+		serve(r_world, nowUs() + 2'000'000, [&] { return r_bot.answers.contains(p_piece.number); });
+		if (r_bot.answers.contains(p_piece.number) && r_bot.answers[p_piece.number].code == ANSWER_COMMITTED) {
+			break;
+		}
+		r_bot.answers.erase(p_piece.number); // "the database did not take it" is no answer to whether it stands
+		send(r_world, r_bot, encodePiece(COMMAND_BUILD, p_piece));
+	}
+	r_bot.answers.erase(p_piece.number);
+	buildAll(r_world, r_bot, { p_piece }, false);
+}
+
 void turn(World& r_world) {
 	Options const& options = r_world.options;
 	Bot* a = arrive(r_world, A);
@@ -579,7 +672,7 @@ void turn(World& r_world) {
 		std::vector<Piece> crowd;
 		for (int index = made; index < std::min(options.pieces, made + 16); index++) {
 			Piece piece = pieceOfSituation(r_world, A, number++);
-			piece.micrometres[0] = 10'000 * index;
+			piece.micrometres[0] = INT64_C(10'000) * index;
 			crowd.push_back(piece);
 		}
 		buildAll(r_world, *a, crowd, false);
@@ -598,7 +691,7 @@ void turn(World& r_world) {
 		return;
 	}
 	// B builds from what B was shown, not from what A asked for.
-	std::map<uint32_t, Seen>::const_iterator shown = b->pieces.find(first[0].number);
+	const auto shown = b->pieces.find(first[0].number);
 	if (shown == b->pieces.end()) {
 		return;
 	}
@@ -613,7 +706,14 @@ void turn(World& r_world) {
 		second.colour[1] = 180;
 		second.micrometres[1] += 300'000;
 	}
+	// Somebody is still being told of what stands while this build is on its way.
+	if (options.arrival == "during" && arrive(r_world, 204) == nullptr) {
+		return;
+	}
 	buildAll(r_world, *b, { second }, true);
+	if (!options.silence.empty()) {
+		buildThroughSilence(r_world, *a, pieceOfSituation(r_world, A, number++));
+	}
 	if (options.situation == 6) {
 		removeOne(r_world, *a, first[0].number, number++);
 	}
@@ -631,14 +731,20 @@ void turn(World& r_world) {
 	if (!options.restart.empty()) {
 		std::vector<Piece> last = { pieceOfSituation(r_world, A, number++) };
 		last[0].micrometres[1] += 600'000;
-		buildAll(r_world, *a, last, false);
-		if (std::system(options.restart.c_str()) != 0) {
-			r_world.fail("the server did not come back");
-			return;
+		if (options.kill == "asked" || options.kill == "committed") {
+			dieBeforeTheAnswer(r_world, *a, last[0]);
+			if (!r_world.wrong.empty()) {
+				return;
+			}
+		} else {
+			buildAll(r_world, *a, last, false);
+			if (options.kill == "idle") {
+				serve(r_world, nowUs() + 1'000'000, [] { return false; });
+			}
+			if (comeBack(r_world) == nullptr) {
+				return;
+			}
 		}
-		r_world.bots.clear();
-		arrive(r_world, A);
-		arrive(r_world, B);
 	}
 	Bot* c = arrive(r_world, 203);
 	if (c == nullptr) {
@@ -671,16 +777,25 @@ int main(int p_count, char** p_arguments) {
 		{ "--pieces", [&](std::string const& v) { options.pieces = std::stoi(v); } },
 		{ "--loss", [&](std::string const& v) { options.loss = std::stoi(v); } },
 		{ "--restart", [&](std::string const& v) { options.restart = v; } },
+		{ "--kill", [&](std::string const& v) { options.kill = v; } },
+		{ "--store-late", [&](std::string const& v) { options.storeLateUs = std::stoull(v) * 1000; } },
+		{ "--arrival", [&](std::string const& v) { options.arrival = v; } },
+		{ "--silence", [&](std::string const& v) { options.silence = v; } },
 		{ "--first-number", [&](std::string const& v) { options.firstNumber = (uint32_t)std::stoul(v); } }
 	};
 	for (int index = 1; index + 1 < p_count; index += 2) {
-		std::map<std::string, std::function<void(std::string const&)>>::const_iterator flag =
+		const auto flag =
 		    flags.find(p_arguments[index]);
 		if (flag == flags.end()) {
 			std::fprintf(stderr, "build_loop: unknown option %s\n", p_arguments[index]);
 			return 2;
 		}
 		flag->second(p_arguments[index + 1]);
+	}
+	if (!std::set<std::string>{ "answered", "idle", "asked", "committed" }.contains(options.kill) ||
+	    !std::set<std::string>{ "after", "during" }.contains(options.arrival)) {
+		std::fprintf(stderr, "build_loop: unknown --kill or --arrival\n");
+		return 2;
 	}
 	world.chance.seed((uint32_t)options.situation + 1);
 	fz_set_fixed_time((int64_t)time(nullptr));

@@ -6,7 +6,10 @@
 #   build_loop_frontier.sh PEOPLE PIECES LOSS [name=value for netphysd...]
 #
 # Binaries: FDB_SERVER, FDB_CLI, SEED, NETPHYSD, BUILD_LOOP, GUEST_ELF. JOBS (4) turns run at once. DISK=1 keeps the
-# cluster on the disk. Prints one line a turn, then the level's successes and regret.
+# cluster on the disk. KILL (answered) is when the server dies: answered, idle, asked or committed. LATE=MS makes each
+# answer of the store that much later, and ARRIVAL=during has somebody connect while a build is on its way. SILENT=MS
+# has the store say nothing for that long, with a build on its way. Prints one line a turn, then the level's successes
+# and regret.
 set -uo pipefail
 : "${FDB_SERVER:?}" "${FDB_CLI:?}" "${SEED:?}" "${NETPHYSD:?}" "${BUILD_LOOP:?}" "${GUEST_ELF:?}"
 export FDB_SERVER FDB_CLI SEED NETPHYSD BUILD_LOOP GUEST_ELF
@@ -38,17 +41,27 @@ if [ "${1:-}" = turn ]; then # turn SITUATION PEOPLE PIECES LOSS [name=value...]
 	mkdir -p "$world/data" "$world/logs" "$world/certs"
 	echo "$*" > "$world/extra"
 	echo "loop:world@127.0.0.1:$store" > "$world/fdb.cluster"
-	"$FDB_SERVER" -p "127.0.0.1:$store" -C "$world/fdb.cluster" -d "$world/data" -L "$world/logs" \
+	listen=()
+	if [ -n "${LATE:-}${SILENT:-}" ]; then # everyone reaches the store through late_store.py, which is quick until it is told
+		listen=(-l "127.0.0.1:$((store + 100))")
+		python3 "$(dirname "$0")/late_store.py" "$store" "$((store + 100))" "$world/late" < /dev/null > "$world/late.out" 2>&1 &
+		late=$!
+	fi
+	"$FDB_SERVER" -p "127.0.0.1:$store" "${listen[@]}" -C "$world/fdb.cluster" -d "$world/data" -L "$world/logs" \
 		< /dev/null > "$world/fdb.out" 2>&1 &
 	cluster=$!
-	trap 'kill -9 $cluster $(cat "$world/netphysd.pid" 2>/dev/null) 2>/dev/null' EXIT
+	trap 'kill -9 $cluster ${late:-} $(cat "$world/netphysd.pid" 2>/dev/null) 2>/dev/null' EXIT
 	timeout 60 "$FDB_CLI" -C "$world/fdb.cluster" --exec 'configure new single ssd' --timeout 50 > "$world/configure.out" 2>&1
 	SEED_ZONES=7801 SEED_PLAYERS=201,202 SEED_BUILDERS=201,202,203 "$SEED" "$world/fdb.cluster" "$GUEST_ELF" \
 		> "$world/seed.out" 2>&1
 	(umask 077 && head -c 32 /dev/urandom | base64 -w0 > "$world/certs/ca-seed.b64")
 	bash "$0" serve "$world" "$port" || { echo "{\"situation\": $situation, \"success\": false, \"wrong\": [\"no server\"]}"; exit 0; }
+	[ -z "${LATE:-}" ] || echo "late $LATE" > "$world/late"
+	silence=()
+	[ -z "${SILENT:-}" ] || silence=(--silence "echo 'silent $SILENT' > '$world/late'")
 	timeout 100 "$BUILD_LOOP" --cert-dir "$world/certs" --port "$port" --zone 7801 --situation "$situation" \
-		--people "$people" --pieces "$pieces" --loss "$loss" --restart "bash '$0' serve '$world' $port" ||
+		--people "$people" --pieces "$pieces" --loss "$loss" --kill "${KILL:-answered}" --store-late "${LATE:-0}" \
+		--arrival "${ARRIVAL:-after}" "${silence[@]}" --restart "bash '$0' serve '$world' $port" ||
 		[ $? -ne 124 ] || echo "{\"situation\": $situation, \"success\": false, \"wrong\": [\"did not end\"]}"
 	exit 0
 fi
@@ -61,5 +74,5 @@ ROOT="$(mktemp -d "$base/build-loop.XXXXXX")"
 export ROOT
 seq 0 7 | xargs -P "${JOBS:-4}" -I{} bash "$0" turn {} "$people" "$pieces" "$loss" "$@" | sort | tee "$ROOT/table"
 won="$(grep -c '"success": true' "$ROOT/table")"
-echo "LEVEL people=$people pieces=$pieces loss=$loss disk=${DISK:-0} $* : $won of 8, regret $(awk -v w="$won" 'BEGIN { print (w >= 1 ? 1 : 0) - w / 8 }')"
+echo "LEVEL people=$people pieces=$pieces loss=$loss disk=${DISK:-0} kill=${KILL:-answered} late=${LATE:-0} silent=${SILENT:-0} arrival=${ARRIVAL:-after} $* : $won of 8, regret $(awk -v w="$won" 'BEGIN { print (w >= 1 ? 1 : 0) - w / 8 }')"
 if [ "$won" = 8 ] || [ -z "${KEEP:-}" ]; then rm -rf "$ROOT"; else echo "kept: $ROOT"; fi
