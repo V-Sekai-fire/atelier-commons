@@ -792,6 +792,9 @@
         '';
       };
 
+      # .#client-crowd-kinds — what the client draws a crowd in, baked of its avatars. gates/client_crowd_kinds.sh holds it.
+      clientCrowdKinds = pkgs.callPackage ./client/nix/crowd_kinds.nix { };
+
       # .#blake3_known_answers — contrib/blake3/blake3.h against the BLAKE3 reference repository's known answers
       # (contrib/blake3/test/test_vectors.json), for gates/no_fnv.sh to run. The build also links the header as a
       # freestanding rv64imac guest, with the map guest's compiler, to show it needs no C++ standard library.
@@ -1922,6 +1925,7 @@ EOF
         client-engine-custom-build = import ./desk/engine.nix { inherit pkgs; };
         logic_language_tools = logicLanguageTools;
         blake3_known_answers = blake3KnownAnswers;
+        client-crowd-kinds = clientCrowdKinds;
         logic_language_diagrams = logicLanguageDiagrams;
         khronos_interactivity_schema = khronosInteractivitySchema;
         json_schema_validator = jsonSchemaValidator;

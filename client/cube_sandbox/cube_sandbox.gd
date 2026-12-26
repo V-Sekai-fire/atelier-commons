@@ -23,6 +23,7 @@ const Pointing := preload("pointing.gd")
 const Avatar := preload("avatar.gd")
 const PlayerOnTick := preload("player_on_tick.gd")
 const PeerBodies := preload("peer_bodies.gd")
+const Looks := preload("person_looks.gd")
 
 const CUBE_SIZE_METRES := 0.18
 const RECONNECT_INTERVAL_SECONDS := 0.5
@@ -198,6 +199,7 @@ func _ready() -> void:
 	for setting: StringName in [&"fixed_seconds", &"floor_ticks", &"ceiling_ticks", &"percentile"]:
 		feed.players.buffer.set(setting, feed.buffer.get(setting))
 	peers.avatar_path = configuration.peer_avatar
+	peers.crowd_files = configuration.crowd
 	peers.prepare()
 	feed.dead_reckoning = configuration.dead_reckoning
 	joints.mode = clampi(int(configuration.get("joints", 0)), 0, JointDisplay.Mode.size() - 1)
@@ -248,6 +250,8 @@ func set_person(p_source: Node3D) -> bool:
 		if not avatar.setup(avatar_path):
 			avatar.queue_free()
 			avatar = null
+		else:
+			Looks.wear(avatar.find_children("*", "GeometryInstance3D", true, false), player)
 	# The wearer's eyes do not draw their own head; every other camera does not draw the headless copy.
 	var eyes: Camera3D = person.eye_camera()
 	if eyes != null:

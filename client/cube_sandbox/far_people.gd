@@ -4,15 +4,16 @@ extends MultiMeshInstance3D
 ## The people who are far away, all in one drawing: one coarse mesh made here from the same avatar the near ones wear,
 ## so that a person keeps their shape and colours when they come nearer, and walking. The mesh has its places in a
 ## texture, for standing and for PHASES moments of a stride, and the shader goes between them; what a person costs the
-## main thread is sixteen numbers in a buffer.
+## main thread is twenty numbers in a buffer.
 ##
 ## Made by joining the vertices that share a cell of CELL_METRES at rest, which needs nothing the engine has only in
 ## its editor. Posed by turning thighs, shins and arms about the model's own axes; nothing here is tracked.
 
 const Avatar := preload("avatar.gd")
+const Looks := preload("person_looks.gd")
 const PHASES := 16
 const CELL_METRES := 0.035
-const FLOATS := 16
+const FLOATS := 20 # the engine's order: a transform, a colour, four of our own
 const THIGH_SWING := deg_to_rad(24.0)
 const KNEE_BEND := deg_to_rad(48.0)
 const ARM_SWING := deg_to_rad(20.0)
@@ -25,7 +26,12 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 uniform sampler2D places : filter_nearest, repeat_disable;
 varying float share;
+varying vec3 colour;
 void vertex() {
+	// What light a vertex has of hair and of clothes is apart from the rest, for only those are dyed. The dyes are in the
+	// instance's colour, and what does not go into it is in the fourth of its own numbers.
+	int rest = int(INSTANCE_CUSTOM.w + 0.5);
+	colour = CUSTOM0.rgb + CUSTOM1.rgb * COLOR.rgb + CUSTOM2.rgb * vec3(COLOR.a, vec2(float(rest >> 10), float(rest & 1023)) / STEPS);
 	float at = fract(INSTANCE_CUSTOM.x) * float(PHASES);
 	int phase = int(at);
 	vec3 walking = mix(texelFetch(places, ivec2(VERTEX_ID, 1 + phase), 0).xyz,
@@ -37,7 +43,7 @@ void fragment() {
 	if (share <= fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))))) {
 		discard;
 	}
-	ALBEDO = COLOR.rgb;
+	ALBEDO = colour;
 	ROUGHNESS = 1.0;
 }
 "
@@ -100,30 +106,36 @@ func make(p_model: Node3D) -> bool:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = standing
 	arrays[Mesh.ARRAY_NORMAL] = _normals(standing, cells.indices)
-	arrays[Mesh.ARRAY_COLOR] = cells.colours
+	arrays[Mesh.ARRAY_CUSTOM0] = cells.colours[Looks.Part.OTHER].to_byte_array().to_float32_array()
+	arrays[Mesh.ARRAY_CUSTOM1] = cells.colours[Looks.Part.HAIR].to_byte_array().to_float32_array()
+	arrays[Mesh.ARRAY_CUSTOM2] = cells.colours[Looks.Part.CLOTHES].to_byte_array().to_float32_array()
 	arrays[Mesh.ARRAY_INDEX] = cells.indices
 	triangles = cells.indices.size() / 3
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var format := 0
+	for shift: int in [Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT]:
+		format |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << shift
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, format)
 	var shader := Shader.new()
-	shader.code = SHADER.replace("PHASES", str(PHASES))
+	shader.code = SHADER.replace("PHASES", str(PHASES)).replace("STEPS", str(Looks.STEPS))
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter(&"places", ImageTexture.create_from_image(image))
 	mesh.surface_set_material(0, material)
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
 	multimesh.use_custom_data = true
 	multimesh.mesh = mesh
 	return true
 
 
-## The model's meshes with near vertices made one: places at rest, colours, what bones each hangs from, triangles.
+## The model's meshes with near vertices made one: places at rest, colours by what is dyed as what, what bones each hangs from, triangles.
 static func _joined(p_model: Node3D, p_skeleton: Skeleton3D) -> Dictionary:
 	var cell_of := {}
 	var places: Array[Vector3] = []
 	var counts := PackedInt32Array()
-	var colours := PackedColorArray()
+	var colours: Array[PackedColorArray] = [PackedColorArray(), PackedColorArray(), PackedColorArray()]
 	var influences: Array = []
 	var indices := PackedInt32Array()
 	for instance: MeshInstance3D in p_model.find_children("*", "MeshInstance3D", true, false):
@@ -144,7 +156,9 @@ static func _joined(p_model: Node3D, p_skeleton: Skeleton3D) -> Dictionary:
 			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 			var held := bones.size() / vertices.size()
 			var uvs: Variant = arrays[Mesh.ARRAY_TEX_UV]
-			var paint := _paint_of(instance.get_active_material(surface))
+			var material := instance.get_active_material(surface)
+			var paint := _paint_of(material)
+			var part := Looks.part_of(material.resource_name) if material is ShaderMaterial else Looks.Part.OTHER
 			var picture: Image = paint[0]
 			var cells := PackedInt32Array()
 			var solid := PackedByteArray()
@@ -173,7 +187,8 @@ static func _joined(p_model: Node3D, p_skeleton: Skeleton3D) -> Dictionary:
 				if not cell_of.has(key):
 					cell_of[key] = places.size()
 					places.append(Vector3.ZERO)
-					colours.append(Color(0, 0, 0, 0))
+					for kind in colours.size():
+						colours[kind].append(Color(0, 0, 0, 0))
 					counts.append(0)
 					for influence: Array in by_bone:
 						influence[1] /= whole
@@ -181,7 +196,11 @@ static func _joined(p_model: Node3D, p_skeleton: Skeleton3D) -> Dictionary:
 				var cell: int = cell_of[key]
 				cells.append(cell)
 				places[cell] += place
-				colours[cell] += colour.srgb_to_linear()
+				var linear := colour.srgb_to_linear()
+				var dyed := Looks.dyed_share(part, linear)
+				if dyed > 0.0:
+					colours[part][cell] += linear * dyed
+				colours[Looks.Part.OTHER][cell] += linear * (1.0 - dyed)
 				counts[cell] += 1
 			var corners: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 			for at in range(0, corners.size(), 3):
@@ -194,7 +213,8 @@ static func _joined(p_model: Node3D, p_skeleton: Skeleton3D) -> Dictionary:
 				indices.append_array([one, two, three])
 	for cell in places.size():
 		places[cell] /= counts[cell]
-		colours[cell] = Color(colours[cell].r / counts[cell], colours[cell].g / counts[cell], colours[cell].b / counts[cell])
+		for kind in colours.size():
+			colours[kind][cell] /= counts[cell]
 	return { places = places, colours = colours, influences = influences, indices = _once(indices) }
 
 
@@ -272,15 +292,29 @@ static func _turn(p_skeleton: Skeleton3D, p_bone: String, p_turn: Basis) -> void
 			(parent.inverse() * p_turn * p_skeleton.get_bone_global_pose(bone).basis.orthonormalized()).get_rotation_quaternion())
 
 
-## A place in the drawing for one more person.
-func take_slot() -> int:
+## A place in the drawing for one more person, p_player.
+func take_slot(p_player := 0) -> int:
 	if _free.is_empty():
 		var had := _buffer.size() / FLOATS
 		_buffer.resize(maxi(had * 2, 16) * FLOATS)
 		for slot in range(_buffer.size() / FLOATS - 1, had - 1, -1):
 			_free.append(slot)
 		multimesh.instance_count = _buffer.size() / FLOATS
-	return _free.pop_back()
+	var taken: int = _free.pop_back()
+	dye(taken, Looks.dyes_of(p_player))
+	return taken
+
+
+## p_dyes as dyes_of() has them.
+func dye(p_slot: int, p_dyes: PackedInt32Array) -> void:
+	var hair := Looks.unpacked(p_dyes[0])
+	var at := p_slot * FLOATS + 12
+	_buffer[at] = hair.x
+	_buffer[at + 1] = hair.y
+	_buffer[at + 2] = hair.z
+	_buffer[at + 3] = Looks.unpacked(p_dyes[1]).x
+	_buffer[at + 7] = (p_dyes[1] >> 10 & 1023) << 10 | p_dyes[1] >> 20 & 1023
+	_changed = true
 
 
 func give_back(p_slot: int) -> void:
@@ -304,9 +338,9 @@ func put(p_slot: int, p_root: Vector3, p_turn: float, p_scale: float, p_phase: f
 	_buffer[at + 8] = -across
 	_buffer[at + 10] = along
 	_buffer[at + 11] = p_root.z
-	_buffer[at + 12] = p_phase
-	_buffer[at + 13] = p_walk
-	_buffer[at + 14] = p_share
+	_buffer[at + 16] = p_phase
+	_buffer[at + 17] = p_walk
+	_buffer[at + 18] = p_share
 	_changed = true
 
 

@@ -169,6 +169,10 @@ var players := {}
 var buffer := JitterBuffer.new()
 ## Off, what comes is drawn where it says until the next one, a control: nobody is stepped.
 var stepping := true
+## player -> true: of whom an avatar was taken since whoever draws them cleared this.
+var came := {}
+## The same of who is no longer there.
+var went := {}
 var _tracks := {} # player -> {part -> Track}
 var _turned := {} # player -> the first tick in which the root went the way it goes now
 ## How long the feed has been heard, in seconds, and player -> what that was when their own last avatar was taken. The
@@ -229,6 +233,8 @@ func _receive_avatar(p_feed: RefCounted, p_avatar: Dictionary, p_arrival_usec: i
 	players[player] = p_avatar
 	_last_heard.erase(player)
 	_last_heard[player] = _heard_seconds
+	came[player] = true
+	went.erase(player)
 	var tracks: Dictionary = _tracks.get_or_add(player, {})
 	for part: int in tracks.keys():
 		if part != ROOT and not p_avatar.parts & (1 << part):
@@ -406,6 +412,16 @@ func tick_drawn(p_zone: int, p_now_usec: int) -> float:
 	return clock[0] + (p_now_usec - buffer.delay_seconds * 1e6 - clock[1]) / clock[2]
 
 
+func zones() -> Array:
+	return _clocks.keys()
+
+
+## tick_drawn(), but standing while nothing is heard any more, as drawn() has it.
+func tick_shown_of(p_zone: int, p_now_usec: int) -> float:
+	_stand_or_go_on(p_now_usec)
+	return tick_drawn(p_zone, p_now_usec if _stands_since_usec < 0 else _stands_since_usec)
+
+
 ## The tick a player is drawn at, or -1 when there is no such player.
 func shown_tick(_feed: RefCounted, p_player: int, p_now_usec: int) -> float:
 	return tick_drawn(players[p_player].zone, p_now_usec) if players.has(p_player) else -1.0
@@ -465,6 +481,8 @@ func _stand_or_go_on(p_now_usec: int) -> void:
 
 func remove(_feed: RefCounted, p_player: int) -> void:
 	players.erase(p_player)
+	came.erase(p_player)
+	went[p_player] = true
 	_tracks.erase(p_player)
 	_turned.erase(p_player)
 	_last_heard.erase(p_player)
