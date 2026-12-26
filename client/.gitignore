@@ -1,1 +1,6 @@
 .godot/
+motion_matching/built/
+live_muscles/built/
+live_muscles/study/.pixi/
+live_muscles/study/baked/
+live_muscles/study/run

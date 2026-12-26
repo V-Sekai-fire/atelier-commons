@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "motion_matching_begin"
+compatibility_minimum = "4.8"
+
+[libraries]
+
+windows.x86_64 = "motion_matching.windows.x86_64.dll"
+linux.x86_64 = "motion_matching.linux.x86_64.so"
