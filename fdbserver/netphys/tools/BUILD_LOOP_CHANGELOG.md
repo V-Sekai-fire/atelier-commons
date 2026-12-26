@@ -79,6 +79,10 @@ No level makes a read of the store fail, and the store of `build_proof` never fa
 `build_proof` now fails each read of a build in turn, for a moment and for good. With either fault put back it fails. No level has been
 run again since, and none has a store that fails, so that is the next attribute to change.
 
+The gate `web_transport_unreliable` found a third. The hook that tells the fate of a datagram was never set to nothing in a new
+connection, so a program that doesn't use the hook called whatever was in memory. netphysd uses it, and so no level could see
+that; the map host crashed at its first acknowledged datagram.
+
 ## What people see, in a lane of its own
 
 Two flat clients, driven by the mouse alone, went once around on film (`client/tests/cube_sandbox/build_session.gd`): every step

@@ -275,7 +275,7 @@ extern "C" fz_quic *fz_quic_new(int p_is_server, const char *p_cert_pem, const c
 	if (!tls_ready()) {
 		return nullptr;
 	}
-	fz_quic *self = new fz_quic;
+	fz_quic *self = new fz_quic(); // every field zero, those that are not named below too
 	self->now_us = p_now_us;
 	self->cnx = nullptr;
 	self->is_server = p_is_server;
