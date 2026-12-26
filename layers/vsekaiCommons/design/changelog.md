@@ -6,6 +6,8 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: the library that computes the [live muscles](where_the_work_stands.md#live-muscles) is on `main`, with its
+  gate and the study behind it. No part of the client loads it yet: the figure on the key M waits for the legs.
 - 2026-12-25: [what to take up first](where_the_work_stands.md#what-to-take-up-first) is decided again, for a few
   hours a week: a second person in the flat client, then people in the right place. Every other piece is frozen
   on its branch, the map host and accounts too. The owner's answers to the
