@@ -63,6 +63,11 @@
     "ring_budget": "bounded per ring (impostors / coarse bodies)",
     "hysteresis": "keep-buffer at each ring boundary, as halo0_keep_m is to halo0_m"
   },
+  "commands": {
+    "_comment": "Class-128 command types (commands.md). Reserved once, append-only.",
+    "island_heartbeat": 1,
+    "build": 2
+  },
   "event": {
     "_comment": "The party: the seeded, moving crowd-magnet (build_and_party.md -> The party). One at a time, in the default overlay, which everyone can reach (overlays.md -> The directory and islands); the key below is still named stratum. A session-start seed drives splitmix64; every every_ticks ticks (60 seconds: 1920 at world.tick_hz 32, it was 3840 at 64) the point jumps max_jump_m, reflected margin_m off the region edge, radius radius_m. Deterministic, and announced as a class-128 command. It is the worst case the vis budget and the migration path must survive.",
     "seed": "revealed at session start",

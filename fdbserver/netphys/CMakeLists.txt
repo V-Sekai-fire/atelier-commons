@@ -150,6 +150,12 @@ target_include_directories(rebac_property PRIVATE ${CMAKE_SOURCE_DIR} ${NETPHYS_
 target_link_libraries(rebac_property PRIVATE netphys)
 set_target_properties(rebac_property PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- build_differential: the build commit (NetphysBuild.h) over the in-memory Txn (test driver) ----
+add_executable(build_differential tools/build_differential.cpp)
+target_include_directories(build_differential PRIVATE ${CMAKE_SOURCE_DIR} ${NETPHYS_WITNESS_INCLUDE})
+target_link_libraries(build_differential PRIVATE netphys)
+set_target_properties(build_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- planted builds (the witness-cpp discipline): a defect is planted at CONFIGURE time, never in the
 # source. The function reads NetphysCore.h, string(REPLACE)s one defect in, aborts with FATAL_ERROR if the
 # pattern did not match (the alarm when the header is reformatted), writes the mutated copy under the build
