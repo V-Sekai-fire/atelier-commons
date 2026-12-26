@@ -26,9 +26,10 @@
 //
 // A and B build, everyone watches, and COMMAND kills and starts the server. --kill says when: as the last answer
 // arrives, a second after it, or while a build is on its way, before or after its commit. The last two need a store
-// whose every answer is MS late (tools/late_store.py, which reads FILE), because that is what holds the moment open. --arrival during
-// has somebody connect while a build is on its way. --silent makes the store say nothing for MS, with a build on its way. The bars are in BUILD_LOOP_CHANGELOG.md. The judge then reads the same turn again with each fault planted
-// in what was seen, and must find every one. It prints one JSON line and exits 0 when the turn succeeded.
+// whose every answer is MS late (tools/late_store.py, which reads FILE), because that is what holds the moment open.
+// --arrival during has somebody connect while a build is on its way. --silent makes the store say nothing for MS, with
+// a build on its way. The bars are in BUILD_LOOP_CHANGELOG.md. The judge then reads the same turn again with each fault
+// planted in what was seen, and must find every one. It prints one JSON line and exits 0 when the turn succeeded.
 extern "C" {
 #include "fz_ca.h"
 #include "fz_quic.h"
@@ -538,7 +539,7 @@ const std::vector<std::pair<std::string, std::function<void(std::vector<View>&, 
 	                 Piece piece = r_standing.rbegin()->second;
 	                 piece.number++;
 	                 for (View& view : r_views) {
-	                     view.pieces[piece.number] = piece;
+		                 view.pieces[piece.number] = piece;
 	                 }
 	             } },
 	           { "a piece that changed on the way",
@@ -805,8 +806,7 @@ int main(int p_count, char** p_arguments) {
 		{ "--first-number", [&](std::string const& v) { options.firstNumber = (uint32_t)std::stoul(v); } }
 	};
 	for (int index = 1; index + 1 < p_count; index += 2) {
-		const auto flag =
-		    flags.find(p_arguments[index]);
+		const auto flag = flags.find(p_arguments[index]);
 		if (flag == flags.end()) {
 			std::fprintf(stderr, "build_loop: unknown option %s\n", p_arguments[index]);
 			return 2;
