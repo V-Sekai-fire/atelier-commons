@@ -955,6 +955,10 @@
           cp $vendor/design/icons/LICENSE $out/documents/licences/icons-ISC.txt
           cp $vendor/design/fonts/OFL-IBM-Plex.txt $vendor/design/fonts/OFL-JetBrains-Mono.txt $out/documents/licences/
           cp $vendor/thorvg/LICENSE $out/documents/licences/thorvg-MIT.txt
+          # The project's fox, as a Lottie loop and as its still picture.
+          mkdir -p $out/documents/mascot
+          cp $vendor/mascot/fox.json $vendor/mascot/fox.svg $out/documents/mascot/
+          cp $vendor/mascot/LICENSE $out/documents/licences/mascot-MIT.txt
           {
             echo '<!doctype html><html lang="en"><meta charset="utf-8"><title>Licences</title>'
             echo '<link rel="stylesheet" href="../design/dist/css/tokens.css"><link rel="stylesheet" href="../design/dist/css/paper-and-ink.css">'

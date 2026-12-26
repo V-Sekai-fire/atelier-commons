@@ -49,6 +49,7 @@ try {
     }
     const types = {'/style-guide/Documentation-style-guide.pdf': 'application/pdf', '/style-guide/Documentation-style-guide.epub': 'application/epub+zip',
       '/documents/design/fonts/IBMPlexSans.ttf': 'font/ttf', '/documents/glossary/index.html': 'text/html; charset=utf-8',
+      '/documents/mascot/fox.json': 'application/json', '/documents/mascot/fox.svg': 'image/svg+xml',
       '/documents/glossary/V-Sekai-glossary.pdf': 'application/pdf', '/documents/glossary/V-Sekai-glossary.epub': 'application/epub+zip', '/documents/design/dist/css/tokens.css': 'text/css'}
     for (const [path, type] of Object.entries(types)) {
       const answer = await ask(port, path)

@@ -40,9 +40,10 @@ inspect() {
 		failed=1
 	fi
 	for licence in documents/licences/Apache-2.0.txt documents/licences/design-system-MIT.txt documents/licences/OFL-IBM-Plex.txt \
-		documents/licences/OFL-JetBrains-Mono.txt documents/licences/icons-ISC.txt documents/licences/thorvg-MIT.txt documents/licences/index.html; do
+		documents/licences/OFL-JetBrains-Mono.txt documents/licences/icons-ISC.txt documents/licences/thorvg-MIT.txt documents/licences/mascot-MIT.txt documents/licences/index.html \
+		documents/mascot/fox.json documents/mascot/fox.svg; do
 		if [ ! -s "$site/$licence" ]; then
-			echo "a licence file is missing: $licence"
+			echo "a licence file or the mascot is missing: $licence"
 			failed=1
 		fi
 	done

@@ -13,6 +13,13 @@ nix build .#documentation_site      # the bundle: style-guide/, commons/, docume
 nix run .#gates -- documentation    # every check, then every planted control
 ```
 
+## The fox
+
+The project's mascot ships with the documents, as a Lottie loop at `/documents/mascot/fox.json` and as a still
+picture at `/documents/mascot/fox.svg`. The files are in `standard/vendor/mascot/`, byte for byte `favicon.json`,
+`favicon.svg` and `mascot.character.json` of V-Sekai-fire/hidama-cube-sandbox at `55f455c`, the commit before that
+repository deleted its web client. The figures of the glossary's cards are drawn in her manner, with her colours.
+
 ## The glossary
 
 The glossary is one card for one term, drawn from `glossary/terms.json`. A card has a code of four levels

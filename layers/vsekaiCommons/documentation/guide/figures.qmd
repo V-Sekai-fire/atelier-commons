@@ -40,7 +40,7 @@ source above the arrow. On the website a reader can play the steps or go through
 A figure that does not move is SVG. A figure with steps is also Lottie. ThorVG is the reference renderer: a
 figure is valid only if ThorVG draws it.
 
-- A figure is made of straight paths only. Its SVG uses the elements `svg`, `title`, `desc`, `rect` and
+- A figure of a page is made of straight paths only. Its SVG uses the elements `svg`, `title`, `desc`, `rect` and
   `path` with presentation attributes, and nothing else. *The check `figures` fails on any other element or
   attribute; planted control "an SVG outside the subset ThorVG is asked to draw".*
 - Lettering is drawn as strokes, in upper case, so a figure needs no font in any renderer. *By construction.*
@@ -76,10 +76,18 @@ its own rules, and they are these.
 
 {{< quote figurelib from="-- A card figure is one of five small drawings" to="local CARD_WIDTH" lang=lua >}}
 
+- A card figure is drawn as a sticker, in the manner of the project's fox mascot: flat fills, one thick warm
+  outline with round joins, and a light rim behind each shape. Its colours are the mascot's, and they are the
+  same on a light and on a dark ground. Its paths may be curves. *By construction of the card figures.*
+- The block that leads a card figure wears the mascot's ears and her closed eyes. What crosses a figure is
+  her ball of light. *By construction of the card figures.*
+
+{{< quote figurelib from="-- They are drawn as stickers" to="local OUTLINE" lang=lua >}}
+
 - A card figure is a loop of two ranges. Every part is at rest where a range starts and where it ends, so a
   range repeats with no jump. *The check `figures`; planted control "a loop that is not at rest where it
   ends".*
-- A part that is seen at rest moves only a little, grows only a little and does not flash. A token, which is
+- A part that is seen at rest moves only a little, turns only a little, grows only a little and does not flash. A token, which is
   not seen at rest, may cross an arrow. Lettering does not move. *The check `figures` holds the bounds;
   planted control "a part of a loop that moves too far". The figure library refuses a motion of the
   lettering.*

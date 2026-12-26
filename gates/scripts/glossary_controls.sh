@@ -37,7 +37,7 @@ controlled() {
 }
 
 # Changes the loop of the first card that has a part of the kind named: "p" for a part that drifts, "o" for one
-# that fades.
+# that fades, "r" for one that turns.
 loop() {
 	python3 - "$1" "$2" <<'PYTHON'
 import json
@@ -64,6 +64,7 @@ export -f loop
 echo "== planted controls of the cards"
 control "a loop that is not at rest where it ends" figures "the loop jumps" bash -c 'loop p jump'
 control "a part of a loop that moves too far" figures "a part that is seen at rest moves at most" bash -c 'loop p far'
+control "an ear of a loop that turns too far" figures "a part turns at most" bash -c 'loop r far'
 control "a card with no loop file" cards "has no figure file light.json" bash -c 'rm "$(ls figures-generated.checks/card-*.light.json | head -1)"'
 control "a card with no How" cards "has no How" bash -c 'page=$(grep -l "term-card" ./*.html | head -1) && sed -i "0,/<dt>How<\/dt>/s///" "$page"'
 control "a card with no anchor by DOI" cards "has no DOI" bash -c 'page=$(grep -l "term-card" ./*.html | head -1) && sed -i "s#https://doi.org/#https://example.invalid/#g" "$page"'

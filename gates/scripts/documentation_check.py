@@ -530,6 +530,7 @@ LOOP_DRIFT = (
     0.04  # the share of the figure's width that a part which is seen at rest may move
 )
 LOOP_GROWTH = 8  # the percent that a part may grow about its point
+LOOP_TURN = 20  # the degrees that a part may turn about its point
 LOOP_DIMMEST = 20  # the lowest opacity, in percent, of a part that is seen at rest
 
 
@@ -576,6 +577,10 @@ def loop_findings(name, data):
             if key == "p" and rest_seen and far > LOOP_DRIFT * data["w"]:
                 findings.append(
                     f"{who} moves {far:g} units; a part that is seen at rest moves at most {LOOP_DRIFT * data['w']:g}"
+                )
+            if key == "r" and far > LOOP_TURN:
+                findings.append(
+                    f"{who} turns {far:g} degrees; a part turns at most {LOOP_TURN}"
                 )
             if key == "s" and far > LOOP_GROWTH:
                 findings.append(
