@@ -1,11 +1,31 @@
+/*
+ * build_loop.cpp
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 // build_loop.cpp — bots that go once round the game loop on a live netphysd, and the judge of the turn.
 //
 //   build_loop --cert-dir DIR --port N --zone Z --situation 0..7 [--people N] [--pieces N] [--loss PERCENT]
-//              [--restart COMMAND] [--fault NAME] [--first-number N]
+//              [--restart COMMAND] [--first-number N]
 //
 // A and B build, everyone watches, and COMMAND kills and starts the server once every build is answered. The bars
-// are in BUILD_LOOP_CHANGELOG.md. --fault changes what a bot saw before the judge reads it, so a run with a fault
-// must fail. It prints one JSON line and exits 0 when the turn succeeded.
+// are in BUILD_LOOP_CHANGELOG.md. The judge then reads the same turn again with each fault planted
+// in what was seen, and must find every one. It prints one JSON line and exits 0 when the turn succeeded.
 extern "C" {
 #include "fz_ca.h"
 #include "fz_quic.h"
@@ -20,7 +40,9 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -39,7 +61,7 @@ using namespace netphys::build;
 constexpr uint32_t LOOPBACK = 0x7f000001;
 constexpr uint64_t SEEN_WITHIN_US = 125'000;
 constexpr uint64_t ARRIVAL_WITHIN_US = 1'500'000;
-constexpr uint64_t ASK_AGAIN_US = 250'000;
+constexpr uint32_t ASK_AGAIN_BEATS = 2; // the island beat twice since, and did not answer
 constexpr uint64_t GIVE_UP_US = 8'000'000;
 constexpr uint32_t A = 201;
 constexpr uint32_t B = 202;
@@ -67,6 +89,10 @@ struct Bot {
 	std::map<uint32_t, uint64_t> gone; // gid -> when it was told of the removal
 	std::map<uint32_t, Answer> answers; // by the number of the request
 	std::map<uint32_t, uint64_t> answeredUs;
+	std::map<uint32_t, Maker> makers;
+	std::deque<PacketBytes> outgoing;
+	uint64_t allUs = 0; // when it was told that this is all that stands
+	uint32_t beats = 0; // of the island
 	uint32_t changes = 0; // a gid told with other fields than before
 
 	Bot() = default;
@@ -91,7 +117,6 @@ struct Options {
 	int pieces = 0;
 	int loss = 0;
 	std::string restart;
-	std::string fault;
 	uint32_t firstNumber = 1;
 };
 
@@ -100,11 +125,13 @@ struct World {
 	netphys::LeafSet leaves;
 	std::vector<std::unique_ptr<Bot>> bots;
 	std::mt19937 chance;
+	std::map<uint32_t, Maker> makers; // the names that were answered for
 	std::map<uint32_t, Piece> standing; // what the answers say is in the world, by gid
 	std::vector<std::string> wrong;
 	uint64_t worstSeenUs = 0;
 	uint64_t worstArrivalUs = 0;
 	uint64_t worstAnswerUs = 0;
+	uint32_t faultsCaught = 0;
 
 	bool lost() { return options.loss > 0 && (int)(chance() % 100) < options.loss; }
 	void fail(std::string p_what) {
@@ -137,6 +164,7 @@ void flush(World& r_world, Bot& r_bot) {
 
 void hear(Bot& r_bot, const uint8_t* p_bytes, size_t p_count) {
 	const uint64_t now = nowUs();
+	netphys::IslandHeartbeat heartbeat;
 	if (std::optional<Piece> piece = decodePiece(COMMAND_BUILT, p_bytes, p_count)) {
 		if (r_bot.gone.count(piece->number) != 0) {
 			return; // a gid is never given twice, so this is an older packet that came late
@@ -153,7 +181,28 @@ void hear(Bot& r_bot, const uint8_t* p_bytes, size_t p_count) {
 		if (answer->player == r_bot.player && r_bot.answers.try_emplace(answer->number, *answer).second) {
 			r_bot.answeredUs[answer->number] = now;
 		}
+	} else if (std::optional<Maker> maker = decodeMaker(p_bytes, p_count)) {
+		r_bot.makers[maker->player] = *maker;
+	} else if (decodeStanding(p_bytes, p_count).has_value()) {
+		r_bot.allUs = now;
+	} else if (netphys::decodeIslandHeartbeat(p_bytes, p_count, heartbeat)) {
+		r_bot.beats++;
 	}
+}
+
+void receiveDatagram(void* p_bot, const uint8_t* p_bytes, size_t p_count) {
+	hear(*static_cast<Bot*>(p_bot), p_bytes, p_count);
+}
+
+size_t nextDatagram(void* p_bot, uint64_t, uint8_t* r_out, size_t p_capacity, int* r_more) {
+	std::deque<PacketBytes>& outgoing = static_cast<Bot*>(p_bot)->outgoing;
+	if (outgoing.empty() || outgoing.front().size() > p_capacity) {
+		return 0;
+	}
+	std::memcpy(r_out, outgoing.front().data(), outgoing.front().size());
+	outgoing.pop_front();
+	*r_more = outgoing.empty() ? 0 : 1;
+	return PacketBytes{}.size();
 }
 
 // Serve every session until p_done, or until p_untilUs. True when p_done held.
@@ -180,10 +229,6 @@ bool serve(World& r_world, uint64_t p_untilUs, std::function<bool()> const& p_do
 				                 LOOPBACK,
 				                 bot->port,
 				                 nowUs());
-				uint8_t datagram[FZ_WT_DATAGRAM_MAX];
-				while (const size_t count = fz_quic_take_datagram(bot->quic, datagram, sizeof datagram)) {
-					hear(*bot, datagram, count);
-				}
 			}
 			if (bot->upUs == 0 && fz_quic_session(bot->quic) == FZ_WT_UP) {
 				bot->upUs = nowUs();
@@ -222,6 +267,10 @@ bool connectBot(World& r_world, Bot& r_bot) {
 	                         r_world.leaves.clientKey.c_str(),
 	                         r_world.leaves.root.c_str(),
 	                         nowUs());
+	if (r_bot.quic != nullptr) {
+		fz_quic_set_datagram_receiver(r_bot.quic, &receiveDatagram, &r_bot);
+		fz_quic_set_datagram_source(r_bot.quic, &nextDatagram, &r_bot);
+	}
 	return r_bot.quic != nullptr &&
 	       fz_quic_connect(r_bot.quic, LOOPBACK, r_world.options.port, "server.fdb.fabric.internal", nowUs()) == 0;
 }
@@ -242,19 +291,21 @@ Bot* arrive(World& r_world, uint32_t p_player) {
 }
 
 void send(World& r_world, Bot& r_bot, PacketBytes const& p_packet) {
-	fz_quic_send_datagram(r_bot.quic, p_packet.data(), p_packet.size());
+	r_bot.outgoing.push_back(p_packet);
+	fz_quic_datagram_ready(r_bot.quic);
 	flush(r_world, r_bot);
 }
 
-// Ask, and ask again until answered, as a client does.
-std::vector<Answer> ask(World& r_world,
-                        Bot& r_bot,
-                        std::vector<std::pair<uint32_t, PacketBytes>> const& p_requests) {
+// Ask, and ask again when the island goes on beating without an answer, as a client does.
+std::vector<Answer> ask(World& r_world, Bot& r_bot, std::vector<std::pair<uint32_t, PacketBytes>> const& p_requests) {
 	const uint64_t start = nowUs();
-	uint64_t next = 0;
+	for (std::pair<uint32_t, PacketBytes> const& request : p_requests) {
+		send(r_world, r_bot, request.second);
+	}
+	uint32_t asked = r_bot.beats;
 	const bool answered = serve(r_world, start + GIVE_UP_US, [&] {
 		size_t open = 0;
-		const bool due = nowUs() >= next;
+		const bool due = r_bot.beats - asked >= ASK_AGAIN_BEATS;
 		for (std::pair<uint32_t, PacketBytes> const& request : p_requests) {
 			if (r_bot.answers.count(request.first) == 0) {
 				open++;
@@ -264,7 +315,7 @@ std::vector<Answer> ask(World& r_world,
 			}
 		}
 		if (due) {
-			next = nowUs() + ASK_AGAIN_US;
+			asked = r_bot.beats;
 		}
 		return open == 0;
 	});
@@ -368,27 +419,42 @@ std::vector<Piece> buildAll(World& r_world, Bot& r_bot, std::vector<Piece> p_pie
 	return made;
 }
 
-// Every session has exactly the pieces that stand.
-void judgeWorld(World& r_world, char const* p_when) {
-	for (std::unique_ptr<Bot> const& bot : r_world.bots) {
-		if (bot->changes != 0) {
-			r_world.fail(std::string(p_when) + ": a piece changed");
+// What one session holds at the end of the turn.
+struct View {
+	std::map<uint32_t, Piece> pieces;
+	std::map<uint32_t, Maker> makers;
+	bool all = false; // it was told that this is all
+	uint32_t changes = 0;
+};
+
+// Every session has exactly the pieces that stand. What is wrong, or nothing.
+std::string judge(std::vector<View> const& p_views,
+                  std::map<uint32_t, Piece> const& p_standing,
+                  std::map<uint32_t, Maker> const& p_makers) {
+	for (View const& view : p_views) {
+		if (view.makers != p_makers) {
+			return "the makers' names are not right";
 		}
-		for (std::pair<const uint32_t, Piece> const& piece : r_world.standing) {
-			std::map<uint32_t, Seen>::const_iterator seen = bot->pieces.find(piece.first);
-			if (seen == bot->pieces.end()) {
-				r_world.fail(std::string(p_when) + ": a piece is missing");
-			} else if (!(seen->second.piece == piece.second)) {
-				r_world.fail(std::string(p_when) + ": a piece is not as it was built");
+		if (!view.all) {
+			return "a viewer was not told that it is all";
+		}
+		if (view.changes != 0) {
+			return "a piece changed";
+		}
+		for (std::pair<const uint32_t, Piece> const& piece : p_standing) {
+			std::map<uint32_t, Piece>::const_iterator seen = view.pieces.find(piece.first);
+			if (seen == view.pieces.end()) {
+				return "a piece is missing";
+			}
+			if (!(seen->second == piece.second)) {
+				return "a piece is not as it was built";
 			}
 		}
-		for (std::pair<const uint32_t, Seen> const& seen : bot->pieces) {
-			// The world of a level is used by its eight turns, so older pieces of A and B may stand.
-			if (r_world.standing.count(seen.first) == 0 && seen.second.piece.player == STRANGER) {
-				r_world.fail(std::string(p_when) + ": a refused build is shown");
-			}
+		if (view.pieces.size() != p_standing.size()) {
+			return "a piece is shown that does not stand";
 		}
 	}
+	return "";
 }
 
 void removeOne(World& r_world, Bot& r_bot, uint32_t p_gid, uint32_t p_number) {
@@ -413,36 +479,80 @@ void removeOne(World& r_world, Bot& r_bot, uint32_t p_gid, uint32_t p_number) {
 	}
 }
 
-// Change what was seen, as a broken server would have it.
-void plant(World& r_world) {
-	std::string const& fault = r_world.options.fault;
-	if (fault.empty() || r_world.standing.empty()) {
+// Change what was seen, as a broken server would have it: the judge must then find something wrong.
+const std::vector<std::pair<std::string, std::function<void(std::vector<View>&, std::map<uint32_t, Piece>&)>>>
+    FAULTS = { { "answered but never committed",
+	             [](std::vector<View>&, std::map<uint32_t, Piece>& r_standing) {
+	                 Piece piece = r_standing.rbegin()->second;
+	                 piece.number++;
+	                 r_standing[piece.number] = piece;
+	             } },
+	           { "a refused build is shown",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>& r_standing) {
+	                 Piece piece = r_standing.rbegin()->second;
+	                 piece.player = STRANGER;
+	                 piece.number++;
+	                 r_views.back().pieces[piece.number] = piece;
+	             } },
+	           { "one viewer is never told",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) {
+	                 r_views.front().pieces.erase(r_views.front().pieces.begin());
+	             } },
+	           { "another colour",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) {
+	                 r_views.back().pieces.begin()->second.colour[1] ^= 1;
+	             } },
+	           { "another maker",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) {
+	                 Piece& piece = r_views.back().pieces.rbegin()->second;
+	                 piece.player = A + B - piece.player;
+	             } },
+	           { "a turn the other way",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) {
+	                 Piece& piece = r_views.back().pieces.rbegin()->second;
+	                 piece.turn[2] = (int16_t)~piece.turn[2];
+	             } },
+	           { "made from another piece",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) {
+	                 r_views.back().pieces.rbegin()->second.fromGid++;
+	             } },
+	           { "a maker with another's name",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) {
+	                 r_views.back().makers[A].creatorName = r_views.back().makers[B].creatorName;
+	             } },
+	           { "never told that it is all",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) { r_views.front().all = false; } },
+	           { "a piece that changed on the way",
+	             [](std::vector<View>& r_views, std::map<uint32_t, Piece>&) { r_views.back().changes++; } } };
+
+// Judge the turn, then each fault planted in a copy of what was seen.
+void judgeWorld(World& r_world) {
+	std::vector<View> views;
+	for (std::unique_ptr<Bot> const& bot : r_world.bots) {
+		View view;
+		view.changes = bot->changes;
+		view.makers = bot->makers;
+		view.all = bot->allUs != 0;
+		for (std::pair<const uint32_t, Seen> const& seen : bot->pieces) {
+			view.pieces[seen.first] = seen.second.piece;
+		}
+		views.push_back(std::move(view));
+	}
+	const std::string wrong = judge(views, r_world.standing, r_world.makers);
+	if (!wrong.empty()) {
+		r_world.fail("at the end " + wrong);
 		return;
 	}
-	const uint32_t gid = r_world.standing.rbegin()->first;
-	Bot& bot = *r_world.bots.back();
-	std::map<uint32_t, Seen>::iterator seen = bot.pieces.find(gid);
-	if (fault == "phantom") {
-		Piece piece = r_world.standing.at(gid);
-		piece.number = 0xFFFFFF00;
-		r_world.standing[piece.number] = piece; // answered and shown, and never committed
-	} else if (fault == "stranger") {
-		Piece piece = r_world.standing.at(gid);
-		piece.player = STRANGER;
-		piece.number = 0xFFFFFF01;
-		bot.pieces[piece.number] = Seen{ piece, nowUs() };
-	} else if (seen == bot.pieces.end()) {
-		return;
-	} else if (fault == "untold") {
-		bot.pieces.erase(seen);
-	} else if (fault == "colour") {
-		seen->second.piece.colour[1] ^= 1;
-	} else if (fault == "maker") {
-		seen->second.piece.player = A + B - seen->second.piece.player;
-	} else if (fault == "mirror") {
-		seen->second.piece.turn[2] = (int16_t)~seen->second.piece.turn[2];
-	} else if (fault == "source") {
-		seen->second.piece.fromGid++;
+	for (std::pair<std::string, std::function<void(std::vector<View>&, std::map<uint32_t, Piece>&)>> const& fault :
+	     FAULTS) {
+		std::vector<View> faulty = views;
+		std::map<uint32_t, Piece> standing = r_world.standing;
+		fault.second(faulty, standing);
+		if (judge(faulty, standing, r_world.makers).empty()) {
+			r_world.fail("PLANTED FAULT NOT CAUGHT: " + fault.first);
+		} else {
+			r_world.faultsCaught++;
+		}
 	}
 }
 
@@ -455,6 +565,14 @@ void turn(World& r_world) {
 	}
 	if (a == nullptr || b == nullptr || !r_world.wrong.empty()) {
 		return;
+	}
+	for (std::pair<Bot*, Maker> const& each :
+	     { std::pair<Bot*, Maker>{ a, { options.zone, A, "", "灯の人" } },
+	       std::pair<Bot*, Maker>{ b, { options.zone, B, "Second circle", "Maker of lanterns" } } }) {
+		if (ask(r_world, *each.first, { { 0, encodeMaker(each.second) } })[0].code != ANSWER_COMMITTED) {
+			r_world.fail("a name was refused");
+		}
+		r_world.makers[each.second.player] = each.second;
 	}
 	uint32_t number = options.firstNumber;
 	for (int made = 0; made < options.pieces; made += 16) {
@@ -527,20 +645,16 @@ void turn(World& r_world) {
 		return;
 	}
 	serve(r_world, c->upUs + 4'000'000, [&] {
-		return std::all_of(r_world.standing.begin(), r_world.standing.end(), [&](std::pair<const uint32_t, Piece> const& p_piece) {
-			return c->pieces.count(p_piece.first) != 0;
+		return std::all_of(r_world.bots.begin(), r_world.bots.end(), [&](std::unique_ptr<Bot> const& p_bot) {
+			return p_bot->allUs != 0 && p_bot->pieces.size() == r_world.standing.size() &&
+			       p_bot->makers == r_world.makers;
 		});
 	});
-	for (std::pair<const uint32_t, Seen> const& seen : c->pieces) {
-		if (r_world.standing.count(seen.first) != 0) {
-			r_world.worstArrivalUs = std::max(r_world.worstArrivalUs, seen.second.firstUs - c->upUs);
-		}
-	}
+	r_world.worstArrivalUs = c->allUs > c->upUs ? c->allUs - c->upUs : 0;
 	if (r_world.worstArrivalUs > ARRIVAL_WITHIN_US) {
 		r_world.fail("somebody who arrived later was told late");
 	}
-	plant(r_world);
-	judgeWorld(r_world, options.restart.empty() ? "at the end" : "after the restart");
+	judgeWorld(r_world);
 }
 
 } // namespace
@@ -557,7 +671,6 @@ int main(int p_count, char** p_arguments) {
 		{ "--pieces", [&](std::string const& v) { options.pieces = std::stoi(v); } },
 		{ "--loss", [&](std::string const& v) { options.loss = std::stoi(v); } },
 		{ "--restart", [&](std::string const& v) { options.restart = v; } },
-		{ "--fault", [&](std::string const& v) { options.fault = v; } },
 		{ "--first-number", [&](std::string const& v) { options.firstNumber = (uint32_t)std::stoul(v); } }
 	};
 	for (int index = 1; index + 1 < p_count; index += 2) {
@@ -572,9 +685,7 @@ int main(int p_count, char** p_arguments) {
 	world.chance.seed((uint32_t)options.situation + 1);
 	fz_set_fixed_time((int64_t)time(nullptr));
 	fz_entropy_force_host(0);
-	if (fz_crypto_init() != 0 || !netphys::readLeafFile(options.certificates, "root.pem", world.leaves.root) ||
-	    !netphys::readLeafFile(options.certificates, "client.pem", world.leaves.clientCertificate) ||
-	    !netphys::readLeafFile(options.certificates, "client.key", world.leaves.clientKey)) {
+	if (fz_crypto_init() != 0 || !netphys::readClientLeaves(options.certificates, world.leaves)) {
 		std::fprintf(stderr, "build_loop: no certificates in %s\n", options.certificates.c_str());
 		return 2;
 	}
@@ -583,13 +694,15 @@ int main(int p_count, char** p_arguments) {
 	for (std::string const& what : world.wrong) {
 		wrong += (wrong.empty() ? "\"" : ", \"") + what + "\"";
 	}
-	std::printf("{\"situation\": %d, \"people\": %d, \"pieces\": %d, \"loss\": %d, \"fault\": \"%s\", \"success\": %s, "
+	std::printf("{\"situation\": %d, \"people\": %d, \"pieces\": %d, \"loss\": %d, \"faults_caught\": %u, \"faults\": "
+	            "%zu, \"success\": %s, "
 	            "\"answer_ms\": %.1f, \"seen_ms\": %.1f, \"arrival_ms\": %.1f, \"wrong\": [%s]}\n",
 	            options.situation,
 	            options.people,
 	            options.pieces,
 	            options.loss,
-	            options.fault.c_str(),
+	            world.faultsCaught,
+	            FAULTS.size(),
 	            world.wrong.empty() ? "true" : "false",
 	            (double)world.worstAnswerUs / 1e3,
 	            (double)world.worstSeenUs / 1e3,

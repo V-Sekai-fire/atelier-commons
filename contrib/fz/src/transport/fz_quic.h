@@ -76,6 +76,12 @@ void fz_quic_set_datagram_receiver(fz_quic *p_quic, fz_datagram_receiver p_recei
 typedef size_t (*fz_datagram_source)(void *p_context, uint64_t p_now_us, uint8_t *r_out, size_t p_capacity,
 		int *r_more);
 void fz_quic_set_datagram_source(fz_quic *p_quic, fz_datagram_source p_source, void *p_context);
+// What became of each datagram that was sent, by its bytes: the peer acknowledged its packet, or the packet is taken to
+// be lost. One that was said to be lost may be said to have arrived later. It is told inside fz_quic_incoming and
+// fz_quic_prepare, and nothing is told of what was under way when the connection ended.
+typedef void (*fz_datagram_fate)(void *p_context, const uint8_t *p_bytes, size_t p_count, int p_arrived);
+void fz_quic_set_datagram_fate(fz_quic *p_quic, fz_datagram_fate p_fate, void *p_context);
+
 // The source holds a datagram: the connection asks for it, and for the next, as fast as it may send.
 int fz_quic_datagram_ready(fz_quic *p_quic);
 

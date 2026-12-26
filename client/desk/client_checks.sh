@@ -52,6 +52,7 @@ run tapered_capsule tapered_capsule_test.gd
 run joint_display joint_display_test.gd
 run desktop_source desktop_source_test.gd
 run pointing pointing_test.gd
+run build build_test.gd ${BUILD_GOLDEN:+--golden=$BUILD_GOLDEN}
 # The avatar checks need a .vrm, and none is in the tree: name one in AVATAR, or they say they are skipped.
 run avatar avatar_test.gd ${AVATAR:+--avatar=$AVATAR}
 run avatar_arms avatar_arms_test.gd ${AVATAR:+--avatar=$AVATAR}

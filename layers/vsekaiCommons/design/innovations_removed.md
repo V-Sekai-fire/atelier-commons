@@ -129,8 +129,8 @@ removed earlier can't be listed here. No workload, guest tree or whole layer of 
 - **What it is:** The section on the game loop was added to the core in commit `6625464`, reverted in `77348c0`, and
   returned in `411ac80` and `0fa2dbd`.
 - **Where:** [the game loop](CORE.md#the-game-loop).
-- **State:** [model or proof only][states]. It is decided and not built.
-- **Evidence:** No authority and no client has a build command, a party announcer, a Like, a feed or an inventory.
+- **State:** its first turn is built; see [the build loop](build_and_party.md#the-build-loop).
+- **Evidence:** `fdbserver/netphys/NetphysBuild.h`. No authority has a party announcer, a Like, a feed or an inventory.
 - **Used by:** the task [`build_and_party`][plan].
 - **Easy to forget because:** it has been absent from the front page twice.
 - **Related:** [the earlier design documents](#the-earlier-design-documents).

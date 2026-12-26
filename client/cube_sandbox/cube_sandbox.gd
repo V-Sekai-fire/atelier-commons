@@ -20,6 +20,11 @@ const BodyCubes := preload("body_cubes.gd")
 const JointDisplay := preload("joint_display.gd")
 const Pointing := preload("pointing.gd")
 const Avatar := preload("avatar.gd")
+const BuildCommand := preload("build_command.gd")
+const BuildPieces := preload("build_pieces.gd")
+const BuildTool := preload("build_tool.gd")
+const BuildPanel := preload("build_panel.gd")
+const BuildInventory := preload("build_inventory.gd")
 
 const CUBE_SIZE_METRES := 0.18
 const RECONNECT_INTERVAL_SECONDS := 0.5
@@ -124,6 +129,13 @@ var pending_placements := {}
 var party: PartyBeacon
 var circle := ""
 var creator_name := ""
+## What people built, what this person builds with, and what they kept.
+var pieces := BuildPieces.new()
+var build_tool := BuildTool.new()
+var build_panel := BuildPanel.new()
+var inventory := BuildInventory.new()
+## "zone:gid" of the piece this person clicked, or "".
+var chosen_piece := ""
 var _feed_silent_seconds := 0.0
 var _frame_seconds := 0.0
 var _cubes := {}
@@ -146,6 +158,7 @@ func _ready() -> void:
 	_hud.reset_pressed.connect(reset_positions)
 	_hud.scheme_chosen.connect(apply_scheme)
 	add_child(joints)
+	_start_building()
 	apply_scheme(scheme)
 	if not autostart:
 		return
@@ -163,6 +176,7 @@ func _ready() -> void:
 		circle = configuration.circle
 	if not configuration.creator_name.is_empty():
 		creator_name = configuration.creator_name
+		build_panel.show_name(creator_name)
 	feed.buffer.fixed_seconds = configuration.buffer_ms / 1000.0
 	feed.buffer.floor_ticks = configuration.buffer_floor_ticks
 	feed.buffer.ceiling_ticks = configuration.buffer_ceiling_ticks
@@ -409,6 +423,9 @@ func _process(p_delta: float) -> void:
 	_retry_grab(p_delta)
 	_retry_releases(p_delta)
 	_confirm_placements()
+	pieces.advance(_phase == Phase.UP)
+	build_tool.settle(pieces)
+	_aim_build()
 	_draw_cubes()
 	_show_loose_joints()
 	_show_party()
@@ -422,6 +439,8 @@ func _unhandled_input(p_event: InputEvent) -> void:
 			joints.cycle_mode()
 		elif key.keycode == KEY_K:
 			joints.in_front = not joints.in_front
+	if button_pressed_left(p_event) and _click_build():
+		return
 	# The pointer holds a cube under the overview camera, which a tracked person is not looking through: with a
 	# person the hand grabs, and a click is nobody's.
 	if person != null:
@@ -585,6 +604,168 @@ func _caption_build(p_cube_key: String, p_node: Node3D) -> void:
 	label.text = likes.caption(build_key)
 
 
+## The building tool, its panel, and the pieces.
+func _start_building() -> void:
+	pieces.name = "Pieces"
+	build_tool.name = "BuildTool"
+	add_child(pieces)
+	add_child(build_tool)
+	build_tool.setup(round_trip)
+	$Interface.add_child(build_panel)
+	build_panel.setup(build_tool)
+	build_tool.told.connect(build_panel.say)
+	build_panel.build_toggled.connect(func(p_on: bool) -> void:
+		build_tool.active = p_on
+		_choose("")
+		build_panel.refresh())
+	build_panel.shape_chosen.connect(func(p_op: int) -> void:
+		build_tool.begin_new(p_op)
+		build_panel.refresh())
+	build_panel.keep_pressed.connect(keep_chosen)
+	build_panel.build_from_pressed.connect(func(p_piece: Dictionary) -> void:
+		build_from(p_piece if not p_piece.is_empty() else pieces.pieces.get(chosen_piece, {})))
+	build_panel.remove_pressed.connect(remove_chosen)
+	build_panel.discard_pressed.connect(func(p_piece: Dictionary) -> void:
+		inventory.discard(p_piece)
+		_show_kept())
+	build_panel.name_given.connect(_take_name)
+	pieces.named.connect(_show_kept)
+	pieces.all_told.connect(func(p_zone: int) -> void:
+		if p_zone == _build_zone():
+			_say_name())
+	creator_name = inventory.my_name()
+	build_panel.show_name(creator_name)
+	_show_kept()
+
+
+func _build_zone() -> int:
+	return int(configuration.get("zone", Config.DEFAULT_ZONE))
+
+
+func _take_name(p_name: String) -> void:
+	if p_name == creator_name:
+		return
+	creator_name = p_name
+	inventory.set_my_name(p_name)
+	if _phase == Phase.UP:
+		_say_name()
+
+
+## Tell the authority this person's name, if they have one and it holds another.
+func _say_name() -> void:
+	var maker := { zone = _build_zone(), player = player, circle = BuildCommand.fit_name(circle), creator_name = BuildCommand.fit_name(creator_name) }
+	if not maker.creator_name.is_empty() and pieces.makers.get(BuildPieces.key(maker.zone, player), {}) != maker:
+		build_tool.say_name(transport, maker)
+
+
+static func button_pressed_left(p_event: InputEvent) -> bool:
+	var button := p_event as InputEventMouseButton
+	return button != null and button.pressed and button.button_index == MOUSE_BUTTON_LEFT
+
+
+## The ray a person builds along: their right hand's, or the pointer's under the overview camera.
+func _build_ray() -> Array:
+	if person != null:
+		var hand: Transform3D = person.parts[POINTING_PART].pose
+		return [hand.origin, -hand.basis.z]
+	var camera: Camera3D = $Camera
+	var pointer := get_viewport().get_mouse_position()
+	return [camera.project_ray_origin(pointer), camera.project_ray_normal(pointer)]
+
+
+## The ghost stands only where a click would build: not behind the panel, and not without a session.
+func _aim_build() -> void:
+	if _phase != Phase.UP or (person == null and get_viewport().gui_get_hovered_control() != null):
+		build_tool.hide_ghost()
+	elif build_tool.active:
+		var ray := _build_ray()
+		build_tool.aim(ray[0], ray[1], pieces)
+
+
+## A click while building places the piece; otherwise it chooses the piece it meets, if that is nearer than any
+## cube. False when the click was for neither.
+func _click_build() -> bool:
+	if _phase != Phase.UP or held != null:
+		return false
+	var ray := _build_ray()
+	if build_tool.active:
+		build_panel.take_name()
+		build_tool.aim(ray[0], ray[1], pieces)
+		build_tool.place(transport, _build_zone(), player)
+		return true
+	var hit := pieces.meet(ray[0], ray[1])
+	for cube_key: String in _cubes if not hit.is_empty() else {}:
+		var node: Node3D = _cubes[cube_key]
+		var local := node.global_transform.affine_inverse()
+		var met: Variant = AABB(Vector3.ONE * -CUBE_SIZE_METRES / 2.0, Vector3.ONE * CUBE_SIZE_METRES).intersects_ray(
+				local * (ray[0] as Vector3), local.basis * (ray[1] as Vector3))
+		if met != null and (ray[0] as Vector3).distance_to(node.global_transform * (met as Vector3)) < (ray[0] as Vector3).distance_to(hit.position):
+			hit = {}
+			break
+	_choose(hit.get("piece_key", ""))
+	return not hit.is_empty()
+
+
+func _choose(p_piece_key: String) -> void:
+	chosen_piece = p_piece_key if pieces.pieces.has(p_piece_key) else ""
+	var piece: Dictionary = pieces.pieces.get(chosen_piece, {})
+	build_panel.show_chosen("" if piece.is_empty() else describe_piece(piece), piece.get("player", -1) == player)
+
+
+## A piece in words: what it is, who made it, and whose piece it was made from.
+func describe_piece(p_piece: Dictionary) -> String:
+	var shape := "Piece"
+	for entry: Array in BuildPanel.SHAPES:
+		if entry[0] == p_piece.op:
+			shape = entry[1]
+	# A kept piece carries its maker's name: it may be from a world where that person is not known.
+	var text := "%s by %s" % [shape, maker_of(p_piece.player, p_piece.get("maker", {}))]
+	var from: Dictionary = pieces.pieces.get(BuildPieces.key(p_piece.from_zone, p_piece.from_gid), {})
+	if not from.is_empty():
+		text += ", from one by %s" % maker_of(from.player)
+	elif p_piece.from_gid != 0:
+		text += ", from a piece no longer here"
+	return text
+
+
+func maker_of(p_player: int, p_maker := {}) -> String:
+	if p_player == player:
+		return "you"
+	var maker: Dictionary = p_maker if not p_maker.is_empty() else pieces.makers.get(BuildPieces.key(_build_zone(), p_player), {})
+	if maker.is_empty():
+		return "player %d, who gave no name" % p_player
+	return maker.creator_name if maker.circle.is_empty() else "%s / %s" % [maker.circle, maker.creator_name]
+
+
+func keep_chosen() -> bool:
+	var piece: Dictionary = pieces.pieces.get(chosen_piece, {})
+	if piece.is_empty():
+		return false
+	var done := inventory.keep(piece, pieces.makers.get(BuildPieces.key(piece.zone, piece.player), {}))
+	build_panel.say("Kept. It stays on this computer." if done else "Not kept: the file could not be written.")
+	_show_kept()
+	return done
+
+
+func _show_kept() -> void:
+	build_panel.show_kept(inventory.kept(), describe_piece)
+
+
+func build_from(p_piece: Dictionary) -> void:
+	if p_piece.is_empty():
+		return
+	build_tool.begin_from(p_piece)
+	build_panel.set_from("Made from: %s" % describe_piece(p_piece))
+	_choose("")
+	build_panel.refresh()
+
+
+func remove_chosen() -> void:
+	var piece: Dictionary = pieces.pieces.get(chosen_piece, {})
+	if not piece.is_empty():
+		build_tool.remove(transport, piece, player)
+
+
 ## The party's period now, by the island's heartbeat; 0 before one has come.
 func party_period() -> int:
 	if feed.last_heartbeat.is_empty():
@@ -656,6 +837,7 @@ func _poll_session() -> void:
 				_phase = Phase.UP
 				_attempt = 0
 				_was_up = true
+				pieces.begin_session()
 				body.forget_holds()
 				_feed_silent_seconds = 0.0
 				feed.forget_ticks()
@@ -663,12 +845,16 @@ func _poll_session() -> void:
 				_paint_cubes()
 			for datagram in transport.take_datagrams():
 				_feed_silent_seconds = 0.0
-				if datagram.size() == EntityPacket.REPLY_SIZE:
+				if pieces.receive_datagram(datagram) or build_tool.receive_datagram(datagram, player):
+					_choose(chosen_piece)
+				elif datagram.size() == EntityPacket.REPLY_SIZE:
 					var reply := CubeHold.reply(datagram)
 					if not body.receive_reply(reply):
 						_receive_reply(reply)
 				else:
 					feed.receive_datagram(datagram)
+					if BuildCommand.type_of(datagram) == BuildCommand.ISLAND_HEARTBEAT and feed.last_heartbeat.get("zone", -1) == _build_zone():
+						build_tool.beat(transport)
 			_push_held()
 			_push_body(_frame_seconds)
 			if _feed_silent_seconds > FEED_SILENCE_SECONDS:
@@ -769,6 +955,7 @@ func apply_scheme(p_scheme: String) -> void:
 	var ground: StandardMaterial3D = $Ground.get_surface_override_material(0)
 	ground.albedo_color = c.paper_2
 	_hud.set_scheme(scheme)
+	build_panel.set_scheme(scheme)
 	joints.bone_color = c.ink
 	joints.mark_color = c.good
 	_paint_cubes()

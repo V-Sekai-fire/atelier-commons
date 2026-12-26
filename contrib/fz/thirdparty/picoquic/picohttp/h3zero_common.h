@@ -46,6 +46,8 @@ extern "C" {
         picohttp_callback_provide_data, /* Stack is ready to send chunk of data on stream N */
         picohttp_callback_post_datagram, /* Datagram received on this context */
         picohttp_callback_provide_datagram, /* Ready to send datagram in this context */
+        picohttp_callback_datagram_arrived, /* The peer has acknowledged a datagram, even after it was said to be lost */
+        picohttp_callback_datagram_lost, /* The packet of a datagram is taken to be lost */
         picohttp_callback_reset, /* Stream has been abandoned by peer. */
         picohttp_callback_stop_sending, /* Peer asking to reset the stream. */
         picohttp_callback_deregister, /* Context has been deregistered */

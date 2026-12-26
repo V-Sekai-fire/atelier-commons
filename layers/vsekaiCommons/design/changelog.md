@@ -6,6 +6,9 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: [the build commands](commands.md#the-build-commands) are numbered, 2 to 7, and replace the proposal that
+  had a content address and no shape. `sculpt.confirm` is `after-commit`. The build loop comes
+  [first](where_the_work_stands.md#what-to-take-up-first), before people in the right place.
 - 2026-12-25: [what to take up first](where_the_work_stands.md#what-to-take-up-first) is decided again, for a few
   hours a week: a second person in the flat client, then people in the right place. Every other piece is frozen
   on its branch, the map host and accounts too. The owner's answers to the

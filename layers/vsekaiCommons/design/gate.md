@@ -13,7 +13,8 @@ Two judges stand in for players and for correctness: a driver that plays the pro
 ## The play-through
 
 > Partly built. A scripted play-through of the flat client runs against a live authority, with its controls.
-> No driver builds, sees, and saves a build, because no build command exists.
+> `client/tests/cube_sandbox/build_session.gd` drives two flat clients once around the build loop with the mouse, through a
+> restart of the server. It isn't run by a gate.
 
 - A computer-use driver really plays the product. It replays one change from end to end, which is to build it,
   see it, and save it. It drives the client's flat mode, because a driver wears no headset.

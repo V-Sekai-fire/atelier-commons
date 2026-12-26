@@ -646,7 +646,7 @@ struct Island {
 	// The pieces people built here (NetphysBuild.h), as committed: read when the island comes up, and kept from
 	// every commit after.
 	std::map<uint32_t, netphys::build::Piece> pieces;
-	netphys::build::PieceRepeater repeater;
+	std::map<uint32_t, netphys::build::Maker> makers;
 };
 
 // Stage E: a hot GHOST -- a warm shadow of a NEIGHBOUR island, hosted on a node that owns a different
@@ -1041,6 +1041,8 @@ int main(int argc, char** argv) {
 		island.authority = runToCompletion(loop, rows, std::vector<netphys::CubeAuthority>(island.cubeCount));
 		CTask<std::map<uint32_t, netphys::build::Piece>> pieces = netphys::build::readPieces(txn, z);
 		island.pieces = runToCompletion(loop, pieces, std::map<uint32_t, netphys::build::Piece>{});
+		CTask<std::map<uint32_t, netphys::build::Maker>> makers = netphys::build::readMakers(txn, z);
+		island.makers = runToCompletion(loop, makers, std::map<uint32_t, netphys::build::Maker>{});
 		fdb_transaction_destroy(t);
 		return island;
 	};
@@ -1479,77 +1481,143 @@ int main(int argc, char** argv) {
 		return sent ? 1 : 0;
 	};
 
-	// What a node says of a piece: that it stands, or that its maker took it away. Both are the state of one
-	// entity, so the newer replaces the older in a session's outbox. Every session is told, at any distance.
-	auto tellPiece = [&](uint32_t p_zone, uint32_t p_gid, netphys::build::PacketBytes const& p_packet) {
+	// What each session was told of what people built, and which islands it has been introduced to. Every session is
+	// told, at any distance.
+	struct BuildMail {
+		netphys::build::PieceMail mail;
+		std::set<uint32_t> zones;
+	};
+	std::map<uint64_t, BuildMail> buildMail; // by the session's key
+	peers.fate = [&](uint64_t p_session, const uint8_t* p_bytes, size_t p_count, bool p_arrived) {
+		std::map<uint64_t, BuildMail>::iterator mail = buildMail.find(p_session);
+		if (mail != buildMail.end() && netphys::build::commandType(p_bytes, p_count) != 0) {
+			mail->second.mail.heard(p_bytes, p_count, p_arrived);
+		}
+	};
+	auto tellOfBuild = [&](uint32_t p_zone, netphys::build::PacketBytes const& p_packet) {
+		for (std::pair<const uint64_t, BuildMail>& entry : buildMail) {
+			if (entry.second.zones.count(p_zone) != 0) {
+				entry.second.mail.tell(p_packet);
+			}
+		}
+	};
+	// Introduce each session that is up to each island hosted here, and put the letters that are to go into the
+	// outboxes.
+	auto deliverBuildMail = [&](uint64_t p_nowUs) {
+		std::erase_if(buildMail, [&](std::pair<const uint64_t, BuildMail> const& p_entry) {
+			return std::none_of(
+			    peers.begin(), peers.end(), [&](std::pair<const uint64_t, netphys::SpaceSession> const& p_peer) {
+				    return p_peer.first == p_entry.first && fz_quic_session(p_peer.second.quic) == FZ_WT_UP;
+			    });
+		});
+		bool any = false;
 		for (std::pair<const uint64_t, netphys::SpaceSession>& entry : peers) {
-			if (fz_quic_session(entry.second.quic) == FZ_WT_UP) {
+			if (fz_quic_session(entry.second.quic) != FZ_WT_UP) {
+				continue;
+			}
+			BuildMail& mail = buildMail[entry.first];
+			std::erase_if(mail.zones, [&](uint32_t p_zone) { return islands.count(p_zone) == 0; });
+			for (std::pair<const uint32_t, Island> const& island : islands) {
+				if (mail.zones.insert(island.first).second) {
+					std::vector<netphys::build::PacketBytes> letters;
+					for (std::pair<const uint32_t, netphys::build::Maker> const& maker : island.second.makers) {
+						letters.push_back(netphys::build::encodeMaker(maker.second));
+					}
+					for (std::pair<const uint32_t, netphys::build::Piece> const& piece : island.second.pieces) {
+						letters.push_back(netphys::build::encodePiece(netphys::build::COMMAND_BUILT, piece.second));
+					}
+					mail.mail.introduce(island.first, letters);
+				}
+			}
+			const bool has = mail.mail.hasOutgoing();
+			for (netphys::build::PacketBytes const& letter : mail.mail.take()) {
+				const netphys::build::Subject subject = netphys::build::subjectOf(letter.data(), letter.size()).value();
 				entry.second.outbox.putState(
-				    { ((uint32_t)netphys::CLASS_COMMAND << 8) | netphys::build::COMMAND_BUILT, p_zone, p_gid },
-				    p_packet.data(),
-				    p_packet.size());
+				    { ((uint32_t)netphys::CLASS_COMMAND << 8) | subject.topic, subject.zone, subject.id },
+				    letter.data(),
+				    letter.size());
+			}
+			if (has) {
+				any = true;
 				fz_quic_datagram_ready(entry.second.quic);
 			}
 		}
+		if (any) {
+			peers.flush(p_nowUs);
+		}
 	};
-	// A BUILD or a REMOVE from one session: commit it, answer the one who asked, then tell everyone. Nobody is
+	// A BUILD, a REMOVE or a name from one session: commit it, answer the one who asked, then tell everyone. Nobody is
 	// told of a piece that is not durable.
-	auto serveBuildCommand = [&](netphys::SpaceSession& p_session, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs) {
-		std::optional<netphys::build::Piece> asked =
-		    netphys::build::decodePiece(netphys::build::COMMAND_BUILD, p_bytes, p_count);
-		std::optional<netphys::build::Removal> removal = netphys::build::decodeRemoval(p_bytes, p_count);
-		if (!asked.has_value() && !removal.has_value()) {
-			return; // not a command a client sends
-		}
-		const uint32_t zone = asked.has_value() ? asked->zone : removal->zone;
-		const uint32_t player = asked.has_value() ? asked->player : removal->player;
-		const uint32_t number = asked.has_value() ? asked->number : removal->number;
-		netphys::build::Answer answer{ zone, player, number, 0, netphys::build::ANSWER_FENCED };
-		std::map<uint32_t, Island>::iterator hosted = islands.find(zone);
-		if (hosted != islands.end()) {
-			Island& island = hosted->second;
-			const netphys::build::Fence fence{ leaseMode, nodeId, island.chain.epoch };
-			netphys::build::Answer failed = answer;
-			failed.code = netphys::build::ANSWER_ERROR;
-			FDBTransaction* transaction = freshTxn();
-			FdbCTxn txn{ transaction };
-			if (asked.has_value()) {
-				// An island's places are its own, about its origin, as its cubes' are.
-				CTask<netphys::build::Answer> commit = netphys::build::applyBuild(txn, *asked, { 0, 0, 0 }, fence);
-				answer = runToCompletion(loop, commit, failed);
-			} else {
-				CTask<netphys::build::Answer> commit = netphys::build::applyRemoval(txn, *removal, fence);
-				answer = runToCompletion(loop, commit, failed);
-			}
-			fdb_transaction_destroy(transaction);
-			if (answer.code == netphys::build::ANSWER_COMMITTED && removal.has_value()) {
-				island.pieces.erase(answer.gid);
-				tellPiece(zone, answer.gid, netphys::build::encodeRemoval(*removal));
-			} else if (answer.code == netphys::build::ANSWER_COMMITTED) {
-				FDBTransaction* reading = freshTxn();
-				FdbCTxn read{ reading };
-				// A repeat may name a piece that has been taken away since. Its row says whether it stands.
-				CTask<std::optional<netphys::build::Piece>> row = netphys::build::readPiece(read, zone, answer.gid);
-				std::optional<netphys::build::Piece> piece =
-				    runToCompletion(loop, row, std::optional<netphys::build::Piece>{});
-				fdb_transaction_destroy(reading);
-				if (piece.has_value()) {
-					island.pieces[piece->number] = *piece;
-					tellPiece(zone, piece->number, netphys::build::encodePiece(netphys::build::COMMAND_BUILT, *piece));
-				}
-			}
-		}
-		std::fprintf(stderr,
-		             "netphysd: %s zone=%u player=%u number=%u gid=%u -> %u\n",
-		             asked.has_value() ? "build" : "remove",
-		             zone,
-		             player,
-		             number,
-		             answer.gid,
-		             answer.code);
-		const netphys::build::PacketBytes reply = netphys::build::encodeAnswer(answer);
-		peers.sendTo(p_session, reply.data(), reply.size(), p_nowUs);
-	};
+	auto serveBuildCommand =
+	    [&](netphys::SpaceSession& p_session, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs) {
+		    std::optional<netphys::build::Piece> asked =
+		        netphys::build::decodePiece(netphys::build::COMMAND_BUILD, p_bytes, p_count);
+		    std::optional<netphys::build::Removal> removal = netphys::build::decodeRemoval(p_bytes, p_count);
+		    std::optional<netphys::build::Maker> maker = netphys::build::decodeMaker(p_bytes, p_count);
+		    if (!asked.has_value() && !removal.has_value() && !maker.has_value()) {
+			    return; // not a command a client sends
+		    }
+		    const uint32_t zone = asked.has_value() ? asked->zone : removal.has_value() ? removal->zone : maker->zone;
+		    const uint32_t player = asked.has_value()     ? asked->player
+		                            : removal.has_value() ? removal->player
+		                                                  : maker->player;
+		    const uint32_t number = asked.has_value() ? asked->number : removal.has_value() ? removal->number : 0;
+		    netphys::build::Answer answer{ zone, player, number, 0, netphys::build::ANSWER_FENCED };
+		    std::map<uint32_t, Island>::iterator hosted = islands.find(zone);
+		    if (hosted != islands.end()) {
+			    Island& island = hosted->second;
+			    const netphys::build::Fence fence{ leaseMode, nodeId, island.chain.epoch };
+			    netphys::build::Answer failed = answer;
+			    failed.code = netphys::build::ANSWER_ERROR;
+			    FDBTransaction* transaction = freshTxn();
+			    FdbCTxn txn{ transaction };
+			    if (asked.has_value()) {
+				    // An island's places are its own, about its origin, as its cubes' are.
+				    CTask<netphys::build::Answer> commit = netphys::build::applyBuild(txn, *asked, { 0, 0, 0 }, fence);
+				    answer = runToCompletion(loop, commit, failed);
+			    } else if (maker.has_value()) {
+				    CTask<netphys::build::Answer> commit = netphys::build::applyMaker(txn, *maker, fence);
+				    answer = runToCompletion(loop, commit, failed);
+			    } else {
+				    CTask<netphys::build::Answer> commit = netphys::build::applyRemoval(txn, *removal, fence);
+				    answer = runToCompletion(loop, commit, failed);
+			    }
+			    fdb_transaction_destroy(transaction);
+			    if (answer.code == netphys::build::ANSWER_COMMITTED && maker.has_value()) {
+				    island.makers[player] = *maker;
+				    tellOfBuild(zone, netphys::build::encodeMaker(*maker));
+			    } else if (answer.code == netphys::build::ANSWER_COMMITTED && removal.has_value()) {
+				    island.pieces.erase(answer.gid);
+				    tellOfBuild(zone, netphys::build::encodeRemoval(*removal));
+			    } else if (answer.code == netphys::build::ANSWER_COMMITTED) {
+				    FDBTransaction* reading = freshTxn();
+				    FdbCTxn read{ reading };
+				    // A repeat may name a piece that has been taken away since. Its row says whether it stands.
+				    CTask<std::optional<netphys::build::Piece>> row = netphys::build::readPiece(read, zone, answer.gid);
+				    std::optional<netphys::build::Piece> piece =
+				        runToCompletion(loop, row, std::optional<netphys::build::Piece>{});
+				    fdb_transaction_destroy(reading);
+				    if (piece.has_value()) {
+					    island.pieces[piece->number] = *piece;
+					    tellOfBuild(zone, netphys::build::encodePiece(netphys::build::COMMAND_BUILT, *piece));
+				    } else {
+					    tellOfBuild(zone, netphys::build::encodeRemoval({ zone, player, answer.gid, number }));
+				    }
+			    }
+		    }
+		    std::fprintf(stderr,
+		                 "netphysd: %s zone=%u player=%u number=%u gid=%u -> %u\n",
+		                 asked.has_value()     ? "build"
+		                 : removal.has_value() ? "remove"
+		                                       : "name",
+		                 zone,
+		                 player,
+		                 number,
+		                 answer.gid,
+		                 answer.code);
+		    const netphys::build::PacketBytes reply = netphys::build::encodeAnswer(answer);
+		    peers.sendTo(p_session, reply.data(), reply.size(), p_nowUs);
+	    };
 
 	// Stage F direct-or-forward: a request reached this node for an island it does NOT host. If the lease
 	// names another owner, answer with an OUT_REDIRECT reply so the client re-resolves that owner's
@@ -2154,19 +2222,7 @@ int main(int argc, char** argv) {
 				}
 			}
 		}
-		// Tell every piece again in turn: a lost packet or a late arrival is made good within PIECE_REPEAT_US.
-		bool toldPieces = false;
-		for (std::pair<const uint32_t, Island>& entry : islands) {
-			for (uint32_t gid : entry.second.repeater.due(entry.second.pieces, t)) {
-				tellPiece(entry.first,
-				          gid,
-				          netphys::build::encodePiece(netphys::build::COMMAND_BUILT, entry.second.pieces.at(gid)));
-				toldPieces = true;
-			}
-		}
-		if (toldPieces) {
-			peers.flush(t);
-		}
+		deliverBuildMail(t);
 		// THE RESIDENT SIM TICK (64 Hz): hand the guest this tick's committed ops IN COMMIT ORDER, step the
 		// whole world ONCE with contacts, then persist all cube poses to their transforms and push them on
 		// the STATE feed. This is the authoritative shared sim -- both sessions see the same collision +

@@ -1,3 +1,23 @@
+/*
+ * build_proof.cpp
+ *
+ * This source file is part of the V-Sekai fork of FoundationDB.
+ *
+ * Copyright (c) 2026 K. S. Ernest (iFire) Lee
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 // build_proof.cpp — a piece from its bytes to its row and back (NetphysBuild.h), over an in-memory store.
 //
 //   build_proof <build_golden.csv>
@@ -8,10 +28,13 @@
 #include "fdbserver/netphys/NetphysIncoming.h"
 #include "fdbserver/netphys/tools/MemTxn.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <deque>
 #include <fstream>
 #include <functional>
 #include <map>
+#include <random>
 #include <set>
 #include <sstream>
 #include <string>
@@ -136,8 +159,26 @@ int main(int p_count, char** p_arguments) {
 		if (kind == "build" || kind == "built") {
 			const uint16_t type = kind == "build" ? COMMAND_BUILD : COMMAND_BUILT;
 			const Piece piece = pieceFrom(n);
-			takes = [type](std::vector<uint8_t> const& p_b) { return decodePiece(type, p_b.data(), p_b.size()).has_value(); };
+			takes = [type](std::vector<uint8_t> const& p_b) {
+				return decodePiece(type, p_b.data(), p_b.size()).has_value();
+			};
 			right = hexOf(encodePiece(type, piece)) == hex && decodePiece(type, bytes.data(), bytes.size()) == piece;
+		} else if (kind == "standing") {
+			takes = [](std::vector<uint8_t> const& p_b) { return decodeStanding(p_b.data(), p_b.size()).has_value(); };
+			right = hexOf(encodeStanding((uint32_t)n[0])) == hex &&
+			        decodeStanding(bytes.data(), bytes.size()) == std::optional<uint32_t>((uint32_t)n[0]);
+		} else if (kind == "maker") {
+			std::istringstream fields(line.substr(first + 1, second - first - 1));
+			Maker maker;
+			std::string circle;
+			std::string name;
+			fields >> maker.zone >> maker.player >> circle >> name;
+			const std::vector<uint8_t> circleBytes = bytesOfHex(circle == "-" ? "" : circle);
+			const std::vector<uint8_t> nameBytes = bytesOfHex(name);
+			maker.circle.assign(circleBytes.begin(), circleBytes.end());
+			maker.creatorName.assign(nameBytes.begin(), nameBytes.end());
+			takes = [](std::vector<uint8_t> const& p_b) { return decodeMaker(p_b.data(), p_b.size()).has_value(); };
+			right = hexOf(encodeMaker(maker)) == hex && decodeMaker(bytes.data(), bytes.size()) == maker;
 		} else if (kind == "remove") {
 			const Removal removal{ (uint32_t)n[0], (uint32_t)n[1], (uint32_t)n[2], (uint32_t)n[3] };
 			takes = [](std::vector<uint8_t> const& p_b) { return decodeRemoval(p_b.data(), p_b.size()).has_value(); };
@@ -159,7 +200,7 @@ int main(int p_count, char** p_arguments) {
 		altered++;
 		alteredTaken += takes(shorter) ? 1 : 0;
 	}
-	check("the golden table was read (" + std::to_string(rows) + " rows)", rows == 13);
+	check("the golden table was read (" + std::to_string(rows) + " rows)", rows == 17);
 	check("every row encodes and decodes exactly", wrong == 0);
 	check("planted: " + std::to_string(altered) + " altered packets are all refused", altered > 0 && alteredTaken == 0);
 
@@ -169,7 +210,11 @@ int main(int p_count, char** p_arguments) {
 		{ "a size under the least", [](Piece& r) { r.sizes[0] = SIZE_LEAST_MICROMETRES - 1; } },
 		{ "a size over the most", [](Piece& r) { r.sizes[0] = SIZE_MOST_MICROMETRES + 1; } },
 		{ "a size the primitive does not have", [](Piece& r) { r.sizes[1] = 100'000; } },
-		{ "a torus with no hole", [](Piece& r) { r.op = PIECE_TORUS; r.sizes[1] = r.sizes[0]; } },
+		{ "a torus with no hole",
+		  [](Piece& r) {
+		      r.op = PIECE_TORUS;
+		      r.sizes[1] = r.sizes[0];
+		  } },
 		{ "a place outside the island", [](Piece& r) { r.micrometres[2] = MIDDLE[2] + PLACE_MOST_MICROMETRES + 1; } },
 		{ "a place at the end of the integers", [](Piece& r) { r.micrometres[0] = INT64_MIN; } }
 	};
@@ -188,7 +233,8 @@ int main(int p_count, char** p_arguments) {
 		Piece edge = ball(201, 1);
 		edge.sizes[0] = SIZE_MOST_MICROMETRES;
 		edge.micrometres[2] = MIDDLE[2] + PLACE_MOST_MICROMETRES;
-		check("control: the largest piece at the island's bound is taken", builds(store, edge).code == ANSWER_COMMITTED);
+		check("control: the largest piece at the island's bound is taken",
+		      builds(store, edge).code == ANSWER_COMMITTED);
 	}
 
 	// ---- the commit
@@ -199,8 +245,8 @@ int main(int p_count, char** p_arguments) {
 		Piece expected = ball(201, 1);
 		expected.number = 1;
 		Pieces pieces = standing(store);
-		check("a build stands as asked, turn and all", answer.code == ANSWER_COMMITTED && answer.gid == 1 &&
-		                                                   pieces == Pieces{ { 1, expected } });
+		check("a build stands as asked, turn and all",
+		      answer.code == ANSWER_COMMITTED && answer.gid == 1 && pieces == Pieces{ { 1, expected } });
 		Piece other = expected;
 		other.colour[0]++;
 		check("planted: another colour is not the same piece", !(pieces == Pieces{ { 1, other } }));
@@ -214,11 +260,14 @@ int main(int p_count, char** p_arguments) {
 	{
 		Store store;
 		const Store before = store;
-		check("without the grant nothing is built", builds(store, ball(201, 1)).code == ANSWER_DENIED && store == before);
+		check("without the grant nothing is built",
+		      builds(store, ball(201, 1)).code == ANSWER_DENIED && store == before);
 		grant(store, 202);
 		check("another player's grant does not help", builds(store, ball(201, 1)).code == ANSWER_DENIED);
 	}
-	for (CommitFault fault : { CommitFault::CONFLICT, CommitFault::TRANSACTION_TOO_OLD, CommitFault::UNKNOWN_APPLIED,
+	for (CommitFault fault : { CommitFault::CONFLICT,
+	                           CommitFault::TRANSACTION_TOO_OLD,
+	                           CommitFault::UNKNOWN_APPLIED,
 	                           CommitFault::UNKNOWN_LOST }) {
 		Store store;
 		grant(store, 201);
@@ -237,19 +286,20 @@ int main(int p_count, char** p_arguments) {
 		const Answer failed = builds(store, ball(201, 1), {}, &faults);
 		landInFlight(faults, store, 0);
 		const Answer repeated = builds(store, ball(201, 1));
-		check("a build that landed late is found by the repeat", failed.code == ANSWER_ERROR &&
-		                                                             repeated.code == ANSWER_COMMITTED &&
-		                                                             repeated.gid == 1 && standing(store).size() == 1);
+		check("a build that landed late is found by the repeat",
+		      failed.code == ANSWER_ERROR && repeated.code == ANSWER_COMMITTED && repeated.gid == 1 &&
+		          standing(store).size() == 1);
 	}
 	{
 		Store store;
 		grant(store, 201);
 		store[netphys::keys::authKey(netphys::keys::LEASE_TAG, ZONE, 0)] = netphys::keys::leaseValue(5, 3, 1);
 		const Store before = store;
-		check("a node that lost the island builds nothing", builds(store, ball(201, 1), { true, 5, 2 }).code == ANSWER_FENCED &&
-		                                                        builds(store, ball(201, 1), { true, 4, 3 }).code == ANSWER_FENCED &&
-		                                                        store == before);
-		check("control: the node that holds it does", builds(store, ball(201, 1), { true, 5, 3 }).code == ANSWER_COMMITTED);
+		check("a node that lost the island builds nothing",
+		      builds(store, ball(201, 1), { true, 5, 2 }).code == ANSWER_FENCED &&
+		          builds(store, ball(201, 1), { true, 4, 3 }).code == ANSWER_FENCED && store == before);
+		check("control: the node that holds it does",
+		      builds(store, ball(201, 1), { true, 5, 3 }).code == ANSWER_COMMITTED);
 	}
 	{
 		Store store;
@@ -272,10 +322,11 @@ int main(int p_count, char** p_arguments) {
 		grant(store, 201);
 		builds(store, ball(201, 1));
 		const Store before = store;
-		check("nobody removes another's piece", removes(store, { ZONE, 202, 1, 1 }).code == ANSWER_DENIED && store == before);
-		check("its maker does, and may ask twice", removes(store, { ZONE, 201, 1, 1 }).code == ANSWER_COMMITTED &&
-		                                                removes(store, { ZONE, 201, 1, 1 }).code == ANSWER_COMMITTED &&
-		                                                standing(store).empty());
+		check("nobody removes another's piece",
+		      removes(store, { ZONE, 202, 1, 1 }).code == ANSWER_DENIED && store == before);
+		check("its maker does, and may ask twice",
+		      removes(store, { ZONE, 201, 1, 1 }).code == ANSWER_COMMITTED &&
+		          removes(store, { ZONE, 201, 1, 1 }).code == ANSWER_COMMITTED && standing(store).empty());
 		builds(store, ball(201, 1));
 		check("a late repeat of the build does not bring it back", standing(store).empty());
 	}
@@ -293,30 +344,151 @@ int main(int p_count, char** p_arguments) {
 		for (netphys::SessionDatagram& arrival : arrivals) {
 			arrival.bytes[51] = netphys::CLASS_PROP;
 		}
-		check("control: two pushes of one cube are served as the newest", netphys::coalescePushes(arrivals).size() == 1);
+		check("control: two pushes of one cube are served as the newest",
+		      netphys::coalescePushes(arrivals).size() == 1);
 	}
 
-	// ---- telling viewers again
-	for (uint32_t count : { 1u, 64u, 1024u }) {
-		Pieces pieces;
-		for (uint32_t gid = 1; gid <= count; gid++) {
-			pieces[gid * 3] = ball(201, gid * 3);
+	// ---- telling viewers: a link that loses, repeats and reorders, and a viewer who believes only what they get
+	struct Viewer {
+		std::map<uint32_t, Piece> pieces;
+		std::map<uint32_t, std::string> names;
+		std::set<uint32_t> removed;
+		bool all = false;
+		size_t missingAtAll = 0; // pieces of the first telling not there when it was said to be all
+	};
+	std::function<bool(MailDefects, uint32_t, size_t&)> tells = [&](MailDefects p_defects,
+	                                                                uint32_t p_seed,
+	                                                                size_t& r_sent) {
+		std::mt19937 chance(p_seed);
+		PieceMail mail;
+		mail.defects = p_defects;
+		Viewer viewer;
+		Pieces truth;
+		std::string name;
+		std::vector<PacketBytes> first = { encodeMaker({ ZONE, 201, "", "First" }) };
+		for (uint32_t gid = 1; gid <= 40; gid++) {
+			truth[gid] = ball(201, gid);
+			first.push_back(encodePiece(COMMAND_BUILT, truth[gid]));
 		}
-		PieceRepeater repeater;
-		std::map<uint32_t, uint64_t> told;
-		uint64_t longest = 0;
-		size_t most = 0;
-		const uint64_t step = 15'625;
-		for (uint64_t now = step; now <= 6'000'000; now += step) {
-			std::vector<uint32_t> due = repeater.due(pieces, now);
-			most = std::max(most, due.size());
-			for (uint32_t gid : due) {
-				longest = std::max(longest, now - (told.count(gid) ? told[gid] : step));
-				told[gid] = now;
+		mail.introduce(ZONE, first);
+		std::deque<PacketBytes> underWay;
+		for (int turn = 0; turn < 4000 && (turn < 60 || !mail.allKnown() || mail.hasOutgoing() || !underWay.empty());
+		     turn++) {
+			if (turn < 50) { // the world changes while the letters are under way
+				const uint32_t gid = 41 + (uint32_t)turn;
+				truth[gid] = ball(202, gid);
+				mail.tell(encodePiece(COMMAND_BUILT, truth[gid]));
+				if (turn % 2 == 0) {
+					truth.erase(gid - 20);
+					mail.tell(encodeRemoval({ ZONE, 201, gid - 20, 5 }));
+				}
+				name = "Name " + std::to_string(turn);
+				mail.tell(encodeMaker({ ZONE, 201, "Circle", name }));
+			}
+			for (PacketBytes const& packet : mail.take()) {
+				underWay.push_back(packet);
+				r_sent++;
+			}
+			for (size_t count = underWay.size() / 2 + 1; count > 0 && !underWay.empty(); count--) {
+				const size_t which = chance() % std::min<size_t>(underWay.size(), 4);
+				const PacketBytes packet = underWay[which];
+				underWay.erase(underWay.begin() + (std::ptrdiff_t)which);
+				const bool lost = chance() % 10 < 3;
+				if (!lost) {
+					if (std::optional<Piece> piece = decodePiece(COMMAND_BUILT, packet.data(), packet.size())) {
+						if (viewer.removed.count(piece->number) == 0) {
+							viewer.pieces[piece->number] = *piece;
+						}
+					} else if (std::optional<Removal> removal = decodeRemoval(packet.data(), packet.size())) {
+						viewer.pieces.erase(removal->gid);
+						viewer.removed.insert(removal->gid);
+					} else if (std::optional<Maker> maker = decodeMaker(packet.data(), packet.size())) {
+						viewer.names[maker->player] = maker->creatorName;
+					} else if (decodeStanding(packet.data(), packet.size()).has_value()) {
+						viewer.all = true;
+						for (uint32_t gid = 1; gid <= 20; gid++) {
+							viewer.missingAtAll += viewer.pieces.count(gid) == 0 ? 1 : 0;
+						}
+					}
+				}
+				mail.heard(packet.data(), packet.size(), !lost);
 			}
 		}
-		check(std::to_string(count) + " pieces: each told again within a second and a tick, in even steps",
-		      told.size() == count && longest <= PIECE_REPEAT_US + 2 * step && most <= count / 64 + 1);
+		return viewer.all && viewer.missingAtAll == 0 && viewer.pieces == truth && viewer.names[201] == name &&
+		       mail.allKnown();
+	};
+	{
+		size_t right = 0;
+		size_t sent = 0;
+		size_t sentIsKnown = 0;
+		size_t newestAtOnce = 0;
+		for (uint32_t seed = 1; seed <= 64; seed++) {
+			size_t ignored = 0;
+			right += tells({}, seed, sent) ? 1 : 0;
+			sentIsKnown += tells({ .sentIsKnown = true }, seed, ignored) ? 0 : 1;
+			newestAtOnce += tells({ .newestAtOnce = true }, seed, ignored) ? 0 : 1;
+		}
+		check("64 links that lose 3 in 10 and reorder: the viewer ends with exactly what stands, and \"that is all\" "
+		      "comes after all of it (" +
+		          std::to_string(sent / 64) + " packets a link)",
+		      right == 64);
+		check("planted: a letter that was sent counts as arrived (" + std::to_string(sentIsKnown) + " of 64 found)",
+		      sentIsKnown == 64);
+		check("planted: a newer letter goes while an older one is under way (" + std::to_string(newestAtOnce) +
+		          " of 64 links end with an old name)",
+		      newestAtOnce > 0);
+	}
+	{
+		// An older letter arrives after a newer one was told: it says nothing of the newer.
+		std::function<bool(MailDefects)> asksAgain = [&](MailDefects p_defects) {
+			PieceMail mail;
+			mail.defects = p_defects;
+			const PacketBytes built = encodePiece(COMMAND_BUILT, ball(201, 1));
+			const PacketBytes gone = encodeRemoval({ ZONE, 201, 1, 5 });
+			mail.tell(built);
+			mail.tell(gone);
+			mail.heard(built.data(), built.size(), true);
+			mail.take();
+			mail.heard(gone.data(), gone.size(), false);
+			const std::vector<PacketBytes> again = mail.take();
+			return again.size() == 1 && again[0] == gone;
+		};
+		check("the word that a piece is gone goes again, though the word that it stood arrived", asksAgain({}));
+		check("planted: any arrival counts for the newest letter", !asksAgain({ .anyArrivalCounts = true }));
+		PieceMail empty;
+		empty.introduce(ZONE, {});
+		check("a newcomer to an empty zone is told that it is all",
+		      empty.take() == std::vector<PacketBytes>{ encodeStanding(ZONE) });
+	}
+
+	// ---- names
+	{
+		Store store;
+		grant(store, 201);
+		MemTxn txn(&store);
+		const Maker maker{ ZONE, 201, "", "灯の人" };
+		check("a name is committed", valueOr(applyMaker(txn, maker, Fence{}), Answer{}).code == ANSWER_COMMITTED);
+		MemTxn again(&store);
+		check("a player without the grant has none",
+		      valueOr(applyMaker(again, Maker{ ZONE, 202, "", "Someone" }, Fence{}), Answer{}).code == ANSWER_DENIED);
+		MemTxn read(&store);
+		check("and it is read back whole", readMakers(read, ZONE).get() == std::map<uint32_t, Maker>{ { 201, maker } });
+		size_t taken = 0;
+		const std::vector<std::string> bad = { "",
+			                                   std::string(36, 'a'),
+			                                   "a\nb",
+			                                   "\x7f",
+			                                   "\xc0\xaf", // an over-long slash
+			                                   "\xed\xa0\x80", // half of a surrogate pair
+			                                   "\xe7\x81", // cut short
+			                                   "\xe2\x80\xaegnp", // turns the text around
+			                                   "\xf5\x80\x80\x80" };
+		for (std::string const& name : bad) {
+			const PacketBytes packet = encodeMaker({ ZONE, 201, "", name });
+			taken += decodeMaker(packet.data(), packet.size()).has_value() && name.size() <= NAME_BYTES ? 1 : 0;
+			taken += name.size() > NAME_BYTES && isName(name) ? 1 : 0;
+		}
+		check("planted: " + std::to_string(bad.size()) + " names that may not be shown are refused", taken == 0);
 	}
 
 	std::printf("RESULT: %s\n", failures == 0 ? "PASS" : "FAIL");
