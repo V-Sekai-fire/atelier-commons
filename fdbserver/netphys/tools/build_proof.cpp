@@ -458,7 +458,7 @@ int main(int p_count, char** p_arguments) {
 				const bool lost = chance() % 10 < 3;
 				if (!lost) {
 					if (std::optional<Piece> piece = decodePiece(COMMAND_BUILT, packet.data(), packet.size())) {
-						if (viewer.removed.count(piece->number) == 0) {
+						if (!viewer.removed.contains(piece->number)) {
 							viewer.pieces[piece->number] = *piece;
 						}
 					} else if (std::optional<Removal> removal = decodeRemoval(packet.data(), packet.size())) {
@@ -469,7 +469,7 @@ int main(int p_count, char** p_arguments) {
 					} else if (decodeStanding(packet.data(), packet.size()).has_value()) {
 						viewer.all = true;
 						for (uint32_t gid = 1; gid <= 20; gid++) {
-							viewer.missingAtAll += viewer.pieces.count(gid) == 0 ? 1 : 0;
+							viewer.missingAtAll += viewer.pieces.contains(gid) ? 0 : 1;
 						}
 					}
 				}

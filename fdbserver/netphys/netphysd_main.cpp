@@ -1516,14 +1516,14 @@ int main(int argc, char** argv) {
 	};
 	std::map<uint64_t, BuildMail> buildMail; // by the session's key
 	peers.fate = [&](uint64_t p_session, const uint8_t* p_bytes, size_t p_count, bool p_arrived) {
-		std::map<uint64_t, BuildMail>::iterator mail = buildMail.find(p_session);
+		auto mail = buildMail.find(p_session);
 		if (mail != buildMail.end() && netphys::build::commandType(p_bytes, p_count) != 0) {
 			mail->second.mail.heard(p_bytes, p_count, p_arrived);
 		}
 	};
 	auto tellOfBuild = [&](uint32_t p_zone, netphys::build::PacketBytes const& p_packet) {
 		for (std::pair<const uint64_t, BuildMail>& entry : buildMail) {
-			if (entry.second.zones.count(p_zone) != 0) {
+			if (entry.second.zones.contains(p_zone)) {
 				entry.second.mail.tell(p_packet);
 			}
 		}
@@ -1548,10 +1548,11 @@ int main(int argc, char** argv) {
 				continue;
 			}
 			BuildMail& mail = buildMail[entry.first];
-			std::erase_if(mail.zones, [&](uint32_t p_zone) { return islands.count(p_zone) == 0; });
+			std::erase_if(mail.zones, [&](uint32_t p_zone) { return !islands.contains(p_zone); });
 			for (std::pair<const uint32_t, Island> const& island : islands) {
 				if (island.second.buildsRead && mail.zones.insert(island.first).second) {
 					std::vector<netphys::build::PacketBytes> letters;
+					letters.reserve(island.second.makers.size() + island.second.pieces.size());
 					for (std::pair<const uint32_t, netphys::build::Maker> const& maker : island.second.makers) {
 						letters.push_back(netphys::build::encodeMaker(maker.second));
 					}
@@ -1595,7 +1596,7 @@ int main(int argc, char** argv) {
 		                                                  : maker->player;
 		    const uint32_t number = asked.has_value() ? asked->number : removal.has_value() ? removal->number : 0;
 		    netphys::build::Answer answer{ zone, player, number, 0, netphys::build::ANSWER_FENCED };
-		    std::map<uint32_t, Island>::iterator hosted = islands.find(zone);
+		    auto hosted = islands.find(zone);
 		    if (hosted != islands.end()) {
 			    Island& island = hosted->second;
 			    const netphys::build::Fence fence{ leaseMode, nodeId, island.chain.epoch };

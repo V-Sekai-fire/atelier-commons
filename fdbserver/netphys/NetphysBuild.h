@@ -26,9 +26,9 @@
  * down. Pieces are not in the physics guest: nothing collides with them and they never move.
  *
  * Durable first: applyBuild commits the piece under the island's lease before anyone is told of it. A person
- * numbers their builds, so a BUILD that is sent again answers with the piece it already made. Viewers hold
- * pieces as soft state: every piece is told again within PIECE_REPEAT_US, and a client forgets one it has not
- * heard of for PIECE_FORGET_US, so a removal needs no message that must arrive.
+ * numbers their builds, so a BUILD that is sent again answers with the piece it already made. Viewers are told by
+ * mailbox (PieceMail): the newest word about each piece is sent until the connection says that it arrived, and
+ * silence says nothing.
  */
 #ifndef FDBSERVER_NETPHYS_NETPHYSBUILD_H
 #define FDBSERVER_NETPHYS_NETPHYSBUILD_H
@@ -879,7 +879,7 @@ public:
 
 	void heard(const uint8_t* p_bytes, size_t p_count, bool p_arrived) {
 		std::optional<Subject> subject = subjectOf(p_bytes, p_count);
-		std::map<Subject, Letter>::iterator letter = subject.has_value() ? letters.find(*subject) : letters.end();
+		auto letter = subject.has_value() ? letters.find(*subject) : letters.end();
 		if (letter == letters.end() || !letter->second.underWay ||
 		    std::memcmp(letter->second.sent.data(), p_bytes, p_count) != 0) {
 			return; // settled already
