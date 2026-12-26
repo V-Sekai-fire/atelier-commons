@@ -36,6 +36,11 @@ constexpr uint8_t CLASS_PROP = 4;
 constexpr uint8_t CLASS_COMMAND = 128;
 // Command type 1 (contract-entity-packet EntityPacket/Heartbeat.lean).
 constexpr uint32_t COMMAND_ISLAND_HEARTBEAT = 1;
+// Command type 2 (design/commands.md, reserved): a build. Its run is 76 bytes
+// little-endian from byte 4 of the packet: u32 zone, gid, player, circle,
+// creator; 32-byte content address; 3 x Int64 micrometre position.
+constexpr uint32_t COMMAND_BUILD = 2;
+constexpr int BUILD_BYTES_USED = 76;
 
 constexpr int ENTITY_PACKET_BYTES = 100;
 constexpr int WIRE_REQUEST_BYTES = 13;
@@ -67,6 +72,22 @@ struct IslandHeartbeat {
 	bool operator==(IslandHeartbeat const&) const = default;
 };
 
+// A build (command type 2): place one piece in a zone under a circle. The run
+// is 76 little-endian bytes: five u32s and the first 24 address bytes in
+// data run A (bytes 4..47), the last 8 address bytes at 62..69, and the
+// position at 70..93 — avoiding the packet's fixed class/sub-index fields.
+struct BuildPacket {
+	uint32_t zone = 0;
+	uint32_t gid = 0;
+	uint32_t player = 0;
+	uint32_t circle = 0;
+	uint32_t creator = 0;
+	std::array<uint8_t, 32> addr = {};
+	int64_t posUm[3] = { 0, 0, 0 };
+
+	bool operator==(BuildPacket const&) const = default;
+};
+
 // An authority request off a WT datagram (13 bytes big-endian).
 struct WireRequest {
 	uint8_t action = 0;
@@ -87,6 +108,11 @@ bool decodeEntityPacket(const uint8_t in[ENTITY_PACKET_BYTES], EntityPacket& out
 // before sub_index, because a cube frame carries its zone in sub_index.
 void encodeIslandHeartbeat(IslandHeartbeat const& heartbeat, uint8_t out[ENTITY_PACKET_BYTES]);
 bool decodeIslandHeartbeat(const uint8_t* in, size_t count, IslandHeartbeat& out);
+
+// A build packet (design/commands.md): class COMMAND, sub_index (76 << 16) | 2.
+// decodeBuildPacket is false unless the packet is exactly a build command.
+void encodeBuild(BuildPacket const& build, uint8_t out[ENTITY_PACKET_BYTES]);
+bool decodeBuild(const uint8_t* in, size_t count, BuildPacket& out);
 
 // Authority request (13 bytes, big-endian: action u8 | zone be32 | gid be32 | player be32) and reply
 // (5 bytes: outcome u8 | gid be32). The server decodes the request + encodes the reply; a client (the

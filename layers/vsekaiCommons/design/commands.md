@@ -30,10 +30,14 @@ The answers "busy" and "pending" to an action aren't numbered yet either.
 
 ### The build command, as proposed
 
-> Proposed. The number isn't reserved. This is the command as a branch of the authority has it, not a command
-> on `main`.
+> Reserved: command type 2, reserved in [`core.json`](core.json) and on this page.
+> This is the command as a branch of the authority has it, not a command
+> on `main` yet.
 
-The build command is command type 2. Its run is 76 bytes, little-endian:
+The build command is command type 2. Its run is 76 bytes, little-endian,
+split around the packet's fixed class/sub-index fields: the five u32s and
+the first 24 address bytes fill data run A (bytes 4..47), the last 8
+address bytes sit at bytes 62..69, and the position at bytes 70..93.
 
 | Field           | Type      | Meaning                                              |
 | --------------- | --------- | ---------------------------------------------------- |

@@ -246,7 +246,13 @@
           compilerCacheOn=1
           export CMAKE_C_COMPILER_LAUNCHER=sccache CMAKE_CXX_COMPILER_LAUNCHER=sccache
         else
-          echo "compiler cache: off, no store answers at ${sccacheStoreSocket}"
+          # No shared store: fall back to sccache's local disk cache instead
+          # of a dead redis endpoint (FDB's CMake auto-detects sccache in
+          # PATH and would otherwise fail every compile on the socket).
+          echo "compiler cache: local only, no store answers at ${sccacheStoreSocket}"
+          unset SCCACHE_REDIS_ENDPOINT SCCACHE_REDIS_TTL
+          export SCCACHE_DIRECT=true SCCACHE_CACHE_SIZE="10G"
+          export CMAKE_C_COMPILER_LAUNCHER=sccache CMAKE_CXX_COMPILER_LAUNCHER=sccache
         fi
       '';
       sccacheStoreSocket = "/var/cache/sccache-nix/store.sock";

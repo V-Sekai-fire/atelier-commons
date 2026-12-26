@@ -83,6 +83,24 @@ enum {
 constexpr uint32_t HEARTBEAT_CLASS_OWNER = (uint32_t)CLASS_COMMAND << 24;
 constexpr uint32_t HEARTBEAT_SUB_INDEX = ((uint32_t)HEARTBEAT_BYTES_USED << 16) | COMMAND_ISLAND_HEARTBEAT;
 
+// Build offsets: the run avoids the packet's fixed fields. The five u32s
+// and the first 24 address bytes fill data run A (bytes 4..47); the last
+// 8 address bytes go to the payload area (62..69); the position follows
+// at 70..93. The class and sub-index at 48/52 and rot at 56..61 are
+// untouched by the run.
+enum {
+	BUILD_OFFSET_ZONE = 4,
+	BUILD_OFFSET_GID = 8,
+	BUILD_OFFSET_PLAYER = 12,
+	BUILD_OFFSET_CIRCLE = 16,
+	BUILD_OFFSET_CREATOR = 20,
+	BUILD_OFFSET_ADDR_A = 24, // 24 bytes: 24..47
+	BUILD_OFFSET_ADDR_B = 62, // last 8 address bytes: 62..69
+	BUILD_OFFSET_POS = 70, // 3 x int64 LE: 70..93
+};
+constexpr uint32_t BUILD_CLASS_OWNER = (uint32_t)CLASS_COMMAND << 24;
+constexpr uint32_t BUILD_SUB_INDEX = ((uint32_t)BUILD_BYTES_USED << 16) | COMMAND_BUILD;
+
 // EntityPacket.lean Class.ofByte?: a class byte not in this set is not a class (drop the packet).
 bool isListedClassByte(uint8_t p_classByte) {
 	return p_classByte <= 7 || p_classByte == 128;
@@ -171,6 +189,53 @@ bool decodeIslandHeartbeat(const uint8_t* p_in, size_t p_count, IslandHeartbeat&
 	r_out.epoch = getUint64LittleEndian(p_in + HEARTBEAT_OFFSET_EPOCH);
 	r_out.tick = getUint64LittleEndian(p_in + HEARTBEAT_OFFSET_TICK);
 	r_out.durableTick = getUint64LittleEndian(p_in + HEARTBEAT_OFFSET_DURABLE_TICK);
+	return true;
+}
+
+// ---- build command (design/commands.md) -----------------------------------------------------------
+
+void encodeBuild(BuildPacket const& p_build, uint8_t p_out[ENTITY_PACKET_BYTES]) {
+	for (int byteIndex = 0; byteIndex < ENTITY_PACKET_BYTES; byteIndex++) {
+		p_out[byteIndex] = 0;
+	}
+	putUint32LittleEndian(p_out + BUILD_OFFSET_ZONE, p_build.zone);
+	putUint32LittleEndian(p_out + BUILD_OFFSET_GID, p_build.gid);
+	putUint32LittleEndian(p_out + BUILD_OFFSET_PLAYER, p_build.player);
+	putUint32LittleEndian(p_out + BUILD_OFFSET_CIRCLE, p_build.circle);
+	putUint32LittleEndian(p_out + BUILD_OFFSET_CREATOR, p_build.creator);
+	for (size_t byteIndex = 0; byteIndex < 24; byteIndex++) {
+		p_out[BUILD_OFFSET_ADDR_A + byteIndex] = p_build.addr[byteIndex];
+	}
+	for (size_t byteIndex = 0; byteIndex < 8; byteIndex++) {
+		p_out[BUILD_OFFSET_ADDR_B + byteIndex] = p_build.addr[24 + byteIndex];
+	}
+	for (int axis = 0; axis < 3; axis++) {
+		putInt64LittleEndian(p_out + BUILD_OFFSET_POS + axis * 8, p_build.posUm[axis]);
+	}
+	putUint32LittleEndian(p_out + OFFSET_CLASS_OWNER, BUILD_CLASS_OWNER);
+	putUint32LittleEndian(p_out + OFFSET_SUB_INDEX, BUILD_SUB_INDEX);
+}
+
+bool decodeBuild(const uint8_t* p_in, size_t p_count, BuildPacket& r_out) {
+	if (p_count != (size_t)ENTITY_PACKET_BYTES ||
+	    (getUint32LittleEndian(p_in + OFFSET_CLASS_OWNER) >> 24) != CLASS_COMMAND ||
+	    getUint32LittleEndian(p_in + OFFSET_SUB_INDEX) != BUILD_SUB_INDEX) {
+		return false;
+	}
+	r_out.zone = getUint32LittleEndian(p_in + BUILD_OFFSET_ZONE);
+	r_out.gid = getUint32LittleEndian(p_in + BUILD_OFFSET_GID);
+	r_out.player = getUint32LittleEndian(p_in + BUILD_OFFSET_PLAYER);
+	r_out.circle = getUint32LittleEndian(p_in + BUILD_OFFSET_CIRCLE);
+	r_out.creator = getUint32LittleEndian(p_in + BUILD_OFFSET_CREATOR);
+	for (size_t byteIndex = 0; byteIndex < 24; byteIndex++) {
+		r_out.addr[byteIndex] = p_in[BUILD_OFFSET_ADDR_A + byteIndex];
+	}
+	for (size_t byteIndex = 0; byteIndex < 8; byteIndex++) {
+		r_out.addr[24 + byteIndex] = p_in[BUILD_OFFSET_ADDR_B + byteIndex];
+	}
+	for (int axis = 0; axis < 3; axis++) {
+		r_out.posUm[axis] = getInt64LittleEndian(p_in + BUILD_OFFSET_POS + axis * 8);
+	}
 	return true;
 }
 

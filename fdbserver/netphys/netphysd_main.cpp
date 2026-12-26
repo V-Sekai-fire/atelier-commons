@@ -23,6 +23,7 @@
 
 #include "fdbserver/netphys/IIoDriver.h"
 #include "fdbserver/netphys/INetphysTxn.h"
+#include "fdbserver/netphys/NetphysBuild.h"
 #include "fdbserver/netphys/NetphysCore.h"
 #include "fdbserver/netphys/NetphysDrive.h"
 #include "fdbserver/netphys/NetphysHost.h"
@@ -1935,6 +1936,41 @@ int main(int argc, char** argv) {
 			netphys::SpaceSession& p = *datagram.session;
 			const uint8_t* got = datagram.bytes.data();
 			size_t n = datagram.bytes.size();
+			if (n == (size_t)netphys::ENTITY_PACKET_BYTES) {
+				// A build (command type 2): commit it fenced, and only on
+				// OUT_COMMITTED queue a PLACE for the next tick and ack.
+				netphys::BuildPacket build;
+				if (netphys::decodeBuild(got, n, build)) {
+					auto islandIt = islands.find(build.zone);
+					if (islandIt == islands.end()) {
+						sendRedirect(p, build.zone, build.gid, t);
+						continue;
+					}
+					Island& island = islandIt->second;
+					FDBTransaction* t2 = freshTxn();
+					FdbCTxn tx{ t2 };
+					netphys::BuildCommitted committed;
+					CTask<int> op = netphys::buildApply(tx, build.zone, build.gid, build.player, build.circle,
+					                                     build.creator, build.addr, build.posUm, nodeId,
+					                                     island.chain.epoch, &committed);
+					int outcome = runToCompletion(loop, op, (int)netphys::OUT_ERR);
+					fdb_transaction_destroy(t2);
+					if (outcome == netphys::OUT_COMMITTED) {
+						netphys::WorldOp place;
+						place.opcode = netphys::WORLD_PLACE;
+						place.gid = build.gid;
+						for (int axis = 0; axis < 3; axis++) {
+							place.p[axis] = (double)committed.posUm[axis] / 1000000.0;
+						}
+						place.p[3] = 1.0; // identity quat (w)
+						island.pendingOps.push_back(place);
+					}
+					uint8_t reply[netphys::WIRE_REPLY_BYTES];
+					netphys::encodeReply((uint8_t)outcome, build.gid, reply);
+					peers.sendTo(p, reply, sizeof reply, t);
+					continue;
+				}
+			}
 			if (n >= (size_t)netphys::WIRE_REQUEST_BYTES && n < (size_t)netphys::ENTITY_PACKET_BYTES) {
 				uint8_t rawAction = got[0];
 				uint32_t rzone = ((uint32_t)got[1] << 24) | ((uint32_t)got[2] << 16) | ((uint32_t)got[3] << 8) | got[4];
