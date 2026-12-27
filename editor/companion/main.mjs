@@ -74,9 +74,21 @@ export function companionServer({origins:allowed=origins(),port=5868}={}){
   const packages=packageHandler(companionPaths())
   function services(req,res){
     if(packageRoutes.has(req.url))return packages(req,res)
-    const entry=handlers.find(({prefix})=>!prefix||req.url===prefix||req.url.startsWith(prefix+'/'))
-    req.url=req.url.slice(entry.prefix.length)||'/'
-    return entry.handler(req,res,()=>res.writeHead(404).end())
+    // Handlers are tried in order, and a handler that does not claim the
+    // route calls next() for the following ones: a catch-all mounted
+    // first must not swallow every route after it.
+    const dispatch=(index)=>{
+      for(let i=index;i<handlers.length;i++){
+        const {prefix,handler}=handlers[i]
+        if(!prefix||req.url===prefix||req.url.startsWith(prefix+'/')){
+          const original=req.url
+          if(prefix)req.url=req.url.slice(prefix.length)||'/'
+          return handler(req,res,()=>{req.url=original;dispatch(i+1)})
+        }
+      }
+      res.writeHead(404).end()
+    }
+    return dispatch(0)
   }
   return server
 }

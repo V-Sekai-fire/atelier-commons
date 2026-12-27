@@ -234,7 +234,8 @@ async function startupInstructions(){
     const response=await fetch('/companion/manifest.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)})
     if(!response.ok)throw Error('manifest '+response.status)
     const platform=/mac/i.test(navigator.userAgentData?.platform||navigator.platform)?'macos':/win/i.test(navigator.userAgentData?.platform||navigator.platform)?'windows':'linux'
-    return installInstructions({terminal:platform==='windows'?'PowerShell':'sh',command:companionCommand(await response.json(),location.origin,platform)},location.origin)
+    const built=companionCommand(await response.json(),location.origin,platform)
+    return installInstructions({terminal:built.terminal,command:built.command},location.origin)
   }catch{
     return 'Start Anime Atelier Companion in a terminal, in the editor folder:\n\n  npm run companion\n\nKeep it running. The TUI reconnects when it answers.'
   }
