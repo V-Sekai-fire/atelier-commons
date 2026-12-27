@@ -16,6 +16,7 @@
 #include "fz_ca.h"
 #include "fz_quic.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -68,6 +69,12 @@ public:
 		uint32_t gid = 0;
 		uint32_t sub_index = 0; // which part of a person: their parts share one gid
 		bool operator==(Entity const&) const = default;
+		bool operator<(Entity const& other) const {
+			if (kind != other.kind) return kind < other.kind;
+			if (zone != other.zone) return zone < other.zone;
+			if (gid != other.gid) return gid < other.gid;
+			return sub_index < other.sub_index;
+		}
 	};
 
 	void putState(Entity const& p_entity, const uint8_t* p_bytes, size_t p_count);
@@ -79,17 +86,36 @@ public:
 	bool empty() const { return states.empty() && replies.empty(); }
 
 private:
+	static constexpr size_t SEND_RANKS = 1;
+	static constexpr uint64_t PATIENCE_US[SEND_RANKS] = {0};
 	struct PendingState {
 		Entity entity;
-		std::vector<uint8_t> bytes;
+		std::array<uint8_t, ENTITY_PACKET_BYTES> bytes{};
+		uint8_t count = 0;
+		size_t rank = 0;
+		uint64_t number = 0;
+		uint64_t sinceUs = 0;
+	};
+	struct Place {
+		Entity entity;
+		uint64_t number = 0;
+		uint64_t sinceUs = 0;
 	};
 	struct PendingReply {
 		uint64_t queuedUs = 0;
 		std::vector<uint8_t> bytes;
 	};
+	struct Avatars {
+		uint64_t put = 0;
+		uint64_t replaced = 0;
+		uint64_t taken = 0;
+	};
 
-	std::deque<PendingState> states; // the entity that has waited longest first
+	std::map<Entity, PendingState> states;
+	std::array<std::deque<Place>, SEND_RANKS> order{};
 	std::deque<PendingReply> replies; // in the order they were put
+	uint64_t places = 0;
+	Avatars avatars;
 };
 
 struct SpaceSession {
