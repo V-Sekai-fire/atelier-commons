@@ -24,20 +24,24 @@ export function actionRank(domain, action){
 
 export function layoutNodes(domain, nodes){
   const heights={fabric:200,rotate:180,field:54}
-  const byRank={}
-  for(const node of nodes){
-    const rank=actionRank(domain,node.action)
-    ;(byRank[rank] ||= []).push(node)
-  }
+  // Field nodes keep the tab hierarchy as their columns; action nodes
+  // (fabric, rotate) sit to the right, ordered by dependency rank.
   const placed=[]
-  for(const [rank,group] of Object.entries(byRank)){
-    group.sort((a,b)=>TABS.indexOf(a.tab||'Body')-TABS.indexOf(b.tab||'Body'))
-    let y=20
-    for(const node of group){
-      const height=heights[node.kind]||heights.field
-      placed.push({id:node.id,action:node.action,x:Number(rank)*280+20,y})
-      y+=height+12
-    }
+  const byTab={}
+  const actionNodes=[]
+  for(const node of nodes){
+    if(node.kind==='field'){(byTab[node.tab||'Body'] ||= []).push(node)}
+    else actionNodes.push(node)
+  }
+  for(const tab of TABS){
+    const group=byTab[tab]||[]
+    group.forEach((node,i)=>placed.push({id:node.id,action:node.action,x:TABS.indexOf(tab)*250+20,y:20+i*(heights.field+12)}))
+  }
+  actionNodes.sort((a,b)=>actionRank(domain,a.action)-actionRank(domain,b.action))
+  let y=20
+  for(const node of actionNodes){
+    placed.push({id:node.id,action:node.action,x:TABS.length*250+20,y})
+    y+=(heights[node.kind]||heights.field)+12
   }
   return placed
 }
