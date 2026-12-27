@@ -26,6 +26,10 @@
 # mere connectivity (or heartbeats, or other cubes falling under gravity), not the grab-commit-and-feed
 # loop it claims to prove.
 #
+# RESTART: the granted bot holds its cubes when netphysd is killed. A netphysd that starts again builds the world anew, so
+# nobody holds them, and the other granted player (202) must be able to grab each. Without that a cube that was in a hand
+# when its server stopped could never be picked up again by anybody else.
+#
 # Binaries come from the flake by default; override any of FDB_SERVER/FDB_CLI/SEED/NETPHYSD/LOADCLIENT/
 # GUEST_ELF with a path (CI points them at its result-* symlinks so it does not build twice). The work
 # dir is the first argument (CI passes "$RUNNER_TEMP/feed-gate"); it defaults under this job's tmp.
@@ -39,6 +43,7 @@ NETPHYSD_UDP_PORT="${NETPHYSD_UDP_PORT:-7443}"
 NETPHYSD_HASH_PORT_="${NETPHYSD_HASH_PORT_:-7444}"
 ZONE="${ZONE:-7777}"
 GRANTED_PLAYER="${GRANTED_PLAYER:-101}"   # seed.cpp grants may_grab to 101 and 202
+OTHER_PLAYER="${OTHER_PLAYER:-202}"       # grabs what the first one held when the server stopped
 UNGRANTED_PLAYER="${UNGRANTED_PLAYER:-1000}" # the control: seed.cpp grants this nothing
 ENTITIES="${ENTITIES:-8}"                 # <= the 16 seeded cubes, grabbed from --first-gid 1
 RUN_SECONDS="${RUN_SECONDS:-20}"
@@ -63,9 +68,11 @@ case "$("$FDB_CLI" --version)" in *"FoundationDB CLI 8.0"*) ;; *) echo "FEED_GAT
 CLUSTER="$WORK/fdb.cluster"
 FDB_PID=""
 NETPHYSD_PID=""
+HOLDER_PID=""
 cleanup() {
 	local status=$?
 	trap - EXIT INT TERM
+	[ -n "$HOLDER_PID" ] && kill "$HOLDER_PID" 2>/dev/null || true
 	[ -n "$NETPHYSD_PID" ] && kill -0 "$NETPHYSD_PID" 2>/dev/null && kill "$NETPHYSD_PID" 2>/dev/null || true
 	[ -n "$FDB_PID" ] && kill -0 "$FDB_PID" 2>/dev/null && kill "$FDB_PID" 2>/dev/null || true
 	[ -n "$NETPHYSD_PID" ] && wait "$NETPHYSD_PID" 2>/dev/null || true
@@ -94,19 +101,22 @@ SEED_ZONES="$ZONE" "$SEED" "$CLUSTER" "$GUEST_ELF"
 # 3. netphysd: eagerly owns the single zone (LEASE=0), steps the real world, serves WebTransport.
 head -c32 /dev/urandom | base64 -w0 > "$WORK/certs/ca-seed.b64"
 chmod 600 "$WORK/certs/ca-seed.b64"
-NETPHYSD_CLUSTER_FILE="$CLUSTER" \
-NETPHYSD_GUEST_SHA="$(sha256sum "$GUEST_ELF" | cut -d' ' -f1)" \
-NETPHYSD_CERT_DIR="$WORK/certs" NETPHYSD_CA_SEED_FILE="$WORK/certs/ca-seed.b64" \
-NETPHYSD_ZONE="$ZONE" NETPHYSD_PORT="$NETPHYSD_UDP_PORT" NETPHYSD_HASH_PORT="$NETPHYSD_HASH_PORT_" \
-NETPHYSD_MTLS=0 \
-	"$NETPHYSD" > "$WORK/netphysd.out" 2>&1 &
-NETPHYSD_PID=$!
-for attempt in $(seq 1 30); do
-	grep -Fqs 'serving WebTransport' "$WORK/netphysd.out" && break
-	kill -0 "$NETPHYSD_PID" 2>/dev/null || { echo "FEED_GATE_FAIL (netphysd exited early)"; cat "$WORK/netphysd.out"; exit 1; }
-	[ "$attempt" -eq 30 ] && { echo "FEED_GATE_FAIL (netphysd never served WebTransport)"; cat "$WORK/netphysd.out"; exit 1; }
-	sleep 1
-done
+start_netphysd() { # LOG
+	NETPHYSD_CLUSTER_FILE="$CLUSTER" \
+	NETPHYSD_GUEST_SHA="$(sha256sum "$GUEST_ELF" | cut -d' ' -f1)" \
+	NETPHYSD_CERT_DIR="$WORK/certs" NETPHYSD_CA_SEED_FILE="$WORK/certs/ca-seed.b64" \
+	NETPHYSD_ZONE="$ZONE" NETPHYSD_PORT="$NETPHYSD_UDP_PORT" NETPHYSD_HASH_PORT="$NETPHYSD_HASH_PORT_" \
+	NETPHYSD_MTLS=0 \
+		"$NETPHYSD" > "$1" 2>&1 &
+	NETPHYSD_PID=$!
+	for attempt in $(seq 1 30); do
+		grep -Fqs 'serving WebTransport' "$1" && break
+		kill -0 "$NETPHYSD_PID" 2>/dev/null || { echo "FEED_GATE_FAIL (netphysd exited early)"; cat "$1"; exit 1; }
+		[ "$attempt" -eq 30 ] && { echo "FEED_GATE_FAIL (netphysd never served WebTransport)"; cat "$1"; exit 1; }
+		sleep 1
+	done
+}
+start_netphysd "$WORK/netphysd.out"
 
 # A loadclient run prints one JSON line on stdout; parse the fields, do not trust its exit code alone.
 run_client() { # player-base -> prints the JSON summary line
@@ -133,6 +143,28 @@ echo "$ctrl_json"
 ctrl_grabs="$(field "$ctrl_json" grabs_committed)"
 ctrl_held="$(field "$ctrl_json" held_entities)"
 
+echo "== RESTART: player $GRANTED_PLAYER holds cubes, netphysd is killed and started again, player $OTHER_PLAYER grabs them =="
+"$LOADCLIENT" run --cert-dir "$WORK/certs" --port "$NETPHYSD_UDP_PORT" --zone "$ZONE" --sessions 1 --entities "$ENTITIES" \
+	--player-base "$GRANTED_PLAYER" --seconds 60 --server-name server.fdb.fabric.internal > "$WORK/holder.out" 2>&1 &
+HOLDER_PID=$!
+before="$(grep -c "op=0 .*player=$GRANTED_PLAYER -> COMMITTED" "$WORK/netphysd.out" || true)"
+for _ in $(seq 40); do
+	now="$(grep -c "op=0 .*player=$GRANTED_PLAYER -> COMMITTED" "$WORK/netphysd.out" || true)"
+	[ "$((now - before))" -ge "$ENTITIES" ] && break
+	sleep 0.5
+done
+kill -9 "$NETPHYSD_PID"
+wait "$NETPHYSD_PID" 2>/dev/null || true
+kill "$HOLDER_PID" 2>/dev/null || true
+wait "$HOLDER_PID" 2>/dev/null || true
+HOLDER_PID=""
+start_netphysd "$WORK/netphysd_again.out"
+left="$(grep -c "was held by player=$GRANTED_PLAYER when its server stopped: free again" "$WORK/netphysd_again.out" || true)"
+again_json="$(RUN_SECONDS=8; run_client "$OTHER_PLAYER")"
+echo "$again_json"
+again_grabs="$(field "$again_json" grabs_committed)"
+echo "$left cubes were in a hand when the server stopped; the other player grabbed $again_grabs of $ENTITIES"
+
 assert_pos() { awk -v v="$1" 'BEGIN{exit !(v+0 > 0)}'; }
 assert_zero() { awk -v v="$1" 'BEGIN{exit !(v+0 == 0)}'; }
 
@@ -144,8 +176,12 @@ assert_pos "$pass_hz"    || { echo "FAIL: granted player's held cubes were not f
 assert_zero "$ctrl_grabs" || { echo "CONTROL LEAK: ungranted player committed grabs ($ctrl_grabs)"; ok=0; }
 assert_zero "$ctrl_held"  || { echo "CONTROL LEAK: ungranted player held entities ($ctrl_held)"; ok=0; }
 
+[ "$((now - before))" -ge "$ENTITIES" ] || { echo "FAIL: the cubes were not all in a hand before the restart"; ok=0; }
+[ "$left" -ge "$ENTITIES" ] || { echo "FAIL: the server that started again freed $left of $ENTITIES cubes"; ok=0; }
+[ "$again_grabs" -ge "$ENTITIES" ] || { echo "FAIL: after a restart the other player grabbed $again_grabs of $ENTITIES cubes"; ok=0; }
+
 if [ "$ok" = 1 ]; then
-	echo "FEED_GATE_PASS (granted bot grabbed, committed and saw its cubes fed back over WebTransport; ungranted control saw none)"
+	echo "FEED_GATE_PASS (granted bot grabbed, committed and saw its cubes fed back over WebTransport; ungranted control saw none; what was held over a restart can be grabbed again)"
 	exit 0
 fi
 echo "FEED_GATE_FAIL"

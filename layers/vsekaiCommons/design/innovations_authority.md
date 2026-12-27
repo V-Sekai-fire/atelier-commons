@@ -348,7 +348,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The one end-to-end check: a fresh cluster, a seeded zone, the live program and a bot. A granted
   bot's grabs must commit and its cubes must come back on the feed.
-- **Where:** `gates/feed-gate.sh`, [`fdbserver/netphys/run_feed_gate.sh`].
+- **Where:** `gates/feed-gate.sh`, [`fdbserver/netphys/run_feed_gate.sh`] (earlier version).
 - **State:** [built and gated][states]. Gate [`feed-gate`][gates]; planted control: an ungranted player commits nothing.
 - **Evidence:** [the plan](CORE.md#the-plan) records that the control does not test what it names, because the program
   never reads the grants.

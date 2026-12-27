@@ -1051,6 +1051,34 @@ int main(int argc, char** argv) {
 		return netphys::frameOfCubeMotion(
 		    p_island.zone, netphys::frameSampleOfCube(p_island.held, previous, pose), previous, pose, authority);
 	};
+	// A world that starts anew has no cube in a hand, but the rows may still name the holders of the server that
+	// stopped. The lapse of a hold covers only the holds of island.held, so nothing else would ever free such a cube.
+	auto clearLeftHolds = [&](Island& island) {
+		for (uint32_t gid = 1; gid <= island.authority.size(); gid++) {
+			uint32_t left = island.authority[gid - 1].owner;
+			int outcome = left == 0 ? netphys::OUT_DENIED : netphys::OUT_ERR;
+			for (int attempt = 0; attempt < 5 && (outcome == netphys::OUT_ERR || outcome == netphys::OUT_CONFLICT);
+			     attempt++) {
+				FDBTransaction* t = freshTxn();
+				FdbCTxn txn{ t };
+				netphys::CubeAuthority committed;
+				CTask<int> release = netphys::releaseLapsedHold(txn, island.zone, gid, 0, &committed);
+				outcome = runToCompletion(loop, release, (int)netphys::OUT_ERR);
+				fdb_transaction_destroy(t);
+				if (outcome == netphys::OUT_COMMITTED) {
+					island.authority[gid - 1] = committed;
+				}
+			}
+			if (left != 0) {
+				std::fprintf(stderr,
+				             "netphysd: island zone=%u gid=%u was held by player=%u when its server stopped: %s\n",
+				             island.zone,
+				             gid,
+				             left,
+				             outcome == netphys::OUT_COMMITTED ? "free again" : "NOT freed");
+			}
+		}
+	};
 	auto bringUpIsland = [&](uint32_t z, uint64_t epoch, uint64_t tick) {
 		Island& island = islandSlot(z);
 		FDBTransaction* t = freshTxn();
@@ -1064,6 +1092,7 @@ int main(int argc, char** argv) {
 		}
 		island.chain = netphys::IslandTickChain{ epoch, tick, std::nullopt };
 		island.lastSimTickUs = ioDriver.now_us() - netphys::TICK_PERIOD_US; // fire the first sim tick promptly
+		clearLeftHolds(island);
 		std::fprintf(stderr,
 		             "netphysd: island zone=%u resident physics world %s (cubes=%u epoch=%llu tick=%llu sha %.12s)\n",
 		             z,
