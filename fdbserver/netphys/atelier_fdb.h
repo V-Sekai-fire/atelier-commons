@@ -5,7 +5,7 @@
 #pragma once
 #include "atelier_store.h"
 
-typedef struct FDBDatabase* FDBDatabase;
+typedef struct FDB_database FDBDatabase;
 
 namespace atelier {
 class FdbStore : public IAtelierStore {
@@ -17,6 +17,6 @@ class FdbStore : public IAtelierStore {
   void setBlob(const std::string& key, const std::string& bytes, const std::string& contentType) override;
 
  private:
-  FDBDatabase db_ = nullptr;
+  FDBDatabase* db_ = nullptr;
 };
 }  // namespace atelier
