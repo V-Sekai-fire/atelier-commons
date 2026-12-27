@@ -207,6 +207,20 @@ channels:
     messages:
       packageLibraryStatusReply:
         $ref: '#/components/messages/JsonBody'
+  vis:
+    address: /api/vis
+    messages:
+      visStatusReply:
+        $ref: '#/components/messages/VisStatus'
+    x-note: "GET /api/vis and GET /api/vis/status report whether an image is picked, its name and its size."
+  visPickedImage:
+    address: /api/vis/picked-image
+    messages:
+      visPickedImageRequest:
+        $ref: '#/components/messages/VisPickedImage'
+      visPickedImageReply:
+        $ref: '#/components/messages/VisPickedImage'
+    x-note: POST stores the picked image, as PNG, JPEG or WebP bytes. GET returns the stored bytes.
   intern:
     address: /api/intern
     messages:
@@ -549,6 +563,40 @@ operations:
     bindings:
       http:
         method: GET
+  getVis:
+    action: send
+    channel:
+      $ref: '#/channels/vis'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/vis/messages/visStatusReply'
+    bindings:
+      http:
+        method: GET
+  getVisPickedImage:
+    action: send
+    channel:
+      $ref: '#/channels/visPickedImage'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/visPickedImage/messages/visPickedImageReply'
+    bindings:
+      http:
+        method: GET
+  postVisPickedImage:
+    action: receive
+    channel:
+      $ref: '#/channels/visPickedImage'
+    messages:
+      - $ref: '#/channels/visPickedImage/messages/visPickedImageRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/visPickedImage/messages/visPickedImageReply'
+    bindings:
+      http:
+        method: POST
   getIntern:
     action: send
     channel:
@@ -664,6 +712,23 @@ components:
     FeatureStatus:
       payload:
         $ref: '#/components/schemas/FeatureStatus'
+    VisStatus:
+      payload:
+        type: object
+        required: [picked]
+        additionalProperties: false
+        properties:
+          picked:
+            type: boolean
+          name:
+            type: string
+          bytes:
+            type: integer
+    VisPickedImage:
+      payload:
+        type: string
+        format: binary
+        x-note: PNG, JPEG or WebP bytes. The Content-Type names which.
     InternListReply:
       payload:
         type: object

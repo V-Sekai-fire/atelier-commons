@@ -8,7 +8,7 @@ class_name CompanionClient
 extends Node
 
 const ORIGIN := "https://atelier-godot.local"
-const BASE := "http://127.0.0.1:5868"
+static var base_url := "http://127.0.0.1:5868"
 
 signal completed(path: String, response_code: int, body: PackedByteArray, headers: PackedStringArray)
 
@@ -17,7 +17,7 @@ var _token := ""
 var _pending_path := ""
 
 
-func _ready() -> void:
+func _init() -> void:
 	_request = HTTPRequest.new()
 	_request.timeout = 1200.0
 	add_child(_request)
@@ -72,6 +72,19 @@ func intern_set(p_kind: String, p_key: String, p_value: Variant) -> void:
 		["Content-Type: application/json"])
 
 
+func vis_status() -> void:
+	_send("GET", "/api/vis", PackedByteArray(), [])
+
+
+func picked_image() -> void:
+	_send("GET", "/api/vis/picked-image", PackedByteArray(), [])
+
+
+func pick_image(p_name: String, p_content_type: String, p_bytes: PackedByteArray) -> void:
+	_send("POST", "/api/vis/picked-image", p_bytes,
+		["Content-Type: " + p_content_type, "X-Vis-Name: " + p_name])
+
+
 func _headers(p_extra: PackedStringArray) -> PackedStringArray:
 	var headers := PackedStringArray(["Origin: " + ORIGIN])
 	if _token != "":
@@ -86,7 +99,7 @@ func _send(p_method: String, p_path: String, p_body: PackedByteArray, p_extra: P
 	var method := HTTPClient.METHOD_GET
 	if p_method == "POST":
 		method = HTTPClient.METHOD_POST
-	_request.send_request(BASE + p_path, _headers(p_extra), p_body, method)
+	_request.request_raw(base_url + p_path, _headers(p_extra), method, p_body)
 
 
 func _on_completed(_result: int, p_response_code: int, p_headers: PackedStringArray, p_body: PackedByteArray) -> void:

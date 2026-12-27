@@ -19,6 +19,7 @@ import {lipService} from '../services/lips.mjs'
 import {voiceService} from '../services/speech.mjs'
 import {clothService} from '../services/cloth-bake.mjs'
 import {internService} from '../services/intern.mjs'
+import {visService} from '../services/vis.mjs'
 import {dataHome} from '../services/paths.mjs'
 
 function origins(){
@@ -68,7 +69,7 @@ export function companionServer({origins:allowed=origins(),port=5868}={}){
     if(typeof prefix==='function')handlers.push({prefix:'',handler:prefix})
     else handlers.push({prefix,handler})
   }}
-  for(const service of [hairService,lipService,voiceService,clothService,internService])
+  for(const service of [hairService,lipService,voiceService,clothService,internService,visService])
     service.configureServer({middlewares,httpServer:server})
   const packages=packageHandler(companionPaths())
   function services(req,res){

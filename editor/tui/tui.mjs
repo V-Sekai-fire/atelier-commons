@@ -37,6 +37,20 @@ async function setField(kind,key,value){
   if(!res.ok)throw Error('Companion answered '+res.status+' for '+kind+':'+key)
   return res.json()
 }
+async function pick(path){
+  const data=await import('node:fs/promises').then(m=>m.readFile(path))
+  const kind=path.endsWith('.png')?'image/png':path.endsWith('.webp')?'image/webp':'image/jpeg'
+  const res=await fetch(base+'/api/vis/picked-image',{method:'POST',headers:{origin,'content-type':kind,authorization:'Bearer '+token,'x-vis-name':path.split('/').pop()},body:data})
+  if(!res.ok)throw Error('Companion answered '+res.status+' for the picked image')
+  return res.json()
+}
+const pickArg=args.find((a,i)=>args[i-1]==='--pick')
+if(pickArg){
+  await pair()
+  const reply=await pick(pickArg)
+  process.stdout.write(`picked ${reply.name} (${reply.bytes} bytes) — shown in the VIS\n`)
+  process.exit(0)
+}
 const setArg=args.find(a=>a.startsWith('--set='))
 if(setArg){
   const match=/^--set=([^:]+):([^=]+)=(.*)$/s.exec(setArg)
@@ -53,7 +67,7 @@ let cursor=0
 const step=field=>field.integer?1:Math.max(.01,(field.max-field.min)/100)
 const show=()=>{
   process.stdout.write('\x1b[2J\x1b[H')
-  process.stdout.write('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, Enter type, p preview, q quit.\n')
+  process.stdout.write('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i pick image, Enter type, p preview, q quit.\n')
   fields.forEach((field,i)=>{
     const marker=i===cursor?'▶':' '
     const shown=field.kind==='category'?field.options.map(([k,v])=>k===String(field.value)?'['+v+']':v).join(' '):
@@ -86,6 +100,15 @@ input.on('data',async chunk=>{
     const next=field.options[(index+(key==='\x1b[C'?1:-1)+field.options.length)%field.options.length][0]
     try{fields[cursor]=await setField(field.kind,field.label,next)}catch{process.stdout.write('Rejected: '+next+'\n')}
     show();return
+  }
+  if(key==='i'){
+    input.setRawMode(false)
+    const rl=readline.createInterface({input,output:process.stdout})
+    rl.question('Pick an image path: ',async path=>{
+      try{const reply=await pick(path.trim());process.stdout.write('picked '+reply.name+' — shown in the VIS\n')}catch(e){process.stdout.write('Pick failed: '+e.message+'\n')}
+      rl.close();input.setRawMode(true);show()
+    })
+    return
   }
   if(field?.kind==='freeform'&&key==='\r'){
     input.setRawMode(false)

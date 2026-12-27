@@ -29,6 +29,9 @@ func _initialize() -> void:
 	_expect(is_equal_approx(InternPreview.normalized(freeform), 0.0), "an empty freeform string does not draw flat")
 	_expect(InternPreview.cube_color(numeric) != InternPreview.cube_color(category), "kinds do not draw in distinct colours")
 	_expect(InternPreview.preview_title(numeric).begins_with("numeric body:iterations"), "a preview title does not name the field")
+	_expect(is_equal_approx(InternPreview.picked_plane_size(Vector2i(400, 200)).x, 2.0), "a picked image does not draw at its largest side")
+	_expect(is_equal_approx(InternPreview.picked_plane_size(Vector2i(400, 200)).y, 1.0), "a picked image does not keep its aspect")
+	_expect(InternPreview.picked_image_kind("image/jpeg") != InternPreview.picked_image_kind("image/png"), "picked image kinds do not differ")
 func _process(_delta: float) -> bool:
 	for problem in _problems:
 		printerr("FAIL " + problem)

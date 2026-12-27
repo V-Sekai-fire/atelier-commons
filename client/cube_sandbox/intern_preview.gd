@@ -12,6 +12,7 @@ const CompanionClient := preload("res://cube_sandbox/companion_client.gd")
 var _client: CompanionClient
 var _cubes: Array[MeshInstance3D] = []
 var _poll := 0.0
+var _picked: MeshInstance3D
 
 
 static func normalized(p_field: Dictionary) -> float:
@@ -50,6 +51,25 @@ static func preview_title(p_field: Dictionary) -> String:
 		str(p_field.get("value", ""))]
 
 
+## The picked image as a plane, largest side 2 metres, aspect kept.
+static func picked_plane_size(p_pixels: Vector2i) -> Vector2:
+	if p_pixels.x <= 0 or p_pixels.y <= 0:
+		return Vector2(2.0, 2.0)
+	var scale := 2.0 / maxf(float(p_pixels.x), float(p_pixels.y))
+	return Vector2(float(p_pixels.x) * scale, float(p_pixels.y) * scale)
+
+
+static func picked_image_kind(p_content_type: String) -> int:
+	match p_content_type:
+		"image/png":
+			return 1
+		"image/jpeg":
+			return 2
+		"image/webp":
+			return 3
+	return 1
+
+
 func _ready() -> void:
 	_client = CompanionClient.new()
 	add_child(_client)
@@ -62,9 +82,45 @@ func _process(p_delta: float) -> void:
 	if _poll >= 2.0:
 		_poll = 0.0
 		_client.intern_fields()
+		_client.picked_image()
 
 
-func _on_completed(p_path: String, p_code: int, p_body: PackedByteArray, _p_headers: PackedStringArray) -> void:
+func _show_picked(p_body: PackedByteArray, p_headers: PackedStringArray) -> void:
+	var kind := 1
+	for header in p_headers:
+		if header.begins_with("Content-Type:"):
+			kind = picked_image_kind(header.trim_prefix("Content-Type:").strip_edges())
+	var image := Image.new()
+	var loaded := false
+	match kind:
+		1:
+			loaded = image.load_png_from_buffer(p_body) == OK
+		2:
+			loaded = image.load_jpeg_from_buffer(p_body) == OK
+		3:
+			loaded = image.load_webp_from_buffer(p_body) == OK
+	if not loaded:
+		return
+	if _picked != null:
+		_picked.queue_free()
+	var plane := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	var size := picked_plane_size(Vector2i(image.get_width(), image.get_height()))
+	quad.size = size
+	plane.mesh = quad
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = ImageTexture.create_from_image(image)
+	plane.material_override = material
+	plane.position = Vector3(0.0, 3.0, -0.5)
+	add_child(plane)
+	_picked = plane
+
+
+func _on_completed(p_path: String, p_code: int, p_body: PackedByteArray, p_headers: PackedStringArray) -> void:
+	if p_path == "/api/vis/picked-image":
+		if p_code == 200:
+			_show_picked(p_body, p_headers)
+		return
 	if p_path != "/api/intern" or p_code != 200:
 		return
 	var reply: Dictionary = JSON.parse_string(p_body.get_string_from_utf8()) as Dictionary

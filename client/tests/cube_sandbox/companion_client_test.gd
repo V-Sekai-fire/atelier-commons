@@ -3,6 +3,7 @@
 ## server on 127.0.0.1: it pairs, asks for the status, then builds a scene,
 ## and checks the origin and the token on the way.
 ##   godot --headless --path . --script res://tests/cube_sandbox/companion_client_test.gd
+extends SceneTree
 
 const CompanionClient := preload("res://cube_sandbox/companion_client.gd")
 
@@ -13,6 +14,7 @@ var _peer: StreamPeerTCP
 var _buffer := PackedByteArray()
 var _frames := 0
 var _done := false
+var _close_peer := false
 
 
 func _expect(p_holds: bool, p_problem: String) -> void:
@@ -22,22 +24,23 @@ func _expect(p_holds: bool, p_problem: String) -> void:
 
 func _initialize() -> void:
 	_server = TCPServer.new()
-	_expect(not _server.listen(0, "127.0.0.1"), "the stub server does not listen")
+	var listen_error := _server.listen(0, "127.0.0.1")
+	_expect(listen_error == OK, "the stub server does not listen")
+	CompanionClient.base_url = "http://127.0.0.1:%d" % _server.get_local_port()
 	_client = CompanionClient.new()
 	root.add_child(_client)
 	_client.completed.connect(_on_client_completed)
-	_client.pair()
 
 
 func _process(_delta: float) -> bool:
 	_frames += 1
+	if _frames == 1:
+		_client.pair()
 	if _frames > 1800:
 		_problems.append("the companion client did not finish in time")
 		_done = true
-	if _server != null:
-		_server.poll()
-		if _peer == null and _server.is_connection_available():
-			_peer = _server.take_connection()
+	if _server != null and _server.is_connection_available():
+		_peer = _server.take_connection()
 	if _peer != null:
 		_peer.poll()
 		while _peer.get_available_bytes() > 0:
@@ -47,8 +50,14 @@ func _process(_delta: float) -> bool:
 			_buffer.append_array(result[1])
 		if _buffer.get_string_from_utf8().find("\r\n\r\n") >= 0:
 			_answer()
-			_peer = null
 			_buffer = PackedByteArray()
+			_close_peer = true
+	if _close_peer:
+		_close_peer = false
+		if _peer != null:
+			_peer.poll()
+			_peer.disconnect_stream()
+		_peer = null
 	if _done:
 		for problem in _problems:
 			printerr("FAIL " + problem)
