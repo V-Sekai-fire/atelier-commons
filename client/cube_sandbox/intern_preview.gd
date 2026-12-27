@@ -53,8 +53,19 @@ static func preview_title(p_field: Dictionary) -> String:
 		str(p_field.get("value", ""))]
 
 
-## The intermediate parameter VIS: a schedule's value at t, as the
-## curve kind decides. Mirrors editor/src/tui/schedule.mjs.
+## The editor's tab order (frame.js), left to right. Intern fields belong
+## to a tab by their label, as in editor/src/app/custom-intern.js.
+const TABS: Array[String] = ["Body", "Face", "Eyes", "Hair", "Hands", "Feet", "Style", "Clothing", "Pose", "Dynamics", "Animation"]
+
+
+static func tab_of(p_label: String) -> String:
+	if p_label.begins_with("body:"):
+		return "Body"
+	if p_label.begins_with("face:"):
+		return "Face"
+	if p_label.begins_with("refinement:"):
+		return "Pose"
+	return "Body"
 static func schedule_value(p_start: float, p_end: float, p_curve: int, p_t: float) -> float:
 	if p_curve == 0:
 		return p_start
@@ -98,16 +109,22 @@ func _draw_schedules(p_fields: Array) -> void:
 	for child in _schedule_group.get_children():
 		child.queue_free()
 	_schedule_markers.clear()
-	for key in ["icp", "icpTol", "normalCompat", "keypoint", "regGlobal", "regLocal", "regProportions", "regPose"]:
+	_draw_schedule_group(p_fields, "body:", 0)
+	_draw_schedule_group(p_fields, "face:", 1)
+
+
+func _draw_schedule_group(p_fields: Array, p_prefix: String, p_zone: int) -> void:
+	var keys: Array[String] = ["icp", "icpTol", "normalCompat", "keypoint", "modelRegularization", "patchSmoothness"] if p_prefix == "face:" else ["icp", "icpTol", "normalCompat", "keypoint", "regGlobal", "regLocal", "regProportions", "regPose"]
+	for key in keys:
 		var start := 0.0
 		var end := 0.0
 		var curve := 0
 		var found := false
 		for field in p_fields:
-			if field.get("label", "") == "body:" + key:
+			if field.get("label", "") == p_prefix + key:
 				start = float(field.get("value", 0))
 				found = true
-			elif field.get("label", "") == "body:" + key + "End":
+			elif field.get("label", "") == p_prefix + key + "End":
 				end = float(field.get("value", 0))
 			elif field.get("label", "") == key + "Curve":
 				curve = int(field.get("value", 0))
@@ -125,15 +142,16 @@ func _draw_schedules(p_fields: Array) -> void:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINE_STRIP, arrays)
 		var line := MeshInstance3D.new()
 		line.mesh = mesh
+		line.position = Vector3(float(p_zone) * 3.0 - 15.0, 4.0, 0.0)
 		_schedule_group.add_child(line)
 		var marker := MeshInstance3D.new()
 		var sphere := SphereMesh.new()
 		sphere.radius = 0.09
 		sphere.height = 0.18
 		marker.mesh = sphere
-		marker.position = Vector3(-2.4, 0.0, 0.0)
+		marker.position = Vector3(float(p_zone) * 3.0 - 15.0 - 2.4, 4.0, 0.0)
 		_schedule_group.add_child(marker)
-		_schedule_markers.append({"marker": marker, "start": start, "end": end, "curve": curve, "max": max_value})
+		_schedule_markers.append({"marker": marker, "start": start, "end": end, "curve": curve, "max": max_value, "zoneX": float(p_zone) * 3.0 - 15.0})
 
 
 func _process(p_delta: float) -> void:
@@ -145,8 +163,8 @@ func _process(p_delta: float) -> void:
 	var t := fmod(Time.get_ticks_msec() / 3000.0, 1.0)
 	for entry in _schedule_markers:
 		var marker: MeshInstance3D = entry["marker"]
-		marker.position = Vector3((t * 32.0 - 16.0) * 0.15,
-			schedule_value(entry["start"], entry["end"], entry["curve"], t) / entry["max"] * 1.5,
+		marker.position = Vector3(entry["zoneX"] + (t * 32.0 - 16.0) * 0.15,
+			4.0 + schedule_value(entry["start"], entry["end"], entry["curve"], t) / entry["max"] * 1.5,
 			0.3 * sin(t * PI))
 
 
@@ -194,8 +212,12 @@ func _on_completed(p_path: String, p_code: int, p_body: PackedByteArray, p_heade
 		cube.queue_free()
 	_cubes.clear()
 	var fields: Array = reply.get("fields", [])
-	for i in fields.size():
-		var field: Dictionary = fields[i]
+	var counts := {}
+	for field_v in fields:
+		var field: Dictionary = field_v
+		var zone := TABS.find(tab_of(str(field.get("label", ""))))
+		var slot := int(counts.get(tab_of(str(field.get("label", ""))), 0)) + 1
+		counts[tab_of(str(field.get("label", "")))] = slot
 		var cube := MeshInstance3D.new()
 		var box := BoxMesh.new()
 		box.size = Vector3.ONE
@@ -205,6 +227,6 @@ func _on_completed(p_path: String, p_code: int, p_body: PackedByteArray, p_heade
 		cube.material_override = material
 		var t := normalized(field)
 		cube.scale = Vector3(0.5 + t, 0.5 + t, 0.5 + t)
-		cube.position = Vector3(float(i % 8) - 3.5, float(i / 8) * 1.2, 0.0)
+		cube.position = Vector3(float(zone) * 3.0 - 15.0, float(slot - 1) * 0.9, 0.0)
 		add_child(cube)
 		_cubes.append(cube)

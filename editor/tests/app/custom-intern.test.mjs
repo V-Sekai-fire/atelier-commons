@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {freeform,category,numeric,isNumericValue,clampNumeric,isCategoryValue} from '../../src/app/custom-intern.js'
+import {freeform,category,numeric,isNumericValue,clampNumeric,isCategoryValue,tabOf,TABS} from '../../src/app/custom-intern.js'
 
 test('freeform strings pass through as data',()=>{
   assert.deepEqual(freeform('Note','hello'),{kind:'freeform',label:'Note',value:'hello'})
@@ -29,4 +29,12 @@ test('categories accept only their options, by string form',()=>{
   assert.equal(isCategoryValue(f,1),true)
   assert.equal(isCategoryValue(f,'2'),false)
   assert.equal(isCategoryValue(f,''),false)
+})
+test('tabs follow the editor tab order',()=>{
+  assert.deepEqual(TABS,['Body','Face','Eyes','Hair','Hands','Feet','Style','Clothing','Pose','Dynamics','Animation'])
+  assert.equal(tabOf('body:icp'),'Body')
+  assert.equal(tabOf('face:lmDamping'),'Face')
+  assert.equal(tabOf('refinement:bending'),'Pose')
+  assert.equal(tabOf('icpCurve'),'Body')
+  assert.equal(tabOf('note'),'Body')
 })

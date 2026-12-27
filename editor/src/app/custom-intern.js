@@ -17,3 +17,13 @@ export function clampNumeric(field,value){
 export function isCategoryValue(field,id){
   return field.options.some(([key])=>String(key)===String(id))
 }
+// The editor's tab order (frame.js), left to right. Intern fields belong
+// to a tab by their label: body and face settings, refinement under Pose,
+// and the shared schedule categories under Body.
+export const TABS=['Body','Face','Eyes','Hair','Hands','Feet','Style','Clothing','Pose','Dynamics','Animation']
+export function tabOf(label){
+  if(label.startsWith('body:'))return 'Body'
+  if(label.startsWith('face:'))return 'Face'
+  if(label.startsWith('refinement:'))return 'Pose'
+  return 'Body'
+}

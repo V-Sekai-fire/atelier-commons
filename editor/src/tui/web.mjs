@@ -7,6 +7,7 @@
 // picked image. No DOM panels, no Three.js controls.
 import {companionCommand} from '../platform/web/install-command.js'
 import {installInstructions} from '../platform/web/install-instructions.js'
+import {tabOf,TABS} from '../app/custom-intern.js'
 import {toStereoPcm16,waveformPeaks} from './audio.mjs'
 import {scheduleValue} from './schedule.mjs'
 import * as T from 'three'
@@ -54,16 +55,20 @@ const cubes=new Map()
 function draw(fields){
   for(const [key,cube] of cubes)if(!fields.some(f=>fieldKey(f)===key))cube.removeFromParent()
   cubes.clear()
-  fields.forEach((field,i)=>{
+  const counts={}
+  for(const field of fields){
     const key=fieldKey(field)
+    const tab=tabOf(field.label)
+    const zone=TABS.indexOf(tab)
+    const slot=counts[tab]=(counts[tab]||0)+1
     const cube=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshStandardMaterial({color:cubeColor(field),roughness:.7}))
     const t=normalized(field)
     cube.scale.setScalar(.5+t)
-    cube.position.set((i%8)-3.5,Math.floor(i/8)*1.2,0)
+    cube.position.set(zone*3-15,(slot-1)*.9,0)
     cube.userData.title=`${field.kind} ${field.label} = ${JSON.stringify(field.value)}`
     scene.add(cube)
     cubes.set(key,cube)
-  })
+  }
 }
 const fieldKey=field=>field.kind+'/'+field.label
 // The intermediate parameter VIS: one curve per schedule key, drawn from
@@ -72,29 +77,36 @@ const fieldKey=field=>field.kind+'/'+field.label
 // cubes; the curves are what the solver computes between them.
 const scheduleKeys=['icp','icpTol','normalCompat','keypoint','regGlobal','regLocal','regProportions','regPose']
 const scheduleGroup=new T.Group()
-scheduleGroup.position.set(0,4,0)
+scheduleGroup.position.set(0,0,0)
 scene.add(scheduleGroup)
 function drawSchedules(fields){
   while(scheduleGroup.children.length)scheduleGroup.children.pop().removeFromParent()
-  for(const key of scheduleKeys){
-    const start=fields.find(f=>f.label==='body:'+key)?.value
-    const end=fields.find(f=>f.label==='body:'+key+'End')?.value
-    const curveField=fields.find(f=>f.label===key+'Curve')
-    if(start===undefined||end===undefined||!curveField)continue
-    const curve=Number(curveField.value)
-    const max=Math.max(Math.abs(start),Math.abs(end),1)
-    const points=[]
-    for(let i=0;i<=32;i++){
-      const t=i/32
-      points.push(new T.Vector3((i-16)*.15,scheduleValue(start,end,curve,t)/max*1.5,.3*Math.sin(t*Math.PI)))
+  const drawGroup=(prefix,zone)=>{
+    const keys=prefix==='face:'?['icp','icpTol','normalCompat','keypoint','modelRegularization','patchSmoothness']:scheduleKeys
+    for(const key of keys){
+      const start=fields.find(f=>f.label===prefix+key)?.value
+      const end=fields.find(f=>f.label===prefix+key+'End')?.value
+      const curveField=fields.find(f=>f.label===key+'Curve')
+      if(start===undefined||end===undefined||!curveField)continue
+      const curve=Number(curveField.value)
+      const max=Math.max(Math.abs(start),Math.abs(end),1)
+      const points=[]
+      for(let i=0;i<=32;i++){
+        const t=i/32
+        points.push(new T.Vector3((i-16)*.15,scheduleValue(start,end,curve,t)/max*1.5,.3*Math.sin(t*Math.PI)))
+      }
+      const line=new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color:0x33d9ff}))
+      line.position.set(zone*3-15,4,0)
+      line.userData={key,start,end,curve,max,zoneX:zone*3-15}
+      scheduleGroup.add(line)
+      const marker=new T.Mesh(new T.SphereGeometry(.09,12,10),new T.MeshBasicMaterial({color:0xff5566}))
+      marker.position.set(zone*3-15-2.4,4,0)
+      marker.userData={key,start,end,curve,max,zoneX:zone*3-15}
+      scheduleGroup.add(marker)
     }
-    const line=new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color:0x33d9ff}))
-    line.userData={key,start,end,curve,max}
-    scheduleGroup.add(line)
-    const marker=new T.Mesh(new T.SphereGeometry(.09,12,10),new T.MeshBasicMaterial({color:0xff5566}))
-    marker.userData={key,start,end,curve,max}
-    scheduleGroup.add(marker)
   }
+  drawGroup('body:',0)
+  drawGroup('face:',1)
 }
 const rendered=new Map()
 async function drawPicked(kind){
@@ -196,8 +208,8 @@ addEventListener('resize',resize)
   const t=(performance.now()/3000)%1
   for(const child of scheduleGroup.children){
     if(child.isMesh&&child.userData.start!==undefined){
-      const {start,end,curve,max}=child.userData
-      child.position.set((t*32-16)*.15,scheduleValue(start,end,curve,t)/max*1.5,.3*Math.sin(t*Math.PI))
+      const {start,end,curve,max,zoneX}=child.userData
+      child.position.set(zoneX+(t*32-16)*.15,4+scheduleValue(start,end,curve,t)/max*1.5,.3*Math.sin(t*Math.PI))
     }
   }
   renderer.render(scene,camera)
@@ -209,7 +221,10 @@ const step=field=>field.integer?1:Math.max(.01,(field.max-field.min)/100)
 const show=()=>{
   term.textContent=''
   term.append('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), Enter type, p preview.\n')
+  let lastTab=null
   fields.forEach((field,i)=>{
+    const tab=tabOf(field.label)
+    if(tab!==lastTab){lastTab=tab;term.append(`\n${tab}\n`)}
     const shown=field.kind==='category'?field.options.map(([k,v])=>k===String(field.value)?'['+v+']':v).join(' '):
       field.kind==='numeric'?`${field.value} [${field.min}..${field.max}]`:JSON.stringify(field.value)
     term.append(`${i===cursor?'▶ ':' '} ${field.kind.padEnd(8)} ${field.label.padEnd(28)} ${shown}\n`)
@@ -225,6 +240,7 @@ async function setField(field,value){
 }
 async function refresh(){
   fields=(await call('/api/intern')).fields
+  fields.sort((a,b)=>TABS.indexOf(tabOf(a.label))-TABS.indexOf(tabOf(b.label)))
   draw(fields)
   drawSchedules(fields)
   show()
