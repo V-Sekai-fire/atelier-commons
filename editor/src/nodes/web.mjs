@@ -8,7 +8,7 @@ import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import domain from './domain.json'
 import {plan} from './planner.mjs'
-import {layoutNodes} from './layout.mjs'
+import {arrangeNodes} from './arranger.mjs'
 import {tabOf,TABS} from '../app/custom-intern.js'
 import {axisAngleToQuaternion,describeRotation} from '../tui/so3.mjs'
 import {line,circle,polyline,catmullRom,offset} from '../tui/fabric.mjs'
@@ -202,6 +202,7 @@ function fabricNode(x,y){
     })}}
     redraw()
   },record)
+  return el
 }
 function rotNode(x,y){
   const record={id:'rotate',action:'rotate-frame',kind:'rotate',tab:'Pose'}
@@ -228,9 +229,16 @@ function rotNode(x,y){
   },record)
 }
 function applyLayout(){
-  for(const placed of layoutNodes(domain,layoutRecords)){
-    const record=layoutRecords.find(r=>r.id===placed.id)
-    if(record?.el){record.el.style.left=placed.x+'px';record.el.style.top=placed.y+'px'}
+  // Godot's GraphEditArranger: sources left of their consumers, no
+  // overlap, measured node sizes. Every field node feeds the fabric
+  // node; the rotate node stands alone.
+  const sizes={}
+  for(const record of layoutRecords)sizes[record.id]={width:record.el.offsetWidth||220,height:record.el.offsetHeight||66}
+  const connections=layoutRecords.filter(r=>r.id!=='fabric').map(r=>({from:r.id,to:'fabric'}))
+  const arranged=arrangeNodes({ids:layoutRecords.map(r=>r.id),sizes,connections,portY:()=>18,gapH:100,gapV:12})
+  for(const record of layoutRecords){
+    const pos=arranged[record.id]
+    if(pos){record.el.style.left=pos.x+'px';record.el.style.top=pos.y+'px'}
   }
   drawWires()
 }
