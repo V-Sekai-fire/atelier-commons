@@ -6,6 +6,7 @@ extends Node3D
 ## cube of the STATE feed at its authoritative pose. A left-button drag holds a cube (cube_hold.gd).
 
 const EntityPacket := preload("entity_packet.gd")
+const BuildCommand := preload("build_command.gd")
 const Config := preload("cube_sandbox_config.gd")
 const Transport := preload("cube_sandbox_transport.gd")
 const CubeFeed := preload("cube_feed.gd")
@@ -288,6 +289,16 @@ func _grab_with_hand() -> void:
 	_grab_retry_seconds = round_trip.resend_after(0)
 	transport.send_datagram(CubeHold.request(CubeHold.OP_GRAB, held.zone, held.gid, player))
 	_paint_cubes()
+
+
+## Sends one build (command type 2): the authority commits it fenced, then
+## the piece appears in the halo-0 feed. The reply is a WIRE_REPLY packet.
+func send_build(p_zone: int, p_gid: int, p_circle: int, p_creator: int,
+		p_addr: PackedByteArray, p_pos_um: Array) -> void:
+	transport.send_datagram(BuildCommand.encode_build({
+		zone = p_zone, gid = p_gid, player = player, circle = p_circle,
+		creator = p_creator, addr = p_addr, pos_um = p_pos_um,
+	}))
 
 
 ## Reads the person's poses and actions for this frame, whether or not a session is up.
