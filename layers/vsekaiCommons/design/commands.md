@@ -222,7 +222,10 @@ when the `epoch` rises. See [Fixed step, catch-up, and slower time](tick.md#fixe
 > `netphys::buildApply` commits the two rows in one fenced transaction;
 > the client sends it with `build_command.gd`.
 
-The build command is command type 2. Its run is 76 bytes, little-endian:
+The build command is command type 2. Its run is 76 bytes, little-endian,
+split around the packet's fixed class/sub-index fields: the five u32s and
+the first 24 address bytes fill data run A (bytes 4..47), the last 8
+address bytes sit at bytes 62..69, and the position at bytes 70..93.
 
 | Field           | Type      | Meaning                                              |
 | --------------- | --------- | ---------------------------------------------------- |
