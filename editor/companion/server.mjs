@@ -136,7 +136,7 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
     const feature=selectedStatus.exec(url)?.[1]
     const status=!!feature||url==='/v1/status'
     const internRoute=/^\/api\/intern(?:\/(freeform|category|numeric)\/[^/]+)?$/.test(url)
-    const visRoute=/^\/api\/vis(?:\/(picked-image|status))?$/.test(url)
+    const visRoute=/^\/api\/vis(?:\/(picked-image|picked\/[^/]+|status))?$/.test(url)
     const fabricRoute=/^\/api\/fabric$/.test(url)
     const methods=internRoute||visRoute||fabricRoute?['GET','POST']:(status?'/v1/status':url)&&routes.get(status?'/v1/status':url)
     if(!methods)return json(res,404,{error:'Unknown companion route.'})
