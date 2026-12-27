@@ -39,7 +39,7 @@ export function webServer(download,coffeeOptions,usageOptions){
       if(req.url.startsWith('/coffee/')||req.url.split('?')[0]==='/donate')return await coffee(req,res)
       if(!['GET','HEAD'].includes(req.method))return res.writeHead(405,{Allow:'GET, HEAD'}).end()
       const path=decodeURIComponent(new URL(req.url,'http://localhost').pathname)
-      let key=path==='/'?'index.html':path==='/editor'?'editor.html':path==='/tui'?'tui.html':path.slice(1)
+      let key=path==='/'?'index.html':path==='/editor'?'editor.html':path==='/nodes'?'nodes.html':path.slice(1)
       const section=documents.find(name=>key===name||key.startsWith(name+'/'))
       if(key===section)return res.writeHead(308,{Location:'/'+section+'/'}).end()
       if(section&&key.endsWith('/'))key+='index.html'

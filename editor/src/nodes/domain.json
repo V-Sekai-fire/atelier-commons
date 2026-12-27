@@ -1,0 +1,17 @@
+{
+  "@context": {"VSEKAI": "https://v-sekai.org/", "domain": "VSEKAI:planning/domain/"},
+  "@type": "domain:Domain",
+  "name": "atelier_editor",
+  "actions": [
+    {"name": "set-numeric", "params": ["field", "value"], "requires": ["field-exists"], "effects": ["numeric-set"]},
+    {"name": "set-category", "params": ["field", "option"], "requires": ["field-exists"], "effects": ["category-set"]},
+    {"name": "set-freeform", "params": ["field", "text"], "requires": ["field-exists"], "effects": ["freeform-set"]},
+    {"name": "draw-line", "params": ["x1", "y1", "x2", "y2"], "requires": ["pattern-open"], "effects": ["entity-added"]},
+    {"name": "draw-circle", "params": ["cx", "cy", "radius"], "requires": ["pattern-open"], "effects": ["entity-added"]},
+    {"name": "draw-polyline", "params": ["points"], "requires": ["pattern-open"], "effects": ["entity-added"]},
+    {"name": "offset-entity", "params": ["distance"], "requires": ["entity-added"], "effects": ["entity-offset"]},
+    {"name": "rotate-frame", "params": ["axis", "angle"], "requires": [], "effects": ["frame-rotated"]},
+    {"name": "pick-image", "params": ["file"], "requires": [], "effects": ["image-picked"]},
+    {"name": "export-character", "params": [], "requires": ["numeric-set"], "effects": ["exported"]}
+  ]
+}

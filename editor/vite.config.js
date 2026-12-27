@@ -42,7 +42,7 @@ export default defineConfig(({mode})=>{
     preview:{host:'127.0.0.1',port:5848,strictPort:true},
     build:{outDir:web?'output/web':'dist',copyPublicDir:false,target:'es2022',chunkSizeWarningLimit:800,
       rollupOptions:web?{
-        input:{main:'index.html',editor:'editor.html',tui:'tui.html',pack:'src/platform/web/worker.js'},
+        input:{main:'index.html',editor:'editor.html',nodes:'nodes.html',pack:'src/platform/web/worker.js'},
         output:{entryFileNames:chunk=>chunk.name==='pack'?'pack-worker.js':'assets/[name]-[hash].js'}
       }:{input:{main:'index.html',editor:'editor.html',face:'face.html'}}}
   }

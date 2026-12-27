@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anime Atelier — Node Graph</title>
+<style>
+  :root{--bg:#1b1d20;--panel:#26292e;--panel2:#31353b;--text:#e8e8e6;--muted:#9aa0a6;--accent:#f5b942;--wire:#4da3ff}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif;overflow:hidden}
+  #toolbar{display:flex;gap:8px;align-items:center;padding:8px 12px;background:#101214;border-bottom:1px solid #333}
+  #toolbar .logo{font-weight:700;letter-spacing:.02em}
+  #toolbar .group{display:flex;gap:6px;margin-left:auto;align-items:center}
+  button{background:var(--panel2);color:var(--text);border:1px solid #4a4f57;border-radius:4px;padding:5px 12px;cursor:pointer;font-size:13px}
+  button:hover{background:#3d4249}
+  button.primary{background:var(--accent);color:#1b1d20;border-color:var(--accent);font-weight:600}
+  #graph{position:relative;height:72vh;background:
+    radial-gradient(circle,#2c3036 1px,transparent 1px) 0 0/18px 18px,var(--bg)}
+  #graph svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .node{position:absolute;background:var(--panel);border:1px solid #4a4f57;border-radius:8px;min-width:220px;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+  .node header{padding:8px 12px;border-radius:8px 8px 0 0;cursor:grab;font-weight:600;font-size:13px;display:flex;gap:8px;align-items:center}
+  .node header .dot{width:9px;height:9px;border-radius:50%;background:#fff;flex:none}
+  .node .body{padding:10px 12px}
+  .node .row{display:flex;gap:8px;align-items:center;margin:6px 0}
+  .node label{flex:none;color:var(--muted);font-size:12px;width:44px}
+  .node input[type=range]{flex:1}
+  .node input[type=number],.node select,.node input[type=text]{background:#141619;color:var(--text);border:1px solid #4a4f57;border-radius:4px;padding:4px 6px}
+  .node .val{width:52px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+  .port{position:absolute;width:11px;height:11px;border-radius:50%;background:var(--wire);border:2px solid #141619;cursor:crosshair}
+  .port.in{left:-6px}
+  .port.out{right:-6px}
+  .node pre{margin:6px 0 0;font-size:11px;color:var(--muted);white-space:pre-wrap}
+  .fabric-canvas{width:100%;height:110px;background:#141619;border:1px solid #4a4f57;border-radius:4px}
+  #vis-wrap{height:28vh;position:relative;background:#141210}
+  #vis{width:100%;height:100%;display:block}
+  #status{color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <span class="logo">Anime Atelier</span>
+  <div class="group">
+    <button id="execute" class="primary">▶ Execute plan</button>
+    <span id="status">connecting…</span>
+  </div>
+</div>
+<div id="graph"><svg id="wires"></svg></div>
+<div id="vis-wrap"><canvas id="vis"></canvas></div>
+<script type="module" src="/src/nodes/web.mjs"></script>
+</body>
+</html>
