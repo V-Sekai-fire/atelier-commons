@@ -7,7 +7,9 @@
 // picked image. No DOM panels, no Three.js controls.
 import {companionCommand} from '../platform/web/install-command.js'
 import {installInstructions} from '../platform/web/install-instructions.js'
+import {toStereoPcm16,waveformPeaks} from './audio.mjs'
 import * as T from 'three'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 const base='http://127.0.0.1:5868'
 let token=''
@@ -48,7 +50,6 @@ const normalized=field=>{
 }
 const cubeColor=field=>field.kind==='numeric'?new T.Color(0x33d9ff):field.kind==='category'?new T.Color(0x57ff73):new T.Color(0xff73e6)
 const cubes=new Map()
-let pickedPlane=null
 function draw(fields){
   for(const [key,cube] of cubes)if(!fields.some(f=>fieldKey(f)===key))cube.removeFromParent()
   cubes.clear()
@@ -64,17 +65,93 @@ function draw(fields){
   })
 }
 const fieldKey=field=>field.kind+'/'+field.label
-async function drawPicked(){
-  const res=await fetch(base+'/api/vis/picked-image',{headers:{authorization:'Bearer '+token}})
+const rendered=new Map()
+async function drawPicked(kind){
+  const res=await fetch(base+`/api/vis/picked/${kind}`,{headers:{authorization:'Bearer '+token}})
   if(!res.ok)return
   const buffer=await res.arrayBuffer()
-  const url=URL.createObjectURL(new Blob([buffer],{type:res.headers.get('content-type')||'image/png'}))
-  const texture=await new T.TextureLoader().loadAsync(url)
-  if(pickedPlane)pickedPlane.removeFromParent()
-  const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:texture}))
-  plane.position.set(0,3,-.5)
-  scene.add(plane)
-  pickedPlane=plane
+  const key=kind+':'+buffer.byteLength+':'+(res.headers.get('content-type')||'')
+  if(rendered.get(kind)===key)return
+  rendered.set(kind,key)
+  const url=URL.createObjectURL(new Blob([buffer],{type:res.headers.get('content-type')||'application/octet-stream'}))
+  const group=new T.Group()
+  group.position.set((['image','video','model','texture','text'].indexOf(kind)%2)*3-1.5,0,(['image','video','model','texture','text'].indexOf(kind)>=2?3:0))
+  if(kind==='image'||kind==='texture'){
+    const texture=await new T.TextureLoader().loadAsync(url)
+    if(kind==='texture'){texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.repeat.set(4,4)}
+    const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:texture}))
+    group.add(plane)
+  }else if(kind==='video'){
+    const video=document.createElement('video')
+    video.src=url;video.loop=true;video.muted=true
+    await video.play()
+    const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:new T.VideoTexture(video)}))
+    group.add(plane)
+  }else if(kind==='model'){
+    const gltf=await new GLTFLoader().loadAsync(url)
+    group.add(gltf.scene)
+  }else if(kind==='text'){
+    const text2d=new T.CanvasTexture(document.createElement('canvas'))
+    const ctx=text2d.image.getContext('2d')
+    ctx.fillStyle='#141210';ctx.fillRect(0,0,text2d.image.width,text2d.image.height)
+    ctx.fillStyle='#f9f4ef';ctx.font='12px monospace'
+    new TextDecoder().decode(new Uint8Array(buffer)).split('\n').slice(0,40).forEach((line,i)=>ctx.fillText(line.slice(0,90),8,16+i*14))
+    const plane=new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:text2d}))
+    group.add(plane)
+  }
+  scene.add(group)
+}
+async function refreshPicked(){
+  const status=await fetch(base+'/api/vis',{headers:{authorization:'Bearer '+token}}).then(r=>r.ok?r.json():{})
+  for(const kind of ['image','video','model','texture','text'])if(status[kind])drawPicked(kind).catch(()=>{})
+}
+// The mouth indicator: it opens with the separated voice, so the VIS shows
+// audio the TUI cannot.
+const mouth=new T.Mesh(new T.SphereGeometry(.12,16,12),new T.MeshBasicMaterial({color:0xff5566}))
+mouth.position.set(0,1.2,.4)
+scene.add(mouth)
+const wave=document.querySelector('#wave')
+const waveCtx=wave.getContext('2d')
+function drawWaveform(peaks){
+  const {width,height}=wave
+  waveCtx.fillStyle='#141210'
+  waveCtx.fillRect(0,0,width,height)
+  waveCtx.fillStyle='#33d9ff'
+  const step=width/peaks.length
+  peaks.forEach((peak,i)=>waveCtx.fillRect(i*step,height/2-peak*height/2,Math.max(1,step-1),peak*height))
+}
+async function playSeparated(bytes){
+  const audio=new AudioContext()
+  const buffer=audio.createBuffer(2,bytes.byteLength/4,44100)
+  const data=new Int16Array(bytes)
+  for(let channel=0;channel<2;channel++)for(let i=0;i<buffer.length;i++)buffer.getChannelData(channel)[i]=data[i*2+channel]/32768
+  const source=audio.createBufferSource()
+  source.buffer=buffer
+  const analyser=audio.createAnalyser()
+  analyser.fftSize=256
+  source.connect(analyser)
+  analyser.connect(audio.destination)
+  drawWaveform(waveformPeaks(bytes,Math.max(1,Math.floor(wave.width))))
+  source.start()
+  const tick=()=>{
+    if(source.state!=='running')return
+    const samples=new Uint8Array(analyser.fftSize)
+    analyser.getByteTimeDomainData(samples)
+    let sum=0
+    for(const sample of samples)sum+=Math.abs(sample-128)/128
+    mouth.scale.setScalar(1+sum/samples.length*3)
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+  source.onended=()=>{mouth.scale.setScalar(1)}
+}
+async function pickAudio(file){
+  const context=new AudioContext()
+  const decoded=await context.decodeAudioData(await file.arrayBuffer())
+  const channels=[decoded.getChannelData(0),decoded.getChannelData(1)??decoded.getChannelData(0)]
+  const res=await fetch(base+'/api/voice/separate',{method:'POST',headers:{'content-type':'application/octet-stream',authorization:'Bearer '+token},body:toStereoPcm16(channels,decoded.sampleRate)})
+  if(!res.ok)throw Error('voice separation answered '+res.status)
+  await playSeparated(await res.arrayBuffer())
 }
 function resize(){
   const width=canvas.clientWidth||1,height=canvas.clientHeight||1
@@ -93,7 +170,7 @@ let fields=[],cursor=0
 const step=field=>field.integer?1:Math.max(.01,(field.max-field.min)/100)
 const show=()=>{
   term.textContent=''
-  term.append('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i pick image, Enter type, p preview.\n')
+  term.append('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), Enter type, p preview.\n')
   fields.forEach((field,i)=>{
     const shown=field.kind==='category'?field.options.map(([k,v])=>k===String(field.value)?'['+v+']':v).join(' '):
       field.kind==='numeric'?`${field.value} [${field.min}..${field.max}]`:JSON.stringify(field.value)
@@ -131,19 +208,32 @@ async function start(){
     }
   }
 }
+async function pickKind(kind,file){
+  const res=await fetch(base+'/api/vis/picked',{method:'POST',headers:{'content-type':file.type,authorization:'Bearer '+token,'x-vis-kind':kind,'x-vis-name':file.name},body:await file.arrayBuffer()})
+  append(res.ok?`picked ${file.name} (${kind}) — shown in the VIS\n`:`pick failed: ${res.status}\n`)
+  if(res.ok)drawPicked(kind).catch(()=>{})
+}
 const fileInput=document.querySelector('#pick')
-fileInput.addEventListener('change',async()=>{
-  const file=fileInput.files[0]
+fileInput.addEventListener('change',async()=>{if(fileInput.files[0])pickKind('image',fileInput.files[0])})
+for(const [id,kind] of [['#video-pick','video'],['#model-pick','model'],['#texture-pick','texture'],['#doc-pick','text']]){
+  document.querySelector(id).addEventListener('change',async e=>{if(e.target.files[0])pickKind(kind,e.target.files[0])})
+}
+document.querySelector('#audio-pick').addEventListener('change',async e=>{
+  const file=e.target.files[0]
   if(!file)return
-  const res=await fetch(base+'/api/vis/picked-image',{method:'POST',headers:{'content-type':file.type,authorization:'Bearer '+token,'x-vis-name':file.name},body:await file.arrayBuffer()})
-  append(res.ok?`picked ${file.name} — shown in the VIS\n`:`pick failed: ${res.status}\n`)
-  drawPicked()
+  try{await pickAudio(file);append('audio separated — playing in the VIS\n')}catch(err){append('audio failed: '+err.message+'\n')}
+  show()
 })
 addEventListener('keydown',async e=>{
   const field=fields[cursor]
   if(e.key==='j'||e.key==='ArrowDown'){cursor=Math.min(fields.length-1,cursor+1);show();return}
   if(e.key==='k'||e.key==='ArrowUp'){cursor=Math.max(0,cursor-1);show();return}
   if(e.key==='i'){fileInput.click();return}
+  if(e.key==='v'){document.querySelector('#video-pick').click();return}
+  if(e.key==='m'){document.querySelector('#model-pick').click();return}
+  if(e.key==='x'){document.querySelector('#texture-pick').click();return}
+  if(e.key==='d'){document.querySelector('#doc-pick').click();return}
+  if(e.key==='a'){document.querySelector('#audio-pick').click();return}
   if(e.key==='p'){append('VIS: the 3D preview beside the terminal reads the same store.\n');return}
   if(field?.kind==='numeric'&&(e.key==='+'||e.key==='-'||e.key==='ArrowRight'||e.key==='ArrowLeft')){
     const next=Math.round((field.value+(e.key==='+'||e.key==='ArrowRight'?step(field):-step(field)))*10000)/10000
@@ -161,6 +251,6 @@ addEventListener('keydown',async e=>{
     if(value!==null){try{await setField(field,value)}catch{append('Rejected\n')}show()}
   }
 })
-setInterval(()=>{refresh().catch(()=>{});drawPicked().catch(()=>{})},2000)
+setInterval(()=>{refresh().catch(()=>{});refreshPicked().catch(()=>{})},2000)
 await start()
 resize()

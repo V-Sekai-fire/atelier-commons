@@ -221,6 +221,17 @@ channels:
       visPickedImageReply:
         $ref: '#/components/messages/VisPickedImage'
     x-note: POST stores the picked image, as PNG, JPEG or WebP bytes. GET returns the stored bytes.
+  visPicked:
+    address: /api/vis/picked/{kind}
+    parameters:
+      kind:
+        description: One of image, video, model, texture, text.
+    messages:
+      visPickedRequest:
+        $ref: '#/components/messages/VisPickedImage'
+      visPickedReply:
+        $ref: '#/components/messages/VisPickedImage'
+    x-note: "POST stores the picked modality, named in the X-Vis-Kind header. GET returns its bytes."
   intern:
     address: /api/intern
     messages:
@@ -594,6 +605,29 @@ operations:
     reply:
       messages:
         - $ref: '#/channels/visPickedImage/messages/visPickedImageReply'
+    bindings:
+      http:
+        method: POST
+  getVisPicked:
+    action: send
+    channel:
+      $ref: '#/channels/visPicked'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/visPicked/messages/visPickedReply'
+    bindings:
+      http:
+        method: GET
+  postVisPicked:
+    action: receive
+    channel:
+      $ref: '#/channels/visPicked'
+    messages:
+      - $ref: '#/channels/visPicked/messages/visPickedRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/visPicked/messages/visPickedReply'
     bindings:
       http:
         method: POST

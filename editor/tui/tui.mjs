@@ -37,18 +37,21 @@ async function setField(kind,key,value){
   if(!res.ok)throw Error('Companion answered '+res.status+' for '+kind+':'+key)
   return res.json()
 }
-async function pick(path){
+async function pick(path,override){
   const data=await import('node:fs/promises').then(m=>m.readFile(path))
-  const kind=path.endsWith('.png')?'image/png':path.endsWith('.webp')?'image/webp':'image/jpeg'
-  const res=await fetch(base+'/api/vis/picked-image',{method:'POST',headers:{origin,'content-type':kind,authorization:'Bearer '+token,'x-vis-name':path.split('/').pop()},body:data})
-  if(!res.ok)throw Error('Companion answered '+res.status+' for the picked image')
+  const ext=path.split('.').pop().toLowerCase()
+  const kind=override??({png:'image',jpg:'image',jpeg:'image',webp:'image',mp4:'video',webm:'video',mov:'video',glb:'model',gltf:'model',txt:'text',json:'text',md:'text'}[ext]||'image')
+  const contentType=kind==='model'?(ext==='gltf'?'model/gltf+json':'model/gltf-binary'):kind==='text'?(ext==='json'?'application/json':ext==='md'?'text/markdown':'text/plain'):ext==='webp'?'image/webp':ext==='jpeg'?'image/jpeg':ext==='mp4'?'video/mp4':ext==='webm'?'video/webm':ext==='mov'?'video/quicktime':'image/png'
+  const res=await fetch(base+'/api/vis/picked',{method:'POST',headers:{origin,'content-type':contentType,authorization:'Bearer '+token,'x-vis-kind':kind,'x-vis-name':path.split('/').pop()},body:data})
+  if(!res.ok)throw Error('Companion answered '+res.status+' for the picked '+kind)
   return res.json()
 }
 const pickArg=args.find((a,i)=>args[i-1]==='--pick')
 if(pickArg){
+  const override=args.find(a=>a.startsWith('--kind='))?.slice(7)
   await pair()
-  const reply=await pick(pickArg)
-  process.stdout.write(`picked ${reply.name} (${reply.bytes} bytes) — shown in the VIS\n`)
+  const reply=await pick(pickArg,override)
+  process.stdout.write(`picked ${reply.name} (${reply.kind}, ${reply.bytes} bytes) — shown in the VIS\n`)
   process.exit(0)
 }
 const setArg=args.find(a=>a.startsWith('--set='))
@@ -67,7 +70,7 @@ let cursor=0
 const step=field=>field.integer?1:Math.max(.01,(field.max-field.min)/100)
 const show=()=>{
   process.stdout.write('\x1b[2J\x1b[H')
-  process.stdout.write('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i pick image, Enter type, p preview, q quit.\n')
+  process.stdout.write('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), Enter type, p preview, q quit.\n')
   fields.forEach((field,i)=>{
     const marker=i===cursor?'▶':' '
     const shown=field.kind==='category'?field.options.map(([k,v])=>k===String(field.value)?'['+v+']':v).join(' '):
