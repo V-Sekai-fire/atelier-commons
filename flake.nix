@@ -157,7 +157,6 @@
       # file. They go on after the overlay, so an overlay copy of the same file can't silently undo one, and
       # --fuzz=0 stops every build if an upstream bump moves the lines.
       upstreamRepairs = [
-        ./packaging/foundationdb/udp-read-endpoint.patch
       ];
 
       mkFdbSource = overlay:
