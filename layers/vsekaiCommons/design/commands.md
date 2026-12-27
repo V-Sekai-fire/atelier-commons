@@ -28,11 +28,11 @@ when the `epoch` rises. See [Fixed step, catch-up, and slower time](tick.md#fixe
 
 The answers "busy" and "pending" to an action aren't numbered yet either.
 
-### The build command, as proposed
+### The build command
 
-> Reserved: command type 2, reserved in [`core.json`](core.json) and on this page.
-> This is the command as a branch of the authority has it, not a command
-> on `main` yet.
+> Implemented on `main` (type 2, reserved in [`core.json`](core.json)).
+> `netphys::buildApply` commits the two rows in one fenced transaction;
+> the client sends it with `build_command.gd`.
 
 The build command is command type 2. Its run is 76 bytes, little-endian,
 split around the packet's fixed class/sub-index fields: the five u32s and
@@ -54,5 +54,5 @@ address bytes sit at bytes 62..69, and the position at bytes 70..93.
 - The second row is what refuses the same work under a second circle. See
   [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
 
-The commands for MOVE and the party aren't numbered yet, and the build command's number isn't reserved. The task `interfaces` of
-[the plan](CORE.md#the-plan) reserves each number once, in [`core.json`](core.json) and on this page.
+The commands for MOVE and the party aren't numbered yet. The build command's
+number is reserved, in [`core.json`](core.json) and on this page.

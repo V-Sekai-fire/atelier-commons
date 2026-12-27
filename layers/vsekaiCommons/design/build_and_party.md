@@ -46,7 +46,8 @@ one world, and really is seen by everyone. The look that carries it is on [clien
 ## The build loop
 
 > Decided, not yet built. Today a person can grab a cube and move it, the move is committed, and the people
-> near it see it. No authority on `main` has a build command, and there's no inventory. In the client, placing a
+> near it see it. The authority on `main` has a build command (type 2), and its build and work rows are
+> the durable save. In the client, placing a
 > piece moves a cube that exists.
 
 ```

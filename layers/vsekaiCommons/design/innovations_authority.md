@@ -203,7 +203,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A node's lease owner id comes from an explicit number or, failing that, from a hash of a stable
   machine id.
-- **Where:** [`fdbserver/netphys/NetphysNodeId.h`].
+- **Where:** [`fdbserver/netphys/NetphysNodeId.h`] (earlier version).
 - **State:** [built and gated][states]. Gate [`netphysd-seal`][gates], step "netphysd takes its node id from NETPHYSD_MACHINE_ID", with
   the control that neither variable set must fail.
 - **Evidence:** The hash is FNV. [hashing](hashing.md#the-fnv-that-is-left) lists it as changing every owner id once
@@ -371,7 +371,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** The 100-byte entity packet, the class and operation numbers, and the three rotation codes (swing
   about two axes, twist about the up axis), ported from the Lean specification.
-- **Where:** [`fdbserver/netphys/NetphysWire.h`], [`fdbserver/netphys/NetphysWire.cpp`],
+- **Where:** [`fdbserver/netphys/NetphysWire.h`] (earlier version), [`fdbserver/netphys/NetphysWire.cpp`] (earlier version),
   [`fdbserver/netphys/netphys_rotation_codes.h`].
 - **State:** [built and gated][states] through the proofs that decode it ([`netphys-tools`][gates]).
 - **Evidence:** The golden vectors are those of [`V-Sekai-fire/contract-entity-packet`].
@@ -485,7 +485,7 @@ entry. Nothing was run for it. A result is quoted from the file that records it,
 
 - **What it is:** A table of every key the program and its tools build, one row for each builder and tag, with shape,
   codec, writers and readers, and a check that the table and the code agree.
-- **Where:** [`fdbserver/netphys/key_inventory.tsv`], [`fdbserver/netphys/key_inventory.md`] (earlier version),
+- **Where:** [`fdbserver/netphys/key_inventory.tsv`] (earlier version), [`fdbserver/netphys/key_inventory.md`] (earlier version),
   `gates/scripts/check_netphys_key_inventory.py`.
 - **State:** [built and gated][states]. Gate [`netphys-tools`][gates], first step; the self-test runs a planted fixture and fails unless
   unlisted, stale and unresolved keys are each flagged.
