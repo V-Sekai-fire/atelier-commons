@@ -371,8 +371,21 @@ set_target_properties(interest_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 # The known answers of player_vectors.json, and what each viewer finds in its outbox; four planted controls must fail.
 add_executable(people_on_tick_proof tools/people_on_tick_proof.cpp)
 target_include_directories(people_on_tick_proof PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(people_on_tick_proof PRIVATE netphys)
+target_link_libraries(people_on_tick_proof PRIVATE Threads::Threads netphys netphys_host)
 set_target_properties(people_on_tick_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- people_delivery_proof: everybody arrives, from a host that is busy (a test driver) ------------------
+# Real fz engines, a virtual clock and a counted socket buffer; two planted controls must lose people.
+add_executable(people_delivery_proof tools/people_delivery_proof.cpp)
+target_include_directories(people_delivery_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(people_delivery_proof PRIVATE netphys)
+set_target_properties(people_delivery_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- sight_rings_proof: how often a viewer is sent each thing there is (sight_rings.h) ----------------
+# A seeded world judged by presence.md's words; six planted controls must fail. Header-only.
+add_executable(sight_rings_proof tools/sight_rings_proof.cpp)
+target_include_directories(sight_rings_proof PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(sight_rings_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # ---- vischeck_differential: the halo-0 vis-check (NetphysVisCheck.h) ---------------------------------
 # Named cases plus seeded vectors whose seen-sets hash to one constant, and the no-hysteresis / per-layer
@@ -422,6 +435,12 @@ add_executable(conflict_probe tools/conflict_probe.cpp)
 target_include_directories(conflict_probe PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/bindings/c)
 target_link_libraries(conflict_probe PRIVATE fdb_c)
 set_target_properties(conflict_probe PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- tick_catch_up_proof: a tick steps the world for the time that has passed, and a ghost with it ---------
+add_executable(tick_catch_up_proof tools/tick_catch_up_proof.cpp)
+target_include_directories(tick_catch_up_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(tick_catch_up_proof PRIVATE netphys)
+set_target_properties(tick_catch_up_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # ---- netphysd_steps_differential: netphysd's step is what it was at f734a880 ----------------------------
 # The same scripted run as netphysd_steps_f734a880.txt, whose lines the headers of that commit wrote.
