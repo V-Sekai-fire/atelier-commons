@@ -1,0 +1,31 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v2
+      - uses: DeterminateSystems/magic-nix-cache-action@v4
+      - name: Build netphysd
+        run: nix build .#netphysd --no-link --print-out-paths
+      - name: Run the netphys tools gate (includes build_differential)
+        run: nix run .#gates -- netphys-tools
+      - name: Package the release artifact
+        run: |
+          OUT=$(nix build .#netphysd --no-link --print-out-paths)
+          cp "$OUT/bin/netphysd" ./netphysd
+          sha256sum netphysd > netphysd.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            netphysd
+            netphysd.sha256
+          generate_release_notes: true

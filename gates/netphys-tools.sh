@@ -21,6 +21,10 @@ step "lease_differential" <<'STEP'
 result-tools/bin/lease_differential
 STEP
 
+step "build_differential" <<'STEP'
+result-tools/bin/build_differential
+STEP
+
 step "rebac_differential" <<'STEP'
 result-tools/bin/rebac_differential
 STEP

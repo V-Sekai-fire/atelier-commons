@@ -1086,6 +1086,7 @@
         "flowrv_kanren_differential"
         "drive_spin_proof"
         "server_gauges_proof"
+        "build_differential"
       ];
       netphysToolsDrv = fdbTree.overrideAttrs (old: {
         pname = "foundationdb-vsekai-netphys-tools";
