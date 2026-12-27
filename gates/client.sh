@@ -5,10 +5,12 @@
 # A Linux desk has no Windows programs, but the checks that need no custom module still run on the
 # stock engine: run those here, and let the Windows path below run the rest on a WSL desk.
 if ! command -v cmd.exe >/dev/null; then
-  nix build --print-build-logs nixpkgs#godot -o result-godot
-  for check in drawing_oracle motion_predict dead_reckoning jitter_buffer round_trip session_hello party_schedule party_beacon featuring arm_calibration vrm_capsule tapered_capsule joint_display desktop_source command_packets people_in_sight; do
-    GODOT="$(pwd)/result-godot/bin/godot" ONLY="$check" client/desk/client_checks.sh || exit 1
-  done
+  step "stock-engine client checks" <<'STEP'
+nix build --print-build-logs nixpkgs#godot -o result-godot
+for check in drawing_oracle motion_predict dead_reckoning jitter_buffer round_trip session_hello party_schedule party_beacon featuring arm_calibration vrm_capsule tapered_capsule joint_display desktop_source command_packets people_in_sight; do
+  GODOT="$(pwd)/result-godot/bin/godot" ONLY="$check" client/desk/client_checks.sh || exit 1
+done
+STEP
   exit 0
 fi
 
