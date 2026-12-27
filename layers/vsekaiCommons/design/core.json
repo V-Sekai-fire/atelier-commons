@@ -53,10 +53,12 @@
     }
   },
   "vis": {
-    "_comment": "Concentric tile-halos (presence.md -> What every player sees). Halo 0 is the full-rate interactive bubble and the vis-check (halo0_m enter, halo0_keep_m leave), sent every halo0_every_ticks ticks: every tick, world.tick_hz a second. Halo 1 is sent every halo1_every_ticks ticks, and each ring beyond it multiplies that interval by rate_falloff: 2, 8, 32 ticks, which is 16, 4, 1 a second. Each outer ring grows by radius_factor and aggregates to a bounded representation budget out to the frame edge. The per-ring budget bounds cost, not the rate. Distances in metres.",
+    "_comment": "Concentric tile-halos (presence.md -> What every player sees). Halo 0 is the full-rate interactive bubble and the vis-check (halo0_m enter, halo0_keep_m leave), sent every halo0_every_ticks ticks: every tick, world.tick_hz a second. Halo 1 (halo1_m enter, halo1_keep_m leave) is sent every halo1_every_ticks ticks, and each ring beyond it multiplies that interval by rate_falloff: 2, 8, 32 ticks, which is 16, 4, 1 a second. What is built is three rings, of which the last, 2, has no outer end (presence.md -> What runs today). Each outer ring grows by radius_factor and aggregates to a bounded representation budget out to the frame edge. The per-ring budget bounds cost, not the rate. Distances in metres.",
     "halo0_m": 50,
     "halo0_keep_m": 52,
     "halo0_every_ticks": 1,
+    "halo1_m": 200,
+    "halo1_keep_m": 208,
     "halo1_every_ticks": 2,
     "radius_factor": 4,
     "rate_falloff": 4,
@@ -253,11 +255,16 @@
     }
   },
   "players": {
-    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many island ticks, a person stands still. part_reach_um: a part's offset from the avatar's root is clamped to this on each axis. avatar_gone_after_ticks: a peer whose avatar hasn't come for this many island ticks is no longer drawn.",
+    "_comment": "People on the tick (moving.md -> The step, entity_packet.md -> The avatar and its parts). Proposals to be calibrated, but one set for both sides: player_vectors.json is made from them. move_speed_code_max is the velocity code that a full direction gives: 4096 of 32767, 4.0 m/s. move_held_ticks: with no newer MOVE for this many steps, a person stands still. part_reach_um: a part's offset from the avatar's root is clamped to this on each axis. avatar_gone_after_ticks: a peer is no longer drawn when avatars of anybody in the island have come for this many ticks and theirs hasn't: three keyframes and a little (entity_packet.md -> When a person is gone). avatar_left_bit: alone in an avatar's parts, it says that the person has left. avatar_keyframe_ticks: everybody is sent at least this often, moving or not. avatar_repeated_after_ticks: a change goes again so long after it (entity_packet.md -> When an avatar is sent). parts_for_nearest: how many of the people in halo 0 a viewer is sent the parts of, and parts_kept_for_nearest how far down whoever has them keeps them.",
     "move_speed_code_max": 4096,
     "move_held_ticks": 8,
     "part_reach_um": 3000000,
-    "avatar_gone_after_ticks": 32
+    "avatar_gone_after_ticks": 100,
+    "avatar_left_bit": 15,
+    "avatar_keyframe_ticks": 32,
+    "avatar_repeated_after_ticks": [1, 3],
+    "parts_for_nearest": 32,
+    "parts_kept_for_nearest": 40
   },
   "geometry": {
     "_comment": "Pointer to the geometric IR (geometry_codes.md -> Geometry codes). One op algebra plus one factored primitive over a closed, append-only basis set; point clouds, Gaussian splats and behaviour (the logic basis) are bases, not new primitives. Bakes to glTF 2.0.",

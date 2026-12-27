@@ -419,8 +419,15 @@ func _open_session(p_certificate_hashes: PackedStringArray) -> void:
 		_wait_and_retry()
 
 
+## Somebody who leaves says so: the others are to see them go at once, and not after the silence of one who vanished.
+func _exit_tree() -> void:
+	if transport != null:
+		transport.close()
+
+
 func _wait_and_retry() -> void:
 	transport.close()
+	feed.players.forget(feed)
 	_phase = Phase.WAITING
 	_retry_seconds = RECONNECT_INTERVAL_SECONDS * (1.0 + randf() * 0.25)
 	_attempt += 1

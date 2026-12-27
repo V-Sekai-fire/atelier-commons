@@ -70,6 +70,10 @@ step "people_on_tick_proof (a person walks, is seen in halo 0 with their parts, 
 result-tools/bin/people_on_tick_proof layers/vsekaiCommons/design/player_vectors.json
 STEP
 
+step "sight_rings_proof (everything is sent however far, the farther the more seldom; six planted controls)" <<'STEP'
+result-tools/bin/sight_rings_proof
+STEP
+
 step "vischeck_differential" <<'STEP'
 result-tools/bin/vischeck_differential
 STEP
@@ -88,6 +92,10 @@ STEP
 
 step "silent_island_proof" <<'STEP'
 result-tools/bin/silent_island_proof
+STEP
+
+step -t 1200 "tick_catch_up_proof (a late tick steps the world for the time that passed, and a ghost takes the same steps)" <<'STEP'
+result-tools/bin/tick_catch_up_proof result-guest/share/cube.elf
 STEP
 
 step "ghost_differential" <<'STEP'
@@ -231,6 +239,9 @@ result-tools/bin/resident_proof result-guest/share/cube.elf holdinsolver
 STEP
 
 # Last, and run even when a step above failed, so one run reports the feed's gate and the resident ones.
+step -a "people_delivery_proof (24 and 64 people all arrive from a busy host; two planted controls)" <<'STEP'
+result-tools/bin/people_delivery_proof
+STEP
 step -a "space_feed_proof" <<'STEP'
 result-tools/bin/space_feed_proof fdbserver/netphys/tools/heartbeat_golden.csv
 STEP
