@@ -5,6 +5,8 @@
 // over REST: numerics as sliders, categories by option, freeform strings
 // by typing. The 3D VIS beside it reads the same store and shows the
 // picked image. No DOM panels, no Three.js controls.
+import {companionCommand} from '../platform/web/install-command.js'
+import {installInstructions} from '../platform/web/install-instructions.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 const base='http://127.0.0.1:5868'
@@ -111,6 +113,24 @@ async function refresh(){
   draw(fields)
   show()
 }
+async function startupInstructions(){
+  try{
+    const response=await fetch('/companion/manifest.json',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)})
+    if(!response.ok)throw Error('manifest '+response.status)
+    const platform=/mac/i.test(navigator.userAgentData?.platform||navigator.platform)?'macos':/win/i.test(navigator.userAgentData?.platform||navigator.platform)?'windows':'linux'
+    return installInstructions({terminal:platform==='windows'?'PowerShell':'sh',command:companionCommand(await response.json(),location.origin,platform)},location.origin)
+  }catch{
+    return 'Start Anime Atelier Companion in a terminal, in the editor folder:\n\n  npm run companion\n\nKeep it running. The TUI reconnects when it answers.'
+  }
+}
+async function start(){
+  while(true){
+    try{await pair();await refresh();return}catch(error){
+      term.textContent=`Companion not reachable at ${base}: ${error.message}\n\n${await startupInstructions()}\n\nRetrying in 2s…\n`
+      await new Promise(resolve=>setTimeout(resolve,2000))
+    }
+  }
+}
 const fileInput=document.querySelector('#pick')
 fileInput.addEventListener('change',async()=>{
   const file=fileInput.files[0]
@@ -142,6 +162,5 @@ addEventListener('keydown',async e=>{
   }
 })
 setInterval(()=>{refresh().catch(()=>{});drawPicked().catch(()=>{})},2000)
-await pair()
-await refresh()
+await start()
 resize()
