@@ -156,9 +156,7 @@
       # Repairs of upstream files that this repository doesn't otherwise change: a patch each, not a copy of the
       # file. They go on after the overlay, so an overlay copy of the same file can't silently undo one, and
       # --fuzz=0 stops every build if an upstream bump moves the lines.
-      upstreamRepairs = [
-        ./packaging/foundationdb/udp-read-endpoint.patch
-      ];
+      upstreamRepairs = [ ];
 
       mkFdbSource = overlay:
         pkgs.runCommand "fdb-source" { } ''

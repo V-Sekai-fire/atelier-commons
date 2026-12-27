@@ -99,8 +99,14 @@ int main(int p_count, char** p_arguments) {
 		    "set %s \"%s\"\n", escaped(netphys::releng::encodeTuple({ "party_seed" })).c_str(), escaped(value).c_str());
 		return 0;
 	}
+	if (what == "guest" && p_count == 3) {
+		std::string key = netphys::releng::encodeTuple({ "island_guest" });
+		std::printf("set %s \"%s\"\n", escaped(key).c_str(), escaped(p_arguments[2]).c_str());
+		return 0;
+	}
 	std::fprintf(stderr,
-	             "usage: island_rows zone ZONE PLACE | party_seed SEED | grant ZONE PLAYER | controller ZONE GID | "
+	             "usage: island_rows zone ZONE PLACE | party_seed SEED | guest SHA256 | grant ZONE PLAYER | controller "
+	             "ZONE GID | "
 	             "elsewhere ZONE OWNER ENDPOINT | span ZONE | number TEXT [N]\n");
 	return 2;
 }

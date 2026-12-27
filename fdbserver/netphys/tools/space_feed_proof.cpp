@@ -260,11 +260,20 @@ struct Client {
 	std::vector<Arrival> arrivals; // every cube frame it took
 	std::vector<HeartbeatArrival> heartbeats; // every island heartbeat it took
 	size_t unrouted = 0; // 100-byte datagrams that were neither
+	std::vector<std::vector<uint8_t>> taken; // out of the packet at hand
 
 	bool connect(netphys::SessionLeaves const& p_leaves, uint64_t p_nowUs) {
 		quic = fz_quic_new(0, p_leaves.clientCertificate, p_leaves.clientKey, p_leaves.root, p_nowUs);
+		if (quic != nullptr) {
+			// One packet may hold several, and each is wanted however many there are.
+			fz_quic_set_datagram_receiver(quic, &Client::collect, this);
+		}
 		return quic != nullptr &&
 		       fz_quic_connect(quic, NODE_IP, NODE_A_PORT, netphys::SESSION_SERVER_NAME, p_nowUs) == 0;
+	}
+
+	static void collect(void* p_client, const uint8_t* p_bytes, size_t p_count) {
+		static_cast<Client*>(p_client)->taken.emplace_back(p_bytes, p_bytes + p_count);
 	}
 
 	bool running(uint64_t p_nowUs) const { return quic != nullptr && (leavesUs == 0 || p_nowUs < leavesUs); }
@@ -298,11 +307,15 @@ struct Client {
 		                 CLIENT_IP,
 		                 localPort,
 		                 p_nowUs);
-		uint8_t bytes[FZ_WT_DATAGRAM_MAX];
-		size_t count = fz_quic_take_datagram(quic, bytes, sizeof bytes);
-		if (count != (size_t)netphys::ENTITY_PACKET_BYTES) {
-			return;
+		for (std::vector<uint8_t> const& datagram : taken) {
+			if (datagram.size() == (size_t)netphys::ENTITY_PACKET_BYTES) {
+				route(datagram.data(), datagram.size(), p_nowUs);
+			}
 		}
+		taken.clear();
+	}
+
+	void route(const uint8_t* bytes, size_t count, uint64_t p_nowUs) {
 		// Routed as the page routes: the class byte first, so a heartbeat is never taken for a cube.
 		netphys::IslandHeartbeat heartbeat;
 		netphys::EntityPacket packet;

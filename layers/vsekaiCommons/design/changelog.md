@@ -6,6 +6,12 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-25: the library that computes the [live muscles](where_the_work_stands.md#live-muscles) is on `main`, with its
+  gate and the study behind it. No part of the client loads it yet: the figure on the key M waits for the legs.
+- 2026-12-25: [what to take up first](where_the_work_stands.md#what-to-take-up-first) is decided again, for a few
+  hours a week: a second person in the flat client, then people in the right place. Every other piece is frozen
+  on its branch, the map host and accounts too. The owner's answers to the
+  [four open questions](where_the_work_stands.md#open-questions-for-the-projects-owner) are recorded there.
 - 2026-12-25: [the map host and accounts](where_the_work_stands.md#the-map-host-and-accounts) say which suites have
   run and which haven't. The map host lands only together with its repairs.
 - 2026-12-25: [where the work stands](where_the_work_stands.md) is added: each piece that isn't on `main`, with what
@@ -21,6 +27,19 @@ they name sections and files that no longer exist.
   no row: shapes, content storage, the look, the social layer, and more. A row says when only the
   simulator or a check by hand has tested a thing. Pages that said a build bakes to glTF, that the client doesn't
   dead-reckon, or that the engine isn't published are corrected.
+- 2026-12-24: netphysd steps a world for the time that has passed, one to four steps a commit, and the log its ghosts read
+  names its version, the guest and the steps. An owner and its ghosts must be of one build and one guest: a ghost of
+  another refuses the log, says so, and is no standby. Update them together.
+- 2026-12-24: a person is sent when the viewer's own steps would be wrong, and once a second, and no longer in every tick.
+  See [when an avatar is sent](entity_packet.md#when-an-avatar-is-sent). Bit 15 of an avatar's `parts` says that the
+  person has left, and `players.avatar_gone_after_ticks` goes from 32 to 100. Nobody is cut off at 52 m any more:
+  [the rings](presence.md#what-every-player-sees) lower the rate and the detail alone. An authority with this rule
+  needs a client with it.
+- 2026-12-24: a session whose player a later one has taken is told so with `BYE`. See
+  [when a later connection takes the player](commands.md#when-a-later-connection-takes-the-player).
+- 2026-12-24: `tick` in an `avatar` and a `tracked_part` counts the steps of the island's people, 32 a second, and no longer
+  the heartbeat's tick, because people walk while a commit is on its way. [Who is gone](entity_packet.md#when-a-person-is-gone)
+  is read from the avatars alone. The bytes don't change.
 - 2026-12-24: the party, the Like, `LAYER`, and the session's commands have numbers and [layouts](commands.md), and so do
   the operations of a request and [the answers](commands.md#requests-and-answers) "busy" and "pending".
   `command_vectors.json` has known answers. `REDIRECT` holds the endpoint in bytes, because the authority's proposal cut
