@@ -232,6 +232,14 @@ channels:
       visPickedReply:
         $ref: '#/components/messages/VisPickedImage'
     x-note: "POST stores the picked modality, named in the X-Vis-Kind header. GET returns its bytes."
+  fabric:
+    address: /api/fabric
+    messages:
+      fabricRequest:
+        $ref: '#/components/messages/FabricRequest'
+      fabricReply:
+        $ref: '#/components/messages/FabricReply'
+    x-note: "GET lists fabric entities. POST with action add, replace or clear draws or edits the pattern."
   intern:
     address: /api/intern
     messages:
@@ -631,6 +639,29 @@ operations:
     bindings:
       http:
         method: POST
+  getFabric:
+    action: send
+    channel:
+      $ref: '#/channels/fabric'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/fabric/messages/fabricReply'
+    bindings:
+      http:
+        method: GET
+  postFabric:
+    action: receive
+    channel:
+      $ref: '#/channels/fabric'
+    messages:
+      - $ref: '#/channels/fabric/messages/fabricRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/fabric/messages/fabricReply'
+    bindings:
+      http:
+        method: POST
   getIntern:
     action: send
     channel:
@@ -763,6 +794,34 @@ components:
         type: string
         format: binary
         x-note: PNG, JPEG or WebP bytes. The Content-Type names which.
+    FabricRequest:
+      payload:
+        type: object
+        required: [action]
+        additionalProperties: false
+        properties:
+          action:
+            type: string
+            enum: [add, replace, clear]
+          entity:
+            type: object
+            additionalProperties: true
+          entities:
+            type: array
+            items:
+              type: object
+              additionalProperties: true
+    FabricReply:
+      payload:
+        type: object
+        required: [entities]
+        additionalProperties: false
+        properties:
+          entities:
+            type: array
+            items:
+              type: object
+              additionalProperties: true
     InternListReply:
       payload:
         type: object

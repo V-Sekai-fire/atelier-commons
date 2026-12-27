@@ -11,6 +11,7 @@ import {tabOf,TABS} from '../app/custom-intern.js'
 import {toStereoPcm16,waveformPeaks} from './audio.mjs'
 import {scheduleValue} from './schedule.mjs'
 import {axisAngleToQuaternion,quaternionToMatrix,describeRotation} from './so3.mjs'
+import {line,circle,arc,polyline,spline,catmullRom,offset,trim,fillet,mirror,scale,rotate,move,intersect,length} from './fabric.mjs'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -236,11 +237,11 @@ addEventListener('resize',resize)
 })()
 // --- TUI: the terminal half. ---
 const term=document.querySelector('#term')
-let fields=[],cursor=0,inRotation=false
+let fields=[],cursor=0,inRotation=false,inFabric=false,fabricBuffer='',fabricEntities=[]
 const step=field=>field.integer?1:Math.max(.01,(field.max-field.min)/100)
 const show=()=>{
   term.textContent=''
-  term.append('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), r rotate frame, Enter type, p preview.\n')
+  term.append('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), f fabric, r rotate frame, Enter type, p preview.\n')
   let lastTab=null
   fields.forEach((field,i)=>{
     const tab=tabOf(field.label)
@@ -300,13 +301,79 @@ document.querySelector('#audio-pick').addEventListener('change',async e=>{
   try{await pickAudio(file);append('audio separated — playing in the VIS\n')}catch(err){append('audio failed: '+err.message+'\n')}
   show()
 })
+// --- Fabric mode: AutoCAD-style vector drawing for clothing patterns.
+// The VIS draws every entity on the pattern plane, in centimetres.
+const fabricGroup=new T.Group()
+fabricGroup.position.set(0,0,2)
+scene.add(fabricGroup)
+function drawFabric(entities){
+  while(fabricGroup.children.length)fabricGroup.children.pop().removeFromParent()
+  const pointsOf=e=>{
+    if(e.type==='line')return [e.p1,e.p2]
+    if(e.type==='circle'||e.type==='arc'){
+      const pts=[]
+      const from=e.type==='circle'?0:e.start, to=e.type==='circle'?360:e.end
+      for(let a=from;a<=to;a+=5)pts.push({x:e.center.x+Math.cos(a*Math.PI/180)*e.r,y:e.center.y+Math.sin(a*Math.PI/180)*e.r})
+      return pts
+    }
+    if(e.type==='spline')return catmullRom(e.points,8)
+    return e.points
+  }
+  for(const e of entities){
+    const pts=pointsOf(e)
+    const verts=pts.map(p=>new T.Vector3(p.x*.1,p.y*.1,0))
+    const geo=new T.BufferGeometry().setFromPoints(verts)
+    fabricGroup.add(new T.Line(geo,new T.LineBasicMaterial({color:0xffd166})))
+  }
+}
+async function postFabric(payload){
+  const res=await fetch(base+'/api/fabric',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(payload)})
+  if(!res.ok)throw Error('fabric answered '+res.status)
+  fabricEntities=(await res.json()).entities
+  drawFabric(fabricEntities)
+}
+const nums=s=>s.trim().split(/\s+/).map(Number)
+async function runFabricCommand(cmd){
+  const [op,...rest]=cmd.trim().split(/\s+/)
+  const args=nums(rest.join(' '))
+  try{
+    if(op==='Q'||op==='q'){inFabric=false;show();return}
+    if(op==='L'){await postFabric({action:'add',entity:line({x:args[0],y:args[1]},{x:args[2],y:args[3]})})}
+    else if(op==='C'){await postFabric({action:'add',entity:circle({x:args[0],y:args[1]},args[2])})}
+    else if(op==='A'){await postFabric({action:'add',entity:arc({x:args[0],y:args[1]},args[2],args[3],args[4])})}
+    else if(op==='PL'||op==='S'){const pts=[];for(let i=0;i+1<args.length;i+=2)pts.push({x:args[i],y:args[i+1]});await postFabric({action:'add',entity:op==='PL'?polyline(pts):spline(pts)})}
+    else if(op==='OF'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=offset(fabricEntities.at(-1),args[0]);await postFabric({action:'replace',entities:fabricEntities})}
+    else if(op==='TR'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=trim(fabricEntities.at(-1),{x:args[0],y:args[1]});await postFabric({action:'replace',entities:fabricEntities})}
+    else if(op==='F'&&fabricEntities.length>=2){const f=fillet(fabricEntities.at(-2),fabricEntities.at(-1),args[0]);fabricEntities=fabricEntities.slice(0,-2).concat(f);await postFabric({action:'replace',entities:fabricEntities})}
+    else if(op==='MI'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=mirror(fabricEntities.at(-1),args[0]||'x');await postFabric({action:'replace',entities:fabricEntities})}
+    else if(op==='SC'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=scale(fabricEntities.at(-1),args[0]);await postFabric({action:'replace',entities:fabricEntities})}
+    else if(op==='R'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=rotate(fabricEntities.at(-1),args[0]);await postFabric({action:'replace',entities:fabricEntities})}
+    else if(op==='M'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=move(fabricEntities.at(-1),args[0],args[1]);await postFabric({action:'replace',entities:fabricEntities})}
+    else if(op==='LS'){term.textContent=fabricEntities.map((e,i)=>`${i+1} ${e.type} len ${Math.round(length(e)*100)/100}cm`).join('\n')||'no entities\n'}
+    else if(op==='CLR'){await postFabric({action:'clear'})}
+    else if(op==='X'&&fabricEntities.length>=2){const hit=intersect(fabricEntities.at(-2),fabricEntities.at(-1));term.textContent=hit?`intersection at ${hit.x}, ${hit.y}\n`:'no intersection\n'}
+    else term.textContent=`unknown: ${cmd}\n`
+  }catch(err){term.textContent='error: '+err.message+'\n'}
+  if(inFabric)showFabric()
+}
+function showFabric(){
+  term.textContent=`Fabric — AutoCAD style. Commands: L x1 y1 x2 y2, C cx cy r, A cx cy r start end, PL x y ..., S x y ..., OF d, TR x y, F r, MI x|y, SC s, R deg, M dx dy, LS, X, CLR, Q\n\n${fabricEntities.length} entities. Command: ${fabricBuffer}█\n`
+}
 addEventListener('keydown',async e=>{
+  if(inFabric){
+    if(e.key==='Enter'){const cmd=fabricBuffer;fabricBuffer='';await runFabricCommand(cmd);return}
+    if(e.key==='Backspace'){fabricBuffer=fabricBuffer.slice(0,-1);showFabric();return}
+    if(e.key==='Escape'){inFabric=false;show();return}
+    if(e.key.length===1){fabricBuffer+=e.key;showFabric()}
+    return
+  }
   if(inRotation){
     if(e.key==='q'){inRotation=false;show();return}
     const axis={x:[1,0,0],y:[0,1,0],z:[0,0,1]}[e.key.toLowerCase()]
     if(axis){rotationQuat=multiplyQuat(axisAngleToQuaternion(axis,e.shiftKey?1:15),rotationQuat);showRotation()}
     return
   }
+  if(e.key==='f'){inFabric=true;showFabric();return}
   if(e.key==='r'){inRotation=true;showRotation();return}
   const field=fields[cursor]
   if(e.key==='j'||e.key==='ArrowDown'){cursor=Math.min(fields.length-1,cursor+1);show();return}
@@ -334,6 +401,6 @@ addEventListener('keydown',async e=>{
     if(value!==null){try{await setField(field,value)}catch{append('Rejected\n')}show()}
   }
 })
-setInterval(()=>{refresh().catch(()=>{});refreshPicked().catch(()=>{})},2000)
+setInterval(()=>{refresh().catch(()=>{});refreshPicked().catch(()=>{});fetch(base+'/api/fabric',{headers:{authorization:'Bearer '+token}}).then(r=>r.ok?r.json():null).then(d=>{if(d){fabricEntities=d.entities;drawFabric(fabricEntities)}}).catch(()=>{})},2000)
 await start()
 resize()

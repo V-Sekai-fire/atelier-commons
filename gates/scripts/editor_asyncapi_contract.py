@@ -24,7 +24,7 @@ CODE_ONLY = {"/", "/connect", "/v1/approve", "/v1/godot-pair", "/v1/native-pair"
 PACKAGE_BASES = ("/api/atelier/packages",)
 # Prefix routes: the code serves them by a regex in server.mjs, the document
 # names them by their base address.
-PREFIX_BASES = ("/api/intern", "/api/vis")
+PREFIX_BASES = ("/api/intern", "/api/vis", "/api/fabric")
 
 
 def document_addresses() -> set[str]:
