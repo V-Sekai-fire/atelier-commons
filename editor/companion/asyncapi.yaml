@@ -199,6 +199,25 @@ channels:
     messages:
       packageLibraryStatusReply:
         $ref: '#/components/messages/JsonBody'
+  intern:
+    address: /api/intern
+    messages:
+      internListReply:
+        $ref: '#/components/messages/InternListReply'
+    x-note: "GET lists every intern field: freeform strings, categories and numerics."
+  internField:
+    address: /api/intern/{kind}/{key}
+    parameters:
+      kind:
+        description: One of freeform, category, numeric.
+      key:
+        description: The field key, for example body:iterations or icpCurve.
+    messages:
+      internFieldRequest:
+        $ref: '#/components/messages/InternSet'
+      internFieldReply:
+        $ref: '#/components/messages/InternField'
+    x-note: "GET reads one field. POST sets its value: a string for freeform, one of the options for a category, an in-range number for a numeric."
 operations:
   getReady:
     action: send
@@ -510,6 +529,40 @@ operations:
     bindings:
       http:
         method: GET
+  getIntern:
+    action: send
+    channel:
+      $ref: '#/channels/intern'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/intern/messages/internListReply'
+    bindings:
+      http:
+        method: GET
+  getInternField:
+    action: send
+    channel:
+      $ref: '#/channels/internField'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/internField/messages/internFieldReply'
+    bindings:
+      http:
+        method: GET
+  postInternField:
+    action: receive
+    channel:
+      $ref: '#/channels/internField'
+    messages:
+      - $ref: '#/channels/internField/messages/internFieldRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/internField/messages/internFieldReply'
+    bindings:
+      http:
+        method: POST
 components:
   securitySchemes:
     bearer:
@@ -583,6 +636,26 @@ components:
     FeatureStatus:
       payload:
         $ref: '#/components/schemas/FeatureStatus'
+    InternListReply:
+      payload:
+        type: object
+        required: [fields]
+        additionalProperties: false
+        properties:
+          fields:
+            type: array
+            items:
+              $ref: '#/components/schemas/InternField'
+    InternSet:
+      payload:
+        type: object
+        required: [value]
+        additionalProperties: false
+        properties:
+          value: {}
+    InternField:
+      payload:
+        $ref: '#/components/schemas/InternField'
     Error:
       payload:
         $ref: '#/components/schemas/Error'
@@ -630,6 +703,31 @@ components:
     FeatureStatus:
       type: object
       additionalProperties: true
+    InternField:
+      type: object
+      required: [kind, label, value]
+      additionalProperties: true
+      properties:
+        kind:
+          type: string
+          enum: [freeform, category, numeric]
+        label:
+          type: string
+        value: {}
+        options:
+          type: array
+          items:
+            type: array
+            items:
+              type: string
+        min:
+          type: number
+        max:
+          type: number
+        step:
+          type: number
+        integer:
+          type: boolean
     Error:
       type: object
       required: [error]

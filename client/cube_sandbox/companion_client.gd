@@ -58,6 +58,20 @@ func get_package(p_path: String) -> void:
 	_send("GET", p_path, PackedByteArray(), [])
 
 
+func intern_fields() -> void:
+	_send("GET", "/api/intern", PackedByteArray(), [])
+
+
+func intern_field(p_kind: String, p_key: String) -> void:
+	_send("GET", "/api/intern/%s/%s" % [p_kind, p_key], PackedByteArray(), [])
+
+
+func intern_set(p_kind: String, p_key: String, p_value: Variant) -> void:
+	_send("POST", "/api/intern/%s/%s" % [p_kind, p_key],
+		JSON.stringify({"value": p_value}).to_utf8_buffer(),
+		["Content-Type: application/json"])
+
+
 func _headers(p_extra: PackedStringArray) -> PackedStringArray:
 	var headers := PackedStringArray(["Origin: " + ORIGIN])
 	if _token != "":

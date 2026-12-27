@@ -22,6 +22,9 @@ SERVER = ROOT / "editor/companion/server.mjs"
 # catalog builds its own routes from.
 CODE_ONLY = {"/", "/connect", "/v1/approve"}
 PACKAGE_BASES = ("/api/atelier/packages",)
+# Prefix routes: the code serves them by a regex in server.mjs, the document
+# names them by their base address.
+PREFIX_BASES = ("/api/intern",)
 
 
 def document_addresses() -> set[str]:
@@ -54,8 +57,11 @@ def main() -> int:
     if not named or not served:
         print("FAIL: found no addresses in the document, or no routes in the code")
         return 1
-    missing = sorted(a for a in served - named if not any(a.startswith(base) for base in PACKAGE_BASES))
-    extra = sorted(a for a in named - served if not any(a.startswith(base) for base in PACKAGE_BASES))
+    missing = sorted(a for a in served - named if not any(a.startswith(base) for base in PACKAGE_BASES + PREFIX_BASES))
+    extra = sorted(a for a in named - served if not any(a.startswith(base) for base in PACKAGE_BASES + PREFIX_BASES))
+    if any(a.startswith(base) for base in PREFIX_BASES for a in named) and "/api/intern" not in SERVER.read_text().replace("\\/", "/"):
+        print("FAIL: the document names /api/intern but server.mjs serves no such route")
+        return 1
     if missing or extra:
         print("FAIL: the document and the code differ (< only in the code, > only in the document):")
         for address in missing:
