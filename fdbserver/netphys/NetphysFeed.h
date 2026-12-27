@@ -81,6 +81,7 @@ public:
 	void putReply(const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
 	// The next datagram into r_out when it fits in p_capacity: its length, or 0.
 	size_t take(uint8_t* r_out, size_t p_capacity, uint64_t p_nowUs);
+	size_t nextRank(uint64_t p_nowUs);
 	size_t pendingStates() const { return states.size(); }
 	size_t pendingReplies() const { return replies.size(); }
 	bool empty() const { return states.empty() && replies.empty(); }
@@ -187,6 +188,10 @@ public:
 	// after reapClosed: each names a session that is held.
 	std::vector<SessionDatagram> takeDatagrams();
 
+	// The datagrams the sessions have ready, taken one at a time as the host serves them.
+	void serveDatagrams(std::function<bool(uint64_t, const uint8_t*, size_t)> const& p_take);
+	// Drop a session by its key, whatever state it is in.
+	void endSession(uint64_t p_session, uint64_t p_nowUs);
 	// A cube's state, to every session that is up.
 	void publishPacket(EntityPacket const& p_packet, uint64_t p_nowUs);
 	// A reply, to one session.
@@ -223,6 +228,8 @@ private:
 	// fz's source: the next datagram of the session's outbox, as its connection sends.
 	static size_t pullDatagram(void* p_session, uint64_t p_nowUs, uint8_t* r_out, size_t p_capacity, int* r_more);
 	void flushSession(SpaceSession& p_session, uint64_t p_nowUs);
+
+	static constexpr int packetsAFlush = 4;
 
 	uint32_t localIp = 0;
 	uint16_t localPort = 0;
