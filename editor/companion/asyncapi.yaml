@@ -1,0 +1,639 @@
+# SPDX-FileCopyrightText: 2026 K. S. Ernest (iFire) Lee
+# SPDX-License-Identifier: MIT
+#
+# The editor API, as AsyncAPI 3.1. The companion is a local HTTP service on
+# 127.0.0.1:5868. Every request carries the Origin of an approved editor or
+# of the Godot client; every request except GET /v1/status carries a Bearer
+# token from pairing. The bakes stream binary data in and binary data out.
+asyncapi: 3.1.0
+info:
+  title: Anime Atelier Companion
+  version: 1.0.0
+  description: >-
+    The local service behind the editor's authoring tools. A client pairs
+    once, then calls the bakes and reads the package library. The bakes run
+    on this computer and take binary data in and out.
+  license:
+    name: MIT
+    url: "https://github.com/V-Sekai-fire/atelier-commons/blob/main/editor/LICENSE"
+  x-open:
+    - "The exact request shapes of the package library are the catalog's own: this document names the routes, not every package field."
+servers:
+  companion:
+    host: 127.0.0.1:5868
+    protocol: http
+    description: Loopback only. The companion answers no other host.
+    x-origin: >-
+      Every request must carry an Origin the companion was started with.
+      The browser editor uses its own origin; the Godot client uses
+      https://atelier-godot.local.
+defaultContentType: application/json
+channels:
+  ready:
+    address: /
+    messages:
+      readyPage:
+        $ref: '#/components/messages/ReadyPage'
+    x-note: A browser page. A client checks the service with /v1/status.
+  connect:
+    address: /connect
+    x-query: origin (percent-encoded), nonce (a UUID), remember (1 keeps the grant)
+    messages:
+      connectPage:
+        $ref: '#/components/messages/ConnectPage'
+    x-note: A browser page. The Godot client pairs with POST /v1/godot-pair instead.
+  approve:
+    address: /v1/approve
+    messages:
+      approveRequest:
+        $ref: '#/components/messages/ApproveRequest'
+      approveReply:
+        $ref: '#/components/messages/ApproveReply'
+  godotPair:
+    address: /v1/godot-pair
+    messages:
+      godotPairReply:
+        $ref: '#/components/messages/GodotPairReply'
+    x-note: >-
+      The Godot client pairs here, with no browser. The companion issues a
+      remembered grant for the Godot origin and returns its token at once.
+  status:
+    address: /v1/status
+    x-query: feature, one of cloth, garment, lipsync, scene, hair, lips, mcp, connection, packages.
+    messages:
+      statusReply:
+        $ref: '#/components/messages/StatusReply'
+    x-note: "No token needed. Without one, the reply names the service and says paired: false."
+  session:
+    address: /v1/session
+    messages:
+      sessionReply:
+        $ref: '#/components/messages/EmptyReply'
+  disconnect:
+    address: /v1/disconnect
+    messages:
+      disconnectReply:
+        $ref: '#/components/messages/EmptyReply'
+  clothingBake:
+    address: /api/clothing/bake
+    messages:
+      clothingBakeRequest:
+        $ref: '#/components/messages/ClothJson'
+      clothingBakeReply:
+        $ref: '#/components/messages/BinaryData'
+  garment:
+    address: /api/clothing/nedo/garment
+    messages:
+      garmentRequest:
+        $ref: '#/components/messages/ClothJson'
+      garmentReply:
+        $ref: '#/components/messages/BinaryData'
+  garmentMetal:
+    address: /api/clothing/nedo/metal
+    messages:
+      garmentMetalRequest:
+        $ref: '#/components/messages/ClothJson'
+      garmentMetalReply:
+        $ref: '#/components/messages/BinaryData'
+  lipsync:
+    address: /api/voice/lipsync
+    messages:
+      lipsyncRequest:
+        $ref: '#/components/messages/PcmFrames'
+      lipsyncReply:
+        $ref: '#/components/messages/BinaryData'
+    x-note: The performance is named in the X-Atelier header, when one is given.
+  separate:
+    address: /api/voice/separate
+    messages:
+      separateRequest:
+        $ref: '#/components/messages/PcmFrames'
+      separateReply:
+        $ref: '#/components/messages/BinaryData'
+  godotScene:
+    address: /api/godot/scene
+    messages:
+      godotSceneRequest:
+        $ref: '#/components/messages/SceneCalls'
+      godotSceneReply:
+        $ref: '#/components/messages/BinaryData'
+    x-note: The calls are the editor's list of Godot calls, as binary data. The reply is the built scene, as binary data.
+  hairStatus:
+    address: /api/forma-hair/status
+    messages:
+      hairStatusReply:
+        $ref: '#/components/messages/FeatureStatus'
+  hairConcept:
+    address: /api/forma-hair/concept
+    messages:
+      hairConceptRequest:
+        $ref: '#/components/messages/JsonBody'
+      hairConceptReply:
+        $ref: '#/components/messages/JsonBody'
+  hairSafeSetup:
+    address: /api/forma-hair/safe-setup
+    messages:
+      hairSafeSetupRequest:
+        $ref: '#/components/messages/JsonBody'
+      hairSafeSetupReply:
+        $ref: '#/components/messages/JsonBody'
+  hairSafeStart:
+    address: /api/forma-hair/safe-start
+    messages:
+      hairSafeStartRequest:
+        $ref: '#/components/messages/JsonBody'
+      hairSafeStartReply:
+        $ref: '#/components/messages/JsonBody'
+  hairSafePoll:
+    address: /api/forma-hair/safe-poll
+    messages:
+      hairSafePollRequest:
+        $ref: '#/components/messages/JsonBody'
+      hairSafePollReply:
+        $ref: '#/components/messages/JsonBody'
+  lipsStatus:
+    address: /api/forma-lips/status
+    messages:
+      lipsStatusReply:
+        $ref: '#/components/messages/FeatureStatus'
+  lipsHeight:
+    address: /api/forma-lips/height
+    messages:
+      lipsHeightRequest:
+        $ref: '#/components/messages/JsonBody'
+      lipsHeightReply:
+        $ref: '#/components/messages/JsonBody'
+  packages:
+    address: /api/atelier/packages
+    messages:
+      packagesReply:
+        $ref: '#/components/messages/JsonBody'
+    x-note: An empty-body GET. The reply is the package inventory.
+  packageFile:
+    address: /api/atelier/packages/file/{key}
+    parameters:
+      key:
+        description: A package file key from the inventory.
+    messages:
+      packageFileReply:
+        $ref: '#/components/messages/BinaryData'
+    x-note: An empty-body GET. The reply is the file's bytes.
+  packageModel:
+    address: /api/atelier/packages/model/{id}
+    parameters:
+      id:
+        description: A managed model id from the inventory.
+    messages:
+      packageModelRequest:
+        $ref: '#/components/messages/JsonBody'
+      packageModelReply:
+        $ref: '#/components/messages/JsonBody'
+  packageLibrary:
+    address: /api/atelier/packages/library
+    messages:
+      packageLibraryReply:
+        $ref: '#/components/messages/JsonBody'
+    x-note: GET reads the library; POST adds to it. Both take an empty body.
+  packageLibraryStatus:
+    address: /api/atelier/packages/library/status
+    messages:
+      packageLibraryStatusReply:
+        $ref: '#/components/messages/JsonBody'
+operations:
+  getReady:
+    action: send
+    channel:
+      $ref: '#/channels/ready'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/ready/messages/readyPage'
+    bindings:
+      http:
+        method: GET
+  getConnect:
+    action: send
+    channel:
+      $ref: '#/channels/connect'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/connect/messages/connectPage'
+    bindings:
+      http:
+        method: GET
+  postApprove:
+    action: receive
+    channel:
+      $ref: '#/channels/approve'
+    messages:
+      - $ref: '#/channels/approve/messages/approveRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/approve/messages/approveReply'
+    bindings:
+      http:
+        method: POST
+  postGodotPair:
+    action: receive
+    channel:
+      $ref: '#/channels/godotPair'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/godotPair/messages/godotPairReply'
+    bindings:
+      http:
+        method: POST
+  getStatus:
+    action: send
+    channel:
+      $ref: '#/channels/status'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/status/messages/statusReply'
+    bindings:
+      http:
+        method: GET
+  postSession:
+    action: receive
+    channel:
+      $ref: '#/channels/session'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/session/messages/sessionReply'
+    bindings:
+      http:
+        method: POST
+  postDisconnect:
+    action: receive
+    channel:
+      $ref: '#/channels/disconnect'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/disconnect/messages/disconnectReply'
+    bindings:
+      http:
+        method: POST
+  postClothingBake:
+    action: receive
+    channel:
+      $ref: '#/channels/clothingBake'
+    messages:
+      - $ref: '#/channels/clothingBake/messages/clothingBakeRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/clothingBake/messages/clothingBakeReply'
+    bindings:
+      http:
+        method: POST
+  postGarment:
+    action: receive
+    channel:
+      $ref: '#/channels/garment'
+    messages:
+      - $ref: '#/channels/garment/messages/garmentRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/garment/messages/garmentReply'
+    bindings:
+      http:
+        method: POST
+  postGarmentMetal:
+    action: receive
+    channel:
+      $ref: '#/channels/garmentMetal'
+    messages:
+      - $ref: '#/channels/garmentMetal/messages/garmentMetalRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/garmentMetal/messages/garmentMetalReply'
+    bindings:
+      http:
+        method: POST
+  postLipsync:
+    action: receive
+    channel:
+      $ref: '#/channels/lipsync'
+    messages:
+      - $ref: '#/channels/lipsync/messages/lipsyncRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/lipsync/messages/lipsyncReply'
+    bindings:
+      http:
+        method: POST
+  postSeparate:
+    action: receive
+    channel:
+      $ref: '#/channels/separate'
+    messages:
+      - $ref: '#/channels/separate/messages/separateRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/separate/messages/separateReply'
+    bindings:
+      http:
+        method: POST
+  postGodotScene:
+    action: receive
+    channel:
+      $ref: '#/channels/godotScene'
+    messages:
+      - $ref: '#/channels/godotScene/messages/godotSceneRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/godotScene/messages/godotSceneReply'
+    bindings:
+      http:
+        method: POST
+  getHairStatus:
+    action: send
+    channel:
+      $ref: '#/channels/hairStatus'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/hairStatus/messages/hairStatusReply'
+    bindings:
+      http:
+        method: GET
+  postHairConcept:
+    action: receive
+    channel:
+      $ref: '#/channels/hairConcept'
+    messages:
+      - $ref: '#/channels/hairConcept/messages/hairConceptRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/hairConcept/messages/hairConceptReply'
+    bindings:
+      http:
+        method: POST
+  postHairSafeSetup:
+    action: receive
+    channel:
+      $ref: '#/channels/hairSafeSetup'
+    messages:
+      - $ref: '#/channels/hairSafeSetup/messages/hairSafeSetupRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/hairSafeSetup/messages/hairSafeSetupReply'
+    bindings:
+      http:
+        method: POST
+  postHairSafeStart:
+    action: receive
+    channel:
+      $ref: '#/channels/hairSafeStart'
+    messages:
+      - $ref: '#/channels/hairSafeStart/messages/hairSafeStartRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/hairSafeStart/messages/hairSafeStartReply'
+    bindings:
+      http:
+        method: POST
+  postHairSafePoll:
+    action: receive
+    channel:
+      $ref: '#/channels/hairSafePoll'
+    messages:
+      - $ref: '#/channels/hairSafePoll/messages/hairSafePollRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/hairSafePoll/messages/hairSafePollReply'
+    bindings:
+      http:
+        method: POST
+  getLipsStatus:
+    action: send
+    channel:
+      $ref: '#/channels/lipsStatus'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/lipsStatus/messages/lipsStatusReply'
+    bindings:
+      http:
+        method: GET
+  postLipsHeight:
+    action: receive
+    channel:
+      $ref: '#/channels/lipsHeight'
+    messages:
+      - $ref: '#/channels/lipsHeight/messages/lipsHeightRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/lipsHeight/messages/lipsHeightReply'
+    bindings:
+      http:
+        method: POST
+  getPackages:
+    action: send
+    channel:
+      $ref: '#/channels/packages'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/packages/messages/packagesReply'
+    bindings:
+      http:
+        method: GET
+  getPackageFile:
+    action: send
+    channel:
+      $ref: '#/channels/packageFile'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/packageFile/messages/packageFileReply'
+    bindings:
+      http:
+        method: GET
+  getPackageModel:
+    action: send
+    channel:
+      $ref: '#/channels/packageModel'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/packageModel/messages/packageModelReply'
+    bindings:
+      http:
+        method: GET
+  postPackageModel:
+    action: receive
+    channel:
+      $ref: '#/channels/packageModel'
+    messages:
+      - $ref: '#/channels/packageModel/messages/packageModelRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/packageModel/messages/packageModelReply'
+    bindings:
+      http:
+        method: POST
+  getPackageLibrary:
+    action: send
+    channel:
+      $ref: '#/channels/packageLibrary'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/packageLibrary/messages/packageLibraryReply'
+    bindings:
+      http:
+        method: GET
+  postPackageLibrary:
+    action: receive
+    channel:
+      $ref: '#/channels/packageLibrary'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/packageLibrary/messages/packageLibraryReply'
+    bindings:
+      http:
+        method: POST
+  getPackageLibraryStatus:
+    action: send
+    channel:
+      $ref: '#/channels/packageLibraryStatus'
+    messages: []
+    reply:
+      messages:
+        - $ref: '#/channels/packageLibraryStatus/messages/packageLibraryStatusReply'
+    bindings:
+      http:
+        method: GET
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  messages:
+    ReadyPage:
+      payload:
+        type: string
+        format: binary
+      x-content-type: text/html
+    ConnectPage:
+      payload:
+        type: string
+        format: binary
+      x-content-type: text/html
+    ApproveRequest:
+      headers:
+        type: object
+        properties:
+          X-Atelier-Approval:
+            type: string
+            pattern: '^[\w-]{43}$'
+        required: [X-Atelier-Approval]
+        additionalProperties: false
+      payload:
+        type: string
+        format: binary
+        x-note: An empty body.
+    ApproveReply:
+      payload:
+        $ref: '#/components/schemas/TokenReply'
+    GodotPairReply:
+      payload:
+        $ref: '#/components/schemas/GodotPairReply'
+    StatusReply:
+      payload:
+        $ref: '#/components/schemas/Status'
+    EmptyReply:
+      payload:
+        type: string
+        format: binary
+        x-note: A 204 with no body.
+      bindings:
+        http:
+          statusCode: 204
+    ClothJson:
+      payload:
+        type: object
+        additionalProperties: true
+        x-note: The cloth bake takes a JSON body. The fields are the bake's own.
+    BinaryData:
+      payload:
+        type: string
+        format: binary
+    PcmFrames:
+      payload:
+        type: string
+        format: binary
+        x-note: Raw PCM frames, mono or stereo. At least 320 frames.
+    SceneCalls:
+      payload:
+        type: string
+        format: binary
+        x-note: The list of Godot calls, as binary data. At least 1280 bytes.
+    JsonBody:
+      payload:
+        type: object
+        additionalProperties: true
+    FeatureStatus:
+      payload:
+        $ref: '#/components/schemas/FeatureStatus'
+    Error:
+      payload:
+        $ref: '#/components/schemas/Error'
+  schemas:
+    TokenReply:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          pattern: '^[\w-]{43}$'
+    GodotPairReply:
+      type: object
+      required: [token, protocol, service]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          pattern: '^[\w-]{43}$'
+        protocol:
+          type: integer
+          const: 1
+        service:
+          type: string
+          const: atelier-companion
+    Status:
+      type: object
+      required: [protocol, service, paired]
+      additionalProperties: true
+      properties:
+        protocol:
+          type: integer
+          const: 1
+        service:
+          type: string
+          const: atelier-companion
+        supportsRemember:
+          type: boolean
+        paired:
+          type: boolean
+        capabilities:
+          type: object
+          additionalProperties: true
+    FeatureStatus:
+      type: object
+      additionalProperties: true
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: string

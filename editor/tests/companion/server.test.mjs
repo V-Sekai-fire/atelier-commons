@@ -107,6 +107,28 @@ test('one-use approval binds a revocable token to exactly one editor',async t=>{
   assert.deepEqual(await (await send('/v1/status',auth)).json(),hidden)
 })
 
+test('the Godot client pairs without a browser and uses its token',async t=>{
+  const godot='https://atelier-godot.local'
+  const dir=await mkdtemp(join(tmpdir(),'godot-pair-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const server=createCompanion({origins:[godot],port:0,services:(_,res)=>res.end('ok'),
+    grantFile:join(dir,'connections.json'),capabilities:async()=>({})})
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>{server.close();server.closeAllConnections()})
+  const local='http://127.0.0.1:'+server.address().port
+  const send=(path,headers={},method='GET')=>fetch(local+path,{method,headers:{origin:godot,...headers}})
+  const res=await send('/v1/godot-pair',{},'POST')
+  assert.equal(res.status,200)
+  const reply=await res.json()
+  assert.equal(reply.service,'atelier-companion')
+  assert.equal(reply.protocol,1)
+  assert.match(reply.token,/^[\w-]{43}$/)
+  assert.equal((await send('/v1/godot-pair',{origin:editor},'POST')).status,403)
+  const status=await (await send('/v1/status',{authorization:'Bearer '+reply.token})).json()
+  assert.equal(status.paired,true)
+})
+
 test('only explicitly remembered connections survive restarts, bound to the approved origin until revoked',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'companion-grants-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))

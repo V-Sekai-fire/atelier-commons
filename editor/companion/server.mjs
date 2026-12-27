@@ -10,6 +10,7 @@ const routes=new Map([
   ['/v1/status',['GET']],
   ['/v1/disconnect',['POST']],
   ['/v1/session',['POST']],
+  ['/v1/godot-pair',['POST']],
   ['/api/clothing/bake',['POST']],
   ['/api/clothing/nedo/garment',['POST']],
   ['/api/clothing/nedo/metal',['POST']],
@@ -27,6 +28,7 @@ const routes=new Map([
 const forwarded=['accept','content-type','cache-control','x-forma','x-atelier']
 const allowedHeaders=[...forwarded,'authorization','pragma']
 const identity={protocol:1,service:'atelier-companion'}
+const godotOrigin='https://atelier-godot.local'
 const selectedStatus=/^\/v1\/status\?feature=(cloth|garment|lipsync|scene|hair|lips|mcp|connection|packages)$/
 
 export function editorOrigin(value){
@@ -99,6 +101,15 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
       if(origin!=='http://'+host||headers['sec-fetch-site']&&headers['sec-fetch-site']!=='same-origin')return denied()
       const token=grants.approve(headers['x-atelier-approval'])
       return token?json(res,200,{token}):denied()
+    }
+    // The Godot client pairs here, with no browser page: the grant is
+    // remembered, as for a browser that asked to reconnect. Loopback only,
+    // and only the Godot origin, as the host check above already enforces.
+    if(method==='POST'&&url==='/v1/godot-pair'){
+      if(origin!==godotOrigin)return denied()
+      const challenge=grants.begin(origin,true)
+      const token=challenge?grants.approve(challenge):null
+      return token?json(res,200,{...identity,token}):json(res,429,{error:'Too many Godot pairings. Try again shortly.'})
     }
     const feature=selectedStatus.exec(url)?.[1]
     const status=!!feature||url==='/v1/status'

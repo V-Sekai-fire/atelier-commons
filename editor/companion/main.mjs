@@ -21,7 +21,7 @@ import {clothService} from '../services/cloth-bake.mjs'
 import {dataHome} from '../services/paths.mjs'
 
 function origins(){
-  const allowed=[5850,5848,5872].flatMap(port=>['http://127.0.0.1:'+port,'http://localhost:'+port])
+  const allowed=['https://atelier-godot.local',...[5850,5848,5872].flatMap(port=>['http://127.0.0.1:'+port,'http://localhost:'+port])]
   try{
     const config=JSON.parse(readFileSync(new URL('./origin.json',import.meta.url),'utf8'))
     allowed.push(config.origin)
