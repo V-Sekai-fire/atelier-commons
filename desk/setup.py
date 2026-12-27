@@ -313,15 +313,12 @@ def token_program(name: str, variable: str, *arguments: str) -> Result:
 
 
 def git_address(machine: Machine) -> Result:
-    if not machine.run("git", "config", "--global", "user.email").text.endswith(
-        "@users.noreply.github.com"
-    ):
-        # The address itself is not printed.
+    if "@" not in machine.run("git", "config", "--global", "user.email").text:
         return Result(
             Error.ERR_UNCONFIGURED,
-            "git would put no address or a private one on commits: `git config --global user.email <name>@users.noreply.github.com`",
+            "git would make an address up from this machine's name: `git config --global user.email <the address in AGENTS.md>`",
         )
-    return passed("a noreply address")
+    return passed("an address is set; `land` holds each commit to the one in AGENTS.md")
 
 
 def preflight(machine: Machine, tokens: bool) -> list[Check]:

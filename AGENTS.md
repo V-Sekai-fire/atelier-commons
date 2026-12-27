@@ -201,8 +201,9 @@ is Mozilla-based, tabs for indentation, 120-column limit. Fork deltas:
 
 ## Commits, PRs, and pushing
 
-- Author **and** committer: `K. S. Ernest (iFire) Lee <fire@users.noreply.github.com>` — use the
-  GitHub noreply address, never a private email.
+- Author **and** committer: `K. S. Ernest (iFire) Lee <ernest.lee@chibifire.com>` — the public address, never one
+  that GitHub gives out and never one that git makes up from the machine's name.
+  Commits written before 2026-12-28 may keep `fire@users.noreply.github.com`: don't rewrite them for it.
 - Sentence-case imperative subjects; **no** conventional-commit prefixes (`feat:`/`fix:`/`docs:`) and
   **no** component: prefixes. **No AI/Claude attribution lines.** Use plain `git` (not wrapper tooling
   that stamps attribution).

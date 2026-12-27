@@ -58,7 +58,11 @@ from github import GitHub
 
 HOME = STATE / "Land"
 IDENTITY = re.compile(
-    r"Author \*\*and\*\* committer: `([^`<]+?) <([^`>]+@users\.noreply\.github\.com)>`"
+    r"Author \*\*and\*\* committer: `([^`<]+?) <([^`<>@\s]+@[^`<>@\s]+)>`"
+)
+# The address before this one, and the first day whose commits may no longer have it.
+FORMER = re.compile(
+    r"Commits written before (\d{4}-\d\d-\d\d) may keep `([^`<>@\s]+@[^`<>@\s]+)`"
 )
 PREFIX = re.compile(r"^[A-Za-z0-9_./*-]+(\([^)]*\))?!?: ")
 UNFINISHED = re.compile(
@@ -112,13 +116,18 @@ def merge_commits(folder: Path, base: str, head: str) -> list[str]:
 
 
 def identities(folder: Path, base: str, head: str) -> list[str]:
-    wanted = "%s <%s>" % identity_of(folder, base)
+    name, address = identity_of(folder, base)
+    wanted = f"{name} <{address}>"
+    former = FORMER.search(git(folder, "show", f"{base}:AGENTS.md"))
     problems = []
-    for commit, author, committer in commits(
-        folder, base, head, "%h%x1f%an <%ae>%x1f%cn <%ce>"
+    for commit, written, author, committer in commits(
+        folder, base, head, "%h%x1f%as%x1f%an <%ae>%x1f%cn <%ce>"
     ):
+        taken = {wanted}
+        if former and written < former[1]:
+            taken.add(f"{name} <{former[2]}>")
         for role, person in (("author", author), ("committer", committer)):
-            if person != wanted:
+            if person not in taken:
                 # Not printed: it can be a private address.
                 problems.append(
                     f"the {role} of {commit} is not the identity in AGENTS.md"

@@ -58,8 +58,12 @@ from error import Advice, Error, Refused
 from flight import Check, Result, passed
 
 # Not a person: the scratch repositories name this one in their AGENTS.md.
-NAME, ADDRESS = "Desk Self Test", "desk-self-test@users.noreply.github.com"
-RULES = f"- Author **and** committer: `{NAME} <{ADDRESS}>` for every commit.\n"
+NAME, ADDRESS = "Desk Self Test", "desk-self-test@example.org"
+FORMER_ADDRESS = "desk-self-test@example.net"
+RULES = (
+    f"- Author **and** committer: `{NAME} <{ADDRESS}>` for every commit.\n"
+    f"  Commits written before 2026-01-02 may keep `{FORMER_ADDRESS}`.\n"
+)
 # Planted faults are put together here, so that this file does not hold one itself.
 TOKEN = "gh" + "s_" + "A1b2C3d4E5f6G7h8I9j0K1l2"
 HOME_PATH = "/ho" + "me/somebody/notes"
@@ -385,6 +389,34 @@ class CommitChecksTest(Repository):
         self.commit("Add a file", GIT_COMMITTER_NAME="Somebody")
         self.only(Error.ERR_UNAUTHORIZED, "the committer of")
         self.assertNotIn("Somebody", land.identities(self.work, "main", "topic")[0])
+
+    def test_an_address_made_up_by_git(self):
+        self.commit("Add a file", GIT_COMMITTER_EMAIL="desk@node-1.example.com")
+        self.only(Error.ERR_UNAUTHORIZED, "the committer of")
+
+    def test_former_address(self):
+        former = {
+            "GIT_AUTHOR_EMAIL": FORMER_ADDRESS,
+            "GIT_COMMITTER_EMAIL": FORMER_ADDRESS,
+        }
+        self.commit("Add a file", GIT_AUTHOR_DATE="2026-01-01T12:00:00Z", **former)
+        self.assertEqual(land.identities(self.work, "main", "topic"), [])
+        self.commit(
+            "Add more",
+            text="another line\n",
+            GIT_AUTHOR_DATE="2026-01-02T12:00:00Z",
+            **former,
+        )
+        self.assertEqual(len(land.identities(self.work, "main", "topic")), 2)
+
+    def test_former_address_of_another(self):
+        self.commit(
+            "Add a file",
+            GIT_AUTHOR_DATE="2026-01-01T12:00:00Z",
+            GIT_AUTHOR_NAME="Somebody",
+            GIT_AUTHOR_EMAIL=FORMER_ADDRESS,
+        )
+        self.only(Error.ERR_UNAUTHORIZED, "the author of")
 
     def test_prefixes(self):
         for subject in (
@@ -889,7 +921,7 @@ class SetupTest(Scratch):
             (
                 setup.git_address,
                 Error.ERR_UNCONFIGURED,
-                lambda: machine.answers.update({"user.email": "somebody@example.org"}),
+                lambda: machine.answers.update({"user.email": None}),
             ),
         ]
         for check, member, plant in faults:
@@ -1588,6 +1620,13 @@ MUTATIONS = [
         land,
         "PRIVATE_PATH",
         re.compile(r"(?!)"),
+    ),
+    (
+        "the former address is taken for ever",
+        "CommitChecksTest.test_former_address",
+        land,
+        "FORMER",
+        mock.Mock(search=lambda text: {1: "9999-01-01", 2: FORMER_ADDRESS}),
     ),
     (
         "the postflight does not compare main",
