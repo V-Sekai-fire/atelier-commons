@@ -18,7 +18,9 @@ extern "C" void fz_set_fixed_time(int64_t when);
 #include "fdbserver/netphys/player_packets.h"
 #include "fdbserver/netphys/session_wire.h"
 
+#include <algorithm>
 #include <arpa/inet.h>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -281,6 +283,178 @@ bool look(Session& r_session, uint16_t p_server_port, uint32_t p_zone, uint32_t 
 	return ticks;
 }
 
+struct Person {
+	uint32_t player = 0;
+	uint64_t moves = 0;
+};
+
+// A person comes into the world with a MOVE, and is gone from it when none comes.
+void send_move(Session& r_session, uint32_t p_zone, Person& r_person, int16_t p_direction_x) {
+	netphys::player::Move move;
+	move.zone = p_zone;
+	move.player = r_person.player;
+	move.tick = ++r_person.moves;
+	move.direction_x = p_direction_x;
+	uint8_t packet[netphys::ENTITY_PACKET_BYTES];
+	netphys::player::encode_move(move, packet);
+	fz_quic_send_datagram(r_session.quic, packet, sizeof packet);
+}
+
+// How one person's motion comes to another while cubes are pushed. The mover walks to and fro and sends a MOVE 32 times
+// a second. When it holds a cube, the cube goes round through the scene. The watcher stands. A state of a person names
+// the newest MOVE it includes, so the delay is from the sending of a MOVE to the first state at the watcher that has
+// it.
+//
+// Prints "relay STATES SECONDS MEDIAN P95 LONGEST GAP HELD OTHERS": the delays and the longest time between two states
+// in microseconds, how many places the held cube was shown at, and how many places the other cubes were shown at
+// together.
+bool relay(Session& r_mover,
+           Session& r_watcher,
+           uint16_t p_server_port,
+           uint32_t p_zone,
+           Person p_mover,
+           Person p_watcher,
+           uint32_t p_cube,
+           uint64_t p_seconds) {
+	struct Heard {
+		uint32_t mover = 0;
+		uint32_t cube = 0;
+		bool begun = false;
+		std::map<uint64_t, uint64_t> sent; // a MOVE's tick, and when it was sent
+		std::vector<uint64_t> delays;
+		uint64_t newest_input = 0;
+		uint64_t newest_tick = 0;
+		uint64_t states = 0;
+		uint64_t last_at = 0;
+		uint64_t gap = 0;
+		uint64_t held_places = 0;
+		uint64_t other_places = 0;
+		std::map<uint32_t, netphys::EntityPacket> cubes;
+	} heard;
+	heard.mover = p_mover.player;
+	heard.cube = p_cube;
+	auto hear = [](Heard& hears, const uint8_t* p_bytes, size_t p_count) {
+		uint64_t at = now_us();
+		netphys::player::Avatar avatar;
+		if (!hears.begun) {
+			return;
+		}
+		if (netphys::player::decode_avatar(p_bytes, p_count, avatar)) {
+			if (avatar.player != hears.mover || avatar.tick <= hears.newest_tick) {
+				return;
+			}
+			hears.newest_tick = avatar.tick;
+			hears.states++;
+			hears.gap = std::max(hears.gap, hears.last_at == 0 ? 0 : at - hears.last_at);
+			hears.last_at = at;
+			std::map<uint64_t, uint64_t>::const_iterator sent = hears.sent.find(avatar.input_tick);
+			if (avatar.input_tick > hears.newest_input && sent != hears.sent.end()) {
+				hears.newest_input = avatar.input_tick;
+				hears.delays.push_back(at - sent->second);
+			}
+			return;
+		}
+		netphys::EntityPacket packet;
+		if (p_count != (size_t)netphys::ENTITY_PACKET_BYTES || !netphys::decodeEntityPacket(p_bytes, packet) ||
+		    (packet.classOwner >> 24) != netphys::CLASS_PROP) {
+			return;
+		}
+		std::map<uint32_t, netphys::EntityPacket>::const_iterator before = hears.cubes.find(packet.gid);
+		if (before != hears.cubes.end() &&
+		    !std::equal(std::begin(packet.posUm), std::end(packet.posUm), std::begin(before->second.posUm))) {
+			(packet.gid == hears.cube ? hears.held_places : hears.other_places)++;
+		}
+		hears.cubes[packet.gid] = packet;
+	};
+	constexpr uint64_t WARM_UP_MICROSECONDS = 2000000; // both are in the world, and the hand is in the scene
+	constexpr uint64_t MOVE_MICROSECONDS = 1000000 / 32;
+	uint64_t began = now_us();
+	uint64_t measured_from = began + WARM_UP_MICROSECONDS;
+	uint64_t ends = measured_from + p_seconds * 1000000;
+	uint64_t rounds = 0;
+	while (now_us() < ends) {
+		uint64_t at = now_us();
+		if (at >= began + rounds * MOVE_MICROSECONDS) {
+			rounds++;
+			send_move(r_mover, p_zone, p_mover, (rounds / 32) % 2 == 0 ? 8000 : -8000);
+			heard.sent[p_mover.moves] = at;
+			if (rounds % 4 == 0) {
+				send_move(r_watcher, p_zone, p_watcher, 0);
+			}
+			if (p_cube != 0) {
+				double turn = 2.0 * M_PI * (double)(at - began) / 2000000.0;
+				netphys::EntityPacket push;
+				push.gid = p_cube;
+				push.posUm[0] = (int64_t)(300000.0 * std::cos(turn));
+				push.posUm[1] = 150000;
+				push.posUm[2] = (int64_t)(300000.0 * std::sin(turn));
+				push.classOwner = ((uint32_t)netphys::CLASS_PROP << 24) | p_mover.player;
+				uint8_t packet[netphys::ENTITY_PACKET_BYTES];
+				netphys::encodeEntityPacket(push, packet);
+				fz_quic_send_datagram(r_mover.quic, packet, sizeof packet);
+			}
+		}
+		heard.begun = at >= measured_from;
+		pump(r_mover, p_server_port, now_us());
+		r_mover.arrived.clear();
+		pump(r_watcher, p_server_port, now_us());
+		for (std::vector<uint8_t> const& bytes : std::exchange(r_watcher.arrived, {})) {
+			hear(heard, bytes.data(), bytes.size());
+		}
+		rest();
+	}
+	if (heard.delays.empty()) {
+		std::printf("relay: the watcher was sent no state of the mover\n");
+		return false;
+	}
+	std::sort(heard.delays.begin(), heard.delays.end());
+	std::printf("relay %llu %llu %llu %llu %llu %llu %llu %llu\n",
+	            (unsigned long long)heard.states,
+	            (unsigned long long)p_seconds,
+	            (unsigned long long)heard.delays[heard.delays.size() / 2],
+	            (unsigned long long)heard.delays[heard.delays.size() * 95 / 100],
+	            (unsigned long long)heard.delays.back(),
+	            (unsigned long long)heard.gap,
+	            (unsigned long long)heard.held_places,
+	            (unsigned long long)heard.other_places);
+	return true;
+}
+
+// A session with the island's edge, welcomed in the zone as the player.
+bool enter_island(Session& r_session,
+                  const char* p_certificate,
+                  const char* p_key,
+                  const char* p_root,
+                  const char* p_server_name,
+                  uint16_t p_server_port,
+                  uint32_t p_zone,
+                  uint32_t p_player) {
+	uint64_t started = now_us();
+	r_session.fd = openSocket(r_session.localPort);
+	r_session.quic = fz_quic_new(0, p_certificate, p_key, p_root, started);
+	if (!r_session.quic) {
+		std::fprintf(stderr, "wtclient: fz_quic_new failed\n");
+		return false;
+	}
+	fz_quic_connect(r_session.quic, LOOPBACK, p_server_port, p_server_name, started);
+	if (!handshake(r_session, r_session, p_server_port)) {
+		std::fprintf(stderr, "wtclient: handshake timed out (%d)\n", fz_quic_session(r_session.quic));
+		return false;
+	}
+	std::printf("[island handshake] session UP on 127.0.0.1:%u, zone %u\n", p_server_port, p_zone);
+	island_authority::SessionCommand session{ p_zone, p_player, 0 };
+	island_authority::Redirect redirect;
+	int greeted = say_hello(r_session, p_server_port, session, redirect);
+	std::printf("[island HELLO zone %u as player %u] -> %s\n",
+	            p_zone,
+	            p_player,
+	            greeted == 0   ? "WELCOME"
+	            : greeted == 1 ? "REDIRECT"
+	            : greeted == 2 ? "DENIED"
+	                           : "TIMEOUT");
+	return greeted == 0 && session.player == p_player && session.token != 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -315,7 +489,8 @@ int main(int argc, char** argv) {
 	uint64_t t0 = now_us();
 	bool stands = argc > 5 && std::string(argv[5]) == "stand";
 	bool looks = stands || (argc > 5 && std::string(argv[5]) == "look");
-	if (looks || (argc > 5 && std::string(argv[5]) == "island")) {
+	bool relays = argc > 9 && std::string(argv[5]) == "relay";
+	if (looks || relays || (argc > 5 && std::string(argv[5]) == "island")) {
 		// The island authority's edge, which asks a participant for no certificate and stamps a state with its
 		// tick: one session, its HELLO, one grab that carries an identity, and states pushed for the cube.
 		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME island [PLAYER] [GID]
@@ -323,35 +498,25 @@ int main(int argc, char** argv) {
 		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME look [PLAYER] [GID]
 		// Prints each cube it is handed in two seconds, once it holds the cube GID when one is named. With "stand" for
 		// "look" its player is in the world meanwhile.
+		//   netphys_wtclient CERT_DIR PORT ZONE SERVER_NAME relay PLAYER GID WATCHER SECONDS
+		// How the motion of one player comes to another; see relay(). With a GID of 0 it holds nothing.
 		uint32_t player = (uint32_t)(argc > 6 ? strtoul(argv[6], nullptr, 10) : 101);
 		uint32_t cube = (uint32_t)(argc > 7 ? strtoul(argv[7], nullptr, 10) : looks ? 0 : 1);
+		uint32_t watching = relays ? (uint32_t)strtoul(argv[8], nullptr, 10) : 0;
+		uint64_t seconds = relays ? strtoull(argv[9], nullptr, 10) : 0;
 		const uint32_t identity = 0x1d0a0b0c;
 		Session only;
 		only.name = "A";
-		only.fd = openSocket(only.localPort);
-		only.quic = fz_quic_new(0, cCert, cKey, root, t0);
-		if (!only.quic) {
-			std::fprintf(stderr, "wtclient: fz_quic_new failed\n");
+		if (!enter_island(only, cCert, cKey, root, serverName, serverPort, zone, player)) {
 			return 1;
 		}
-		fz_quic_connect(only.quic, LOOPBACK, serverPort, serverName, t0);
-		if (!handshake(only, only, serverPort)) {
-			std::fprintf(stderr, "wtclient: handshake timed out (%d)\n", fz_quic_session(only.quic));
+		Session watcher;
+		watcher.name = "B";
+		if (relays && !enter_island(watcher, cCert, cKey, root, serverName, serverPort, zone, watching)) {
 			return 1;
 		}
-		std::printf("[island handshake] session UP on 127.0.0.1:%u, zone %u\n", serverPort, zone);
-		island_authority::SessionCommand session{ zone, player, 0 };
-		island_authority::Redirect redirect;
-		int greeted = say_hello(only, serverPort, session, redirect);
-		std::printf("[island HELLO zone %u as player %u] -> %s\n",
-		            zone,
-		            player,
-		            greeted == 0   ? "WELCOME"
-		            : greeted == 1 ? "REDIRECT"
-		            : greeted == 2 ? "DENIED"
-		                           : "TIMEOUT");
-		if (greeted != 0 || session.player != player || session.token == 0) {
-			return 1;
+		if (relays && cube == 0) {
+			return relay(only, watcher, serverPort, zone, { player }, { watching }, 0, seconds) ? 0 : 1;
 		}
 		if (looks && cube == 0) {
 			return look(only, serverPort, zone, player, stands) ? 0 : 1;
@@ -378,6 +543,9 @@ int main(int argc, char** argv) {
 		if (repeated != identity) {
 			std::printf("[island] the answer did not repeat the request's identity\n");
 			return 1;
+		}
+		if (relays) {
+			return relay(only, watcher, serverPort, zone, { player }, { watching }, cube, seconds) ? 0 : 1;
 		}
 		if (looks) {
 			return look(only, serverPort, zone, player, stands) ? 0 : 1;

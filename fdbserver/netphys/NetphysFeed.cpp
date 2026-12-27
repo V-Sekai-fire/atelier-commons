@@ -85,7 +85,7 @@ bool SpaceFeed::receive(const uint8_t* p_bytes,
 			return false;
 		}
 		fz_quic_set_require_client_cert(session.quic, p_credentials.requireClientCertificate ? 1 : 0);
-		fz_quic_set_bundling(session.quic, false);
+		fz_quic_set_bundling(session.quic, bundling ? 1 : 0);
 		fz_quic_set_datagram_receiver(session.quic, &SpaceFeed::collectDatagram, this);
 		found = sessions.emplace(key, session).first;
 		fz_quic_set_datagram_source(found->second.quic, &SpaceFeed::pullDatagram, &found->second);
@@ -149,7 +149,9 @@ void SpaceFeed::serveDatagrams(std::function<bool(uint64_t, const uint8_t*, size
 
 void SessionOutbox::putState(Entity const& p_entity,
                              const uint8_t* p_bytes,
-                             size_t p_count) {
+                             size_t p_count,
+                             SendRank p_rank,
+                             uint64_t p_nowUs) {
 	if (p_count > (size_t)ENTITY_PACKET_BYTES) {
 		return; // no state is longer
 	}
@@ -157,11 +159,16 @@ void SessionOutbox::putState(Entity const& p_entity,
 	avatars.put += avatar ? 1 : 0;
 	std::pair<std::map<Entity, PendingState>::iterator, bool> found = states.try_emplace(p_entity);
 	PendingState& pending = found.first->second;
-	if (!found.second) avatars.replaced += avatar ? 1 : 0;
-	pending.rank = 0;
-	pending.number = ++places;
-	pending.sinceUs = 0;
-	order[0].push_back(Place{ p_entity, pending.number, 0 });
+	if (found.second) {
+		pending.sinceUs = p_nowUs;
+	} else {
+		avatars.replaced += avatar ? 1 : 0;
+	}
+	if (found.second || pending.rank != p_rank) {
+		pending.rank = p_rank;
+		pending.number = ++places;
+		order[(size_t)p_rank].push_back(Place{ p_entity, pending.number, pending.sinceUs });
+	}
 	pending.count = (uint8_t)p_count;
 	std::memcpy(pending.bytes.data(), p_bytes, p_count);
 }
