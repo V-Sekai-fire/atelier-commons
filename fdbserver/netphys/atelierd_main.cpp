@@ -31,14 +31,13 @@ int main(int argc, char** argv) {
   } else {
     store = std::make_unique<atelier::FdbStore>(cluster);
   }
+  atelier::AtelierHttp http(*store);
   if (seed) {
     std::ifstream in(seed);
     std::stringstream buffer;
     buffer << in.rdbuf();
-    std::string doc;
-    if (!store->getDoc("intern:root", doc)) store->setDoc("intern:root", buffer.str());
+    http.setSeed(buffer.str());
   }
-  atelier::AtelierHttp http(*store);
   http.serve(port);
   return 0;
 }

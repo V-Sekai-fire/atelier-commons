@@ -111,6 +111,16 @@ int main() {
   std::string blob = get(port, "/api/vis/picked/image", token);
   expect(blob.find("PNGDATA") != std::string::npos, "picked image read back");
   expect(get(port, "/api/intern").find("401") != std::string::npos, "unauthorized intern is 401");
+  // A second pairing is a different space: it must not see the first
+  // pairing's documents.
+  std::string paired2 = post(port, "/v1/native-pair", "{}");
+  std::string token2;
+  {
+    std::size_t at = paired2.find("\"token\":\"");
+    if (at != std::string::npos) token2 = paired2.substr(at + 9, 43);
+  }
+  expect(!token2.empty() && token2 != token, "second pairing gets its own token");
+  expect(get(port, "/api/intern", token2).find("body:icp") == std::string::npos, "spaces are partitioned");
 
   if (failures) {
     std::fprintf(stderr, "%d failures\n", failures);

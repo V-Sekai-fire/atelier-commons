@@ -51,8 +51,9 @@ if(!token) throw Error('Companion did not pair.')
 const thumb = files.get('thumbnail.jpg')
 await fetch(base + '/api/vis/picked-image', {method: 'POST', headers: {origin, 'content-type': 'image/jpeg', authorization: 'Bearer ' + token, 'x-vis-name': 'Petite 07 thumbnail'}, body: thumb})
 await call('/api/intern/freeform/note', 'POST', {value: `${project.name} · ${project.engine} · preset ${project.preset} · pose ${project.pose} · wardrobe ${wardrobe.items.length} items`}, {authorization: 'Bearer ' + token})
-const loaded = await (await call('/api/intern/project', 'POST', {detail: project.detail}, {authorization: 'Bearer ' + token})).json()
-console.log(`Loaded ${loaded.loaded.length} project parameters: ${loaded.loaded.slice(0, 8).join(', ')}${loaded.loaded.length > 8 ? ', …' : ''}`)
+await call('/api/intern/project', 'POST', {detail: project.detail}, {authorization: 'Bearer ' + token})
+const countNumbers = (node) => Object.values(node).reduce((n, v) => n + (typeof v === 'number' ? 1 : v && typeof v === 'object' ? countNumbers(v) : 0), 0)
+console.log(`Loaded ${countNumbers(project.detail)} project parameters`)
 // Visible wardrobe items become named fabric markers on the pattern plane.
 let slot = 0
 for(const item of wardrobe.items.filter(i => i.visible)){

@@ -19,8 +19,8 @@
 namespace atelier {
 namespace {
 
-std::string keyOf(const char* space, const std::string& key) {
-  return netphys::releng::encodeTuple({netphys::ByteView("atelier"), netphys::ByteView(space), netphys::ByteView(key)});
+std::string keyOf(const std::string& type, const std::string& space, const std::string& key) {
+  return netphys::releng::encodeTuple({netphys::ByteView(type), netphys::ByteView(space), netphys::ByteView(key)});
 }
 
 void die(fdb_error_t error, const char* what) {
@@ -42,10 +42,10 @@ FdbStore::FdbStore(const char* clusterFile) {
   }
 }
 
-bool FdbStore::getDoc(const std::string& key, std::string& out) {
+bool FdbStore::getDoc(const std::string& space, const std::string& key, std::string& out) {
   FDBTransaction* txn = nullptr;
   die(fdb_database_create_transaction(db_, &txn), "begin transaction");
-  std::string full = keyOf("doc", key);
+  std::string full = keyOf("doc", space, key);
   FDBFuture* future = fdb_transaction_get(txn, reinterpret_cast<const uint8_t*>(full.data()), full.size(), 0);
   die(fdb_future_get_error(future), "get");
   fdb_bool_t present = 0;
@@ -60,10 +60,10 @@ bool FdbStore::getDoc(const std::string& key, std::string& out) {
   return present != 0;
 }
 
-void FdbStore::setDoc(const std::string& key, const std::string& value) {
+void FdbStore::setDoc(const std::string& space, const std::string& key, const std::string& value) {
   FDBTransaction* txn = nullptr;
   die(fdb_database_create_transaction(db_, &txn), "begin transaction");
-  std::string full = keyOf("doc", key);
+  std::string full = keyOf("doc", space, key);
   fdb_transaction_set(txn, reinterpret_cast<const uint8_t*>(full.data()), full.size(),
                       reinterpret_cast<const uint8_t*>(value.data()), value.size());
   FDBFuture* committed = fdb_transaction_commit(txn);
@@ -72,10 +72,10 @@ void FdbStore::setDoc(const std::string& key, const std::string& value) {
   fdb_transaction_destroy(txn);
 }
 
-bool FdbStore::getBlob(const std::string& key, Blob& out) {
+bool FdbStore::getBlob(const std::string& space, const std::string& key, Blob& out) {
   FDBTransaction* txn = nullptr;
   die(fdb_database_create_transaction(db_, &txn), "begin transaction");
-  std::string full = keyOf("blob", key);
+  std::string full = keyOf("blob", space, key);
   FDBFuture* future = fdb_transaction_get(txn, reinterpret_cast<const uint8_t*>(full.data()), full.size(), 0);
   die(fdb_future_get_error(future), "get");
   fdb_bool_t present = 0;
@@ -100,11 +100,11 @@ bool FdbStore::getBlob(const std::string& key, Blob& out) {
   return present != 0;
 }
 
-void FdbStore::setBlob(const std::string& key, const std::string& bytes, const std::string& contentType) {
+void FdbStore::setBlob(const std::string& space, const std::string& key, const std::string& bytes, const std::string& contentType) {
   std::string stored = bytes + '\0' + contentType;
   FDBTransaction* txn = nullptr;
   die(fdb_database_create_transaction(db_, &txn), "begin transaction");
-  std::string full = keyOf("blob", key);
+  std::string full = keyOf("blob", space, key);
   fdb_transaction_set(txn, reinterpret_cast<const uint8_t*>(full.data()), full.size(),
                       reinterpret_cast<const uint8_t*>(stored.data()), stored.size());
   FDBFuture* committed = fdb_transaction_commit(txn);
