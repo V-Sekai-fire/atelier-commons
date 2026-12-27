@@ -32,6 +32,10 @@ func _initialize() -> void:
 	_expect(is_equal_approx(InternPreview.picked_plane_size(Vector2i(400, 200)).x, 2.0), "a picked image does not draw at its largest side")
 	_expect(is_equal_approx(InternPreview.picked_plane_size(Vector2i(400, 200)).y, 1.0), "a picked image does not keep its aspect")
 	_expect(InternPreview.picked_image_kind("image/jpeg") != InternPreview.picked_image_kind("image/png"), "picked image kinds do not differ")
+	_expect(is_equal_approx(InternPreview.schedule_value(10.0, 20.0, 0, 0.5), 10.0), "a fixed schedule does not stay at its start")
+	_expect(is_equal_approx(InternPreview.schedule_value(10.0, 20.0, 1, 0.5), 15.0), "a linear schedule does not interpolate")
+	_expect(is_equal_approx(InternPreview.schedule_value(10.0, 20.0, 2, 0.5), 12.5), "a quadratic schedule does not ease in")
+	_expect(absf(InternPreview.schedule_value(10.0, 20.0, 3, 0.5) - sqrt(200.0)) < 0.001, "a log schedule does not grow exponentially")
 func _process(_delta: float) -> bool:
 	for problem in _problems:
 		printerr("FAIL " + problem)

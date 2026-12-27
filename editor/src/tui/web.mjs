@@ -8,6 +8,7 @@
 import {companionCommand} from '../platform/web/install-command.js'
 import {installInstructions} from '../platform/web/install-instructions.js'
 import {toStereoPcm16,waveformPeaks} from './audio.mjs'
+import {scheduleValue} from './schedule.mjs'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -65,6 +66,36 @@ function draw(fields){
   })
 }
 const fieldKey=field=>field.kind+'/'+field.label
+// The intermediate parameter VIS: one curve per schedule key, drawn from
+// the start and end numerics and the category, with a marker at the
+// intermediate value as t sweeps. The generated UI's fields are the
+// cubes; the curves are what the solver computes between them.
+const scheduleKeys=['icp','icpTol','normalCompat','keypoint','regGlobal','regLocal','regProportions','regPose']
+const scheduleGroup=new T.Group()
+scheduleGroup.position.set(0,4,0)
+scene.add(scheduleGroup)
+function drawSchedules(fields){
+  while(scheduleGroup.children.length)scheduleGroup.children.pop().removeFromParent()
+  for(const key of scheduleKeys){
+    const start=fields.find(f=>f.label==='body:'+key)?.value
+    const end=fields.find(f=>f.label==='body:'+key+'End')?.value
+    const curveField=fields.find(f=>f.label===key+'Curve')
+    if(start===undefined||end===undefined||!curveField)continue
+    const curve=Number(curveField.value)
+    const max=Math.max(Math.abs(start),Math.abs(end),1)
+    const points=[]
+    for(let i=0;i<=32;i++){
+      const t=i/32
+      points.push(new T.Vector3((i-16)*.15,scheduleValue(start,end,curve,t)/max*1.5,.3*Math.sin(t*Math.PI)))
+    }
+    const line=new T.Line(new T.BufferGeometry().setFromPoints(points),new T.LineBasicMaterial({color:0x33d9ff}))
+    line.userData={key,start,end,curve,max}
+    scheduleGroup.add(line)
+    const marker=new T.Mesh(new T.SphereGeometry(.09,12,10),new T.MeshBasicMaterial({color:0xff5566}))
+    marker.userData={key,start,end,curve,max}
+    scheduleGroup.add(marker)
+  }
+}
 const rendered=new Map()
 async function drawPicked(kind){
   const res=await fetch(base+`/api/vis/picked/${kind}`,{headers:{authorization:'Bearer '+token}})
@@ -162,6 +193,13 @@ function resize(){
 addEventListener('resize',resize)
 ;(function animate(){
   requestAnimationFrame(animate)
+  const t=(performance.now()/3000)%1
+  for(const child of scheduleGroup.children){
+    if(child.isMesh&&child.userData.start!==undefined){
+      const {start,end,curve,max}=child.userData
+      child.position.set((t*32-16)*.15,scheduleValue(start,end,curve,t)/max*1.5,.3*Math.sin(t*Math.PI))
+    }
+  }
   renderer.render(scene,camera)
 })()
 // --- TUI: the terminal half. ---
@@ -188,6 +226,7 @@ async function setField(field,value){
 async function refresh(){
   fields=(await call('/api/intern')).fields
   draw(fields)
+  drawSchedules(fields)
   show()
 }
 async function startupInstructions(){

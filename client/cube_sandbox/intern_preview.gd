@@ -13,6 +13,8 @@ var _client: CompanionClient
 var _cubes: Array[MeshInstance3D] = []
 var _poll := 0.0
 var _picked: MeshInstance3D
+var _schedule_group: Node3D
+var _schedule_markers: Array[Dictionary] = []
 
 
 static func normalized(p_field: Dictionary) -> float:
@@ -51,7 +53,16 @@ static func preview_title(p_field: Dictionary) -> String:
 		str(p_field.get("value", ""))]
 
 
-## The picked image as a plane, largest side 2 metres, aspect kept.
+## The intermediate parameter VIS: a schedule's value at t, as the
+## curve kind decides. Mirrors editor/src/tui/schedule.mjs.
+static func schedule_value(p_start: float, p_end: float, p_curve: int, p_t: float) -> float:
+	if p_curve == 0:
+		return p_start
+	if p_curve == 3 and p_start > 0.0 and p_end > 0.0:
+		return p_start * pow(p_end / p_start, p_t)
+	return p_start + (p_end - p_start) * (t*t if p_curve == 2 else p_t)
+
+
 static func picked_plane_size(p_pixels: Vector2i) -> Vector2:
 	if p_pixels.x <= 0 or p_pixels.y <= 0:
 		return Vector2(2.0, 2.0)
@@ -73,8 +84,56 @@ static func picked_image_kind(p_content_type: String) -> int:
 func _ready() -> void:
 	_client = CompanionClient.new()
 	add_child(_client)
+	_schedule_group = Node3D.new()
+	_schedule_group.position = Vector3(0.0, 4.0, 0.0)
+	add_child(_schedule_group)
 	_client.completed.connect(_on_completed)
 	_client.pair()
+
+
+## Draws one curve per schedule key from the intern fields, with a marker
+## that sweeps the intermediate values. The cubes mirror the generated UI;
+## the curves are what the solver computes between the numerics.
+func _draw_schedules(p_fields: Array) -> void:
+	for child in _schedule_group.get_children():
+		child.queue_free()
+	_schedule_markers.clear()
+	for key in ["icp", "icpTol", "normalCompat", "keypoint", "regGlobal", "regLocal", "regProportions", "regPose"]:
+		var start := 0.0
+		var end := 0.0
+		var curve := 0
+		var found := false
+		for field in p_fields:
+			if field.get("label", "") == "body:" + key:
+				start = float(field.get("value", 0))
+				found = true
+			elif field.get("label", "") == "body:" + key + "End":
+				end = float(field.get("value", 0))
+			elif field.get("label", "") == key + "Curve":
+				curve = int(field.get("value", 0))
+		if not found:
+			continue
+		var max_value := maxf(maxf(absf(start), absf(end)), 1.0)
+		var points := PackedVector3Array()
+		for i in range(33):
+			var t := float(i) / 32.0
+			points.append(Vector3((float(i) - 16.0) * 0.15, schedule_value(start, end, curve, t) / max_value * 1.5, 0.3 * sin(t * PI)))
+		var mesh := ArrayMesh.new()
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = points
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINE_STRIP, arrays)
+		var line := MeshInstance3D.new()
+		line.mesh = mesh
+		_schedule_group.add_child(line)
+		var marker := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.09
+		sphere.height = 0.18
+		marker.mesh = sphere
+		marker.position = Vector3(-2.4, 0.0, 0.0)
+		_schedule_group.add_child(marker)
+		_schedule_markers.append({"marker": marker, "start": start, "end": end, "curve": curve, "max": max_value})
 
 
 func _process(p_delta: float) -> void:
@@ -83,6 +142,12 @@ func _process(p_delta: float) -> void:
 		_poll = 0.0
 		_client.intern_fields()
 		_client.picked_image()
+	var t := fmod(Time.get_ticks_msec() / 3000.0, 1.0)
+	for entry in _schedule_markers:
+		var marker: MeshInstance3D = entry["marker"]
+		marker.position = Vector3((t * 32.0 - 16.0) * 0.15,
+			schedule_value(entry["start"], entry["end"], entry["curve"], t) / entry["max"] * 1.5,
+			0.3 * sin(t * PI))
 
 
 func _show_picked(p_body: PackedByteArray, p_headers: PackedStringArray) -> void:
@@ -124,6 +189,7 @@ func _on_completed(p_path: String, p_code: int, p_body: PackedByteArray, p_heade
 	if p_path != "/api/intern" or p_code != 200:
 		return
 	var reply: Dictionary = JSON.parse_string(p_body.get_string_from_utf8()) as Dictionary
+	_draw_schedules(reply.get("fields", []))
 	for cube in _cubes:
 		cube.queue_free()
 	_cubes.clear()
