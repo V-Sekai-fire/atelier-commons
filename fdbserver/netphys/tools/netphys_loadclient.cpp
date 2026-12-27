@@ -719,10 +719,16 @@ void handleBotDatagram(LoadRun& r_run, BotSession& r_bot, const uint8_t* p_bytes
 	}
 }
 
-// Read every queued packet. The engine keeps one datagram, so it is taken before the next packet is read.
+// Keeps every datagram of a packet: the engine itself keeps one.
+void keepDatagram(void* p_context, const uint8_t* p_bytes, size_t p_count) {
+	((std::vector<std::vector<uint8_t>>*)p_context)->emplace_back(p_bytes, p_bytes + p_count);
+}
+
+// Read every queued packet, and take the datagrams of each at the time it was read.
 void drainBot(LoadRun& r_run, BotSession& r_bot, uint64_t p_now) {
 	uint8_t packet[2048];
-	uint8_t datagram[FZ_WT_DATAGRAM_MAX];
+	std::vector<std::vector<uint8_t>> datagrams;
+	fz_quic_set_datagram_receiver(r_bot.quic, keepDatagram, &datagrams);
 	for (int round = 0; round < 1024; round++) {
 		struct sockaddr_in source{};
 		socklen_t sourceLength = sizeof source;
@@ -741,11 +747,12 @@ void drainBot(LoadRun& r_run, BotSession& r_bot, uint64_t p_now) {
 		                 LOOPBACK_ADDRESS,
 		                 r_bot.localPort,
 		                 p_now);
-		size_t length = fz_quic_take_datagram(r_bot.quic, datagram, sizeof datagram);
-		if (length > 0) {
-			handleBotDatagram(r_run, r_bot, datagram, length, p_now);
+		for (std::vector<uint8_t> const& datagram : datagrams) {
+			handleBotDatagram(r_run, r_bot, datagram.data(), datagram.size(), p_now);
 		}
+		datagrams.clear();
 	}
+	fz_quic_set_datagram_receiver(r_bot.quic, nullptr, nullptr);
 	flushBot(r_bot, p_now);
 }
 
@@ -1341,7 +1348,7 @@ int runStubServer(std::string const& p_certificateDirectory, uint32_t p_zone, do
 	uint64_t deadline = now + (uint64_t)(p_seconds * 1e6);
 	uint64_t nextTick = now + netphys::TICK_PERIOD_US;
 	uint8_t packet[2048];
-	uint8_t datagram[FZ_WT_DATAGRAM_MAX];
+	std::vector<std::vector<uint8_t>> datagrams;
 	while (g_stopRequested == 0 && now < deadline) {
 		uint64_t wake = nextTick;
 		for (std::pair<const uint64_t, StubPeer> const& entry : peers) {
@@ -1376,16 +1383,17 @@ int runStubServer(std::string const& p_certificateDirectory, uint32_t p_zone, do
 				if (joining.quic == nullptr) {
 					continue;
 				}
+				fz_quic_set_datagram_receiver(joining.quic, keepDatagram, &datagrams);
 				peers.emplace(key, joining);
 			}
 			StubPeer& peer = peers.at(key);
 			fz_quic_incoming(
 			    peer.quic, packet, (size_t)received, sourceAddress, sourcePort, LOOPBACK_ADDRESS, port, now);
 			peer.up = peer.up || fz_quic_session(peer.quic) == FZ_WT_UP;
-			size_t length = fz_quic_take_datagram(peer.quic, datagram, sizeof datagram);
-			if (length > 0) {
-				handleStubDatagram(peer, stubSocket, datagram, length, now);
+			for (std::vector<uint8_t> const& datagram : datagrams) {
+				handleStubDatagram(peer, stubSocket, datagram.data(), datagram.size(), now);
 			}
+			datagrams.clear();
 			peer.link.packetsIn++;
 			uint64_t packetsOutBefore = peer.link.packetsOut;
 			peer.nextWakeMicroseconds = flushEngine(peer.quic, stubSocket, now, peer.link);

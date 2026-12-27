@@ -60,6 +60,9 @@ func take(p_player: int, p_bytes: PackedByteArray) -> void:
 		var person: Person = people[p_player]
 		if not person.parts.has(part.part) or person.parts[part.part].tick < part.tick:
 			person.parts[part.part] = part
+	elif packet_class == EntityPacket.CLASS_COMMAND:
+		# A session command (hello, welcome, bye): this session's, though not a MOVE or a part.
+		pass
 	elif packet_class != EntityPacket.CLASS_PROP:
 		_drop("not this session's")
 

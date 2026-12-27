@@ -16,8 +16,6 @@
 #include "fz_ca.h"
 #include "fz_quic.h"
 
-#include <array>
-#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -62,15 +60,6 @@ inline constexpr uint64_t REPLY_LIFETIME_US = 1500000;
 // that has waited longest goes first. So it never holds more datagrams than there are entities, and never sends a state
 // that a newer one replaced. A reply goes ahead of every state, in the order of the replies, and is dropped once it is
 // REPLY_LIFETIME_US old.
-//
-// On a link that takes less than all of it, what is near goes before what is far, and people before cubes; but whatever
-// has waited longer than its patience goes before that, so that everything comes more seldom and nothing stays away.
-enum class SendRank : uint8_t { first, person_near, parts, person, person_far, cube_near, cube, cube_far };
-inline constexpr size_t SEND_RANKS = 8;
-// With the steps between two sends of its ring (sight_rings.h) a person waits at most sixteen steps of 1/32 s. The
-// first rank needs none: it is never behind another.
-inline constexpr uint64_t PATIENCE_US[SEND_RANKS] = { 0, 375000, 4000000, 375000, 250000, 4000000, 6000000, 8000000 };
-
 class SessionOutbox {
 public:
 	struct Entity {
@@ -78,14 +67,10 @@ public:
 		uint32_t zone = 0;
 		uint32_t gid = 0;
 		uint32_t sub_index = 0; // which part of a person: their parts share one gid
-		std::strong_ordering operator<=>(Entity const&) const = default;
+		bool operator==(Entity const&) const = default;
 	};
 
-	void putState(Entity const& p_entity,
-	              const uint8_t* p_bytes,
-	              size_t p_count,
-	              SendRank p_rank = SendRank::first,
-	              uint64_t p_nowUs = 0);
+	void putState(Entity const& p_entity, const uint8_t* p_bytes, size_t p_count);
 	void putReply(const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
 	// The next datagram into r_out when it fits in p_capacity: its length, or 0.
 	size_t take(uint8_t* r_out, size_t p_capacity, uint64_t p_nowUs);
@@ -93,36 +78,17 @@ public:
 	size_t pendingReplies() const { return replies.size(); }
 	bool empty() const { return states.empty() && replies.empty(); }
 
-	// The avatars that were put, those that a newer one replaced before they went, and those that the connection took.
-	struct Counts {
-		uint64_t put = 0;
-		uint64_t replaced = 0;
-		uint64_t taken = 0;
-	} avatars;
-
 private:
 	struct PendingState {
-		SendRank rank = SendRank::first;
-		uint64_t number = 0; // of its place in the rank
-		uint64_t sinceUs = 0;
-		uint8_t count = 0;
-		std::array<uint8_t, ENTITY_PACKET_BYTES> bytes;
-	};
-	struct Place {
 		Entity entity;
-		uint64_t number = 0;
-		uint64_t sinceUs = 0;
+		std::vector<uint8_t> bytes;
 	};
-	// The rank whose first place goes next. Something is waiting.
-	size_t nextRank(uint64_t p_nowUs);
 	struct PendingReply {
 		uint64_t queuedUs = 0;
 		std::vector<uint8_t> bytes;
 	};
 
-	std::map<Entity, PendingState> states;
-	std::array<std::deque<Place>, SEND_RANKS> order; // who has waited longest first; some have left for another rank
-	uint64_t places = 0;
+	std::deque<PendingState> states; // the entity that has waited longest first
 	std::deque<PendingReply> replies; // in the order they were put
 };
 
@@ -194,16 +160,11 @@ public:
 	// The datagrams the sessions that are up received since the last call, in the order they arrived. Call
 	// after reapClosed: each names a session that is held.
 	std::vector<SessionDatagram> takeDatagrams();
-	// Take out, of the datagrams that wait for takeDatagrams, those that p_take says it has served. Unlike
-	// takeDatagrams it may be called while the datagrams of an earlier call are being served.
-	void serveDatagrams(std::function<bool(uint64_t p_session, const uint8_t* p_bytes, size_t p_count)> const& p_take);
 
 	// A cube's state, to every session that is up.
 	void publishPacket(EntityPacket const& p_packet, uint64_t p_nowUs);
 	// A reply, to one session.
 	void sendTo(SpaceSession& p_session, const uint8_t* p_bytes, size_t p_count, uint64_t p_nowUs);
-	// End a session: its peer is told on the wire now, and reapClosed frees it.
-	void endSession(uint64_t p_session, uint64_t p_nowUs);
 	// An island's heartbeat, to every session that is up, when one is due: none since the island came up
 	// (r_sentUs 0) or the last ISLAND_HEARTBEAT_PERIOD_US ago. Call it after the frames of each tick the
 	// island commits, so a node that stops stepping it stops beating. True when the heartbeat went.
@@ -213,11 +174,6 @@ public:
 	// Pull mode: the next packet of the sessions, taken in turn, into r_out: its length, or 0 when none has one.
 	size_t prepare(uint64_t p_nowUs, uint8_t* r_out, size_t p_capacity, uint32_t* r_toIp, uint16_t* r_toPort);
 
-	// How many packets one flush takes from a session. What is left waits for the next, so this must be more than a
-	// turn makes: a control sets it lower.
-	int packetsAFlush = 1024;
-	bool bundling = true; // off: a packet carries one datagram, for the control of a proof. For the sessions made after
-
 	// Microseconds until the earliest session timer, at most p_capUs.
 	uint64_t untilNextWakeUs(uint64_t p_nowUs, uint64_t p_capUs);
 
@@ -225,7 +181,6 @@ public:
 	bool empty() const { return sessions.empty(); }
 	std::map<uint64_t, SpaceSession>::iterator begin() { return sessions.begin(); }
 	std::map<uint64_t, SpaceSession>::iterator end() { return sessions.end(); }
-	std::map<uint64_t, SpaceSession>::iterator find(uint64_t p_session) { return sessions.find(p_session); }
 
 private:
 	struct Arrival {

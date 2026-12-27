@@ -246,6 +246,7 @@ struct PlantedDefects {
 	bool stale_move_taken = false; // a MOVE moves its player however long ago it was taken
 	bool part_without_sub_index = false; // a person's parts replace each other in the outbox
 	bool avatar_beyond_halo = false; // a viewer is handed everybody, however far
+	bool places_not_restored = false; // a holder that takes the island forgets where its people stood
 	bool refusal_not_written = false; // an action that ran out of time is answered busy with no row to stop it
 	bool conflict_unsettled = false; // a request is answered as not done though a copy of it may still land
 	int actions_to_hold = 0; // not a defect: an action's transaction starts a second late, and its lane is full then
