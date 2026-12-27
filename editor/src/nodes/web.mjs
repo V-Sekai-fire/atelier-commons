@@ -8,6 +8,7 @@ import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import domain from './domain.json'
 import {plan} from './planner.mjs'
+import {layoutNodes} from './layout.mjs'
 import {tabOf,TABS} from '../app/custom-intern.js'
 import {axisAngleToQuaternion,describeRotation} from '../tui/so3.mjs'
 import {line,circle,polyline,catmullRom,offset} from '../tui/fabric.mjs'
@@ -82,7 +83,7 @@ function headerColor(title){
   if(title.startsWith('rotate'))return '#c678dd'
   return '#57ff73'
 }
-function makeNode(title,x,y,build){
+function makeNode(title,x,y,build,record){
   const el=document.createElement('div')
   el.className='node'
   el.style.left=x+'px';el.style.top=y+'px'
@@ -102,8 +103,10 @@ function makeNode(title,x,y,build){
     addEventListener('pointermove',move);addEventListener('pointerup',up)
   })
   build(el.querySelector('.body'))
+  if(record){record.el=el;layoutRecords.push(record)}
   return el
 }
+const layoutRecords=[]
 let fabricEl=null
 function drawWires(){
   wires.innerHTML=''
@@ -120,7 +123,8 @@ function drawWires(){
 }
 function fieldNode(field,x,y){
   const action=field.kind==='numeric'?'set-numeric':field.kind==='category'?'set-category':'set-freeform'
-  return makeNode(`${action} · ${field.label}`,x,y,body=>{
+  const record={id:'field:'+field.label,action,kind:'field',tab:tabOf(field.label)}
+  const el=makeNode(`${action} · ${field.label}`,x,y,body=>{
     if(field.kind==='numeric'){
       const slider=document.createElement('input');slider.type='range';slider.min=field.min;slider.max=field.max;slider.value=field.value;slider.step=field.integer?1:0.1
       const val=document.createElement('span');val.textContent=field.value
@@ -153,9 +157,12 @@ function fieldNode(field,x,y){
       body.append(input)
     }
   })
+  record.el=el
+  return el
 }
 function fabricNode(x,y){
-  return makeNode('draw-line · draw-circle · draw-polyline',x,y,body=>{
+  const record={id:'fabric',action:'draw-line',kind:'fabric',tab:'Clothing'}
+  const el=makeNode('draw-line · draw-circle · draw-polyline',x,y,body=>{
     const c=document.createElement('canvas');c.className='fabric-canvas';c.width=200;c.height=110
     body.append(c)
     const inputs=document.createElement('div');inputs.className='row'
@@ -194,9 +201,10 @@ function fabricNode(x,y){
       redraw()
     })}}
     redraw()
-  })
+  },record)
 }
 function rotNode(x,y){
+  const record={id:'rotate',action:'rotate-frame',kind:'rotate',tab:'Pose'}
   return makeNode('rotate-frame',x,y,body=>{
     const readout=document.createElement('pre')
     ;['X','Y','Z'].forEach((label,i)=>{
@@ -217,7 +225,14 @@ function rotNode(x,y){
     })
     readout.textContent=describeRotation([0,0,0,1])
     body.append(readout)
-  })
+  },record)
+}
+function applyLayout(){
+  for(const placed of layoutNodes(domain,layoutRecords)){
+    const record=layoutRecords.find(r=>r.id===placed.id)
+    if(record?.el){record.el.style.left=placed.x+'px';record.el.style.top=placed.y+'px'}
+  }
+  drawWires()
 }
 async function execute(){
   const names=[...pending.keys()].map(k=>k.split(':')[0])
@@ -238,8 +253,9 @@ try{
   for(const tab of TABS)(byTab[tab]||[]).forEach((field,i)=>fieldNode(field,TABS.indexOf(tab)*250+20,i*54+20))
   fabricEl=fabricNode(20,620)
   rotNode(320,620)
-  drawWires()
+  applyLayout()
   document.querySelector('#execute').addEventListener('click',execute)
+  document.querySelector('#layout').addEventListener('click',applyLayout)
   statusEl.textContent='paired · edit nodes, then Execute'
   setInterval(async()=>{
     try{
