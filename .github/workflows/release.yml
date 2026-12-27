@@ -14,6 +14,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@v2
       - uses: DeterminateSystems/magic-nix-cache-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Build netphysd
         run: nix build .#netphysd --no-link --print-out-paths
       - name: Run the netphys tools gate (includes build_differential)
