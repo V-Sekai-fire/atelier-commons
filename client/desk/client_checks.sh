@@ -59,6 +59,7 @@ run pointing pointing_test.gd
 run player_packets player_packets_test.gd ${VECTORS:+--vectors=$VECTORS}
 run command_packets command_packets_test.gd ${VECTORS:+--vectors=$VECTORS}
 run companion_client companion_client_test.gd
+run intern_preview intern_preview_test.gd
 run people_session people_session_test.gd
 run peer_markers peer_bodies_test.gd --avatar=none
 # The avatar checks need a .vrm, and none is in the tree: name one in AVATAR, or they say they are skipped.

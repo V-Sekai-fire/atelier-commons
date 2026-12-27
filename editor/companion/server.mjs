@@ -11,6 +11,7 @@ const routes=new Map([
   ['/v1/disconnect',['POST']],
   ['/v1/session',['POST']],
   ['/v1/godot-pair',['POST']],
+  ['/v1/native-pair',['POST']],
   ['/api/clothing/bake',['POST']],
   ['/api/clothing/nedo/garment',['POST']],
   ['/api/clothing/nedo/metal',['POST']],
@@ -44,6 +45,15 @@ function json(res,code,value){
   res.setHeader('Content-Type','application/json')
   res.statusCode=code
   res.end(JSON.stringify(value))
+}
+async function readBody(req){
+  const chunks=[];let size=0
+  for await(const chunk of req){
+    size+=chunk.length
+    if(size>64*1024)throw Error('Body too large.')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
 }
 
 function preflight(req,res,methods){
@@ -110,6 +120,18 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
       const challenge=grants.begin(origin,true)
       const token=challenge?grants.approve(challenge):null
       return token?json(res,200,{...identity,token}):json(res,429,{error:'Too many Godot pairings. Try again shortly.'})
+    }
+    // Native clients (the TUI) pair here: they name their origin in the
+    // body, and the grant is remembered, as for a browser that asked to
+    // reconnect. Loopback only, and only an origin this companion was
+    // started with, as the host check above already enforces.
+    if(method==='POST'&&url==='/v1/native-pair'){
+      let body
+      try{body=JSON.parse(await readBody(req))}catch{return json(res,400,{error:'Expected a JSON body.'})}
+      if(!body||typeof body.origin!=='string'||!allowed.has(body.origin))return denied()
+      const challenge=grants.begin(body.origin,true)
+      const token=challenge?grants.approve(challenge):null
+      return token?json(res,200,{...identity,token}):json(res,429,{error:'Too many pairings. Try again shortly.'})
     }
     const feature=selectedStatus.exec(url)?.[1]
     const status=!!feature||url==='/v1/status'

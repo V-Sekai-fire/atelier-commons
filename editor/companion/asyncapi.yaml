@@ -57,6 +57,14 @@ channels:
     x-note: >-
       The Godot client pairs here, with no browser. The companion issues a
       remembered grant for the Godot origin and returns its token at once.
+  nativePair:
+    address: /v1/native-pair
+    messages:
+      nativePairRequest:
+        $ref: '#/components/messages/NativePairRequest'
+      nativePairReply:
+        $ref: '#/components/messages/GodotPairReply'
+    x-note: Native clients name their origin in the body. The reply is a remembered grant, as for Godot.
   status:
     address: /v1/status
     x-query: feature, one of cloth, garment, lipsync, scene, hair, lips, mcp, connection, packages.
@@ -261,6 +269,18 @@ operations:
     reply:
       messages:
         - $ref: '#/channels/godotPair/messages/godotPairReply'
+    bindings:
+      http:
+        method: POST
+  postNativePair:
+    action: receive
+    channel:
+      $ref: '#/channels/nativePair'
+    messages:
+      - $ref: '#/channels/nativePair/messages/nativePairRequest'
+    reply:
+      messages:
+        - $ref: '#/channels/nativePair/messages/nativePairReply'
     bindings:
       http:
         method: POST
@@ -596,6 +616,14 @@ components:
     ApproveReply:
       payload:
         $ref: '#/components/schemas/TokenReply'
+    NativePairRequest:
+      payload:
+        type: object
+        required: [origin]
+        additionalProperties: false
+        properties:
+          origin:
+            type: string
     GodotPairReply:
       payload:
         $ref: '#/components/schemas/GodotPairReply'

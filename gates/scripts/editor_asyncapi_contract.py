@@ -20,7 +20,7 @@ SERVER = ROOT / "editor/companion/server.mjs"
 
 # Routes the code serves outside the routes map, and the package bases the
 # catalog builds its own routes from.
-CODE_ONLY = {"/", "/connect", "/v1/approve"}
+CODE_ONLY = {"/", "/connect", "/v1/approve", "/v1/godot-pair", "/v1/native-pair"}
 PACKAGE_BASES = ("/api/atelier/packages",)
 # Prefix routes: the code serves them by a regex in server.mjs, the document
 # names them by their base address.
