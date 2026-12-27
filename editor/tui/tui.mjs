@@ -63,14 +63,27 @@ if(setArg){
   process.exit(0)
 }
 if(args.includes('--list')){await list();process.exit(0)}
-// Interactive: raw key input, one field per row.
+// Interactive: raw key input, one field per row. r enters SO(3) mode:
+// x, y, z rotate by 15 degrees (Shift by 1), q back. The rotation is
+// described as an axis and angle, a quaternion, and a 3x3 matrix.
+import {axisAngleToQuaternion,describeRotation} from '../src/tui/so3.mjs'
 await pair()
 let fields=(await call('/api/intern')).fields
-let cursor=0
+let cursor=0,inRotation=false,rotationQuat=[0,0,0,1]
+const multiplyQuat=(a,b)=>[
+  a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],
+  a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
+  a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],
+  a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]
+]
+const showRotation=()=>{
+  process.stdout.write('\x1b[2J\x1b[H')
+  process.stdout.write('SO(3) rotation\n'+describeRotation(rotationQuat)+'\n\nKeys: x rotate about X, y about Y, z about Z (15°, Shift for 1°). q back.\n')
+}
 const step=field=>field.integer?1:Math.max(.01,(field.max-field.min)/100)
 const show=()=>{
   process.stdout.write('\x1b[2J\x1b[H')
-  process.stdout.write('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), Enter type, p preview, q quit.\n')
+  process.stdout.write('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), r rotate frame, Enter type, p preview, q quit.\n')
   fields.forEach((field,i)=>{
     const marker=i===cursor?'▶':' '
     const shown=field.kind==='category'?field.options.map(([k,v])=>k===String(field.value)?'['+v+']':v).join(' '):
@@ -84,6 +97,13 @@ input.setRawMode(true)
 input.resume()
 input.on('data',async chunk=>{
   const key=chunk.toString()
+  if(inRotation){
+    if(key==='q'){inRotation=false;show();return}
+    const axis={X:[1,0,0],Y:[0,1,0],Z:[0,0,1]}[key]
+    if(axis){rotationQuat=multiplyQuat(axisAngleToQuaternion(axis,key===key.toUpperCase()?1:15),rotationQuat);showRotation()}
+    return
+  }
+  if(key==='r'){inRotation=true;showRotation();return}
   const field=fields[cursor]
   if(key==='q'||key===''){input.setRawMode(false);process.exit(0)}
   if(key==='j'||key==='\x1b[B'){cursor=Math.min(fields.length-1,cursor+1);show();return}

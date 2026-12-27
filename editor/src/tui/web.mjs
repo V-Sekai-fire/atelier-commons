@@ -10,6 +10,7 @@ import {installInstructions} from '../platform/web/install-instructions.js'
 import {tabOf,TABS} from '../app/custom-intern.js'
 import {toStereoPcm16,waveformPeaks} from './audio.mjs'
 import {scheduleValue} from './schedule.mjs'
+import {axisAngleToQuaternion,quaternionToMatrix,describeRotation} from './so3.mjs'
 import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -153,6 +154,25 @@ async function refreshPicked(){
 const mouth=new T.Mesh(new T.SphereGeometry(.12,16,12),new T.MeshBasicMaterial({color:0xff5566}))
 mouth.position.set(0,1.2,.4)
 scene.add(mouth)
+// The SO(3) frame: an axes tripod and a cube the TUI rotates. The TUI
+// describes it as an axis, an angle, a quaternion and a matrix.
+const frame=new T.Group()
+frame.position.set(0,-2,2)
+scene.add(frame)
+frame.add(new T.AxesHelper(1))
+const frameCube=new T.Mesh(new T.BoxGeometry(.4,.4,.4),new T.MeshStandardMaterial({color:0xffd166}))
+frame.add(frameCube)
+let rotationQuat=[0,0,0,1]
+const multiplyQuat=(a,b)=>[
+  a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],
+  a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
+  a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],
+  a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]
+]
+function showRotation(){
+  term.textContent=`SO(3) rotation of the VIS frame\n${describeRotation(rotationQuat)}\n\nKeys: x rotate about X, y about Y, z about Z (15°, Shift for 1°). q back.\n`
+  frame.quaternion.set(rotationQuat[0],rotationQuat[1],rotationQuat[2],rotationQuat[3])
+}
 const wave=document.querySelector('#wave')
 const waveCtx=wave.getContext('2d')
 function drawWaveform(peaks){
@@ -216,11 +236,11 @@ addEventListener('resize',resize)
 })()
 // --- TUI: the terminal half. ---
 const term=document.querySelector('#term')
-let fields=[],cursor=0
+let fields=[],cursor=0,inRotation=false
 const step=field=>field.integer?1:Math.max(.01,(field.max-field.min)/100)
 const show=()=>{
   term.textContent=''
-  term.append('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), Enter type, p preview.\n')
+  term.append('Anime Atelier TUI — intern strings. j/k move, +/− slider, ←/→ category, i image, v video, m model, x texture, d document, a audio (VIS plays it), r rotate frame, Enter type, p preview.\n')
   let lastTab=null
   fields.forEach((field,i)=>{
     const tab=tabOf(field.label)
@@ -281,6 +301,13 @@ document.querySelector('#audio-pick').addEventListener('change',async e=>{
   show()
 })
 addEventListener('keydown',async e=>{
+  if(inRotation){
+    if(e.key==='q'){inRotation=false;show();return}
+    const axis={x:[1,0,0],y:[0,1,0],z:[0,0,1]}[e.key.toLowerCase()]
+    if(axis){rotationQuat=multiplyQuat(axisAngleToQuaternion(axis,e.shiftKey?1:15),rotationQuat);showRotation()}
+    return
+  }
+  if(e.key==='r'){inRotation=true;showRotation();return}
   const field=fields[cursor]
   if(e.key==='j'||e.key==='ArrowDown'){cursor=Math.min(fields.length-1,cursor+1);show();return}
   if(e.key==='k'||e.key==='ArrowUp'){cursor=Math.max(0,cursor-1);show();return}
