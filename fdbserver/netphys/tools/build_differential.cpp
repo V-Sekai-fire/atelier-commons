@@ -96,3 +96,17 @@ TEST_CASE("a 1021 commit that landed resolves without a second write") {
 	// The retry resolved the landed commit; exactly one build row exists.
 	CHECK(rig.store.count(authKey(netphys::BUILD_TAG, 1, 7)) == 1);
 }
+
+TEST_CASE("a committed build survives a restart and a second circle is refused after it") {
+	Rig rig;
+	int64_t pos[3] = { 0, 0, 0 };
+	REQUIRE(runBuild(rig, 7, addrOf(1), 9, 13, pos) == netphys::OUT_COMMITTED);
+	// Restart: a fresh transaction over the same store sees the committed rows.
+	MemTxn restarted(&rig.store, {}, &rig.faults);
+	CHECK(restarted.get(netphys::detail::authKey(netphys::BUILD_TAG, 1, 7)).get().has_value());
+	CHECK(restarted.get(netphys::workKey(1, addrOf(1))).get().has_value());
+	// The second circle is refused after the restart, not just in the same run.
+	MemTxn second(&rig.store, {}, &rig.faults);
+	CHECK(valueOr(netphys::buildApply(second, 1, 8, 42, 11, 13, addrOf(1), pos, 7, 3),
+	              (int)netphys::OUT_ERR) == netphys::OUT_DENIED);
+}
