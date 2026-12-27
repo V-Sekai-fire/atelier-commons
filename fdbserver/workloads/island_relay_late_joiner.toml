@@ -1,0 +1,10 @@
+# island_relay, another situation: a third participant joins four seconds in and is handed the ticks from then on.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayLateJoiner'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    late_joiner = true

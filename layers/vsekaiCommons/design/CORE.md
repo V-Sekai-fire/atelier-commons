@@ -189,7 +189,7 @@ Four causes hold the gap open:
 - The server knows cubes, not people, so presence has nothing to relay.
 - Each tick waits on its own FoundationDB commit, so the commit's latency caps the rate, and a late tick is
   slow without saying so.
-- The client reaches the tick only as held cubes. Its head and hands are three of them, and a person in a
+- The client reaches the tick only as held cubes, because no authority takes what it sends of a person. A person in a
   real headset hasn't tried it, so nothing that person does reaches the tick as a person.
 - The authority is a program of its own, not actors on a recruited role, so new work has no role to join.
 
@@ -357,6 +357,8 @@ not yet built" holds decisions, not a description of what runs.
 - [interop](interop.md): glTF, VRChat in and out, and files.
 - [outside](outside.md): scripts that reach outside.
 - [bots and players](bots_and_players.md): the one interface that both use.
+- [the authority as actors](authority.md): what a full actor is, what isn't one yet, and the moves onto the
+  recruited role.
 - [gate](gate.md): how a step is judged.
 - [hashing](hashing.md): BLAKE3, the digests other formats fix, and the FNV that is left.
 - [limits](limits.md): the limits the design sets on itself, and the limits of what runs today.

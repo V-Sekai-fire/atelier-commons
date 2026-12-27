@@ -4,7 +4,7 @@
 [ext_resource type="Script" path="res://cube_sandbox/cube_sandbox_hud.gd" id="2"]
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
-size = Vector2(10, 10)
+size = Vector2(60, 60)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ground"]
 albedo_color = Color(0.07, 0.1, 0.23, 1)

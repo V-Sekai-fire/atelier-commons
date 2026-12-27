@@ -1,0 +1,11 @@
+# island_physics: planted: a new holder steps a world in which everything sleeps. The run must fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysicsControlRestingStepped'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'resting'
+    guest_file = 'cube.elf'
+    plant_resting_stepped = true

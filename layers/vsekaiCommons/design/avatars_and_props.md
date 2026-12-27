@@ -4,7 +4,8 @@ This page covers a participant's body and the things in the world. Read [entity 
 first, for the classes `avatar`, `tracked_part`, and `prop`, and then [content format](content_format.md), for
 the `avatar` kind.
 
-> Decided, not yet built. Today the wire carries props and commands only.
+> Partly built. The client sends its tracked parts and draws other people as bodies from `avatar` and
+> `tracked_part`. No authority on `main` relays the two classes yet, so there a person is still three held cubes.
 
 ## What is decided
 

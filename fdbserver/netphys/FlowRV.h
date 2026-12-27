@@ -128,6 +128,44 @@ private:
 struct FlowRV {
 	enum StepR { OK, ECALL, HALT };
 
+	// Functions of one guest that were translated to C++ ahead of time (tools/guest_translator.cpp, GuestNative.h). One
+	// is entered at a few of its instructions. It counts what it runs as step() does, never past p_limit, and returns
+	// false when it ran nothing.
+	struct NativeEntry {
+		uint64_t address;
+		bool (*run)(FlowRV& r_machine, uint32_t p_entry, uint64_t p_limit);
+		uint32_t entry;
+		uint64_t most; // the instructions it may run before it looks at p_limit
+	};
+	struct NativeGuest {
+		char const* sha256; // of the ELF it was made from
+		uint64_t low, high; // the guest's code
+		NativeEntry const* entries;
+		size_t count;
+	};
+	class NativeProgram {
+	public:
+		explicit NativeProgram(NativeGuest const& p_guest)
+		  : guest(p_guest), places((size_t)(p_guest.high - p_guest.low) / 2 + 1, 0) {
+			for (size_t index = 0; index < guest.count; index++) {
+				places[(size_t)(guest.entries[index].address - guest.low) / 2] = (uint16_t)(index + 1);
+			}
+		}
+		NativeEntry const* at(uint64_t p_address) const {
+			uint64_t place = (p_address - guest.low) / 2;
+			return p_address < guest.low || place >= places.size() || places[place] == 0
+			           ? nullptr
+			           : &guest.entries[places[place] - 1];
+		}
+		char const* sha256() const { return guest.sha256; }
+
+	private:
+		NativeGuest const& guest;
+		std::vector<uint16_t> places; // by half-word of the code: the entry there, from 1
+	};
+	// Null: every instruction is interpreted. Whoever sets it has seen that the ELF is the one it was made from.
+	NativeProgram const* native = nullptr;
+
 	// ---- interpreter state (carve: FlowRVStore.cpp:35-46) ------------------------------------------
 	GuestArena mem; // flat guest arena from memBase: PT_LOAD image, then stack/brk/mmap
 	uint64_t memBase = 0, entry = 0;
@@ -1423,9 +1461,12 @@ struct FlowRV {
 	}
 	RunR runSliceSteps(uint64_t p_maxInstrsThisSlice) {
 		uint64_t sliceStart = instrs;
+		uint64_t limit = p_maxInstrsThisSlice > UINT64_MAX - instrs ? UINT64_MAX : instrs + p_maxInstrsThisSlice;
 		while (!exited) {
 			if (instrs - sliceStart >= p_maxInstrsThisSlice)
 				return R_BUDGET;
+			if (native != nullptr && runNative(limit))
+				continue;
 			StepR result = step();
 			if (result == HALT) {
 				faulted = true;
@@ -1435,6 +1476,14 @@ struct FlowRV {
 				return R_TICK;
 		}
 		return R_EXIT;
+	}
+	// Runs the translated function that can be entered at pc, if there is one and the budget holds what it may run. The
+	// translation rounds to nearest, which modes 1 to 3 do not.
+	bool runNative(uint64_t p_limit) {
+		NativeEntry const* entry = native->at(pc);
+		uint32_t rounding = (fcsr >> 5) & 7;
+		return entry != nullptr && p_limit - instrs >= entry->most && (rounding == 0 || rounding > 3) &&
+		       entry->run(*this, entry->entry, p_limit);
 	}
 	// Serve the ecall at pc. A NETPHYS_TICK suspends: the buffers are latched and pc stays on the ecall so
 	// resumeTick (called after the host fills the input) advances past it; returns true. Any other number is

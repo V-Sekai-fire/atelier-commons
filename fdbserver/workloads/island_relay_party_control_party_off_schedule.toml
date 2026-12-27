@@ -1,0 +1,11 @@
+# Planted control for island_relay_party: the party jumps by another period's draw, so it is announced where the
+# seeded schedule does not put it. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayPartyControlPartyOffSchedule'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'party'
+    plant_party_off_schedule = true

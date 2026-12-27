@@ -1,0 +1,11 @@
+# Planted control for island_relay_queue_flooded: an action is begun however long it has waited. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayControlActionAgeUnbounded'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    stray_byes = 200
+    plant_action_age_unbounded = true

@@ -12,6 +12,7 @@
 add_library(netphys STATIC
   NetphysWire.cpp
   NetphysFeed.cpp
+  TranslatedGuest.cpp
   # The carved COMPUTE layer is header-only, by necessity: the interpreter (FlowRV.h), the relational
   # evaluator (RelEngine.h) and the core (NetphysCore.h: rebacApply / doGuardedCommit / query / the ELF
   # asset fold / the 64 Hz tick / the fz edge pump) are all TEMPLATED over the NetphysTxn concept (seam
@@ -28,6 +29,17 @@ target_include_directories(netphys PUBLIC
 target_link_libraries(netphys PUBLIC
   fz_ca
   fz_quic)
+
+# NETPHYS_TRANSLATED_GUEST is what tools/guest_translator.cpp wrote from the physics guest's ELF. No output of
+# the flake makes it yet. Left empty, every guest is interpreted, and the role says so.
+set(NETPHYS_TRANSLATED_GUEST "" CACHE FILEPATH "The physics guest as C++")
+if(NETPHYS_TRANSLATED_GUEST)
+  target_sources(netphys PRIVATE ${NETPHYS_TRANSLATED_GUEST})
+  # FlowRV fuses once and rounds without a flag, and nothing is fused that the guest does not fuse.
+  set_source_files_properties(${NETPHYS_TRANSLATED_GUEST} PROPERTIES
+    COMPILE_OPTIONS "-mfma;-msse4.1;-ffp-contract=off;-fno-math-errno")
+  target_compile_definitions(netphys PRIVATE NETPHYS_HAS_TRANSLATED_GUEST)
+endif()
 
 # What NetphysHost.h calls that is not in the C library: nothing on POSIX, the system DLLs' import libraries on Windows.
 find_package(Threads REQUIRED)
@@ -73,6 +85,12 @@ target_link_libraries(netphysd PRIVATE
 # netphysd is excluded from the default `all`: it is built explicitly (ninja netphysd) / via its Nix
 # output, so it never perturbs the fdbserver gate build.
 set_target_properties(netphysd PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# netphysd with defects planted by NETPHYSD_PLANT, which the live gate of people must fail. Never deployed.
+add_executable(netphysd_planted EXCLUDE_FROM_ALL netphysd_main.cpp)
+target_compile_definitions(netphysd_planted PRIVATE NETPHYSD_PLANTED)
+target_include_directories(netphysd_planted PRIVATE ${CMAKE_SOURCE_DIR} ${netphys_fdb_c_include_dirs})
+target_link_libraries(netphysd_planted PRIVATE netphys netphys_host ${netphys_fdb_c_target})
 
 # ---- netphys_wtclient: the headless two-session WebTransport client (a test driver, NOT deployed) ----
 # Links libnetphys (== fz_quic + fz_ca + the wire codecs) only -- NO fdb_c. It opens two real UDP
@@ -333,6 +351,13 @@ add_executable(interest_differential tools/interest_differential.cpp)
 target_include_directories(interest_differential PRIVATE ${CMAKE_SOURCE_DIR})
 set_target_properties(interest_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
+# ---- people_on_tick_proof: people on the tick (people_on_tick.h) --------------------------------------
+# The known answers of player_vectors.json, and what each viewer finds in its outbox; four planted controls must fail.
+add_executable(people_on_tick_proof tools/people_on_tick_proof.cpp)
+target_include_directories(people_on_tick_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(people_on_tick_proof PRIVATE netphys)
+set_target_properties(people_on_tick_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
 # ---- vischeck_differential: the halo-0 vis-check (NetphysVisCheck.h) ---------------------------------
 # Named cases plus seeded vectors whose seen-sets hash to one constant, and the no-hysteresis / per-layer
 # controls that must diverge (PRD.md section 6). Header-only.
@@ -381,3 +406,28 @@ add_executable(conflict_probe tools/conflict_probe.cpp)
 target_include_directories(conflict_probe PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/bindings/c)
 target_link_libraries(conflict_probe PRIVATE fdb_c)
 set_target_properties(conflict_probe PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- netphysd_steps_differential: netphysd's step is what it was at f734a880 ----------------------------
+# The same scripted run as netphysd_steps_f734a880.txt, whose lines the headers of that commit wrote.
+add_executable(netphysd_steps_differential tools/netphysd_steps_differential.cpp)
+target_include_directories(netphysd_steps_differential PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(netphysd_steps_differential PRIVATE netphys)
+set_target_properties(netphysd_steps_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- role_step_differential: the recruited island authority steps the guest as netphysd does --------------
+add_executable(role_step_differential tools/role_step_differential.cpp)
+target_include_directories(role_step_differential PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(role_step_differential PRIVATE netphys)
+set_target_properties(role_step_differential PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- carried_cube_proof: a carried cube is at its hand, in the island authority's steps, for a minute ------
+add_executable(carried_cube_proof tools/carried_cube_proof.cpp)
+target_include_directories(carried_cube_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(carried_cube_proof PRIVATE netphys)
+set_target_properties(carried_cube_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# ---- island_machine_proof: what the island refuses, and what it asks of a world that is late ---------------
+add_executable(island_machine_proof tools/island_machine_proof.cpp)
+target_include_directories(island_machine_proof PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(island_machine_proof PRIVATE netphys flow)
+set_target_properties(island_machine_proof PROPERTIES EXCLUDE_FROM_ALL TRUE)

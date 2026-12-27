@@ -1,0 +1,11 @@
+# Planted control for island_relay_many_builds: only the first page of the rows is read. This run MUST fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayManyBuildsControlFirstPage'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    builds_before = 1100
+    plant_first_page_only = true

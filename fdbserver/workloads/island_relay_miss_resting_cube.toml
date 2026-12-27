@@ -1,0 +1,12 @@
+# Planted miss for island_relay's visibility check: a cube that nobody holds is handed to each viewer.
+# The check MUST find it, so this run MUST
+# fail. The gate plants the same miss in every other situation.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandRelayMiss_resting_cube'
+    [[test.workload]]
+    testName = 'IslandRelay'
+    scenario = 'relay'
+    plant_miss = 'resting_cube'

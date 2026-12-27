@@ -102,8 +102,9 @@ constexpr uint32_t BUILD_CLASS_OWNER = (uint32_t)CLASS_COMMAND << 24;
 constexpr uint32_t BUILD_SUB_INDEX = ((uint32_t)BUILD_BYTES_USED << 16) | COMMAND_BUILD;
 
 // EntityPacket.lean Class.ofByte?: a class byte not in this set is not a class (drop the packet).
+// 3 is retired (layers/vsekaiCommons/design/core.json, wire.packet_classes_retired).
 bool isListedClassByte(uint8_t p_classByte) {
-	return p_classByte <= 7 || p_classByte == 128;
+	return (p_classByte <= 7 && p_classByte != 3) || p_classByte == 128;
 }
 
 // HidamaRot.lean quantization: SWING_LSB_PER_RAD = 32767/pi, TWIST_LSB_PER_RAD = 65536/(2*pi).
@@ -276,7 +277,7 @@ void encodeReply(uint8_t p_outcome, uint32_t p_gid, uint8_t p_out[WIRE_REPLY_BYT
 bool decodeReply(const uint8_t p_in[WIRE_REPLY_BYTES], uint8_t& r_outcome, uint32_t& r_gid) {
 	r_outcome = p_in[0];
 	r_gid = ((uint32_t)p_in[1] << 24) | ((uint32_t)p_in[2] << 16) | ((uint32_t)p_in[3] << 8) | p_in[4];
-	return r_outcome <= 3; // COMMITTED/DENIED/CONFLICT/ERR
+	return r_outcome <= 3 || r_outcome == ANSWER_BUSY || r_outcome == ANSWER_PENDING; // 4 is never sent
 }
 
 // ---- rot swing-twist (HidamaRot.lean codesToBasis / basisToCodes), on a unit quaternion ---------

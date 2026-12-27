@@ -66,6 +66,10 @@ step "interest_differential (each session is fed its halo 0; a feed-everyone and
 result-tools/bin/interest_differential
 STEP
 
+step "people_on_tick_proof (a person walks, is seen in halo 0 with their parts, stops, comes back; four planted controls)" <<'STEP'
+result-tools/bin/people_on_tick_proof layers/vsekaiCommons/design/player_vectors.json
+STEP
+
 step "vischeck_differential" <<'STEP'
 result-tools/bin/vischeck_differential
 STEP
@@ -163,6 +167,22 @@ STEP
 
 step -t 600 "flowrv_differential fenv (at most 1 host fenv call per 1000 guest instructions)" <<'STEP'
 result-tools/bin/flowrv_differential fenv result-guest/share/cube.elf
+STEP
+
+step -t 600 "netphysd_steps_differential (a step of netphysd is what it was before it could be taken in parts)" <<'STEP'
+result-tools/bin/netphysd_steps_differential result-guest/share/cube.elf fdbserver/netphys/tools/netphysd_steps_f734a880.txt
+STEP
+
+step -t 1800 "role_step_differential (the island authority steps the guest as netphysd does, and what a new holder keeps)" <<'STEP'
+result-tools/bin/role_step_differential result-guest/share/cube.elf "$(sha256sum result-guest/share/cube.elf | cut -d " " -f 1)"
+STEP
+
+step -t 1800 "carried_cube_proof (a cube is at the hand that carries it for a minute at 4 and 6 m/s)" <<'STEP'
+result-tools/bin/carried_cube_proof result-guest/share/cube.elf
+STEP
+
+step -t 600 "island_machine_proof (a cube or a world too many is refused, and a late world is made up for)" <<'STEP'
+result-tools/bin/island_machine_proof result-guest/share/cube.elf
 STEP
 
 step -t 600 "resident_proof broadcast (a tick's frames come from memory and dead-reckon onto the island's path)" <<'STEP'

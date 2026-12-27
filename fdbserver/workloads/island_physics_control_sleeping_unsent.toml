@@ -1,0 +1,11 @@
+# island_physics: planted: a tick is delivered without the cubes that sleep, as if only a change were news. The run must fail.
+[[knobs]]
+island_authority_enabled = true
+
+[[test]]
+testTitle = 'IslandPhysicsControlSleepingUnsent'
+    [[test.workload]]
+    testName = 'IslandPhysics'
+    scenario = 'resting'
+    guest_file = 'cube.elf'
+    plant_sleeping_unsent = true
