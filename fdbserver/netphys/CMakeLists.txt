@@ -94,6 +94,10 @@ set_target_properties(atelierd PROPERTIES EXCLUDE_FROM_ALL TRUE)
 add_executable(atelier_store_test atelier_store_test.cpp atelier_http.cpp)
 target_include_directories(atelier_store_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(atelier_store_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
+# String-tuple encoding tests: keys must be 0x02 string tuples, not 0x01 bytes.
+add_executable(tuple_string_test tuple_string_test.cpp)
+target_include_directories(tuple_string_test PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(tuple_string_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
 # netphysd is excluded from the default `all`: it is built explicitly (ninja netphysd) / via its Nix
 # output, so it never perturbs the fdbserver gate build.
 set_target_properties(netphysd PROPERTIES EXCLUDE_FROM_ALL TRUE)
