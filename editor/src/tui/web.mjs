@@ -349,7 +349,7 @@ async function runFabricCommand(cmd){
     else if(op==='SC'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=scale(fabricEntities.at(-1),args[0]);await postFabric({action:'replace',entities:fabricEntities})}
     else if(op==='R'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=rotate(fabricEntities.at(-1),args[0]);await postFabric({action:'replace',entities:fabricEntities})}
     else if(op==='M'&&fabricEntities.length){fabricEntities[fabricEntities.length-1]=move(fabricEntities.at(-1),args[0],args[1]);await postFabric({action:'replace',entities:fabricEntities})}
-    else if(op==='LS'){term.textContent=fabricEntities.map((e,i)=>`${i+1} ${e.type} len ${Math.round(length(e)*100)/100}cm`).join('\n')||'no entities\n'}
+    else if(op==='LS'){term.textContent=fabricEntities.map((e,i)=>`${i+1} ${e.type}${e.name?' '+e.name:''} len ${Math.round(length(e)*100)/100}cm`).join('\n')||'no entities\n'}
     else if(op==='CLR'){await postFabric({action:'clear'})}
     else if(op==='X'&&fabricEntities.length>=2){const hit=intersect(fabricEntities.at(-2),fabricEntities.at(-1));term.textContent=hit?`intersection at ${hit.x}, ${hit.y}\n`:'no intersection\n'}
     else term.textContent=`unknown: ${cmd}\n`

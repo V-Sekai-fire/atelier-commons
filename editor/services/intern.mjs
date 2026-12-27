@@ -52,6 +52,22 @@ export const internService={
         if(req.method==='GET'&&req.url==='/'){
           return json(res,200,{fields:[...fields.values()]})
         }
+        if(req.method==='POST'&&req.url==='/project'){
+          const {detail}=JSON.parse(await read())
+          const loaded=[]
+          const walk=(node,prefix)=>{
+            for(const [key,value] of Object.entries(node)){
+              const label=prefix?prefix+':'+key:key
+              if(typeof value==='number'&&Number.isFinite(value)){
+                const field=numeric(label,value,{min:Math.min(-100,value-50),max:Math.max(100,value+50),integer:Number.isInteger(value)})
+                fields.set('numeric/'+label,field)
+                loaded.push(label)
+              }else if(value&&typeof value==='object')walk(value,label)
+            }
+          }
+          walk(detail,'')
+          return json(res,200,{loaded})
+        }
         const match=/^\/(freeform|category|numeric)\/([^/]+)$/.exec(req.url)
         if(!match)return json(res,404,{error:'Unknown intern route.'})
         const field=fields.get(match[1]+'/'+match[2])

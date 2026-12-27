@@ -51,6 +51,15 @@ if(!token) throw Error('Companion did not pair.')
 const thumb = files.get('thumbnail.jpg')
 await fetch(base + '/api/vis/picked-image', {method: 'POST', headers: {origin, 'content-type': 'image/jpeg', authorization: 'Bearer ' + token, 'x-vis-name': 'Petite 07 thumbnail'}, body: thumb})
 await call('/api/intern/freeform/note', 'POST', {value: `${project.name} · ${project.engine} · preset ${project.preset} · pose ${project.pose} · wardrobe ${wardrobe.items.length} items`}, {authorization: 'Bearer ' + token})
+const loaded = await (await call('/api/intern/project', 'POST', {detail: project.detail}, {authorization: 'Bearer ' + token})).json()
+console.log(`Loaded ${loaded.loaded.length} project parameters: ${loaded.loaded.slice(0, 8).join(', ')}${loaded.loaded.length > 8 ? ', …' : ''}`)
+// Visible wardrobe items become named fabric markers on the pattern plane.
+let slot = 0
+for(const item of wardrobe.items.filter(i => i.visible)){
+  await call('/api/fabric', 'POST', {action: 'add', entity: {type: 'circle', name: item.name, center: {x: slot * 8, y: 0}, r: 2}}, {authorization: 'Bearer ' + token})
+  slot++
+}
+console.log(`Wardrobe: ${slot} visible items marked on the fabric plane`)
 
 console.log(`Applied ${project.name} (${project.engine}, preset ${project.preset}, pose ${project.pose})`)
 console.log('VIS: thumbnail shown. Intern note updated.')

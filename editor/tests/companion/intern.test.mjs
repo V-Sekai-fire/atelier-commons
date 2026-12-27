@@ -42,6 +42,14 @@ test('sets a numeric only inside its bounds',async t=>{
   assert.equal((await good.json()).value,42)
   assert.equal((await (await call('/api/intern/numeric/body:iterations')).json()).value,42)
 })
+test('loads a project detail into numeric fields',async t=>{
+  const {call}=await fixture(t)
+  const res=await call('/api/intern/project','POST',{detail:{length:-57,breasts:{left:{roundness:20}},survey:{neckLift:0.6}}})
+  assert.equal(res.status,200)
+  assert.deepEqual((await res.json()).loaded,['length','breasts:left:roundness','survey:neckLift'])
+  assert.equal((await (await call('/api/intern/numeric/breasts:left:roundness')).json()).value,20)
+  assert.equal((await (await call('/api/intern/numeric/length')).json()).value,-57)
+})
 
 test('refuses a fraction for an integer numeric and an unknown category',async t=>{
   const {call}=await fixture(t)
