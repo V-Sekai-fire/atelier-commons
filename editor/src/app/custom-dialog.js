@@ -10,7 +10,8 @@ import {readScan,measureScan} from '../conform/read-scan.js'
 import {buildTarget,registrationDefaults,demoScan,readPins,movePins} from '../conform/custom-target.js'
 import {fitCustom,alignCustomHead,refineCustom,releaseCustomFit,customKeypoints,customDefaults,refinementDefaults,faceDefaults} from '../conform/custom/index.js'
 import {customPreview} from './custom-preview.js'
-import {line,range,numeric,fold,manualFields,faceFields,refinementFields,pointFields,viewFields} from './custom-fields.js'
+import {line,range,numeric,fold,manualFields,faceFields,refinementFields} from './custom-intern-dom.js'
+import {pointFields,viewFields} from './custom-preview-fields.js'
 import {attr,div,span,h,button,tool,select,choose,info,toggle,fmt,readFile,download,slug,icon,pressed} from './ui.js'
 
 const count=n=>n.toLocaleString('en-US')

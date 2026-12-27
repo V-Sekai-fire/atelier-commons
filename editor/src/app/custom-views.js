@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 import {cameraSummary,exampleMarkers,saveViews,loadViews,markKey,viewMarks,viewCount,cameraTypes,
   viewPoints,indexedMarks,placeMark,targetPixel,moveViews,curveLabel} from '../conform/viewpoints.js'
-import {line,numeric,fold,pointFields,viewFields} from './custom-fields.js'
+import {line,numeric,fold} from './custom-intern-dom.js'
+import {pointFields,viewFields} from './custom-preview-fields.js'
 import {h,span,button,div,tool,info,icon,choose,select,toggle,fmt,readFile,download,slug} from './ui.js'
 
 export const cameraDefaults=()=>({space:'3d',viewports:[],cameraIndex:-1,cameraPoint:'face',cameraMark:0,cameraWeight:1,cameraCurve:null})
