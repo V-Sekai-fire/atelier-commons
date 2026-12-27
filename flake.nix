@@ -1050,6 +1050,10 @@
       # from fdbserver internals. Plain add_executable (no add_flow_target) so no flow leaks.
       netphysdDrv = mkNetphysBinary { pname = "foundationdb-vsekai-netphysd"; target = "netphysd"; linksFdbC = true; src = netphysdSource; };
 
+      # .#atelierd — the generic document and blob store for the editor's
+      # node graph. Links the prebuilt .#libfdb_c like netphysd.
+      atelierdDrv = mkNetphysBinary { pname = "foundationdb-vsekai-atelierd"; target = "atelierd"; linksFdbC = true; src = netphysdSource; };
+
       # .#seed — the local-cluster seeder; links the prebuilt .#libfdb_c like netphysd.
       seedDrv = mkNetphysBinary { pname = "foundationdb-vsekai-seed"; target = "seed"; linksFdbC = true; };
 
@@ -1970,6 +1974,7 @@ EOF
         avbd-guest = avbdGuestDrv;
         libnetphys = libnetphysDrv;
         netphysd = netphysdDrv;
+        atelierd = atelierdDrv;
         seed = seedDrv;
         netphys-wtclient = netphysWtclientDrv;
         netphys-loadclient = netphysLoadclientDrv;

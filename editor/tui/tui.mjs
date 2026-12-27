@@ -35,7 +35,9 @@ async function setField(kind,key,value){
   const res=await fetch(base+`/api/intern/${kind}/${encodeURIComponent(key)}`,{method:'POST',
     headers:{origin,'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({value})})
   if(!res.ok)throw Error('Companion answered '+res.status+' for '+kind+':'+key)
-  return res.json()
+  // The store is generic and echoes the posted value; the field shape
+  // is a client rule, so reconstruct it here.
+  return {kind,label:key,value}
 }
 async function pick(path,override){
   const data=await import('node:fs/promises').then(m=>m.readFile(path))

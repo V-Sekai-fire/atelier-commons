@@ -82,6 +82,18 @@ target_link_libraries(netphysd PRIVATE
   netphys
   netphys_host
   ${netphys_fdb_c_target})             # the official client lib == the sealed seam to FDB
+# atelierd: the generic document and blob store. atelier_http.cpp includes
+# atelier_store.h only; atelier_fdb.cpp is the only TU that includes fdb_c.h.
+add_executable(atelierd atelierd_main.cpp atelier_fdb.cpp)
+target_include_directories(atelierd PRIVATE
+  ${CMAKE_SOURCE_DIR}
+  ${netphys_fdb_c_include_dirs})
+target_link_libraries(atelierd PRIVATE ${netphys_fdb_c_target})
+set_target_properties(atelierd PROPERTIES EXCLUDE_FROM_ALL TRUE)
+# HTTP/store tests against MemoryStore only: no fdb_c.h, no cluster.
+add_executable(atelier_store_test atelier_store_test.cpp atelier_http.cpp)
+target_include_directories(atelier_store_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+set_target_properties(atelier_store_test PROPERTIES EXCLUDE_FROM_ALL TRUE)
 # netphysd is excluded from the default `all`: it is built explicitly (ninja netphysd) / via its Nix
 # output, so it never perturbs the fdbserver gate build.
 set_target_properties(netphysd PROPERTIES EXCLUDE_FROM_ALL TRUE)
