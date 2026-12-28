@@ -2291,8 +2291,8 @@
         "fdbserver/workloads/IslandAuthorityGate.cpp"
       ],
       "page": {
-        "file": "tick.md",
-        "heading": "What each authority does today"
+        "file": "authority.md",
+        "heading": "Two authorities, side by side"
       },
       "rarity": "common",
       "rarity_ground": "The files say nothing about other games; innovations_authority.md says 'It is level 1: no guest steps yet.'",
@@ -2605,7 +2605,7 @@
       ],
       "page": {
         "file": "presence.md",
-        "heading": "What runs today, and prior art"
+        "heading": "What runs today"
       },
       "rarity": "common",
       "rarity_ground": "guests/microcKernel/CITATION.cff lists a 2006 paper comparing interest management algorithms for massively multiplayer games, so the like is established.",
