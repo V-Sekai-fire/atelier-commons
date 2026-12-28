@@ -30,7 +30,7 @@ bigger tier of production is gated on the demand that the tier before it proved.
 | Demand                 | People come to a build and use it. Nobody presses anything, and nobody is shown a score         |
 | Curated release (paid) | A build that people keep using earns a production pass of higher fidelity, sold as a release    |
 | Adaptation             | Other people build on the artifact and remix it. Chunk deduplication makes derivation cheap     |
-| The party              | It goes where people have been lately, and every fourth time to new work                        |
+| The party              | It goes where people have been lately, by lot, with better chances for new work                  |
 | Merchandise            | Physical figures and kits of popular avatars and builds                                         |
 
 Each tier is gated on demand, in the way that each task of [the plan](CORE.md#the-plan) is gated on its gate.
