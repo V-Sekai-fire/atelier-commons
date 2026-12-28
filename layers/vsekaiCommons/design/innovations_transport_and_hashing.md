@@ -14,7 +14,7 @@ entry. Nothing was run for it.
 - **What it is:** HTTP/3 WebTransport as a library with no socket and no clock: the host passes datagrams and the time
   in, and takes datagrams out. The same engine runs under the simulator, in the live program and in the map host.
 - **Where:** [`contrib/fz/src/transport/fz_quic.h`] (earlier version), [`contrib/fz/src/transport/fz_quic.cpp`] (earlier version),
-  [`contrib/fz/cmake/fz_picoquic.cmake`] (earlier version); its use in [`stepEdge`] of [`fdbserver/netphys/NetphysCore.h`].
+  [`contrib/fz/cmake/fz_picoquic.cmake`] (earlier version); its use in [`stepEdge`] (earlier version) of [`fdbserver/netphys/NetphysCore.h`] (earlier version).
 - **State:** [built and gated][states]. Gates [`web_transport_unreliable`][gates] (real QUIC engines on the simulator's network),
   [`netphysd-flow`][gates], [`feed-gate`][gates] and [`vis-gate`][gates].
 - **Evidence:** Paths other than `/zone` were added in commit `682b5b8`.
@@ -40,7 +40,7 @@ entry. Nothing was run for it.
 
 - **What it is:** A small certificate authority that mints a short-lived root, a server leaf and a client leaf for a
   session, with validity capped at 13 days, and a fixed clock for the simulator.
-- **Where:** [`contrib/fz/src/ca/`], [`fdbserver/netphys/NetphysLeaves.h`], [`fdbserver/netphys/NetphysFeed.h`].
+- **Where:** [`contrib/fz/src/ca/`], [`fdbserver/netphys/NetphysLeaves.h`], [`fdbserver/netphys/NetphysFeed.h`] (earlier version).
 - **State:** [built and ungated][states]. No gate of its own; [`netphysd-flow`][gates] keeps the path tested where the authority seeds
   itself from the system.
 - **Evidence:** The root has the same short life as its leaf and rotation is off by default, as [the

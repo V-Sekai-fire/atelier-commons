@@ -45,7 +45,7 @@ Each gate is one script under `gates/`. The 30 on `main`:
 | `windows-cross` | The Windows programs build, export and import correctly, pass the runtime's tests, and a cluster keeps its data after a kill | A missing export; a foreign library import; a key never written |
 
 Four more gates exist only on branches: `procedures` (both map branches), `accounts` (branch
-`spatial-fabric-accounts`), and `island_relay` and [`actor_scan`][plan] (branch `authority-on-role`). Their entries are in
+`spatial-fabric-accounts`), and [`island_relay`][gates] and `actor_scan` (branch `authority-on-role`). Their entries are in
 [the map host](innovations_map_host.md) and [the authority](innovations_authority.md).
 
 ## Judging

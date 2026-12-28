@@ -36,9 +36,9 @@ control "a public repository of a list without its link" "a public repository wi
 control "a link that says the same of a file that differs" "recorded as same, and the file here is another one" \
 	sed -i -E '/^path flake.nix\t/ s/\tearlier\t/\tsame\t/' links.tsv
 control "a link that says earlier of a file that is the same" "recorded as earlier, and the file here is the same" \
-	sed -i -E '/^path fdbserver\/netphys\/NetphysCore.h\t/ s/\tsame\t/\tearlier\t/' links.tsv
+	sed -i -E '/^path contrib\/fz\/src\/casync\/casync.cpp\t/ s/\tsame\t/\tearlier\t/' links.tsv
 control "a link to a line that does not hold the name" "the line it links to does not hold the name" \
-	sed -i -E '/^symbol .* stepEdge\tsame/ s/#L[0-9]+/#L1/' links.tsv
+	sed -i -E '/^symbol .* FlowRVStoreFloat\tsame/ s/#L[0-9]+/#L1/' links.tsv
 control "a file linked by the name of a branch" "must name a full commit" \
 	sed -i -E '/^path flake.nix\t/ s#/blob/[0-9a-f]{40}/#/blob/main/#' links.tsv
 control "a record of a repository that is not public" "not on the list of public ones" \
