@@ -509,6 +509,8 @@
         (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "island_physics" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/workloads/island_relay.cpp
         (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "island_relay" file.name && file.hasExt "toml") ./fdbserver/workloads)
+        ./fdbserver/workloads/island_players.cpp
+        (pkgs.lib.fileset.fileFilter (file: pkgs.lib.hasPrefix "island_players" file.name && file.hasExt "toml") ./fdbserver/workloads)
         ./fdbserver/core/include/fdbserver/core/ServerDBInfo.h
         ./fdbserver/core/include/fdbserver/core/Knobs.h
         ./fdbserver/core/ServerKnobs.cpp
