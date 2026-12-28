@@ -58,10 +58,10 @@ func _process(_delta: float) -> bool:
 		_problems.append("at the tick of the move the beacon went %.1f m" % moved)
 	if _points_at(Vector3.RIGHT, Vector3.ZERO, Vector3(0.0, 0.0, -10.0)) or not _points_at(Vector3.FORWARD, Vector3.ZERO, Vector3(0.0, 0.0, -10.0)):
 		_problems.append("the judge of the arrow passes an arrow a quarter turn off")
-	_beacon.featured_lines = PackedStringArray(["Lantern Circle / Maker of Lanterns, 2 Likes (local)"])
+	_beacon.host_line = "Lantern Circle / Maker of Lanterns"
 	_beacon.update(1920, Vector3.ZERO)
-	if not _beacon.label.text.contains("Featured:\nLantern Circle / Maker of Lanterns, 2 Likes (local)"):
-		_problems.append("the beacon does not list what is featured")
+	if not _beacon.label.text.contains("It would be at: Lantern Circle / Maker of Lanterns"):
+		_problems.append("the beacon does not say whose build the party would be at")
 	if _problems.is_empty():
 		print("PARTY_BEACON_PASS %d views agree; the move at tick 1920 took the beacon %.0f m; it says \"%s\"" % [checked, moved, _beacon.label.text.replace("\n", " | ")])
 	else:

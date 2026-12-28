@@ -1838,7 +1838,7 @@
       "title": "Party",
       "group": "who-is-here",
       "summary": "The party is the one event in the world: it goes to the build where people have been lately, and everyone is invited.",
-      "how": "Visits and uses of a build count for less as they age, and the party moves when another build has more. Every fourth move goes to new work. A load test uses a seeded point instead.",
+      "how": "Each build has a score from the time people spent there, which fades, and a lift while few know it. The party is drawn by lot, with better chances for a higher score.",
       "why": "It turns being together into an event, and it is a maker's reward: people. Joining is a choice, and nobody is moved who didn't ask.",
       "state": "designed",
       "where": [

@@ -143,8 +143,8 @@ removed earlier can't be listed here. No workload, guest tree or whole layer of 
 - **State:** [removed][states] on December 27, 2026, from the pages, the command, the authority and the client.
 - **Evidence:** It was called no currency, and it was one: a number to collect, which decided what everybody saw. That
   rewards collecting it. It told a maker nothing that people standing in the place don't tell better.
-- **Used by:** nothing. [Where the party goes](party.md#where-the-party-goes) takes its place, by visits and uses that fade
-  and aren't shown. The number 5 isn't given out again.
+- **Used by:** nothing. [Where the party goes](party.md#where-the-party-goes) takes its place, by stays that fade and
+  aren't shown. The number 5 isn't given out again.
 - **Easy to forget because:** most worlds of this kind have one, so it will be proposed again.
 - **Related:** [the game loop taken out and put back](#the-game-loop-taken-out-and-put-back).
 

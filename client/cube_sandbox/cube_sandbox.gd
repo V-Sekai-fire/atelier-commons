@@ -15,7 +15,7 @@ const CubeHold := preload("cube_hold.gd")
 const RoundTrip := preload("round_trip.gd")
 const PartyBeacon := preload("party_beacon.gd")
 const PartySchedule := preload("party_schedule.gd")
-const Likes := preload("likes.gd")
+const Builds := preload("builds.gd")
 const Discovery := preload("cube_sandbox_discovery.gd")
 const Schemes := preload("cube_sandbox_schemes.gd")
 const BodyCubes := preload("body_cubes.gd")
@@ -117,8 +117,8 @@ var _grab_resends := 0
 ## of it since: an answer names the cube and not the request, and the answer to a release sent twice can come after
 ## the next grab has gone. Set only when a release is sent again: the holder's first release is not refused. A grab that is truly refused is refused again when it is next asked.
 var _release_answer_until_usec := {}
-## Builds and their Likes, kept here while no authority keeps them (likes.gd).
-var likes := Likes.new()
+## The builds and where the party would go, kept here while no authority keeps them (builds.gd).
+var builds := Builds.new()
 ## cube key -> [where the hand left it, when], for cubes this person has just let go of.
 var _settling := {}
 ## Placements the authority has confirmed, oldest first: {zone, gid, commit_counter, tick, position_micrometres,
@@ -246,8 +246,6 @@ func set_person(p_source: Node3D) -> bool:
 func _on_person_action(p_action: StringName, p_pressed: bool) -> void:
 	if p_pressed and p_action == joint_step_action:
 		joints.cycle_mode()
-	elif p_pressed and p_action == &"like":
-		like_cube(pointed_cube())
 	elif p_action == &"grab":
 		if p_pressed:
 			_grab_with_hand()
@@ -578,7 +576,8 @@ func _show_party() -> void:
 	var wrist := camera.global_position - camera.global_basis.z * 0.6 - camera.global_basis.y * 0.2
 	if person != null and person.parts[1].valid:
 		wrist = (person.parts[1].pose as Transform3D).origin + Vector3.UP * 0.1
-	party.featured_lines = likes.featured_lines(party.seed_value, party_period())
+	var party_build := builds.party_build(party.seed_value, party_period())
+	party.host_line = "" if party_build.is_empty() else builds.caption(party_build)
 	party.update(_contract_tick(), wrist)
 
 
@@ -610,15 +609,15 @@ func _confirm_placements() -> void:
 				echoed_milliseconds = (int(pending.echoed_usec) - int(pending.started_usec)) / 1e3,
 				circle = circle, creator_name = creator_name,
 			})
-			likes.add_build(placements[placements.size() - 1], party_period())
+			builds.add_build(placements[placements.size() - 1], party_period())
 		pending_placements.erase(cube_key)
 		_paint_cubes()
 
 
-## What is shown on a build: who made it, as "circle / creator name" and never an account, and its Likes. No message
-## carries either yet, so a client shows only what its own likes.gd holds.
+## What is shown on a build: who made it, as "circle / creator name" and never an account. No message carries
+## it yet, so a client shows only what its own builds.gd holds.
 func _caption_build(p_cube_key: String, p_node: Node3D) -> void:
-	var build_key := likes.build_on(p_cube_key)
+	var build_key := builds.build_on(p_cube_key)
 	var label: Label3D = p_node.get_node_or_null("MadeBy")
 	if build_key.is_empty():
 		if label != null:
@@ -631,7 +630,7 @@ func _caption_build(p_cube_key: String, p_node: Node3D) -> void:
 		label.pixel_size = 0.0012
 		label.position = Vector3.UP * CUBE_SIZE_METRES
 		p_node.add_child(label)
-	label.text = likes.caption(build_key)
+	label.text = builds.caption(build_key)
 
 
 ## The party's period now, by the island's heartbeat; 0 before one has come.
@@ -644,12 +643,6 @@ func party_period() -> int:
 ## The tick of the last heartbeat, at the contract's 32 a second.
 func _contract_tick() -> int:
 	return int(feed.last_heartbeat.tick) / (1 if hello.welcomed else NETPHYSD_TICKS_PER_CONTRACT_TICK)
-
-
-## This person gives a Like to the build standing on a cube. A cube with no confirmed build on it, a pending
-## placement among them, has nothing to Like.
-func like_cube(p_cube_key: String) -> Likes.Outcome:
-	return likes.give(p_cube_key, player, party_period())
 
 
 ## A grab whose request or answer was lost is asked again, until the authority answers: after about the time an
@@ -777,7 +770,7 @@ func _draw_cubes() -> void:
 			node = _new_cube(cube)
 			_cubes[cube_key] = node
 		if cube.owner != 0:
-			likes.taken_up(cube_key, cube.hlc) # taken up again: what was placed no longer stands here
+			builds.taken_up(cube_key, cube.hlc) # taken up again: what was placed no longer stands here
 		_caption_build(cube_key, node)
 		var position := EntityPacket.position_metres(cube.position_micrometres)
 		if held != null and held.gid == cube.gid and held.zone == cube.zone and not own_from_feed:

@@ -20,7 +20,7 @@ var point_micrometres := PackedInt64Array([0, 0])
 var point_metres := Vector3.ZERO
 var seconds_to_move := 0.0
 var distance_metres := 0.0
-var featured_lines := PackedStringArray()
+var host_line := ""
 
 var _pillar := MeshInstance3D.new()
 var _ring := MeshInstance3D.new()
@@ -82,8 +82,8 @@ func update(p_contract_tick: int, p_wrist: Vector3) -> void:
 		arrow.global_transform = Transform3D(Basis(forward.cross(Vector3.UP), forward, Vector3.UP), p_wrist)
 	label.global_position = p_wrist + Vector3.UP * 0.08
 	label.text = "Party %d m, moves in %d s (%s)" % [roundi(distance_metres), ceili(seconds_to_move), PREVIEW_NOTE]
-	if not featured_lines.is_empty():
-		label.text += "\nFeatured:\n" + "\n".join(featured_lines)
+	if not host_line.is_empty():
+		label.text += "\nIt would be at: " + host_line
 
 
 ## The way the arrow points, level, in the world.

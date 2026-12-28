@@ -8,13 +8,13 @@ extends SceneTree
 ##     --gw=https://127.0.0.1:7483/zone --disc=http://127.0.0.1:7484/cert-hash --zone=7777 --party-seed=7
 ##     [--second=0] [--wear=1 --avatar=PATH --capture=DIR] [--net-delay-ms=N --net-jitter-ms=N --net-loss-percent=N]
 ## The first person looks round (right-button drag), walks (W), raises both hands (Q, E), looks at a cube so that
-## the right hand points at it, grabs it (G), carries it by looking aside, puts it down by letting G go, gives the
-## build a Like (L), and has the party's beacon counting down. Each step is required of the first client and, where
+## the right hand points at it, grabs it (G), carries it by looking aside, puts it down by letting G go, sees
+## who made it, and has the party's beacon counting down. Each step is required of the first client and, where
 ## there is something to see, of the second: the body moving, the cube carried, the cube at its recorded place.
 ## Then the second person takes the placed cube from where it lies, carries it and puts it down, the first seeing
-## each, and the first Likes the second's build. One keyboard is one keyboard, so only the first person is driven
-## through the input; the second's poses are set. No authority keeps a Like, so the two clients are handed one
-## likes.gd between them. A peer is seen as three cubes: nobody's avatar is sent.
+## each and who made it. One keyboard is one keyboard, so only the first person is driven
+## through the input; the second's poses are set. No authority keeps a build's maker, so the two clients are
+## handed one builds.gd between them. A peer is seen as three cubes: nobody's avatar is sent.
 ## --second=0 is a control: with no second participant every "seen by the second" must fail. --wear=1 has the first
 ## person wear the avatar; with --capture=DIR and a window, their own view and a spectator's are saved there.
 ## Prints a FLAT line a step, the times, then FLAT_PERSON_PASS or FLAT_PERSON_FAIL.
@@ -22,7 +22,7 @@ extends SceneTree
 const SCENE_PATH := "res://cube_sandbox/cube_sandbox.tscn"
 const Desktop := preload("res://cube_sandbox/pose_source_desktop.gd")
 const Puppet := preload("puppet_pose_source.gd")
-const Likes := preload("res://cube_sandbox/likes.gd")
+const Builds := preload("res://cube_sandbox/builds.gd")
 const Avatar := preload("res://cube_sandbox/avatar.gd")
 const EntityPacket := preload("res://cube_sandbox/entity_packet.gd")
 const FIRST := 201
@@ -35,12 +35,12 @@ var _first: Node
 var _second: Node
 var _desktop: Node3D
 var _puppet: Node3D
-var _shared := Likes.new()
+var _shared := Builds.new()
 var _with_second := true
 var _wear := false
 var _capture := ""
-var _steps: Array[String] = ["connect", "look round", "walk", "raise hands", "point", "grab", "carry", "place", "like", "beacon",
-		"second takes it", "second carries it", "second places it", "like the second's", "done"]
+var _steps: Array[String] = ["connect", "look round", "walk", "raise hands", "point", "grab", "carry", "place", "made by", "beacon",
+		"second takes it", "second carries it", "second places it", "done"]
 var _step := 0
 var _step_started_ms := 0
 var _problems := PackedStringArray()
@@ -81,7 +81,7 @@ func _initialize() -> void:
 	_first.set("wear_avatar", _wear)
 	_first.circle = "Lantern Circle"
 	_first.creator_name = "Maker of Lanterns"
-	_first.likes = _shared
+	_first.builds = _shared
 	if _with_second:
 		var viewport := SubViewport.new()
 		viewport.size = Vector2i(1280, 720)
@@ -93,7 +93,7 @@ func _initialize() -> void:
 		_second.set("wear_avatar", false)
 		_second.circle = "Harbour Circle"
 		_second.creator_name = "Rope Walker"
-		_second.likes = _shared
+		_second.builds = _shared
 	_step_started_ms = Time.get_ticks_msec()
 
 
@@ -304,19 +304,14 @@ func _process(p_delta: float) -> bool:
 					_fail("the second participant is fed the placed cube %.3f m from its recorded place" % off)
 				_next("put down: answered after %.0f ms, recorded after %.0f ms; the second is fed it %.3f m from the record" % [
 						record.answered_milliseconds, record.pending_milliseconds, off])
-		"like":
-			var cube_at: Vector3 = (_first.cube_nodes()[_cube] as Node3D).global_position
-			if _look_at(cube_at) and _first.pointed_cube() == _cube and not _before.has("pressed"):
-				_before["pressed"] = _seconds()
-			if _before.has("pressed"):
-				_key(KEY_L, _seconds() - float(_before["pressed"]) < 0.3)
-				if _seconds() - float(_before["pressed"]) > 0.6:
-					var count := _shared.count(_shared.build_on(_cube))
-					var label: Label3D = (_first.cube_nodes()[_cube] as Node).get_node_or_null("MadeBy")
-					var shown := "" if label == null else label.text.replace("\n", ", ")
-					if count != 1 or not shown.contains("1 Like (local)"):
-						_fail("after L the build has %d Likes and shows \"%s\"" % [count, shown])
-					_next("L gave the build a Like; it shows \"%s\"" % shown)
+		"made by":
+			if _seconds() > 0.6:
+				for person: Node in [_first, _second]:
+					var label: Label3D = null if person == null else (person.cube_nodes()[_cube] as Node).get_node_or_null("MadeBy")
+					var shown := "" if label == null else label.text
+					if shown != "Lantern Circle / Maker of Lanterns":
+						_fail("player %d shows \"%s\" on the build" % [0 if person == null else person.player, shown])
+				_next("both show who made the build")
 		"beacon":
 			if not _before.has("to move") and _first.party != null and _first.party.period >= 0:
 				_before["to move"] = _first.party.seconds_to_move
@@ -366,18 +361,6 @@ func _process(p_delta: float) -> bool:
 					_fail("the first is fed the second's placement %.3f m from its record and shows \"%s\"" % [off, shown])
 				_next("the second put it down, recorded after %.0f ms; the first is fed it %.3f m from the record and shows \"%s\"" % [
 						record.pending_milliseconds, off, shown])
-		"like the second's":
-			var cube_at: Vector3 = (_first.cube_nodes()[_cube] as Node3D).global_position
-			if _look_at(cube_at) and _first.pointed_cube() == _cube and not _before.has("pressed"):
-				_before["pressed"] = _seconds()
-			if _before.has("pressed"):
-				_key(KEY_L, _seconds() - float(_before["pressed"]) < 0.3)
-				if _seconds() - float(_before["pressed"]) > 0.8:
-					var label: Label3D = (_second.cube_nodes()[_cube] as Node).get_node_or_null("MadeBy")
-					var shown := "" if label == null else label.text.replace("\n", ", ")
-					if not shown.contains("1 Like (local)"):
-						_fail("the second's client shows \"%s\" on its build after the first's Like" % shown)
-					_next("the first Liked it with L; the second's client shows \"%s\"" % shown)
 		"done":
 			return _finish()
 	return false

@@ -20,7 +20,7 @@ table to it.
 | 2    | `build`     | a client      | implemented on `main` ([the layout](#the-build-command)) |
 | 3    | `move`      | a client      | [the layout](#move) is fixed; no authority on `main` takes it           |
 | 4    | `party`     | the authority | [the layout](#the-party) is fixed; no authority on `main` sends it      |
-| 5    | none        | nobody        | was the Like, which is [removed](innovations_removed.md#the-like). It's refused, and isn't given out again |
+| 5    | retired     | nobody        | was the Like, which is [removed](innovations_removed.md#the-like). It's refused, and isn't given out again |
 | 6    | `layer`     | a client      | [the layout](#layer) is fixed; no authority on `main` takes it          |
 | 7    | `hello`     | a client      | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes it |
 | 8    | `welcome`   | the authority | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` sends it |

@@ -552,8 +552,8 @@ them.
 
 The rule is on [party](party.md#where-the-party-goes). `fdbserver/islandauthority/featuring.h` states it for the authority
 and `client/cube_sandbox/featuring.gd` for the client, and `gates/scripts/featured_vectors.py` writes the cases that both
-must agree with. The role doesn't call it. What it lacks is the rows: nothing records that a person came to a build, that
-they came by the party's invitation, or that they used it. Until it has them, the role announces the load test's point.
+must agree with, and plays made-up days with it. The role doesn't call it. What it lacks is the rows: nothing records how long a person stayed at a build, what
+they did there, or that the party's invitation brought them. Until it has them, the role announces the load test's point.
 
 ### Entering an overlay
 

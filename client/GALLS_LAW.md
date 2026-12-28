@@ -136,8 +136,8 @@ the replacement first.
 | A grab that follows the hand, shown pending | A hold drawn at the hand | 8, from 1 |
 | Placing | Letting go | 8, from 1 |
 | The party's schedule and beacon | A local preview only. No authoritative party exists | 8 |
-| The Like | A local count only. No authority keeps one | 8 |
-| What the party features | None: the whole rule arrived at once, the simpler "top of the list" only as its control | 8 |
+| The Like | A local count only. Removed on 28 December 2026 | 8 |
+| Where the party goes | None: the rule of 28 December 2026 took the place of one for four featured builds, and nothing runs it | 8 |
 | The fast prediction path | The wide path | 9, from 7 |
 | The rendered head check | The count of triangles | 9, from 6 |
 | Arm calibration | None as a landing: the length from stature is its first step, inside it | 9 |
@@ -149,7 +149,7 @@ the replacement first.
 
 Arrived whole, with no simpler working predecessor: the joint display, featuring, arm calibration. Came in the
 wrong order: the lasso before the cone pick. Designed on a page only, with nothing working on `main`: a peer's
-avatar (a peer is three cubes), an authoritative party, an authoritative Like, a build command, prediction of
+avatar (a peer is three cubes), an authoritative party, a build command, prediction of
 one's own walking.
 
 ## What to change in how work lands

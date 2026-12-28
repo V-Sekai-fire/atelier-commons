@@ -654,10 +654,10 @@ the bad case it is shorter than the answers' time plus four deviations and so re
 its floor, ceiling and doubling, and to asking again for nothing in under 2% of answers; a wait of the floor alone
 at a distance (100%) and a wait with no deviations added (50%) are caught.
 
-## Placing, the party, and the Like
+## Placing, builds, and the party
 
 All of this is the client's half of the game loop of `layers/vsekaiCommons/design/CORE.md`. No authority has a
-build command, announces a party or keeps a Like, so what is not the authority's is local and says so.
+build command or announces a party, so what is not the authority's is local and says so.
 
 **Placing.** Letting go of a cube with the hand slower than 0.25 m/s is a placement: the last pose goes up with
 no velocity, so the cube is put down at rest where the hand is (in the air it then falls: the authority's physics
@@ -667,7 +667,7 @@ back as nobody's, in one place for 0.25 s; only then is it recorded (`placements
 authority's commit counter on the cube, its place, and three times: to the answer, to the first sight of the cube
 as nobody's, and to the record, which holds the wait for rest. A placement another player took first, or one the
 authority refused, is not recorded. `--circle=` and `--creator-name=` say who makes what this person places, and
-a build shows "circle / creator name" and its Likes; never a player number or an account.
+a build shows "circle / creator name"; never a player number or an account.
 `tests/cube_sandbox/placement.gd` (live, two clients): three placements were answered and echoed in 28 to 122 ms on the desk
 and recorded 375 to 753 ms after the hand let go (the 0.25 s of rest and the cube settling onto the floor), each
 within 0.01 m of the hand and fed to the second participant within 0.01 m of the record. How near the record is to
@@ -698,34 +698,23 @@ another program from that statement, for the authority's side to agree with.
 wrist (low in front of the camera without a tracked person) a level arrow toward it, the distance and the seconds
 to the next move, marked "local preview". It follows the island's heartbeat, at two of this authority's ticks to
 one of the contract's. `tests/cube_sandbox/party_beacon_test.gd` checks the point, the arrow from either side of
-the party, the countdown and the words. `cube_sandbox/command_packets.gd` reads and writes the party's command, the Like, LAYER and
+the party, the countdown and the words. `cube_sandbox/command_packets.gd` reads and writes the party's command, LAYER and
 the session's commands as `commands.md` has them, and `tests/cube_sandbox/command_packets_test.gd` holds it to
 `command_vectors.json`. The client sends none of them, since today's authority would take any 100 bytes it does not
 know for a pushed pose. Of the answers it takes "pending" as no answer yet, and asks again after "busy".
 
-**The Like.** A tracked person points at a build and gives it a Like (`L` on the desktop source; the right
-controller's lower button in a headset, which has not been tried on one). It is give-only: once a person a
-build, nothing to take it back with. A cube with no confirmed build on it, a pending placement among them, has
-nothing to Like. The count is shown on the build with "(local)": `cube_sandbox/likes.gd` keeps it in the client.
-`tests/cube_sandbox/like_session.gd` (live, two clients handed one `likes.gd` between them, standing in for the
-authority; the Likes are given by calling the client, not by pointing): three builds of two circles; counts 2, 1
-and 1; both clients show each build's circle, creator name and count; a second Like from the same person, a Like
-on a pending placement and a Like on an unplaced cube are refused.
+**Builds.** A confirmed placement is a build, and it says who made it. `cube_sandbox/builds.gd` keeps the builds in the
+client, since no authority keeps them for it. `tests/cube_sandbox/build_session.gd` (live, two clients handed one
+`builds.gd` between them, standing in for the authority) requires that three builds of two circles show their circle and
+creator name on both clients, and that a pending placement and an unplaced cube are no builds. It has not been run since it
+was changed on 28 December 2026: it needs the live desk.
 
-**What is featured.** `cube_sandbox/featuring.gd` is the proposed rule of `party.md` as a function of the rows
-and the seed: four slots a period, Likes counted over 60 periods, a sit-out of 4, one slot a circle, the first
-slot kept for work never featured, the rest drawn with weight 1 plus recent Likes, the three tiers taking turns.
-The tiers are bands of a circle's Likes (under 10, under 100, more) and are never shown. The file's head states
-the draws exactly, and `layers/vsekaiCommons/design/featured_vectors.json`, shared likewise, holds four scenarios, 44 periods:
-three written by another program from that statement, and one, two creator names in one circle, written by the
-authority's side. The beacon lists the period's featured builds. `tests/cube_sandbox/featuring_test.gd`:
-the vectors agree; over 240 periods of a world with one great circle, six middle ones and new work every period,
-something new is featured every period, no circle holds two slots, no build returns inside its sit-out and every
-tier is featured every period; a build with nine Likes is featured 7 times in 60 periods against 1.17 for one
-alike without, and the leader in 13% of periods. Each rule taken away is caught: no kept slot, 104 periods with
-nothing new; no sit-out, 248 early returns; no circle limit, 86 double slots; one scale for all, a tier waits 27
-periods; Likes ignored, 2 times against 1.19; the strict top of the list, the leader in every period and nothing
-new in 239.
+**Where the party goes.** `cube_sandbox/featuring.gd` is the rule of `party.md` as a function of the rows and the seed: a
+score for each build and a draw. `gates/scripts/featured_vectors.py` states it exactly and writes
+`layers/vsekaiCommons/design/featured_vectors.json`, seven scenarios and 1505 periods that the authority's side reads
+too. `tests/cube_sandbox/featuring_test.gd`: all agree, and each of nine parts of the rule taken away is caught. The beacon
+names the build where the party would be. Its place is still the seeded schedule's, and no client records anybody's stay, so
+in this preview new and little-known builds have the chances.
 
 **The correction after dead reckoning is blended.** When a packet comes for a body that was being reckoned, the
 true place is not the reckoned one. The body keeps the difference as an offset that runs out over
@@ -940,7 +929,6 @@ To try it, with the desk up (`desk/live_desk_start.sh`, from WSL) and `godot` th
 | `Q`, `E` | Raises the left hand, the right hand |
 | `R`, `F` | Pushes both hands forward, and back |
 | `G` held | Grabs the cube the `+` is on; it is carried while held, by looking. Let go with the view still and it is put down |
-| `L` | Gives a Like to the build the `+` is on |
 | `B`, `J`, `K` | Steps the joint display; `J` steps it too; `K` draws it in front |
 
 `--avatar=<a .vrm>` chooses the avatar (Mire when she has been fetched), `--circle=` and `--creator-name=` say who
@@ -949,10 +937,11 @@ makes what is placed. A second person is the same line with `--player=202 --body
 `tests/cube_sandbox/flat_person.gd` is that person as a check, in the live suite. The first client is driven by key
 and mouse events alone: keys through the engine's `Input`, whose state the pose source reads as it reads a real
 key, and mouse moves into the client's viewport, where a window's events go. It looks round, walks, raises both
-hands, looks at a cube so that the hand points at it, grabs, carries, puts down, gives a Like, and has the beacon
+hands, looks at a cube so that the hand points at it, grabs, carries, puts down, sees who made it, and has the beacon
 counting down; a second client must see the head turn, the head walk, the hands rise, the cube carried and the
 cube at its recorded place. Then the second person takes that cube from where it lies, carries it and puts it
-down, the first seeing each, and the first Likes the second's build with `L`. Passes on both engines. Measured on
+down, the first seeing each and who made it. It has not been run since the Like was taken out of it on 28 December 2026.
+Before that it passed on both engines. Measured on
 24 December 2026 (the custom engine, then the release):
 
 | | No added delay | London-Sydney typical (141.5 ms each way, 5 ms, 0.1%) |
@@ -984,8 +973,8 @@ head (the hands ride at fixed places under the view, up or down, in or out), tur
 thing down anywhere but where they are looking; and see their own body cubes out of the way (the three cubes of
 their own body are drawn on their head and hands, in front of the avatar's hands). What a person in a headset
 cannot do that a person at a desk can: walk (there is no movement in a headset but their own steps). Neither can
-see another person's avatar: a peer is three cubes. A Like is counted in the client that gave it, since no
-authority keeps one; the check hands its two clients one count between them.
+see another person's avatar: a peer is three cubes. No authority says who made a
+build; the check hands its two clients one `builds.gd` between them.
 
 Three more things it showed and did not change. The beacon counts the island's ticks, and this authority ticks
 at 34 to 49 a second where the contract counts on 64 of its ticks, so a countdown of 60 runs about 90 seconds by

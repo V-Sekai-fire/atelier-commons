@@ -4,8 +4,8 @@ extends "pose_source.gd"
 ## A person at a desk: the mouse and keyboard move a head and two hands, so everything a headset does can be used
 ## flat, and a flat participant has a body. Hold the right mouse button and move to look; W A S D walk; Q and E
 ## raise the left and the right hand; R and F push both hands forward and back; G grabs what the right hand points
-## at, which is what the middle of the view is on, and letting G go lets go (slowly: a placement); L gives a Like to
-## the build pointed at; B steps the joint display.
+## at, which is what the middle of the view is on, and letting G go lets go (slowly: a placement); B steps the
+## joint display.
 
 const HEAD_HEIGHT := 1.6
 const WALK_METRES_PER_SECOND := 1.5
@@ -79,5 +79,4 @@ func sample(p_delta: float, p_tick: int) -> void:
 		_set_part(hand + 1, Transform3D(Basis.looking_at(looked_at - hand_at, Vector3.UP), hand_at), true)
 	_set_action(ACTION_GRAB, Input.is_key_pressed(KEY_G))
 	_set_action(ACTION_JOINT_STEP, Input.is_key_pressed(KEY_B))
-	_set_action(ACTION_LIKE, Input.is_key_pressed(KEY_L))
 	camera.global_transform = parts[HEAD].pose

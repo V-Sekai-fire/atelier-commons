@@ -6,6 +6,9 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-28: [where the party goes](party.md#where-the-party-goes) is one score and a draw, in place of the shortest stay, the
+  wait, and the move kept for new work that were written the day before. The page says which studies it rests on. The rule is
+  written for the authority and the client, and nothing runs it yet.
 - 2026-12-27: [the game loop](CORE.md#the-game-loop) is shorter, and the Like is [removed](innovations_removed.md#the-like).
   People who come and use a build are the reward, and [the party goes](party.md#where-the-party-goes) where they have been
   lately. Joining it is a choice, and nobody is moved. The jump every minute is the load test's. The proposal that the

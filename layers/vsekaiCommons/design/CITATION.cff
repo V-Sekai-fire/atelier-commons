@@ -7,7 +7,7 @@ abstract: >-
   via the GuestRV ECALL ABI) and a closed geometric IR (CSG / SDF / Slug plus
   the one factored primitive loop x keyframes x basis). The 100-byte entity
   packet is the wire, the party is the seeded swarm event, and a
-  demand-validated content lifecycle (the Like as its give-only signal) funds
+  demand-validated content lifecycle (people who come and use a build) funds
   it. Two design documents: the core contract, which opens with the plan on
   one sheet, and the ABI and wire.
 type: software
