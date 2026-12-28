@@ -159,16 +159,28 @@ void check_refused(std::string const& p_line) {
 	require(!taken, "taken, and it must be refused: " + text(p_line, "name"));
 }
 
-// An endpoint row becomes the fields of a redirect, and a row that is no IPv4 endpoint leaves them zeros.
+// An endpoint row becomes the fields of a redirect and back, with either kind of address. One that is no endpoint
+// leaves them zeros.
 void check_endpoint() {
 	Redirect redirect;
 	set_endpoint(redirect, "192.0.2.7:4433:4434:4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8");
 	std::vector<uint8_t> hash = bytes("e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff");
 	require(std::equal(hash.begin(), hash.end(), redirect.certificate_hash.begin()), "the row's hash was read wrongly");
 	require(endpoint_of(redirect) == "192.0.2.7:4433:4434:", "the row's endpoint was read as " + endpoint_of(redirect));
+	Redirect by_ipv6;
+	set_endpoint(by_ipv6, "[2001:db8::7]:4433:4434:4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8");
+	require(endpoint_of(by_ipv6) == "[2001:db8::7]:4433:4434:", "an IPv6 row was read as " + endpoint_of(by_ipv6));
+	require(by_ipv6.address[0] == 0x20 && by_ipv6.address[15] == 7, "an IPv6 row's address is in the wrong order");
+	require(by_ipv6.certificate_hash == redirect.certificate_hash, "an IPv6 row's hash was read wrongly");
 	Redirect unknown;
-	for (std::string const& row :
-	     { "", "192.0.2:1:2:", "192.0.2.256:1:2:", "192.0.2.7:65536:2:", "192.0.2.7:1", "[::1]:1:2:" }) {
+	for (std::string const& row : { "",
+	                                "192.0.2:1:2:",
+	                                "192.0.2.256:1:2:",
+	                                "192.0.2.7:65536:2:",
+	                                "192.0.2.7:1",
+	                                "[::1:1:2:",
+	                                "[::1]1:2:",
+	                                "[::g]:1:2:" }) {
 		set_endpoint(unknown, row);
 		require(unknown == Redirect{}, "the row " + std::string(row) + " was taken for an endpoint");
 	}

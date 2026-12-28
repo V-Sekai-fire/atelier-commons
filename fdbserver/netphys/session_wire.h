@@ -27,6 +27,9 @@
 
 #include "fdbserver/netphys/NetphysWire.h"
 
+#include <arpa/inet.h>
+
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -197,31 +200,43 @@ inline bool decode_redirect(const uint8_t* p_packet, size_t p_count, Redirect& r
 
 constexpr char BASE64URL_DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-// The endpoint row "a.b.c.d:port:discovery port:certificate hash in base64url" in the fields of a redirect. An
-// address that is not IPv4 leaves the endpoint unknown, and a hash that is not 32 bytes leaves only the hash out.
+// The endpoint row "address:port:discovery port:certificate hash in base64url" in the fields of a redirect. The address
+// is a.b.c.d, or an IPv6 one in square brackets. One that is neither leaves the endpoint unknown, and a hash that is
+// not 32 bytes leaves only the hash out.
 inline void set_endpoint(Redirect& r_redirect, std::string const& p_row) {
-	std::array<uint64_t, 6> numbers = {};
-	size_t at = 0;
-	for (size_t field = 0; field < numbers.size(); field++) {
+	std::array<uint8_t, 16> address = {};
+	bool bracketed = !p_row.empty() && p_row[0] == '[';
+	size_t ends = p_row.find(bracketed ? ']' : ':');
+	if (ends == std::string::npos) {
+		return;
+	}
+	std::string const host = p_row.substr(bracketed ? 1 : 0, ends - (bracketed ? 1 : 0));
+	if (!bracketed) {
+		address[10] = address[11] = 0xff;
+	}
+	if (inet_pton(bracketed ? AF_INET6 : AF_INET, host.c_str(), address.data() + (bracketed ? 0 : 12)) != 1) {
+		return;
+	}
+	size_t at = ends + (bracketed ? 1 : 0);
+	if (at >= p_row.size() || p_row[at] != ':') {
+		return;
+	}
+	at++;
+	std::array<uint32_t, 2> ports = {};
+	for (uint32_t& port : ports) {
 		size_t first = at;
 		while (at < p_row.size() && at - first < 5 && p_row[at] >= '0' && p_row[at] <= '9') {
-			numbers[field] = numbers[field] * 10 + (uint64_t)(p_row[at] - '0');
+			port = port * 10 + (uint32_t)(p_row[at] - '0');
 			at++;
 		}
-		char ends_with = field < 3 ? '.' : ':';
-		if (at == first || at >= p_row.size() || p_row[at] != ends_with ||
-		    numbers[field] > (field < 4 ? 255u : 65535u)) {
+		if (at == first || at >= p_row.size() || p_row[at] != ':' || port > 65535) {
 			return;
 		}
 		at++;
 	}
-	r_redirect.address = {};
-	r_redirect.address[10] = r_redirect.address[11] = 0xff;
-	for (size_t part = 0; part < 4; part++) {
-		r_redirect.address[12 + part] = (uint8_t)numbers[part];
-	}
-	r_redirect.port = (uint16_t)numbers[4];
-	r_redirect.discovery_port = (uint16_t)numbers[5];
+	r_redirect.address = address;
+	r_redirect.port = (uint16_t)ports[0];
+	r_redirect.discovery_port = (uint16_t)ports[1];
 	std::string const digits = p_row.substr(at);
 	if (digits.size() != 43) {
 		return;
@@ -245,16 +260,18 @@ inline void set_endpoint(Redirect& r_redirect, std::string const& p_row) {
 	r_redirect.certificate_hash = hash;
 }
 
-// The row with its hash left out, "a.b.c.d:port:discovery port:", or nothing when the redirect gives no IPv4 endpoint.
+// The row with its hash left out, or nothing when the redirect gives no endpoint.
 inline std::string endpoint_of(Redirect const& p_redirect) {
-	if (p_redirect.port == 0 || p_redirect.address[10] != 0xff || p_redirect.address[11] != 0xff) {
+	if (p_redirect.port == 0) {
 		return std::string();
 	}
-	std::string row;
-	for (size_t part = 0; part < 4; part++) {
-		row += (part == 0 ? "" : ".") + std::to_string(p_redirect.address[12 + part]);
-	}
-	return row + ":" + std::to_string(p_redirect.port) + ":" + std::to_string(p_redirect.discovery_port) + ":";
+	std::array<uint8_t, 12> mapped = {};
+	mapped[10] = mapped[11] = 0xff;
+	bool is_ipv4 = std::equal(mapped.begin(), mapped.end(), p_redirect.address.begin());
+	char host[INET6_ADDRSTRLEN] = {};
+	inet_ntop(is_ipv4 ? AF_INET : AF_INET6, p_redirect.address.data() + (is_ipv4 ? 12 : 0), host, sizeof host);
+	return (is_ipv4 ? std::string(host) : "[" + std::string(host) + "]") + ":" + std::to_string(p_redirect.port) + ":" +
+	       std::to_string(p_redirect.discovery_port) + ":";
 }
 
 // The party's announcement, which the authority sends to every session as it sends the heartbeat: the seed of the
