@@ -1,14 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends RefCounted
-## The party, the Like, LAYER and the session's commands, as layers/vsekaiCommons/design/commands.md has them. A
+## The party, LAYER and the session's commands, as layers/vsekaiCommons/design/commands.md has them. A
 ## command's data is one run of 78 bytes, which is bytes 4-39 of the packet and then 56-97; sub_index holds the type in
 ## its low 16 bits and the bytes used in its high 16. A field is read as a signed whole number where it has 64 bits,
 ## because the script has no wider one. The client sends none of these yet: no authority on main takes them.
 
 const EntityPacket := preload("entity_packet.gd")
 const TYPE_PARTY := 4
-const TYPE_LIKE := 5
 const TYPE_LAYER := 6
 const TYPE_HELLO := 7
 const TYPE_WELCOME := 8
@@ -23,7 +22,6 @@ const SESSION: Array = [[&"zone", 4], [&"player", 4], [&"token", 8]]
 ## type -> its fields in order, each with its bytes. A field of more than 8 bytes is kept as bytes.
 const RUNS := {
 	TYPE_PARTY: [[&"zone", 4], [&"seed", 8], [&"period", 8], [&"x", 8], [&"z", 8], [&"radius_millimeters", 4], [&"ticks_to_next_move", 4]],
-	TYPE_LIKE: [[&"zone", 4], [&"gid", 4], [&"commit_counter", 8], [&"player", 4]],
 	TYPE_LAYER: [[&"zone", 4], [&"player", 4], [&"overlay", 4], [&"identity", 4]],
 	TYPE_HELLO: SESSION,
 	TYPE_WELCOME: SESSION,

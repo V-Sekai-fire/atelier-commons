@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
 extends SceneTree
-## The party, the Like, LAYER, the session's commands, requests and answers, against the known answers that
+## The party, LAYER, the session's commands, requests and answers, against the known answers that
 ## gates/scripts/command_vectors.py writes (layers/vsekaiCommons/design/command_vectors.json). Run, in client/:
 ##   godot --headless --path . --script res://tests/cube_sandbox/command_packets_test.gd [-- --vectors=DIR]
 ## Each packet decodes to the fields beside it and encodes back; each refused packet is refused; a request is the
@@ -11,7 +11,7 @@ const Commands := preload("res://cube_sandbox/command_packets.gd")
 const CubeFeed := preload("res://cube_sandbox/cube_feed.gd")
 const CubeHold := preload("res://cube_sandbox/cube_hold.gd")
 const TYPES := {
-	party = Commands.TYPE_PARTY, like = Commands.TYPE_LIKE, layer = Commands.TYPE_LAYER, hello = Commands.TYPE_HELLO,
+	party = Commands.TYPE_PARTY, layer = Commands.TYPE_LAYER, hello = Commands.TYPE_HELLO,
 	welcome = Commands.TYPE_WELCOME, redirect = Commands.TYPE_REDIRECT, bye = Commands.TYPE_BYE,
 }
 const OPERATIONS := { grab = CubeHold.OP_GRAB, state = CubeHold.OP_STATE, release = CubeHold.OP_RELEASE, reset = CubeHold.OP_RESET }

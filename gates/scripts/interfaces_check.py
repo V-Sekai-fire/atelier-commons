@@ -58,7 +58,7 @@ def unique(kind, *tables):
 
 unique("packet class", wire["packet_classes"], wire["packet_classes_retired"])
 unique("part", wire["tracked_parts"])
-unique("command type", wire["command_types"])
+unique("command type", wire["command_types"], wire["command_types_retired"])
 unique("operation", wire["operations"])
 unique("answer", wire["answers"], wire["answers_never_sent"])
 
@@ -118,7 +118,7 @@ def numbers(page, heading, kind, wanted, retired=()):
 
 numbers("entity_packet.md", "Classes", "packet class", wire["packet_classes"], wire["packet_classes_retired"].values())
 numbers("entity_packet.md", "The parts of a body", "part", wire["tracked_parts"])
-numbers("commands.md", "The command types", "command type", wire["command_types"])
+numbers("commands.md", "The command types", "command type", wire["command_types"], wire["command_types_retired"].values())
 numbers("commands.md", "The operations", "operation", wire["operations"])
 numbers("commands.md", "The answers", "answer", {**wire["answers"], **wire["answers_never_sent"]})
 
@@ -152,7 +152,7 @@ def layout(page, heading, wanted):
             fault(f"{page}, {heading}: the table has {row[2]} at {row[0]}, {row[1]} bytes, {row[3]}, and the reference has not")
 
 
-for heading, name in (("MOVE", "move"), ("The party", "party"), ("The Like", "like"), ("LAYER", "layer"),
+for heading, name in (("MOVE", "move"), ("The party", "party"), ("LAYER", "layer"),
                       ("HELLO, WELCOME, and BYE", "hello"), ("HELLO, WELCOME, and BYE", "welcome"),
                       ("HELLO, WELCOME, and BYE", "bye"), ("REDIRECT", "redirect")):
     layout("commands.md", heading, wire["command_runs"][name])
@@ -179,7 +179,7 @@ for name, number in wire["tracked_parts"].items():
     constant(PLAYER, "PART_" + name.upper(), number)
 constant(PLAYER, "COMMAND_MOVE", wire["command_types"]["move"])
 COMMANDS = "client/cube_sandbox/command_packets.gd"
-for name in ("party", "like", "layer", "hello", "welcome", "redirect", "bye"):
+for name in ("party", "layer", "hello", "welcome", "redirect", "bye"):
     constant(COMMANDS, "TYPE_" + name.upper(), wire["command_types"][name])
 for name in ("grab", "state", "release", "reset"):
     constant("client/cube_sandbox/cube_hold.gd", "OP_" + name.upper(), wire["operations"][name])
@@ -198,7 +198,7 @@ constant("fdbserver/netphys/NetphysWire.h", "COMMAND_ISLAND_HEARTBEAT", wire["co
 for text in faults:
     print(text)
 if not faults:
-    count = sum(len(wire[table]) for table in ("packet_classes", "packet_classes_retired", "tracked_parts", "command_types", "operations",
-                                               "answers", "answers_never_sent"))
+    count = sum(len(wire[table]) for table in ("packet_classes", "packet_classes_retired", "tracked_parts", "command_types",
+                                               "command_types_retired", "operations", "answers", "answers_never_sent"))
     print(f"interfaces: {count} numbers, each reserved once and on one page, and the layouts and constants agree")
 sys.exit(1 if faults else 0)

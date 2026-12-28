@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 K. S. Ernest (iFire) Lee
-"""The reference for the party, the Like, LAYER, the session's commands, and requests and their answers.
+"""The reference for the party, LAYER, the session's commands, and requests and their answers.
 
   command_vectors.py write     writes layers/vsekaiCommons/design/command_vectors.json
   command_vectors.py check     fails unless that file is what this program writes, byte for byte
@@ -68,9 +68,6 @@ def build():
         ticks_to_next_move=1919)
     add("every field at its end", "party", zone=most32, seed=most64, period=most64, x=-2**63, z=2**63 - 1,
         radius_millimeters=most32, ticks_to_next_move=most32)
-    add("a Like for the build of a tick", "like", zone=7777, gid=12, commit_counter=87_334, player=202)
-    add("a Like for whatever stands there", "like", zone=7777, gid=12, commit_counter=0, player=202)
-    add("every field at its end", "like", zone=most32, gid=most32, commit_counter=most64, player=most_player)
     add("entering an overlay", "layer", zone=7777, player=201, overlay=3, identity=17)
     add("back to the default overlay", "layer", zone=7777, player=201, overlay=0, identity=18)
     add("a new session", "hello", zone=7777, player=201, token=0)
@@ -89,7 +86,7 @@ def build():
 
     hello = packet("hello", {"zone": 7777, "player": 201, "token": 0})
     welcome = packet("welcome", {"zone": 7777, "player": 201, "token": 5})
-    like = packet("like", {"zone": 7777, "gid": 12, "commit_counter": 0, "player": 202})
+    layer = packet("layer", {"zone": 7777, "player": 201, "overlay": 3, "identity": 17})
     redirect = packet("redirect", {"zone": 7778, "owner": 9, "address": mapped, "port": 4433, "discovery_port": 0,
                                    "certificate_hash": bytes(32)})
 
@@ -100,6 +97,7 @@ def build():
         refused.append({"name": label, "from": sender, "hex": bytes(raw).hex()})
 
     refuse("a type that was never reserved", "client", hello, (52, 0x04), (53, 0x7F))
+    refuse("the retired type 5, with the run of 20 bytes it had", "client", layer, (20, 202), (52, 5), (54, 20))
     refuse("a WELCOME from a client", "client", welcome)
     refuse("a HELLO from the authority", "authority", hello)
     refuse("a HELLO of 15 bytes", "client", hello, (54, 15))
@@ -107,7 +105,7 @@ def build():
     refuse("a HELLO with a byte after its run", "client", hello, (20, 1))
     refuse("a HELLO of player 0", "client", hello, (8, 0))
     refuse("a player of more than 24 bits", "client", hello, (11, 1))
-    refuse("a Like with a byte in the second half of the run", "client", like, (97, 1))
+    refuse("a LAYER with a byte in the second half of the run", "client", layer, (97, 1))
     refuse("a REDIRECT of 65 bytes", "authority", redirect, (54, 65))
     refuse("a REDIRECT from a client", "client", redirect)
     refused.append({"name": "a HELLO cut short", "from": "client", "hex": hello[:99].hex()})

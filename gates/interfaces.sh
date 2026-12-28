@@ -29,10 +29,11 @@ plant() { # name, file, sed expression, what the check must say
 }
 plant "a number reserved twice" "$design/core.json" 's/"move": 3/"move": 2/' "command type 2 is reserved twice"
 plant "a retired number used again" "$design/core.json" 's/"prop": 4,/"prop": 3,/' "packet class 3 is reserved twice"
+plant "a retired command type used again" "$design/core.json" 's/"layer": 6,/"layer": 5,/' "command type 5 is reserved twice"
 plant "a name reserved twice" "$design/core.json" 's/^( *)"hips": 4/\1"hips": 5,\n\1"hips": 4/' "the name hips is written 2 times"
 plant "a number twice in a page's table" "$design/commands.md" 's/^\| 3    \| `move`     /| 2    | `move`     /' "command type 2 is in the table twice"
 plant "an answer numbered as another" "$design/core.json" 's/"pending": 6/"pending": 5/' "answer 5 is reserved twice"
-plant "a widened field of a command" "$design/core.json" 's/\[16, 4, "player", "u32"\]/[16, 8, "player", "u64"]/' "commands.md, The Like"
+plant "a widened field of a command" "$design/core.json" 's/\[12, 4, "identity", "u32"\]/[12, 8, "identity", "u64"]/' "commands.md, LAYER"
 plant "a command of the unreserved numbers" client/cube_sandbox/command_packets.gd 's/TYPE_HELLO := 7/TYPE_HELLO := 0x7f04/' "TYPE_HELLO is 0x7f04"
 plant "a moved field" "$design/entity_packet.md" 's/^\| 80–81 \| `parts`/| 82–83 | `parts`/' "the reference has parts at 80"
 plant "a second table of numbers" "$design/presence.md" 's/^## Why rings.*/## Classes/' "a second table of numbers"
@@ -50,7 +51,7 @@ fi
 echo "caught  a changed byte: $(head -1 "$WORK/changed.log")"
 STEP
 
-step -a "The same for the party, the Like, LAYER, the session, requests and answers" <<'STEP'
+step -a "The same for the party, LAYER, the session, requests and answers" <<'STEP'
 vectors=layers/vsekaiCommons/design/command_vectors.json
 python3 -B gates/scripts/command_vectors.py check
 sed '0,/"hex": "00/s//"hex": "01/' "$vectors" >"$WORK/changed.json"

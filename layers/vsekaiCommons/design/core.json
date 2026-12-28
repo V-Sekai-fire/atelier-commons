@@ -158,12 +158,14 @@
       "build": 2,
       "move": 3,
       "party": 4,
-      "like": 5,
       "layer": 6,
       "hello": 7,
       "welcome": 8,
       "redirect": 9,
       "bye": 10
+    },
+    "command_types_retired": {
+      "like": 5
     },
     "command_runs": {
       "heartbeat": [
@@ -198,12 +200,6 @@
         [28, 8, "z", "Int64"],
         [36, 4, "radius_millimeters", "u32"],
         [40, 4, "ticks_to_next_move", "u32"]
-      ],
-      "like": [
-        [0, 4, "zone", "u32"],
-        [4, 4, "gid", "u32"],
-        [8, 8, "commit_counter", "u64"],
-        [16, 4, "player", "u32"]
       ],
       "layer": [
         [0, 4, "zone", "u32"],

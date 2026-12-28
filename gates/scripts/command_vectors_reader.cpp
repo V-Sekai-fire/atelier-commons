@@ -93,14 +93,6 @@ bool check_command(std::string const& p_line) {
 		decoded = decode_party(raw.data(), raw.size(), read);
 		same = read == wanted;
 		encode_party(wanted, again);
-	} else if (command == "like") {
-		LikeCommand wanted{
-			zone, (uint32_t)whole(p_line, "gid"), whole(p_line, "commit_counter"), (uint32_t)whole(p_line, "player")
-		};
-		LikeCommand read;
-		decoded = decode_like(raw.data(), raw.size(), read);
-		same = read == wanted;
-		encode_like(wanted, again);
 	} else if (command == "layer") {
 		EnterCommand wanted{ zone,
 			                 (uint32_t)whole(p_line, "player"),
@@ -145,12 +137,11 @@ bool check_command(std::string const& p_line) {
 void check_refused(std::string const& p_line) {
 	std::vector<uint8_t> raw = bytes(text(p_line, "hex"));
 	PartyAnnouncement party;
-	LikeCommand like;
 	EnterCommand enter;
 	SessionCommand session;
 	Redirect redirect;
 	bool taken = text(p_line, "from") == "client"
-	                 ? decode_like(raw.data(), raw.size(), like) || decode_enter(raw.data(), raw.size(), enter) ||
+	                 ? decode_enter(raw.data(), raw.size(), enter) ||
 	                       decode_session(raw.data(), raw.size(), COMMAND_HELLO, session) ||
 	                       decode_session(raw.data(), raw.size(), COMMAND_BYE, session)
 	                 : decode_party(raw.data(), raw.size(), party) ||
