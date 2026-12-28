@@ -100,7 +100,7 @@ interactor-lasso-guest	public			2026-11-25	MIT	C++
 interactor-lean-guest	public			2026-11-22	Apache-2.0	CMake
 interactor-mixer-auth-guest	public			2026-11-22	MIT	C
 interactor-mojo-guest	public	archived		2026-11-14	MIT	C++
-interactor-motion-creation-guest	public		fork	2026-11-03	MIT	C++
+interactor-motion-creation-guest	public	archived	fork	2026-11-03	MIT	C++
 interactor-motion-guest	public		fork	2026-12-22	MIT	C++
 interactor-motion-matching-guest	public		fork	2026-12-11	MIT	C++
 interactor-mujoco-sandbox-demo-guest	public			2026-11-25	MIT	GDScript

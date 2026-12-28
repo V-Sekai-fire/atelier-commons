@@ -119,7 +119,7 @@ area. "Unrelated" means that nothing in the name connects it to a page of the co
 | [`V-Sekai-fire/interactor-lean-guest`](https://github.com/V-Sekai-fire/interactor-lean-guest) | own, open, 2026-11-22 | Apache-2.0 | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-mixer-auth-guest`](https://github.com/V-Sekai-fire/interactor-mixer-auth-guest) | own, open, 2026-11-22 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-mojo-guest`](https://github.com/V-Sekai-fire/interactor-mojo-guest) | own, archived, 2026-11-14 | MIT | described in [guests](prior_art_guests.md) |
-| [`V-Sekai-fire/interactor-motion-creation-guest`](https://github.com/V-Sekai-fire/interactor-motion-creation-guest) | fork, open, 2026-11-03 | MIT | described in [guests](prior_art_guests.md) |
+| [`V-Sekai-fire/interactor-motion-creation-guest`](https://github.com/V-Sekai-fire/interactor-motion-creation-guest) | fork, archived, 2026-11-03 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-motion-guest`](https://github.com/V-Sekai-fire/interactor-motion-guest) | fork, open, 2026-12-22 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-motion-matching-guest`](https://github.com/V-Sekai-fire/interactor-motion-matching-guest) | fork, open, 2026-12-11 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-mujoco-sandbox-demo-guest`](https://github.com/V-Sekai-fire/interactor-mujoco-sandbox-demo-guest) | own, open, 2026-11-25 | MIT | described in [guests](prior_art_guests.md) |
