@@ -2291,8 +2291,8 @@
         "fdbserver/workloads/IslandAuthorityGate.cpp"
       ],
       "page": {
-        "file": "tick.md",
-        "heading": "What each authority does today"
+        "file": "authority.md",
+        "heading": "Two authorities, side by side"
       },
       "rarity": "common",
       "rarity_ground": "The files say nothing about other games; innovations_authority.md says 'It is level 1: no guest steps yet.'",
