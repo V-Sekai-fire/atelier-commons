@@ -13,7 +13,7 @@ Two programs can hold an island today:
   turned into actors in place.
 - The island authority is a role that the cluster controller recruits onto a worker, and recruits again when
   its process dies. It is coroutines on the one run loop. It is switched on by the knob
-  `ISLAND_AUTHORITY_ENABLED`, which is off unless a test or an operator sets it.
+  `ISLAND_AUTHORITY_ENABLED`, which is off unless a test or the person who runs the cluster sets it.
 
 The work moves from the first to the second one responsibility at a time. After each move the system runs end
 to end, and `netphysd` keeps serving what hasn't moved.
@@ -386,8 +386,8 @@ or in a transaction of their own. An action that is refused commits nothing.
 
 | Action | What it asks | State |
 | --- | --- | --- |
-| GRAB, TAKE | `may_grab(player, cube)` and `member(player, zone)` | Built |
-| Build | `circle_owner(player, circle)` | Built |
+| GRAB, TAKE | `may_grab`, of the player and the cube, and `member`, of the player and the zone | Built |
+| Build | `circle_owner`, of the player and the circle | Built |
 | Like | Not decided here | Not built |
 | Enter an overlay | Not decided here | Not built |
 
@@ -468,7 +468,7 @@ The party is a point that jumps on a seeded schedule. No build moves it.
 **The schedule is one pure function on both sides,** in integers only, so that the authority and a client get
 the same point bit for bit. Its statement is at the head of `client/cube_sandbox/party_schedule.gd`. The
 authority's is `fdbserver/islandauthority/party_schedule.h`, a port of it. The one copy of the cases is
-[`party_vectors.json`](party_vectors.json): 38 vectors, 16 of them reflected at the bound, and three outputs of
+`party_vectors.json`, beside this page: 38 vectors, 16 of them reflected at the bound, and three outputs of
 the generator. A second program wrote them from the statement, and both sides' tests read that file. The
 authority's first schedule, with sixteen fixed directions and a start at the origin, is withdrawn.
 
@@ -515,7 +515,7 @@ place of a count of ticks, and no seed. It is withdrawn: the client's fields fit
   with the first announcement it hears, and the seed sits beside the only thing computed from it. What it
   costs is that the seed is said again several times a second.
 
-**The rows.** The seed is the tuple `("party_seed")`, a u64 that an operator writes; an instance reads it when
+**The rows.** The seed is the tuple `("party_seed")`, a u64 that the person who runs the cluster writes; an instance reads it when
 it takes an island. An island's party is the tuple `("party", zone)`: period, `x`, `z`, and the seed they are
 of. The holder writes it with the span in which the party moved. A holder that finds no row, or the row under
 another seed, takes the point from its own seed for the period.
@@ -1191,13 +1191,13 @@ than the lease's margin already is.
 ## The shortest path to the role being what the client talks to
 
 Everything on this page about the role has run in the simulator and nowhere else. It is on a branch that isn't
-merged, it has never exchanged a packet with the client, and the desk that people use runs the present
+merged, it has never exchanged a packet with the client, and the server that people use runs the present
 program. This section is the shortest honest path from there to a desk where the client's authority is the
 role. Its first step has been run, on a branch that is held back: see
 [what a real network showed](#the-first-step-run-what-a-real-network-showed). Nothing else is started.
 
 What the client asks of its authority today, from its one-command start: a session at a URL on a UDP port, a
-certificate hash it reads from a second address, a zone number it is given (7777 on the desk), a bot's cube
+certificate hash it reads from a second address, a zone number it is given (7777 today), a bot's cube
 that moves, a cube it can grab and carry, and another participant's cube seen moving.
 
 What the role lacks for that, in the order it has to come:
@@ -1212,11 +1212,11 @@ What the role lacks for that, in the order it has to come:
    certificate hash from an address before it connects. The role publishes an endpoint row and nothing a
    client can read. A scripted client can be handed the hash; the client proper needs the address the present
    program serves, or the directory of move 5.
-3. **A cluster started with the role recruited. Small.** The knob is off by default, and the desk's server
-   binary is the one built on December 22, 2026, without the role. It needs the server built from this
+3. **A cluster started with the role recruited. Small.** The knob is off by default, and the server
+   binary in use is the one built on December 22, 2026, without the role. It needs the server built from this
    branch, the knob on, the grants seeded for the players (`member` and `may_grab` facts, which the seeding
    tool writes and the role, unlike the present program, enforces), and the party's seed row.
-4. **Zones as data. Small.** The role takes a free zone of a list of two, zones 0 and 1. The desk's zone is
+4. **Zones as data. Small.** The role takes a free zone of a list of two, zones 0 and 1. The zone in use is
    7777. The list has to be read from rows or settings. The role and the present program must never be given
    the same zone: whether they read one clock for a lease's expiry is
    [still open](#open-point-the-leases-clock).
@@ -1232,7 +1232,7 @@ What the role lacks for that, in the order it has to come:
    - Nothing simulates. A cube that is let go stays where it was let go; it doesn't fall, roll, or come to
      rest. The physics guest is move 3.
    - There is no reset.
-   - A bot is a participant like any other, which is right, but the desk's bot was written against the
+   - A bot is a participant like any other, which is right, but the present bot was written against the
      present program and may use what the role lacks.
    - A viewer is handed held cubes and builds, and not cubes at rest that nobody holds.
 7. **The client pointed at it, and the client's own checks run against it. Medium.** The client's start
@@ -1341,7 +1341,7 @@ What the real network showed that the simulator didn't, each as it was found:
 
 ### The second step: a desk whose authority is the role
 
-`client/desk/role_desk_start.sh` starts a one-process cluster whose authority is the role, beside the desk whose
+`client/desk/role_desk_start.sh` starts a one-process cluster whose authority is the role, beside the one whose
 authority is netphysd, with units and ports of its own (FoundationDB on TCP 4695, sessions on UDP 7583, the
 certificate hash on TCP 7584), and `client/desk/role_desk_stop.sh` stops it. What was built for it:
 
@@ -1356,7 +1356,7 @@ certificate hash on TCP 7584), and `client/desk/role_desk_stop.sh` stops it. Wha
   and how many at once. The certificate's life on a real network is 13 days, since a browser refuses a pinned one of more than 14.
 - **The endpoint row is written once the edge is open** on a real network, as `host:port:discovery port:hash`.
 
-`gates/scripts/island_desk.sh` starts the desk on other ports and checks it: the served hash is the hash of the
+`gates/scripts/island_desk.sh` starts that desk on other ports and checks it: the served hash is the hash of the
 certificate file, the owner of zone 7777 is there with that endpoint, and a granted player's grab is committed.
 Its controls: a player that is granted nothing is refused, and with zone 7778 listed in its place nobody holds zone
 7777 and a client that asks for it is not welcomed. It passed on December 24, 2026, on a development build with the
@@ -1446,7 +1446,7 @@ review, people on the tick, several instances of the role, sessions, and a redir
 |---|---|
 | Compiled and linked, at the normal flags, from `8a9e8412` | yes; `fdbserver` has SHA-256 `cea916f55bb7d6a7d8a09f384b6e5a1387e4ba983943c8accf44daa76daee5eb` |
 | `island_relay.toml`, seed 1, `-b on`, once, on that program | **FAIL: B was not sent A's poses**; no event of severity 40, Unseed 11643 |
-| The desk, the edge and the client gates, on that program | not run |
+| The one-command start, the edge and the client gates, on that program | not run |
 | `island_players.toml` and its controls | never run |
 | The rest of the simulator's suite, its planted misses, the flake build, `clang-tidy` | not run |
 | Physics on the role (`role-steps-physics`) | not merged, not run |
