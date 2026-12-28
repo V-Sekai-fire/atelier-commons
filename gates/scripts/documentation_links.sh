@@ -28,6 +28,11 @@ control() {
 		echo "caught  $name:$(grep "$words" "$work/log" | head -1 | cut -c1-150)"
 	fi
 }
+# Changes the first record of one kind that says "same" today, so the plant does not depend on one file staying the same.
+awk_first() {
+	awk -F '\t' -v OFS='\t' '!done && $1 ~ /'"$1"'/ && $2 == "same" { '"$2"'; done = 1 } { print }' links.tsv >planted.tsv
+	mv planted.tsv links.tsv
+}
 echo "== planted controls"
 control "a public repository named in the inventory without its link" "not as documentation_links.py writes it" \
 	bash -c 'printf "\nSee \`V-Sekai-fire/hidama-netphysd\` for it.\n" >>design/innovations_logic.md'
@@ -36,9 +41,9 @@ control "a public repository of a list without its link" "a public repository wi
 control "a link that says the same of a file that differs" "recorded as same, and the file here is another one" \
 	sed -i -E '/^path flake.nix\t/ s/\tearlier\t/\tsame\t/' links.tsv
 control "a link that says earlier of a file that is the same" "recorded as earlier, and the file here is the same" \
-	sed -i -E '/^path fdbserver\/netphys\/NetphysCore.h\t/ s/\tsame\t/\tearlier\t/' links.tsv
+	awk_first '^path ' '$2 = "earlier"'
 control "a link to a line that does not hold the name" "the line it links to does not hold the name" \
-	sed -i -E '/^symbol .* stepEdge\tsame/ s/#L[0-9]+/#L1/' links.tsv
+	awk_first '^symbol ' 'sub(/#L[0-9]+/, "#L1")'
 control "a file linked by the name of a branch" "must name a full commit" \
 	sed -i -E '/^path flake.nix\t/ s#/blob/[0-9a-f]{40}/#/blob/main/#' links.tsv
 control "a record of a repository that is not public" "not on the list of public ones" \
