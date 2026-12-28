@@ -1966,11 +1966,11 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 			if (durable != p_action.sequence) {
 				defects.took_effect(blind ? "timeout_is_failure" : "sequence_check_removed");
 			}
-			if (planted_defects().unknown_results_to_inject > 0) {
+			if (p_shell->zone == 0 && planted_defects().unknown_results_to_inject > 0) {
 				planted_defects().unknown_results_to_inject--;
 				throw commit_unknown_result();
 			}
-			if (planted_defects().timeouts_to_inject > 0) {
+			if (p_shell->zone == 0 && planted_defects().timeouts_to_inject > 0) {
 				planted_defects().timeouts_to_inject--;
 				throw transaction_timed_out();
 			}
@@ -2006,7 +2006,7 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	if (!p_action.resend) {
 		p_shell->span_first_sent = now();
 	}
-	if (planted_defects().commits_to_fail > 0) {
+	if (p_shell->zone == 0 && planted_defects().commits_to_fail > 0) {
 		planted_defects().commits_to_fail--;
 		if (planted_defects().failures_unheard) {
 			planted_defects().took_effect("failures_unheard");

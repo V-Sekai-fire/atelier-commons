@@ -3510,24 +3510,33 @@ struct IslandRelayWorkload : TestWorkload {
 			if (!resumed) {
 				co_return false;
 			}
-			uint64_t claimed_epochs = 0;
+			// The instances hold zone 1 too, which is another island with epochs of its own.
+			size_t claimed = 0;
 			std::set<uint64_t> epochs;
 			for (size_t index = claims_before; index < observations().claims.size(); index++) {
-				claimed_epochs += epochs.insert(observations().claims[index].epoch).second ? 1 : 0;
+				if (observations().claims[index].zone == 0) {
+					claimed++;
+					epochs.insert(observations().claims[index].epoch);
+				}
 			}
 			std::printf("island_relay %s: restore: after the restart the island was claimed %llu times, and its lease "
 			            "renewed %zu times while its rows were read back\n",
 			            p_self->scenario.c_str(),
-			            (unsigned long long)claimed_epochs,
-			            observations().claims.size() - claims_before - epochs.size());
-			if (p_self->wants_same_holder && claimed_epochs != 1) {
+			            (unsigned long long)epochs.size(),
+			            claimed - epochs.size());
+			if (p_self->wants_same_holder && epochs.size() != 1) {
 				co_return p_self->fail("an island was taken from an instance that was reading it back");
 			}
 			if (p_self->builds_before > 0) {
 				// The tick the new holder delivered last has every build that was in the rows.
 				int built = 0;
-				for (CubeSeen const& cube : observations().positions.back().cubes) {
-					built += cube.built && cube.gid >= BUILT_BEFORE ? 1 : 0;
+				for (TickPositions const& positions : observations().positions) {
+					if (positions.zone == 0) {
+						built = (int)std::count_if(
+						    positions.cubes.begin(), positions.cubes.end(), [](CubeSeen const& p_cube) {
+							    return p_cube.built && p_cube.gid >= BUILT_BEFORE;
+						    });
+					}
 				}
 				std::printf("island_relay %s: restore: %d of %d builds are in the island after the restart\n",
 				            p_self->scenario.c_str(),

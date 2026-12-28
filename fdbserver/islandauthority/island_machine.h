@@ -264,6 +264,7 @@ struct IslandMachine {
 		EnterCommand enter_command; // enter
 		SessionCommand session_command; // greet, part, welcome, redirect
 		uint64_t token = 0; // apply: the session the request is of
+		double timer_late_seconds = 0; // set_tick_timer: a planted delay
 		bool identified = false; // apply, reply: the request carried an identity, which its answer repeats
 		uint32_t request_identity = 0;
 		uint8_t answers = 0; // reply: the action of the request it answers, for a check
@@ -457,8 +458,7 @@ struct IslandMachine {
 			return false;
 		}
 		r_timer = 0;
-		r_seconds = TICK_SECONDS + planted_defects().timer_late_seconds;
-		planted_defects().timer_late_seconds = 0;
+		r_seconds = TICK_SECONDS + p_action.timer_late_seconds;
 		return true;
 	}
 	static Event timeout_event(int) {
@@ -562,7 +562,7 @@ struct IslandMachine {
 			arrived.clear();
 			jumped_at.clear();
 			read_neighbours(actions);
-			actions.push_back(plain(ActionKind::set_tick_timer));
+			actions.push_back(tick_timer());
 			party_seed = p_event.party_seed;
 			party_period = p_event.party_period;
 			party_point = p_event.party_point;
@@ -587,7 +587,7 @@ struct IslandMachine {
 			timer_ticks++;
 			ticks_since_commit_started++;
 			ticks_since_sweep++;
-			actions.push_back(plain(ActionKind::set_tick_timer));
+			actions.push_back(tick_timer());
 			take_arrived();
 			note_rings(); // before the island's own cubes move or go
 			stepped = false;
@@ -920,6 +920,15 @@ private:
 	static Action plain(ActionKind p_kind) {
 		Action action;
 		action.kind = p_kind;
+		return action;
+	}
+	Action tick_timer() const {
+		Action action = plain(ActionKind::set_tick_timer);
+		if (zone == 0) {
+			// Taken by the island the test watches, and not by whichever holder's timer is set next.
+			action.timer_late_seconds = planted_defects().timer_late_seconds;
+			planted_defects().timer_late_seconds = 0;
+		}
 		return action;
 	}
 	static Action reply(uint64_t p_session, int p_outcome, uint32_t p_gid) {

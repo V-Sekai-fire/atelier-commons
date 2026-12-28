@@ -269,10 +269,11 @@ struct PlantedDefects {
 	bool replies_unidentified = false; // an answer does not repeat its request's identity
 	bool quiet_late = false; // the holder goes quiet a margin late: it delivers on a lease with no margin left
 	bool lease_counted_in_ticks = false; // the lease's age is the timer's firings since it was heard to be renewed
-	double timer_late_seconds = 0; // not a defect: the next firing of a tick timer comes this much late, once
+	double timer_late_seconds = 0; // not a defect: the next firing of zone 0's tick timer is this much late, once
 	double restore_delay_seconds = 0; // not a defect: an island's rows take this much longer to read back
 	bool unknown_cubes_read = false; // a push for a cube that has no rows makes an entry and has the rows read
 	bool failures_unheard = false; // an error in a transaction of the island, or in its feed, ends nothing
+	// The faults that are counted in commits are zone 0's: every holder counts the same number down.
 	int commits_to_fail = 0; // not a defect: this many span commits end in an error that no retry mends
 	bool restoring_unrenewed = false; // the lease is not renewed while an island's rows are read back
 	bool first_page_only = false; // of an island's rows only the first page is read
