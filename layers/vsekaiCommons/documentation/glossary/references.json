@@ -802,5 +802,37 @@
     "year": 1999,
     "doi": "10.1145/311535.311589",
     "checked": "2026-12-25"
+  },
+  {
+    "title": "A meta-analytic review of experiments examining the effects of extrinsic rewards on intrinsic motivation.",
+    "authors": "Edward L. Deci, Richard Koestner, Richard M. Ryan",
+    "container": "Psychological Bulletin",
+    "year": 1999,
+    "doi": "10.1037/0033-2909.125.6.627",
+    "checked": "2026-12-28"
+  },
+  {
+    "title": "Experimental Study of Inequality and Unpredictability in an Artificial Cultural Market",
+    "authors": "Matthew J. Salganik, Peter Sheridan Dodds, Duncan J. Watts",
+    "container": "Science",
+    "year": 2006,
+    "doi": "10.1126/science.1121066",
+    "checked": "2026-12-28"
+  },
+  {
+    "title": "Field experiments of success-breeds-success dynamics",
+    "authors": "Arnout van de Rijt, Soong Moon Kang, Michael Restivo, Akshay Patil",
+    "container": "Proceedings of the National Academy of Sciences",
+    "year": 2014,
+    "doi": "10.1073/pnas.1316836111",
+    "checked": "2026-12-28"
+  },
+  {
+    "title": "Novelty and collective attention",
+    "authors": "Fang Wu, Bernardo A. Huberman",
+    "container": "Proceedings of the National Academy of Sciences",
+    "year": 2007,
+    "doi": "10.1073/pnas.0704916104",
+    "checked": "2026-12-28"
   }
 ]

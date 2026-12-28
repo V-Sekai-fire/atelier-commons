@@ -1118,3 +1118,51 @@ references:
     year: 1999
     collection-title: "Proceedings of the 26th annual conference on Computer graphics and interactive techniques  - SIGGRAPH '99"
     doi: "10.1145/311535.311589"
+  - type: "article"
+    title: "A meta-analytic review of experiments examining the effects of extrinsic rewards on intrinsic motivation."
+    authors:
+      - family-names: "Deci"
+        given-names: "Edward L."
+      - family-names: "Koestner"
+        given-names: "Richard"
+      - family-names: "Ryan"
+        given-names: "Richard M."
+    year: 1999
+    journal: "Psychological Bulletin"
+    doi: "10.1037/0033-2909.125.6.627"
+  - type: "article"
+    title: "Experimental Study of Inequality and Unpredictability in an Artificial Cultural Market"
+    authors:
+      - family-names: "Salganik"
+        given-names: "Matthew J."
+      - family-names: "Dodds"
+        given-names: "Peter Sheridan"
+      - family-names: "Watts"
+        given-names: "Duncan J."
+    year: 2006
+    journal: "Science"
+    doi: "10.1126/science.1121066"
+  - type: "article"
+    title: "Field experiments of success-breeds-success dynamics"
+    authors:
+      - family-names: "van de Rijt"
+        given-names: "Arnout"
+      - family-names: "Kang"
+        given-names: "Soong Moon"
+      - family-names: "Restivo"
+        given-names: "Michael"
+      - family-names: "Patil"
+        given-names: "Akshay"
+    year: 2014
+    journal: "Proceedings of the National Academy of Sciences"
+    doi: "10.1073/pnas.1316836111"
+  - type: "article"
+    title: "Novelty and collective attention"
+    authors:
+      - family-names: "Wu"
+        given-names: "Fang"
+      - family-names: "Huberman"
+        given-names: "Bernardo A."
+    year: 2007
+    journal: "Proceedings of the National Academy of Sciences"
+    doi: "10.1073/pnas.0704916104"

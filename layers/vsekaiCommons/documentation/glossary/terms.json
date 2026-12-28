@@ -1860,7 +1860,12 @@
         ]
       },
       "anchor": "Fast splittable pseudorandom number generators",
-      "references": [],
+      "references": [
+        "A meta-analytic review of experiments examining the effects of extrinsic rewards on intrinsic motivation.",
+        "Experimental Study of Inequality and Unpredictability in an Artificial Cultural Market",
+        "Field experiments of success-breeds-success dynamics",
+        "Novelty and collective attention"
+      ],
       "related": [
         "party-announcer",
         "like",

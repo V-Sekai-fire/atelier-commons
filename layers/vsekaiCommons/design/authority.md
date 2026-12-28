@@ -550,10 +550,11 @@ them.
 
 ### Where the party goes
 
-The rule is on [party](party.md#where-the-party-goes). `fdbserver/islandauthority/featuring.h` states it for the authority
-and `client/cube_sandbox/featuring.gd` for the client, and `gates/scripts/featured_vectors.py` writes the cases that both
-must agree with, and plays made-up days with it. The role doesn't call it. What it lacks is the rows: nothing records how long a person stayed at a build, what
-they did there, or that the party's invitation brought them. Until it has them, the role announces the load test's point.
+The rule is on [party](party.md#where-the-party-goes). `fdbserver/islandauthority/featuring.h` states it for the
+authority and `client/cube_sandbox/featuring.gd` for the client, and `gates/scripts/featured_vectors.py` writes the
+cases that both must agree with, and plays made-up days with it. The role doesn't call it. What it lacks is the rows:
+nothing records how long a person stayed at a build, what they did there, or that the party's invitation brought them.
+Until it has them, the role announces the load test's point.
 
 ### Entering an overlay
 
@@ -641,7 +642,8 @@ refusal written when a commit runs out of time are in
 | The participant sends its grab once more a tick before its release, as a request sent again that comes late. It takes an answer only if the answer repeats the identity of the request it is waiting on. Every answer it took is, in the role's record of what it sent, the answer to that request | An answer doesn't repeat the identity, and span commits are slow so the release waits its turn: the late answer to the grab is taken for the release's, and the release is acknowledged while the rows still have the cube held |
 | The intruder sends no identity, and is answered in 5 bytes | None |
 
-- A build's answer carries no identity yet. A build sent again finds its own row, which serves. An entering's answer repeats the entering's identity.
+- A build's answer carries no identity yet. A build sent again finds its own row, which serves. An entering's answer
+  repeats the entering's identity.
 
 ### A cube that is let go has a committed place
 

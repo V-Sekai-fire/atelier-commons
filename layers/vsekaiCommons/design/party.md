@@ -36,7 +36,7 @@ abstraction. With it, the design has something to fail against.
 ## Where the party goes
 
 > Decided. The rule is written three times, for the authority, for the client and as the reference, and all three agree
-> with one file of cases, [`featured_vectors.json`](featured_vectors.json). Nothing runs it yet: no authority records who
+> with one file of cases, `featured_vectors.json` beside this page. Nothing runs it yet: no authority records who
 > stays at a build, and the party that is announced is the load test's point. Every number is a first guess. The numbers
 > stand in one table at the head of that file.
 
