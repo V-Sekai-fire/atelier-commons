@@ -104,12 +104,15 @@ constexpr int16_t FULL = 32767;
 // A forged MOVE is newer than any the walker has sent.
 constexpr uint64_t FORGED_TICK = 1000000000;
 
-// The walker's script, in seconds from when everybody has seen themselves.
-constexpr double TURNS_BACK_AT = 9.0;
-constexpr double SILENT_FROM = 14.0;
-constexpr double SPEAKS_AGAIN_AT = 16.0;
-constexpr double SECOND_CONNECTION_AT = 18.0;
-constexpr double VANISHES_AT = 21.0;
+// The walker's script, in seconds, from when everybody has seen themselves.
+constexpr double SILENT_FOR = 2.0;
+constexpr double SPEAKS_FOR = 2.0;
+constexpr double TWO_CONNECTIONS_FOR = 3.0;
+// The walk is by place and not by time, because an island whose commits are slow runs slow: out until the far one is
+// past the 52 m that a viewer keeps, and back until they are within the 50 m where one is seen again.
+constexpr long double WALKS_OUT_TO_METRES = 53.0L;
+constexpr long double WALKS_BACK_TO_METRES = 48.0L;
+constexpr double WALKS_WITHIN = 120.0;
 constexpr double GONE_WITHIN = 120.0;
 constexpr double AFTER_RETURN = 3.0;
 constexpr double NEXT_HOLDER_WITHIN = 120.0;
@@ -448,6 +451,24 @@ struct IslandPlayersWorkload : TestWorkload {
 			}
 		}
 		return false;
+	}
+
+	// How far apart two players are in the newest tick, or nothing when one of them isn't in the world.
+	static std::optional<long double> metres_apart(uint32_t p_one, uint32_t p_other) {
+		std::optional<netphys::player::Place> one, other;
+		if (!observations().people.empty()) {
+			for (PersonSeen const& person : observations().people.back().people) {
+				if (person.avatar.player == p_one) {
+					one = person.avatar.root;
+				} else if (person.avatar.player == p_other) {
+					other = person.avatar.root;
+				}
+			}
+		}
+		if (!one.has_value() || !other.has_value()) {
+			return std::nullopt;
+		}
+		return metres_between(*one, *other);
 	}
 
 	static bool fail(const char* p_reason) {
@@ -790,25 +811,32 @@ struct IslandPlayersWorkload : TestWorkload {
 			co_return fail("not everybody was sent their own avatar");
 		}
 		TraceEvent("IslandPlayersFirstAvatars").log();
-		double started = now();
 		walker->direction = { FULL, 0 };
 		far->direction = { -FULL, 0 };
-		co_await delayUntil(started + TURNS_BACK_AT);
+		bool went = co_await until([]() { return metres_apart(WALKER, FAR).value_or(0.0L) >= WALKS_OUT_TO_METRES; },
+		                           WALKS_WITHIN);
 		walker->direction = { -FULL, 0 };
 		far->direction = { FULL, 0 };
-		co_await delayUntil(started + SILENT_FROM);
+		bool returned =
+		    went &&
+		    co_await until(
+		        []() { return metres_apart(WALKER, FAR).value_or(WALKS_OUT_TO_METRES) <= WALKS_BACK_TO_METRES; },
+		        WALKS_WITHIN);
+		if (!returned) {
+			co_return fail("the walker and the far one did not walk out of each other's sight and back");
+		}
 		walker->silent = true;
 		far->direction = { 0, 0 };
-		co_await delayUntil(started + SPEAKS_AGAIN_AT);
+		co_await delay(SILENT_FOR);
 		walker->silent = false;
-		co_await delayUntil(started + SECOND_CONNECTION_AT);
+		co_await delay(SPEAKS_FOR);
 		r_running->push_back(run_connection(p_self, second));
 		second->direction = { FULL, 0 };
 		bool overridden = co_await until([second]() { return second->sees_itself; }, 30.0);
 		// From here the first connection asks for another way, and nobody is to see it.
 		walker->direction = { 0, FULL };
 		size_t from = observations().people.size();
-		co_await delay(VANISHES_AT - SECOND_CONNECTION_AT);
+		co_await delay(TWO_CONNECTIONS_FOR);
 		for (size_t index = from + 2; index < observations().people.size(); index++) {
 			for (PersonSeen const& person : observations().people[index].people) {
 				overridden = overridden && (person.avatar.player != WALKER || person.avatar.velocity[2] == 0);
