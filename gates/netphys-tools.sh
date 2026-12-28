@@ -94,6 +94,10 @@ step "silent_island_proof" <<'STEP'
 result-tools/bin/silent_island_proof
 STEP
 
+step "Build the resident AVBD guest ELF (.#avbd-guest)" <<'STEP'
+nix build --print-build-logs '.#avbd-guest' -o result-guest
+STEP
+
 step -t 1200 "tick_catch_up_proof (a late tick steps the world for the time that passed, and a ghost takes the same steps)" <<'STEP'
 result-tools/bin/tick_catch_up_proof result-guest/share/cube.elf
 STEP
@@ -159,10 +163,6 @@ STEP
 
 step -t 300 "netphys_loadclient self-test (session count and pacing against a loopback stub)" <<'STEP'
 result-loadclient/bin/netphys_loadclient self-test
-STEP
-
-step "Build the resident AVBD guest ELF (.#avbd-guest)" <<'STEP'
-nix build --print-build-logs '.#avbd-guest' -o result-guest
 STEP
 
 step -t 600 "resident_proof determinism (double run, bit-identical per-tick digests)" <<'STEP'
