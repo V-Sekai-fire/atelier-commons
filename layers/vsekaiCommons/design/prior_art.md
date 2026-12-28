@@ -141,7 +141,7 @@ at it.
 | Planners and personas | [`V-Sekai-fire/interactor-taskweft-persona`], [`V-Sekai/godot-goal-task-planner`], [`V-Sekai-archive/interactor-taskweft`] | [bots and players](bots_and_players.md), [entity packet](entity_packet.md) |
 | Interactivity sample graphs, and a planner whose domains are such graphs | [`V-Sekai-archive/entities-khr-interactivity-samples`], [`V-Sekai-archive/mcp-aria-planner`] | [logic](logic.md) |
 | A compiler from the engine's script language to guests | [`V-Sekai-fire/entities-godot-sandbox-gdscript-compiler`] | [logic](logic.md), [guest calls](guest_calls.md) |
-| The common guest contract, and that there are two kinds of guest | [`V-Sekai-fire/contract-guest-common-guest`], [`V-Sekai-fire/contract-guest-runtime`] | [guest calls](guest_calls.md), [hashing](hashing.md) |
+| The common guest contract, and that there are two kinds of guest | [`V-Sekai-fire/contract-common-guest`], [`V-Sekai-fire/contract-runtime-guest`] | [guest calls](guest_calls.md), [hashing](hashing.md) |
 | The zone relay that reads no frame, and the router and observer models | [`V-Sekai-fire/transport-zone-relay`], [`V-Sekai-fire/interactor-zone-router-guest`], [`V-Sekai-fire/interactor-observer-guest`] | [voice](voice.md), [transport](transport.md) |
 | Lean models of interest, connection states and transport concurrency | [`V-Sekai-archive/contract-interest-mgmt`], [`V-Sekai-archive/contract-connection-fsm`], [`V-Sekai-archive/contract-http3-queue`] | [presence](presence.md), [transport](transport.md) |
 | The design record and its serials | [`V-Sekai-fire/rfds`]; [`V-Sekai-fire/hidama-netphysd`] under [`hidama-fdb/docs/rfd/`] | [notes on the design](design_notes.md) |
@@ -252,8 +252,8 @@ What else was not read, among the public repositories:
 [`V-Sekai-fire/anime-atelier`]: https://github.com/V-Sekai-fire/anime-atelier
 [`V-Sekai-fire/contract-cineform-movie-writer`]: https://github.com/V-Sekai-fire/contract-cineform-movie-writer
 [`V-Sekai-fire/contract-entity-packet`]: https://github.com/V-Sekai-fire/contract-entity-packet
-[`V-Sekai-fire/contract-guest-common-guest`]: https://github.com/V-Sekai-fire/contract-guest-common-guest
-[`V-Sekai-fire/contract-guest-runtime`]: https://github.com/V-Sekai-fire/contract-guest-runtime
+[`V-Sekai-fire/contract-common-guest`]: https://github.com/V-Sekai-fire/contract-common-guest
+[`V-Sekai-fire/contract-runtime-guest`]: https://github.com/V-Sekai-fire/contract-runtime-guest
 [`V-Sekai-fire/contract-zone-backend`]: https://github.com/V-Sekai-fire/contract-zone-backend
 [`V-Sekai-fire/datasource-anny-render-corpus`]: https://github.com/V-Sekai-fire/datasource-anny-render-corpus
 [`V-Sekai-fire/entities-godot-sandbox-gdscript-compiler`]: https://github.com/V-Sekai-fire/entities-godot-sandbox-gdscript-compiler

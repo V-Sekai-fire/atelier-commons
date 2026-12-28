@@ -62,7 +62,7 @@ CARRIED_FROM = [
     "V-Sekai-fire/hidama-flowrv",
     "V-Sekai-fire/hidama-wt",
     "V-Sekai-fire/contract-entity-packet",
-    "V-Sekai-fire/contract-guest-common-guest",
+    "V-Sekai-fire/contract-common-guest",
     "V-Sekai-fire/hidama-logic-language",
     "V-Sekai-fire/anime-atelier",
 ]

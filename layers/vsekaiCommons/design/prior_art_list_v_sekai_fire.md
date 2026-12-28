@@ -25,13 +25,13 @@ area. "Unrelated" means that nothing in the name connects it to a page of the co
 | [`V-Sekai-fire/build-containers`](https://github.com/V-Sekai-fire/build-containers) | fork, archived, 2026-11-30 | none reported | engine and rendering: a fork, the engine, its modules or add-ons, or rendering |
 | [`V-Sekai-fire/codegraph-commons`](https://github.com/V-Sekai-fire/codegraph-commons) | own, open, 2026-12-21 | Apache-2.0 | described in [servers](prior_art_servers.md) |
 | [`V-Sekai-fire/contract-cineform-movie-writer`](https://github.com/V-Sekai-fire/contract-cineform-movie-writer) | own, archived, 2026-10-24 | Apache-2.0 | described in [engine](prior_art_engine.md) |
+| [`V-Sekai-fire/contract-common-guest`](https://github.com/V-Sekai-fire/contract-common-guest) | own, open, 2026-11-01 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/contract-entity-packet`](https://github.com/V-Sekai-fire/contract-entity-packet) | own, open, 2026-12-06 | MIT | described in [servers](prior_art_servers.md) |
 | [`V-Sekai-fire/contract-ggml-rd-guest`](https://github.com/V-Sekai-fire/contract-ggml-rd-guest) | own, open, 2026-11-22 | MIT | described in [guests](prior_art_guests.md) |
-| [`V-Sekai-fire/contract-guest-common-guest`](https://github.com/V-Sekai-fire/contract-guest-common-guest) | own, open, 2026-11-01 | MIT | described in [guests](prior_art_guests.md) |
-| [`V-Sekai-fire/contract-guest-runtime`](https://github.com/V-Sekai-fire/contract-guest-runtime) | own, open, 2026-11-22 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/contract-lean-slang`](https://github.com/V-Sekai-fire/contract-lean-slang) | fork, open, 2026-11-26 | MIT | described in [world](prior_art_world.md) |
 | [`V-Sekai-fire/contract-manifest-fabric`](https://github.com/V-Sekai-fire/contract-manifest-fabric) | own, open, 2026-12-10 | Apache-2.0 | described in [world](prior_art_world.md) |
 | [`V-Sekai-fire/contract-nix-gates-template`](https://github.com/V-Sekai-fire/contract-nix-gates-template) | own, open, 2026-12-22 | MIT | described in [world](prior_art_world.md) |
+| [`V-Sekai-fire/contract-runtime-guest`](https://github.com/V-Sekai-fire/contract-runtime-guest) | own, open, 2026-11-22 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/contract-spatial-oracle`](https://github.com/V-Sekai-fire/contract-spatial-oracle) | own, open, 2026-12-21 | MIT | described in [servers](prior_art_servers.md) |
 | [`V-Sekai-fire/contract-tris-to-quads-guest`](https://github.com/V-Sekai-fire/contract-tris-to-quads-guest) | own, open, 2026-11-22 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/contract-witness-cpp`](https://github.com/V-Sekai-fire/contract-witness-cpp) | fork, open, 2026-12-21 | MIT | described in [world](prior_art_world.md) |
@@ -97,6 +97,7 @@ area. "Unrelated" means that nothing in the name connects it to a page of the co
 | [`V-Sekai-fire/interactor-cage-guest`](https://github.com/V-Sekai-fire/interactor-cage-guest) | own, open, 2026-11-28 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-cloth-dynamics`](https://github.com/V-Sekai-fire/interactor-cloth-dynamics) | fork, open, 2026-05-15 | MIT | described in [physics](prior_art_physics.md) |
 | [`V-Sekai-fire/interactor-cloth-fit-guest`](https://github.com/V-Sekai-fire/interactor-cloth-fit-guest) | own, open, 2026-11-22 | MIT | described in [guests](prior_art_guests.md) |
+| [`V-Sekai-fire/interactor-cnode-guest`](https://github.com/V-Sekai-fire/interactor-cnode-guest) | own, open, 2026-11-25 | none reported | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-constrained-delaunay-2d-triangulation-cli`](https://github.com/V-Sekai-fire/interactor-constrained-delaunay-2d-triangulation-cli) | own, open, 2026-11-22 | MIT | described in [world](prior_art_world.md) |
 | [`V-Sekai-fire/interactor-cross-universe-schools`](https://github.com/V-Sekai-fire/interactor-cross-universe-schools) | own, open, 2026-11-27 | not recognised by the host | unrelated: a game, a demonstration or an event project |
 | [`V-Sekai-fire/interactor-curve-guest`](https://github.com/V-Sekai-fire/interactor-curve-guest) | own, open, 2026-11-22 | MIT | described in [guests](prior_art_guests.md) |
@@ -107,7 +108,6 @@ area. "Unrelated" means that nothing in the name connects it to a page of the co
 | [`V-Sekai-fire/interactor-garment-fit-guest`](https://github.com/V-Sekai-fire/interactor-garment-fit-guest) | own, open, 2026-11-22 | MIT | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-garment-proxy`](https://github.com/V-Sekai-fire/interactor-garment-proxy) | own, open, 2026-11-04 | MIT | described in [physics](prior_art_physics.md) |
 | [`V-Sekai-fire/interactor-geodesiac-path`](https://github.com/V-Sekai-fire/interactor-geodesiac-path) | fork, open, 2026-11-22 | MIT | described in [physics](prior_art_physics.md) |
-| [`V-Sekai-fire/interactor-guest-cnode`](https://github.com/V-Sekai-fire/interactor-guest-cnode) | own, open, 2026-11-25 | none reported | described in [guests](prior_art_guests.md) |
 | [`V-Sekai-fire/interactor-headfit-guest`](https://github.com/V-Sekai-fire/interactor-headfit-guest) | own, open, 2026-11-26 | MIT | described in [avatars](prior_art_avatars.md) |
 | [`V-Sekai-fire/interactor-healthkit-osc`](https://github.com/V-Sekai-fire/interactor-healthkit-osc) | own, open, 2026-11-22 | MIT | described in [avatars](prior_art_avatars.md) |
 | [`V-Sekai-fire/interactor-impostor-guest`](https://github.com/V-Sekai-fire/interactor-impostor-guest) | own, open, 2026-12-22 | MIT | described in [engine](prior_art_engine.md) |

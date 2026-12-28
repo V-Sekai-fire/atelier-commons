@@ -6,7 +6,7 @@ digest this tree uses wherever a format's own specification does not fix another
 
 ## Where it came from
 
-`guest/common/blake3.h` of `V-Sekai-fire/contract-guest-common-guest`, at commit
+`guest/common/blake3.h` of `V-Sekai-fire/contract-common-guest`, at commit
 `9ffd906d14a6773fedb6b00a269baf464cde7a89`. That repository's licence is MIT, and `LICENSE` here is its licence
 file, byte for byte. The header there follows the structure of the BLAKE3 reference implementation
 (https://github.com/BLAKE3-team/BLAKE3), as its opening comment says.

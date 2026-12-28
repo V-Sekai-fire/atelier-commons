@@ -17,7 +17,7 @@ guest made for one does not run on the other.
 | Host | The engine's sandbox module, in a client or a tool | The authority's interpreter, inside a database transaction |
 | Machine | rv64gc, the `lp64d` calling convention, static, with a C++ standard library | rv64imac, `lp64`, freestanding, no standard library |
 | Calls to the host | The sandbox interface: calls numbered from 500, variants and packed arrays, a pump for the GPU and for files | The ECALLs of [guest calls](guest_calls.md): set, commit, get, query, report, exit |
-| Contract | [`V-Sekai-fire/contract-guest-runtime`] | [guest calls](guest_calls.md) in this tree |
+| Contract | [`V-Sekai-fire/contract-runtime-guest`] | [guest calls](guest_calls.md) in this tree |
 | Floating point | Hardware floating point, and the GPU through the rendering device | None in the machine; determinism is the point |
 
 Most guests below are sandbox-module guests. To use one on the authority, its plain source is built again as an
@@ -25,7 +25,7 @@ rv64imac guest against the ECALLs; the ELF does not move across.
 
 ## The common guest contract
 
-### [`V-Sekai-fire/contract-guest-common-guest`]
+### [`V-Sekai-fire/contract-common-guest`]
 
 - **What it is.** The headers that sandbox-module guests share: a BLAKE3 hash, the mesh wire format (vertices,
   triangles, loops, curves and knots as flat arrays; Y up, right-handed, meters), and a triangle
@@ -37,7 +37,7 @@ rv64imac guest against the ECALLs; the ELF does not move across.
 - **Evidence.** None in the repository: the BLAKE3 header has no known-answer vectors there.
 - **Where it meets this project.** [hashing](hashing.md) and [guest calls](guest_calls.md); task [`no_fnv`][plan].
   Referenced only. This tree has its own BLAKE3, checked against the reference known answers.
-- **Related.** [`V-Sekai-fire/contract-guest-runtime`].
+- **Related.** [`V-Sekai-fire/contract-runtime-guest`].
 
 The hashing rule of the contract: a guest hashes what it reads and what it computes with BLAKE3, and the host
 compares that checksum. FNV is not allowed in anything new. A format that fixes another digest by its own
@@ -45,7 +45,7 @@ specification keeps it. Two things to know when reusing a guest: the shared BLAK
 string only, with no raw bytes and no keyed mode; and the runtime below vendors a cut of the engine's core,
 whose own hash functions are not BLAKE3 and are the engine's business, not the guest's.
 
-### [`V-Sekai-fire/contract-guest-runtime`]
+### [`V-Sekai-fire/contract-runtime-guest`]
 
 - **What it is.** The runtime that sandbox-module guests build against: the sandbox interface, compute dispatch
   on the rendering device, fibers and a pump, a reduced engine core, and the shader runtime. A guest registers
@@ -79,7 +79,7 @@ whose own hash functions are not BLAKE3 and are the engine's business, not the g
 - [`V-Sekai-fire/entities-godot-sandbox-gdscript-compiler`][]: a compiler from the engine's script language to guest
   ELFs, with its own intermediate form, an optimizer, a verifier and an interpreter for differential tests.
   BSD-3-Clause. Last push 22 November 2026.
-- [`V-Sekai-fire/interactor-guest-cnode`][]: a node of a distributed runtime that hosts a guest inside the engine
+- [`V-Sekai-fire/interactor-cnode-guest`][]: a node of a distributed runtime that hosts a guest inside the engine
   as a library and answers calls over that runtime's distribution. No root license file; a REUSE file names
   the licenses.
 - [`V-Sekai-fire/entities-unity-roundtable`], [`V-Sekai-fire/entities-unity-wamr-sandbox-roundtable`][]: benchmarks
@@ -276,8 +276,8 @@ planted zones, senders and viewers that must each be named.
 [`V-Sekai-archive/service-zone-guest-middleham`]: https://github.com/V-Sekai-archive/service-zone-guest-middleham
 [`V-Sekai-archive/transport-mcp-client`]: https://github.com/V-Sekai-archive/transport-mcp-client
 [`V-Sekai-fire/contract-ggml-rd-guest`]: https://github.com/V-Sekai-fire/contract-ggml-rd-guest
-[`V-Sekai-fire/contract-guest-common-guest`]: https://github.com/V-Sekai-fire/contract-guest-common-guest
-[`V-Sekai-fire/contract-guest-runtime`]: https://github.com/V-Sekai-fire/contract-guest-runtime
+[`V-Sekai-fire/contract-common-guest`]: https://github.com/V-Sekai-fire/contract-common-guest
+[`V-Sekai-fire/contract-runtime-guest`]: https://github.com/V-Sekai-fire/contract-runtime-guest
 [`V-Sekai-fire/contract-tris-to-quads-guest`]: https://github.com/V-Sekai-fire/contract-tris-to-quads-guest
 [`V-Sekai-fire/entities-godot-sandbox-gdscript-compiler`]: https://github.com/V-Sekai-fire/entities-godot-sandbox-gdscript-compiler
 [`V-Sekai-fire/entities-libriscv`]: https://github.com/V-Sekai-fire/entities-libriscv
@@ -298,7 +298,7 @@ planted zones, senders and viewers that must each be named.
 [`V-Sekai-fire/interactor-drape-guest`]: https://github.com/V-Sekai-fire/interactor-drape-guest
 [`V-Sekai-fire/interactor-fabric-zone-guest`]: https://github.com/V-Sekai-fire/interactor-fabric-zone-guest
 [`V-Sekai-fire/interactor-garment-fit-guest`]: https://github.com/V-Sekai-fire/interactor-garment-fit-guest
-[`V-Sekai-fire/interactor-guest-cnode`]: https://github.com/V-Sekai-fire/interactor-guest-cnode
+[`V-Sekai-fire/interactor-cnode-guest`]: https://github.com/V-Sekai-fire/interactor-cnode-guest
 [`V-Sekai-fire/interactor-headfit-guest`]: https://github.com/V-Sekai-fire/interactor-headfit-guest
 [`V-Sekai-fire/interactor-impostor-guest`]: https://github.com/V-Sekai-fire/interactor-impostor-guest
 [`V-Sekai-fire/interactor-jolt-guest`]: https://github.com/V-Sekai-fire/interactor-jolt-guest
