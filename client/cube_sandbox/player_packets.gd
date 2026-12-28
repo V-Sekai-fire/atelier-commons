@@ -21,7 +21,7 @@ const MOVE_RUN_BYTES := 22
 const MOVE_SPEED_CODE_MAX := 4096
 const MOVE_HELD_TICKS := 8
 const PART_REACH_UM := 3000000
-const AVATAR_GONE_AFTER_TICKS := 32
+const AVATAR_GONE_AFTER_TICKS := 100
 
 const DIRECTION_FULL := 32767
 ## Two physics substeps of 500000 micrometres at full scale: one island tick.
