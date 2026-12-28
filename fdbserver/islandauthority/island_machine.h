@@ -128,14 +128,12 @@ struct IslandMachine {
 		move,
 		tracked_part,
 		build,
-		like,
 		enter,
 		hello,
 		bye,
 		session_reset,
 		applied,
 		built,
-		liked,
 		entered,
 		greeted,
 		parted,
@@ -186,7 +184,6 @@ struct IslandMachine {
 		netphys::player::Move move; // move
 		netphys::player::TrackedPart part; // tracked_part
 		BuildCommand build_command; // build, built
-		LikeCommand like_command; // like, liked
 		EnterCommand enter_command; // enter, entered
 		SessionCommand session_command; // hello, bye, greeted, parted: the session asked for, or as it is
 		bool reload = false; // applied: what the rows have of the cube is to be read again
@@ -208,7 +205,6 @@ struct IslandMachine {
 		set_tick_timer,
 		apply,
 		build,
-		like,
 		enter,
 		greet,
 		part,
@@ -260,7 +256,6 @@ struct IslandMachine {
 		uint64_t committed_tick = 0; // deliver
 		std::vector<CubeState> cubes; // deliver: every cube with a pose, by gid
 		BuildCommand build_command; // build
-		LikeCommand like_command; // like
 		EnterCommand enter_command; // enter
 		SessionCommand session_command; // greet, part, welcome, redirect
 		uint64_t token = 0; // apply: the session the request is of
@@ -302,8 +297,6 @@ struct IslandMachine {
 		bool identified = false;
 		uint32_t request_identity = 0;
 		BuildCommand build_command;
-		bool is_like = false;
-		LikeCommand like_command;
 		bool is_enter = false;
 		EnterCommand enter_command;
 		bool is_greet = false;
@@ -314,9 +307,6 @@ struct IslandMachine {
 		bool same_as(PendingAction const& p_other) const {
 			if (is_build || p_other.is_build) {
 				return is_build == p_other.is_build && build_command == p_other.build_command;
-			}
-			if (is_like || p_other.is_like) {
-				return is_like == p_other.is_like && like_command == p_other.like_command;
 			}
 			if (is_enter || p_other.is_enter) {
 				return is_enter == p_other.is_enter && enter_command == p_other.enter_command;
@@ -620,9 +610,6 @@ struct IslandMachine {
 		case EventKind::build:
 			take_build(p_event, actions);
 			break;
-		case EventKind::like:
-			take_like(p_event, actions);
-			break;
 		case EventKind::enter:
 			take_enter(p_event, actions);
 			break;
@@ -726,19 +713,6 @@ struct IslandMachine {
 			// Asked again, an entering whose outcome is not known finds the row it wrote, or does not.
 			actions.push_back(
 			    enter_answer(p_event, p_event.outcome == ANSWER_UNKNOWN ? ANSWER_PENDING : p_event.outcome));
-			break;
-		case EventKind::liked:
-			in_flight = false;
-			ended(p_event);
-			if (p_event.fenced && !lawless()) {
-				stop(actions);
-				break;
-			}
-			// A Like whose outcome is not known is asked again: its row is there or it is not, and the giver's
-			// second asking finds out.
-			actions.push_back(reply(p_event.session,
-			                        p_event.outcome == ANSWER_UNKNOWN ? ANSWER_PENDING : p_event.outcome,
-			                        p_event.like_command.gid));
 			break;
 		case EventKind::built:
 			in_flight = false;
@@ -1608,32 +1582,6 @@ private:
 		wait_in_line(pending);
 	}
 
-	void take_like(const Event& p_event, std::vector<Action>& r_actions) {
-		if (p_event.like_command.zone != zone || !of_its_session(p_event.session, p_event.like_command.giver)) {
-			r_actions.push_back(reply(p_event.session, ANSWER_ERROR, p_event.like_command.gid));
-			return;
-		}
-		PendingAction pending;
-		pending.session = p_event.session;
-		pending.is_like = true;
-		pending.like_command = p_event.like_command;
-		if (state != State::held || quiet() || pending_actions.size() >= PENDING_ACTIONS_MOST) {
-			r_actions.push_back(reply(p_event.session, not_taken(pending), p_event.like_command.gid));
-			return;
-		}
-		if (defects != nullptr && defects->like_acknowledged_before_commit) {
-			// planted: the giver is told before anything is committed
-			r_actions.push_back(reply(p_event.session, ANSWER_COMMITTED, p_event.like_command.gid));
-			defects->took_effect("like_acknowledged_before_commit");
-		}
-		for (PendingAction const& waiting : pending_actions) {
-			if (waiting.session == p_event.session && waiting.is_like && waiting.like_command == p_event.like_command) {
-				return;
-			}
-		}
-		wait_in_line(pending);
-	}
-
 	void take_request(const Event& p_event, std::vector<Action>& r_actions) {
 		if (p_event.request.zone != zone || !of_its_session(p_event.session, p_event.request.player)) {
 			r_actions.push_back(answer(p_event, ANSWER_ERROR));
@@ -1660,8 +1608,8 @@ private:
 		// A request that is already waiting in the lane isn't queued again: the one that waits will be answered,
 		// and a connection that asks faster than the lane runs must not fill it for everyone.
 		for (PendingAction const& waiting : pending_actions) {
-			if (waiting.session == p_event.session && !waiting.is_build && !waiting.is_like && !waiting.is_enter &&
-			    !waiting.is_greet && !waiting.is_part && waiting.request.action == p_event.request.action &&
+			if (waiting.session == p_event.session && !waiting.is_build && !waiting.is_enter && !waiting.is_greet &&
+			    !waiting.is_part && waiting.request.action == p_event.request.action &&
 			    waiting.request.gid == p_event.request.gid && waiting.identified == p_event.identified &&
 			    waiting.request_identity == p_event.request_identity) {
 				return;
@@ -1695,8 +1643,8 @@ private:
 			refused.enter_command = aged.enter_command;
 			if (aged.is_enter) {
 				r_actions.push_back(enter_answer(refused, ANSWER_BUSY));
-			} else if (aged.is_build || aged.is_like || aged.is_greet) {
-				uint32_t gid = aged.is_build ? aged.build_command.gid : aged.is_like ? aged.like_command.gid : 0;
+			} else if (aged.is_build || aged.is_greet) {
+				uint32_t gid = aged.is_build ? aged.build_command.gid : 0;
 				r_actions.push_back(reply(aged.session, ANSWER_BUSY, gid));
 			} else if (!aged.is_part) {
 				not_settled(refused, ANSWER_BUSY, r_actions);
@@ -1808,7 +1756,7 @@ private:
 		// after the release and put an older pose over it, so a release waits for that span, and the span does not
 		// wait its turn behind the release.
 		bool release_waits = !pending_actions.empty() && !pending_actions.front().is_build &&
-		                     !pending_actions.front().is_like && !pending_actions.front().is_enter &&
+		                     !pending_actions.front().is_enter &&
 		                     pending_actions.front().request.action == netphys::OP_RELEASE && attempt.has_value();
 		if (release_waits && pending_loads.empty()) {
 			others_wait = false;
@@ -1888,15 +1836,12 @@ private:
 			action.kind = front.is_greet   ? ActionKind::greet
 			              : front.is_part  ? ActionKind::part
 			              : front.is_build ? ActionKind::build
-			              : front.is_like  ? ActionKind::like
 			              : front.is_enter ? ActionKind::enter
 			                               : ActionKind::apply;
 			action.session_command = front.session_command;
 			std::map<uint64_t, Bound>::const_iterator known = bound.find(front.session);
 			action.token = known == bound.end() ? 0 : known->second.token;
-			action.like_command = pending_actions.front().like_command;
 			action.enter_command = pending_actions.front().enter_command;
-			action.party_period = party_period;
 			action.session = pending_actions.front().session;
 			action.request = pending_actions.front().request;
 			action.identified = pending_actions.front().identified;

@@ -34,17 +34,23 @@ for planted in no_reflection restarted; do
 done
 STEP
 
-# What the party features is a pure function too, of the committed rows and the seed. Its cases are one file that the
-# client's test reads as well. Each rule taken away must be caught, and so must a limit counted by creator name.
-step "The featured vectors are what the rule selects, and six planted rules are not" <<'STEP'
-${CXX:-c++} -std=c++20 -I. gates/scripts/featured_vectors.cpp -o "$WORK/featured_vectors"
+# Where the party goes is a pure function too, of the committed rows and the seed. Its cases are one file that the
+# client's test reads as well, written by a second program from the statement of the rule.
+step "The party goes where the cases say, and nine planted rules send it elsewhere" <<'STEP'
+python3 gates/scripts/featured_vectors.py check
+${CXX:-c++} -std=c++20 -O2 -I. gates/scripts/featured_vectors.cpp -o "$WORK/featured_vectors"
 "$WORK/featured_vectors" layers/vsekaiCommons/design/featured_vectors.json
-for planted in no_kept_slot no_sit_out no_circle_limit one_scale likes_ignored limit_by_creator_name; do
+for planted in no_fading no_saturation returns_in_full circle_in_full invited_in_full no_lift no_wear circle_not_worn \
+	no_grace; do
 	if "$WORK/featured_vectors" layers/vsekaiCommons/design/featured_vectors.json "$planted"; then
-		echo "control: the vectors hold for a rule with $planted"
+		echo "control: the cases hold for a rule with $planted"
 		exit 1
 	fi
 done
+STEP
+
+step "Over made-up days the party moves on, nobody keeps it, new work gets it, and coming back all day gains little" <<'STEP'
+python3 gates/scripts/featured_vectors.py days
 STEP
 
 # The steps after this one keep each simulation's result and use it again for the same program, test file, seed and
@@ -74,7 +80,7 @@ step -a "With the simulator's own kills: six runs, each twice to one Unseed" <<'
 bash gates/scripts/island_relay_sim.sh kills
 STEP
 
-step -a "The game loop: a build and its Likes, the party, and entering an overlay, each on two seeds" <<'STEP'
+step -a "The game loop: a build, the party, and entering an overlay, each on two seeds" <<'STEP'
 bash gates/scripts/island_relay_sim.sh game
 STEP
 

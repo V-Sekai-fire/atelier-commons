@@ -18,25 +18,10 @@
  * limitations under the License.
  */
 
-// What the party features in a period: a pure function of the committed rows and the seed, in integers only, so
-// that the authority and a client select the same builds. It is the rule stated at the head of
-// client/cube_sandbox/featuring.gd, and layers/vsekaiCommons/design/featured_vectors.json holds the cases both
-// sides agree with. Every number is provisional.
-//
-// The rows: builds {key, circle, committed period}; Likes {build, period}; what was featured before {period,
-// build}. For period p:
-//   eligible     a build committed by p that was not featured in the SIT_OUT_PERIODS before p
-//   recent       a build's Likes given in the WINDOW_PERIODS up to and including p
-//   tier         of a circle: 0, 1 or 2 by the Likes all its builds have received up to p, against TIER_LIKES
-//   draws        draw(seed ^ FEATURE_STREAM, p * 16 + n) for the n-th draw of the period, n from 0; candidates in
-//                the order of their keys; a weighted draw takes draw % (the sum of the weights) and walks them
-//   slot 1       kept for work never featured: one build, each weighing 1, among the eligible ones never featured
-//                and committed inside the window. With none, the slot is drawn like the others.
-//   the others   the tiers take turns, starting with tier p % 3, a tier that already holds a slot waiting until
-//                every other tier that can fill one has as many; a turn draws one build of that tier, weighing
-//                1 + its recent Likes, among the eligible ones whose circle holds no slot this period. A tier with
-//                none passes its turn. It ends at SLOTS, or when no tier can fill a turn.
-// One circle, one slot in a period: the limit is on the circle, and a creator name under it is not counted apart.
+// Where the party goes: a pure function of the committed rows and the seed, in integers only, so that the authority and
+// a client pick the same build. The rule is stated at the head of gates/scripts/featured_vectors.py, which writes the
+// cases in layers/vsekaiCommons/design/featured_vectors.json that this, the client's featuring.gd and that program
+// agree on. Every number is a first guess.
 #ifndef FDBSERVER_ISLANDAUTHORITY_FEATURING_H
 #define FDBSERVER_ISLANDAUTHORITY_FEATURING_H
 
@@ -44,182 +29,177 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
 namespace featuring {
 
-constexpr size_t SLOTS = 4;
-constexpr int64_t WINDOW_PERIODS = 60;
-constexpr int64_t SIT_OUT_PERIODS = 4;
-constexpr int TIERS = 3;
-// A circle with fewer Likes than the first is in tier 0, fewer than the second in tier 1, else in tier 2.
-constexpr int64_t TIER_LIKES[TIERS - 1] = { 10, 100 };
-constexpr uint64_t FEATURE_STREAM = 0x6665617475726564ull;
+constexpr int64_t ONE = 1024;
+constexpr int64_t ACTIVITY_HALF = 80;
+constexpr int64_t HEAT_HALF = 60;
+constexpr int64_t INSIDER = 8;
+constexpr int64_t LIFT = 2048;
+constexpr int64_t KNOWN = 4;
+constexpr int64_t NEW_HALF = 1440;
+constexpr int64_t WORN_HALF = 240;
+constexpr int64_t REST = 30;
+constexpr int64_t HOLD = 8;
+constexpr int64_t GRACE = 32;
+constexpr int64_t GRACE_HALF = 10;
+constexpr uint64_t STREAM = 0x6665617475726564ull;
 
-// The rules. A check takes one away to see that the vectors catch it.
-constexpr int RESERVED_SLOT = 1;
-constexpr int SIT_OUT = 2;
-constexpr int CIRCLE_LIMIT = 4;
-constexpr int BY_TIER = 8;
-constexpr int WEIGHT_BY_LIKES = 16;
-constexpr int ALL_RULES = 31;
-// Planted, and not a rule: the one-slot limit is counted by creator name and not by circle.
-constexpr int LIMIT_BY_CREATOR_NAME = 64;
+// Planted faults, each a part of the rule taken away, for the check that the cases catch it.
+enum class Planted {
+	none,
+	no_fading,
+	no_saturation,
+	returns_in_full,
+	circle_in_full,
+	invited_in_full,
+	no_lift,
+	no_wear,
+	circle_not_worn,
+	no_grace,
+};
 
 struct Build {
 	std::string key;
 	std::string circle;
-	std::string creator_name;
 	int64_t committed_period = 0;
 };
-struct Like {
+// One stay of one person at a build, written when it ends. `activity` is in eighths of a minute.
+struct Stay {
 	std::string build;
+	std::string person;
+	std::string circle;
 	int64_t period = 0;
+	int64_t activity = 0;
+	bool invited = false;
 };
-struct Featured {
+struct Hosted {
 	int64_t period = 0;
 	std::string build;
 };
 
-constexpr int tier_of_likes(int64_t p_likes) {
-	int tier = 0;
-	for (int64_t threshold : TIER_LIKES) {
-		tier += p_likes >= threshold ? 1 : 0;
+constexpr int64_t fade(int64_t p_age, int64_t p_half) {
+	if (p_age / p_half >= 20) {
+		return 0;
 	}
-	return tier;
+	int64_t base = ONE >> (p_age / p_half);
+	return base - base * (p_age % p_half) / (2 * p_half);
 }
 
-// The keys of the builds featured in p_period, in slot order.
-inline std::vector<std::string> featured_in(uint64_t p_seed,
-                                            int64_t p_period,
-                                            std::vector<Build> const& p_builds,
-                                            std::vector<Like> const& p_likes,
-                                            std::vector<Featured> const& p_featured,
-                                            int p_rules = ALL_RULES) {
-	std::map<std::string, int64_t> recent;
-	std::map<std::string, int64_t> circle_likes;
-	std::map<std::string, std::string> circle_of;
-	for (Build const& build : p_builds) {
-		circle_of[build.key] = build.circle;
-	}
-	for (Like const& like : p_likes) {
-		std::map<std::string, std::string>::const_iterator circle = circle_of.find(like.build);
-		if (like.period > p_period || circle == circle_of.end()) {
-			continue;
-		}
-		circle_likes[circle->second]++;
-		if (like.period > p_period - WINDOW_PERIODS) {
-			recent[like.build]++;
-		}
-	}
-	std::set<std::string> ever;
-	std::set<std::string> sitting_out;
-	for (Featured const& entry : p_featured) {
-		if (entry.period >= p_period) {
-			continue;
-		}
-		ever.insert(entry.build);
-		if (entry.period >= p_period - SIT_OUT_PERIODS) {
-			sitting_out.insert(entry.build);
-		}
-	}
-	std::vector<Build> eligible;
-	for (Build const& build : p_builds) {
-		if (build.committed_period <= p_period && !((p_rules & SIT_OUT) != 0 && sitting_out.contains(build.key))) {
-			eligible.push_back(build);
-		}
-	}
-	std::sort(eligible.begin(), eligible.end(), [](Build const& p_a, Build const& p_b) { return p_a.key < p_b.key; });
+struct World {
+	int64_t period = 0;
+	std::vector<Build> const& builds;
+	std::vector<Stay> const& stays;
+	std::vector<Hosted> const& hosted;
+	Planted planted = Planted::none;
 
-	uint64_t stream = p_seed ^ FEATURE_STREAM;
-	uint64_t draws = 0;
-	std::vector<std::string> chosen;
-	std::set<std::string> limited; // the circles that hold a slot this period
-	int held_by_tier[TIERS] = { 0, 0, 0 };
-
-	struct Rule {
-		static int tier_of(Build const& p_build, std::map<std::string, int64_t> const& p_circle_likes, int p_rules) {
-			if ((p_rules & BY_TIER) == 0) {
-				return 0;
-			}
-			std::map<std::string, int64_t>::const_iterator likes = p_circle_likes.find(p_build.circle);
-			return tier_of_likes(likes == p_circle_likes.end() ? 0 : likes->second);
-		}
-		static int64_t weight_of(Build const& p_build,
-		                         std::map<std::string, int64_t> const& p_recent,
-		                         bool p_weighted) {
-			std::map<std::string, int64_t>::const_iterator likes = p_recent.find(p_build.key);
-			return p_weighted ? 1 + (likes == p_recent.end() ? 0 : likes->second) : 1;
-		}
-		static std::string const& limit_of(Build const& p_build, int p_rules) {
-			return (p_rules & LIMIT_BY_CREATOR_NAME) != 0 ? p_build.creator_name : p_build.circle;
-		}
-	};
-
-	// Pass 0 is the kept slot; each pass after it is one turn of a tier.
-	std::vector<Build> candidates;
-	bool weighted = false;
-	for (int pass = 0;; pass++) {
-		candidates.clear();
-		if (pass == 0) {
-			if ((p_rules & RESERVED_SLOT) == 0) {
+	int64_t score(Build const& p_build) const {
+		std::map<std::string, std::vector<int64_t>> worths_by_person;
+		for (Stay const& stay : stays) {
+			if (stay.build != p_build.key || stay.period > period) {
 				continue;
 			}
-			for (Build const& build : eligible) {
-				if (!ever.contains(build.key) && build.committed_period > p_period - WINDOW_PERIODS) {
-					candidates.push_back(build);
-				}
+			int64_t worth = planted == Planted::no_saturation ? ONE * stay.activity / ACTIVITY_HALF
+			                                                  : ONE * stay.activity / (stay.activity + ACTIVITY_HALF);
+			if (planted != Planted::no_fading) {
+				worth = worth * fade(period - stay.period, HEAT_HALF) / ONE;
 			}
-			weighted = false;
-			if (candidates.empty()) {
-				continue;
+			if ((stay.circle == p_build.circle && planted != Planted::circle_in_full) ||
+			    (stay.invited && planted != Planted::invited_in_full)) {
+				worth /= INSIDER;
 			}
-		} else {
-			if (chosen.size() >= SLOTS) {
-				break;
+			worths_by_person[stay.person].push_back(worth);
+		}
+		int64_t heat = 0;
+		for (std::pair<const std::string, std::vector<int64_t>>& entry : worths_by_person) {
+			std::sort(entry.second.begin(), entry.second.end(), std::greater<int64_t>());
+			for (size_t turn = 0; turn < entry.second.size(); turn++) {
+				heat += planted == Planted::returns_in_full ? entry.second[turn]
+				                                            : entry.second[turn] >> std::min<size_t>(turn, 40);
 			}
-			// The tiers that can fill a turn, and of them the one holding fewest, the first in this period's order.
-			int best_tier = -1;
-			for (int turn = 0; turn < TIERS; turn++) {
-				int tier = (int)((p_period + turn) % TIERS);
-				std::vector<Build> of_tier;
-				for (Build const& build : eligible) {
-					if (Rule::tier_of(build, circle_likes, p_rules) == tier &&
-					    std::find(chosen.begin(), chosen.end(), build.key) == chosen.end() &&
-					    !((p_rules & CIRCLE_LIMIT) != 0 && limited.contains(Rule::limit_of(build, p_rules)))) {
-						of_tier.push_back(build);
-					}
-				}
-				if (!of_tier.empty() && (best_tier < 0 || held_by_tier[tier] < held_by_tier[best_tier])) {
-					best_tier = tier;
-					candidates = of_tier;
-				}
-			}
-			if (best_tier < 0) {
-				break;
-			}
-			weighted = (p_rules & WEIGHT_BY_LIKES) != 0;
+		}
+		int64_t lift = 0;
+		if (planted != Planted::no_lift) {
+			lift = LIFT * KNOWN * std::max(fade(period - p_build.committed_period, NEW_HALF), ONE / 8) /
+			       ((KNOWN + (int64_t)worths_by_person.size()) * ONE);
+		}
+		return 1 + (heat + lift) * REST * ONE / (REST * ONE + worn(p_build));
+	}
+
+	int64_t worn(Build const& p_build) const {
+		if (planted == Planted::no_wear) {
+			return 0;
 		}
 		int64_t total = 0;
-		for (Build const& build : candidates) {
-			total += Rule::weight_of(build, recent, weighted);
-		}
-		int64_t at = (int64_t)(party_schedule::draw(stream, (uint64_t)p_period * 16 + draws) % (uint64_t)total);
-		draws++;
-		for (Build const& build : candidates) {
-			at -= Rule::weight_of(build, recent, weighted);
-			if (at < 0) {
-				chosen.push_back(build.key);
-				limited.insert(Rule::limit_of(build, p_rules));
-				held_by_tier[Rule::tier_of(build, circle_likes, p_rules)]++;
-				break;
+		for (size_t index = 0; index < hosted.size(); index++) {
+			std::vector<Build>::const_iterator host = find(hosted[index].build);
+			if (hosted[index].period >= period || host == builds.end() || host->circle != p_build.circle) {
+				continue;
 			}
+			int64_t end = index + 1 < hosted.size() ? hosted[index + 1].period : period;
+			int64_t tired = (end - hosted[index].period) * fade(period - end, WORN_HALF);
+			if (host->key != p_build.key) {
+				tired = planted == Planted::circle_not_worn ? 0 : tired / 2;
+			}
+			total += tired;
+		}
+		return total;
+	}
+
+	std::vector<Build>::const_iterator find(std::string const& p_key) const {
+		return std::find_if(builds.begin(), builds.end(), [&](Build const& p_build) { return p_build.key == p_key; });
+	}
+};
+
+// The key of the build that hosts the party in p_period, and empty while there is none. `p_hosted` holds the hostings
+// before it, oldest first; the caller adds a row when the answer is another build than the last one's.
+inline std::string place(uint64_t p_seed,
+                         int64_t p_period,
+                         std::vector<Build> const& p_builds,
+                         std::vector<Stay> const& p_stays,
+                         std::vector<Hosted> const& p_hosted,
+                         Planted p_planted = Planted::none) {
+	World world{ p_period, p_builds, p_stays, p_hosted, p_planted };
+	std::string current = p_hosted.empty() ? "" : p_hosted.back().build;
+	std::vector<Build> others;
+	for (Build const& build : p_builds) {
+		if (build.committed_period <= p_period && build.key != current) {
+			others.push_back(build);
 		}
 	}
-	return chosen;
+	if (others.empty()) {
+		return current;
+	}
+	std::sort(others.begin(), others.end(), [](Build const& p_a, Build const& p_b) { return p_a.key < p_b.key; });
+	std::vector<int64_t> scores;
+	int64_t sum = 0;
+	int64_t best = 0;
+	for (Build const& build : others) {
+		scores.push_back(world.score(build));
+		sum += scores.back();
+		best = std::max(best, scores.back());
+	}
+	std::vector<Build>::const_iterator host = world.find(current);
+	if (host != p_builds.end()) {
+		int64_t hold = HOLD * world.score(*host);
+		if (p_planted != Planted::no_grace) {
+			hold += GRACE * best * fade(p_period - p_hosted.back().period, GRACE_HALF) / ONE;
+		}
+		if (party_schedule::draw(p_seed ^ STREAM, 2 * (uint64_t)p_period) % (best + hold) >= best) {
+			return current;
+		}
+	}
+	int64_t at = party_schedule::draw(p_seed ^ STREAM, 2 * (uint64_t)p_period + 1) % sum;
+	size_t index = 0;
+	while (at >= scores[index]) {
+		at -= scores[index++];
+	}
+	return others[index].key;
 }
 
 } // namespace featuring

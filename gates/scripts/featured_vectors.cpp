@@ -1,12 +1,9 @@
-// featured_vectors.cpp -- checks layers/vsekaiCommons/design/featured_vectors.json against the rule for what the
-// party features (fdbserver/islandauthority/featuring.h). The file is the one copy: the client's test reads it too.
-// This is compiled by the gate and by nothing else.
+// featured_vectors.cpp -- checks layers/vsekaiCommons/design/featured_vectors.json against the rule for where the party
+// goes (fdbserver/islandauthority/featuring.h). The file is the one copy: the client's test reads it too. This is
+// compiled by the gate and by nothing else.
 //
-//   featured_vectors FILE           every period of every scenario features what the function selects
-//   featured_vectors FILE RULE      the same with one rule taken away or replaced: a planted control that must fail.
-//                                   RULE is no_kept_slot, no_sit_out, no_circle_limit, one_scale, likes_ignored or
-//                                   limit_by_creator_name
-//   featured_vectors FILE print NAME    what the function selects for the scenario NAME, as the file writes it
+//   featured_vectors FILE          every scenario's hostings are what the function gives, and the numbers agree
+//   featured_vectors FILE FAULT    the same with one part of the rule taken away: a planted control that must fail
 //
 // SPDX-License-Identifier: Apache-2.0
 #include "fdbserver/islandauthority/featuring.h"
@@ -79,103 +76,99 @@ struct Reader {
 	}
 };
 
+int64_t whole(Value const& p_value) {
+	return std::strtoll(p_value.text.c_str(), nullptr, 10);
+}
+
 } // namespace
 
 int main(int p_count, char** p_arguments) {
 	if (p_count < 2) {
-		std::fprintf(stderr, "usage: featured_vectors FILE [RULE | print NAME]\n");
+		std::fprintf(stderr, "usage: featured_vectors FILE [FAULT]\n");
 		return 2;
 	}
 	std::ifstream file(p_arguments[1], std::ios::binary);
 	std::stringstream held;
 	held << file.rdbuf();
 	std::string text = held.str();
-	if (text.empty()) {
-		std::fprintf(stderr, "featured_vectors: %s is not there or is empty\n", p_arguments[1]);
+	const std::map<std::string, featuring::Planted> faults = {
+		{ "", featuring::Planted::none },
+		{ "no_fading", featuring::Planted::no_fading },
+		{ "no_saturation", featuring::Planted::no_saturation },
+		{ "returns_in_full", featuring::Planted::returns_in_full },
+		{ "circle_in_full", featuring::Planted::circle_in_full },
+		{ "invited_in_full", featuring::Planted::invited_in_full },
+		{ "no_lift", featuring::Planted::no_lift },
+		{ "no_wear", featuring::Planted::no_wear },
+		{ "circle_not_worn", featuring::Planted::circle_not_worn },
+		{ "no_grace", featuring::Planted::no_grace },
+	};
+	std::map<std::string, featuring::Planted>::const_iterator planted = faults.find(p_count > 2 ? p_arguments[2] : "");
+	if (text.empty() || planted == faults.end()) {
+		std::fprintf(stderr, "featured_vectors: the file is empty or not there, or no fault has that name\n");
 		return 2;
 	}
-	int rules = featuring::ALL_RULES;
-	std::string planted = p_count > 2 ? p_arguments[2] : "";
-	std::string print = planted == "print" && p_count > 3 ? p_arguments[3] : "";
-	if (planted == "no_kept_slot") {
-		rules &= ~featuring::RESERVED_SLOT;
-	} else if (planted == "no_sit_out") {
-		rules &= ~featuring::SIT_OUT;
-	} else if (planted == "no_circle_limit") {
-		rules &= ~featuring::CIRCLE_LIMIT;
-	} else if (planted == "one_scale") {
-		rules &= ~featuring::BY_TIER;
-	} else if (planted == "likes_ignored") {
-		rules &= ~featuring::WEIGHT_BY_LIKES;
-	} else if (planted == "limit_by_creator_name") {
-		rules |= featuring::LIMIT_BY_CREATOR_NAME;
-	} else if (!planted.empty() && planted != "print") {
-		std::fprintf(stderr, "featured_vectors: no rule is called %s\n", planted.c_str());
-		return 2;
-	}
-
 	Reader reader{ text };
 	Value document = reader.read();
-	int scenarios = 0;
-	int periods = 0;
 	int wrong = 0;
+	const std::map<std::string, int64_t> numbers = {
+		{ "ONE", featuring::ONE },
+		{ "ACTIVITY_HALF", featuring::ACTIVITY_HALF },
+		{ "HEAT_HALF", featuring::HEAT_HALF },
+		{ "INSIDER", featuring::INSIDER },
+		{ "LIFT", featuring::LIFT },
+		{ "KNOWN", featuring::KNOWN },
+		{ "NEW_HALF", featuring::NEW_HALF },
+		{ "WORN_HALF", featuring::WORN_HALF },
+		{ "REST", featuring::REST },
+		{ "HOLD", featuring::HOLD },
+		{ "GRACE", featuring::GRACE },
+		{ "GRACE_HALF", featuring::GRACE_HALF },
+	};
+	for (std::pair<const std::string, int64_t> const& number : numbers) {
+		if (whole(document.at("numbers").at(number.first.c_str())) != number.second) {
+			std::printf("the header's %s is not the file's\n", number.first.c_str());
+			wrong++;
+		}
+	}
+	wrong += document.at("numbers").members.size() == numbers.size() ? 0 : 1;
+	int64_t periods = 0;
 	for (Value const& scenario : document.at("scenarios").items) {
-		scenarios++;
-		uint64_t seed = std::strtoull(scenario.at("seed").text.c_str(), nullptr, 10);
 		std::vector<featuring::Build> builds;
 		for (Value const& build : scenario.at("builds").items) {
-			builds.push_back(featuring::Build{ build.at("key").text,
-			                                   build.at("circle").text,
-			                                   build.at("creator_name").text.empty() ? build.at("circle").text
-			                                                                         : build.at("creator_name").text,
-			                                   std::strtoll(build.at("committed_period").text.c_str(), nullptr, 10) });
+			builds.push_back({ build.at("key").text, build.at("circle").text, whole(build.at("committed_period")) });
 		}
-		std::vector<featuring::Like> likes;
-		for (Value const& like : scenario.at("likes").items) {
-			likes.push_back(
-			    featuring::Like{ like.at("build").text, std::strtoll(like.at("period").text.c_str(), nullptr, 10) });
+		std::vector<featuring::Stay> stays;
+		for (Value const& stay : scenario.at("stays").items) {
+			stays.push_back({ stay.at("build").text,
+			                  stay.at("person").text,
+			                  stay.at("circle").text,
+			                  whole(stay.at("period")),
+			                  whole(stay.at("activity")),
+			                  stay.at("invited").text == "true" });
 		}
-		std::vector<featuring::Featured> featured;
-		bool printing = scenario.at("name").text == print;
-		for (Value const& expected : scenario.at("periods").items) {
-			int64_t period = std::strtoll(expected.at("period").text.c_str(), nullptr, 10);
-			std::vector<std::string> selected = featuring::featured_in(seed, period, builds, likes, featured, rules);
-			std::vector<std::string> said;
-			for (Value const& key : expected.at("featured").items) {
-				said.push_back(key.text);
+		uint64_t seed = std::strtoull(scenario.at("seed").text.c_str(), nullptr, 10);
+		std::vector<featuring::Hosted> hosted;
+		for (int64_t period = 0; period < whole(scenario.at("periods")); period++, periods++) {
+			std::string key = featuring::place(seed, period, builds, stays, hosted, planted->second);
+			if (!key.empty() && (hosted.empty() || hosted.back().build != key)) {
+				hosted.push_back({ period, key });
 			}
-			periods++;
-			if (printing) {
-				std::printf("{\"period\": %" PRId64 ", \"featured\": [", period);
-				for (size_t index = 0; index < selected.size(); index++) {
-					std::printf("%s\"%s\"", index == 0 ? "" : ", ", selected[index].c_str());
-				}
-				std::printf("]}, ");
-			} else if (selected != said) {
-				wrong++;
-				if (wrong <= 5) {
-					std::printf("%s, period %" PRId64 ": the vectors feature %zu, the function %zu\n",
-					            scenario.at("name").text.c_str(),
-					            period,
-					            said.size(),
-					            selected.size());
-				}
-			}
-			// Each period sees what the function featured before it, as the client's test does.
-			for (std::string const& key : selected) {
-				featured.push_back(featuring::Featured{ period, key });
-			}
+		}
+		std::vector<Value> const& said = scenario.at("hosted").items;
+		bool same = said.size() == hosted.size();
+		for (size_t index = 0; same && index < said.size(); index++) {
+			same = whole(said[index].at("period")) == hosted[index].period &&
+			       said[index].at("build").text == hosted[index].build;
+		}
+		if (!same) {
+			std::printf("%s: the cases have %zu hostings, the function %zu, and they differ\n",
+			            scenario.at("name").text.c_str(),
+			            said.size(),
+			            hosted.size());
+			wrong++;
 		}
 	}
-	if (!print.empty()) {
-		std::printf("\n");
-		return 0;
-	}
-	std::printf("featured_vectors%s%s: %d scenarios, %d periods, %d wrong\n",
-	            planted.empty() ? "" : " ",
-	            planted.c_str(),
-	            scenarios,
-	            periods,
-	            wrong);
+	std::printf("featured_vectors %s: %" PRId64 " periods, %d wrong\n", planted->first.c_str(), periods, wrong);
 	return wrong == 0 && periods > 0 ? 0 : 1;
 }

@@ -1644,97 +1644,6 @@ Future<Event> build_in_transaction(IslandShell* p_shell, Action p_action) {
 	co_return event;
 }
 
-// A Like's transaction: the build is in the rows, the giver has not given it one, and then the Like's row and the
-// build's count are written together. A giver's second Like finds its row and is answered as given, and nothing
-// is written. Nothing here takes a Like back.
-Future<Event> like_in_transaction(IslandShell* p_shell, Action p_action) {
-	const PlantedDefects& defects = planted_defects();
-	LikeCommand const& like = p_action.like_command;
-	Transaction transaction(p_shell->database);
-	FencedTransaction adapter;
-	adapter.transaction = &transaction;
-	adapter.lease = lease_key(p_shell->zone);
-	adapter.owner = p_shell->owner;
-	adapter.epoch = p_action.epoch;
-	Event event;
-	event.kind = EventKind::liked;
-	event.session = p_action.session;
-	event.like_command = like;
-	event.outcome = ANSWER_UNKNOWN;
-	if (defects.like_acknowledged_before_commit) {
-		co_await delay(1.0); // planted, with the answer that went early: the commit comes well after it
-	}
-	for (;;) {
-		Error failure;
-		try {
-			Optional<Value> built = co_await transaction.get(key_of(build_key(p_shell->zone, like.gid)));
-			std::optional<BuildRow> build;
-			if (built.present()) {
-				build = parse_build_row(built.get().toString());
-			}
-			if (!build.has_value() || (like.commit_counter != 0 && like.commit_counter != build->tick)) {
-				event.outcome = netphys::OUT_DENIED;
-				break;
-			}
-			Optional<Value> given = co_await transaction.get(key_of(like_key(p_shell->zone, like.gid, like.giver)));
-			if (given.present() && !defects.like_duplicates_counted) {
-				event.outcome = ANSWER_COMMITTED;
-				break;
-			}
-			if (given.present()) {
-				defects.took_effect("like_duplicates_counted");
-			}
-			Optional<Value> counted = co_await transaction.get(key_of(like_count_key(p_shell->zone, like.gid)));
-			uint64_t count =
-			    counted.present() ? netphys::keys::parseU64(netphys::gate::toByteString(counted.get())) : 0;
-			std::string period = netphys::keys::valueU64(p_action.party_period);
-			std::string more = netphys::keys::valueU64(count + 1);
-			transaction.set(key_of(like_key(p_shell->zone, like.gid, like.giver)), key_of(period));
-			transaction.set(key_of(like_count_key(p_shell->zone, like.gid)), key_of(more));
-			co_await adapter.commit();
-			event.outcome = ANSWER_COMMITTED;
-			break;
-		} catch (Error& error) {
-			if (error.code() == error_code_actor_cancelled) {
-				throw;
-			}
-			if (error.code() == error_code_not_committed) {
-				event.outcome = ANSWER_CONFLICT;
-				break;
-			}
-			if (error.code() == error_code_transaction_timed_out || error.code() == error_code_timed_out) {
-				break; // it may still land: nothing is known
-			}
-			failure = error;
-		}
-		co_await adapter.onError(failure.code());
-	}
-	event.fenced = adapter.fenced;
-	TraceEvent("IslandAuthority_Like", p_shell->id)
-	    .detail("Gid", like.gid)
-	    .detail("Giver", like.giver)
-	    .detail("Outcome", event.outcome);
-	co_return event;
-}
-
-Future<Void> commit_like(IslandShell* p_shell, Action p_action) {
-	double started = now();
-	Optional<Event> answered = co_await within(like_in_transaction(p_shell, p_action), ACTION_TIMEOUT_MILLISECONDS);
-	if (observations().recording) {
-		observations().measured[p_shell->zone].action_seconds += now() - started;
-	}
-	Event event;
-	if (answered.present()) {
-		event = answered.get();
-	} else {
-		event.kind = EventKind::liked;
-		event.session = p_action.session;
-		event.like_command = p_action.like_command;
-		event.outcome = ANSWER_UNKNOWN;
-	}
-	p_shell->mailbox.send(event);
-}
-
 // Entering an overlay, in one transaction. The participant's row says which overlay it is on; entering that one
 // does nothing and is answered as done. Otherwise the rules are asked two things, in this transaction: that the
 // participant holds the overlay, and that the overlay is exposed in the island the participant is on. The default
@@ -2480,9 +2389,6 @@ Future<Void> IslandShell::perform(const Action& p_action, std::vector<Event>&) {
 	case ActionKind::build:
 		in_flight.add(commit_build(this, p_action));
 		break;
-	case ActionKind::like:
-		in_flight.add(commit_like(this, p_action));
-		break;
 	case ActionKind::enter:
 		in_flight.add(commit_enter(this, p_action));
 		break;
@@ -2689,11 +2595,6 @@ void service_edge(IslandShell* p_shell) {
 				continue;
 			}
 			event.kind = EventKind::build;
-		} else if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_LIKE) {
-			if (!decode_like(datagram.bytes.data(), datagram.bytes.size(), event.like_command)) {
-				continue;
-			}
-			event.kind = EventKind::like;
 		} else if (command_type(datagram.bytes.data(), datagram.bytes.size()) == COMMAND_HELLO) {
 			if (!decode_session(datagram.bytes.data(), datagram.bytes.size(), COMMAND_HELLO, event.session_command)) {
 				continue;

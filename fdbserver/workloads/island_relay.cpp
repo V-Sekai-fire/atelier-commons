@@ -49,7 +49,6 @@
 #include "fdbclient/NativeAPI.h"
 #include "fdbserver/core/Knobs.h"
 #include "fdbserver/core/ServerDBInfo.h"
-#include "fdbserver/islandauthority/featuring.h"
 #include "fdbserver/islandauthority/island_commands.h"
 #include "fdbserver/islandauthority/island_relay.h"
 #include "fdbserver/islandauthority/party_schedule.h"
@@ -324,11 +323,6 @@ struct Participant {
 	std::vector<AcceptedAcross> accepted_across;
 	uint64_t grabs_committed = 0; // answers COMMITTED to a participant that should get none
 	uint64_t refused = 0; // answers that were not COMMITTED
-	// The Like it is giving, one at a time, and the authority's answer once it is COMMITTED or DENIED.
-	std::optional<island_authority::LikeCommand> like_asked;
-	int like_answer = -1;
-	double like_answered_at = 0;
-	double next_like = 0;
 	// The overlay it is asking to enter, one asking at a time, and the answer once it is COMMITTED or DENIED.
 	std::optional<island_authority::EnterCommand> enter_asked;
 	int enter_answer = -1;
@@ -1491,9 +1485,7 @@ struct IslandRelayWorkload : TestWorkload {
 	};
 	std::vector<ReleaseRow> release_rows;
 	bool plant_build_before_commit;
-	bool plant_like_counted_twice;
 	bool plant_overlay_grant_unchecked;
-	bool plant_like_before_commit;
 	bool plant_circle_owner_unchecked;
 	bool plant_work_circle_unchecked;
 	bool plant_party_off_schedule;
@@ -1589,9 +1581,7 @@ struct IslandRelayWorkload : TestWorkload {
 		plant_conflict_unsettled = getOption(options, "plant_conflict_unsettled"_sr, false);
 		stall_may_last = getOption(options, "stall_may_last"_sr, false);
 		plant_build_before_commit = getOption(options, "plant_build_before_commit"_sr, false);
-		plant_like_counted_twice = getOption(options, "plant_like_counted_twice"_sr, false);
 		plant_overlay_grant_unchecked = getOption(options, "plant_overlay_grant_unchecked"_sr, false);
-		plant_like_before_commit = getOption(options, "plant_like_before_commit"_sr, false);
 		plant_circle_owner_unchecked = getOption(options, "plant_circle_owner_unchecked"_sr, false);
 		plant_work_circle_unchecked = getOption(options, "plant_work_circle_unchecked"_sr, false);
 		plant_party_off_schedule = getOption(options, "plant_party_off_schedule"_sr, false);
@@ -1755,15 +1745,6 @@ struct IslandRelayWorkload : TestWorkload {
 					if (outcome <= 1 && p_participant->enter_answer < 0 && identified &&
 					    identity == p_participant->enter_asked->identity) {
 						p_participant->enter_answer = outcome;
-					}
-					continue;
-				}
-				// An answer names a cube and nothing else, so every answer for the cube of the Like it last gave is
-				// the Like's, an answer that comes late among them.
-				if (p_participant->like_asked.has_value() && gid == p_participant->like_asked->gid) {
-					if (outcome <= 1 && p_participant->like_answer < 0) {
-						p_participant->like_answer = outcome;
-						p_participant->like_answered_at = now();
 					}
 					continue;
 				}
@@ -2098,21 +2079,6 @@ struct IslandRelayWorkload : TestWorkload {
 		return true;
 	}
 
-	static bool ask_to_like(Participant* p_participant) {
-		double at = now();
-		if (!p_participant->like_asked.has_value() || p_participant->like_answer >= 0 ||
-		    at < p_participant->next_like) {
-			return false;
-		}
-		uint8_t bytes[netphys::ENTITY_PACKET_BYTES];
-		island_authority::encode_like(p_participant->like_asked.value(), bytes);
-		if (fz_quic_send_datagram(p_participant->quic, bytes, sizeof bytes) != 0) {
-			return false;
-		}
-		p_participant->next_like = at + 0.5;
-		return true;
-	}
-
 	// One datagram a turn: fz holds one outgoing datagram until its connection sends it.
 	static bool ask_to_build(Participant* p_participant) {
 		double at = now();
@@ -2187,9 +2153,6 @@ struct IslandRelayWorkload : TestWorkload {
 			return;
 		}
 		if (ask_to_build(p_participant)) {
-			return;
-		}
-		if (ask_to_like(p_participant)) {
 			return;
 		}
 		if (ask_to_enter(p_participant)) {
@@ -2728,105 +2691,6 @@ struct IslandRelayWorkload : TestWorkload {
 		co_return judged >= 6 ? true : p_self->fail("too few announcements were heard to mean anything");
 	}
 
-	// The build scenario, after B is being sent A's poses. A's build under its own circle commits; B's under a
-	// circle it does not own and the third participant's of a work already under A's circle commit nothing. The
-	// committed build is in the island from a tick after its commit and in every tick after, another instance
-	// has it from the rows, and a build that was not acknowledged is in no tick.
-	// A participant gives a Like and waits for the answer: 0 given, 1 refused, -1 never answered.
-	static Future<int> give_like(IslandRelayWorkload* p_self,
-	                             Participant* p_giver,
-	                             uint32_t p_gid,
-	                             uint64_t p_commit_counter) {
-		island_authority::LikeCommand like;
-		like.zone = p_giver->zone;
-		like.gid = p_gid;
-		like.commit_counter = p_commit_counter;
-		like.giver = p_giver->player;
-		p_giver->like_answer = -1;
-		p_giver->next_like = 0;
-		p_giver->like_asked = like;
-		double deadline = now() + p_self->phase_seconds;
-		while (p_giver->like_answer < 0 && now() < deadline) {
-			co_await delay(0.02);
-		}
-		co_return p_giver->like_answer;
-	}
-
-	static uint64_t number_in(Optional<Value> const& p_row) {
-		return p_row.present() ? netphys::keys::parseU64(netphys::gate::toByteString(p_row.get())) : 0;
-	}
-
-	// The Like, on a committed build: given once by each giver, refused for what is not a build, in the rows when
-	// it is acknowledged, and counted as often as there are givers. Then what the party would feature from the
-	// rows as they are, by the rule the client selects with.
-	static Future<bool> judge_likes(IslandRelayWorkload* p_self,
-	                                Database p_database,
-	                                Participant* p_first,
-	                                Participant* p_second,
-	                                Participant* p_builder,
-	                                uint32_t p_build,
-	                                uint64_t p_committed_tick) {
-		int given = co_await give_like(p_self, p_first, p_build, 0);
-		if (given != 0) {
-			co_return p_self->fail("a Like for a committed build was not given");
-		}
-		Optional<Value> row =
-		    co_await read_row(p_database, island_authority::like_key(p_first->zone, p_build, p_first->player));
-		if (!row.present()) {
-			co_return p_self->fail("a Like was acknowledged before it was committed");
-		}
-		// The same giver once more, as a new asking, then with the build's own commit counter.
-		int again = co_await give_like(p_self, p_first, p_build, 0);
-		int by_counter = co_await give_like(p_self, p_first, p_build, p_committed_tick);
-		int second = co_await give_like(p_self, p_second, p_build, p_committed_tick);
-		if (again != 0 || by_counter != 0 || second != 0) {
-			co_return p_self->fail("a Like given again, or given by another, was not answered as given");
-		}
-		int not_a_build = co_await give_like(p_self, p_first, HELD_CUBE, 0);
-		// By one that has given this build nothing, so that no late answer of an earlier Like is taken for this one's.
-		int another_counter = co_await give_like(p_self, p_builder, p_build, p_committed_tick + 1);
-		if (not_a_build != 1 || another_counter != 1) {
-			co_return p_self->fail(
-			    "a Like for what is not a build, or for another commit of the cube, was not refused");
-		}
-		uint64_t counted = number_in(co_await read_row(p_database, island_authority::like_count_key(0, p_build)));
-		Optional<Value> of_first =
-		    co_await read_row(p_database, island_authority::like_key(0, p_build, p_first->player));
-		Optional<Value> of_second =
-		    co_await read_row(p_database, island_authority::like_key(0, p_build, p_second->player));
-		Optional<Value> of_cube = co_await read_row(p_database, island_authority::like_count_key(0, HELD_CUBE));
-		uint64_t givers = (of_first.present() ? 1 : 0) + (of_second.present() ? 1 : 0);
-		std::printf("island_relay %s: likes: %llu counted for %llu givers\n",
-		            p_self->scenario.c_str(),
-		            (unsigned long long)counted,
-		            (unsigned long long)givers);
-		if (givers != 2 || of_cube.present()) {
-			co_return p_self->fail("the rows do not hold one Like for each giver and none for the cube");
-		}
-		if (counted != givers) {
-			co_return p_self->fail("a Like was counted twice");
-		}
-
-		// The rows in the shapes the rule reads: a build's key is its cube and commit counter, its circle the number
-		// in its row, its period the party's period at its tick.
-		Optional<Value> built = co_await read_row(p_database, island_authority::build_key(0, p_build));
-		std::optional<island_authority::BuildRow> build = island_authority::parse_build_row(built.get().toString());
-		std::string key = "0:" + std::to_string(p_build) + "@" + std::to_string(build->tick);
-		std::vector<featuring::Build> builds = { featuring::Build{
-			key,
-			std::to_string(build->build.circle),
-			std::to_string(build->build.creator),
-			(int64_t)(build->tick / island_authority::PARTY_EVERY_TICKS) } };
-		std::vector<featuring::Like> likes = { featuring::Like{ key, (int64_t)number_in(of_first) },
-			                                   featuring::Like{ key, (int64_t)number_in(of_second) } };
-		int64_t period = (int64_t)number_in(of_second);
-		std::vector<std::string> featured = featuring::featured_in(PARTY_SEED, period, builds, likes, {});
-		if (featured != std::vector<std::string>{ key }) {
-			co_return p_self->fail("the rule does not feature the one committed build from the rows");
-		}
-		co_return true;
-	}
-
 	// A participant asks to enter an overlay and waits for the answer: 0 entered, 1 refused, -1 never answered.
 	static Future<int> ask_enter(IslandRelayWorkload* p_self, Participant* p_participant, uint32_t p_overlay) {
 		island_authority::EnterCommand enter;
@@ -2980,6 +2844,10 @@ struct IslandRelayWorkload : TestWorkload {
 		co_return true;
 	}
 
+	// The build scenario, after B is being sent A's poses. A's build under its own circle commits; B's under a
+	// circle it does not own and the third participant's of a work already under A's circle commit nothing. The
+	// committed build is in the island from a tick after its commit and in every tick after, another instance
+	// has it from the rows, and a build that was not acknowledged is in no tick.
 	static Future<bool> judge_build(IslandRelayWorkload* p_self,
 	                                Database p_database,
 	                                std::vector<Participant*> p_participants) {
@@ -3070,8 +2938,7 @@ struct IslandRelayWorkload : TestWorkload {
 		if (!seen) {
 			co_return p_self->fail("the committed build was in no tick");
 		}
-		bool liked = co_await judge_likes(p_self, p_database, b, other, a, a->build_gid, committed->tick);
-		co_return liked;
+		co_return true;
 	}
 
 	static int64_t position_of(std::string const& p_pose) {
@@ -4236,7 +4103,6 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.commit_delay_seconds = p_self->commit_delay_seconds;
 		defects.span_commit_timeout_milliseconds = p_self->span_commit_timeout_ms;
 		defects.build_shown_before_commit = p_self->plant_build_before_commit;
-		defects.like_duplicates_counted = p_self->plant_like_counted_twice;
 		defects.wrong_zone_served = p_self->plant_wrong_zone_served;
 		defects.lease_counted_in_ticks = p_self->plant_lease_in_ticks;
 		defects.restore_delay_seconds = p_self->restore_delay_seconds;
@@ -4254,7 +4120,6 @@ struct IslandRelayWorkload : TestWorkload {
 		defects.held_is_quiet = p_self->held_is_quiet;
 		defects.conflict_unsettled = p_self->plant_conflict_unsettled;
 		defects.overlay_grant_unchecked = p_self->plant_overlay_grant_unchecked;
-		defects.like_acknowledged_before_commit = p_self->plant_like_before_commit;
 		defects.circle_owner_unchecked = p_self->plant_circle_owner_unchecked;
 		defects.work_circle_unchecked = p_self->plant_work_circle_unchecked;
 		defects.party_off_schedule = p_self->plant_party_off_schedule;
@@ -4310,7 +4175,6 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_timeout_is_failure, "timeout_is_failure" },
 		       std::pair<bool, const char*>{ p_self->plant_grant_check_skipped, "grant_check_skipped" },
 		       std::pair<bool, const char*>{ p_self->plant_build_before_commit, "build_shown_before_commit" },
-		       std::pair<bool, const char*>{ p_self->plant_like_counted_twice, "like_duplicates_counted" },
 		       std::pair<bool, const char*>{ p_self->plant_wrong_zone_served, "wrong_zone_served" },
 		       std::pair<bool, const char*>{ p_self->plant_lease_in_ticks, "lease_counted_in_ticks" },
 		       std::pair<bool, const char*>{ p_self->plant_restoring_unrenewed, "restoring_unrenewed" },
@@ -4323,7 +4187,6 @@ struct IslandRelayWorkload : TestWorkload {
 		       std::pair<bool, const char*>{ p_self->plant_refusal_not_written, "refusal_not_written" },
 		       std::pair<bool, const char*>{ p_self->plant_conflict_unsettled, "conflict_unsettled" },
 		       std::pair<bool, const char*>{ p_self->plant_overlay_grant_unchecked, "overlay_grant_unchecked" },
-		       std::pair<bool, const char*>{ p_self->plant_like_before_commit, "like_acknowledged_before_commit" },
 		       std::pair<bool, const char*>{ p_self->plant_circle_owner_unchecked, "circle_owner_unchecked" },
 		       std::pair<bool, const char*>{ p_self->plant_work_circle_unchecked, "work_circle_unchecked" },
 		       std::pair<bool, const char*>{ p_self->plant_party_off_schedule, "party_off_schedule" },

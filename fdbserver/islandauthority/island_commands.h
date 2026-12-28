@@ -183,15 +183,6 @@ inline uint8_t request_state(std::string_view p_row, uint64_t p_now_milliseconds
 	uint64_t written = netphys::keys::parseU64(p_row.substr(1, 8));
 	return written + REQUEST_IDENTITY_AGE_MILLISECONDS < p_now_milliseconds ? 0 : (uint8_t)p_row[0];
 }
-// A Like's row: the tuple ("like", zone, gid, giver) -> the party's period it was given in, u64 big-endian. That
-// the row is there is that the giver has given this build its Like. A build's count: the tuple ("likes", zone,
-// gid) -> u64 big-endian, written in the transaction that writes a Like's row, so it is the number of those rows.
-inline std::string like_key(uint32_t p_zone, uint32_t p_gid, uint32_t p_giver) {
-	return netphys::releng::encodeTuple({ "like", std::to_string(p_zone), ten_digits(p_gid), ten_digits(p_giver) });
-}
-inline std::string like_count_key(uint32_t p_zone, uint32_t p_gid) {
-	return netphys::releng::encodeTuple({ "likes", std::to_string(p_zone), ten_digits(p_gid) });
-}
 // Which overlay a participant is on: the tuple ("on", player) -> overlay u64 | the island tick it entered at u64,
 // big-endian. With no row a participant is on the default overlay. A participant is on one overlay at a time, so
 // the row is the participant's and not an island's.

@@ -253,8 +253,6 @@ struct PlantedDefects {
 	bool held_is_quiet = false; // not a defect: the holder is quiet, and not only busy, while an action is held
 	int actions_to_land_late = 0; // not a defect: an action's commit is held until after it is settled
 	bool overlay_grant_unchecked = false; // an entering is committed without asking whether the overlay is held
-	bool like_duplicates_counted = false; // a giver's second Like of a build is counted
-	bool like_acknowledged_before_commit = false; // a giver is told its Like is given before it is committed
 	bool build_shown_before_commit = false; // a build is in the island from the event that asks for it
 	bool circle_owner_unchecked = false; // a build commits under a circle whoever sends it
 	bool work_circle_unchecked = false; // a work already under one circle commits under another
