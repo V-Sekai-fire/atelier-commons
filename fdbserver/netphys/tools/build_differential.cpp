@@ -9,8 +9,8 @@
 #include <map>
 #include <string>
 
-using netphys::keys::LEASE_TAG;
 using netphys::keys::authKey;
+using netphys::keys::LEASE_TAG;
 using netphys::keys::leaseValue;
 
 namespace {
@@ -31,8 +31,14 @@ std::array<uint8_t, 32> addrOf(uint8_t seed) {
 	return addr;
 }
 
-int runBuild(Rig& rig, uint32_t gid, std::array<uint8_t, 32> const& addr, uint32_t circle,
-             uint32_t creator, int64_t const pos[3], uint64_t me = 7, uint64_t epoch = 3) {
+int runBuild(Rig& rig,
+             uint32_t gid,
+             std::array<uint8_t, 32> const& addr,
+             uint32_t circle,
+             uint32_t creator,
+             int64_t const pos[3],
+             uint64_t me = 7,
+             uint64_t epoch = 3) {
 	return valueOr(netphys::buildApply(rig.txn, 1, gid, 42, circle, creator, addr, pos, me, epoch),
 	               (int)netphys::OUT_ERR);
 }
@@ -57,9 +63,8 @@ TEST_CASE("build packet wire round-trip") {
 	CHECK(decoded == build);
 	// A non-build packet is rejected.
 	uint8_t heartbeat[netphys::ENTITY_PACKET_BYTES] = {};
-	netphys::encodeIslandHeartbeat(netphys::IslandHeartbeat{ .zone = 1, .owner = 7, .epoch = 3, .tick = 1,
-	                                                         .durableTick = 1 },
-	                               heartbeat);
+	netphys::encodeIslandHeartbeat(
+	    netphys::IslandHeartbeat{ .zone = 1, .owner = 7, .epoch = 3, .tick = 1, .durableTick = 1 }, heartbeat);
 	netphys::BuildPacket notBuild;
 	CHECK_FALSE(netphys::decodeBuild(heartbeat, sizeof heartbeat, notBuild));
 }
@@ -107,6 +112,6 @@ TEST_CASE("a committed build survives a restart and a second circle is refused a
 	CHECK(restarted.get(netphys::workKey(1, addrOf(1))).get().has_value());
 	// The second circle is refused after the restart, not just in the same run.
 	MemTxn second(&rig.store, {}, &rig.faults);
-	CHECK(valueOr(netphys::buildApply(second, 1, 8, 42, 11, 13, addrOf(1), pos, 7, 3),
-	              (int)netphys::OUT_ERR) == netphys::OUT_DENIED);
+	CHECK(valueOr(netphys::buildApply(second, 1, 8, 42, 11, 13, addrOf(1), pos, 7, 3), (int)netphys::OUT_ERR) ==
+	      netphys::OUT_DENIED);
 }
