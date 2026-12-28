@@ -25,8 +25,9 @@ const CLOCK_CREEP := 1.0 / 16.0
 const CLOCK_RESTART_USEC := 500000
 ## When neither a heartbeat nor an avatar has come for this long, the feed itself has stopped, and with it everybody.
 const SILENT_SECONDS_MOST := 1.5
-## Somebody not heard of for this many ticks begins to fade, and is gone at Packets.AVATAR_GONE_AFTER_TICKS.
-const FADES_AFTER_TICKS := 16
+## Somebody not heard of for this many ticks, two missed keyframes and a little, begins to fade, and is gone at
+## Packets.AVATAR_GONE_AFTER_TICKS.
+const FADES_AFTER_TICKS := 68
 ## Some authorities step people with the island, and give an avatar the heartbeat's tick; both kinds are drawn the same.
 ## After this many avatars that all had it, the client says which kind it has met.
 const ISLAND_TICKS_TO_TELL := 96
