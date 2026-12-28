@@ -128,7 +128,7 @@ is quoted from the file that records it, and is marked "as recorded".
 - **What it is:** A guest's commit carries a key, a writer and a mode: claim (the holder is nobody or the writer),
   keep (the holder is the writer) or release. The host answers committed, denied or conflict. It is an owner lease in
   one guest call.
-- **Where:** [`doGuardedCommit`] in [`fdbserver/netphys/NetphysCore.h`] and in [`fdbserver/workloads/FlowRVStore.cpp`].
+- **Where:** [`doGuardedCommit`] (earlier version) in [`fdbserver/netphys/NetphysCore.h`] (earlier version) and in [`fdbserver/workloads/FlowRVStore.cpp`].
 - **State:** [built and gated][states]. Gate [`guestrv`][gates], through the workloads below.
 - **Evidence:** Not applicable.
 - **Used by:** [guest calls](guest_calls.md).
@@ -180,7 +180,7 @@ is quoted from the file that records it, and is marked "as recorded".
 
 - **What it is:** A guest's file is rows keyed by name, digest and chunk index, folded back in key order by a stored
   rule, so the program a node runs is data that the cluster holds.
-- **Where:** [`loadGuestElf`] in [`fdbserver/netphys/NetphysCore.h`]; the `asset` keyspace in
+- **Where:** [`loadGuestElf`] (earlier version) in [`fdbserver/netphys/NetphysCore.h`] (earlier version); the `asset` keyspace in
   [`fdbserver/netphys/RelEngine.h`] (earlier version); [`fdbserver/netphys/Sha256.h`]; [`fdbserver/workloads/FlowRVStoreElf.toml`].
 - **State:** [built and gated][states]. Gate [`guestrv`][gates] (workload `FlowRVStoreElf`); the live path is exercised by [`feed-gate`][gates].
 - **Evidence:** The digest is SHA-256, written out in the tree.

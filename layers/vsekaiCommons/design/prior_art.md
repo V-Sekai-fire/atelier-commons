@@ -251,8 +251,8 @@ What else was not read, among the public repositories:
 [`V-Sekai-archive/VRMConverterForVRChat`]: https://github.com/V-Sekai-archive/VRMConverterForVRChat
 [`V-Sekai-fire/anime-atelier`]: https://github.com/V-Sekai-fire/anime-atelier
 [`V-Sekai-fire/contract-cineform-movie-writer`]: https://github.com/V-Sekai-fire/contract-cineform-movie-writer
-[`V-Sekai-fire/contract-entity-packet`]: https://github.com/V-Sekai-fire/contract-entity-packet
 [`V-Sekai-fire/contract-common-guest`]: https://github.com/V-Sekai-fire/contract-common-guest
+[`V-Sekai-fire/contract-entity-packet`]: https://github.com/V-Sekai-fire/contract-entity-packet
 [`V-Sekai-fire/contract-runtime-guest`]: https://github.com/V-Sekai-fire/contract-runtime-guest
 [`V-Sekai-fire/contract-zone-backend`]: https://github.com/V-Sekai-fire/contract-zone-backend
 [`V-Sekai-fire/datasource-anny-render-corpus`]: https://github.com/V-Sekai-fire/datasource-anny-render-corpus
