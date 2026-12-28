@@ -47,5 +47,4 @@ state.
 ## The density map
 
 The authority sends the party's position with a coarse map of where players are, so the client can show where
-the crowds are. Drawn as dots, it's the picture of the whole world at once. The feed and the density map also
-show where the [Likes](build_and_party.md#the-like) are landing.
+the crowds are. Drawn as dots, it's the picture of the whole world at once: where people are now, and nobody's name.

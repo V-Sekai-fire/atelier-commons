@@ -1,7 +1,7 @@
 # Build and party
 
 This page covers what a person does in the world: build something, have everyone nearby see it, share it, and
-meet everyone else at the party. It covers SCULPT, the build loop, the party's schedule, and the Like. The
+meet everyone else at the party. It covers SCULPT, the build loop, and the party's schedule. The
 party as an event is on [party](party.md). Read [The game loop](CORE.md#the-game-loop) first, then [verbs](verbs.md) and [the tick](tick.md).
 
 SCULPT and the party's schedule are the core's. The rest of this page is the product on top of the core, not a
@@ -29,12 +29,13 @@ of the core. See `sculpt` in
 
 ## The party
 
-The party is the one mechanic the core schedules. It's a seeded point that pulls the crowd together and jumps
-on a fixed cadence, so the hot island changes through a session. The authority announces it as a `command`,
+The party is the one mechanic the core schedules. For a load test it's a seeded point that pulls the crowd together
+and jumps every minute, so the hot island changes through a session. For people it goes
+[where they have been lately](party.md#where-the-party-goes), and joining is a choice. The authority announces it as a `command`,
 not as a new primitive. It's the moving crowd that the halos and the migration path must survive. For its
 schedule, see `event` in [`core.json`](core.json). The product decides what it means: a concert, a premiere,
 or a build jam. Crowding it is what makes the problem hard, and the seeded path is what lets a bot converge on
-it and the gate stay deterministic. What it is as an event, and what it features, are on [party](party.md).
+it and the gate stay deterministic. What it is as an event, and how it picks its place, are on [party](party.md).
 
 ## Why build here
 
@@ -51,8 +52,10 @@ one world, and really is seen by everyone. The look that carries it is on [clien
 > piece moves a cube that exists.
 
 ```
-SCULPT → COMMIT to the one world → SEEN by everyone → SAVE AND SHARE
+BUILD → PEOPLE COME → THEY USE IT → THE PARTY COMES TO YOU
 ```
+
+What happens inside the first step, and what makes the third one possible:
 
 1. Sculpt. A person places and shapes a term of the geometric IR with their hands: an operation tree, or a
    `loop × keyframes × basis` expansion. See [geometry codes](geometry_codes.md).
@@ -89,8 +92,8 @@ each contributor's creator name. See
 [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
 
 This loop is the free bottom of the content lifecycle: anyone publishes a build for nothing. Save and share
-hands other people an artifact that they can adapt and build on cheaply. The Like is how a creation earns the
-next, bigger production, up to [the party](party.md). See [sustainability](sustainability.md).
+hands other people an artifact that they can adapt and build on cheaply. That people come and use it is how a creation
+earns the next, bigger production, and brings [the party](party.md). See [sustainability](sustainability.md).
 
 | Gate                                          | Planted control, which must fail         |
 | --------------------------------------------- | ---------------------------------------- |
@@ -99,15 +102,3 @@ next, bigger production, up to [the party](party.md). See [sustainability](susta
 Whether a person may place a build is asked of the one rules question. See
 [Who may do it](verbs.md#who-may-do-it). A zone's start state is already placed by an operation, PLACE, from a
 row, and it's gated. A build command can use it. See [scene placement rows](innovations_authority.md#scene-placement-rows).
-
-## The Like
-
-> Decided, not yet built. No authority on `main` keeps a Like, and no command number is reserved for it. The
-> client counts Likes for itself, as a preview.
-
-A person gives a Like to a build, a space, or the party. It's give-only and positive-only: there's never a
-dislike, it isn't currency, and it's never spent or traded. Likes accumulate as the product's state over the
-content face, not as core state. Giving one rides a `command`, so it adds no primitive. Likes are the demand
-signal: a creation climbs the ladder of [sustainability](sustainability.md) only as far as its Likes carry it.
-The [live feed](social.md#the-live-feed) and the [density map](social.md#the-density-map) show where the Likes
-are landing.

@@ -1549,62 +1549,20 @@
         "geometric-ir",
         "inventory",
         "content-format",
-        "like",
         "island-lease",
         "authority"
       ],
       "note": "The page says no authority on main has a build command; in the client, placing a piece moves a cube that already exists."
     },
     {
-      "id": "like",
-      "code": "1.2.3-03",
-      "cluster": "1.2.3",
-      "title": "Like",
-      "group": "make",
-      "summary": "A Like is what a person gives to a build, a space or the party to say they want more; it is only given, never spent or traded.",
-      "how": "It is give-only and positive-only: there is no dislike, and it is not currency. Giving one rides a command, and Likes accumulate as the product's state, not as core state.",
-      "why": "Likes are the demand signal: a creation climbs the sustainability ladder only as far as its Likes carry it. The live feed and the density map show where they are landing.",
-      "state": "designed",
-      "where": [
-        "layers/vsekaiCommons/design/build_and_party.md",
-        "client/cube_sandbox/likes.gd"
-      ],
-      "page": {
-        "file": "build_and_party.md",
-        "heading": "The Like"
-      },
-      "rarity": "blank",
-      "rarity_ground": "build_and_party.md says no authority on main keeps a Like; only a local preview in the client exists.",
-      "figure": {
-        "template": "pair",
-        "labels": [
-          "PERSON",
-          "BUILD"
-        ],
-        "between": "A LIKE"
-      },
-      "anchor": "The like economy: Social buttons and the data-intensive web",
-      "references": [
-        "V-Sekai Commons"
-      ],
-      "related": [
-        "build-command",
-        "sustainability-ladder",
-        "live-feed",
-        "density-map",
-        "party"
-      ],
-      "note": "No authority keeps a Like and no command number is reserved. The client counts Likes for itself as a preview (client/cube_sandbox/likes.gd), local to that client."
-    },
-    {
       "id": "sustainability-ladder",
-      "code": "1.2.3-04",
+      "code": "1.2.3-03",
       "cluster": "1.2.3",
       "title": "Sustainability ladder",
       "group": "make",
-      "summary": "The sustainability ladder is how the world pays for itself: making and sharing is free, and a creation earns each bigger, paid production step by the Likes it receives.",
-      "how": "The tiers run from free origination, through the Like as the demand signal, to a paid curated release, adaptation by others, the featured event and merchandise. Each tier is gated on the demand the one before proved.",
-      "why": "Spending on production always trails proven want, and the door is never the paywall. The page adds that the leader cannot always be the one promoted, because new work must be seen before it can earn a Like.",
+      "summary": "The sustainability ladder is how the world pays for itself: making and sharing is free, and a creation earns each bigger, paid step when people use it.",
+      "how": "The tiers run from free origination, through people coming and using a build, to a paid curated release, adaptation by others, the party and merchandise. Each tier is gated on the demand the one before proved.",
+      "why": "Spending on production always trails proven want, and the door is never the paywall. The page adds that what leads mustn't be all that is promoted, because new work has to be seen first.",
       "state": "designed",
       "where": [
         "layers/vsekaiCommons/design/sustainability.md"
@@ -1618,9 +1576,9 @@
       "figure": {
         "template": "stack",
         "labels": [
-          "FEATURED EVENT",
+          "THE PARTY",
           "CURATED RELEASE",
-          "DEMAND SIGNAL",
+          "PEOPLE USE IT",
           "ORIGINATION"
         ]
       },
@@ -1629,13 +1587,12 @@
         "V-Sekai Commons"
       ],
       "related": [
-        "like",
         "party",
         "build-command",
         "circle-and-creator-name",
         "live-feed"
       ],
-      "note": "The page says no authority keeps a Like, and there is no feed, no paid release and no payment."
+      "note": "The page says no authority records who comes to a build, and there is no feed, no paid release and no payment."
     },
     {
       "id": "account",
@@ -1880,26 +1837,26 @@
       "cluster": "1.3.2",
       "title": "Party",
       "group": "who-is-here",
-      "summary": "The party is the one event everyone can reach: a point in the world that draws the crowd together and jumps to a new place every minute.",
-      "how": "A seed revealed at the start of the session drives the schedule: every 1920 ticks, which is 60 seconds, the point jumps a bounded distance, reflected into the reachable region. Its position is to be announced as a command.",
-      "why": "It turns being together into an event, and it is the moving crowd the design must survive. Because the schedule is fixed and seeded, a bot can find it and a replay stays bit-identical.",
+      "summary": "The party is the one event in the world: it goes to the build where people have been lately, and everyone is invited.",
+      "how": "Visits and uses of a build count for less as they age, and the party moves when another build has more. Every fourth move goes to new work. A load test uses a seeded point instead.",
+      "why": "It turns being together into an event, and it is a maker's reward: people. Joining is a choice, and nobody is moved who didn't ask.",
       "state": "designed",
       "where": [
         "layers/vsekaiCommons/design/party.md",
-        "client/cube_sandbox/party_schedule.gd"
+        "client/cube_sandbox/featuring.gd"
       ],
       "page": {
         "file": "party.md",
-        "heading": "The party as an event"
+        "heading": "Where the party goes"
       },
       "rarity": "blank",
       "rarity_ground": "party.md says decided, not yet built; only a client preview exists.",
       "figure": {
         "template": "flow",
         "labels": [
-          "SEED",
-          "POINT JUMPS",
-          "CROWD MIGRATES"
+          "PEOPLE COME",
+          "PARTY FOLLOWS",
+          "INVITATION"
         ]
       },
       "anchor": "Fast splittable pseudorandom number generators",
@@ -1912,7 +1869,7 @@
         "sustainability-ladder",
         "island"
       ],
-      "note": "No authority on main announces a party. The client draws one from the seed as a preview of its own (client/cube_sandbox/party_schedule.gd). What the party features is proposed, not decided."
+      "note": "Nothing runs the rule yet: no authority records who comes to a build. The client draws a beacon from the seed as a preview of its own."
     },
     {
       "id": "live-feed",
@@ -1922,7 +1879,7 @@
       "group": "who-is-here",
       "summary": "The live feed is one stream for the whole world that tells everyone when a build is committed, a space opens or the party moves.",
       "how": "It carries builds committed, spaces opened and party alerts. It is a broadcast of the product over the content face, not core state.",
-      "why": "It makes creation a social event, so the crowd knows where the party is. It also shows where the Likes are landing.",
+      "why": "It makes creation a social event, so the crowd knows where the party is.",
       "state": "designed",
       "where": [
         "layers/vsekaiCommons/design/social.md"
@@ -1948,7 +1905,6 @@
       "related": [
         "density-map",
         "party",
-        "like",
         "build-command"
       ],
       "note": "social.md says nothing on the page exists in an authority or in the client, and no command number is reserved."
@@ -1961,7 +1917,7 @@
       "group": "who-is-here",
       "summary": "The density map is a coarse picture of where people are across the whole world, so a person can see where the crowds are.",
       "how": "The authority sends the party's position with a coarse map of where players are, and the client draws it as dots.",
-      "why": "It is the picture of the whole world at once. With the live feed, it shows where the Likes are landing.",
+      "why": "It is the picture of the whole world at once, and it names nobody.",
       "state": "designed",
       "where": [
         "layers/vsekaiCommons/design/social.md"
@@ -1986,8 +1942,7 @@
       ],
       "related": [
         "live-feed",
-        "party",
-        "like"
+        "party"
       ],
       "note": "social.md says nothing on the page exists in an authority or in the client."
     },
@@ -4588,7 +4543,6 @@
       ],
       "related": [
         "party",
-        "like",
         "build-command"
       ]
     },
@@ -5265,6 +5219,44 @@
         "entity-packet",
         "bots-and-players"
       ]
+    },
+    {
+      "id": "like",
+      "code": "4.9.3-10",
+      "cluster": "4.9.3",
+      "title": "The Like",
+      "group": "not-here",
+      "summary": "The Like was a mark of approval that a person could give to a build; it is removed, because it was a currency in all but name.",
+      "how": "No command carries one: the authority and the client refuse command type 5, and the number isn't given out again.",
+      "why": "A number to collect rewards collecting it. People who come to a build and use it take its place, and no number about them is shown.",
+      "state": "removed",
+      "where": [],
+      "page": {
+        "file": "party.md",
+        "heading": "Where the party goes"
+      },
+      "rarity": "blank",
+      "rarity_ground": "Nothing to rate: it was taken out.",
+      "figure": {
+        "template": "absent",
+        "labels": [
+          "THE LIKE",
+          "PEOPLE COME"
+        ]
+      },
+      "anchor": "The like economy: Social buttons and the data-intensive web",
+      "references": [
+        "V-Sekai Commons"
+      ],
+      "related": [
+        "party",
+        "sustainability-ladder"
+      ],
+      "reason": "It was a number to collect that decided what everybody saw.",
+      "recorded": {
+        "file": "innovations_removed.md",
+        "heading": "The Like"
+      }
     },
     {
       "id": "web-editor-as-headset-client",

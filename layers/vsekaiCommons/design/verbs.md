@@ -73,7 +73,7 @@ action, and the thing acted on, answered from rows.
   nothing can grab a free cube today. It's the first known defect of [the plan](CORE.md#current-condition).
 - Grants as data exist apart from it, as facts and rules of the relational engine in a gated workload. The two
   aren't joined.
-- Grabbing, building, giving a Like, and entering an overlay are all to ask this one question. None but
+- Grabbing, building, and entering an overlay are all to ask this one question. None but
   grabbing does today, because none of the others is built.
 
 See [relationship-based access control](innovations_authority.md#relationship-based-access-control) and

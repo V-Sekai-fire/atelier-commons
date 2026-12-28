@@ -20,7 +20,7 @@ table to it.
 | 2    | `build`     | a client      | implemented on `main` ([the layout](#the-build-command)) |
 | 3    | `move`      | a client      | [the layout](#move) is fixed; no authority on `main` takes it           |
 | 4    | `party`     | the authority | [the layout](#the-party) is fixed; no authority on `main` sends it      |
-| 5    | `like`      | a client      | [the layout](#the-like) is fixed; no authority on `main` takes it       |
+| 5    | none        | nobody        | was the Like, which is [removed](innovations_removed.md#the-like). It's refused, and isn't given out again |
 | 6    | `layer`     | a client      | [the layout](#layer) is fixed; no authority on `main` takes it          |
 | 7    | `hello`     | a client      | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` takes it |
 | 8    | `welcome`   | the authority | [the layout](#hello-welcome-and-bye) is fixed; no authority on `main` sends it |
@@ -81,20 +81,6 @@ its `sub_index` is `0x002c0004`:
 
 It has no answer. The seed is in every announcement, so a session that joins late has it. Whether a world has one
 party or an island has one isn't settled here: the announcement names an island either way.
-
-## The Like
-
-A participant gives a Like to a committed build. Its run is 20 bytes, and its `sub_index` is `0x00140005`:
-
-| Run | Field | Type | Meaning |
-| --- | --- | --- | --- |
-| 0–3 | `zone` | u32 | the island |
-| 4–7 | `gid` | u32 | the build's entity id |
-| 8–15 | `commit_counter` | u64 | the island tick in the build's row, or 0 for whatever build stands there |
-| 16–19 | `player` | u32 | the player who gives it |
-
-Its [answer](#requests-and-answers) names the build's `gid`. It carries no identity and needs none, because a player's
-second Like for one build changes nothing.
 
 ## LAYER
 

@@ -4,7 +4,7 @@ This page covers how the world pays for itself: what is free, what is paid for, 
 climbs. Read [The game loop](CORE.md#the-game-loop) first, then [build and party](build_and_party.md). This is
 the product's reason, on top of the core. It isn't a wire rule, and the core imposes none of it.
 
-> Decided, not yet built. No authority keeps a Like, and there's no feed, no paid release, and no payment.
+> Decided, not yet built. No authority records who comes to a build, and there's no feed, no paid release, and no payment.
 
 ## Positioning
 
@@ -27,26 +27,23 @@ bigger tier of production is gated on the demand that the tier before it proved.
 | Tier                   | What it is here                                                                                 |
 | ---------------------- | ----------------------------------------------------------------------------------------------- |
 | Origination (free)     | SCULPT, commit, save and share: anyone publishes a content artifact for nothing                 |
-| Demand signal          | The Like, which is give-only and positive-only, shown through the live feed and the density map |
-| Curated release (paid) | A well-liked build earns a production pass of higher fidelity, sold as a release                |
+| Demand                 | People come to a build and use it. Nobody presses anything, and nobody is shown a score         |
+| Curated release (paid) | A build that people keep using earns a production pass of higher fidelity, sold as a release    |
 | Adaptation             | Other people build on the artifact and remix it. Chunk deduplication makes derivation cheap     |
-| The featured event     | The most-liked creations, whose demand is proved, graduate into the party                       |
+| The party              | It goes where people have been lately, and every fourth time to new work                        |
 | Merchandise            | Physical figures and kits of popular avatars and builds                                         |
 
 Each tier is gated on demand, in the way that each task of [the plan](CORE.md#the-plan) is gated on its gate.
-A creation climbs only as far as the Likes carry it, so spending on production always trails proven want. The
+A creation climbs only as far as people use it, so spending on production always trails proven want. The
 recurring curated releases are the durable revenue. Origination stays free, so the door is never the paywall.
 
-The table and the paragraph above are the product's earlier design, in its words. Read alone, "the most-liked
-creations" and "only as far as the Likes carry it" promote whoever leads already. The leader can't always be
-the one promoted: new work needs to be seen before it can earn a Like, and people at different tiers are to be
-treated equitably, each compared with their peers. The rule proposed for the party is in
-[What the party features](party.md#what-the-party-features). No such rule is written yet for the
+What leads already mustn't be all that is promoted, because new work has to be seen before anybody can come to it. The
+party's rule for that is in [where the party goes](party.md#where-the-party-goes). No such rule is written yet for the
 curated release or for merchandise.
 
 The ladder is climbed by works and by the circles that publish them. A curated release and merchandise credit
 both names: the circle and the creator name. See
 [Creators: the circle and the creator name](identity.md#creators-the-circle-and-the-creator-name).
 
-The steps of the loop and the Like are on [build and party](build_and_party.md). The live feed and the density
+The steps of the loop are on [build and party](build_and_party.md). The live feed and the density
 map are on [social](social.md).

@@ -6,6 +6,10 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-27: [the game loop](CORE.md#the-game-loop) is shorter, and the Like is [removed](innovations_removed.md#the-like).
+  People who come and use a build are the reward, and [the party goes](party.md#where-the-party-goes) where they have been
+  lately. Joining it is a choice, and nobody is moved. The jump every minute is the load test's. The proposal that the
+  party moves toward building is replaced by this rule. Command 5 is refused.
 - 2026-12-25: the library that computes the [live muscles](where_the_work_stands.md#live-muscles) is on `main`, with its
   gate and the study behind it. No part of the client loads it yet: the figure on the key M waits for the legs.
 - 2026-12-25: [what to take up first](where_the_work_stands.md#what-to-take-up-first) is decided again, for a few

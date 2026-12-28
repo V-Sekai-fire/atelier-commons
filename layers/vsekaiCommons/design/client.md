@@ -104,7 +104,7 @@ The pen emits the geometric IR directly. See [the build loop](build_and_party.md
   With an authority that doesn't, a person is three held cubes, as before. Every peer wears the same avatar,
   because no message says which one a person wears.
 - There's no shader of the look, no meshing pen, no sign-in, and no voice.
-  The party, the Like, and what is featured are local previews.
+  The party is a local preview.
 - `gates/client.sh` runs the client's checks that need no server, on the pinned engine. It needs a WSL desk, because
   that engine is built for Windows only. For what else no gate runs, see [what is built and in no gate](innovations_tooling.md#what-is-built-and-in-no-gate).
 

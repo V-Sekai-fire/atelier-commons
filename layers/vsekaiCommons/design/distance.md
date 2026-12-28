@@ -168,7 +168,7 @@ their round trips to the authority, access included, and `one_way` is half of a 
 | (a) Seeing the other person move                 | `one_way(A) + one_way(B)` + 15.6 (send wait) + 31.25 (turn delay) + 93.75 (buffer) |
 | (b) Hearing them, relayed by the island's authority | 26.5 (frame and look-ahead) + `one_way(A) + one_way(B)` + the jitter buffer |
 | (c) Your own body, if the client waited for the authority | `rt` + 31.25 (turn delay). It must not wait: see below              |
-| (d) A grab or a placement acknowledged, and (f) a Like, entering an overlay, each step of a sign-in | `rt` + 13 (commit) |
+| (d) A grab or a placement acknowledged, and (f) entering an overlay, each step of a sign-in | `rt` + 13 (commit) |
 | (e) B takes an object from A's hand              | B's view of A is (a) old; B's take is acknowledged (d) later; A learns of it `one_way(B)` + 13 + `one_way(A)` after B acts |
 
 ### What each participant experiences
@@ -219,7 +219,7 @@ What the tables show:
 | (c) Your own body, when you walk        | 125                               | Fails for the far person if the client waits (146 to 283) | Fails (171 to 332) | Fails (138 to 314)       | Fails (159 to 390)             |
 | (d) A grab or a placement               | 100 to feel immediate, 500 as pending | Not immediate for anyone far (114 to 265). Passes as pending | Passes as pending (153 to 314) | Passes as pending (120 to 296) | Passes as pending (141 to 372) |
 | (e) Handing an object across            | 200                               | Fails as a catch (367 to 582)   | Fails (523 to 675)             | Fails (403 to 587)               | Fails (478 to 718)             |
-| (f) A Like, an overlay, a sign-in step  | `tick.action_queue.age_max_ms`, 2000 | Passes as pending             | Passes                         | Passes                           | Passes                         |
+| (f) An overlay, a sign-in step          | `tick.action_queue.age_max_ms`, 2000 | Passes as pending             | Passes                         | Passes                           | Passes                         |
 
 ### Seeing another person move
 
@@ -285,7 +285,7 @@ until it commits. A thrown object is drawn (a) late to the receiver, 1.2 to 1.7 
 in flight is decided by where the authority has it, not by where the receiver sees it. No proposal here makes
 a catch work. The pages should say so: see [the list for `core.json`](#what-would-touch-the-core-numbers).
 
-### A Like, entering an overlay, and signing in
+### Entering an overlay, and signing in
 
 Each is one action, or a few in a row, and each shows as pending for `rt` + 13 ms: at most 372 ms. A sign-in
 and a first connection take several round trips before the first action: the certificate hash, the transport's

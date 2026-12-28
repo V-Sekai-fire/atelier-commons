@@ -388,7 +388,6 @@ or in a transaction of their own. An action that is refused commits nothing.
 | --- | --- | --- |
 | GRAB, TAKE | `may_grab(player, cube)` and `member(player, zone)` | Built |
 | Build | `circle_owner(player, circle)` | Built |
-| Like | Not decided here | Not built |
 | Enter an overlay | Not decided here | Not built |
 
 The fence is on the same path: the transaction reads the island's lease before it asks, and commits nothing
@@ -549,75 +548,12 @@ build run headless: 38 vectors agree and its three controls are caught. The vect
 No code that ships reads them, so an exported client, which can't read outside its project, doesn't need
 them.
 
-### The Like
+### Where the party goes
 
-A Like is given to a committed build, once by each giver. There is nothing that takes one back and nothing
-that gives one against: no such command exists, and the transaction only ever adds.
-
-The command is [the Like of `commands.md`](commands.md#the-like): type `5`, a run of 20
-bytes, little-endian: zone u32, gid u32, the build's commit counter u64, the giver's player u32. On the role a
-build's commit counter is the island tick in its row. A Like that names 0 is for whatever build stands on the
-cube; one that names another number than the row's is refused.
-
-It is decided in its own transaction, fenced by the lease like any action:
-
-- the build's row is read: with none, or with another commit counter, the Like is refused and nothing is
-  written;
-- the giver's row for this build is read: if it is there, the answer is that the Like is given, and nothing
-  is written;
-- otherwise the giver's row and the build's count are written together. The row is the tuple
-  (`like`, zone, gid, giver) and holds the party's period at that moment; the count is (`likes`, zone, gid).
-
-The giver is answered after the commit.
-
-| Gate | Planted control |
-| --- | --- |
-| A Like for A's committed build is answered as given, and its row is in the rows when the answer comes | The giver is answered when the Like is asked, and the commit comes a second later: the row isn't there |
-| The same giver gives again, twice, and a second giver gives once. All are answered as given. The count is 2, and there are two givers' rows | The giver's row isn't read: every asking is counted, and the count isn't the number of givers |
-| A Like for a cube that is not a build, and a Like that names another commit counter, are refused, and nothing is counted for them | None |
-| From the rows alone, in the shapes the rule reads, the rule features the build | None |
-
-What isn't built, and what is open:
-
-- A build's count isn't delivered to viewers. The giver is answered; nobody else is told.
-- The giver is the player number the client writes, like every player number here until a session is more
-  than an address.
-- A Like's answer names the cube, like any answer. A command carries no identity of its own yet; a Like needs
-  none to be safe, because its row is what makes it once.
-- Nothing asks the rules whether this giver may give a Like: the contract doesn't say that anybody may not.
-- A creator can give a Like to its own build. Nothing in the statement of the Like forbids it.
-
-### What the party features
-
-The rule is the client's, taken whole: `client/cube_sandbox/featuring.gd` states it, and
-`fdbserver/islandauthority/featuring.h` is the same function in the role's language. Four slots a period;
-Likes counted over 60 periods; a build sits out 4 periods after it is featured; one slot a circle in a
-period; the first slot kept for work never featured; the rest drawn with weight 1 plus recent Likes; three
-tiers taking turns, by a circle's Likes (under 10, under 100, more). Every number is provisional, and each
-is a named constant.
-
-The client's choices are matched and not contested: the draw's weight is 1 plus the recent Likes, and the
-tiers are those bands.
-
-The cases are one file that both sides read, `featured_vectors.json` beside this page. It had three
-scenarios and 34 periods, written by a program that is neither side. It has a fourth now, **two creator names
-in one circle**: six builds, four of them under one circle by two creator names, and one under another
-circle by one of those names. This side wrote it. The client's own test, run headless on the client's engine
-build, agrees with all 44 periods, so the two functions agree on it.
-
-| Gate | Planted control |
-| --- | --- |
-| The function features, in each of the 44 periods, what the vectors say | Each rule taken away is caught: without the kept slot 23 periods differ, without the sit-out 39, without the one slot a circle 27, with one scale for all tiers 13, with Likes ignored 13 |
-| One circle holds one slot in a period, whatever creator names are under it | The limit counted by creator name: in the new scenario the circle gets two slots, and 6 periods differ. The other scenarios give no creator names and don't tell the two apart |
-
-The score on December 24, 2026, on a development build and not through the gate runner: with the Like in the
-build scenario, the whole suite passes on one build, each level run twice to one `Unseed`: the move 1 level 8
-of 8 with its four runs beside it, the same-role level 6 of 6, the game loop's level 4 of 4, the five planted
-misses each found in 8 of 8, and each of the 21 controls failing by the workload's verdict.
-
-The role doesn't select anything yet. The rows it writes are what the rule reads (a build's circle and
-period, a Like's build and period), and the test selects from them once. Selecting each period, writing what
-was featured, and announcing it with the party are not built.
+The rule is on [party](party.md#where-the-party-goes). `fdbserver/islandauthority/featuring.h` states it for the authority
+and `client/cube_sandbox/featuring.gd` for the client, and `gates/scripts/featured_vectors.py` writes the cases that both
+must agree with. The role doesn't call it. What it lacks is the rows: nothing records that a person came to a build, that
+they came by the party's invitation, or that they used it. Until it has them, the role announces the load test's point.
 
 ### Entering an overlay
 
@@ -671,7 +607,7 @@ What isn't built, and what is open:
 
 ### Not built
 
-- The party doesn't feature anything yet: see above.
+- The party doesn't choose its place yet: see above.
 - A build is one thing at a position. It carries no shape and no behaviour.
 
 ## What a participant is told
@@ -705,8 +641,7 @@ refusal written when a commit runs out of time are in
 | The participant sends its grab once more a tick before its release, as a request sent again that comes late. It takes an answer only if the answer repeats the identity of the request it is waiting on. Every answer it took is, in the role's record of what it sent, the answer to that request | An answer doesn't repeat the identity, and span commits are slow so the release waits its turn: the late answer to the grab is taken for the release's, and the release is acknowledged while the rows still have the cube held |
 | The intruder sends no identity, and is answered in 5 bytes | None |
 
-- A build's answer and a Like's answer carry no identity yet. A build sent again finds its own row, and so
-  does a Like, which serves. An entering's answer repeats the entering's identity.
+- A build's answer carries no identity yet. A build sent again finds its own row, which serves. An entering's answer repeats the entering's identity.
 
 ### A cube that is let go has a committed place
 
@@ -778,7 +713,7 @@ start a session as any player. That last part is sign-in's to close.
 
 - A connection that hasn't been welcomed is handed no tick and has nothing taken from it. There are no
   spectators any more.
-- A request, a pushed pose, a build, a Like and an entering are each taken only when the player they write is
+- A request, a pushed pose, a build and an entering are each taken only when the player they write is
   the session's. One that writes another player is refused.
 - A `HELLO` for a zone the instance doesn't hold is never served. The instance reads the zone's lease and the
   endpoint row of the instance it names, and answers with both.

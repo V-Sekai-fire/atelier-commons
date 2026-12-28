@@ -5,13 +5,12 @@ and are present in it together, in a headset or at a desk, each as themselves. T
 in the world, and being there with other people. Getting in and being seen must never be the hard part.
 
 You make something with your hands, and everyone near you sees it once it's committed. Saving it is publishing
-it, which costs nothing, and other people build on it. People give a Like to what they want more of. What is
-liked earns bigger productions, and at the top it's featured at the party: the one event, moving through the
-world, that everyone can reach and everyone converges on. New work gets a place there too, and creators are compared
-with their peers, so that a first build can be seen and earn its Likes.
+it, which costs nothing, and other people build on it. When people come and use what you made, the party comes too:
+the one event in the world, which everyone is invited to and nobody has to join. New work gets its turn there, so a
+first build is seen.
 
 Sustainability comes with popularity. You pay for the content that is released over time, not for the door, and
-production is spent only on what Likes have shown that people want. See [sustainability](sustainability.md).
+production is spent only on what people keep using. See [sustainability](sustainability.md).
 
 The theme, the art, the avatars, and what people build are yours. A small core underneath is fixed, so that it
 can be checked: one shared 3D world, players who see each other, and one committed action that the authority
@@ -23,52 +22,24 @@ Read on in this order: the game loop, then the plan on one sheet, then one line 
 
 ## The game loop
 
-> Decided, not yet built. Today a person can grab a cube and move it, the move is committed, and the people
-> near it see it. The authority has a build command (type 2) that commits a piece under its lease; it has
-> no party announcer, a Like, or a feed, and the client shows the party and the Like as previews of its
-> own. The loop is the product on top of the core, not a rule that the core imposes.
-
-Two loops make the game. A person goes around the first one, and the party is at the top of it. The authority
-runs the second one every tick.
-
-The build loop, for a person:
+> Decided, not yet built. Today a person can grab a cube and move it, the move is committed, and the people near it
+> see it. The authority commits a build. It doesn't record who comes to one, and it announces no party.
 
 ```
-SCULPT → COMMIT to the one world → SEEN by everyone → SAVE AND SHARE
+BUILD → PEOPLE COME → THEY USE IT → THE PARTY COMES TO YOU
 ```
 
-1. Sculpt. Place and shape a piece with your hands. A piece is a term of the geometric IR, and it can carry
-   behavior as well as shape. See [geometry codes](geometry_codes.md) and [logic](logic.md).
-2. Commit. The authority commits the piece to the one world under its lease. A build is an action, so it's
-   acknowledged only after its commit. See [Motion and actions](tick.md#motion-and-actions).
-3. Seen. From the tick after the commit, the build is in halo 0 of every nearby viewer. The outer halos show
-   it at their own rate. See [presence](presence.md).
-4. Save and share. The build goes into your [inventory](inventory.md). Publishing it as a content artifact is
-   saving it, and it costs nothing. Another person loads it and builds on it.
+1. Build. Make something with your hands, in the one world. It's saved, and everyone nearby sees it.
+2. People come. Their company is the reward: there's no button to press and no score to raise.
+3. They use it. Somebody takes a copy, builds on it, or carries it somewhere else.
+4. The party comes to you. There's one party in the world, and it goes where people have been lately. Everyone gets an
+   invitation, and joining is a choice. When the party moves on, your place stays, and so does whoever is in it.
 
-What the loop leads to:
+Then somebody builds the next thing. The only number shown is how many people are at the party.
 
-- The Like. A person gives a Like to a build, a space, or the party. It's give-only and positive-only, and it
-  isn't currency. Likes are the measure of what is wanted.
-- The party. One party at a time pulls everyone into one place, and every 1920 ticks, which is 60 seconds, it
-  moves on. Where it stands comes from a seed, so no build can tune where the crowd will be. What it features
-  comes from the loop: builds graduate from a personal build into the event that everyone converges on, drawn
-  by their recent Likes, with a place kept for work that was never featured. The leader isn't always the one
-  promoted. See [What the party features](party.md#what-the-party-features). The authority announces
-  the party as a command.
-- The next production. A creation climbs only as far as its Likes carry it. See
-  [sustainability](sustainability.md).
-
-The authority's loop, for each island, 32 times a second:
-
-1. Integrate the inputs that were accepted during the tick before.
-2. Step the physics guest, in two substeps of 1/64 second.
-3. Relay motion at once to the viewers in halo 0, without waiting for a commit.
-4. Write behind: commit the motion afterwards, and apply each action in its own transaction.
-
-The detail of the first loop is in [build and party](build_and_party.md). The second loop is [the tick](tick.md),
-and [What each authority does today](tick.md#what-each-authority-does-today) says how far the present program
-is from it. The first slice of the build loop is the task `build_and_party` of [the plan](#the-plan).
+Each step has its page: [build and party](build_and_party.md), [presence](presence.md), [inventory](inventory.md), and
+[where the party goes](party.md#where-the-party-goes). Under this loop the authority runs its own, 32 times a second for
+each island: see [the tick](tick.md) and [what each authority does today](tick.md#what-each-authority-does-today).
 
 ## The plan
 
@@ -113,8 +84,8 @@ three parts:
 - Other participants are drawn through a buffer that follows the measured jitter, and past their newest sample
   by the contract's own dead reckoning. The jumps that remain come from the uneven tick and from held-cube
   packets that carry tick 0.
-- A person can place a cube, and sees a party beacon, Likes, and what is featured. The last three are local
-  previews: no authority on `main` announces or keeps them.
+- A person can place a cube, and sees who made it and a party beacon. The beacon is a local preview: no authority on
+  `main` announces a party.
 - The client's checks are run by hand. No gate runs them, so "landed" for the client means that its checks
   passed on a desk.
 - The client's engine is one build, published on a release of `V-Sekai-fire/godot-4-8-stable` and pinned here by
@@ -259,7 +230,7 @@ The table is the queue. A state is one of landed, being built, ready, not starte
 | `documents_rewrite` | The pages in Quarto, with figures, checks, and a style guide | Every page renders as web, EPUB, and PDF, and the name scan is clean | A planted person's name is reported | Landed as tooling, a style guide, and a gate (`gates/documentation.sh`). The contract pages are built as a book as they are |
 | `body_on_tick` | The VRM body seen by the bot and by a second participant | Each peer's feed holds the avatar and its parts within the stated distance of the oracle | A planted miss | Being built: bodies at every distance, legs, and hair, each on a branch of its own and checked without a window. Joined, two checks fail. Mire's newest file must not ship; after `players_on_tick`, `vrm_local`. See [legs](where_the_work_stands.md#legs) and [Mire and Maro](where_the_work_stands.md#mire-and-maro) |
 | `voice_heard` | A participant hears another, placed at the speaker's head | The frame is heard by the oracle's listeners within the stated delay | With interest off, a far listener hears | Not started; after `speech_actor`, `engine_build`, `players_on_tick` |
-| `build_and_party` | A build committed in its tick; the party follows the building | The build is in every halo-0 feed in its tick; the party's next point is where building happened | With the commit dropped, no feed shows the build | Landed: the build command commits in one fenced transaction and queues a `WORLD_PLACE` for the next tick; gated by `build_differential` (wire round-trip, duplicate gid, second circle, 1021 resolve, restart durability). The party, the Like, and what is featured are still local previews. On the authority a build is a cube at a place, with no shape |
+| `build_and_party` | A build committed in its tick; the party goes where people have been | The build is in every halo-0 feed in its tick; the party's next place is the build that the rule picks | With the commit dropped, no feed shows the build | Landed: the build command commits in one fenced transaction and queues a `WORLD_PLACE` for the next tick; gated by `build_differential` (wire round-trip, duplicate gid, second circle, 1021 resolve, restart durability). The party is still a local preview. On the authority a build is a cube at a place, with no shape |
 | `shape_ir` | A shape as its operations: a program that evaluates a term of the [geometric IR](geometric_ir.md), meshes it, and bakes it to glTF | One term gives the same mesh, bit for bit, on two machines, and the file validates | A changed parameter gives the same bytes | Not started. The codes are fixed on a page and no program reads them. A build with a shape, the outer halos, and `build` content wait for it |
 | `meshing_pen` | The tool in the hand that places and shapes a term | A piece shaped by the scripted hand is the term that was asked for | With the pen's tracking unbound, a piece still appears | Not started; after `shape_ir`, `build_and_party` |
 | `outer_halos` | Halo 1 and beyond: a far crowd as a bounded number of impostors | Each ring is sent at its own rate and inside its budget, and halo 0 doesn't change | With aggregation off, a crowd exceeds the budget | Being built for people and cubes: beyond halo 0 each is sent by itself at the rate of its ring, so nobody disappears with distance. On `main` nothing beyond halo 0 is sent. A client that draws 2,000 people is checked without a graphics card, and misses its limit of time when some are near. See [the crowd](where_the_work_stands.md#the-crowd). The bounded number of impostors for a very large crowd isn't started; after `shape_ir` |
@@ -341,7 +312,7 @@ not yet built" holds decisions, not a description of what runs.
 - [distance](distance.md): what two people an ocean apart experience at the contract's numbers, what must
   change, and how it's checked.
 - [lockstep](lockstep.md): why a durable store can carry a real-time world, and the risks of the tick model.
-- [build and party](build_and_party.md): SCULPT, the build loop, the party's schedule, and the Like.
+- [build and party](build_and_party.md): SCULPT, the build loop, and the party's schedule.
 - [party](party.md): the party as an event, what it features, and two proposals.
 - [the geometric IR](geometric_ir.md): a shape as its operations, the factored primitive, and baking to glTF.
 - [sustainability](sustainability.md): what is free, what is paid for, and the ladder a creation climbs.
