@@ -98,35 +98,33 @@ inline bool buildLanded(std::array<uint8_t, 32> const& p_addr, uint32_t p_circle
 
 template <class Txn>
 typename Txn::template Result<int> buildApply(Txn& p_txn,
-                                               uint32_t p_zone,
-                                               uint32_t p_gid,
-                                               uint32_t p_player,
-                                               uint32_t p_circle,
-                                               uint32_t p_creator,
-                                               std::array<uint8_t, 32> const& p_addr,
-                                               int64_t const p_posUm[3],
-                                               uint64_t p_me,
-                                               uint64_t p_epoch,
-                                               BuildCommitted* r_committed = nullptr) {
+                                              uint32_t p_zone,
+                                              uint32_t p_gid,
+                                              uint32_t p_player,
+                                              uint32_t p_circle,
+                                              uint32_t p_creator,
+                                              std::array<uint8_t, 32> const& p_addr,
+                                              int64_t const p_posUm[3],
+                                              uint64_t p_me,
+                                              uint64_t p_epoch,
+                                              BuildCommitted* r_committed = nullptr) {
 	(void)p_player;
 	// Position clamp, before any read or write (L7/L8 seeds hit the fence
 	// first, so a clamped build is still a build, not a denial).
 	int64_t posUm[3];
 	for (int axis = 0; axis < 3; axis++) {
 		posUm[axis] = p_posUm[axis] < keys::positional::WORLD_MIN_UM ? keys::positional::WORLD_MIN_UM
-			: p_posUm[axis] > keys::positional::WORLD_MIN_UM + keys::positional::WORLD_EXTENT_UM
-			    ? keys::positional::WORLD_MIN_UM + keys::positional::WORLD_EXTENT_UM
-			    : p_posUm[axis];
+		              : p_posUm[axis] > keys::positional::WORLD_MIN_UM + keys::positional::WORLD_EXTENT_UM
+		                  ? keys::positional::WORLD_MIN_UM + keys::positional::WORLD_EXTENT_UM
+		                  : p_posUm[axis];
 	}
 	bool unknownResult = false;
 	uint64_t committedClock = 0;
 	for (;;) {
 		int transient = 0;
 		try {
-			std::optional<ByteString> leaseRaw =
-			    co_await p_txn.get(keys::authKey(keys::LEASE_TAG, p_zone, 0));
-			std::optional<keys::LeaseRecord> lease =
-			    leaseRaw.has_value() ? keys::parseLease(*leaseRaw) : std::nullopt;
+			std::optional<ByteString> leaseRaw = co_await p_txn.get(keys::authKey(keys::LEASE_TAG, p_zone, 0));
+			std::optional<keys::LeaseRecord> lease = leaseRaw.has_value() ? keys::parseLease(*leaseRaw) : std::nullopt;
 			if (!lease.has_value() || lease->owner != p_me || lease->epoch != p_epoch) {
 				co_return OUT_DENIED; // fenced: not this node's island
 			}

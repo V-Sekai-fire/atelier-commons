@@ -14,30 +14,34 @@
 #include <string>
 
 int main(int argc, char** argv) {
-  int port = 5868;
-  const char* cluster = nullptr;
-  const char* seed = nullptr;
-  bool memory = false;
-  for (int i = 1; i < argc; ++i) {
-    std::string arg = argv[i];
-    if (arg == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);
-    else if (arg == "--cluster" && i + 1 < argc) cluster = argv[++i];
-    else if (arg == "--seed" && i + 1 < argc) seed = argv[++i];
-    else if (arg == "--memory") memory = true;
-  }
-  std::unique_ptr<atelier::IAtelierStore> store;
-  if (memory || !cluster) {
-    store = std::make_unique<atelier::MemoryStore>();
-  } else {
-    store = std::make_unique<atelier::FdbStore>(cluster);
-  }
-  atelier::AtelierHttp http(*store);
-  if (seed) {
-    std::ifstream in(seed);
-    std::stringstream buffer;
-    buffer << in.rdbuf();
-    http.setSeed(buffer.str());
-  }
-  http.serve(port);
-  return 0;
+	int port = 5868;
+	const char* cluster = nullptr;
+	const char* seed = nullptr;
+	bool memory = false;
+	for (int i = 1; i < argc; ++i) {
+		std::string arg = argv[i];
+		if (arg == "--port" && i + 1 < argc)
+			port = std::atoi(argv[++i]);
+		else if (arg == "--cluster" && i + 1 < argc)
+			cluster = argv[++i];
+		else if (arg == "--seed" && i + 1 < argc)
+			seed = argv[++i];
+		else if (arg == "--memory")
+			memory = true;
+	}
+	std::unique_ptr<atelier::IAtelierStore> store;
+	if (memory || !cluster) {
+		store = std::make_unique<atelier::MemoryStore>();
+	} else {
+		store = std::make_unique<atelier::FdbStore>(cluster);
+	}
+	atelier::AtelierHttp http(*store);
+	if (seed) {
+		std::ifstream in(seed);
+		std::stringstream buffer;
+		buffer << in.rdbuf();
+		http.setSeed(buffer.str());
+	}
+	http.serve(port);
+	return 0;
 }
