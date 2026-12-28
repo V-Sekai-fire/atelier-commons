@@ -128,6 +128,10 @@ constexpr uint64_t SECOND_HOLDER = 0x5ec0d401de7;
 constexpr uint32_t HELD_CUBE = 1;
 constexpr uint32_t RELEASED_CUBE = 2;
 constexpr int RELEASED_CUBE_PUSHES = 8;
+// A player has one session, the one welcomed last, so everybody who is to see A is a player with a cube of their own.
+constexpr uint32_t WATCHER_CUBE = 6;
+constexpr uint32_t LATE_JOINER_CUBE = 7;
+constexpr uint32_t COMES_BACK_CUBE = 8;
 // A cube nobody holds, which the intruder asks for under another's player number.
 constexpr uint32_t IMPERSONATED_CUBE = 4;
 // The answer DENIED, as the authority numbers its answers.
@@ -273,7 +277,7 @@ struct Participant {
 	std::vector<std::pair<double, std::vector<uint8_t>>> pushes_kept; // when each is to leave
 	double loss = 0; // the share of datagrams that never reach it
 	double joins_at = 0;
-	// It leaves its connection without a word, once after it was welcomed and once with its HELLO unanswered, and
+	// It leaves its connection without a word, once when it holds its cube and once with its HELLO unanswered, and
 	// opens another from the same address that says no HELLO: whatever that one is handed was the first one's.
 	bool comes_back = false;
 	bool stands_in = false; // the connection it has now is the second
@@ -2347,7 +2351,8 @@ struct IslandRelayWorkload : TestWorkload {
 						follow_script(p_participant);
 					}
 					bool leaves = p_participant->comes_back && up && !p_participant->stands_in &&
-					              (p_participant->came_back % 2 == 0 ? greeted : p_participant->next_hello > at);
+					              (p_participant->came_back % 2 == 0 ? greeted && p_participant->step == 4
+					                                                 : p_participant->next_hello > at);
 					for (int sent = 0; sent < 32; sent++) {
 						size_t count = 0;
 						uint32_t to_ip = 0;
@@ -2618,6 +2623,18 @@ struct IslandRelayWorkload : TestWorkload {
 	}
 
 	// One fact of the rules, with its reverse index, as an operator's seeding writes it.
+	// Makes a participant a player who may hold cubes in its zone, and who stands at the cube it is to carry.
+	static Future<Void> stand_with_a_cube(Database p_database,
+	                                      Participant* p_participant,
+	                                      uint32_t p_player,
+	                                      uint32_t p_gid) {
+		p_participant->player = p_player;
+		p_participant->moves_cubes = true;
+		p_participant->releases_first = false;
+		p_participant->held_cube = p_gid;
+		co_await grant(p_database, p_player, p_participant->zone);
+	}
+
 	static Future<Void> grant_fact(Database p_database,
 	                               std::string p_predicate,
 	                               std::string p_first,
@@ -4387,7 +4404,7 @@ struct IslandRelayWorkload : TestWorkload {
 		}
 		// In zone z, A is participant 2z and the intruder is 2z + 1. A is granted the cubes of its zone. The intruder
 		// is granted nothing and holds nothing, so it stands nowhere and is to be handed nothing. After them comes each
-		// zone's B: a second session of A's player, which stands where A does and only watches.
+		// zone's B: another player, who carries a cube of their own along A's path.
 		std::vector<std::unique_ptr<Participant>> owned;
 		std::vector<Participant*> participants;
 		for (int zone = 0; zone < p_self->zones; zone++) {
@@ -4432,10 +4449,17 @@ struct IslandRelayWorkload : TestWorkload {
 			owned.push_back(std::make_unique<Participant>());
 			Participant* watcher = owned.back().get();
 			participants.push_back(watcher);
-			watcher->player = participants[2 * zone]->player;
 			watcher->zone = (uint32_t)zone;
 			watcher->asks_directory_for = (uint32_t)zone;
 			watcher->loss = p_self->loss;
+			co_await stand_with_a_cube(p_database, watcher, (uint32_t)(1000 * zone + 303), WATCHER_CUBE);
+			Participant* mover = participants[2 * zone];
+			watcher->zone_apart = mover->zone_apart;
+			watcher->jump_when = mover->jump_when;
+			watcher->jumps_to = mover->jumps_to;
+			watcher->walks = mover->walks;
+			watcher->walks_from = mover->walks_from;
+			watcher->walks_to = mover->walks_to;
 		}
 		if (p_self->scenario == "two_zones") {
 			// It asks the directory for zone 0 and then names zone 1 in everything it sends. It is granted zone 1,
@@ -4500,23 +4524,19 @@ struct IslandRelayWorkload : TestWorkload {
 			owned.push_back(std::make_unique<Participant>());
 			Participant* neighbour = owned.back().get();
 			participants.push_back(neighbour);
-			neighbour->player = 606;
-			neighbour->moves_cubes = true;
-			neighbour->releases_first = false;
-			neighbour->held_cube = 5;
-			co_await grant(p_database, neighbour->player, 0);
+			co_await stand_with_a_cube(p_database, neighbour, 606, 5);
 		}
 		if (p_self->comes_back) {
 			owned.push_back(std::make_unique<Participant>());
 			participants.push_back(owned.back().get());
-			owned.back()->player = participants[0]->player;
 			owned.back()->comes_back = true;
+			co_await stand_with_a_cube(p_database, owned.back().get(), 808, COMES_BACK_CUBE);
 		}
 		if (p_self->late_joiner) {
 			owned.push_back(std::make_unique<Participant>());
 			participants.push_back(owned.back().get());
-			owned.back()->player = participants[0]->player;
 			owned.back()->loss = p_self->loss;
+			co_await stand_with_a_cube(p_database, owned.back().get(), 707, LATE_JOINER_CUBE);
 			owned.back()->joins_at = 4.0;
 		}
 

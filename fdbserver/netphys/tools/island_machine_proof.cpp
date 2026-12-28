@@ -25,6 +25,8 @@
 //
 // And what the machine asks of a world that is late: as many steps as are owed, up to a bound, with each hand where it
 // will be when they are shown. What is over the bound is counted as lost.
+//
+// And who may see: two players are both served, and a player who comes on a second session is served on that one alone.
 
 #include "fdbserver/islandauthority/island_machine.h"
 #include "fdbserver/islandauthority/island_physics.h"
@@ -93,6 +95,29 @@ bool finish(IslandPhysics& r_world) {
 		progress = r_world.advance();
 	}
 	return progress == IslandPhysics::Progress::done;
+}
+
+void welcome(IslandMachine& r_machine, uint64_t p_session, uint32_t p_player) {
+	IslandMachine::Event greeted;
+	greeted.kind = IslandMachine::EventKind::greeted;
+	greeted.session = p_session;
+	greeted.outcome = ANSWER_COMMITTED;
+	greeted.session_command = SessionCommand{ ZONE, p_player, 100 + p_session };
+	r_machine.greeting = p_session;
+	r_machine.handle_event(greeted);
+}
+
+// The sessions that are served after a first and a second one were welcomed.
+std::vector<uint64_t> served(uint32_t p_first_player, uint32_t p_second_player) {
+	IslandMachine machine = island_of(1);
+	machine.bound.clear();
+	welcome(machine, 1, p_first_player);
+	welcome(machine, 2, p_second_player);
+	std::vector<uint64_t> sessions;
+	for (std::pair<const uint64_t, IslandMachine::Bound> const& entry : machine.bound) {
+		sessions.push_back(entry.first);
+	}
+	return sessions;
 }
 
 // How many cubes the guest makes when it is asked for p_cubes, or 0 when it isn't asked.
@@ -174,6 +199,9 @@ int main(int p_count, char** p_arguments) {
 	      "of 201 cubes the last is outside, and said to be");
 	check(grab_refused(over, WORLD_CUBES_MOST + 1), "a grab of the 201st is answered with an error");
 	check(!grab_refused(over, WORLD_CUBES_MOST), "control: a grab of the 200th is taken");
+
+	check(served(101, 303) == std::vector<uint64_t>{ 1, 2 }, "two players are both served");
+	check(served(101, 101) == std::vector<uint64_t>{ 2 }, "a player's second session takes the place of the first");
 
 	Owed none = after_late(0), one = after_late(1), three = after_late(3);
 	std::printf("measure: late by 0, 1 and 3 ticks: %d, %d and %d steps, %d, %d and %d lost, the hand moved by %.2f, "
