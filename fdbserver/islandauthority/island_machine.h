@@ -743,7 +743,9 @@ struct IslandMachine {
 		case EventKind::built:
 			in_flight = false;
 			ended(p_event);
-			built_early.erase(p_event.build_command.gid);
+			if (p_event.outcome == ANSWER_COMMITTED) {
+				built_early.erase(p_event.build_command.gid); // a refused one stays, shown and never committed
+			}
 			if (p_event.fenced && !lawless()) {
 				stop(actions);
 				break;

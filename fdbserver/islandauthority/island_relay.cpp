@@ -399,6 +399,8 @@ struct IslandShell {
 	double world_seconds = 0; // of the ticks since the last report
 	double world_seconds_most = 0;
 	uint64_t world_instructions = 0;
+	uint64_t written_over =
+	    0; // planted: the sequence a second write of a span ends on, until it is known to have landed
 	double span_first_sent = 0; // when the rows of the span commit in flight were first sent
 	uint64_t party_seed = 0; // the seed the island's party is on, written with its row
 	Action last_tick; // the tick delivered before this one, for the planted stale delivery
@@ -1918,6 +1920,10 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 			Optional<Value> raw_sequence = co_await transaction.get(key_of(sequence_key(p_shell->zone)));
 			uint64_t durable =
 			    raw_sequence.present() ? netphys::keys::parseU64(netphys::gate::toByteString(raw_sequence.get())) : 0;
+			if (p_shell->written_over != 0 && durable >= p_shell->written_over) {
+				planted_defects().took_effect("timeout_is_failure"); // it landed after its caller had given up on it
+				p_shell->written_over = 0;
+			}
 			if (durable != p_action.sequence && !defects.sequence_check_removed && !blind) {
 				if (durable == p_action.sequence + 1 && (p_action.resend || unknown_result)) {
 					co_return netphys::LEASE_COMMITTED;
@@ -1959,7 +1965,11 @@ Future<int> commit_span(IslandShell* p_shell, Action p_action) {
 				    p_shell->owner, p_action.epoch, now_milliseconds() + LEASE_TERM_MILLISECONDS);
 				transaction.set(key_of(lease_key(p_shell->zone)), key_of(renewed));
 			}
+			if (blind && durable != p_action.sequence) {
+				p_shell->written_over = durable + 1;
+			}
 			co_await transaction.commit();
+			p_shell->written_over = 0;
 			if (unread_loss) {
 				defects.took_effect("lease_read_removed");
 			}
@@ -2008,9 +2018,6 @@ Future<Void> commit_behind(IslandShell* p_shell, Action p_action) {
 	}
 	if (p_shell->zone == 0 && planted_defects().commits_to_fail > 0) {
 		planted_defects().commits_to_fail--;
-		if (planted_defects().failures_unheard) {
-			planted_defects().took_effect("failures_unheard");
-		}
 		throw operation_failed();
 	}
 	if (planted_defects().commit_delay_seconds > 0 && !planted_defects().commit_delay_within_timeout) {
@@ -2906,6 +2913,24 @@ Future<Void> serve_edge(IslandShell* p_shell) {
 	co_await loops.getResult();
 }
 
+// Ends when a transaction of the island fails for good. The planted defect is asked when that happens, because a test
+// plants it after the instance has started.
+Future<Void> failure_in_flight(IslandShell* p_shell) {
+	Error failure;
+	try {
+		co_await p_shell->in_flight.getResult();
+	} catch (Error& error) {
+		failure = error;
+	}
+	if (failure.isValid() && failure.code() != error_code_actor_cancelled && planted_defects().failures_unheard) {
+		planted_defects().took_effect("failures_unheard");
+		co_await Future<Void>(Never());
+	}
+	if (failure.isValid()) {
+		throw failure;
+	}
+}
+
 // An edge that fails is started again; the island, its lease and its commits do not depend on it.
 Future<Void> supervise_edge(IslandShell* p_shell) {
 	for (;;) {
@@ -2955,14 +2980,13 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 
 	// A transaction that fails for good leaves the machine waiting for its outcome for ever, so an error in any of
 	// these ends the instance: it gives its lease back, and another is recruited.
-	const PlantedDefects& defects = planted_defects();
 	Error failure;
 	try {
 		co_await Choose()
 		    .When(island, [](Void const&) {})
 		    .When(edge, [](Void const&) {})
-		    .When(defects.failures_unheard ? Never() : neighbours, [](Void const&) {})
-		    .When(defects.failures_unheard ? Never() : shell.in_flight.getResult(), [](Void const&) {})
+		    .When(neighbours, [](Void const&) {})
+		    .When(failure_in_flight(&shell), [](Void const&) {})
 		    .run();
 	} catch (Error& error) {
 		if (error.code() == error_code_actor_cancelled) {
@@ -2973,7 +2997,7 @@ Future<Void> run_island(Database p_database, IslandAuthorityInterface p_interfac
 	if (failure.isValid()) {
 		TraceEvent(SevWarnAlways, "IslandAuthority_Failed", shell.id).errorUnsuppressed(failure);
 	}
-	observations().islands_ended++;
+	observations().islands_ended[shell.zone]++;
 	TraceEvent("IslandAuthority_IslandEnded", shell.id)
 	    .detail("Moved", machine.moved)
 	    .detail("Refused", machine.refused)

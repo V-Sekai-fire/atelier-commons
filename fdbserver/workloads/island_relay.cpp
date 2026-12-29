@@ -3492,10 +3492,10 @@ struct IslandRelayWorkload : TestWorkload {
 				}
 			}
 			if (p_self->commit_fails) {
-				uint64_t ended_before = observations().islands_ended;
+				uint64_t ended_before = observations().islands_ended[0];
 				planted_defects().commits_to_fail = 1;
 				deadline = now() + 30.0;
-				while (observations().islands_ended == ended_before) {
+				while (observations().islands_ended[0] == ended_before) {
 					if (now() > deadline) {
 						co_return p_self->fail("an instance went on after a commit of its had failed for good");
 					}
@@ -3524,7 +3524,18 @@ struct IslandRelayWorkload : TestWorkload {
 			            p_self->scenario.c_str(),
 			            (unsigned long long)epochs.size(),
 			            claimed - epochs.size());
-			if (p_self->wants_same_holder && epochs.size() != 1) {
+			// One that lost the island before it delivered a tick lost it while it read. A later change of holder is
+			// the database's doing: where no commit lands for a lease's term, the lease passes.
+			std::set<uint64_t> lost_unread = epochs;
+			if (!lost_unread.empty()) {
+				lost_unread.erase(std::prev(lost_unread.end()));
+			}
+			for (TickPositions const& positions : observations().positions) {
+				if (positions.zone == 0) {
+					lost_unread.erase(positions.epoch);
+				}
+			}
+			if (p_self->wants_same_holder && (epochs.empty() || !lost_unread.empty())) {
 				co_return p_self->fail("an island was taken from an instance that was reading it back");
 			}
 			if (p_self->builds_before > 0) {

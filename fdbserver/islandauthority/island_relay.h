@@ -461,7 +461,7 @@ struct Observations {
 	// Commits that a test held back until their action was settled: those that then wrote nothing, and those
 	// that landed.
 	uint64_t late_commits_refused = 0;
-	uint64_t islands_ended = 0; // instances whose island ended, but for those that were killed
+	std::map<uint32_t, uint64_t> islands_ended; // by zone: instances whose island ended, but for those killed
 	uint64_t commits_held = 0; // span commits that a test's stop of the database kept from starting
 	uint64_t late_commits_landed = 0;
 	// An answer as it was sent: to whom, to which request, and what identity it repeated.
