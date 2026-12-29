@@ -6,6 +6,9 @@ they name sections and files that no longer exist.
 
 ## The pages
 
+- 2026-12-28: [the authority](authority.md) says why B was not sent A's poses in the simulator: B was a second session of
+  A's own player. Those who watch are players of their own now, a redirect carries an IPv6 address, and the simulation
+  of people, with their heads and hands, runs in the gate `island_relay`.
 - 2026-12-25: the library that computes the [live muscles](where_the_work_stands.md#live-muscles) is on `main`, with its
   gate and the study behind it. No part of the client loads it yet: the figure on the key M waits for the legs.
 - 2026-12-25: [what to take up first](where_the_work_stands.md#what-to-take-up-first) is decided again, for a few

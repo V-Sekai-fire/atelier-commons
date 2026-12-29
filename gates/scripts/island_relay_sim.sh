@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# island_relay_sim.sh [pass] [roles] [game] [boundary] [kills] [controls] [misses] [across] -- the island authority's relay under the simulator, fault injection on.
+# island_relay_sim.sh [pass] [people] [roles] [game] [boundary] [kills] [controls] [misses] [across] -- the island authority's relay under the simulator, fault injection on.
 #
 # pass      Eighteen situations, each on a seed of its own, each run twice. A run passes when the tester counts it passed, with
 #           the workload's PASS line and no Severity 40 event; a situation passes when both runs pass and end
 #           on one Unseed. The first eight are the level "a viewer is handed what the oracle says it sees".
+# people    People and their heads and hands: who is handed whom as they walk apart and back, fall silent, connect twice,
+#           leave and get a new holder. Two seeds, each run twice to one Unseed, and five planted controls.
 # roles     Several instances of the role at once: two zones each with its own holder, a holder that cannot commit
 #           and an instance that takes its island, and each holder's process restarted in turn. Three scenarios,
 #           each on two seeds, each run twice to one Unseed.
@@ -25,7 +27,7 @@
 # how many simulations run at once (2). A run that ended before with the same program, test file, seed and flags is
 # taken from the store and marked as reused: simulation_store.sh has the rules, and what $SIMULATION_STORE says.
 set -euo pipefail
-parts="${*:-pass roles game boundary kills controls misses across}"
+parts="${*:-pass people roles game boundary kills controls misses across}"
 server="${FDBSERVER:-$ROOT/result-fdbserver/bin/fdbserver}"
 tests="$ROOT/fdbserver/workloads"
 runs="$WORK/island_relay"
@@ -38,12 +40,14 @@ more="island_relay_pushes_reordered:3 island_relay_queue_flooded:3 island_relay_
 same_role="island_relay_two_zones:11 island_relay_contend:12 island_relay_kill_each:13 island_relay_two_zones:14 island_relay_kill_each:15 island_relay_contend:16"
 # The game loop's authority half: a build that is committed and then seen.
 game="island_relay_build:21 island_relay_build:22 island_relay_party:23 island_relay_party:24 island_relay_overlay:25 island_relay_overlay:26"
+people="island_players:1 island_players:2"
+people_controls="avatar_beyond_halo part_without_sub_index places_not_restored stale_move_taken written_player_accepted"
 misses="viewer_left_out tick_twice stale_after_newer resting_cube tick_zero nowhere_sees"
 b=island_relay_boundary
 boundary="${b}_inside:31 ${b}_near:32 ${b}_peer_approaches:33 ${b}_peer_leaves:34 ${b}_viewer_crosses:35 ${b}_contend:40 ${b}_peer_killed:37 ${b}_viewer_killed:38 ${b}_feed_lost:39 ${b}_ring_two:47 ${b}_jump:48 ${b}_jump_lost:49"
 kills="island_relay_two_zones_kills:41 island_relay_contend_kills:42 island_relay_kill_each_kills:43 ${b}_near_kills:44 ${b}_peer_approaches_kills:45 ${b}_peer_killed_kills:46"
 # What is run is what is judged: a loop that takes one of these names for its own ends the gate.
-readonly situations more same_role game boundary kills
+readonly situations more people people_controls same_role game boundary kills
 # Each miss, and the situations where it can show: a peer that is never near can't be left out, one that is always
 # near can't be kept too long, and only one that goes out is ever in the band between 50 m and 52 m.
 near="near peer_approaches peer_leaves viewer_crosses contend peer_killed viewer_killed feed_lost"
@@ -81,6 +85,16 @@ case " $parts " in *" pass "*)
 		for run in a b; do
 			echo "${entry%%:*}-$run '$tests/${entry%%:*}.toml' ${entry##*:}" >> "$list"
 		done
+	done ;;
+esac
+case " $parts " in *" people "*)
+	for entry in $people; do
+		for run in a b; do
+			echo "${entry%%:*}-${entry##*:}-$run '$tests/${entry%%:*}.toml' ${entry##*:}" >> "$list"
+		done
+	done
+	for control in $people_controls; do
+		echo "people_$control '$tests/island_players_control_$control.toml' 1" >> "$list"
 	done ;;
 esac
 case " $parts " in *" game "*)
@@ -192,13 +206,13 @@ last_run() {
 # <name>: the workload's PASS line, the tester's count of one test passed and none failed, and no Severity 40.
 # The server exits 0 on a failed test too, so its status alone says nothing.
 passed() {
-	[ "$(cat "$runs/$1/status")" = 0 ] && grep -qE '^island_relay [a-z_]+: PASS' "$runs/$1/out.log" &&
+	[ "$(cat "$runs/$1/status")" = 0 ] && grep -qE '^(island_relay [a-z_]+|island_players): PASS' "$runs/$1/out.log" &&
 		grep -qF '1 tests passed; 0 tests failed.' "$runs/$1/out.log" &&
 		[ "$(cat "$runs/$1/severity_40")" = 0 ]
 }
 # <name> <reason>: the workload's own FAIL line with that reason, the tester's count of one test failed, and no crash
 failed_by() {
-	grep -qE "^island_relay [a-z_]+: FAIL: .*$2" "$runs/$1/out.log" &&
+	grep -qE "^(island_relay [a-z_]+|island_players): FAIL: .*$2" "$runs/$1/out.log" &&
 		grep -qF '0 tests passed; 1 tests failed.' "$runs/$1/out.log" &&
 		[ "$(cat "$runs/$1/severity_40")" = 0 ]
 }
@@ -219,7 +233,7 @@ judge_planted() {
 	else
 		echo "FAIL: $1: it neither was caught nor says what its defect did ($run, exit $(cat "$runs/$run/status"))"
 	fi
-	grep -E '^island_relay ' "$runs/$run/out.log" | cut -c1-240 || true
+	grep -E '^island_(relay|players)' "$runs/$run/out.log" | cut -c1-240 || true
 	tail -2 "$runs/$run/out.log" | cut -c1-240
 	fail=1
 	return 1
@@ -233,7 +247,7 @@ case " $parts " in *" pass "*)
 		for run in a b; do
 			if ! passed "$name-$run"; then
 				echo "FAIL: $name seed ${entry##*:} run $run"
-				grep -E '^island_relay ' "$runs/$name-$run/out.log" | cut -c1-240 || true
+				grep -E '^island_(relay|players)' "$runs/$name-$run/out.log" | cut -c1-240 || true
 				tail -3 "$runs/$name-$run/out.log" | cut -c1-240
 				good=0
 			fi
@@ -255,56 +269,13 @@ case " $parts " in *" pass "*)
 	[ "$level" = 8 ] || fail=1 ;;
 esac
 
-# A level of scenarios on seeds of their own, each run twice: <the level's name> <the runs, as name:seed>.
-judge_level() {
-	local level=0 count=0 entry name good run
-	for entry in $2; do
-		name="${entry%%:*}-${entry##*:}"
-		good=1
-		count=$((count + 1))
-		for run in a b; do
-			if ! passed "$name-$run"; then
-				echo "FAIL: ${entry%%:*} seed ${entry##*:} run $run"
-				grep -E '^island_relay ' "$runs/$name-$run/out.log" | cut -c1-240 || true
-				tail -3 "$runs/$name-$run/out.log" | cut -c1-240
-				good=0
-			fi
-		done
-		if [ -s "$runs/$name-a/unseed" ] && cmp -s "$runs/$name-a/unseed" "$runs/$name-b/unseed"; then
-			echo "${entry%%:*} seed ${entry##*:}: $(cat "$runs/$name-a/unseed") on both runs"
-		else
-			echo "FAIL: ${entry%%:*} seed ${entry##*:}: Unseed missing or different between the two runs"
-			good=0
-		fi
-		grep -E '^island_relay [a-z_]+: (vis|across|feed|behind|ring|jump|waits|PASS|kill_each|party|measure|lane|bound|likes|overlay|sessions)' "$runs/$name-a/out.log" | cut -c1-330 || true
-		level=$((level + good))
-		[ "$good" = 1 ] || fail=1
-	done
-	echo "LEVEL $1: $level of $count runs"
-}
-case " $parts " in *" roles "*)
-	judge_level "several instances of the role, each island judged by its own oracle" "$same_role" ;;
-esac
-case " $parts " in *" boundary "*)
-	judge_level "a viewer is handed what the world's oracle says it sees, across islands" "$boundary"
-	# The run's Unseed has what was delivered in it: messages applied in the order they arrive end it on another.
-	if ! judge_planted arrival_order-39 "is not what the oracle says it sees" ||
-		cmp -s "$runs/arrival_order-39/unseed" "$runs/${b}_feed_lost-39-a/unseed"; then
-		echo "FAIL: messages applied in arrival order did not change what was delivered"
-		fail=1
-	else
-		echo "in arrival order: $(cat "$runs/arrival_order-39/unseed"), and in the fixed order $(cat "$runs/${b}_feed_lost-39-a/unseed")"
-	fi ;;
-esac
-case " $parts " in *" kills "*)
-	judge_level "the same with the simulator's own kills" "$kills" ;;
-esac
-case " $parts " in *" game "*)
-	judge_level "the game loop's authority half" "$game" ;;
-esac
-
 reason_of() {
 	case "$1" in
+	people_avatar_beyond_halo) echo "not handed exactly the people in its halo" ;;
+	people_part_without_sub_index) echo "not sent every part of the walker" ;;
+	people_places_not_restored) echo "did not come back where they stood" ;;
+	people_stale_move_taken) echo "a MOVE older than 8 ticks" ;;
+	people_written_player_accepted) echo "a MOVE that is not of their own connection" ;;
 	*relay_off) echo "B was not sent A's poses" ;;
 	*recruitment_off) echo "B was sent nothing by an instance that took the island after the restart" ;;
 	*unheld_position) echo "B was not sent A's poses" ;;
@@ -349,6 +320,63 @@ reason_of() {
 	*) echo "no reason is listed for this control" ;;
 	esac
 }
+
+# A level of scenarios on seeds of their own, each run twice: <the level's name> <the runs, as name:seed>.
+judge_level() {
+	local level=0 count=0 entry name good run
+	for entry in $2; do
+		name="${entry%%:*}-${entry##*:}"
+		good=1
+		count=$((count + 1))
+		for run in a b; do
+			if ! passed "$name-$run"; then
+				echo "FAIL: ${entry%%:*} seed ${entry##*:} run $run"
+				grep -E '^island_(relay|players)' "$runs/$name-$run/out.log" | cut -c1-240 || true
+				tail -3 "$runs/$name-$run/out.log" | cut -c1-240
+				good=0
+			fi
+		done
+		if [ -s "$runs/$name-a/unseed" ] && cmp -s "$runs/$name-a/unseed" "$runs/$name-b/unseed"; then
+			echo "${entry%%:*} seed ${entry##*:}: $(cat "$runs/$name-a/unseed") on both runs"
+		else
+			echo "FAIL: ${entry%%:*} seed ${entry##*:}: Unseed missing or different between the two runs"
+			good=0
+		fi
+		grep -E '^island_relay [a-z_]+: (vis|across|feed|behind|ring|jump|waits|PASS|kill_each|party|measure|lane|bound|likes|overlay|sessions)' "$runs/$name-a/out.log" | cut -c1-330 || true
+		level=$((level + good))
+		[ "$good" = 1 ] || fail=1
+	done
+	echo "LEVEL $1: $level of $count runs"
+}
+case " $parts " in *" people "*)
+	judge_level "people are handed the people in their halo, with heads and hands" "$people"
+	for control in $people_controls; do
+		if judge_planted "people_$control" "($(reason_of "people_$control"))"; then
+			echo "control $control failed as it must"
+		fi
+	done ;;
+esac
+case " $parts " in *" roles "*)
+	judge_level "several instances of the role, each island judged by its own oracle" "$same_role" ;;
+esac
+case " $parts " in *" boundary "*)
+	judge_level "a viewer is handed what the world's oracle says it sees, across islands" "$boundary"
+	# The run's Unseed has what was delivered in it: messages applied in the order they arrive end it on another.
+	if ! judge_planted arrival_order-39 "is not what the oracle says it sees" ||
+		cmp -s "$runs/arrival_order-39/unseed" "$runs/${b}_feed_lost-39-a/unseed"; then
+		echo "FAIL: messages applied in arrival order did not change what was delivered"
+		fail=1
+	else
+		echo "in arrival order: $(cat "$runs/arrival_order-39/unseed"), and in the fixed order $(cat "$runs/${b}_feed_lost-39-a/unseed")"
+	fi ;;
+esac
+case " $parts " in *" kills "*)
+	judge_level "the same with the simulator's own kills" "$kills" ;;
+esac
+case " $parts " in *" game "*)
+	judge_level "the game loop's authority half" "$game" ;;
+esac
+
 case " $parts " in *" controls "*)
 	for control in "$tests"/island_relay*_control_*.toml; do
 		name="$(basename "$control" .toml)"
@@ -389,7 +417,7 @@ case " $parts " in *" across "*)
 		echo "the peer stops in the band and no defect is planted: it passes, with $(grep -oE '[0-9]+ in the band' "$runs/band_twin/out.log")"
 	else
 		echo "FAIL: the peer stops in the band, no defect is planted, and the run did not pass in the band"
-		grep -E '^island_relay ' "$runs/band_twin/out.log" | cut -c1-240 || true
+		grep -E '^island_(relay|players)' "$runs/band_twin/out.log" | cut -c1-240 || true
 		fail=1
 	fi ;;
 esac

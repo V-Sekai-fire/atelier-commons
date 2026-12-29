@@ -1513,14 +1513,21 @@ review, people on the tick, several instances of the role, sessions, and a redir
 | Compiled and linked, at the normal flags, from `8a9e8412` | yes; `fdbserver` has SHA-256 `cea916f55bb7d6a7d8a09f384b6e5a1387e4ba983943c8accf44daa76daee5eb` |
 | `island_relay.toml`, seed 1, `-b on`, once, on that program | **FAIL: B was not sent A's poses**; no event of severity 40, Unseed 11643 |
 | The one-command start, the edge and the client gates, on that program | not run |
-| `island_players.toml` and its controls | never run |
+| `island_players.toml` and its controls | never run then; since 28 December 2026 in the gate `island_relay` |
 | The rest of the simulator's suite, its planted misses, the flake build, `clang-tidy` | not run |
 | Physics on the role (`role-steps-physics`) | not merged, not run |
 
-The cause of the failure isn't known. The run's trace has the island claimed, three sessions up, and A's `GRAB` of cube 1
-committed at 52.6 s. Nothing lands from this branch before the smoke run passes twice with one Unseed, then the suite.
-654 of the 1041 objects of that program were copied from other trees' builds, after a check that command and sources were
-the same; what lands needs a clean build of the flake.
+**The cause, found on 28 December 2026.** B was a second session of A's own player. A player has one session, the one
+made theirs last, so the two took each other's place, and neither was served for long. The test was wrong and the
+authority right: those who watch are now players of their own, each with a cube to stand by. The run's trace has the
+island claimed, three sessions up, and A's `GRAB` of cube 1 committed at 52.6 s. Nothing lands from this branch before
+the smoke run passes twice with one Unseed, then the suite. 654 of the 1041 objects of that program were copied from
+other trees' builds, after a check that command and sources were the same; what lands needs a clean build of the
+flake.
+
+**People, on twelve seeds.** `island_players` passes on eleven of the seeds 1 to 12. On seed 10 it fails, and by the
+contract: the database takes longer than a span commit's 200 ms, 541 attempts in a row end without a known result, and
+the island stands still and refuses every HELLO until the database recovers. The gate runs seeds 1 and 2.
 
 Step 4's results above are of an older program, for which no SHA-256 was recorded, and which was built while builds in
 the dev shell could compile each other's trees. They were seen once and prove nothing about this branch.

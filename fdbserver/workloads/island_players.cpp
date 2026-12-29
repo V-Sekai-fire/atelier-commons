@@ -158,6 +158,7 @@ struct Connection {
 	std::deque<Packet> leaving; // a connection holds one datagram that waits, so they leave one in each step
 	double connected_at = 0;
 	double last_heard = 0;
+	Optional<NetworkAddress> sent_on; // where a redirect said to go
 	double retry_at = 0;
 	double next_hello = 0;
 	double next_tick = 0;
@@ -248,7 +249,8 @@ struct IslandPlayersWorkload : TestWorkload {
 		uint64_t at = now_microseconds();
 		p_connection->socket = socket;
 		p_connection->viewer = socket->localAddress().toString();
-		p_connection->server = p_self->edge.get();
+		p_connection->server = p_connection->sent_on.present() ? p_connection->sent_on.get() : p_self->edge.get();
+		p_connection->sent_on = Optional<NetworkAddress>();
 		p_connection->quic =
 		    fz_quic_new(0, p_self->leaves.clientCertificate, p_self->leaves.clientKey, p_self->leaves.root, at);
 		ASSERT(p_connection->quic != nullptr);
@@ -271,8 +273,14 @@ struct IslandPlayersWorkload : TestWorkload {
 			island_authority::SessionCommand welcome;
 			Avatar avatar;
 			TrackedPart part;
-			if (island_authority::decode_session(
-			        bytes.data(), bytes.size(), island_authority::COMMAND_WELCOME, welcome)) {
+			island_authority::Redirect redirect;
+			if (island_authority::decode_redirect(bytes.data(), bytes.size(), redirect)) {
+				Optional<NetworkAddress> to = island_authority::parse_endpoint(island_authority::endpoint_of(redirect));
+				if (to.present() && to.get() != p_connection->server) {
+					p_connection->sent_on = to;
+				}
+			} else if (island_authority::decode_session(
+			               bytes.data(), bytes.size(), island_authority::COMMAND_WELCOME, welcome)) {
 				*p_connection->token = welcome.token;
 				p_connection->welcomed = welcome.token != 0;
 			} else if (netphys::player::decode_avatar(bytes.data(), bytes.size(), avatar)) {
@@ -378,6 +386,10 @@ struct IslandPlayersWorkload : TestWorkload {
 					p_connection->retry_at = at + 0.25;
 				} else {
 					take_arrived(p_connection);
+					if (p_connection->sent_on.present()) {
+						disconnect(p_connection);
+						continue;
+					}
 					if (up) {
 						speak(p_connection);
 						if (!p_connection->leaving.empty()) {
@@ -682,7 +694,7 @@ struct IslandPlayersWorkload : TestWorkload {
 		return true;
 	}
 
-	static bool judge(std::vector<Connection*> const& p_connections, bool p_left, bool p_overridden) {
+	static bool judge(std::vector<Connection*> const& p_connections, bool p_left, bool p_came_back, bool p_overridden) {
 		uint64_t stood = 0;
 		uint64_t returns = 0;
 		uint64_t restored = 0;
@@ -743,7 +755,7 @@ struct IslandPlayersWorkload : TestWorkload {
 		if (!p_left) {
 			return fail("the walker's connection was gone and the walker was not");
 		}
-		if (returns == 0) {
+		if (!p_came_back) {
 			return fail("the walker did not come back");
 		}
 		if (restored == 0) {
@@ -823,6 +835,13 @@ struct IslandPlayersWorkload : TestWorkload {
 		        []() { return metres_apart(WALKER, FAR).value_or(WALKS_OUT_TO_METRES) <= WALKS_BACK_TO_METRES; },
 		        WALKS_WITHIN);
 		if (!returned) {
+			// Somebody else may have moved them, and then that is what is wrong.
+			uint64_t stood = 0;
+			uint64_t returns = 0;
+			uint64_t restored = 0;
+			if (!judge_steps(p_connections, stood, returns, restored)) {
+				co_return false;
+			}
 			co_return fail("the walker and the far one did not walk out of each other's sight and back");
 		}
 		walker->silent = true;
@@ -845,17 +864,19 @@ struct IslandPlayersWorkload : TestWorkload {
 		walker->stopped = true;
 		second->stopped = true;
 		bool left = co_await until([]() { return !in_the_world(WALKER); }, GONE_WITHIN);
+		bool came_back = false;
 		if (left) {
 			r_running->push_back(run_connection(p_self, third));
 			third->direction = { FULL, 0 };
-			co_await until([third]() { return third->sees_itself; }, 30.0);
+			// Under whichever holder: the island may change hands while the walker is away.
+			came_back = co_await until([third]() { return third->sees_itself; }, NEXT_HOLDER_WITHIN);
 			co_await delay(AFTER_RETURN);
 			bool changed = co_await change_holder(p_self);
 			if (!changed) {
 				co_return fail("the walker and the far one were not in the world of another holder");
 			}
 		}
-		co_return judge(p_connections, left, overridden);
+		co_return judge(p_connections, left, came_back, overridden);
 	}
 
 	static Future<Void> run(IslandPlayersWorkload* p_self, Database p_database) {

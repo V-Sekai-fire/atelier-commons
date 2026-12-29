@@ -62,6 +62,10 @@ step -a "Eighteen situations: two runs a seed with one Unseed, and the level out
 bash gates/scripts/island_relay_sim.sh pass
 STEP
 
+step -a "People see the people near them, with heads and hands: two seeds, each twice, and five planted controls" <<'STEP'
+bash gates/scripts/island_relay_sim.sh people
+STEP
+
 step -a "Several instances of the role: three scenarios on two seeds each, and the level out of 6" <<'STEP'
 bash gates/scripts/island_relay_sim.sh roles
 STEP
