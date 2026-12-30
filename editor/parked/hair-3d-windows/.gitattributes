@@ -1,0 +1,4 @@
+*.patch -text whitespace=cr-at-eol
+*.whl binary
+pipeline/** -text whitespace=-trailing-space,-blank-at-eof,cr-at-eol
+pipeline-tools/** -text whitespace=-trailing-space,-blank-at-eof,cr-at-eol

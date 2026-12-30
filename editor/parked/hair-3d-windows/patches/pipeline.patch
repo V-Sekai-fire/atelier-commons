@@ -1,0 +1,33 @@
+diff -ru a/pipeline/generate.py b/pipeline/generate.py
+--- a/pipeline/generate.py	2026-12-23 02:16:39.130393009 +0000
++++ b/pipeline/generate.py	2026-12-23 02:16:39.148816018 +0000
+@@ -45,6 +45,8 @@
+         setattr(pipeline, attr, ns["build_image_cond_model"](ns["IMAGE_COND_CONFIGS"][key]))
+     pipeline.low_vram = True  # each stage visits the GPU in turn (24 GB card)
+     pipeline.cuda()
++    # A newer transformers loads the matting model in half precision while its wrapper feeds float32.
++    pipeline.rembg_model.model.float().cuda()  # low_vram leaves it on the CPU; matting runs first
+     ns["pipeline"] = pipeline
+ 
+     views = [((0.0, 0.0), Image.open(need_env("PIXAL3D_IMAGE")))]
+@@ -55,6 +57,8 @@
+     seed = int(os.environ.get("PIXAL3D_SEED", "42"))
+     torch.manual_seed(seed)
+     built = ns["build_views"]([im for _, im in views], [p for p, _ in views], ns["MV_CAMERA_ANGLE_X"], ns["MV_DISTANCE"])
++    pipeline.rembg_model.model.cpu()
++    torch.cuda.empty_cache()
+     _, (shape_slat, tex_slat, res) = pipeline.run_mv(
+         built, seed=seed, return_latent=True, pipeline_type=f"{os.environ.get('PIXAL3D_RESOLUTION', '1024')}_cascade",
+         max_num_tokens=ns["CASCADE_MAX_NUM_TOKENS"])
+diff -ru a/pixi.toml b/pixi.toml
+--- a/pixi.toml	2026-12-23 02:16:39.132873068 +0000
++++ b/pixi.toml	2026-12-23 02:16:39.134319672 +0000
+@@ -24,7 +24,7 @@
+ [feature.gpu.pypi-dependencies]
+ torch = "==2.11.0"
+ torchvision = "*"
+-transformers = "*"
++transformers = "==4.57.1"
+ safetensors = "*"
+ huggingface_hub = "*"
+ modelscope = "*"
