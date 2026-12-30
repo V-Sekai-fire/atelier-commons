@@ -8,7 +8,10 @@ use_scratch_tree
 # with the fork's files in it: .#libfdb_c.src has Apple's, and laying it reverted 14 of ours, so this gate used to
 # build and test a netphysd that was not the checkout's.
 step "Lay Apple's tree around the checkout" <<'STEP'
-cp -a "$(nix build --no-link --print-out-paths .#fdb-source)"/. .
+# On a line of its own, so a failed build ends the step. Inside the cp it was ignored, and cp -a ""/. copied the whole disk.
+source=$(nix build --no-link --print-out-paths .#fdb-source)
+[ -f "$source/flow/Error.cpp" ]
+cp -a "$source"/. .
 chmod -R u+w .
 git checkout --quiet -- . # every tracked file is the fork's again
 STEP
