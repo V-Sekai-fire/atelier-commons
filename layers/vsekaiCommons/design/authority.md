@@ -24,7 +24,7 @@ The two never hold the same zone. See [the open point on the lease's clock](#ope
 
 Each rule is something a gate checks.
 
-- Every piece of concurrency is a coroutine on the one run loop. The gate `actor_scan` fails on a thread, a
+- Every piece of concurrency is a coroutine on the one run loop. The `actor_scan` scan (cut; on no gate today) fails on a thread, a
   thread pool, a mutex, a condition variable, an atomic, a private event loop (`epoll`, `poll`, `ppoll`,
   `select`, `WSAPoll`, `eventfd`), a blocking socket call, a sleep, a read of the system's clock, a read of the
   system's random source, and `fork`.
@@ -45,7 +45,7 @@ the environment, operating-system signals, and blocking file reads. `netphysd` h
 
 ## What isn't an actor yet
 
-The gate `actor_scan` reads `fdbserver/islandauthority/`, `packaging/netphys-flow/`, the files directly in
+The `actor_scan` scan reads `fdbserver/islandauthority/`, `packaging/netphys-flow/`, the files directly in
 `fdbserver/netphys/`, the load client, the shared state machine, and the authority's workloads. It counts the
 lines in each file that name one of the things above. A file with such lines is on a list with its count, in
 `gates/scripts/actor_scan_exceptions.tsv`. The gate fails when a count rises or when a file that isn't on the
