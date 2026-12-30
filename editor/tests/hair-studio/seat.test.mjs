@@ -8,6 +8,14 @@ import {starter,starters} from '../../src/hair-studio/starter.js'
 import {scalpRadius} from '../../src/portrait/scalp.js'
 import {projector} from '../../src/portrait/attachment.js'
 import {smooth} from '../../src/portrait/surface.js'
+import {children,settings,style} from '../../src/hair-studio/curves.js'
+import {groupFibers} from '../../src/hair-studio/flow.js'
+import {Euler,Matrix4} from 'three'
+import {rootHold} from '../../src/hair-studio/flow.js'
+import {scalpField} from '../../src/hair-studio/scalp-field.js'
+import {lockInput} from '../../src/hair-studio/locks/session.js'
+import {buildLocks} from '../../src/hair-studio/locks/build.js'
+import {createLiveLocks} from '../../src/hair-studio/locks/live.js'
 import {madeHead} from './truth/head.mjs'
 
 const template=madeHead(),wide=madeHead({jaw:.25}),scalp=scalpRadius(template)
@@ -118,4 +126,172 @@ test('facial hair is rooted on the cheek and not on the wall of the mouth',()=>{
   const cheek=distance()
   projector(template,true,true)(p)(out)
   assert(cheek-distance()>.01)
+})
+
+// Made strands in place of solved ones: roots over the crown that all lean their own way.
+function solved(count){
+  const paths=new Float32Array(72*count),golden=Math.PI*(3-Math.sqrt(5))
+  for(let i=0;i<count;i++){
+    const y=1-(i+.5)/count,r=Math.sqrt(1-y*y),lean=i*i*.7,p=[r*Math.sin(golden*i),y,r*Math.cos(golden*i)]
+    for(let j=0;j<stations;j++)[Math.cos(lean),0,Math.sin(lean)].forEach((v,d)=>paths[72*i+3*j+d]=center[d]+p[d]*.12+.004*j*v)
+  }
+  return {src:paths.slice(0,72),fibers:paths,renderLockId:Int32Array.from({length:count},(_,i)=>i%7)}
+}
+const wear=(name,head,count=4000,fitted)=>{
+  const place=seat(template,head,!!starters[name].facial),{dress}=starter(name,scalp,place),curves=solved(count)
+  place.settle(curves,{...dress,fitted:fitted?.(dress.mesh)})
+  return curves
+}
+// How alike strands leave their roots within 12 mm of each other, near the crown.
+function agreement(fibers){
+  const cells=new Map()
+  for(let i=0;i<fibers.length;i+=72){
+    const p=[0,1,2].map(d=>fibers[i+d]-center[d])
+    if(p[1]<.085)continue
+    const way=[0,1,2].map(d=>fibers[i+15+d]-fibers[i+d]),l=Math.hypot(...way),key=p.map(v=>Math.floor(v/.012)).join()
+    const sum=cells.get(key)??[0,0,0,0]
+    way.forEach((v,d)=>sum[d]+=v/l);sum[3]++;cells.set(key,sum)
+  }
+  let along=0,all=0
+  for(const c of cells.values())if(c[3]>2){along+=Math.hypot(c[0],c[1],c[2]);all+=c[3]}
+  return along/all
+}
+test('hair at the crown lies one way and leaves no bare place',()=>{
+  for(const name of ['short','bob','waves']){
+    const {fibers,renderLockId}=wear(name,template)
+    assert.equal(fibers.length,72*4000)
+    assert.equal(renderLockId.length,4000)
+    assert(agreement(fibers)>.9,name+' '+agreement(fibers))
+    // Every place on the top of the head has a root close by.
+    let widest=0
+    for(let a=0;a<6.28;a+=.3)for(let r=0;r<.07;r+=.01){
+      const x=r*Math.cos(a),z=r*Math.sin(a)
+      let least=Infinity
+      for(let i=0;i<fibers.length;i+=72)if(fibers[i+1]>1.65)least=Math.min(least,Math.hypot(fibers[i]-x,fibers[i+2]-.01-z))
+      widest=Math.max(widest,least)
+    }
+    assert(widest<.006,name+' has a bare place '+widest)
+  }
+  assert(agreement(solved(4000).fibers)<.8,'the control must fail: '+agreement(solved(4000).fibers))
+})
+test('long waves sway together and a bob hangs straight',()=>{
+  const sway=name=>{
+    const {fibers}=wear(name,template),most=[]
+    for(let i=0;i<fibers.length;i+=72){
+      let far=0
+      for(let j=12;j<21;j++)if(fibers[i+3*j+1]<1.56){
+        const at=k=>[0,1,2].map(d=>fibers[i+3*k+d]),[a,b,c]=[at(j-2),at(j),at(j+2)]
+        far=Math.max(far,Math.hypot(...b.map((v,d)=>v-(a[d]+c[d])/2)))
+      }
+      if(far)most.push(far)
+    }
+    return most.sort((a,b)=>a-b)[most.length>>1]
+  }
+  assert(sway('waves')>.004,'waves '+sway('waves'))
+  assert(sway('bob')<.002,'bob '+sway('bob'))
+})
+test('strands go where the mesh was fitted',()=>{
+  const lowest=curves=>{let y=Infinity;for(let k=1;k<curves.fibers.length;k+=3)y=Math.min(y,curves.fibers[k]);return y}
+  const left=wear('bob',template,1000,mesh=>mesh.map((v,k)=>v+center[k%3]))
+  const moved=wear('bob',template,1000,mesh=>mesh.map((v,k)=>v+center[k%3]-(k%3===1?.03:0)))
+  assert(Math.abs(lowest(left)-lowest(wear('bob',template,1000)))<1e-4)
+  assert(Math.abs(lowest(left)-lowest(moved)-.03)<.002)
+})
+// The studio's own locks and live solver, driven by the head as a clip drives it.
+for(const kind of ['short','bob','waves'])test('the '+kind+' shape stays off the eyes when the head bows and turns',()=>{
+  const count=6000,curves=groupFibers(absolute(starter(kind,scalp,seat(template,template,false)).dress.strands(count)))
+  const base={...curves,cut:'custom'},guides=curves.src.length/72,roots=new Float32Array(3*guides)
+  for(let i=0;i<guides;i++)roots.set(curves.src.subarray(72*i,72*i+3),3*i)
+  const s={...settings('custom'),density:count,clump:0,frizz:2,length:100,hold:rootHold(curves.fibers)},styled=style(base,s,roots)
+  const {rig}=buildLocks(lockInput(base,styled,children(base,styled,s,count))),locks=rig.parent.length,ease=t=>smooth(0,1,t)
+  const motions={
+    turn:t=>[80*ease(t/.5)-160*ease((t-.8)/.8)+80*ease((t-1.9)/.5),0],
+    bow:t=>[60*Math.sin(2*Math.PI*(t-.5)*.7)*ease((t-.5)/.3)*(1-ease((t-2)/.4)),42*ease(t/.5)]
+  }
+  for(const [name,motion] of Object.entries(motions)){
+    const live=createLiveLocks(rig,s,{scalp:scalpField(template,template)}),neck=[0,1.5,0]
+    let most=0
+    for(let frame=0;frame<=150;frame++){
+      const [yaw,pitch]=motion(frame/60).map(v=>v*Math.PI/180)
+      live.update(new Matrix4().makeTranslation(...neck).multiply(new Matrix4().makeRotationFromEuler(new Euler(pitch,yaw,0,'YXZ'))).multiply(new Matrix4().makeTranslation(...neck.map(v=>-v))),frame/60)
+      const p=live.solver.positions
+      let across=0
+      for(let i=0;i<locks;i++){
+        let hit=false
+        for(let k=72*i;k<72*i+69&&!hit;k+=3)for(let n=0;n<4&&!hit;n++){
+          const [x,y,z]=center.map((c,d)=>p[k+d]+(p[k+3+d]-p[k+d])*n/4-c)
+          // The open eyes, 17 to 47 mm from the middle of the face.
+          hit=z>.06&&Math.abs(x)>.017&&Math.abs(x)<.047&&y>-.008&&y<.004
+        }
+        if(hit)across++
+      }
+      most=Math.max(most,across/locks)
+    }
+    assert(most<=.005,name+': '+(100*most).toFixed(2)+'% of the locks cross the eyes')
+  }
+})
+test('long waves cover the neck from the side, and few lie on the back',()=>{
+  const p=starter('waves',scalp,seat(template,template,false)).dress.strands(6000),cell=.004
+  // The neck in profile, from under the ear to the shoulder.
+  const cols=25,rows=18,covered=new Uint8Array(cols*rows)
+  let back=0
+  for(let i=0;i<p.length;i+=72){
+    const tip=i+69
+    if(p[tip+1]<-.2&&p[tip+2]<0)back++
+    for(let k=i;k<tip;k+=3)for(let n=0;n<8;n++){
+      const [x,y,z]=[0,1,2].map(d=>p[k+d]+(p[k+3+d]-p[k+d])*n/8),c=Math.floor((z+.055)/cell),r=Math.floor((-.09-y)/cell)
+      if(x>.03&&c>=0&&c<cols&&r>=0&&r<rows)covered[r*cols+c]=1
+    }
+  }
+  const bare=1-covered.reduce((a,b)=>a+b,0)/covered.length
+  assert(bare<.2,'bare neck '+bare)
+  // Each of them ends inside the body when the head tilts back.
+  assert(back/(p.length/72)<.25,'on the back '+back/(p.length/72))
+})
+test('a beard is full at the ear, the jaw and under the chin, and fades out',()=>{
+  const {grow}=starter('beard',scalp,seat(template,template,true)).dress
+  for(const [angle,up] of [[1.3,-.1],[1.3,-.4],[1.25,-.65],[-1.25,-.65],[0,-.97],[.4,-.97]])
+    assert(grow(angle,up)>.75,'thin at '+angle+', '+up+': '+grow(angle,up))
+  assert(grow(.1,-.44)>1.5)
+  // The cheek, the eye, the ear and the neck stay bare, and hair thins towards them.
+  for(const [angle,up] of [[.6,-.1],[.4,.1],[1.7,-.3],[0,-1.2]])assert.equal(grow(angle,up),0)
+  assert(grow(.8,-.36)<.3&&grow(.8,-.36)>0)
+})
+test('no hair is rooted in skin that turns with the neck',()=>{
+  // Measured on the moving body: below these elevations, by angle from the front,
+  // skin leaves the head by more than .4 mm in a turn, a nod or a tilt.
+  const line=[[0,-1.07],[.3,-1.06],[.6,-1],[.9,-.91],[1.2,-.83],[1.5,-.81],[1.8,-.66],[2.1,-.58],[2.4,-.49],[2.7,-.41],[2.9,-.36],[3.2,-.36]]
+  const moving=(angle,up)=>{
+    const a=Math.abs(angle),i=Math.max(1,line.findIndex(p=>p[0]>=a)),[b,c]=[line[i-1],line[i]]
+    return up<b[1]+(c[1]-b[1])*(a-b[0])/(c[0]-b[0])
+  }
+  for(const kind of ['short','bob','waves']){
+    const {strands}=starter(kind,scalp,seat(template,template,false)).dress,fibers=strands(3000)
+    let low=0
+    for(let i=0;i<fibers.length;i+=72){
+      const [x,y,z]=[0,1,2].map(d=>fibers[i+d]),angle=Math.atan2(x,z),up=Math.asin(y/Math.hypot(x,y,z))
+      if(moving(angle,up))low++
+    }
+    assert.equal(low,0,kind)
+  }
+  const {grow}=starter('beard',scalp,seat(template,template,true)).dress
+  for(let angle=0;angle<1.7;angle+=.05)for(let up=-1.3;up<-.6;up+=.01)
+    if(moving(angle,up))assert.equal(grow(angle,up),0,'beard at '+angle+', '+up)
+})
+test('short hair on the face keeps its shape in the studio',()=>{
+  const count=600,paths=new Float32Array(72*count)
+  for(let i=0;i<count;i++)for(let j=0;j<stations;j++){
+    const angle=.8+.6*(i%30)/29,up=.1-.6*Math.floor(i/30)/19
+    const e=up-.02*j,r=.1+.0002*j
+    paths.set([r*Math.cos(e)*Math.sin(angle),1.61+r*Math.sin(e),.01+r*Math.cos(e)*Math.cos(angle)],72*i+3*j)
+  }
+  const curves=groupFibers(paths),groups=curves.src.length/72,roots=new Float32Array(3*groups)
+  for(let i=0;i<groups;i++)roots.set(curves.src.subarray(72*i,72*i+3),3*i)
+  const moved=facial=>{
+    const s={...settings('custom'),density:count,clump:0,frizz:0,length:100,fit:{follow:true,facial}},base={...curves,cut:'custom'}
+    const {out}=children(base,style(base,s,roots),s,count)
+    return Math.max(...out.map((v,k)=>Math.abs(v-paths[k])))
+  }
+  assert(moved(true)<1e-5,'moved by '+moved(true))
+  assert(moved(false)>.003,'the control must fail: '+moved(false))
 })
